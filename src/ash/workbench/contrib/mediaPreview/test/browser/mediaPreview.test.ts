@@ -1,3 +1,4 @@
+import { readMediaComments } from '../../browser/mediaComments.js';
 import { createEmptyTestLanguagePacks } from '../../../../services/localization/test/common/localizationTestUtils.js';
 import { ExtensionResourceLoaderService } from '../../../../../platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
 import assert from 'node:assert/strict';
@@ -200,6 +201,20 @@ class MediaFixture extends Disposable {
 		mediaPrototype.load = function (this: HTMLMediaElement): void { fixture.operations.push(this.hasAttribute('src') ? 'load-with-source' : 'load-cleared'); };
 	}
 }
+
+test('Media comments validate times, regions, identities and message bodies before display', () => {
+	const id = '92efe9e1-35c3-4470-bb3a-83e949bd1363';
+	const thread = { messages: [{ id, body: 'Fade out', createdAt: 100 }] };
+	const anchor = { id, thread, time: 1.2, end: 1.8 };
+	const area = { x: .1, y: .45, width: .6, height: .3 };
+	assert.deepEqual(readMediaComments(JSON.stringify([anchor]), true), [anchor]);
+	assert.deepEqual(readMediaComments(JSON.stringify([{ id, thread, area }]), false), [{ id, thread, area }]);
+	for (const invalid of [[anchor, anchor], [{ ...anchor, end: 1 }], [{ ...anchor, time: -1 }],
+	[{ ...anchor, area: { ...area, width: 2 } }], [{ ...anchor, thread: { messages: [] } }]]) {
+		assert.equal(readMediaComments(JSON.stringify(invalid), true), undefined);
+	}
+	assert.equal(readMediaComments(JSON.stringify([anchor]), false), undefined);
+});
 
 test('Audio and video admit inline bytes at the limit and reject an extra byte without a new source', async () => {
 	const oversize = new Uint8Array(PLAYBACK_PREVIEW_MAX_BYTES + 1);

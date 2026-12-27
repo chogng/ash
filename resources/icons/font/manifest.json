@@ -497,7 +497,8 @@
     "snowflake-off": "E1F3",
     "move-to": "E1F4",
     "excel": "E1F5",
-    "file-upload": "E1F6"
+    "file-upload": "E1F6",
+    "shape-comment": "E1F7"
   },
   "sources": {
     "16": {
@@ -991,6 +992,7 @@
       "search-selection": "81322a76f113ba0d3599d8eafab0a3826c6e2d774b9c945ffd340a76796c2bb6",
       "search": "2e8b3d0d2e9aae7257bb988d2ea366e17e68b50f73b5c87ef2f5ab118dca1d30",
       "settings": "5794d138f857e520ecede9dd640898f8a2ca0c3dfb49ed9d553a91940cf42427",
+      "shape-comment": "4bc9aabdfbcfc9b88f630c14f5b07532a8f591b7e62fbbfcaaa01b72d440158f",
       "shape": "bff02eb7b80d24938a9ebce5a7822b668c61af77d15d4641ac8733e7f2c70cce",
       "share": "d917bc087889191d0c51785ed626ec75f5568ad4ecf8b48e5c1846022a99e294",
       "sheet": "d89696c22935140ff50a6be1f8380f39d29fd3ded605230bb710ad2c36e60390",

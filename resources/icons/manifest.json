@@ -2436,6 +2436,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "shape-comment",
+      "files": {
+        "20": "20/shape-comment.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "sheet",
       "files": {
         "20": "20/sheet.svg"

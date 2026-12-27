@@ -357,6 +357,8 @@ export class ChatAttachmentsContentPart extends Disposable {
 		trigger.focus({ preventScroll: true });
 		const preview = this.instantiation.createInstance(ImagePreviewPopup, {
 			name: mediaName(row.part, true), blob: row.blob, url: src,
+			identity: row.part.type === 'resource' ? row.part.resource.toString() : row.source
+				? 'chat:' + JSON.stringify([row.source.sessionId, row.source.threadId, row.source.itemId, row.index]) : undefined,
 		}, trigger, lifetime, undefined, () => {
 			if (row.imagePreview.value === lifetime) row.imagePreview.clear();
 		});

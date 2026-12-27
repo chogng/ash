@@ -39,6 +39,8 @@ import type { ILifecycleService } from '../../../../../services/lifecycle/common
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { Event } from '../../../../../../base/common/event.js';
 import { IScreenshotToolService } from '../../../../screenshotTool/browser/screenshotTool.js';
+import { encodeBase64, VSBuffer } from '../../../../../../base/common/buffer.js';
+import { createImageAttachment } from '../../chatImageUtils.js';
 import { convertBufferToScreenshotVariable } from '../../attachments/chatScreenshotContext.js';
 import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { EditorOption } from '../../../../../../editor/common/config/editorOptions.js';
@@ -108,7 +110,7 @@ import { createChatFileAttachments, getChatTransferFiles, IChatAttachmentResolve
 import { CopyPasteController } from '../../../../../../editor/contrib/dropOrPasteInto/browser/copyPasteController.js';
 import { SuggestController } from '../../../../../../editor/contrib/suggest/browser/suggestController.js';
 import type { ModelReasoningEffort } from '../../../../../services/chat/common/modelCatalog.js';
-import type { ChatContextAttachment, ChatImageCapture, IChatComposerDraft } from '../../../../../services/chat/common/chatContextService.js';
+import type { ChatContextAttachment, ChatDraftMedia, ChatImageCapture, IChatComposerDraft } from '../../../../../services/chat/common/chatContextService.js';
 import type { ModelRef } from '../../../../../services/chat/common/chatService.js';
 import { DesktopSlashCommands, parseSlashCommandInput, SlashCommandCatalog, type SlashCommandInput } from '../../../common/slashCommands.js';
 import { SkillSelectorCatalog } from '../../../common/skillSelectors.js';
@@ -294,7 +296,7 @@ export interface IChatInputPart extends IDisposable {
 	/** Moves the live draft between retained composers for the same conversation. */
 	moveDraftTo(target: Pick<IChatInputPart, 'replaceDraft'>): void;
 	replaceDraft(draft: IChatComposerDraft): void;
-	appendToDraft(text: string): void;
+	appendToDraft(text: string, media?: ChatDraftMedia): void;
 	/** Inserts a source-qualified Skill selector and retains its exact revision for submission. */
 	attachSkill(skill: SkillReference): void;
 	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void;
@@ -590,17 +592,17 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			readImage: draft.readImage,
 			removeFile: id => { this.focus(); draft.removeFile(id); },
 			retryFile: id => { this.focus(); void draft.retryFile(id).catch(error => this.notifications.error(error)); },
-		} : options.stageImages ? {
+		} : {
 			imageAnnotationTarget: () => this.getImageAnnotationTarget(),
-			readImage: async id => (await this.inlineContext.stagedImages.find(image => image.id === id)?.resolve())?.content,
+			readImage: async id => (await this.inlineContext.stagedMedia.find(item => item.id === id)?.resolve())?.content,
 			removeFile: id => {
-				const image = this.inlineContext.stagedImages.find(image => image.id === id);
-				if (!image) return;
+				const item = this.inlineContext.stagedMedia.find(item => item.id === id);
+				if (!item) return;
 				this.focus();
 				this.attachmentModel.delete(id);
-				announceStatus(localize('chat.context.removed', 'Removed {0}', image.name));
+				announceStatus(localize('chat.context.removed', 'Removed {0}', item.name));
 			},
-		} : undefined, instantiationService));
+		}, instantiationService));
 		this.inputToolbar = surface.toolbar;
 		this.inlineActionsToolbar = surface.inlineActionsToolbar;
 		this.inputFooter = surface.footer;
@@ -834,8 +836,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if (context.lifetime === 'source' && !this.synchronizingSourceContext) this.attachmentModel.delete(context.id);
 		}));
 		this._register(this.attachmentModel.onDidChange(() => {
-			if (options.stageImages && !draft) {
-				const files = this.inlineContext.stagedImages.map(({ id, name }) => ({ id, name, status: 'ready' as const }));
+			if (!draft) {
+				const files = this.inlineContext.stagedMedia.map(item => ({
+					id: item.id, name: item.name, status: 'ready' as const, audio: item.kind === 'audio' ? item : undefined,
+				}));
 				this.stagedFiles.render({ files, readOnly: false });
 			}
 			this.draftRevision++;
@@ -1137,7 +1141,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.pasteTarget.addAttachments([attachment]);
 			this.focus();
 		}
-		announceStatus(this.inlineContext.shouldStageImage(attachment)
+		announceStatus(this.inlineContext.shouldStageMedia(attachment)
 			? localize('chat.context.added', 'Added {0}', attachment.name)
 			: localize('chat.context.insertedReference', 'Inserted {0} at the message cursor', attachment.name));
 	}
@@ -1290,6 +1294,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (!current() || !canAttach()) return undefined;
 		return {
 			signal,
+			appendComment: text => {
+				if (current() && canAttach()) this.appendToDraft(text);
+			},
 			accessibleHelp: localize('chat.image.annotationHelp', 'Choose Annotate image to draw in the preview. Use Undo stroke or Cancel annotation to make changes, or Done annotating to add the image to this draft.'),
 			attach: async (file, previewSignal) => {
 				if (!current() || previewSignal.aborted) throw new CancellationError();
@@ -1353,7 +1360,63 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		};
 	}
 
-	appendToDraft(text: string): void {
+	private checkMediaSupport(kinds: readonly string[], preparing = false): void {
+		const image = kinds.includes('image');
+		const audio = kinds.includes('audio');
+		if (!image && !audio) return;
+		const selected = this.state.selectedModelEntry ?? findModelForChatInput(this.state.models, this.state.selectedModel);
+		const candidates = this.state.isAutomaticModel ? this.state.models : selected ? [selected] : [];
+		const known = candidates.filter(entry => entry.inputModalities != null);
+		if (known.some(({ inputModalities }) => (!image || inputModalities?.includes('image')) && (!audio || inputModalities?.includes('audio')))) return;
+		if (!candidates.length || known.length < candidates.length) {
+			// The catalog may still be loading, or a provider may not declare its modalities.
+			if (preparing) this.notifications.warn(localize('chat.media.unknown', 'Model support for these attachments is unknown. Check the model before sending.'));
+			return;
+		}
+		if (image && !known.some(entry => entry.inputModalities?.includes('image'))) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
+		if (image && audio) throw new Error(localize('chat.media.mixed', 'Choose a model that supports both images and audio, or exclude the video soundtrack.'));
+		throw new Error(localize('chat.audio.unsupported', 'Audio input is unavailable. Choose a model that supports audio or remove the audio clip.'));
+	}
+
+	private async appendMediaDraft(text: string, media: ChatDraftMedia): Promise<void> {
+		const lifecycle = this.inputLifecycle.signal;
+		try {
+			if (this.isDisposed || !this.visible || this.state.aiDisabled) throw new CancellationError();
+			if (this.delegate.draft) throw new Error(localize('chat.media.commentUnavailable', 'This composer cannot attach media from comments.'));
+			this.checkMediaSupport([...this.contexts.map(item => item.kind), ...media.kinds], true);
+			await this.attachmentModel.acquireContext(async signal => {
+				const items = await media.capture(signal);
+				const attachments: ChatContextAttachment[] = [];
+				for (const item of items) {
+					if (signal.aborted) throw new CancellationError();
+					if (item.kind === 'image') {
+						attachments.push(await createImageAttachment(item.name, item.bytes, item.mimeType, this.imageResize));
+					} else {
+						const name = item.name;
+						const content = 'data:audio/wav;base64,' + encodeBase64(VSBuffer.wrap(item.bytes));
+						attachments.push({ id: 'audio:' + generateUuid(), kind: 'audio', name, resolve: async () => ({ kind: 'audio', name, content }) });
+					}
+				}
+				if (media.kinds.some(kind => !attachments.some(item => item.kind === kind))) throw new Error(localize('chat.media.empty', 'No media could be extracted for this comment.'));
+				return attachments;
+			}, lifecycle, (attachments, signal) => {
+				if (this.isDisposed || !this.visible || this.state.aiDisabled) throw new CancellationError();
+				this.checkMediaSupport([...this.contexts, ...attachments].map(item => item.kind));
+				// Add both parts only once extraction succeeds and the original draft still owns the operation.
+				this.acceptingContext = true;
+				try {
+					const names = attachments.length > 1 || attachments[0]?.kind === 'audio' ? attachments.map(item => item.name).join(' · ') + '\n' : '';
+					this.appendToDraft(names ? text.trimEnd() + '\n' + names : text);
+					return this.pasteTarget.addAttachments(attachments, signal);
+				} finally { this.acceptingContext = false; }
+			});
+		} catch (error) {
+			if (!this.isDisposed && !lifecycle.aborted && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		}
+	}
+
+	appendToDraft(text: string, media?: ChatDraftMedia): void {
+		if (media) { void this.appendMediaDraft(text, media); return; }
 		const previous = this.input.value;
 		const suffix = previous ? `\n\n${text}` : text;
 		if (suffix) {
@@ -1409,7 +1472,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			const references: ChatContextAttachment[] = [];
 			const legacyReferences: ChatContextAttachment[] = [];
 			for (const attachment of contexts) {
-				if (attachment.reference || this.inlineContext.shouldStageImage(attachment)) references.push(attachment);
+				if (attachment.reference || this.inlineContext.shouldStageMedia(attachment)) references.push(attachment);
 				else legacyReferences.push(attachment);
 			}
 			this.setReferenceState(references);
@@ -1490,8 +1553,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				}
 				return;
 			}
-			if ((input.kind === 'message' && options?.sideChat || input.kind === 'command' && input.binding.origin === 'client') && !this.supportsImages() && contexts.some(attachment => attachment.kind === 'image')) {
-				throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
+			if (input.kind === 'message' || input.kind === 'command' && input.binding.origin === 'client') {
+				try { this.checkMediaSupport(contexts.map(attachment => attachment.kind)); }
+				catch (error) { this.notifications.error(toErrorMessage(error)); return; }
 			}
 			if (options?.sideChat || input.kind === 'command' && input.binding.origin === 'client') {
 				const widget = this.executionContext().widget;
@@ -1509,10 +1573,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			}
 			if (input.kind === 'command' && input.binding.origin === 'server') {
 				await this.submit(draft, textRevision, lifecycle, () => this.delegate.executeServerCommand!({ name: input.command.name, argumentsText: input.argumentsText }, lifecycle));
-				return;
-			}
-			if (!this.supportsImages() && contexts.some(attachment => attachment.kind === 'image')) {
-				this.notifications.error(localize('chat.image.unsupported', 'The selected model does not support images'));
 				return;
 			}
 			await this.submit(draft, textRevision, lifecycle, async () => {
@@ -1797,6 +1857,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		// a layout before the enclosing pane finishes its visibility changes.
 		if (!visible) {
 			this.invalidatePendingInput();
+			this.stagedFiles.pause();
 			this.contextUsageWidget?.hide();
 			this.permissionWidget?.hide();
 			this.workspaceWidget?.hide();
@@ -2315,7 +2376,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	public supportsImages(): boolean {
 		if (this.state.isAutomaticModel) return true;
-		const selected = findModelForChatInput(this.state.models, this.state.selectedModel);
+		const selected = this.state.selectedModelEntry ?? findModelForChatInput(this.state.models, this.state.selectedModel);
 		return selected?.inputModalities == null || selected.inputModalities.includes('image');
 	}
 
@@ -2776,7 +2837,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 }
 
-type StagedFile = IChatInputDraft['files'][number] | { readonly id: string; readonly name: string; readonly status: 'preparing'; readonly error?: undefined; };
+type StagedFile = (IChatInputDraft['files'][number] & { readonly audio?: ChatContextAttachment; }) | { readonly id: string; readonly name: string; readonly status: 'preparing'; readonly error?: undefined; };
 
 interface StagedFileActions {
 	readImage?(id: string): Promise<Blob | string | undefined>;
@@ -2788,7 +2849,7 @@ interface StagedFileActions {
 /** Keeps local preview controls stable as the provider updates upload state. */
 class StagedFileList extends Disposable {
 	private readonly list: HTMLElement;
-	private readonly rows = this._register(new DisposableMap<string, StagedFileRow>());
+	private readonly rows = this._register(new DisposableMap<string, StagedFileRow | StagedAudioRow>());
 
 	constructor(
 		private readonly form: HTMLFormElement,
@@ -2808,7 +2869,7 @@ class StagedFileList extends Disposable {
 		}));
 	}
 
-	render(draft: Pick<IChatInputDraft, 'files' | 'readOnly'> | undefined): void {
+	render(draft: { readonly files: readonly StagedFile[]; readonly readOnly: boolean; } | undefined): void {
 		const files = draft?.files ?? [];
 		const ids = new Set(files.map(file => file.id));
 		for (const id of this.rows.keys()) {
@@ -2816,7 +2877,9 @@ class StagedFileList extends Disposable {
 		}
 		let next = this.list.firstElementChild;
 		for (const file of files) {
-			const row = this.rows.get(file.id) ?? this.rows.set(file.id, new StagedFileRow(this.list.ownerDocument, file, this.instantiation, this.actions));
+			const row = this.rows.get(file.id) ?? this.rows.set(file.id, 'audio' in file && file.audio
+				? new StagedAudioRow(this.list.ownerDocument, file.audio, this.actions)
+				: new StagedFileRow(this.list.ownerDocument, file, this.instantiation, this.actions));
 			if (row.domNode !== next) this.list.insertBefore(row.domNode, next);
 			next = row.domNode.nextElementSibling;
 			row.update(file, draft?.readOnly === true);
@@ -2837,11 +2900,41 @@ class StagedFileList extends Disposable {
 		});
 	}
 
+	pause(): void {
+		for (const player of this.list.querySelectorAll('audio')) if (!player.paused) player.pause();
+	}
+
 	private updateVisibility(): void {
 		const hasFiles = this.list.firstElementChild !== null;
 		this.list.hidden = !hasFiles;
 		this.form.classList.toggle('has-staged-files', hasFiles);
 	}
+}
+
+class StagedAudioRow extends Disposable {
+	readonly domNode: HTMLElement;
+	private readonly remove: Button;
+
+	constructor(document: Document, item: ChatContextAttachment, actions?: StagedFileActions) {
+		super();
+		const audio = h(document, 'audio', { attributes: { 'aria-label': item.name, controls: '', preload: 'metadata' } });
+		this.domNode = h(document, 'div', { className: 'ash-chat-staged-file audio', attributes: { role: 'listitem' } },
+			h(document, 'span', {}, item.name), audio);
+		this.remove = this._register(new Button(this.domNode, {
+			label: localize('chat.input.removeFile', 'Remove {0}', item.name), icon: Lxicon.close, iconOnly: true, presentation: 'quiet',
+			onClick: () => actions?.removeFile?.(item.id),
+		}));
+		void item.resolve().then(({ content }) => {
+			if (!this.isDisposed && content.startsWith('data:audio/wav;base64,')) audio.src = content;
+		}, () => { /* A failed snapshot remains removable. Submission reports the error. */ });
+		this._register(toDisposable(() => {
+			if (!audio.paused) audio.pause();
+			audio.removeAttribute('src');
+			this.domNode.remove();
+		}));
+	}
+
+	update(_file: StagedFile, readOnly: boolean): void { this.remove.enabled = !readOnly; }
 }
 
 class StagedFileRow extends Disposable {

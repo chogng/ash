@@ -68,7 +68,7 @@ export class SessionsEditorService extends EditorService {
 			lifetime.add(toDisposable(() => window.URL.revokeObjectURL(url)));
 			const anchor = isHTMLElement(trigger) && trigger !== document.body && trigger.isConnected
 				? trigger : { x: window.innerWidth / 2, y: window.innerHeight / 2, width: 0, height: 0 };
-			const popup = this.instantiation.createInstance(ImagePreviewPopup, { name, url, blob }, anchor, lifetime, undefined, close);
+			const popup = this.instantiation.createInstance(ImagePreviewPopup, { name, url, blob, identity: input.resource.toString() }, anchor, lifetime, undefined, close);
 			if (!popup.show()) close();
 		} catch (error) {
 			if (lifetime.isDisposed) return;

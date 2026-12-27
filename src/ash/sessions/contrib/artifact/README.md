@@ -105,6 +105,8 @@ Slides 和聊天时间线共用 [IndexRail](../../../workbench/contrib/indexRail
 
 [SlidesTools](../slides/browser/slidesTools.ts) 在浮动工具栏注册文本、媒体、表格、形状和「询问 Ash」。形状主按钮沿用上次选择，展开按钮打开四列网格。工具提示从已注册的快捷键读取按键。媒体菜单可插入图片、视频、视频链接或其他画布作品的静态快照。放映时点击视频链接会在外部打开网址。「询问 Ash」将选中内容或当前页的文字放入对话草稿。
 
+[Comments](../../../workbench/contrib/comments/browser/resourceComments.ts) 提供评论列表、回复、解决和标记显隐。画布把评论保存在图形、页面或画布坐标上，Sheets 按工作表和单元格保存，Docs 沿用文档内的文本锚点和侧栏。选择「询问 Ash」会把当前评论或全部未解决的评论连同对应位置加入聊天草稿。发布评论不会发送消息。
+
 同一编辑器的工具栏和右键菜单共用编辑器作用域的 `ArtifactKindContext`，执行命令时传入来源编辑器。跨入口命令可在 `.contribution.ts` 中通过 `Action2.menu` 注册到 `Menus.ArtifactFloatingToolbar` 和 `Menus.ArtifactContext`，用上下文键控制显隐和可用状态。
 
 画布装配层通过 `CanvasEditorContributionFactory.floatingToolbarMenuId` 指定菜单入口。基座按可用宽度排列已注册的动作，优先保留编辑工具。放不下的动作和次要操作共用一个「更多操作」菜单。组合按钮的选项和 `ToolBarMenu` 在菜单中显示为子菜单。

@@ -15,8 +15,8 @@ export interface ResolvedChatContext {
 	readonly chatReference?: { readonly sessionId: string; readonly threadId: string; };
 	/** UTF-16 offsets in the untrimmed submitted text, replacing the visible attachment label. */
 	readonly reference?: { readonly start: number; readonly end: number; };
-	/** Images hold a URL; instructions hold an authorized backend path; tool selections hold a JSON array of disabled names. */
-	readonly kind?: 'image' | 'instruction' | 'toolSelection';
+	/** Images and audio hold a URL; instructions hold an authorized backend path; tool selections hold a JSON array of disabled names. */
+	readonly kind?: 'image' | 'audio' | 'instruction' | 'toolSelection';
 }
 
 export interface ChatContextAttachment {
@@ -73,7 +73,17 @@ export async function resolveChatContextAttachment(attachment: ChatContextAttach
 	return { ...snapshot, ...(localAttachment ? { localAttachment } : {}), ...(sourceUrl ? { sourceUrl } : {}), ...(attachment.reference ? { reference: attachment.reference } : {}) };
 }
 
-/** A host-owned producer borrows the destination draft's cancellation signal. */
+/** Audio captures use PCM WAV. Image bytes retain their declared encoding. */
+export type ChatDraftMediaItem =
+	| { readonly kind: 'image'; readonly name: string; readonly mimeType: 'image/png' | 'image/jpeg'; readonly bytes: Uint8Array; }
+	| { readonly kind: 'audio'; readonly name: string; readonly bytes: Uint8Array; };
+
+/** The composer checks the selected model before starting a capture and owns its cancellation. */
+export interface ChatDraftMedia {
+	readonly kinds: readonly ChatDraftMediaItem['kind'][];
+	capture(signal: AbortSignal): Promise<readonly ChatDraftMediaItem[]>;
+}
+
 export type ChatImageCapture = (signal: AbortSignal) => Promise<VSBuffer | undefined>;
 
 /** A Chat view that accepts context from another Workbench contribution. */

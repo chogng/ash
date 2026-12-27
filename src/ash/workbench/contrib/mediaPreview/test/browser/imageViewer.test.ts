@@ -6,6 +6,121 @@ suite('Built-in image viewer', () => {
 	const browser = useBrowserTests();
 	browser.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
+	for (const kind of ['audio', 'video'] as const) test(kind + ' comments seek to a range and include it in the draft', async () => {
+		const { page } = browser;
+		await page.goto('/imagePreview.html');
+		await page.evaluate(kind => window.imagePreviewFixture.openPlayer(kind), kind);
+		const dialog = page.getByRole('dialog', { name: 'Comments', exact: true });
+		await page.getByRole('button', { name: 'Show all comments' }).click();
+		await dialog.getByRole('button', { name: 'Add comment' }).click();
+		if (kind === 'video') {
+			const rect = (await page.locator('.ash-comment-placement').boundingBox())!;
+			await page.mouse.move(rect.x + rect.width / 4, rect.y + rect.height / 4);
+			await page.mouse.down();
+			await page.mouse.move(rect.x + rect.width * .75, rect.y + rect.height * .75);
+			await page.mouse.up();
+		}
+		await dialog.getByRole('spinbutton').fill('0.75');
+		const input = dialog.getByRole('textbox', { name: 'Comment text' });
+		await input.fill('Trim this part');
+		await input.press('Enter');
+		const marker = page.getByRole('button', { name: /Comments at 00:00.250 – 00:00.750/ });
+		await expect(marker).toBeVisible();
+		const area = page.locator('.ash-media-preview-viewport .ash-comment-area');
+		if (kind === 'video') await expect(area).toBeVisible();
+		await page.locator(kind).evaluate((player: HTMLMediaElement) => {
+			player.currentTime = .9;
+			player.dispatchEvent(new Event('seeked'));
+		});
+		await expect(area).toHaveCount(0);
+		await marker.click();
+		if (kind === 'video') await expect(area).toBeVisible();
+		await expect(page.locator('body')).not.toHaveAttribute('data-capture');
+		if (kind === 'video') await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+		await dialog.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+		await expect(page.locator('body')).toHaveAttribute('data-draft', /00:00.250 – 00:00.750[\s\S]+Trim this part/);
+		const full = { kind: 'image', width: 64, height: 48 };
+		expect(JSON.parse((await page.locator('body').getAttribute('data-media'))!)).toEqual(kind === 'audio'
+			? [{ kind: 'audio', duration: .5, audible: true }]
+			: [full, { kind: 'image', width: 32, height: 24 }, full, full]);
+		expect(await page.locator(kind).evaluate((player: HTMLMediaElement) => player.currentTime)).toBeCloseTo(.25, 2);
+	});
+
+	test('Batch audio capture clips point comments at the media boundary and skips resolved ranges', async () => {
+		const { page } = browser;
+		await page.goto('/imagePreview.html');
+		await page.evaluate(() => window.imagePreviewFixture.openPlayer('audio'));
+		const dialog = page.getByRole('dialog', { name: 'Comments', exact: true });
+		const all = page.getByRole('button', { name: 'Show all comments' });
+		const post = async (comment: string, end?: number) => {
+			await all.click();
+			await dialog.getByRole('button', { name: 'Add comment' }).click();
+			if (end) await dialog.getByRole('spinbutton').fill(String(end));
+			const input = dialog.getByRole('textbox', { name: 'Comment text' });
+			await input.fill(comment);
+			await input.press('Enter');
+		};
+		await post('Old range', .5);
+		await page.getByRole('button', { name: /^Comments at/ }).click();
+		await dialog.getByRole('button', { name: 'Resolve thread' }).click();
+		await post('Check the onset');
+		await post('Review this phrase', .75);
+		await expect(page.locator('body')).not.toHaveAttribute('data-capture');
+		await all.click();
+		await dialog.getByRole('button', { name: 'Ask Ash about open comments' }).click();
+		await expect(page.locator('body')).toHaveAttribute('data-draft', /Check the onset[\s\S]*Review this phrase/);
+		await expect(page.locator('body')).not.toHaveAttribute('data-draft', /Old range/);
+		expect(JSON.parse((await page.locator('body').getAttribute('data-media'))!)).toEqual([
+			{ kind: 'audio', duration: 1, audible: true }, { kind: 'audio', duration: .5, audible: true },
+		]);
+	});
+
+	test('image comments follow the image, survive reopening and stay out of other previews', async () => {
+		const { page } = browser;
+		await page.goto('/imagePreview.html');
+		await page.evaluate(() => window.imagePreviewFixture.open('png'));
+		const all = page.getByRole('button', { name: 'Show all comments' });
+		const dialog = page.getByRole('dialog', { name: 'Comments', exact: true });
+		await all.click();
+		await dialog.getByRole('button', { name: 'Add comment' }).click();
+		const overlay = page.locator('.ash-comment-placement');
+		await expect(overlay).toBeFocused();
+		const box = (await overlay.boundingBox())!;
+		await page.mouse.move(box.x + box.width * .25, box.y + box.height * .25);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * .75, box.y + box.height * .75);
+		await page.mouse.up();
+		const input = dialog.getByRole('textbox', { name: 'Comment text' });
+		await expect(input).toBeFocused();
+		await input.fill('Soften this area');
+		await input.press('Escape');
+		await all.click();
+		await dialog.getByRole('button', { name: 'Resume draft' }).click();
+		await expect(input).toHaveValue('Soften this area');
+		await input.press('Enter');
+		const marker = page.getByRole('button', { name: /^Comments at/ });
+		await expect(marker).toBeVisible();
+		expect((await page.locator('.ash-comment-area').boundingBox())!.width).toBeCloseTo(box.width / 2, -1);
+		await page.evaluate(() => window.imagePreviewFixture.open('svg'));
+		await expect(marker).toHaveCount(0);
+		await page.evaluate(() => window.imagePreviewFixture.open('png'));
+		await marker.click();
+		await expect(dialog).toContainText('Soften this area');
+		await expect(page.locator('body')).not.toHaveAttribute('data-draft');
+		await dialog.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+		await expect(page.locator('body')).toHaveAttribute('data-draft', /product.png[\s\S]+Soften this area/);
+		await expect(page.locator('body')).toHaveAttribute('data-capture', /^[1-9]\d*$/);
+		await dialog.getByRole('button', { name: 'Resolve thread' }).click();
+		await expect(marker).toHaveCount(0);
+		await all.click();
+		await dialog.getByRole('article').getByRole('button').click();
+		await dialog.getByRole('button', { name: 'Reopen thread' }).click();
+		await expect(marker).toHaveCount(1);
+		await marker.click();
+		await dialog.getByRole('button', { name: 'Delete comment' }).click();
+		await expect(marker).toHaveCount(0);
+	});
+
 	test('opens browser-native formats without an extension package and shows their metadata', async () => {
 		const { page } = browser;
 		await page.goto('/imagePreview.html');

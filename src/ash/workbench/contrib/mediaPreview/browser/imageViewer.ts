@@ -39,8 +39,8 @@ const zoomLevels = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.5, 2, 3, 4
 export class ImageViewer extends Disposable {
 	/** Mounting surface. Hosts may place and size it, but must use semantic methods for content. */
 	public readonly domNode: HTMLElement;
-	private readonly imageDomNode: HTMLImageElement;
-	private readonly media: HTMLElement;
+	readonly imageDomNode: HTMLImageElement;
+	readonly media: HTMLElement;
 	private readonly pending = this._register(new MutableDisposable());
 	private readonly wheelZoomFrame: AnimationFrameScheduler;
 	private readonly wheelZoomIdle = this._register(new RunOnceScheduler(() => this.finishWheelZoom(), 120));

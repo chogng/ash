@@ -1544,6 +1544,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 			const image = text.indexOf('image.png');
 			const last = text.lastIndexOf('log.txt');
 			const contexts = [
+				{ name: 'clip.wav', content: 'data:audio/wav;base64,captured', kind: 'audio' as const },
 				{ name: 'log.txt', content: 'Second captured version', reference: { start: last, end: last + 7 } },
 				{ name: 'image.png', content: 'data:image/png;base64,captured', kind: 'image' as const, reference: { start: image, end: image + 9 } },
 				{ name: 'log.txt', content: 'First captured version', reference: { start: first, end: first + 7 } },
@@ -1552,6 +1553,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 			const requests = route === 'start' ? f.starts : route === 'queue' ? f.queues : f.steers;
 			assert.equal(requests.length, 1);
 			assert.deepEqual(requests[0].input, [
+				{ type: 'audio', url: 'data:audio/wav;base64,captured' },
 				{ type: 'text', text: route === 'queue' ? '/plan  \nBefore🙂 ' : ' \nBefore🙂 ' },
 				{ type: 'context', name: 'log.txt', content: 'First captured version' },
 				{ type: 'text', text: '\nBetween ' },

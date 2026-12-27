@@ -58,7 +58,7 @@ import { Button } from '../../../../../base/browser/ui/button/button.js';
 import type { IChatSessionHistoryStatus } from '../../../../../platform/chat/common/chatSessionHistory.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import type { ChatContextAttachment, ChatImageCapture } from '../../../../services/chat/common/chatContextService.js';
+import type { ChatContextAttachment, ChatDraftMedia, ChatImageCapture } from '../../../../services/chat/common/chatContextService.js';
 import { extractSelection, type IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import type { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -685,8 +685,8 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		if (taskCommand) this.model.selectAgent?.(undefined, taskCommand);
 	}
 
-	appendToDraft(text: string): void {
-		this.input.appendToDraft(text);
+	appendToDraft(text: string, media?: ChatDraftMedia): void {
+		this.input.appendToDraft(text, media);
 	}
 
 	private canAddSelectionToChat(): boolean {

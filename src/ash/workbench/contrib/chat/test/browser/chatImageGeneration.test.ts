@@ -288,6 +288,32 @@ suite('Chat image generation', () => {
 		await expect(images.last()).toBeInViewport({ ratio: 1 });
 	});
 
+	test('generated image comments stay in the image popup and reopen with the same image', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sentImageViewer&workbench');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showImageGeneration('success', 2));
+		const preview = page.locator('.ash-chat-media-preview-trigger').first();
+		await preview.press('Enter');
+		const popup = page.locator('.ash-image-preview-popup');
+		await expect(popup.locator('.ash-image-viewer-image')).toBeVisible();
+		await expect(popup.locator('.ash-comments-trigger')).toBeVisible();
+		await popup.getByRole('button', { name: 'Show all comments' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Comments', exact: true });
+		await dialog.getByRole('button', { name: 'Add comment' }).click();
+		await popup.locator('.ash-comment-placement').press('Enter');
+		const input = dialog.getByRole('textbox', { name: 'Comment text' });
+		await input.fill('Adjust the contrast');
+		await dialog.getByRole('button', { name: 'Post comment' }).click();
+		const marker = popup.getByRole('button', { name: /^Comments at/ });
+		await expect(marker).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(popup).toHaveCount(0);
+		await preview.press('Enter');
+		await expect(marker).toBeVisible();
+		await marker.click();
+		await expect(dialog).toContainText('Adjust the contrast');
+	});
+
 	test('the gallery returns focus to the paged image after closing its popup', async () => {
 		const { page, info } = browserTests;
 		await page.goto('/chatTranscript.html?sentImageViewer&workbench&locale=zh-CN');

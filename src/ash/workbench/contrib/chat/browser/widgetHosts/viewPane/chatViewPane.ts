@@ -34,7 +34,7 @@ import {
 import { ChatConfiguration } from '../../../common/constants.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
-import type { ChatContextAttachment, ChatImageCapture, IChatContextTarget } from '../../../../../services/chat/common/chatContextService.js';
+import type { ChatContextAttachment, ChatDraftMedia, ChatImageCapture, IChatContextTarget } from '../../../../../services/chat/common/chatContextService.js';
 import type { IOpenAgentsWindowOptions } from '../../../../../../platform/native/common/nativeHost.js';
 import type { TabListOptions } from '../../../../../../base/browser/ui/tablist/tabList.js';
 import { onUnexpectedError } from '../../../../../../base/common/errors.js';
@@ -435,12 +435,12 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		return this.activePane.startVoiceConversation();
 	}
 
-	public appendToDraft(text: string): void {
+	public appendToDraft(text: string, media?: ChatDraftMedia): void {
 		this.ensureConversationForVisibleChat();
 		if (!this.activePane) {
 			throw new Error('Chat has no active composer');
 		}
-		this.activePane.appendToDraft(text);
+		this.activePane.appendToDraft(text, media);
 	}
 
 	public acceptInput(value?: string): Promise<void> {

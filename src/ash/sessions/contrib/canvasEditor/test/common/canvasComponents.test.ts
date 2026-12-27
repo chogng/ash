@@ -13,6 +13,23 @@ function main(children: readonly CanvasShape[] = [text()]): Frame { return { id:
 function find<T extends CanvasShape = Frame>(model: CanvasModel, id: string): T { return flattenCanvasShapes(model.value.shapes).find(shape => shape.id === id) as T; }
 function roundTrip(model: CanvasModel): void { assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value); }
 
+test('Design comments are local to a component or its instance', () => {
+	using model = new CanvasModel();
+	const commands = new DocumentCommands(model);
+	const message = { id: generateUuid(), body: 'Adjust the component', createdAt: 1 };
+	const source = { ...main([{ ...text(), comments: [message] }]), comments: [message] };
+	model.applyEdit([source]);
+	const id = commands.components.createInstance(source.id)!;
+	const instance = find(model, id);
+	assert.equal(instance.comments, undefined);
+	assert.equal(instance.children[0].comments, undefined);
+	const response = { ...message, id: generateUuid(), body: 'Adjust the instance' };
+	commands.updateShape({ ...instance, comments: [response], commentsResolved: true });
+	assert.deepEqual(find(model, source.id).comments, [message]);
+	assert.deepEqual(find(model, id).comments, [response]);
+	roundTrip(model);
+});
+
 test('Design components propagate main edits while overrides, stable IDs and undo survive save', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model); const source = main();
 	model.applyEdit([source]);

@@ -606,7 +606,7 @@ export class ImageAttachmentWidget extends AbstractChatAttachmentWidget {
 			this.preview.value = resources;
 			source.element.focus({ preventScroll: true });
 			const preview = instantiation.createInstance(ImagePreviewPopup,
-				{ name: attachment.name, blob: image, url: thumbnail.src }, source.element, resources, options.imageAnnotationTarget?.(),
+				{ name: attachment.name, blob: image, url: thumbnail.src, identity: attachment.resource?.toString() ?? 'attachment:' + attachment.id }, source.element, resources, options.imageAnnotationTarget?.(),
 				() => { if (this.preview.value === resources) this.preview.clear(); });
 			if (preview.show()) this.opened.fire();
 			else this.preview.clear();

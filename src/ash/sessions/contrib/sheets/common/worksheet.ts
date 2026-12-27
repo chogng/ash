@@ -1,3 +1,4 @@
+import { isCommentThread, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { deleteDropdownLines, validDropdowns, type SheetDropdown } from './sheetDropdowns.js';
 import { validNumberFormat, validNumberSettings, type CellNumberFormat } from './numberFormats.js';
@@ -125,6 +126,7 @@ export interface Worksheet {
 	hidden?: boolean;
 	rows: string[][];
 	formats: Record<string, number>;
+	comments?: Record<string, ResourceCommentThread>;
 	colors?: Record<string, CellColors>;
 	numberFormats?: Record<string, CellNumberFormat>;
 	/** Thin automatic borders need only their side bits in formats. */
@@ -185,6 +187,11 @@ export function isWorkbook(value: unknown): value is Workbook {
 			&& (sheet.dropdowns === undefined || validDropdowns(sheet.dropdowns, maxSheetCells))
 			&& (sheet.conditionalFormats === undefined || Array.isArray(sheet.conditionalFormats)
 				&& sheet.conditionalFormats.every(rule => validConditionalFormat(rule, maxSheetCells)))
+			&& (sheet.comments === undefined || isRecord(sheet.comments) && !Array.isArray(sheet.comments)
+				&& Object.entries(sheet.comments).every(([key, thread]) => {
+					const address = parseAddress(key);
+					return address && cellName(address) === key && (address.row + 1) * (address.column + 1) <= maxSheetCells && isCommentThread(thread);
+				}))
 			&& Object.entries(formats).every(([key, flags]) => parseAddress(key) && isCellFormat(flags))
 			&& (sheet.borderStyles === undefined || isRecord(sheet.borderStyles)
 				&& Object.entries(sheet.borderStyles).every(([key, borders]) => validBorders(borders, formats[key])))
@@ -309,6 +316,7 @@ function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: n
 		dynamic.inputs = shiftCells(dynamic.inputs);
 	}
 	sheet.formats = shiftCells(sheet.formats);
+	if (sheet.comments) sheet.comments = shiftCells(sheet.comments);
 	if (sheet.colors) sheet.colors = shiftCells(sheet.colors);
 	if (sheet.numberFormats) sheet.numberFormats = shiftCells(sheet.numberFormats);
 	if (sheet.borderStyles) sheet.borderStyles = shiftCells(sheet.borderStyles);

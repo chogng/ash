@@ -23,6 +23,24 @@
 	min-height: 0;
 }
 
+.ash-canvas-place-comment {
+	position: absolute;
+	inset: 0;
+	cursor: crosshair;
+
+	> span {
+		position: absolute;
+		top: 20%;
+		left: 50%;
+		transform: translateX(-50%);
+		padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+		background: var(--ash-menu-background);
+		box-shadow: 0 2px 8px var(--ash-widget-shadow);
+		border-radius: var(--ash-cornerRadius-medium);
+		font-size: var(--ash-fontSize-label1);
+	}
+}
+
 /* Canvas input keeps focus without framing the entire drawing surface. */
 .ash-sessions-design-stage > .ash-canvas-viewport.focused {
 	outline: none;

@@ -34,6 +34,9 @@ import { IChatWidgetService, type IChatWidget, type IWorkspacePickerItem } from 
 import { OpenWorkspacePickerAction } from '../../../src/ash/workbench/contrib/chat/browser/actions/chatExecuteActions.js';
 import { ChatContextContributions, ChatReferenceContextContribution } from '../../../src/ash/workbench/contrib/chat/browser/actions/chatContext.js';
 import { ChatReferenceAttachmentWidgetContribution } from '../../../src/ash/workbench/contrib/chat/browser/attachments/chatReferenceAttachmentWidget.contribution.js';
+import { captureTimedComments } from '../../../src/ash/workbench/contrib/mediaPreview/browser/mediaCommentCapture.js';
+import audioFixture from '../../../crates/utils/audio/tests/fixtures/tone.wav?url';
+import videoFixture from '../../smoke/fixtures/media-preview.webm?url';
 import { startImageEditorFixture } from './imageEditorFixture.js';
 import { registerTestCodeEditorFeatures } from '../codeEditorFeatures.js';
 const codeFeatures = registerTestCodeEditorFeatures();
@@ -193,6 +196,7 @@ import { setHoverDelegate } from '../../../src/ash/base/browser/ui/hover/hoverDe
 
 declare global {
 	interface Window { ashChatInputIntegration: {
+		appendCommentMedia(kind: 'video' | 'audio'): Promise<void>;
 		retireContextProviders(): void;
 		setWorkspaceContext(value: string): void;
 		contextProviderOpens(): number;
@@ -1439,6 +1443,15 @@ window.ashChatInputIntegration = {
 	},
 	releaseSymbolSearch: query => { const release = symbolWaiters.get(query)!; symbolWaiters.delete(query); release(); },
 	appendToDraft: text => part.appendToDraft(text),
+	appendCommentMedia: async kind => {
+		models = models.map(entry => ({ ...entry, inputModalities: ['text', 'image', 'audio'] }));
+		renderModels();
+		const video = kind === 'video';
+		const blob = await (await fetch(video ? videoFixture : audioFixture)).blob();
+		part.appendToDraft('Check the selection\n', captureTimedComments(document, blob, video ? 2 : 1,
+			[{ time: .25, end: .75, area: video ? { x: .1, y: .2, width: .5, height: .5 } : undefined }], video, false));
+		await part.attachmentModel.resolvePendingContext();
+	},
 	restoreCapturedDraft: async () => { const captured = await part.captureDraft(); if (captured) { captured.clear(); part.restoreDraft(captured.draft); } return captured?.draft.text; },
 	setImageCapability: capability => { models = models.map(entry => ({ ...entry, inputModalities: capability === 'unknown' ? null : capability === 'text' ? ['text'] : ['text', 'image'] })); renderModels(); modelChanged.fire(); },
 	releaseContextSearch: query => { const release = contextSearchWaiters.get(query)!; contextSearchWaiters.delete(query); release(); },

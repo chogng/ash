@@ -7,12 +7,57 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
+import { ArtifactWorkspaceId } from '../../../artifact/common/artifactWorkspace.js';
 
 test('Canvas rejects files saved in the retired prototype workspace', () => {
 	const document = documentFromShapes([]);
 	const file = JSON.parse(serializeCanvasDocument(document));
 	file.artifacts[document.artifactId].mode = 'prototype';
 	assert.throws(() => parseCanvasDocument(JSON.stringify(file)), /Invalid Artifacts document mode/u);
+});
+
+test('Canvas comment positions survive ordinary edits, serialization and undo', () => {
+	using model = new CanvasModel(ArtifactWorkspaceId.Design);
+	const pin = { id: generateUuid(), point: { x: 42, y: -30 }, thread: { messages: [{ id: generateUuid(), createdAt: 123, body: 'More room' }] } };
+	model.setCommentPins([pin]);
+	new DocumentCommands(model).addShape('ellipse', { x: 0, y: 0 });
+	const saved = serializeCanvasDocument(model.value);
+	assert.deepEqual(parseCanvasDocument(saved).commentPins, [pin]);
+	assert.equal(Object.isFrozen(model.value.commentPins![0].point), true);
+	model.undo();
+	assert.deepEqual(model.value.commentPins, [pin]);
+	model.undo();
+	assert.equal(model.value.commentPins, undefined);
+	const file = JSON.parse(saved);
+	file.artifacts[model.value.artifactId].commentPins.push(pin);
+	assert.throws(() => parseCanvasDocument(JSON.stringify(file)));
+});
+
+test('Slides shape comments follow their object through save, reload and undo without copying to duplicates', () => {
+	using model = new CanvasModel(ArtifactWorkspaceId.Slides);
+	const commands = new DocumentCommands(model);
+	const page = commands.addFrame({ x: 320, y: 240 });
+	const id = commands.addShape('rectangle', { x: 200, y: 180 });
+	const shape = () => flattenCanvasShapes(model.value.shapes).find(item => item.id === id)!;
+	const message = { id: generateUuid(), body: 'Move this to the left.', createdAt: Date.now() };
+	commands.updateShape({ ...shape(), comments: [message] });
+	commands.updateGeometry(shape(), 'x', 30);
+	const saved = serializeCanvasDocument(model.value);
+	model.replace(parseCanvasDocument(saved));
+	assert.deepEqual(shape().comments, [message]);
+	assert.equal(shape().x, 30);
+	assert.equal(Object.isFrozen(shape().comments![0]), true);
+	commands.duplicate(new Set([page]));
+	assert.equal(flattenCanvasShapes(model.value.shapes).filter(s => s.comments?.length).length, 1);
+	commands.removeShapes(new Set([id]));
+	assert.equal(shape(), undefined);
+	model.undo();
+	assert.deepEqual(shape().comments, [message]);
+	for (const invalid of [null, [{ ...message, body: '  ' }], [message, message], [{ ...message, createdAt: 'yesterday' }]]) {
+		const file = JSON.parse(saved);
+		file.artifacts[model.value.artifactId].objects[id].comments = invalid;
+		assert.throws(() => parseCanvasDocument(JSON.stringify(file)), TypeError);
+	}
 });
 
 test('Canvas arrows track object bounds through edits, copies, deletion and reload', () => {

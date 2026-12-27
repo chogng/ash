@@ -1,3 +1,6 @@
+import { setARIAContainer } from '../../../../../../base/browser/ui/aria/aria.js';
+import { IChatSessionNavigationService } from '../../../../../services/chat/common/chatSessionNavigationService.js';
+import type { ChatDraftMedia } from '../../../../../services/chat/common/chatContextService.js';
 import { Event, Emitter } from '../../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
@@ -25,6 +28,9 @@ import { IEditorService } from '../../../../../services/editor/common/editorServ
 import { IStatusbarService, StatusbarAlignment } from '../../../../../services/statusbar/browser/statusbar.js';
 import { registerTestComponentServices } from '../../../../../test/common/testEditorServices.js';
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
+import audioFixture from '../../../../../../../../crates/utils/audio/tests/fixtures/tone.wav?url';
+import videoFixture from '../../../../../../../../test/smoke/fixtures/media-preview.webm?url';
+import { MediaPreview } from '../../../browser/mediaPreview.js';
 import { ImagePreviewEditor } from '../../../browser/imagePreviewEditor.js';
 import { MediaPreviewStatusBarContribution } from '../../../browser/mediaPreviewStatusBar.js';
 import { ImagePreviewConfiguration } from '../../../common/mediaPreview.js';
@@ -33,7 +39,26 @@ import { WebWorkerService } from '../../../../../../platform/webWorker/browser/w
 import '../../../browser/mediaPreview.contribution.js';
 
 const resources = new DisposableStore();
+resources.add(setARIAContainer(document.body));
 const services = resources.add(new InstantiationService());
+services.registerInstance(IChatSessionNavigationService, {
+	appendToActiveDraft: async (text: string, capture?: ChatDraftMedia) => {
+		const items = await capture?.capture(new AbortController().signal) ?? [];
+		document.body.dataset.media = JSON.stringify(await Promise.all(items.map(async item => {
+			const blob = new Blob([new Uint8Array(item.bytes)]);
+			if (item.kind === 'audio') {
+				const buffer = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await blob.arrayBuffer());
+				return { kind: item.kind, duration: buffer.duration, audible: buffer.getChannelData(0).some(value => value !== 0) };
+			}
+			const image = await createImageBitmap(blob);
+			const dimensions = { kind: item.kind, width: image.width, height: image.height };
+			image.close();
+			return dimensions;
+		})));
+		document.body.dataset.capture = String(items[0]?.bytes.byteLength ?? 0);
+		document.body.dataset.draft = text;
+	},
+} as unknown as IChatSessionNavigationService);
 const configuration = resources.add(new InMemoryConfigurationService());
 services.registerInstance(IConfigurationService, configuration);
 const themes = resources.add(new TestThemeService(darkColorTheme));
@@ -74,11 +99,11 @@ resources.add(services.createInstance(MediaPreviewStatusBarContribution));
 resources.add(EditorPanes.registerEditorPane(binaryDiffEditorDescriptor()));
 const container = document.querySelector<HTMLElement>('#editor')!;
 
-async function open(input: IResourceEditorInput): Promise<void> {
+async function open(input: IResourceEditorInput, playerKind?: 'audio' | 'video'): Promise<void> {
 	current?.clearInput();
 	current?.dispose();
-	const descriptor = EditorPanes.getEditorPane(input)!;
-	current = await descriptor.create({ instantiationService: services, input });
+	current = playerKind ? services.createInstance(MediaPreview, playerKind, playerKind)
+		: await EditorPanes.getEditorPane(input)!.create({ instantiationService: services, input });
 	activeInput = input;
 	current.create(container);
 	current.setVisible(true);
@@ -110,6 +135,14 @@ async function source(format: string, width = 800, height = 600): Promise<IResou
 window.imagePreviewFixture = {
 	configure: (key: keyof typeof ImagePreviewConfiguration, value: unknown) => configuration.updateValue(ImagePreviewConfiguration[key], value),
 	open: async (format: string, width?: number, height?: number) => open(await source(format, width, height)),
+	openPlayer: async kind => {
+		const audio = kind === 'audio';
+		const initialBytes = new Uint8Array(await (await fetch(audio ? audioFixture : videoFixture)).arrayBuffer());
+		await open({ resource: URI.file(audio ? '/media/test.wav' : '/media/test.webm'), initialBytes, contentType: audio ? 'audio/wav' : 'video/webm' }, kind);
+		const player = container.querySelector(kind)!;
+		if (!player.readyState) await new Promise(resolve => player.addEventListener('loadedmetadata', resolve, { once: true }));
+		player.currentTime = .25;
+	},
 	openDiff: async () => {
 		const original = await source('png');
 		const modified = { ...await source('png', 320, 240), resource: URI.file('/images/modified.png') };
@@ -127,6 +160,7 @@ declare global {
 		imagePreviewFixture: {
 			configure(key: keyof typeof ImagePreviewConfiguration, value: unknown): Promise<void>;
 			open(format: string, width?: number, height?: number): Promise<void>;
+			openPlayer(kind: 'audio' | 'video'): Promise<void>;
 			openDiff(): Promise<void>;
 			state(): { scale: number | 'fit'; scrollLeft: number; scrollTop: number } | undefined;
 			theme(name: string): void;

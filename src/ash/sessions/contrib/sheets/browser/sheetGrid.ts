@@ -433,6 +433,16 @@ export class SheetGrid extends Disposable {
 				const active = this.active.row === r && this.active.column === c;
 				const editing = active && this.editing;
 				const key = cellName({ row: r, column: c });
+				const thread = this.source.sheet.comments?.[key];
+				const commented = !!thread && !thread.resolved;
+				if (commented !== cell.classList.contains('has-comment')) {
+					cell.classList.toggle('has-comment', commented);
+					if (commented) cell.append(h(this.document, 'button', {
+						className: 'ash-sheet-comment-pin',
+						attributes: { type: 'button', 'aria-label': localize('comments.at', 'Comments at {0}', key) },
+					}));
+					else cell.querySelector('.ash-sheet-comment-pin')?.remove();
+				}
 				const flags = this.source.sheet.formats[key] ?? 0;
 				const colors = this.source.sheet.colors?.[key];
 				const conditional = this.rules?.style(r, c);

@@ -93,10 +93,10 @@ suite('Attachment batch admission', () => {
 		input.value = draft.text;
 		references.setInputState(draft.contexts);
 		assert.equal(input.value, 'Review  with file.ts');
-		assert.deepEqual(references.stagedImages.map(({ id, reference }) => ({ id, reference })), [{ id: 'image', reference: undefined }]);
+		assert.deepEqual(references.stagedMedia.map(({ id, reference }) => ({ id, reference })), [{ id: 'image', reference: undefined }]);
 		assert.deepEqual(references.variables.find(entry => entry.id === 'file')?.reference, { start: 13, end: 20 });
 		target.removeAttachments(['image']);
-		assert.deepEqual(references.stagedImages, []);
+		assert.deepEqual(references.stagedMedia, []);
 		assert.equal(input.value, 'Review  with file.ts');
 	});
 

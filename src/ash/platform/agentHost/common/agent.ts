@@ -43,6 +43,7 @@ export type AgentInput =
 	| { readonly type: 'chatReference'; readonly name: string; readonly sessionId: SessionId; readonly threadId: ThreadId; }
 	| { readonly type: 'toolSelection'; readonly artifact?: ArtifactIntent; readonly disabled: string[]; readonly allowed?: string[]; }
 	| { readonly type: 'image'; readonly url: string; }
+	| { readonly type: 'audio'; readonly url: string; }
 	| { readonly type: 'imageAttachment'; readonly attachment: ChatImageAttachment; }
 	| { readonly type: 'audioAttachment'; readonly attachment: ChatAudioAttachment; }
 	| { readonly type: 'instruction'; readonly path: string; }

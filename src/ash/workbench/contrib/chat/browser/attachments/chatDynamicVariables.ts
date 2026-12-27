@@ -107,16 +107,16 @@ export class ChatDynamicVariableModel extends Disposable {
 	}
 
 	get variables(): readonly ChatContextAttachment[] {
-		return this.stageImages ? [...this.references, ...this.stagedImages] : this.references;
+		return [...this.references, ...this.stagedMedia];
 	}
 
-	get stagedImages(): readonly ChatContextAttachment[] {
-		return this.stageImages ? this.attachments.attachments.filter(entry => this.shouldStageImage(entry)
-			&& !this.references.some(reference => reference.id === entry.id)) : [];
+	get stagedMedia(): readonly ChatContextAttachment[] {
+		return this.attachments.attachments.filter(entry => this.shouldStageMedia(entry)
+			&& !this.references.some(reference => reference.id === entry.id));
 	}
 
-	shouldStageImage(context: ChatContextAttachment): boolean {
-		return this.stageImages && context.kind === 'image' && context.lifetime !== 'source' && !context.reference;
+	shouldStageMedia(context: ChatContextAttachment): boolean {
+		return (context.kind === 'audio' || this.stageImages && context.kind === 'image') && context.lifetime !== 'source' && !context.reference;
 	}
 
 	addReference(context: ChatContextAttachment, focus = true): ChatContextAttachment {
@@ -152,13 +152,13 @@ export class ChatDynamicVariableModel extends Disposable {
 	}
 
 	setInputState(contexts: readonly ChatContextAttachment[]): void {
-		const stagedIds = this.stagedImages
+		const stagedIds = this.stagedMedia
 			.filter(image => !contexts.some(context => context.id === image.id && context.reference))
 			.map(image => image.id);
 		this.history.clear();
 		this.text = this.input.value;
 		this.references = contexts.filter((context): context is InlineContext => context.reference !== undefined);
-		if (this.stageImages) this.attachments.updateContext(stagedIds, contexts.filter(context => this.shouldStageImage(context)));
+		this.attachments.updateContext(stagedIds, contexts.filter(context => this.shouldStageMedia(context)));
 		for (const source of this.attachments.attachments) {
 			if (source.lifetime === 'source' && !this.references.some(reference => reference.id === source.id)) this.addReference(source, false);
 		}
@@ -176,7 +176,7 @@ export class ChatDynamicVariableModel extends Disposable {
 			for (const entry of [...event.added, ...event.updated]) {
 				const previous = this.references.find(reference => reference.id === entry.id);
 				if (!previous) {
-					if (!this.shouldStageImage(entry)) this.addReference(entry, false);
+					if (!this.shouldStageMedia(entry)) this.addReference(entry, false);
 					continue;
 				}
 				if (previous.name === entry.name) {
@@ -224,7 +224,7 @@ export class ChatDynamicVariableModel extends Disposable {
 	removeReference(id: string): void {
 		const context = this.references.find(reference => reference.id === id);
 		if (!context) {
-			if (this.stagedImages.some(attachment => attachment.id === id)) this.attachments.delete(id);
+			if (this.stagedMedia.some(attachment => attachment.id === id)) this.attachments.delete(id);
 			return;
 		}
 		this.input.setSelection({ anchor: context.reference.start, active: context.reference.end });

@@ -1,0 +1,97 @@
+.ash-comments-trigger.icon-only {
+	flex: none;
+	width: var(--ash-toolbar-actionSize, var(--ash-spacing-size320));
+	height: var(--ash-toolbar-actionSize, var(--ash-spacing-size320));
+	padding: 0;
+}
+
+.ash-comments-trigger[hidden],
+.ash-comment-pins > .ash-button[hidden] {
+	display: none;
+}
+
+.ash-comment-pins {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+
+	> .ash-button.icon-only {
+		--ash-popup-trigger-background: color-mix(
+			in srgb,
+			var(--ash-foreground) 10%,
+			var(--ash-menu-background)
+		);
+		position: absolute;
+		pointer-events: auto;
+		width: var(--ash-spacing-size240);
+		height: var(--ash-spacing-size240);
+		min-width: 0;
+		min-height: 0;
+		padding: 0;
+		color: var(--ash-foreground);
+		background-color: var(--ash-menu-background);
+		border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+		border-radius: var(--ash-cornerRadius-large);
+		box-shadow: 0 2px 8px var(--ash-widget-shadow);
+	}
+}
+
+.ash-resource-comments {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size80);
+	width: min(320px, calc(100vw - var(--ash-spacing-size240)));
+	padding: var(--ash-spacing-size120);
+	font-size: var(--ash-fontSize-body1);
+
+	header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	header > strong {
+		flex: 1;
+	}
+
+	.ash-comment-location {
+		color: var(--ash-muted-foreground);
+		overflow-wrap: anywhere;
+	}
+
+	.ash-comment-actions {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--ash-spacing-size40);
+
+		> .ash-button:last-child {
+			margin-left: auto;
+		}
+	}
+
+	.ash-resource-comment-list {
+		max-height: min(320px, 38vh);
+		overflow: auto;
+		overscroll-behavior: contain;
+	}
+
+	article {
+		border-top: var(--ash-strokeThickness) solid var(--ash-widget-border);
+		padding-block: var(--ash-spacing-size60);
+	}
+
+	time {
+		color: var(--ash-muted-foreground);
+		font-size: var(--ash-fontSize-label2);
+	}
+
+	p {
+		margin: var(--ash-spacing-size40) 0;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		user-select: text;
+	}
+}

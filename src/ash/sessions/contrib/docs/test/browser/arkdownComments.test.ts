@@ -38,6 +38,17 @@ suite('Arkdown document comments', () => {
 		assert.deepEqual(await browser.page.evaluate(() => window.arkdownFixture.errors), []);
 	});
 
+	test('Ask Ash includes the current quote and messages without changing the document', async () => {
+		await mount('Check **this sentence** in context');
+		await select();
+		await create('Simplify this');
+		await browser.page.evaluate(() => window.arkdownFixture.showComments());
+		const saved = await browser.page.evaluate(() => window.arkdownFixture.source);
+		await browser.page.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+		await expect(browser.page.locator('body')).toHaveAttribute('data-draft', 'Draft document\n\nthis sentence\nSimplify this\n');
+		assert.equal(await browser.page.evaluate(() => window.arkdownFixture.source), saved);
+	});
+
 	test('reply, edit, resolve, reopen and deletion share the existing document history', async () => {
 		await mount('Read **selected** text'); await select(); const id = await create();
 		await browser.page.evaluate(id => window.arkdownFixture.replyComment(id, 'A reply'), id);

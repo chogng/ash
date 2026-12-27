@@ -419,7 +419,8 @@ function parseCopiedPrompt(raw: string | undefined, clipboardText: string | unde
 		if (!draft || draft.text !== clipboardText.replace(/\r\n|\r/g, '\n') || draft.contexts.length === 0 || draft.contexts.length > 1000) return undefined;
 		let end = 0;
 		for (const context of [...draft.contexts].sort((a, b) => (a.reference?.start ?? -1) - (b.reference?.start ?? -1))) {
-			if (context.kind === 'toolSelection') return undefined;
+			// Audio clips are staged separately and never form part of copied message text.
+			if (context.kind === 'toolSelection' || context.kind === 'audio') return undefined;
 			if (!context.reference || context.reference.start < end) return undefined;
 			end = context.reference.end;
 			const resource = context.resource ? URI.parse(context.resource) : undefined;

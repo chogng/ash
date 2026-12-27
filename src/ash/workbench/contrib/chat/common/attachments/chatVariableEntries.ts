@@ -73,7 +73,7 @@ export function restoreChatVariableEntry(entry: NonNullable<IOpenAgentsWindowOpt
 		if (!source) throw new TypeError('Invalid chat reference source');
 		return { ...createChatReferenceVariableEntry(source.sessionId, source.threadId, name), id, reference };
 	}
-	const resolvedKind = kind === 'image' || kind === 'instruction' || kind === 'toolSelection' ? kind : undefined;
+	const resolvedKind = kind === 'image' || kind === 'audio' || kind === 'instruction' || kind === 'toolSelection' ? kind : undefined;
 	return {
 		id, kind, name, resource, reference, terminalSnapshot, localAttachment,
 		resolve: async () => ({ name, content, ...(resolvedKind ? { kind: resolvedKind } : {}) }),

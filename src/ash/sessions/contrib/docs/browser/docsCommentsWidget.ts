@@ -1,4 +1,7 @@
 import './docsCommentsWidget.css';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { addCommentChatAction } from '../../../../workbench/contrib/comments/browser/commentChat.js';
+import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -48,7 +51,8 @@ export class DocsCommentsWidget extends Disposable {
 	private readonly visibilityChanged = this._register(new Emitter<boolean>());
 	readonly onDidChangeVisibility = this.visibilityChanged.event;
 
-	constructor(container: HTMLElement,
+	constructor(container: HTMLElement, private readonly getTitle: () => string,
+		@IInstantiationService private readonly services: IInstantiationService,
 		@IStorageService storage: IStorageService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IContextKeyService contextKeys: IContextKeyService,
@@ -201,9 +205,19 @@ export class DocsCommentsWidget extends Disposable {
 			if (!threads.length || state.invalid) this.list.append(h(this.root.ownerDocument, 'p', { className: 'ash-docs-comments-empty' }, state.invalid
 				? localize({ bundle: 'ash.docs', key: 'commentsInvalid' }, 'Comment data could not be read. Use Markdown source to repair the ash-comments block.')
 				: localize({ bundle: 'ash.docs', key: 'noComments' }, 'No comments')));
+			if (threads.some(thread => thread.state === DocsCommentState.Open)) {
+				addCommentChatAction(this.list, this.listLifetime, this.services, this.getTitle, () => threads.map(thread => this.target(thread)), true);
+			}
 			for (const thread of threads) this.renderThread(thread);
 		}
 		this.updateComposer();
+	}
+	private target(thread: DocsCommentThread): CommentTarget {
+		return {
+			id: thread.id,
+			label: this.editor?.comments.snapshot.anchors.get(thread.id)?.quote ?? thread.quote ?? localize({ bundle: 'ash.docs', key: 'documentComment' }, 'Document comment'),
+			thread: { messages: thread.messages, resolved: thread.state === DocsCommentState.Resolved },
+		};
 	}
 	private renderThread(thread: DocsCommentThread): void {
 		const document = this.root.ownerDocument, editor = this.editor!;
@@ -272,6 +286,7 @@ export class DocsCommentsWidget extends Disposable {
 			card.append(item);
 		}
 		if (!resolved && !editor.comments.isReadonly) this.listLifetime.add(new Button(card, { label: localize({ bundle: 'ash.docs', key: 'replyComment' }, 'Reply'), presentation: 'secondary', size: 'small', onClick: () => { this.compose({ kind: 'reply', threadId: thread.id }); this.showThread(thread.id, true); } }));
+		addCommentChatAction(card, this.listLifetime, this.services, this.getTitle, () => [this.target(thread)], false);
 		this.list.append(card);
 	}
 	private updateComposer(): void {

@@ -28,6 +28,7 @@ import type { DocsCommentDraft } from '../../../src/ash/workbench/contrib/markdo
 import { ArkdownComments } from '../../../src/ash/workbench/contrib/markdown/browser/arkdown/arkdownComments.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../src/ash/workbench/services/notification/test/common/testNotificationService.js';
+import { IChatSessionNavigationService } from '../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
 import { setARIAContainer } from '../../../src/ash/base/browser/ui/aria/aria.js';
 import { IDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { DialogService } from '../../../src/ash/workbench/services/dialogs/common/dialogService.js';
@@ -38,6 +39,9 @@ import { DocsSelectionToolbar } from '../../../src/ash/sessions/contrib/docs/bro
 import '../../../src/ash/sessions/contrib/docs/browser/docsEditorPane.css';
 
 const services = createTestEditorServices();
+services.registerInstance(IChatSessionNavigationService, {
+	appendToActiveDraft: (text: string) => { document.body.dataset.draft = text; },
+} as unknown as IChatSessionNavigationService);
 const dialogs = new DialogService();
 const dialogHandler = new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(document.body));
 services.registerInstance(IDialogService, dialogs);
@@ -214,7 +218,7 @@ const fixture = {
 	undo() { editor!.undo(); },
 	redo() { editor!.redo(); },
 	showComments() {
-		if (!comments) { comments = services.createInstance(DocsCommentsWidget, document.getElementById('root')!); comments.setEditor(editor!); }
+		if (!comments) { comments = services.createInstance(DocsCommentsWidget, document.getElementById('root')!, () => 'Draft document'); comments.setEditor(editor!); }
 		comments.show();
 	},
 	requestComment() { editor!.requestComment(); },

@@ -1,3 +1,5 @@
+import { MediaComments } from './mediaComments.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
 import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
@@ -60,6 +62,7 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
 		@IEditorService private readonly editors: IEditorService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		const id = kind === 'audio' ? AUDIO_PREVIEW_EDITOR_ID : VIDEO_PREVIEW_EDITOR_ID;
 		super(id, themeService, storageService);
@@ -161,7 +164,8 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 				throw new Error(localize('mediaPreview.gitLfsPointer', 'This Git revision contains a Git LFS pointer instead of media content. Open it as text to inspect the pointer.'));
 			}
 			this.byteLength = bytes.length;
-			const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: input.contentType ?? '' }));
+			const blob = new Blob([new Uint8Array(bytes)], { type: input.contentType ?? '' });
+			const url = URL.createObjectURL(blob);
 			const player = this.playerDomNode;
 			// Stop the decoder before revoking the URL it is still using.
 			this.source.value = toDisposable(() => {
@@ -171,6 +175,7 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 				URL.revokeObjectURL(url);
 			});
 			player.src = url;
+			this.playerListeners.add(new MediaComments(this.domNode, { player, blob }, input.resource.toString(), input.label ?? basename(input.resource), this.instantiation));
 			this.updateLabels();
 		} catch (error) {
 			if (error instanceof CancellationError) {

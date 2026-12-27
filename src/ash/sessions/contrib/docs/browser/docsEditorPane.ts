@@ -129,7 +129,7 @@ export class DocsEditorPane extends EditorPane {
 			moreActionsPlacement: { beforeActionId: 'sessions.docs.comments' },
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
-		this.comments = this._register(scopedInstantiation.createInstance(DocsCommentsWidget, main));
+		this.comments = this._register(scopedInstantiation.createInstance(DocsCommentsWidget, main, () => this.documentInput?.label ?? (this.documentInput ? basename(this.documentInput.resource) : '')));
 		this._register(this.comments.onDidChangeVisibility(() => this.layoutBody()));
 		this.contextMenu = this._register(scopedInstantiation.createInstance(ArtifactContextMenu, {
 			...menuOptions,

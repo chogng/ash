@@ -47,7 +47,7 @@ export function hitTestCanvasShapes(shapes: readonly CanvasShape[], point: Canva
 
 /** Frame children use local coordinates; selection outlines and input use their world geometry. */
 type Container = Extract<CanvasShape, { kind: 'frame' | 'group'; }>;
-interface ShapeEntry {
+export interface ShapeEntry {
 	readonly ancestors: readonly string[];
 	readonly shape: CanvasShape;
 	readonly world: CanvasShape;

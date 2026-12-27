@@ -1,3 +1,5 @@
+import { ResourceComments } from '../../../../workbench/contrib/comments/browser/resourceComments.js';
+import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
@@ -134,6 +136,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private readonly imports = new AbortController();
 	private readonly address: HTMLInputElement;
 	private readonly formula: HTMLInputElement;
+	private readonly comments: ResourceComments;
 	private readonly lines: SheetLineActions;
 	private readonly scope: IContextKeyService;
 	private contextActions: SheetContextActions = {};
@@ -254,10 +257,41 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			if (!event.repeat) tabs.addBlank();
 		}));
 		dynamicFocus.bindTo(this._register(scope.createScoped(this.dynamic.element))).set(true);
+		this.comments = this._register(new ResourceComments(this.domNode, {
+			title: () => this.domNode.getAttribute('aria-label') ?? '',
+			list: () => source.sheets.flatMap((sheet, index) => sheet.hidden ? [] :
+				Object.keys(sheet.comments ?? {}).map(key => this.commentTarget(index, key))),
+			canAdd: () => !source.sheet.protected,
+			add: () => {
+				const target = this.commentTarget(source.activeSheet, cellName(this.active));
+				this.comments.open(target, this.grid.activeInput ?? this.comments.element);
+			},
+			reveal: target => {
+				const [index, key] = target.id.split(':');
+				if (source.activeSheet !== Number(index)) {
+					this.localEdit = true;
+					try { source.selectSheet(Number(index)); } finally { this.localEdit = false; }
+				}
+				this.select(parseAddress(key)!);
+				return this.grid.activeInput;
+			},
+			write: (target, thread) => {
+				const [index, key] = target.id.split(':');
+				if (source.activeSheet !== Number(index) || source.sheet.protected) throw new Error(localize('comments.unavailable', 'The comment target is no longer available.'));
+				const comments = { ...source.sheet.comments };
+				if (thread) comments[key] = thread;
+				else delete comments[key];
+				this.change(() => source.setComments(comments));
+			},
+			togglePins: visible => this.grid.element.classList.toggle('hide-comment-pins', !visible),
+			focus: () => this.focus(),
+		}, instantiation));
+		bar.append(this.comments.element);
 		this.listen();
 		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.updateToolbar(); }));
 		this._register(autorun(reader => {
 			source.version.read(reader);
+			this.comments.hide();
 			const reset = this.current !== source.sheet;
 			if (!this.localEdit) {
 				this.undo.length = this.redo.length = 0;
@@ -280,7 +314,17 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}));
 	}
 
+	private commentTarget(index: number, key: string): CommentTarget {
+		const sheet = this.source.sheets[index];
+		const { row, column } = parseAddress(key)!;
+		return {
+			id: index + ':' + key, label: sheet.name + '!' + key, detail: sheet.rows[row]?.[column],
+			thread: sheet.comments?.[key], readOnly: !!sheet.protected,
+		};
+	}
+
 	hideMenus(): void {
+		this.comments.hide();
 		this.contextMenu.hide();
 		this.toolbar.actions.hideDropdown();
 	}
@@ -374,8 +418,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private listen(): void {
 		const grid = this.grid.element;
 		const addressOf = (target: EventTarget | null) => {
-			const element = target as HTMLElement;
-			return element.dataset.row === undefined ? undefined : { row: Number(element.dataset.row), column: Number(element.dataset.column) };
+			const element = target as HTMLElement | null;
+			return !element || element.dataset.row === undefined ? undefined : { row: Number(element.dataset.row), column: Number(element.dataset.column) };
 		};
 		const isClipboardTarget = (target: EventTarget | null) => !this.editing && (target === this.grid.activeInput || !!headerAxis(target as HTMLElement));
 		const openMenu = (event: MouseEvent | KeyboardEvent) => {
@@ -461,6 +505,12 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}));
 		this._register(addDisposableListener(grid.ownerDocument, 'pointercancel', () => drag = undefined));
 		this._register(addDisposableListener(grid, 'click', event => {
+			const target = event.target as HTMLElement;
+			if (target.classList.contains('ash-sheet-comment-pin')) {
+				const cell = addressOf(target.parentElement?.querySelector('textarea') ?? null);
+				if (cell && this.select(cell)) this.comments.open(this.commentTarget(this.source.activeSheet, cellName(cell)), target);
+				return;
+			}
 			if (this.multiple || this.editing || event.shiftKey || event.target !== this.grid.activeInput) return;
 			if (dropdownAt(this.source.sheet.dropdowns, this.active)) this.openDropdown();
 		}));

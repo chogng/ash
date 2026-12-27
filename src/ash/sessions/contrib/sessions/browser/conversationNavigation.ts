@@ -106,9 +106,13 @@ export function registerConversationNavigation(services: InstantiationService, l
 				title: chat.title.get() ?? session.title.get(),
 				updatedAt: chat.updatedAt.get()?.getTime(),
 			}))),
-		appendToActiveDraft: text => {
+		appendToActiveDraft: (text, media) => {
+			const draft = sessions.activeUntitledSession?.untitledSessionId;
+			const active = sessions.active;
 			void host.showConversation().then(() => {
-				content.appendToDraft(text);
+				if (draft ? sessions.activeUntitledSession?.untitledSessionId !== draft :
+					active && (sessions.activeUntitledSession || active.session.sessionId !== sessions.active?.session.sessionId || active.threadId !== sessions.active.threadId)) return;
+				content.appendToDraft(text, media);
 				sessionsPart.focus();
 			}).catch(error => notificationService.error(String(error)));
 		},

@@ -90,7 +90,7 @@ export class DesignWorkspace extends CanvasWorkspace {
 		this.editor.addOverlay(picker.element);
 		const updateVisibility = () => {
 			const hidden = this.document.isBusy || this.editor.currentMode !== CanvasEditorMode.Design || this.editor.currentTool !== CanvasTool.Select
-				|| this.document.model.value.shapes.length > 0 || this.editor.properties.background !== undefined;
+				|| this.document.model.value.shapes.length > 0 || !!this.document.model.value.commentPins?.length || this.editor.properties.background !== undefined;
 			if (picker.element.hidden !== hidden) { picker.element.hidden = hidden; }
 		};
 		this._register(this.editor.onDidChangeView(updateVisibility));

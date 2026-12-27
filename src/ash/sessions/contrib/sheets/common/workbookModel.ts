@@ -67,7 +67,7 @@ export class WorkbookModel {
 		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected && !this.sheet.dynamic
 			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length
 			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
-			&& !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
+			&& !Object.keys(this.sheet.comments ?? {}).length && !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
 			&& !Object.keys(this.sheet.widths).length && !Object.keys(this.sheet.heights ?? {}).length;
 	}
 
@@ -158,6 +158,13 @@ export class WorkbookModel {
 		this.changed();
 	}
 
+	public setComments(comments: Worksheet['comments']): void {
+		if (this.sheet.protected) return;
+		if (comments && Object.keys(comments).length) this.sheet.comments = comments;
+		else delete this.sheet.comments;
+		this.changed();
+	}
+
 	public setFormats(formats: Worksheet['formats'], colors = this.sheet.colors, borders = this.sheet.borderStyles, numbers = this.sheet.numberFormats): void {
 		if (this.sheet.protected) return;
 		if (numbers && Object.keys(numbers).length) this.sheet.numberFormats = numbers;
@@ -225,6 +232,7 @@ export class WorkbookModel {
 		const copy = structuredClone(sheet);
 		copy.name = this.uniqueName(sheet.name);
 		delete copy.hidden;
+		delete copy.comments;
 		this.book.sheets.splice(index + 1, 0, copy);
 		this.book.activeSheet = index + 1;
 		this.changed();

@@ -11,10 +11,13 @@ import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { canvasPropertyTypes, canvasStyleFields, freezeCanvasResources, parseCanvasResources, parseCanvasResourceProperties, resourceShapeKeys, validateCanvasShapeResources, getCanvasLibraryShapes, type CanvasBindableProperty, type CanvasBindings, type CanvasResources, type CanvasStyleKind, type CanvasLayoutGuide } from './canvasResources.js';
 import { parseInteractionProperties, interactionFrames, interactionScrollScope, flattenInteractionActions, validateInteractionExpressions, type CanvasInteraction } from './canvasInteractions.js';
 import type { CanvasFrame, CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { isCommentList, isCommentThread, type ResourceComment, type ResourceCommentThread } from '../../../../../platform/comments/common/comments.js';
 
 /** Geometry is in design pixels, independent of zoom and the display's pixel ratio. */
 export interface CanvasShapeGeometry extends CanvasFrame {
 	readonly id: string;
+	readonly comments?: readonly ResourceComment[];
+	readonly commentsResolved?: true;
 	readonly fill: string;
 	readonly fills?: readonly CanvasPaint[];
 	readonly blendMode?: CanvasBlendMode | 'pass-through';
@@ -175,7 +178,14 @@ export interface CanvasAsset {
 }
 
 /** The immutable tree owns live content; the file codec writes an indexed object table. */
+export interface CanvasCommentPin {
+	readonly id: string;
+	readonly point: CanvasPoint;
+	readonly thread: ResourceCommentThread;
+}
+
 export interface CanvasDocument {
+	readonly commentPins?: readonly CanvasCommentPin[];
 	readonly schemaVersion: 2;
 	readonly mode: ArtifactWorkspaceId;
 	readonly documentId: string;
@@ -192,6 +202,7 @@ export interface CanvasDocument {
 }
 
 function freezeShape(shape: CanvasShape): CanvasShape {
+	if (shape.comments) { shape = { ...shape, comments: freezeCanvasResources(shape.comments) }; }
 	if (shape.fills) { shape = { ...shape, fills: freezeCanvasResources(shape.fills) }; }
 	if (shape.kind === 'text') { shape = { ...shape }; for (const key of canvasTextKeys) { if (shape[key] === undefined) { Reflect.deleteProperty(shape, key); } } for (const key of ['textRuns', 'fontFeatures', 'fontVariations'] as const) { if (shape[key]) { shape = { ...shape, [key]: freezeCanvasResources(shape[key]) }; } } }
 	if (shape.interactions) { shape = { ...shape, interactions: freezeCanvasResources(shape.interactions) }; }
@@ -227,8 +238,8 @@ function freezeShape(shape: CanvasShape): CanvasShape {
 	return Object.freeze({ ...shape });
 }
 
-export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt'>> = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
-	return Object.freeze({ schemaVersion: 2, ...identity, mode: identity.mode ?? ArtifactWorkspaceId.Design, ...(identity.resources ? { resources: freezeCanvasResources(identity.resources) } : {}), shapes: Object.freeze(resolveCanvasConnectors(shapes).map(freezeShape)), assets: Object.freeze(assets.map(asset => Object.freeze({ ...asset, versions: Object.freeze(asset.versions.map(version => Object.freeze({ ...version, ...(version.video && { video: Object.freeze({ ...version.video }) }) }))) }))) });
+export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins'>> = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
+	return Object.freeze({ schemaVersion: 2, ...identity, ...(identity.commentPins ? { commentPins: freezeCanvasResources(identity.commentPins) } : {}), mode: identity.mode ?? ArtifactWorkspaceId.Design, ...(identity.resources ? { resources: freezeCanvasResources(identity.resources) } : {}), shapes: Object.freeze(resolveCanvasConnectors(shapes).map(freezeShape)), assets: Object.freeze(assets.map(asset => Object.freeze({ ...asset, versions: Object.freeze(asset.versions.map(version => Object.freeze({ ...version, ...(version.video && { video: Object.freeze({ ...version.video }) }) }))) }))) });
 }
 
 /** Rejects the complete file before any active document state changes. */
@@ -251,7 +262,19 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	const artifactId = value.artifactOrder[0];
 	const artifact = value.artifacts[artifactId];
 	if (Object.keys(value.artifacts).length !== 1 || !isRecord(artifact) || artifact.kind !== 'composition' || !Array.isArray(artifact.roots) || !isRecord(artifact.objects)
-		|| Object.keys(artifact).some(key => !['kind', 'mode', 'roots', 'objects', 'background'].includes(key))) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
+		|| Object.keys(artifact).some(key => !['kind', 'mode', 'roots', 'objects', 'background', 'commentPins'].includes(key))) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
+	let commentPins: CanvasCommentPin[] | undefined;
+	if (artifact.commentPins !== undefined) {
+		const unique = new Set<string>();
+		if (!Array.isArray(artifact.commentPins)) throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition'));
+		commentPins = artifact.commentPins.map((item: unknown) => {
+			if (!isRecord(item) || typeof item.id !== 'string' || !isUUID(item.id) || unique.has(item.id) || !isCommentThread(item.thread)) {
+				throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition'));
+			}
+			unique.add(item.id);
+			return { id: item.id, point: parsePoint(item.point), thread: item.thread };
+		});
+	}
 	if (artifact.background !== undefined && (typeof artifact.background !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(artifact.background))) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
 	// Make canvases use the same composition format as Design, which now opens them.
 	const mode = artifact.mode === undefined || artifact.mode === 'make' ? ArtifactWorkspaceId.Design : artifact.mode;
@@ -313,7 +336,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	validateInteractionExpressions(shapes, resources);
 	validateCanvasComponents(allShapes);
 	validateCanvasShapeResources(allShapes, resources);
-	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as ArtifactWorkspaceId, ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
+	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as ArtifactWorkspaceId, ...(commentPins?.length ? { commentPins } : {}), ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
 }
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
@@ -440,6 +463,13 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			break;
 		default: throw new TypeError(localize('sessions.design.invalidShapeKind', 'Invalid design shape kind'));
 	}
+	if (value.comments !== undefined) {
+		if (!isCommentList(value.comments) || value.commentsResolved !== undefined && (value.commentsResolved !== true || !value.comments.length)) {
+			throw new TypeError(localize('sessions.design.invalidShapeProperty', 'Invalid design shape property'));
+		}
+		keys.push('comments', 'commentsResolved');
+		shape = { ...shape, comments: value.comments.map(({ id, body, createdAt }) => ({ id, body, createdAt })), ...(value.commentsResolved ? { commentsResolved: true } : {}) };
+	}
 	if (Object.keys(value).some(key => !keys.includes(key))) { throw new TypeError(localize('sessions.design.invalidShapeProperty', 'Invalid design shape property')); }
 	return shape;
 }
@@ -528,7 +558,7 @@ export function serializeCanvasDocument(document: CanvasDocument): string {
 		} else if (shape.kind === 'path' && shape.network) { const { nodes: _nodes, closed: _closed, ...networkPath } = shape; objects[shape.id] = networkPath; } else { objects[shape.id] = shape; }
 	}
 	document.shapes.forEach(writeObject);
-	return JSON.stringify({ schemaVersion: 2, documentId: document.documentId, title: document.title, createdAt: document.createdAt, ...(document.resources ? { resources: { ...document.resources, libraries: document.resources.libraries.map(library => ({ ...library, document: JSON.parse(serializeCanvasDocument(library.document)) })) } } : {}), artifactOrder: [document.artifactId], artifacts: { [document.artifactId]: { kind: 'composition', ...(document.background === undefined ? {} : { background: document.background }), ...(document.mode === ArtifactWorkspaceId.Design ? {} : { mode: document.mode }), roots: document.shapes.map(shape => shape.id), objects } }, assets: Object.fromEntries(document.assets.map(asset => [asset.id, asset])) }, null, '\t') + '\n';
+	return JSON.stringify({ schemaVersion: 2, documentId: document.documentId, title: document.title, createdAt: document.createdAt, ...(document.resources ? { resources: { ...document.resources, libraries: document.resources.libraries.map(library => ({ ...library, document: JSON.parse(serializeCanvasDocument(library.document)) })) } } : {}), artifactOrder: [document.artifactId], artifacts: { [document.artifactId]: { kind: 'composition', ...(document.commentPins?.length ? { commentPins: document.commentPins } : {}), ...(document.background === undefined ? {} : { background: document.background }), ...(document.mode === ArtifactWorkspaceId.Design ? {} : { mode: document.mode }), roots: document.shapes.map(shape => shape.id), objects } }, assets: Object.fromEntries(document.assets.map(asset => [asset.id, asset])) }, null, '\t') + '\n';
 }
 
 function parseComponent(value: unknown): CanvasComponent {

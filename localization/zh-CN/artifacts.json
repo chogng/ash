@@ -1,5 +1,12 @@
 {
   "ash": {
+    "comments.placeCanvas": "单击以添加评论。按 Enter 选择中心，按 Esc 取消。",
+    "comments.resume": "继续编辑草稿",
+    "comments.showAll": "显示所有评论",
+    "comments.hidePins": "隐藏评论标记",
+    "comments.showPins": "显示评论标记",
+    "comments.askOpen": "就未解决的评论询问 Ash",
+    "comments.unavailable": "评论对象已不可用。",
     "library.refresh": "刷新",
     "sessions.artifacts.new": "新建作品",
     "sessions.artifacts.title": "Artifacts",
@@ -159,6 +166,7 @@
     "sessions.artifacts.slides.arrowUp": "向上箭头",
     "sessions.artifacts.slides.arrowDown": "向下箭头",
     "sessions.artifacts.slides.line": "直线",
+    "sessions.artifacts.slides.shapeComments": "形状评论（{0}）",
     "sessions.artifacts.slides.connector": "连接线",
     "sessions.artifacts.slides.videoLink": "嵌入视频链接",
     "sessions.artifacts.slides.artifact": "作品",

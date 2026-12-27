@@ -592,6 +592,118 @@ test('Chat configuration requests append without sending or replacing draft atta
 	assert.equal(sends, 0);
 });
 
+function mediaModel(inputModalities: readonly ('text' | 'image' | 'audio')[]): ChatInputState {
+	const model = { provider: 'test', model: inputModalities.join('-') };
+	return {
+		queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, selectedModel: model,
+		models: [{ model, displayName: model.model, inputModalities, longContext: null }], isAutomaticModel: false,
+		slashCommands: [], skillSelectors: [], canSelectAgent: false,
+	};
+}
+
+test('Comment media waits for the original composer, survives draft handoff and stays removable', async () => {
+	using notifications = new TestNotificationService();
+	const sent: unknown[] = [];
+	using part = inputPart(notifications, undefined, { send: async (_text, _skills, contexts) => { sent.push(await Promise.all(contexts!.map(item => item.resolve()))); } });
+	part.render(mediaModel(['text', 'audio']));
+	edit(part, 'Existing text');
+	part.appendToDraft('Listen here', { kinds: ['audio'], capture: async () => [{ kind: 'audio', name: 'Audio 00:02', bytes: new Uint8Array([1, 2, 3]) }] });
+	await part.attachmentModel.resolvePendingContext();
+	const captured = await part.captureDraft();
+	assert.ok(captured);
+	assert.match(captured.draft.text, /^Existing text\n\nListen here/);
+	assert.equal(captured.draft.contexts[0].content, 'data:audio/wav;base64,AQID');
+	assert.equal(part.element.querySelector('audio')?.getAttribute('src'), 'data:audio/wav;base64,AQID');
+	assert.equal(sent.length, 0);
+	using copy = inputPart(notifications);
+	copy.render(mediaModel(['text', 'audio']));
+	copy.restoreDraft(captured.draft);
+	assert.equal(copy.attachmentModel.size, 1);
+	copy.element.querySelector<HTMLButtonElement>('.ash-chat-staged-file.audio button')!.click();
+	assert.equal(copy.attachmentModel.size, 0);
+	assert.equal(copy.element.querySelector('audio'), null);
+	part.render(mediaModel(['text']));
+	await part.acceptInput();
+	assert.equal(sent.length, 0);
+	assert.match(notifications.model.getNotifications()[0].message, /Audio input/);
+	assert.equal(part.attachmentModel.size, 1);
+	part.render(mediaModel(['text', 'audio']));
+	await part.acceptInput();
+	assert.deepEqual(sent, [[{ kind: 'audio', name: 'Audio 00:02', content: 'data:audio/wav;base64,AQID' }]]);
+	assert.equal(part.attachmentModel.size, 0);
+});
+
+test('Unsupported comment media warns before capture and a model switch cancels the whole insertion', async () => {
+	using notifications = new TestNotificationService();
+	using part = inputPart(notifications);
+	part.render(mediaModel(['text']));
+	edit(part, 'Keep draft');
+	for (const kind of ['image', 'audio'] as const) {
+		part.appendToDraft('Skip this', { kinds: [kind], capture: async () => { assert.fail('Capture must not run'); } });
+	}
+	assert.equal(notifications.model.getNotifications().length, 2);
+	assert.equal(part.attachmentModel.hasPendingContext, false);
+	const gate = new DeferredPromise<void>();
+	part.render(mediaModel(['text', 'audio']));
+	part.appendToDraft('Skip this', {
+		kinds: ['audio'], capture: async () => {
+			await gate.p;
+			return [{ kind: 'audio', name: 'Clip', bytes: new Uint8Array([0]) }];
+		}
+	});
+	const result = part.attachmentModel.resolvePendingContext();
+	part.render(mediaModel(['text']));
+	await gate.complete();
+	await assert.rejects(result, /Audio input/);
+	assert.deepEqual((await part.captureDraft())?.draft, { text: 'Keep draft', contexts: [] });
+});
+
+test('Comment media cannot follow the user into a different conversation during extraction', async () => {
+	using notifications = new TestNotificationService();
+	using part = inputPart(notifications);
+	part.render(mediaModel(['text', 'audio']));
+	const started = new DeferredPromise<AbortSignal>();
+	const finish = new DeferredPromise<void>();
+	part.appendToDraft('Source comment', {
+		kinds: ['audio'], capture: async signal => {
+			await started.complete(signal);
+			await finish.p;
+			return [{ kind: 'audio', name: 'Clip', bytes: new Uint8Array([1]) }];
+		}
+	});
+	const signal = await started.p;
+	part.setVisible(false);
+	assert.ok(signal.aborted);
+	part.setVisible(true);
+	edit(part, 'Other conversation');
+	await finish.complete();
+	assert.deepEqual((await part.captureDraft())?.draft, { text: 'Other conversation', contexts: [] });
+	assert.equal(notifications.model.getNotifications().length, 0);
+});
+
+test('Automatic selection requires one model to accept every requested comment modality', async () => {
+	using notifications = new TestNotificationService();
+	using part = inputPart(notifications);
+	const state = mediaModel(['text']);
+	const models = [...mediaModel(['image']).models, ...mediaModel(['audio']).models];
+	part.render({ ...state, selectedModel: undefined, models, isAutomaticModel: true });
+	part.appendToDraft('Comment', { kinds: ['image', 'audio'], capture: async () => { assert.fail('Incompatible media'); } });
+	assert.match(notifications.model.getNotifications()[0].message, /both images and audio/);
+	assert.equal(part.attachmentModel.hasPendingContext, false);
+	assert.equal(part.attachmentModel.size, 0);
+});
+
+test('A failed video soundtrack extraction leaves the previous draft intact and reports the failure', async () => {
+	using notifications = new TestNotificationService();
+	using part = inputPart(notifications);
+	part.render(mediaModel(['image', 'audio']));
+	part.appendToDraft('Existing message');
+	part.appendToDraft('Video comment', { kinds: ['image', 'audio'], capture: async () => { throw new Error('No audio track'); } });
+	await assert.rejects(part.attachmentModel.resolvePendingContext(), /No audio track/);
+	assert.deepEqual((await part.captureDraft())?.draft, { text: 'Existing message', contexts: [] });
+	assert.deepEqual(notifications.model.getNotifications().map(item => item.message), ['No audio track']);
+});
+
 test('model cycling follows the current host pool, wraps across providers and respects disabled selection', async () => {
 	const selected: string[] = [];
 	using part = inputPart(sharedNotifications, undefined, { selectModel: async model => { selected.push(model.provider); } });
@@ -3031,6 +3143,25 @@ suite('chatInput browser component', () => {
 		} else await expect(page.locator('.ash-chat-input-part')).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Outside drop target', exact: true })).toBeFocused();
 		await expect(page.getByRole('button', { name: 'Open drop-pending.ts', exact: true })).toHaveCount(0);
+	});
+
+	test('Media comment drafts preview video frames and playable audio before sending', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?stageImages&inlineCode=1');
+		await page.evaluate(() => window.ashChatInputIntegration.appendCommentMedia('video'));
+		const images = page.locator('.ash-chat-staged-file.image img');
+		await expect(images.first()).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Preview Detail at 00:00.250', exact: true })).toBeVisible();
+		await page.evaluate(() => window.ashChatInputIntegration.appendCommentMedia('audio'));
+		const audio = page.locator('.ash-chat-staged-file.audio audio');
+		await expect(audio).toBeVisible();
+		await expect.poll(() => audio.evaluate((node: HTMLAudioElement) => node.duration)).toBeCloseTo(.5, 2);
+		const draft = await page.evaluate(() => window.ashChatInputIntegration.restoreCapturedDraft());
+		expect(draft).toContain('Check the selection');
+		await expect(audio).toBeVisible();
+		await page.getByRole('button', { name: /^Remove Audio 00:00.250/ }).click();
+		await expect(audio).toHaveCount(0);
+		await expect(images.first()).toBeVisible();
 	});
 
 	test('mixed resource errors and model changes cannot partially insert a drop', async () => {

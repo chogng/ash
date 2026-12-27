@@ -103,12 +103,17 @@ export class CanvasModel extends Disposable {
 		const { documentId, artifactId, mode, background, title, createdAt } = this.document;
 		const next = documentFromShapes(resolved, {
 			documentId, artifactId, mode,
+			...(this.document.commentPins ? { commentPins: this.document.commentPins } : {}),
 			...(createdAt === undefined ? {} : { createdAt }),
 			...(background === undefined ? {} : { background }),
 			...(title === undefined ? {} : { title }),
 			...(resources ? { resources } : {}),
 		}, assets);
 		this.commit(next, undoGroup);
+	}
+
+	public setCommentPins(commentPins: CanvasDocument['commentPins']): void {
+		this.commit(documentFromShapes(this.document.shapes, { ...this.document, commentPins }, this.document.assets));
 	}
 
 	public setBackground(background: string): void {

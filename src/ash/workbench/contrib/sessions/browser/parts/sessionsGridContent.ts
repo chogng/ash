@@ -11,7 +11,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Menus } from '../menus.js';
 import { localize2 } from '../../../../../nls.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
-import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
+import type { ChatContextAttachment, ChatDraftMedia } from '../../../../services/chat/common/chatContextService.js';
 import './media/sessionsGridContent.css';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
@@ -496,13 +496,13 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		return view.activeChat.acquireContext(prepare);
 	}
 
-	appendToDraft(text: string): void {
+	appendToDraft(text: string, media?: ChatDraftMedia): void {
 		const view = this.desktopChatView ?? this.activeAgentView;
 		if (!view)
 			throw new Error(
 				localize('sessions.handoff.noActiveChat', 'Agents Window has no active chat for the draft.'),
 			);
-		view.activeChat.appendToDraft(text);
+		view.activeChat.appendToDraft(text, media);
 	}
 
 	startVoiceConversation(): Promise<void> {

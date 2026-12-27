@@ -39,13 +39,13 @@ export class ChatWidgetPasteTarget extends AbstractDisposable implements IChatPa
 	}
 
 	public addAttachments(entries: readonly ChatContextAttachment[], signal?: AbortSignal): readonly ChatContextAttachment[] {
-		const images = entries.filter(entry => this.references.shouldStageImage(entry));
-		if (!images.length) return this.addInlineAttachments(entries, signal);
+		const media = entries.filter(entry => this.references.shouldStageMedia(entry));
+		if (!media.length) return this.addInlineAttachments(entries, signal);
 		this.assertCurrent(signal);
-		this.model.addContext(...images);
+		this.model.addContext(...media);
 		const staged = new Map(this.references.variables.map(entry => [entry.id, entry]));
-		const inline = this.addInlineAttachments(entries.filter(entry => !this.references.shouldStageImage(entry)), signal).values();
-		return entries.map(entry => this.references.shouldStageImage(entry) ? staged.get(entry.id)! : inline.next().value!);
+		const inline = this.addInlineAttachments(entries.filter(entry => !this.references.shouldStageMedia(entry)), signal).values();
+		return entries.map(entry => this.references.shouldStageMedia(entry) ? staged.get(entry.id)! : inline.next().value!);
 	}
 
 	private addInlineAttachments(entries: readonly ChatContextAttachment[], signal?: AbortSignal): readonly ChatContextAttachment[] {

@@ -22,6 +22,7 @@ import { ImageViewer, type IImageViewerViewState } from './imageViewer.js';
 import { getImageResourceMime, getImageSignatureMime, IMAGE_PREVIEW_EDITOR_ID, IMAGE_PREVIEW_MAX_BYTES, imagePreviewFormatName, isGitLfsPointer } from '../common/mediaPreview.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { MediaComments } from './mediaComments.js';
 import { ImagePreviewEditorInput } from './imagePreviewEditorInput.js';
 import { assertImagePreviewPixelLimit, validateImagePreviewDimensions } from './imagePreviewDimensions.js';
 import { mediaPreviewReadErrorMessage, readMediaPreviewBytes, reopenInTextEditor } from './mediaPreviewErrors.js';
@@ -31,6 +32,7 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 	public readonly id = IMAGE_PREVIEW_EDITOR_ID;
 	public readonly viewStateTypeId = 'ash.imagePreview.viewState';
 	private static readonly instances = new WeakMap<HTMLElement, ImagePreviewEditor>();
+	private readonly comments = this._register(new MutableDisposable<MediaComments>());
 	private readonly resource = this._register(new MutableDisposable<ImageResource>());
 	private readonly loading = this._register(new MutableDisposable<IDisposable>());
 	private domNode!: HTMLElement;
@@ -150,6 +152,7 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 		this.storeViewState();
 		this.generation++;
 		this.loading.clear();
+		this.comments.clear();
 		this.viewer.clear();
 		this.input = undefined;
 		this.mediaType = undefined;
@@ -215,6 +218,7 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 		throwIfCancelled(combined);
 		if (generation !== this.generation || this.isDisposed) { throw new CancellationError(); }
 		this.resource.value = resource;
+		this.comments.value = new MediaComments(this.domNode, { viewer: this.viewer }, input.resource.toString(), input.label ?? basename(input.resource), this.instantiation);
 		this.mediaType = mediaType;
 		this.loadFailure = undefined;
 		this.input = input;

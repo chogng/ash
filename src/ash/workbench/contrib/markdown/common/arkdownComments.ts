@@ -1,15 +1,13 @@
 import { isUUID } from '../../../../base/common/uuid.js';
+import { commentMaxLength, type ResourceComment } from '../../../../platform/comments/common/comments.js';
 
-export const DOCS_COMMENT_MAX_LENGTH = 8000;
+export const DOCS_COMMENT_MAX_LENGTH = commentMaxLength;
 export const DOCS_COMMENTS_MAX_SOURCE_LENGTH = 1024 * 1024;
 
 export const enum DocsCommentState { Open = 'open', Resolved = 'resolved' }
 
-export interface DocsCommentMessage {
-	readonly id: string;
+export interface DocsCommentMessage extends ResourceComment {
 	readonly authorId: string;
-	readonly body: string;
-	readonly createdAt: number;
 	readonly editedAt?: number;
 }
 export interface DocsCommentThread {

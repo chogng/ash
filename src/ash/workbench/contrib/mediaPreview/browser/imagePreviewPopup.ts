@@ -25,6 +25,7 @@ import type { IImageOpeningApplication, ImageOpenExtension } from '../../../../p
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { IHostService } from '../../../services/host/browser/host.js';
+import { MediaComments } from './mediaComments.js';
 import { ImageAnnotation } from './imageAnnotation.js';
 import { encodeImageBlobAsPng } from './imageEncoder.js';
 import { ImageViewer, type ImageViewerScale } from './imageViewer.js';
@@ -33,11 +34,13 @@ import { resourceFileName, saveResourceAs } from '../../../browser/download.js';
 export interface IImagePreviewAnnotationTarget {
 	readonly signal: AbortSignal;
 	readonly accessibleHelp?: string;
+	appendComment?(text: string): void;
 	attach(file: File, signal: AbortSignal): Promise<void>;
 	focus(): void;
 }
 
 interface IImagePreviewSource {
+	readonly identity?: string;
 	readonly name: string;
 	readonly url: string;
 	readonly blob?: Blob;
@@ -117,6 +120,7 @@ class ImageOpenActionViewItem extends DropdownWithPrimaryActionViewItem {
 /** Anchored image preview shared by resource and attachment entry points. */
 export class ImagePreviewPopup {
 	private readonly frame: HTMLElement;
+	private comments?: MediaComments;
 	private readonly close: Button;
 	private visible = false;
 	private readonly onHide: () => void;
@@ -357,6 +361,7 @@ export class ImagePreviewPopup {
 				editing = active;
 				toolbar.setActions(active ? [zoom] : previewActions());
 				annotationActions.hidden = !active;
+				if (this.comments) this.comments.element.hidden = active;
 				update();
 			};
 			const update = () => {
@@ -405,6 +410,20 @@ export class ImagePreviewPopup {
 		const data = image && { mimeType: image.type, read: async () => new Uint8Array(await image.arrayBuffer()) };
 		void viewer.setSource(source.url, { alt: source.name, data }).then(ready => {
 			if (!ready || lifetime.signal.aborted) return;
+			const installComments = (identity: string) => {
+				if (lifetime.signal.aborted) return;
+				this.comments = resources.add(new MediaComments(this.frame, { viewer }, identity, source.name, instantiation,
+					target?.appendComment ? text => { target.appendComment?.(text); hide(); target.focus(); } : undefined));
+				actions.append(this.comments.element);
+				if (annotation?.overlay.classList.contains('drawing')) this.comments.element.hidden = true;
+			};
+			if (source.identity && !/^(?:data|blob|https?):/i.test(source.identity)) installComments(source.identity);
+			else {
+				// Object URLs expire on close and data URLs must never become storage keys.
+				const bytes = image ? image.arrayBuffer() : Promise.resolve(new TextEncoder().encode(source.url));
+				void bytes.then(data => crypto.subtle.digest('SHA-256', data)).then(hash =>
+					installComments('image:' + Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join(''))).catch(reportError);
+			}
 			toolbar.setActions(previewActions());
 			updateZoomLabel();
 		}).catch(reportError);
@@ -414,6 +433,7 @@ export class ImagePreviewPopup {
 	show(): boolean {
 		if (!this.contextViews.show({
 			anchor: this.anchor, content: this.frame, presentation: 'dialog',
+			isTargetWithin: node => this.comments?.contains(node) ?? false,
 			focusRestore: ContextViewFocusRestore.Previous, onHide: this.onHide,
 		})) return false;
 		this.visible = true;

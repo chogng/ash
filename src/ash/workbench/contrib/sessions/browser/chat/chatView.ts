@@ -2,7 +2,7 @@ import { h } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable, type DisposableStore, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../../base/common/observable.js';
 import type { IOpenAgentsWindowOptions } from '../../../../../platform/native/common/nativeHost.js';
-import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
+import type { ChatContextAttachment, ChatDraftMedia } from '../../../../services/chat/common/chatContextService.js';
 import type { SessionId } from '../../../../services/sessions/common/session.js';
 import type { ChatWidget } from '../../../chat/browser/widget/chatWidget.js';
 import type { IChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
@@ -15,7 +15,7 @@ export interface ISessionChatView extends IDisposable {
 	startVoiceConversation(): Promise<void>;
 	acquireContext(prepare: (signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>): Promise<readonly ChatContextAttachment[]>;
 	addContext(attachment: ChatContextAttachment): void;
-	appendToDraft(text: string): void;
+	appendToDraft(text: string, media?: ChatDraftMedia): void;
 	captureDraft(): Promise<{ readonly draft: NonNullable<IOpenAgentsWindowOptions['draft']>; clear(): void; } | undefined>;
 	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void;
 	setSplit(split: boolean, previewWidth?: number): void;

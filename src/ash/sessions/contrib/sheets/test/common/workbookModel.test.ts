@@ -3,6 +3,22 @@ import { test } from 'mocha';
 import { WorkbookModel } from '../../common/workbookModel.js';
 import { CellFormat, createWorksheet, isWorkbook, maxSheetCells, rowHeight } from '../../common/worksheet.js';
 
+test('Cell threads persist with the workbook, follow shifted cells and leave plain CSV unchanged', () => {
+	const book = new WorkbookModel('comments', 'sheet', [['one'], ['two']], undefined, () => { });
+	const thread = { messages: [{ id: 'c1249df2-4be1-4a27-b301-ec0f671ea5ce', body: 'Check', createdAt: 123 }] };
+	book.setComments({ A2: thread });
+	assert.equal(isWorkbook(book.content), true);
+	assert.equal(book.exportText().includes('Check'), false);
+	book.insertLine('row', 1);
+	assert.deepEqual(book.sheet.comments, { A3: thread });
+	book.restore(JSON.parse(JSON.stringify(book.content)));
+	assert.deepEqual(book.sheet.comments, { A3: thread });
+	book.deleteRow(2);
+	assert.equal(Array.isArray(book.content), true);
+	book.setComments({ Z1: { messages: [] } });
+	assert.equal(isWorkbook(book.content), false);
+});
+
 test('Rectangular edits expand a worksheet and preserve a minimum row and column', () => {
 	let saves = 0;
 	const model = new WorkbookModel('book', 'sheet', [['original']], undefined, () => saves++);

@@ -1,3 +1,5 @@
+import { describeCanvasShape } from '../canvasShapeDescription.js';
+import { CanvasComments } from '../canvasComments.js';
 import '../../../../../base/browser/ui/edgeFade.css';
 import { canvasShortcutKeys, canvasVectorShortcutKeys } from '../canvasShortcutKeys.js';
 import { describeCanvasEffect } from '../canvasEffectLabels.js';
@@ -36,7 +38,7 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../../artifact/browser/widget/artifactContextMenu.js';
 import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js';
 import { CanvasEditorActions, canvasInteraction } from '../canvasEditorActions.js';
-import type { CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawingContribution, ICanvasPropertiesContribution, ICanvasEditorContribution, ICanvasEditorExtensions, ICanvasTextContribution } from '../canvasEditorBrowser.js';
+import type { CanvasEditorContributionContext, CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawingContribution, ICanvasPropertiesContribution, ICanvasEditorContribution, ICanvasEditorExtensions, ICanvasTextContribution } from '../canvasEditorBrowser.js';
 
 const KEYBOARD_ZOOM_FACTOR = 1.2;
 const KEYBOARD_PAN_DISTANCE = 60;
@@ -66,6 +68,7 @@ export class CanvasEditorWidget extends Disposable {
 	private readonly contextMenu: ArtifactContextMenu;
 	private vectorSelectionStatus: string | undefined;
 	readonly toolbar: FloatingToolbar;
+	readonly comments: CanvasComments;
 	private readonly editorActions?: CanvasEditorActions;
 	private readonly text: ICanvasTextContribution;
 	private readonly drawing: ICanvasDrawingContribution;
@@ -100,7 +103,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.contextMenu = this._register(instantiationService.createInstance(ArtifactContextMenu, {
 			getActionsContext: () => this,
 		}));
-		const contributions = this.contributions = this._register(contributionsFactory.createFeatures({
+		const context: CanvasEditorContributionContext = {
 			ownerDocument,
 			editorDomNode: this.domNode,
 			canvasDomNode: this.canvas.domNode,
@@ -122,7 +125,8 @@ export class CanvasEditorWidget extends Disposable {
 			renderCanvas: () => this.renderShapes(),
 			focusCanvas: () => this.focus(),
 			runFileOperation: operation => this.runFileOperation(operation),
-		}));
+		};
+		const contributions = this.contributions = this._register(contributionsFactory.createFeatures(context));
 		this.text = contributions.text;
 		this.drawing = contributions.drawing;
 		this.properties = contributions.properties;
@@ -144,6 +148,7 @@ export class CanvasEditorWidget extends Disposable {
 			if (feature.onDidChangeScene) this._register(feature.onDidChangeScene(() => this.renderShapes()));
 		}
 		stage.append(this.toolbar.element);
+		this.comments = this._register(new CanvasComments(context, this, () => this.pageView?.pages, instantiationService));
 		for (const feature of contributions.byId.values()) {
 			if (feature.overlay) stage.append(feature.overlay);
 		}
@@ -360,10 +365,13 @@ export class CanvasEditorWidget extends Disposable {
 	}
 	public setVisible(visible: boolean): void {
 		if (!visible) { this.text.finish(); }
+		const changed = this.visible !== visible;
 		this.visible = visible;
+		if (changed && visible) this.renderShapes();
 		for (const feature of this.contributions.byId.values()) feature.setVisible?.(visible);
 		if (!visible) {
 			this.toolbar.actions.hideDropdown();
+			this.comments.update([], false);
 			this.cancelGesture();
 			this.properties.cancel();
 			this.contextMenu.hide();
@@ -634,7 +642,8 @@ export class CanvasEditorWidget extends Disposable {
 		};
 		const source = (scene?.shapes ?? this.visibleShapes).map(preview);
 		const shapes = this.input.preview.length ? resolveCanvasConnectors(source) : source;
-		const selected = getCanvasShapeEntries(shapes).filter(entry => this.selection.ids.has(entry.shape.id));
+		const entries = getCanvasShapeEntries(shapes);
+		const selected = entries.filter(entry => this.selection.ids.has(entry.shape.id));
 		this.canvas.render({
 			shapes,
 			selectedShapes: selected.map(entry => entry.world),
@@ -656,6 +665,8 @@ export class CanvasEditorWidget extends Disposable {
 		const showProperties = this.hasProperties;
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties);
+		const canComment = this.visible && this.interaction === 'edit' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
+		this.comments.update(canComment && this.tool === CanvasTool.Select ? entries : [], canComment);
 		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes);
 		this.viewChange.fire();
 	}
@@ -721,16 +732,7 @@ export class CanvasEditorWidget extends Disposable {
 		for (const feature of this.contributions.byId.values()) feature.updateSelection?.(selected, this.workingCopy.isBusy);
 
 		const describe = (shape: CanvasShape, index: number): string => {
-			const labels = {
-				rectangle: localize('sessions.design.rectangle', 'Rectangle'),
-				ellipse: localize('sessions.design.ellipse', 'Ellipse'),
-				text: localize('sessions.design.text', 'Text'),
-				path: localize('sessions.design.path', 'Bézier path'),
-				group: localize('sessions.design.group', 'Group'),
-				frame: localize('sessions.design.frame', 'Frame'),
-				image: localize('sessions.design.image', 'Image'),
-			};
-			let content = localize('sessions.design.shapeDescription', '{0}. {1}: X {2}, Y {3}, width {4}, height {5}, rotation {6} degrees, fill {7}', index + 1, shape.name || labels[shape.kind], shape.x, shape.y, shape.width, shape.height, shape.rotation, shape.fill);
+			let content = describeCanvasShape(shape, index);
 			if (this.selection.ids.has(shape.id)) { content += ' · ' + localize('sessions.design.selected', 'Selected'); }
 			if (shape.kind === 'frame' && shape.component) {
 				content += '\n' + (shape.component.kind === 'set' ? localize('sessions.design.componentSet', 'Component set') : localize('sessions.design.mainComponent', 'Main component'));

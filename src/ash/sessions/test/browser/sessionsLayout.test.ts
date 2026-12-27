@@ -1236,6 +1236,33 @@ suite('sessions browser component', () => {
 		await expect(toolbar.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
 	});
 
+	test('Sheet comments restore the selected cell and append only on Ask Ash', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts&artifactExamples');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const sheet = page.locator('.ash-sheets-editor:visible');
+		const all = sheet.getByRole('button', { name: 'Show all comments' });
+		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
+		const draft = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
+		await all.click();
+		await panel.getByRole('button', { name: 'Add comment' }).click();
+		const input = panel.getByRole('textbox', { name: 'Comment text' });
+		await input.fill('Check this total');
+		await input.press('Enter');
+		await expect(sheet.locator('.has-comment')).toHaveCount(1);
+		await sheet.getByRole('button', { name: 'Comments at A1' }).click();
+		await expect(panel).toContainText('Check this total');
+		await input.press('Escape');
+		await expect(draft).not.toContainText('Check this total');
+		await all.click();
+		await panel.getByRole('article').getByRole('button', { name: /!A1/ }).click();
+		await panel.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+		await expect(draft).toContainText('Check this total');
+		await expect(draft).toContainText('!A1');
+	});
+
 	test('Artifact and worksheet titles validate and rename independently with focus restored to each owner', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?artifacts&artifactExamples');
@@ -5369,6 +5396,35 @@ suite('sessions browser component', () => {
 		await expect(tree).toContainText('readme.md');
 		await expect(find).toBeHidden();
 		await expect(tree).toBeFocused();
+	});
+
+	test('Design comments support free canvas positions and frame selections', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		await canvas.getByRole('button', { name: 'Desktop', exact: true }).click();
+		const all = canvas.getByRole('button', { name: 'Show all comments' });
+		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
+		await all.click();
+		await panel.getByRole('button', { name: 'Add comment' }).click();
+		const input = panel.getByRole('textbox', { name: 'Comment text' });
+		await expect(input).toBeVisible();
+		await input.fill('Keep this frame');
+		await input.press('Enter');
+		await expect(canvas.getByRole('button', { name: /^Shape comments/ })).toHaveCount(1);
+		await canvas.press('Escape');
+		await all.click();
+		await panel.getByRole('button', { name: 'Add comment' }).click();
+		await expect(canvas.locator('.ash-canvas-place-comment')).toBeFocused();
+		await page.keyboard.press('Enter');
+		await input.fill('Center here');
+		await input.press('Enter');
+		const marker = canvas.getByRole('button', { name: /^Comments at/ });
+		await expect(marker).toBeVisible();
+		await marker.click();
+		await expect(panel).toContainText('Center here');
 	});
 
 	test('Design frame choices stay centered above the toolbar and create a fitted frame from the keyboard', async () => {

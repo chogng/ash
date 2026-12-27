@@ -179,7 +179,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get isBusy(): boolean { return this.restoring || this.restoreFailed || (this.isFileOperationRunning && !this.autoSaveRunning); }
 	public get isDirty(): boolean {
 		const value = this.model.value;
-		if (this.artifact && !this.file && !value.shapes.length && !value.assets.length && !value.background && !value.resources) return false;
+		if (this.artifact && !this.file && !value.shapes.length && !value.commentPins?.length && !value.assets.length && !value.background && !value.resources) return false;
 		return serializeCanvasDocument(value) !== this.savedContent;
 	}
 

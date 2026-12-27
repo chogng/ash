@@ -1,0 +1,64 @@
+.ash-image-preview,
+.ash-media-preview,
+.ash-media-preview-viewport {
+	position: relative;
+}
+
+:is(.ash-media-preview, .ash-image-preview) > .ash-comments-trigger {
+	position: absolute;
+	top: var(--ash-spacing-size80);
+	right: var(--ash-spacing-size80);
+	background: var(--ash-menu-background);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+}
+
+.ash-comment-pins.ash-time-pins {
+	position: relative;
+	height: 28px;
+	flex: none;
+	margin-inline: var(--ash-spacing-size120);
+}
+
+.ash-comment-pins.ash-time-pins:empty {
+	display: none;
+}
+
+.ash-comment-area {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px solid var(--ash-focusBorder);
+	background: color-mix(in srgb, var(--ash-focusBorder) 10%, transparent);
+	pointer-events: none;
+}
+
+.ash-comment-area.point {
+	min-width: var(--ash-spacing-size120);
+	min-height: var(--ash-spacing-size120);
+	border-radius: 50%;
+	transform: translate(-50%, -50%);
+}
+
+.ash-comment-placement {
+	position: absolute;
+	inset: 0;
+	cursor: crosshair;
+	touch-action: none;
+}
+
+.ash-comment-placement-help {
+	position: absolute;
+	top: var(--ash-spacing-size80);
+	left: 50%;
+	transform: translateX(-50%);
+	border-radius: var(--ash-cornerRadius-medium);
+	color: var(--ash-foreground);
+	background: var(--ash-menu-background);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+	font-size: var(--ash-fontSize-label1);
+	pointer-events: none;
+}
+
+.ash-image-viewer-media:has(.ash-image-annotation.drawing) .ash-comment-pins {
+	display: none;
+}
