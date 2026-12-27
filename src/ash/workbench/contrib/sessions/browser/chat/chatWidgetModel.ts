@@ -708,7 +708,7 @@ export class ChatWidgetModel extends Disposable {
 				// Until the catalog hydrates the chat, the session folder can differ from its checkout.
 				const root = chat?.ownWorkspace.get() === undefined && this.localCheckout && current?.root === this.localCheckout.source
 					? this.localCheckout.root : current?.root;
-				transcript = withWorkspaceChanges(transcript, thread.turns, root);
+				transcript = withWorkspaceChanges(transcript, thread.turns, root, this.forkCheckouts(thread, this.session));
 			}
 		}
 		if (thread && this.isCodeConversation && (this.changeSets.length || this.comparableVersionTurns.size)) {
@@ -742,6 +742,22 @@ export class ChatWidgetModel extends Disposable {
 		const redo = this.historyRedo.item(thread);
 		const queued = this.queue.length && thread?.status === 'active' ? chatQueuedMessageListItems(this.queue) : [];
 		return redo || queued.length ? [...transcript, ...(redo ? [redo] : []), ...queued] : transcript;
+	}
+
+	/** Older forks may have their own checkout of the same workspace. */
+	private forkCheckouts(thread: Thread, session: ISession): ReadonlySet<string> | undefined {
+		if (thread.origin.type !== 'fork' && thread.origin.type !== 'message') return undefined;
+		const roots = new Set<string>();
+		const checkout = this.localCheckout;
+		if (checkout && checkout.root !== checkout.source) roots.add(checkout.root);
+		// Nested forks can also contain turns from earlier checkouts.
+		const folder = session.workspace.get()?.root;
+		for (const chat of session.chats.get()) {
+			if (chat.origin.get().type !== 'fork') continue;
+			const root = chat.workspace.get()?.root;
+			if (root && root !== folder) roots.add(root);
+		}
+		return roots;
 	}
 
 	private readInlineFollowUps() {
@@ -2387,12 +2403,12 @@ function cloneTranscriptEntry(entry: ThreadTranscriptEntry): ThreadTranscriptEnt
 }
 
 /** Project effective changes from accepted turns. Repeated switches before sending collapse to the current folder. */
-function withWorkspaceChanges(items: readonly IChatListItem[], turns: readonly Turn[], current: string | undefined): readonly IChatListItem[] {
+function withWorkspaceChanges(items: readonly IChatListItem[], turns: readonly Turn[], current: string | undefined, forkCheckouts?: ReadonlySet<string>): readonly IChatListItem[] {
 	const changes = new Map<string | undefined, IChatListItem>();
 	for (const [index, turn] of turns.entries()) {
 		const next = turns[index + 1];
 		const root = next ? next.directory?.root : current;
-		if (root === turn.directory?.root) continue;
+		if (root === turn.directory?.root || root && forkCheckouts?.has(root)) continue;
 		changes.set(next?.turnId, {
 			type: 'workspaceChange', id: 'workspace:' + turn.turnId, transient: false,
 			text: root ?? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Working directory removed.'),

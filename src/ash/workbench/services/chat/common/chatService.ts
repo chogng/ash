@@ -85,6 +85,7 @@ export interface RestoreChatCheckpointOptions {
 	readonly threadId: ThreadId;
 	readonly itemId: string;
 	readonly boundary: 'before' | 'after';
+	readonly historyOnly?: boolean;
 	readonly title: string;
 }
 

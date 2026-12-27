@@ -421,6 +421,10 @@ pub enum SessionRequest {
         thread_id: ThreadId,
         item_id: ash_protocol::ItemId,
         boundary: ash_protocol::MessageBoundary,
+        /// Branch the transcript at this message while keeping the source's live files.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        history_only: bool,
         title: String,
     },
     MoveThreadHistory {

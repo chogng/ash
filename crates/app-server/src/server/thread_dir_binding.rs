@@ -1,5 +1,6 @@
 use super::git_turn_changes_runtime::GitRuntimeHandle;
 use super::git_turn_changes_runtime::GitTurnChangesRuntime;
+use super::thread_dirs::shared_fork_parent;
 use ash_protocol::ThreadArchiveReason;
 use ash_protocol::ThreadId;
 use ash_protocol::ThreadItem;
@@ -24,6 +25,11 @@ use worktree::ManagedDirTarget;
 #[cfg(test)]
 #[path = "thread_dir_binding_tests.rs"]
 mod tests;
+
+fn owns_directory(thread: &ThreadId, binding: &ManagedDirBinding) -> bool {
+    let ManagedDirOwner::Thread { thread_id } = binding.owner();
+    thread_id == thread.as_str()
+}
 
 fn worktree_provision_error(
     operation: &str,
@@ -125,7 +131,8 @@ impl GitTurnChangesRuntime {
         };
         if binding.checkout_root() != checkout
             || binding.kind() != ManagedDirKind::Git
-            || !self.changes_settled(thread_id).await?
+            || !owns_directory(thread_id, &binding)
+            || !self.changes_settled(&binding).await?
         {
             return Err("Thread worktree is no longer eligible for cleanup".into());
         }
@@ -151,28 +158,48 @@ impl GitTurnChangesRuntime {
             }
             Some(_) => {}
         }
+        if !owns_directory(thread_id, binding) {
+            self.release_switched_directory(thread_id);
+            return Ok(());
+        }
+        let threads = self.threads_using(binding);
         self.dirs.release_search(binding.checkout_root())?;
         // Windows directory capabilities pin their roots. Release the owning services
         // before deletion and restore them on failure so cleanup can be retried.
-        self.stop_watcher(thread_id);
-        self.dirs.unbind_services(thread_id);
+        for id in &threads {
+            self.stop_watcher(id);
+            self.dirs.unbind_services(id);
+        }
         if let Err(error) = self
             .dirs
             .manager_for(binding)
             .cleanup(binding, eligibility)
             .await
         {
-            self.bind_thread_services(thread_id, binding)
-                .await
-                .map_err(|error| error.to_string())?;
+            for id in &threads {
+                self.bind_thread_services(id, binding)
+                    .await
+                    .map_err(|error| error.to_string())?;
+            }
             return Err(error.to_string());
         }
         self.dirs
             .bindings
             .write()
             .map_err(|_| "Thread dir binding lock poisoned".to_string())?
-            .remove(thread_id);
+            .retain(|_, current| current != binding);
         Ok(())
+    }
+
+    fn threads_using(&self, binding: &ManagedDirBinding) -> Vec<ThreadId> {
+        self.dirs
+            .bindings
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(_, current)| *current == binding)
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 
     pub(super) async fn enforce_cleanup_policy(&self) -> Result<(), String> {
@@ -186,6 +213,7 @@ impl GitTurnChangesRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
+            .filter(|(id, binding)| owns_directory(id, binding))
             .map(|(thread_id, binding)| (thread_id.clone(), binding.clone()))
             .collect::<Vec<_>>();
         let mut excess = bindings
@@ -210,7 +238,7 @@ impl GitTurnChangesRuntime {
             {
                 continue;
             }
-            if !self.changes_settled(&thread_id).await? {
+            if !self.changes_settled(&binding).await? {
                 continue;
             }
             let modified = std::fs::metadata(binding.checkout_root())
@@ -232,7 +260,7 @@ impl GitTurnChangesRuntime {
                     || thread.status != ash_protocol::ThreadStatus::Archived
                     || thread.archive_reason == Some(ThreadArchiveReason::ProjectRemoval)
                     || !self
-                        .changes_settled(&thread_id)
+                        .changes_settled(&binding)
                         .await
                         .map_err(CoreError::Execution)?
                 {
@@ -257,18 +285,22 @@ impl GitTurnChangesRuntime {
         Ok(())
     }
 
-    async fn changes_settled(&self, thread_id: &ThreadId) -> Result<bool, String> {
-        Ok(self
-            .store
-            .list_for_thread(thread_id)
-            .await
-            .map_err(|error| error.to_string())?
-            .iter()
-            .all(|record| {
-                record.files.is_empty()
-                    || record.capture_state == git_turn_changes::CaptureState::Discarded
-                    || matches!(record.commit_state, CommitState::Committed { .. })
-            }))
+    async fn changes_settled(&self, binding: &ManagedDirBinding) -> Result<bool, String> {
+        for thread in self.threads_using(binding) {
+            let records = self
+                .store
+                .list_for_thread(&thread)
+                .await
+                .map_err(|error| error.to_string())?;
+            if records.iter().any(|record| {
+                !record.files.is_empty()
+                    && record.capture_state != git_turn_changes::CaptureState::Discarded
+                    && !matches!(record.commit_state, CommitState::Committed { .. })
+            }) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub(super) async fn reset_thread_to_committed_changes(
@@ -830,6 +862,16 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
                 return Ok(());
             }
 
+            if let Some(parent) =
+                shared_fork_parent(&request.thread_id, &request.session_id, &request.origin)
+            {
+                let _cleanup = self.dirs.cleanup_gate.lock().await;
+                let binding = self.recover_thread_directory(parent).await?;
+                return self
+                    .bind_prepared_directory(&request.thread_id, binding)
+                    .await;
+            }
+
             let (_lease, preferences) = self
                 .dirs
                 .worktree_creation_preferences()
@@ -949,7 +991,10 @@ impl GitTurnChangesRuntime {
         &self,
         thread: &ThreadId,
     ) -> Result<(), CoreError> {
-        if self.binding(thread).is_some() || self.original_directory(thread).await.is_some() {
+        if self.binding(thread).is_some()
+            || self.original_directory(thread).await.is_some()
+            || self.shared_directory_parent(thread).await?.is_some()
+        {
             return Ok(());
         }
         let (_lease, _) = self
@@ -983,21 +1028,84 @@ impl GitTurnChangesRuntime {
         if let Some(binding) = self.binding(thread) {
             return self.bind_thread_services(thread, &binding).await;
         }
-        let owner = ManagedDirOwner::Thread {
-            thread_id: thread.to_string(),
-        };
-        let binding = match self.original_directory(thread).await {
-            Some(binding) => binding,
-            None => self
-                .dirs
-                .switched_worktrees
-                .recover_owner(&owner)
-                .await
-                .map_err(|error| {
-                    CoreError::Journal(format!("cannot recover destination directory: {error}"))
-                })?,
-        };
+        let binding = self.recover_thread_directory(thread).await?;
         self.bind_prepared_directory(thread, binding).await
+    }
+
+    async fn shared_directory_parent(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<Option<ThreadId>, CoreError> {
+        let record = self.threads.thread_catalog_record(thread).await?;
+        let Some(parent) = shared_fork_parent(thread, &record.session_id, &record.binding.origin)
+        else {
+            return Ok(None);
+        };
+        let source = self.threads.thread_catalog_record(parent).await?;
+        Ok((source.session_id == record.session_id
+            && source.execution_target == record.execution_target)
+            .then(|| parent.clone()))
+    }
+
+    /// A profile window can fork without a directory host. An already open
+    /// directory host must also see the fork before its first Turn starts.
+    pub(super) async fn attach_shared_fork(
+        &self,
+        thread: &ash_protocol::Thread,
+    ) -> Result<(), CoreError> {
+        let id = &thread.thread_id;
+        if shared_fork_parent(id, &thread.session_id, &thread.origin).is_none()
+            || self.binding(id).is_some()
+        {
+            return Ok(());
+        }
+        let _cleanup = self.dirs.cleanup_gate.lock().await;
+        if self.binding(id).is_none()
+            && let Ok(binding) = self.recover_thread_directory(id).await
+        {
+            self.bind_prepared_directory(id, binding).await?;
+        }
+        Ok(())
+    }
+
+    /// A different window may have created this fork since the runtime opened.
+    /// Directory switches also activate Threads in ID order, not ancestry order.
+    pub(super) async fn recover_thread_directory(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<ManagedDirBinding, CoreError> {
+        let mut current = thread.clone();
+        loop {
+            if let Some(binding) = self.binding(&current) {
+                return Ok(binding);
+            }
+            if let Some(binding) = self.original_directory(&current).await {
+                return Ok(binding);
+            }
+            let owner = ManagedDirOwner::Thread {
+                thread_id: current.to_string(),
+            };
+            match self.dirs.switched_worktrees.recover_owner(&owner).await {
+                Ok(binding) if binding.source_dir_id() == self.dirs.id.as_str() => {
+                    return Ok(binding);
+                }
+                Ok(_) => {
+                    return Err(CoreError::Journal(format!(
+                        "Thread {current} belongs to a different source directory"
+                    )));
+                }
+                Err(error) => {
+                    current = self
+                        .shared_directory_parent(&current)
+                        .await?
+                        .ok_or_else(|| {
+                            CoreError::Journal(format!(
+                                "cannot recover Thread {current} dir: {error}"
+                            ))
+                        })?;
+                }
+            }
+        }
     }
 
     async fn original_directory(&self, thread: &ThreadId) -> Option<ManagedDirBinding> {

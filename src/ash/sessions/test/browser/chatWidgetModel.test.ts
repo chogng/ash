@@ -1414,6 +1414,48 @@ test('Chat compares turns with their managed checkout while the catalog only kno
 	assert.deepEqual(changes(), ['Working directory removed.']);
 });
 
+test('A nested fork shows a selected folder but omits inherited and current checkouts', async () => {
+	const parent = { type: 'local' as const, root: '/managed/parent' };
+	const branch = { type: 'local' as const, root: '/managed/branch' };
+	const origin = { type: 'fork' as const, parentThreadId: 'B', parentSequence: 3 };
+	const first = { type: 'agentMessage' as const, itemId: 'first-reply', turnId: 'first', text: 'Original reply' };
+	const f = fixture('Cowork', async threadId => {
+		if (threadId === 'A') return { ...snapshot(threadId), updates: [] };
+		const { thread, transcript } = messageHistory(threadId, 3, 'Branch reply');
+		return {
+			directory: { type: 'local', root: '/managed/nested' },
+			thread: {
+				...thread, origin, turns: [
+					{ ...thread.turns[0], turnId: first.turnId, directory: parent, items: [first] },
+					{ ...thread.turns[0], directory: branch },
+				],
+			},
+			transcript: {
+				...transcript, entries: [
+					{ type: 'item', turnId: first.turnId, entryId: first.itemId, transient: false, item: first },
+					...transcript.entries,
+				]
+			},
+			updates: [],
+		};
+	});
+	using resources = f.resources;
+	await f.model.initialize();
+	const session = copySession(f.session, {
+		chats: [
+			{ threadId: 'A', origin: { type: 'root' }, status: 'active' },
+			{ threadId: 'B', origin: { type: 'fork', parentThreadId: 'A', parentSequence: 2 }, status: 'active', workspace: { authorityId: 'local', root: branch.root } },
+			{ threadId: 'C', origin, status: 'active' },
+		]
+	});
+	await f.model.selectThread({ session, threadId: 'C' });
+	const changes = () => f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text);
+	assert.deepEqual(f.model.items.filter(item => item.type === 'agentMessage').map(item => item.text), ['Original reply', 'Branch reply']);
+	assert.deepEqual(changes(), []);
+	await f.model.selectThread({ session: copySession(session, { workspace: { authorityId: 'local', root: '/new' } }), threadId: 'C' });
+	assert.deepEqual(changes(), ['/new']);
+});
+
 test('Chat keeps the original artifact and shows the current workspace after switching or removing it', async () => {
 	const value = creationHistory();
 	const first = { type: 'agentMessage' as const, itemId: 'first-reply', turnId: 'first', text: 'Before binding' };

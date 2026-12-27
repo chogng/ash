@@ -5,11 +5,34 @@ use crate::dir_grants::DirGrants;
 use ash_config::ConfigStore;
 use ash_file_access::{Dir, DirId};
 use ash_hooks::DeclarativeHookRuntime;
-use ash_protocol::ThreadId;
+use ash_protocol::{SessionId, ThreadId, ThreadOrigin, WorkspaceCheckpoint};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use worktree::{ManagedDirBinding, WorktreeManager, WorktreeSettings};
+
+/// Only the explicit worktree fork becomes the root of a new Session. A message
+/// fork carries its history boundary but no file snapshot to restore.
+pub(super) fn shared_fork_parent<'a>(
+    thread: &ThreadId,
+    session: &SessionId,
+    origin: &'a ThreadOrigin,
+) -> Option<&'a ThreadId> {
+    if thread.as_str() == session.as_str() {
+        return None;
+    }
+    match origin {
+        ThreadOrigin::Fork {
+            parent_thread_id, ..
+        }
+        | ThreadOrigin::Message {
+            parent_thread_id,
+            workspace: WorkspaceCheckpoint::NoFiles,
+            ..
+        } => Some(parent_thread_id),
+        _ => None,
+    }
+}
 
 /// App Server composition of Thread directory bindings and their local execution services.
 pub(super) struct ThreadDirs {
@@ -81,20 +104,42 @@ impl ThreadDirs {
             .await
             .map_err(|error| error.to_string())?
             .into_iter()
-            .map(|thread| (thread.thread.thread_id, thread.execution_target))
+            .map(|thread| (thread.thread.thread_id.clone(), thread))
             .collect::<BTreeMap<_, _>>();
         let mut bindings = bindings;
         bindings.retain(|thread, binding| {
             let switched = binding
                 .checkout_root()
                 .starts_with(&switched_worktrees.settings().root);
-            match catalog.get(thread) {
+            match catalog.get(thread).map(|record| &record.execution_target) {
                 Some(Some(ash_protocol::SessionExecutionTarget::Local { root })) => {
                     root == dir.canonical_path()
                 }
                 _ => !switched,
             }
         });
+        // Older forks have their own checkout, which may contain uncommitted edits.
+        // Only fill missing bindings, walking outwards from every recovered owner.
+        let mut children = BTreeMap::<_, Vec<_>>::new();
+        for (id, record) in &catalog {
+            if let Some(parent) = shared_fork_parent(id, &record.session_id, &record.binding.origin)
+                && let Some(source) = catalog.get(parent)
+                && source.session_id == record.session_id
+                && source.execution_target == record.execution_target
+                && !bindings.contains_key(id)
+            {
+                children.entry(parent).or_default().push(id);
+            }
+        }
+        let mut pending = bindings.keys().cloned().collect::<Vec<_>>();
+        while let Some(parent) = pending.pop() {
+            if let Some(forks) = children.remove(&parent) {
+                for id in forks {
+                    bindings.insert(id.clone(), bindings[&parent].clone());
+                    pending.push(id.clone());
+                }
+            }
+        }
         for (thread_id, binding) in &bindings {
             let root = Dir::open_local(binding.dir()).map_err(|error| error.to_string())?;
             hooks

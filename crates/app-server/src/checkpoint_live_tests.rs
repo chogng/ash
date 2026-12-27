@@ -903,6 +903,7 @@ async fn luna_cache_survives_fork_and_message_restore_after_restart() {
             .restore_message(
                 &NoThreadWorktreeBinder,
                 core_api::RestoreMessageRequest {
+                    history_only: false,
                     command_id: CommandId::new(label).unwrap(),
                     source_thread_id: fork.thread_id.clone(),
                     item_id: point.item_id.clone(),

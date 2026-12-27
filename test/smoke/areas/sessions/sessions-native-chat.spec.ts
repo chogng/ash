@@ -239,6 +239,56 @@ test('Chat stops a reply and opens in a new window without changing directories 
 	}
 });
 
+test('Forking a private chat shares its directory without adding a workspace change', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	await application.evaluate(({ app }, directory) => app.setPath('documents', directory), testWorkspace.directory);
+	await using catalog = createAshModelServer([]);
+	await configureAshModel(catalog, application, workbench, testWorkspace.directory);
+	const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		const widget = page.locator('.ash-native-chat-widget:visible');
+		await chooseFixtureModel(page, widget, ashFixtureModel.model);
+		const chat = widget.locator('.ash-chat');
+		const send = async (text: string) => {
+			const editor = new Editor(widget);
+			await editor.input.focus();
+			await editor.waitForTypeInEditor(text);
+			await editor.input.press('Enter');
+		};
+		await send('Chat to fork');
+		const reply = chat.getByText('Answer from Ash', { exact: true });
+		await expect(reply).toBeVisible();
+		const sessionId = (await chat.getAttribute('data-session-id'))!;
+		const threadId = (await chat.getAttribute('data-thread-id'))!;
+		const snapshot = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId });
+		const changes = chat.locator('.ash-chat-activity').filter({ hasText: 'Workspace' });
+		const sidebar = page.locator('.ash-chat-navigation-list');
+		const original = sidebar.locator(`[data-item="ash:${sessionId}"] .ash-chat-navigation-item`);
+		await original.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Fork', exact: true }).click();
+		await expect(chat).not.toHaveAttribute('data-thread-id', threadId);
+		await expect(chat).toHaveAttribute('data-thread-id', /.+/);
+		const forkId = (await chat.getAttribute('data-thread-id'))!;
+		const fork = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: forkId });
+		expect(fork.directory?.type).toBe('local');
+		expect(fork.directory).toEqual(snapshot.directory);
+		await expect(reply).toBeVisible();
+		await expect(changes).toHaveCount(0);
+		await send('Continue in the fork');
+		await expect(reply).toHaveCount(2);
+		await expect(changes).toHaveCount(0);
+		await original.click();
+		await expect(chat).toHaveAttribute('data-thread-id', threadId);
+		await sidebar.locator('[data-thread-depth="1"] .ash-chat-navigation-item').click();
+		await expect(chat).toHaveAttribute('data-thread-id', forkId);
+		await expect(reply).toHaveCount(2);
+		await expect(changes).toHaveCount(0);
+	} finally {
+		await close();
+	}
+});
+
 test.describe('Native Ash Chat lifecycle', () => {
 	test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'zh-CN' } });
 

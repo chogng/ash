@@ -172,6 +172,98 @@ async fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explic
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nested_chat_forks_reuse_the_live_directory_across_restart_and_cleanup() {
+    let profile = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let open = || {
+        open_app_server(
+            AppServerOptions::new(profile.path())
+                .with_codex_home(profile.path().join("codex"))
+                .without_built_in_skills()
+                .with_dir_root(source.path()),
+            crate::TEST_ADAPTERS,
+        )
+    };
+    let server = open().await.unwrap();
+    let mut connection = server.connection();
+    crate::tests::initialize(&server, &mut connection).await;
+    let created = crate::tests::call(
+        &server,
+        &mut connection,
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{
+            "commandId":"create-chat","title":"Chat","access":"workspace",
+            "executionTarget":{"type":"local","root":source.path()}
+        }}),
+    )
+    .await;
+    let root = ThreadId::new(
+        created["result"]["session"]["threads"][0]["threadId"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let runtime = server.git_turn_changes.as_ref().unwrap();
+    let original = runtime.binding(&root).unwrap();
+    let fork = async |parent: &ThreadId, command: &str| {
+        server
+            .threads
+            .fork_thread(
+                runtime.as_ref(),
+                core_api::ForkThreadRequest {
+                    command_id: CommandId::new(command).unwrap(),
+                    source_thread_id: parent.clone(),
+                    title: command.into(),
+                },
+            )
+            .await
+            .unwrap()
+            .thread_id
+    };
+    let child = fork(&root, "z-child").await;
+    let nested = fork(&child, "a-nested").await;
+    assert_eq!(runtime.binding(&child).unwrap(), original);
+    // A window that was already open has only the source binding when another
+    // window creates both branches.
+    runtime.release_switched_directory(&nested);
+    runtime.release_switched_directory(&child);
+    let read = crate::tests::call(
+        &server,
+        &mut connection,
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"session/thread/read","params":{
+            "sessionId":created["result"]["session"]["sessionId"],"threadId":nested
+        }}),
+    )
+    .await;
+    assert_eq!(
+        read["result"]["directory"]["root"],
+        serde_json::json!(original.dir())
+    );
+    std::fs::write(
+        runtime.binding(&nested).unwrap().dir().join("note"),
+        "shared",
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(original.dir().join("note")).unwrap(),
+        "shared"
+    );
+    server.close_connection(connection).await;
+    drop(server);
+
+    let reopened = open().await.unwrap();
+    let runtime = reopened.git_turn_changes.as_ref().unwrap();
+    for thread in [&root, &child, &nested] {
+        assert_eq!(runtime.binding(thread).unwrap(), original);
+    }
+    runtime.cleanup_deleted_thread(&nested).await.unwrap();
+    assert!(runtime.binding(&nested).is_none());
+    assert!(original.dir().join("note").exists());
+    runtime.cleanup_deleted_thread(&root).await.unwrap();
+    assert!(runtime.binding(&child).is_none());
+    assert!(!original.checkout_root().exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn parallel_spawn_without_intent_fails_before_allocating_a_directory() {
     let profile = tempfile::tempdir().unwrap();
     let directory = tempfile::tempdir().unwrap();

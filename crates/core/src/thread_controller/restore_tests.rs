@@ -365,6 +365,7 @@ async fn restore(
         .restore_message(
             &NoThreadWorktreeBinder,
             RestoreMessageRequest {
+                history_only: false,
                 command_id: CommandId::new(command).unwrap(),
                 source_thread_id: source.clone(),
                 item_id: item.clone(),

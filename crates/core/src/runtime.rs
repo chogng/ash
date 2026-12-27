@@ -1205,7 +1205,11 @@ impl AgentRuntime for Runtime<'_> {
     ) -> Result<ThreadView, CoreError> {
         let command = request.command_id.clone();
         let thread_id = request.source_thread_id.clone();
+        let history_only = request.history_only;
         let restored = self.threads.restore_message(self.binder, request).await?;
+        if history_only {
+            return Ok(restored.into());
+        }
         let ThreadOrigin::Message {
             parent_sequence, ..
         } = restored.origin

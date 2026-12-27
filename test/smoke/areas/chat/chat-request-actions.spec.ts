@@ -260,7 +260,9 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				await expect(chat).not.toHaveAttribute('data-thread-id', root);
 				await expect(chat).toHaveAttribute('data-thread-id', /.+/u);
 				await expect(chat).toHaveAttribute('data-session-id', sessionId);
-				const fork = (await read((await chat.getAttribute('data-thread-id'))!)).turns;
+				const branch = await client.request(methods['session/thread/read'], { sessionId, threadId: (await chat.getAttribute('data-thread-id'))! });
+				expect(branch.directory).toEqual((await client.request(methods['session/thread/read'], { sessionId, threadId: root })).directory);
+				const fork = branch.thread.turns;
 				expect(fork).toHaveLength(1);
 				expect(fork[0].items).toEqual(expect.arrayContaining([
 					expect.objectContaining({ type: 'agentMessage', text: expect.stringContaining('Request action answer 1') }),
@@ -384,6 +386,11 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				await expect(chat).not.toHaveAttribute('data-thread-id', root);
 				await expect(chat).toHaveAttribute('data-session-id', sessionId);
 				const branch = (await chat.getAttribute('data-thread-id'))!;
+				const sourceDirectory = (await client.request(methods['session/thread/read'], { sessionId, threadId: root })).directory;
+				const branchDirectory = (await client.request(methods['session/thread/read'], { sessionId, threadId: branch })).directory;
+				expect(sourceDirectory?.type).toBe('local');
+				if (scenario === 'restore') expect(branchDirectory).not.toEqual(sourceDirectory);
+				else expect(branchDirectory).toEqual(sourceDirectory);
 				const userMessages = (thread: Awaited<ReturnType<typeof read>>) => thread.turns.flatMap(turn => turn.items).filter(item => item.type === 'userMessage').map(item => item.text);
 				expect(userMessages(await read(branch))).toEqual(['Original request']);
 				expect(userMessages(await read(root))).toEqual(['Original request', 'Follow-up request']);
@@ -451,6 +458,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				if (surface === 'Agents Code') await checkReplyModelFeedback();
 				return;
 			}
+			if (agents) await transcript.locator('.ash-chat-item-userMessage').filter({ hasText: 'Original request' }).hover();
 			await chat.getByRole('button', { name: 'Edit message', exact: true }).click();
 			const edit = chat.getByRole('textbox', { name: 'Edit request', exact: true });
 			await expect(edit).toHaveValue('Original request');
@@ -488,8 +496,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 			await expect(chat).toHaveAttribute('data-thread-id', /.+/u);
 			const forked = (await chat.getAttribute('data-thread-id'))!;
 			const forkedSession = (await chat.getAttribute('data-session-id'))!;
-			if (agents) expect(forkedSession).toBe(sessionId);
-			else expect(forkedSession).not.toBe(sessionId);
+			expect(forkedSession).toBe(sessionId);
 			const fork = await read(forked, forkedSession);
 			expect(fork.turns.flatMap(turn => turn.items).filter(item => item.type === 'userMessage').map(item => item.text)).toEqual(['Original request']);
 			await expect(transcript).toContainText('Request action answer 1');

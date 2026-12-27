@@ -226,6 +226,7 @@ async fn retained_prefixes_share_original_records_and_survive_source_removal() {
         .restore_message(
             &NoThreadWorktreeBinder,
             core_api::RestoreMessageRequest {
+                history_only: false,
                 command_id: CommandId::new("restore").unwrap(),
                 source_thread_id: branches[0].thread_id.clone(),
                 item_id: point.item_id,
@@ -327,6 +328,7 @@ async fn version_14_prefix_index_migrates_without_rewriting_history() {
         .restore_message(
             &NoThreadWorktreeBinder,
             core_api::RestoreMessageRequest {
+                history_only: false,
                 command_id: CommandId::new("branch").unwrap(),
                 source_thread_id: root.thread_id.clone(),
                 item_id: threads.read_thread(&root.thread_id).await.unwrap().items[0]

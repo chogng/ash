@@ -60,23 +60,21 @@ function fixture(resources: DisposableStore) {
 	};
 }
 
-for (const window of ['IDE', 'Agents'] as const) {
-	test(`${window} Fork opens the correct destination without sending and coalesces repeated clicks`, async () => {
-		using resources = new DisposableStore();
-		resources.add(registerAction2(window === 'IDE' ? ForkConversationAction : class extends ForkConversationAction { protected override readonly target = 'thread' as const; }));
-		const f = fixture(resources);
-		const pending = new DeferredPromise<void>();
-		f.delay(pending.p);
-		const first = f.run(ForkConversationActionId);
-		const second = f.run(ForkConversationActionId);
-		await Promise.resolve();
-		assert.equal(f.requests.length, 1);
-		await pending.complete();
-		await Promise.all([first, second]);
-		assert.deepEqual(f.requests, [{ sessionId: 'source', threadId: 'original', target: window === 'IDE' ? 'session' : 'thread', title: 'Forked: Original', commandId: (f.requests[0] as { commandId: string; }).commandId }]);
-		assert.deepEqual(f.opened, [{ sessionId: window === 'IDE' ? 'forked-session' : 'source', threadId: 'forked-thread' }]);
-	});
-}
+test('Fork defaults to a chat in the current session and coalesces repeated clicks', async () => {
+	using resources = new DisposableStore();
+	resources.add(registerAction2(ForkConversationAction));
+	const f = fixture(resources);
+	const pending = new DeferredPromise<void>();
+	f.delay(pending.p);
+	const first = f.run(ForkConversationActionId);
+	const second = f.run(ForkConversationActionId);
+	await Promise.resolve();
+	assert.equal(f.requests.length, 1);
+	await pending.complete();
+	await Promise.all([first, second]);
+	assert.deepEqual(f.requests, [{ sessionId: 'source', threadId: 'original', target: 'thread', title: 'Forked: Original', commandId: (f.requests[0] as { commandId: string; }).commandId }]);
+	assert.deepEqual(f.opened, [{ sessionId: 'source', threadId: 'forked-thread' }]);
+});
 
 test('the checkpoint menu forks the exact Code request and rejects a retired or Chat row', async () => {
 	using resources = new DisposableStore();
@@ -95,7 +93,7 @@ test('the checkpoint menu forks the exact Code request and rejects a retired or 
 	await f.run(ForkConversationActionId, retired);
 	assert.deepEqual(f.requests, []);
 	await f.run(ForkConversationActionId, code);
-	assert.deepEqual(f.requests, [{ sessionId: 'source', threadId: 'original', boundary: 'before', itemId: 'second-request', title: 'Forked: Original' }]);
+	assert.deepEqual(f.requests, [{ sessionId: 'source', threadId: 'original', boundary: 'before', itemId: 'second-request', historyOnly: true, title: 'Forked: Original' }]);
 	assert.deepEqual(f.opened, [{ sessionId: 'source', threadId: 'forked-thread' }]);
 });
 
@@ -124,7 +122,7 @@ test('message Fork keeps independent request boundaries and opens through the se
 	const duplicate = f.run(ForkConversationActionId, { ...source, beforeItemId: 'item-2', toSide: true });
 	const second = f.run(ForkConversationActionId, { ...source, beforeItemId: 'item-3', toSide: false });
 	await f.run(ForkConversationActionId, { ...source, beforeItemId: '' });
-	assert.deepEqual(f.requests, ['item-2', 'item-3'].map(itemId => ({ ...source, itemId, boundary: 'before', title: 'Forked: Original' })));
+	assert.deepEqual(f.requests, ['item-2', 'item-3'].map(itemId => ({ ...source, itemId, boundary: 'before', historyOnly: true, title: 'Forked: Original' })));
 	await pending.complete();
 	await Promise.all([first, duplicate, second]);
 	const result = { sessionId: 'source', threadId: 'forked-thread' };

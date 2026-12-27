@@ -1216,6 +1216,12 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         let mut pending_interactions = Vec::new();
         let mut thread_projections = Vec::with_capacity(thread_snapshots.len());
         for (thread, pending, metadata) in thread_snapshots {
+            if let Some(runtime) = self.git_turn_changes {
+                runtime
+                    .attach_shared_fork(&thread)
+                    .await
+                    .map_err(core_error)?;
+            }
             pending_interactions.extend(
                 pending
                     .into_iter()

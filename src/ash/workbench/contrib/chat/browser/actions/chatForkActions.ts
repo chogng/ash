@@ -37,9 +37,8 @@ export interface IForkConversationOptions {
 	readonly toSide: boolean;
 }
 
-/** Each window selects its destination policy; history and directory copying stay backend-owned. */
+/** Ordinary forks stay in the current Session. Only the worktree action requests a new one. */
 export class ForkConversationAction extends Action2 {
-	protected readonly target: 'session' | 'thread' = 'session';
 	private readonly pending = new Map<string, Promise<void>>();
 
 	constructor(placement?: { readonly primaryWhen: ContextKeyExpression; readonly secondaryWhen: ContextKeyExpression; }) {
@@ -91,7 +90,7 @@ export class ForkConversationAction extends Action2 {
 			: beforeItemId ? { itemId: beforeItemId, boundary: 'before' as const } : undefined;
 		const toSide = 'toSide' in source && source.toSide === true;
 		const revision = navigation.revision;
-		const target = menu?.target ?? this.target;
+		const target = menu?.target ?? 'thread';
 		const key = JSON.stringify([sessionId, threadId, target, checkpoint?.itemId, checkpoint?.boundary]);
 		const previous = this.pending.get(key);
 		if (previous) return previous;
@@ -113,7 +112,7 @@ export class ForkConversationAction extends Action2 {
 			if (menu?.validate) await menu.validate(snapshot);
 			const title = localize('chat.forked.title', 'Forked: {0}', snapshot.thread.title);
 			const result = await (checkpoint
-				? chat.restoreCheckpoint({ sessionId, threadId, ...checkpoint, title })
+				? chat.restoreCheckpoint({ sessionId, threadId, ...checkpoint, historyOnly: true, title })
 				: threads.fork({ sessionId, threadId, commandId: generateUuid(), target, title }));
 			const active = navigation.getActiveConversation();
 			// A row menu can start a fork without first selecting its source.

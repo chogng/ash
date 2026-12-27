@@ -1024,6 +1024,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 thread_id,
                 item_id,
                 boundary,
+                history_only,
                 title,
             } => result(&SessionRequestResult::Thread(
                 self.restore_message_request(
@@ -1032,6 +1033,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     thread_id,
                     item_id,
                     boundary,
+                    history_only,
                     title,
                 )
                 .await?,
@@ -1748,6 +1750,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         thread_id: ash_protocol::ThreadId,
         item_id: ash_protocol::ItemId,
         boundary: ash_protocol::MessageBoundary,
+        history_only: bool,
         title: String,
     ) -> Result<SessionThreadResult, RpcError> {
         self.read_session_thread_snapshot(&mutation.session_id, &thread_id)
@@ -1760,6 +1763,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 source_thread_id: thread_id.clone(),
                 item_id,
                 boundary,
+                history_only,
                 title,
             })
             .await
@@ -2302,7 +2306,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 })
                 .collect();
             let mut thread = snapshot.public_thread();
-            self.fill_missing_reply_directories(&mut thread).await?;
+            self.resolve_thread_directories(&mut thread).await?;
             return Ok((thread, None, pending, None));
         };
         let preview = match &history {
@@ -2340,8 +2344,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .then(|| preview_tool_results(&mut page.thread))
                 .filter(|items| !items.is_empty()),
         };
-        self.fill_missing_reply_directories(&mut page.thread)
-            .await?;
+        self.resolve_thread_directories(&mut page.thread).await?;
         Ok((
             page.thread,
             Some(boundary),
@@ -2350,11 +2353,17 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         ))
     }
 
-    async fn fill_missing_reply_directories(
+    async fn resolve_thread_directories(
         &self,
         thread: &mut ash_protocol::Thread,
     ) -> Result<(), RpcError> {
         if !thread.origin.is_root() {
+            if let Some(runtime) = self.git_turn_changes {
+                runtime
+                    .attach_shared_fork(thread)
+                    .await
+                    .map_err(core_error)?;
+            }
             return Ok(());
         }
         let turns_without_directory: Vec<_> = thread

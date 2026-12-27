@@ -26,8 +26,6 @@ import { ChatContextKeys } from '../../../workbench/contrib/chat/common/actions/
 registerChatFocusActions(ContextKeyExpr.or(ChatConversationPageContext.isEqualTo(true), CodeConversationPageContext.isEqualTo(true))!);
 
 registerAction2(class extends ForkConversationAction {
-	protected override readonly target = 'thread' as const;
-
 	constructor() {
 		super({
 			primaryWhen: ChatContextKeys.messageActionSurface.isEqualTo('chat'),

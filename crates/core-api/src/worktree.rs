@@ -22,7 +22,7 @@ pub struct ThreadWorktreeBindingRequest {
     pub worktree_start: Option<WorktreeStart>,
 }
 
-/// Host boundary that must persist an isolated Worktree binding before Thread execution exists.
+/// Host boundary that binds a Thread to its shared or isolated directory before execution.
 pub trait ThreadWorktreeBinder: Send + Sync {
     fn provision<'a>(
         &'a self,

@@ -410,6 +410,7 @@ impl ActiveConversation {
                 command_id: new_command_id("rewind"),
                 session_id: self.session.session_id.clone(),
                 request: SessionRequest::RestoreMessage {
+                    history_only: false,
                     thread_id: self.thread_id.clone(),
                     item_id,
                     boundary,

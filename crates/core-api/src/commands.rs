@@ -129,6 +129,7 @@ pub struct RestoreMessageRequest {
     pub source_thread_id: ThreadId,
     pub item_id: ItemId,
     pub boundary: MessageBoundary,
+    pub history_only: bool,
     pub title: String,
 }
 

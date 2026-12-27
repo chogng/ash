@@ -628,6 +628,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 							threadId: params.threadId,
 							itemId: params.itemId,
 							boundary: params.boundary,
+							...(params.historyOnly && { historyOnly: true }),
 							title: params.title
 						}
 					)

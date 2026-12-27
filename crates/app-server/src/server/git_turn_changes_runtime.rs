@@ -47,7 +47,6 @@ use std::sync::RwLock;
 use tokio::sync::OnceCell;
 use worktree::ManagedDirBinding;
 use worktree::ManagedDirKind;
-use worktree::ManagedDirOwner;
 
 type CheckpointDiffKey = (SessionId, ThreadId, Arc<CheckpointComparisonSet>);
 type CheckpointDiffCache =
@@ -383,11 +382,10 @@ impl GitTurnChangesRuntime {
         })
     }
 
-    /// Projects only a checkout root already inside the owning Thread's current read scope.
+    /// Projects only a checkout root already inside this Thread's current read scope.
     pub(super) fn readable_worktree_path(&self, thread_id: &ThreadId) -> Option<String> {
         let binding = self.binding(thread_id)?;
-        let ManagedDirOwner::Thread { thread_id: owner } = binding.owner();
-        if binding.kind() != ManagedDirKind::Git || owner != thread_id.as_str() {
+        if binding.kind() != ManagedDirKind::Git {
             return None;
         }
         let scope = self

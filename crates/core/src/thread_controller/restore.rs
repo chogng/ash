@@ -162,7 +162,12 @@ impl ThreadController {
         request: RestoreMessageRequest,
     ) -> Result<ThreadSnapshot, CoreError> {
         validate_thread_title(&request.command_id, &request.title)?;
-        let thread_id = command_thread_id("restore", &request.command_id)?;
+        let operation = if request.history_only {
+            "fork-message"
+        } else {
+            "restore"
+        };
+        let thread_id = command_thread_id(operation, &request.command_id)?;
         if let Some(binding) = self.store.read_thread_binding(&thread_id).await? {
             if matches!(&binding.origin, ThreadOrigin::Message { parent_thread_id, item_id, boundary, .. }
                 if parent_thread_id == &request.source_thread_id && item_id == &request.item_id && boundary == &request.boundary)
@@ -183,7 +188,9 @@ impl ThreadController {
                     "this message has no recorded restoration checkpoint".into(),
                 )
             })?;
-        if let WorkspaceCheckpoint::Unavailable { reason } = &point.workspace {
+        if !request.history_only
+            && let WorkspaceCheckpoint::Unavailable { reason } = &point.workspace
+        {
             return Err(CoreError::InvalidInput(format!(
                 "message file checkpoint is unavailable: {reason}"
             )));
@@ -209,7 +216,11 @@ impl ThreadController {
             parent_sequence: source.sequence,
             item_id: request.item_id,
             boundary: request.boundary,
-            workspace: point.workspace.clone(),
+            workspace: if request.history_only {
+                WorkspaceCheckpoint::NoFiles
+            } else {
+                point.workspace.clone()
+            },
         };
         binder
             .provision(&ThreadWorktreeBindingRequest {

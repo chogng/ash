@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '../../../automation/test.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
@@ -90,6 +92,10 @@ test('Code row Fork opens a child chat or an independent session in a new Git wo
 		await expect(active).toHaveAttribute('data-session-id', session.sessionId);
 		const child = await read(session.sessionId, (await active.getAttribute('data-thread-id'))!);
 		expect(child.thread.origin).toMatchObject({ type: 'fork', parentThreadId: root });
+		expect(child.directory).toEqual(source.directory);
+		if (!source.directory || !child.directory) throw new Error('Expected a shared working directory');
+		await writeFile(join(child.directory.root, 'shared.txt'), 'written from the branch');
+		expect(await readFile(join(source.directory.root, 'shared.txt'), 'utf8')).toBe('written from the branch');
 		await title.press('Shift+F10');
 		await menuItem('Fork').hover();
 		await menuItem('Branch chat in a new worktree').click();
@@ -97,7 +103,7 @@ test('Code row Fork opens a child chat or an independent session in a new Git wo
 		await expect(active).toHaveAttribute('data-session-id', /.+/);
 		const fork = await read((await active.getAttribute('data-session-id'))!, (await active.getAttribute('data-thread-id'))!);
 		expect(fork.thread.origin).toMatchObject({ type: 'fork', parentThreadId: root });
-		if (!source.directory || !fork.directory) throw new Error('Expected both chats to have a working directory');
+		if (!fork.directory) throw new Error('Expected a new working directory');
 		expect(fork.directory.root).not.toBe(source.directory.root);
 		const commonDir = async (cwd: string) => (await promisify(execFile)('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd })).stdout.trim();
 		expect(await commonDir(fork.directory.root)).toBe(await commonDir(source.directory.root));

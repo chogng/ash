@@ -704,6 +704,31 @@ async fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_
             history(&server, &mut connection, &session_id, &thread_id).await["sequence"],
             state["sequence"]
         );
+        // Branching just the conversation must leave even unrecorded edits in place.
+        let branch = call(
+            &server,
+            &mut connection,
+            "session/request",
+            serde_json::json!({"commandId":"branch-before","sessionId":session_id,"request":{
+                "type":"restoreMessage","threadId":thread_id,"itemId":points["checkpoints"][0]["itemId"],
+                "boundary":"before","historyOnly":true,"title":"Branch"
+            }}),
+        ).await;
+        let branch_read = call(
+            &server,
+            &mut connection,
+            "session/thread/read",
+            serde_json::json!({"sessionId":session_id,"threadId":branch["value"]["threadId"]}),
+        )
+        .await;
+        assert_eq!(
+            branch_read["directory"]["root"],
+            serde_json::json!(directory)
+        );
+        assert_eq!(
+            std::fs::read_to_string(directory.join("note")).unwrap(),
+            "user edit"
+        );
         if !git {
             // The immutable directory evidence outlives the original checkout.
             let runtime_lifetime = Arc::downgrade(runtime);

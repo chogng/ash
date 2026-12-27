@@ -19,7 +19,6 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use worktree::ManagedDirKind;
-use worktree::ManagedDirOwner;
 
 #[derive(Clone)]
 struct ExecutionRootBinding {
@@ -565,33 +564,19 @@ impl GitTurnChangesRuntime {
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Vec<ExecutionRootBinding>, String> {
-        let binding =
-            match self.binding(thread_id) {
-                Some(binding) => binding,
-                None => {
-                    // Another Directory runtime can create a Thread after this runtime opened.
-                    // Recover its exact durable owner; never provision a new checkout or baseline.
-                    let owner = ManagedDirOwner::Thread {
-                        thread_id: thread_id.to_string(),
-                    };
-                    let binding =
-                        match self.dirs.switched_worktrees.recover_owner(&owner).await {
-                            Ok(binding) => binding,
-                            Err(_) => self.dirs.worktrees.recover_owner(&owner).await.map_err(
-                                |error| format!("cannot recover Thread {thread_id} dir: {error}"),
-                            )?,
-                        };
-                    if binding.source_dir_id() != self.dirs.id.as_str() {
-                        return Err(format!(
-                            "Thread {thread_id} dir belongs to a different source directory"
-                        ));
-                    }
-                    self.bind_prepared_directory(thread_id, binding.clone())
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    binding
-                }
-            };
+        let binding = match self.binding(thread_id) {
+            Some(binding) => binding,
+            None => {
+                let binding = self
+                    .recover_thread_directory(thread_id)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                self.bind_prepared_directory(thread_id, binding.clone())
+                    .await
+                    .map_err(|error| error.to_string())?;
+                binding
+            }
+        };
         let source = ash_file_access::Dir::open_local(binding.source_directory())
             .map_err(|error| error.to_string())?;
         Ok(vec![ExecutionRootBinding { binding, source }])
