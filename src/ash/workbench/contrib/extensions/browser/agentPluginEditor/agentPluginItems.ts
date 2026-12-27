@@ -53,8 +53,9 @@ export function installedToolModel(id: string, catalog: ExtensionsBuiltInProvide
 	return provider && new PluginToolModel(provider, catalog, lookup);
 }
 
-/** Permission changes keep the same controls. New definitions or grouping require new rows. */
-function hasSameToolDefinitions(previous: readonly PluginTool[] = [], next: readonly PluginTool[] = []): boolean {
+/** A missing catalog and a successfully loaded empty one have different permission views. */
+function hasSameToolDefinitions(previous: readonly PluginTool[] | undefined, next: readonly PluginTool[] | undefined): boolean {
+	if (!previous || !next) { return previous === next; }
 	return previous.length === next.length && previous.every((tool, index) => {
 		const other = next[index]!;
 		return tool.name === other.name && tool.definitionDigest === other.definitionDigest && tool.readOnly === other.readOnly;
@@ -84,9 +85,13 @@ export interface BuiltInAgentPlugin {
 	readonly connector?: BuiltInPluginConnector;
 }
 
-// Only older manifests without artwork use the exact official package ID as a fallback.
+export function declaresToolPermissions(plugin: BuiltInAgentPlugin): boolean {
+	return !!(plugin.tools.size || plugin.connector?.toolSet || plugin.connector?.mcp);
+}
+
+// Only packages backed by a built-in integration have a branded fallback.
 export function getRegistryPluginIcon(id: string): Icon {
-	return builtInPluginRegistry.forRegistryId(id)?.icon ?? (id === 'ash.linear@ash' || id === 'marketplace.linear@ash' ? Lxicon.linear : Lxicon.extensions);
+	return builtInPluginRegistry.forRegistryId(id)?.icon ?? Lxicon.extensions;
 }
 
 /** Built-in providers opt into Customize separately from window support. Enablement stays with the host. */

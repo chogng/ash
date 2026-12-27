@@ -28,7 +28,7 @@ function render(initial: ExtensionsBuiltInProviders, extensions: Partial<IExtens
 	};
 	const backend = new BuiltInProviderModel(initial.providers[0]!, initial);
 	let reloads = 0;
-	const view = new PluginToolPermissions(parent, backend, plugin, async () => { reloads++; },
+	const view = new PluginToolPermissions(parent, backend, plugin, { refresh: async () => { reloads++; }, isCurrent: () => true },
 		extensions as IExtensionManagementService, {} as IContextMenuService, getHoverDelegate() as IHoverService,
 		{ error: (message: string) => errors.push(message) } as Partial<INotificationService> as INotificationService);
 	const buttons = parent.querySelectorAll<HTMLButtonElement>('.ash-segmented-control-option');
@@ -85,6 +85,18 @@ test('a rejected tool permission edit reloads the server selection and preserves
 	await setImmediate();
 	assert.equal(page.reloads, 1);
 	assert.equal(page.backend.revision, 2);
+});
+
+test('a failed permission edit followed by a failed catalog read re-resolves the permission panel', async () => {
+	using page = render(snapshot(1, 'ask'), {
+		async setToolPermission() { throw new Error('revision changed'); },
+		async listBuiltInProviders() { throw new Error('offline'); },
+	});
+	page.buttons[0]!.click();
+	await setImmediate();
+	assert.equal(page.reloads, 1);
+	assert.equal(page.errors.length, 1);
+	assert.equal(page.buttons[1]!.getAttribute('aria-pressed'), 'true');
 });
 
 test('row disclosure shares a pending read, preserves localized text and keeps schema and permission controls independent', async () => {

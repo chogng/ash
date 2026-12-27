@@ -9,17 +9,32 @@ const APPS: AppCatalog = AppCatalog(&[
         id: "ash.notes",
         packages: &["marketplace.notes@ash"],
         tool_set: "core.notes",
-        native_tools: Vec::new,
+        native_tools: || Some(Vec::new()),
         owns_native: |_, _| false,
     },
     App {
         id: "ash.docs",
         packages: &["ash.docs@ash"],
         tool_set: "core.docs",
-        native_tools: Vec::new,
+        native_tools: || None,
         owns_native: |_, _| false,
     },
 ]);
+
+#[test]
+fn permission_catalog_distinguishes_unavailable_from_empty() {
+    let root = tempfile::tempdir().unwrap();
+    let policy = EditorExtensionPolicy::open(root.path().join("policy.json")).unwrap();
+    let registry = APPS
+        .register::<()>([
+            ("ash.notes", SignIn::ProductAccount),
+            ("ash.docs", SignIn::ProductAccount),
+        ])
+        .unwrap();
+    let tools = |id| registry.get(id).unwrap().tools(&policy, std::iter::empty());
+    assert!(tools("ash.notes").unwrap().is_empty());
+    assert!(tools("ash.docs").is_none());
+}
 
 #[test]
 fn registration_is_unique_and_bound_to_the_host_route() {
@@ -141,6 +156,7 @@ fn discovery_and_live_grants_share_ownership_and_definition_identity() {
     let decision = || {
         notes
             .tools(&policy, std::iter::once(connected()))
+            .unwrap()
             .remove(0)
             .permission
     };
@@ -186,7 +202,11 @@ fn discovery_and_live_grants_share_ownership_and_definition_identity() {
         ToolPermissionBinding::new(docs.id(), binding.digest.clone(), policy.clone()).current(name),
         BuiltInToolPermission::Ask
     );
-    assert!(docs.tools(&policy, std::iter::once(connected())).is_empty());
+    assert!(
+        docs.tools(&policy, std::iter::once(connected()))
+            .unwrap()
+            .is_empty()
+    );
     assert!(docs.tool_details(name, Some(connected())).is_none());
     assert!(notes.tool_details("unknown", Some(connected())).is_none());
     set(BuiltInToolPermission::Deny);

@@ -209,17 +209,27 @@ pub(crate) fn owns_native(
 }
 
 /// The permission editor also needs disabled tools, which are absent from the live catalog.
-pub(crate) fn permission_tools() -> impl ExactSizeIterator<Item = (ToolDefinition, bool)> {
-    catalog::current()
-        .tools
-        .iter()
-        .map(|entry| (entry.definition.clone(), !entry.operation.writes()))
-        .collect::<Vec<_>>()
-        .into_iter()
+pub(crate) fn permission_tools() -> Option<Vec<(ToolDefinition, bool)>> {
+    let catalog = catalog::current();
+    // A validated GitHub catalog contains every operation. An empty snapshot
+    // means the host has never loaded a valid catalog for this installation.
+    if catalog.tools.is_empty() {
+        return None;
+    }
+    Some(
+        catalog
+            .tools
+            .iter()
+            .map(|entry| (entry.definition.clone(), !entry.operation.writes()))
+            .collect(),
+    )
 }
 
 pub(crate) fn definitions() -> impl Iterator<Item = ToolDefinition> {
-    permission_tools().map(|(definition, _)| definition)
+    permission_tools()
+        .into_iter()
+        .flatten()
+        .map(|(definition, _)| definition)
 }
 
 #[derive(Clone)]

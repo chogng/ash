@@ -20,7 +20,11 @@ from build.lib.development_store import publish_generation
 from build.lib.development_store import publish_binary_generation
 from build.lib.development_store import publish_language_generation
 from build.lib.development_store import publish_product_generation
-from build.lib.product_resources import PRODUCT_RESOURCES, read_product_resource
+from build.lib.product_resources import (
+    GITHUB_TOOL_CATALOG_LIMIT,
+    PRODUCT_RESOURCES,
+    read_product_resource,
+)
 from build.lib.development_store import frozen_binary
 from build.lib.file_lock import exclusive_lock
 from build.lib.cargo_cache import leased_cache
@@ -67,7 +71,7 @@ def _github_catalog(binary: Path, lifetime: ExitStack) -> Path:
             check=True,
             timeout=15,
         )
-    if not 0 < output.stat().st_size <= 256 * 1024:
+    if not 0 < output.stat().st_size <= GITHUB_TOOL_CATALOG_LIMIT:
         raise ValueError("Invalid GitHub tool catalog size")
     return output
 

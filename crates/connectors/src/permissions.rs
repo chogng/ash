@@ -87,7 +87,8 @@ impl<R> RegisteredApp<R> {
         set_provider_permission(
             self.id(),
             policy,
-            self.tools(policy, connected),
+            self.tools(policy, connected)
+                .ok_or(EditorExtensionPolicyError::InvalidBinding)?,
             requested,
             permission,
             expected_revision,

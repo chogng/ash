@@ -13,6 +13,7 @@ import { IExtensionManagementService, type ExtensionsBuiltInProviders, type Plug
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import type { ExtensionFeatureContext } from '../extensionFeatures.js';
 import type { BuiltInAgentPlugin, PluginToolModel } from './agentPluginItems.js';
 
 const choices: readonly SegmentedControlItem<PluginToolPermission>[] = [
@@ -32,7 +33,7 @@ export class PluginToolPermissions extends Disposable {
 		parent: HTMLElement,
 		private readonly backend: PluginToolModel,
 		private readonly plugin: Pick<BuiltInAgentPlugin, 'tools' | 'inputDescriptions'> | undefined,
-		private readonly reload: () => Promise<void>,
+		private readonly context: Pick<ExtensionFeatureContext, 'refresh' | 'isCurrent'>,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IHoverService private readonly hovers: IHoverService,
@@ -174,20 +175,20 @@ export class PluginToolPermissions extends Disposable {
 	}
 
 	private async save(tools: readonly PluginTool[], permission: PluginToolPermission): Promise<void> {
-		if (this.isDisposed || this.saving || !this.backend.canChangeEnablement
+		if (this.isDisposed || !this.context.isCurrent() || this.saving || !this.backend.canChangeEnablement
 			|| !this.tools.some(tool => tool.permission !== permission && tools.some(target => target.name === tool.name))) { return; }
 		this.saving = true;
 		this.root.setAttribute('aria-busy', 'true');
 		try {
-			let snapshot: ExtensionsBuiltInProviders;
+			let snapshot: ExtensionsBuiltInProviders | undefined;
 			try {
 				snapshot = await this.extensions.setToolPermission(this.backend.provider.get().id, tools, permission, this.backend.revision);
 			} catch {
-				if (this.isDisposed) { return; }
+				if (this.isDisposed || !this.context.isCurrent()) { return; }
 				this.notifications.error(localize({ bundle: 'ash.extensions', key: 'toolSaveFailed' }, 'Could not save tool permissions. Check the current settings and try again.'));
-				snapshot = await this.extensions.listBuiltInProviders();
+				snapshot = await this.extensions.listBuiltInProviders().catch(() => undefined);
 			}
-			if (!this.isDisposed && !this.backend.update(snapshot)) { await this.reload(); }
+			if (!this.isDisposed && this.context.isCurrent() && (!snapshot || !this.backend.update(snapshot))) { await this.context.refresh(); }
 		} catch (error) {
 			if (!this.isDisposed) { this.notifications.error(error instanceof Error ? error : String(error)); }
 		} finally {

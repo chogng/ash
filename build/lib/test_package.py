@@ -33,6 +33,7 @@ from build.lib.package import (
     copy_builtin_skills,
     file_sha256,
     load_protocol_metadata,
+    package_build_id,
     validate_product_services,
     record_system_signing,
     require_verified_system_signing,
@@ -337,6 +338,26 @@ class PackageTests(unittest.TestCase):
             self.assertIn("jsExtensionHost", system_signing_artifacts(output, spec))
             (output / "bin" / spec.js_extension_host_name).unlink()
             with self.assertRaisesRegex(RuntimeError, "Optional package executable"):
+                validate_package_directory(output, spec)
+
+    def test_package_requires_github_tool_catalog_even_with_consistent_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            spec = TARGETS["aarch64-apple-darwin"]
+            output = create_runtime_package(Path(temporary), spec.target)
+            catalog = "ash-resources/extensions/github/agent/tools.yaml"
+            (output / catalog).unlink()
+            # Reproduce an incomplete build, not a file lost after publication.
+            manifest = output / "ash-package.json"
+            identity = json.loads(manifest.read_bytes())
+            files = identity.pop("files")
+            del files[catalog], identity["buildId"]
+            metadata = {
+                **identity,
+                "files": files,
+                "buildId": package_build_id(identity, files),
+            }
+            manifest.write_text(json.dumps(metadata), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "github/agent/tools.yaml"):
                 validate_package_directory(output, spec)
 
     def test_component_digest_is_checked_against_package_bytes(self):
@@ -1063,6 +1084,10 @@ class PackageTests(unittest.TestCase):
             )
             self.assertIn("jsExtensionHost", system_signing_artifacts(output, spec))
             self.assertNotIn("node", metadata["components"])
+            self.assertEqual(
+                metadata["files"]["ash-resources/extensions/github/agent/tools.yaml"],
+                file_sha256(REPOSITORY_ROOT / "extensions/github/agent/tools.yaml"),
+            )
             self.assertFalse((output / "ash-resources" / "node").exists())
             self.assertFalse((output / "ash-resources" / "licenses" / "node").exists())
 

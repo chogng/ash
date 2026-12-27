@@ -771,9 +771,10 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const builtInProviders = () => ({
 		revision: providerRevision, canChangeEnablement: true,
 		installedTools: installed.some(item => item.installationId === 'new-docs') ? { 'new-docs': [wordTool] } : undefined,
-		providers: nativeGitHub ? [{ id: 'ash.github', enabled: providerEnabled, running: providerEnabled }] : [],
+		providers: nativeGitHub ? [{ id: 'ash.github', enabled: providerEnabled, running: providerEnabled, tools: [] }] : [],
 	});
 	const withArtwork = new URL(location.href).searchParams.has('registryArtwork');
+	const artwork = new Set(withArtwork ? ['ash.github@ash', 'ash.linear@ash', 'fixture.package-0', 'fixture.skill@ash'] : []);
 	const withPluginSkills = new URL(location.href).searchParams.has('pluginSkills');
 	if (withPluginSkills) {
 		for (const [source, name, sourceKind, id] of [
@@ -799,7 +800,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			['fixture.skill@ash', 'Standalone', 'Reusable instructions for the current workspace.'],
 		] as const;
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
-			hasIcon: withArtwork && (id === 'ash.github@ash' || id === 'fixture.skill@ash'),
+			hasIcon: artwork.has(id),
 			recommendationRank: ['ash.chatgpt-web@ash', 'ash.github@ash', 'ash.linear@ash', 'fixture.skill@ash'].indexOf(id) + 1,
 			updatedAt: id === 'fixture.skill@ash' ? '2026-12-13' : '2026-12-12',
 			...(id === 'ash.chatgpt-web@ash' && { localizedDescriptions: { en: 'Continue ChatGPT conversations.', 'zh-CN': '继续 ChatGPT 对话。' } }),
@@ -943,7 +944,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
-			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0' || packageId === 'fixture.skill@ash')
+			icon: async ({ packageId, version }) => (artwork.has(packageId)
 				&& summaries.some(item => item.id === packageId && item.version === version))
 				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.9.0') ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),

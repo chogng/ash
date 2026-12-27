@@ -132,7 +132,6 @@ export const lxiconsLibrary = {
 	layoutSidebarRightOff: registerLxicon("layout-sidebar-right-off", 0xe158),
 	lightning: registerLxicon("lightning", 0xe0ac),
 	lightningFilled: registerLxicon("lightning-filled", 0xe0ab),
-	linear: registerLxicon("linear", 0xe1aa),
 	link: registerLxicon("link", 0xe0ae),
 	linkExternal: registerLxicon("link-external", 0xe0ad),
 	listUnordered: registerLxicon("list-unordered", 0xe0b0),

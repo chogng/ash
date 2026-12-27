@@ -26,7 +26,7 @@ pub(crate) const APP: ash_connectors::App = ash_connectors::App {
     id: ID,
     packages: &["ash.github@ash", "marketplace.github@ash"],
     tool_set: agent_tools::TOOL_SET,
-    native_tools: || agent_tools::permission_tools().collect(),
+    native_tools: agent_tools::permission_tools,
     owns_native: agent_tools::owns_native,
 };
 

@@ -27,7 +27,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["fs", "sync"] }
+tokio-util = { workspace = true, features = ["io"] }
 tough.workspace = true
 url.workspace = true
 ash-plugin = { workspace = true }

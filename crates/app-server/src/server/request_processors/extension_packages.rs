@@ -234,18 +234,16 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         &self,
         app: &RegisteredApp,
         policy: &ash_core_plugins::EditorExtensionPolicy,
-    ) -> Vec<ExtensionsProviderToolDto> {
+    ) -> Option<Vec<ExtensionsProviderToolDto>> {
         let connected = self.plugin_tools();
-        app.tools(
+        let tools = app.tools(
             policy,
             connected
                 .values()
                 .filter(|tool| tool.installation_id.is_none())
                 .filter_map(ash_mcp_extension::PluginTool::connected_tool),
-        )
-        .into_iter()
-        .map(Self::tool_dto)
-        .collect()
+        )?;
+        Some(tools.into_iter().map(Self::tool_dto).collect())
     }
 
     fn tool_dto(tool: ash_connectors::ToolSummary) -> ExtensionsProviderToolDto {
@@ -406,7 +404,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
                     tools: self
                         .apps
                         .get(runtime.id())
-                        .map(|app| self.provider_tools(app, policy)),
+                        .and_then(|app| self.provider_tools(app, policy)),
                 })
                 .chain(
                     self.extension_hosts

@@ -65,8 +65,9 @@ def prepare_builtin_fixture(root: Path) -> dict[str, Path]:
         if browser and browser.removeprefix("./").startswith("browser/"):
             excluded.append("browser")
         shutil.copytree(package, destination, ignore=shutil.ignore_patterns(*excluded))
+        # Like build/builtin/extensions.ts, leave the native tool catalog to the
+        # runtime assembler. A browser snapshot must not satisfy this dependency.
         if package.name == "github":
-            # The browser snapshot excludes the native catalog, as in builtin/extensions.ts.
             (destination / "agent/tools.yaml").unlink(missing_ok=True)
         if browser:
             entry = destination / browser.removeprefix("./")

@@ -22,12 +22,14 @@ test('installed and local plugins can supply a known glyph without using a remot
 });
 
 
-test('registry artwork is scoped to the complete official package ID', () => {
+test('only registry IDs linked to built-in plugins have branded fallback icons', () => {
 	assert.equal(getRegistryPluginIcon('ash.github@ash'), Lxicon.github);
 	assert.equal(getRegistryPluginIcon('ash.github@other'), Lxicon.extensions);
 	assert.equal(getRegistryPluginIcon('marketplace.github@ash'), Lxicon.github);
 	assert.equal(getRegistryPluginIcon('marketplace.github@other'), Lxicon.extensions);
 	assert.equal(getRegistryPluginIcon('other.github@ash'), Lxicon.extensions);
+	assert.equal(getRegistryPluginIcon('ash.linear@ash'), Lxicon.extensions);
+	assert.equal(getRegistryPluginIcon('marketplace.linear@ash'), Lxicon.extensions);
 });
 
 test('Built-in plugin update dates preserve calendar days and omit missing or invalid values', () => {

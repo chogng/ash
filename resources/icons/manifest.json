@@ -1004,14 +1004,6 @@
       "rendering": "symbolic"
     },
     {
-      "id": "linear",
-      "files": {
-        "16": "16/linear.svg",
-        "20": "20/linear.svg"
-      },
-      "rendering": "symbolic"
-    },
-    {
       "id": "link",
       "files": {
         "16": "16/link.svg",

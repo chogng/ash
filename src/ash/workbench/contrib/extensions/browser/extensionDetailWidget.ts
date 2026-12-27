@@ -464,7 +464,7 @@ export class ExtensionDetailWidget extends Disposable {
 		this.renderedTabs.clear();
 		for (const definition of tabs) {
 			const panel = this.createPanel(definition.id);
-			panel.hidden = true;
+			panel.hidden = definition.id !== this.selectedTab;
 			this.content.append(panel);
 			const content = definition.content;
 			const tab: RenderedTab = { definition, panel, visible: content.kind !== 'widget' || !content.initiallyHidden };

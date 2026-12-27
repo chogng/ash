@@ -10,9 +10,14 @@ fn host_chooses_one_github_sign_in_route_and_reserves_only_its_package() {
     assert!(!product.same_hosts(&remote));
     let native = product.get(github_extension::ID).unwrap();
     assert!(native.remote().is_none());
-    assert_eq!(native.tools(&policy, std::iter::empty()).len(), 16);
+    assert_eq!(native.tools(&policy, std::iter::empty()).unwrap().len(), 16);
     let hosted = remote.get(github_extension::ID).unwrap();
-    assert!(hosted.tools(&policy, std::iter::empty()).is_empty());
+    assert!(
+        hosted
+            .tools(&policy, std::iter::empty())
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         hosted.remote().unwrap().id(),
         "builtin:ash.github:connector:github"

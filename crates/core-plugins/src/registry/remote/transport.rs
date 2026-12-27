@@ -11,6 +11,8 @@ use ash_http_client::ResponseBodyLimit;
 use ash_http_client::UreqHttpClient;
 use async_trait::async_trait;
 use bytes::Bytes;
+use futures::TryStreamExt;
+use tokio_util::io::ReaderStream;
 use tough::Transport;
 use tough::TransportError;
 use tough::TransportErrorKind;
@@ -100,11 +102,56 @@ impl Transport for HttpsTransport {
     }
 }
 
+/// Decode only the configured directory. TUF stores delegated role names such as
+/// publishers%2Fash.json literally, while native profile paths may contain spaces.
+#[derive(Clone, Debug)]
+pub(super) struct LocalTransport {
+    pub metadata: Url,
+    pub targets: Url,
+}
+
+#[async_trait]
+impl Transport for LocalTransport {
+    async fn fetch(&self, url: Url) -> Result<TransportStream, TransportError> {
+        let base = if url.as_str().starts_with(self.metadata.as_str()) {
+            &self.metadata
+        } else {
+            &self.targets
+        };
+        fetch_local(base, url).await
+    }
+}
+
+async fn fetch_local(base: &Url, url: Url) -> Result<TransportStream, TransportError> {
+    let invalid = || TransportError::new(TransportErrorKind::UnsupportedUrlScheme, &url);
+    let relative = url
+        .as_str()
+        .strip_prefix(base.as_str())
+        .ok_or_else(invalid)?;
+    let mut path = base.to_file_path().map_err(|_| invalid())?;
+    for part in relative.split('/') {
+        if matches!(part, "" | "." | "..") || part.contains([':', '\\']) {
+            return Err(invalid());
+        }
+        path.push(part);
+    }
+    let map_error = move |error: std::io::Error| {
+        let kind = if error.kind() == std::io::ErrorKind::NotFound {
+            TransportErrorKind::FileNotFound
+        } else {
+            TransportErrorKind::Other
+        };
+        TransportError::new_with_cause(kind, &url, error)
+    };
+    let file = tokio::fs::File::open(path).await.map_err(&map_error)?;
+    Ok(Box::pin(ReaderStream::new(file).map_err(map_error)))
+}
+
 /// TUF resolves hash-prefixed filenames when consistent snapshots are enabled.
 /// Read metadata and revocations from the verified cache, and only artwork from the origin.
 #[derive(Clone, Debug)]
 pub(super) struct IconTransport {
-    pub cached_targets: Url,
+    pub cache: LocalTransport,
     pub origin: Url,
     pub tls: Option<ash_http_client::CertificateBundle>,
 }
@@ -114,16 +161,16 @@ impl Transport for IconTransport {
     async fn fetch(&self, url: Url) -> Result<TransportStream, TransportError> {
         let Some(relative) = url
             .as_str()
-            .strip_prefix(self.cached_targets.as_str())
+            .strip_prefix(self.cache.targets.as_str())
             .filter(|name| name.starts_with("packages/") && name.ends_with("icon.svg"))
         else {
-            return tough::FilesystemTransport.fetch(url).await;
+            return self.cache.fetch(url).await;
         };
         let target = self.origin.join(relative).map_err(|error| {
             TransportError::new_with_cause(TransportErrorKind::Other, &url, error)
         })?;
         if target.scheme() == "file" {
-            return tough::FilesystemTransport.fetch(target).await;
+            return fetch_local(&self.origin, target).await;
         }
         let mut config = HttpClientConfig::default();
         if let Some(bundle) = &self.tls {

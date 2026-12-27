@@ -134,10 +134,10 @@ impl<R> RegisteredApp<R> {
         &self,
         policy: &EditorExtensionPolicy,
         connected: impl Iterator<Item = ConnectedTool<'a>>,
-    ) -> Vec<ToolSummary> {
+    ) -> Option<Vec<ToolSummary>> {
         let id = self.id();
         let native = self
-            .native_tools()
+            .native_tools()?
             .into_iter()
             .map(|(definition, read_only)| {
                 let digest = definition.digest().to_string();
@@ -150,13 +150,15 @@ impl<R> RegisteredApp<R> {
                     digest,
                 }
             });
-        native
-            .chain(
-                connected
-                    .filter(|tool| tool.app_id == id)
-                    .map(|tool| tool.summary(policy)),
-            )
-            .collect()
+        Some(
+            native
+                .chain(
+                    connected
+                        .filter(|tool| tool.app_id == id)
+                        .map(|tool| tool.summary(policy)),
+                )
+                .collect(),
+        )
     }
 
     pub fn tool_details(
@@ -170,7 +172,7 @@ impl<R> RegisteredApp<R> {
             return Some(tool.details());
         }
         let (definition, _) = self
-            .native_tools()
+            .native_tools()?
             .into_iter()
             .find(|(definition, _)| definition.name().as_str() == name)?;
         let ToolInvocationKind::Function { input_schema } = definition.invocation() else {

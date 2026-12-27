@@ -186,7 +186,7 @@ for line in sys.stdin:
             .values()
             .filter_map(ash_mcp_extension::PluginTool::connected_tool)
     };
-    let tools = app.tools(&source.policy, connected());
+    let tools = app.tools(&source.policy, connected()).unwrap();
     assert_eq!(tools.len(), set.tools.len());
     assert!(
         set.tools
@@ -211,6 +211,7 @@ for line in sys.stdin:
     .unwrap();
     assert_eq!(
         app.tools(&source.policy, connected())
+            .unwrap()
             .iter()
             .filter(|entry| entry.permission == BuiltInToolPermission::Deny)
             .count(),
@@ -222,5 +223,5 @@ for line in sys.stdin:
     assert!(accounts.servers(&revisions).await.is_empty());
     assert!(!tool.is_current());
     assert!(mcp.tools.definitions().is_empty());
-    assert_eq!(app.tools(&source.policy, connected()).len(), 16);
+    assert_eq!(app.tools(&source.policy, connected()).unwrap().len(), 16);
 }

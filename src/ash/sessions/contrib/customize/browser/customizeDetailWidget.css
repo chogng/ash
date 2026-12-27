@@ -33,10 +33,9 @@
 }
 
 .ash-customize-resource-details .extension-detail-icon img {
-	width: 100%;
-	height: 100%;
+	width: var(--ash-customize-resource-icon-size);
+	height: var(--ash-customize-resource-icon-size);
 	object-fit: contain;
-	padding: var(--ash-spacing-size80);
 }
 
 .ash-customize-resource-details .extension-detail-heading {

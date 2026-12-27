@@ -7,7 +7,6 @@ use sha2::Sha256;
 
 use tempfile::TempDir;
 use tough::ExpirationEnforcement;
-use tough::FilesystemTransport;
 use tough::Limits;
 use tough::Repository;
 use tough::RepositoryLoader;
@@ -16,6 +15,7 @@ use tough::TargetName;
 use super::REVOCATIONS_TARGET;
 use super::RemoteExtensionsConfig;
 use super::directory_url;
+use super::transport::LocalTransport;
 use crate::ExtensionsClientError;
 
 // A marker travels with the staged repository. Its mtime is only a scheduling
@@ -77,8 +77,8 @@ pub(super) async fn open_cached_repository(
     let targets = directory_url(&root.join("targets"))?;
     let datastore = config.cache_root.join("tuf");
     fs::create_dir_all(&datastore).map_err(|_| ExtensionsClientError::storage())?;
-    RepositoryLoader::new(&config.trusted_root, metadata, targets)
-        .transport(FilesystemTransport)
+    RepositoryLoader::new(&config.trusted_root, metadata.clone(), targets.clone())
+        .transport(LocalTransport { metadata, targets })
         .datastore(datastore)
         .limits(Limits::default())
         .expiration_enforcement(ExpirationEnforcement::Safe)
@@ -95,9 +95,9 @@ pub(super) async fn open_icon_repository(
     let targets = directory_url(&root.join("targets"))?;
     // Icon reads may run concurrently with each other or a refresh. Never publish their datastore.
     let stage = stage_datastore(&config.cache_root, &config.cache_root.join("tuf"))?;
-    let repository = RepositoryLoader::new(&config.trusted_root, metadata, targets.clone())
+    let repository = RepositoryLoader::new(&config.trusted_root, metadata.clone(), targets.clone())
         .transport(super::transport::IconTransport {
-            cached_targets: targets,
+            cache: LocalTransport { metadata, targets },
             origin: config.targets_base_url.clone(),
             tls: config.tls_root_certificates.clone(),
         })

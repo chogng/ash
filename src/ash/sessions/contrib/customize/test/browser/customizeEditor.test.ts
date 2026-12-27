@@ -1206,6 +1206,8 @@ suite('Customize page', () => {
 			}, result);
 			const grid = page.locator('.ash-customize-grid');
 			const row = grid.getByRole('button', { name: 'GitHub', exact: true });
+			const linear = grid.getByRole('button', { name: 'Linear', exact: true });
+			const chatGPT = grid.getByRole('button', { name: 'ChatGPT Web', exact: true });
 			const skill = grid.getByRole('button', { name: 'Standalone', exact: true });
 			const name = row.locator('.ash-customize-row-name');
 			const slot = row.locator('.ash-customize-resource-icon');
@@ -1218,7 +1220,8 @@ suite('Customize page', () => {
 				await expect(slot).toHaveCSS('visibility', 'hidden');
 				await expect(slot).toHaveCSS('width', '28px');
 				await expect(skill.locator('.ash-customize-resource-icon')).toHaveCSS('visibility', 'hidden');
-				await expect(grid.getByRole('button', { name: 'Linear', exact: true }).locator('[data-ash-icon-id="linear"]')).toBeVisible();
+				await expect(linear.locator('.ash-customize-resource-icon')).toHaveCSS('visibility', 'hidden');
+				await expect(chatGPT.locator('[data-ash-icon-id="extensions"]')).toBeVisible();
 				bounds = await name.boundingBox();
 				await row.click();
 				await expect(root.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
@@ -1227,23 +1230,24 @@ suite('Customize page', () => {
 				await expect(detail.locator('img')).toBeHidden();
 				if (result === 'navigate') {
 					await root.getByRole('button', { name: /^Back to / }).click();
-					await grid.getByRole('button', { name: 'Linear', exact: true }).click();
-					await expect(root.getByRole('heading', { name: 'Linear', exact: true })).toBeVisible();
+					await chatGPT.click();
+					await expect(root.getByRole('heading', { name: 'ChatGPT Web', exact: true })).toBeVisible();
 				}
 			} finally {
 				await gate.evaluate(release => release());
 				await gate.dispose();
 			}
 			if (result === 'navigate') {
-				await expect(grid.locator('img.ash-customize-resource-icon')).toHaveCount(2);
-				await expect(detail.locator('[data-ash-icon-id="linear"]')).toBeVisible();
+				await expect(grid.locator('img.ash-customize-resource-icon')).toHaveCount(3);
+				await expect(detail.locator('[data-ash-icon-id="extensions"]')).toBeVisible();
 				await expect(detail.locator('img')).toBeHidden();
 			} else {
 				await expect(detail.locator(result === 'success' ? 'img' : '.ash-icon')).toBeVisible();
 			}
 			await root.getByRole('button', { name: /^Back to / }).click();
 			const loaded = result === 'success' || result === 'navigate';
-			await expect(row.locator(loaded ? 'img.ash-customize-resource-icon' : '.ash-customize-resource-icon[data-ash-icon-id]')).toBeVisible();
+			await expect(row.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="github"]')).toBeVisible();
+			await expect(linear.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="extensions"]')).toBeVisible();
 			await expect(skill.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="skill"]')).toBeVisible();
 			expect(await name.boundingBox()).toEqual(bounds);
 		});
@@ -1267,6 +1271,9 @@ suite('Customize page', () => {
 		const detail = root.locator('.extension-detail-icon img');
 		await expect(detail).toBeVisible();
 		await expect(detail).toHaveAttribute('src', src!);
+		await expect(detail).toHaveCSS('width', '32px');
+		await expect(detail).toHaveCSS('height', '32px');
+		await expect(detail).toHaveCSS('padding', '0px');
 	});
 
 	test('uses the shared connector card and localized keyboard controls for a market plugin in Chinese', async () => {
@@ -1428,7 +1435,7 @@ suite('Customize page', () => {
 		const discover = root.getByRole('tabpanel', { name: 'Discover plugins' });
 		await expect(discover.locator('.ash-customize-row-name')).toHaveText(['ChatGPT Web', 'GitHub', 'Linear']);
 		await expect(discover).not.toContainText('1.0.0');
-		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'linear'], ['ChatGPT Web', 'extensions']] as const) {
+		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'extensions'], ['ChatGPT Web', 'extensions']] as const) {
 			const row = discover.getByRole('button', { name, exact: true });
 			const glyph = row.locator(`:scope > [data-ash-icon-id="${icon}"]`);
 			await expect(glyph).toHaveCSS('width', '28px');
@@ -2036,6 +2043,133 @@ suite('Customize page', () => {
 		await root.getByRole('button', { name: 'Data explorer', exact: true }).click();
 		await expect(page.locator('.ash-customize-resource-details')).toBeVisible();
 		await expect(page.locator('.ash-customize-resource-details')).toContainText('Data explorer');
+	});
+
+	test('native permissions stay selected during discovery and can retry a missing catalog or a failed provider read', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&nativeGitHub=enabled');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await openInstalled(page, 'plugins');
+		const github = page.locator('.ash-customize-grid').getByRole('button', { name: 'GitHub', exact: true });
+		await expect(github).toBeVisible();
+		const gate = await page.evaluateHandle(() => {
+			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+			const read = api.builtInProviders.bind(api);
+			let release!: () => void;
+			const pending = new Promise<void>(resolve => { release = resolve; });
+			type Response = 'missing' | 'failed' | 'ready' | 'empty';
+			let mode: Response = 'missing';
+			api.builtInProviders = async () => {
+				await pending;
+				if (mode === 'failed') { throw new Error('offline'); }
+				const result = await read();
+				if (mode === 'missing') { return { ...result, providers: result.providers.map(({ id, enabled, running }) => ({ id, enabled, running })) }; }
+				const tools = mode === 'empty' ? [] : [{
+					name: 'read_pr', title: 'Read pull request', definitionDigest: 'a'.repeat(64), permission: 'ask' as const, description: '', readOnly: true,
+				}];
+				return { ...result, providers: result.providers.map(provider => ({ ...provider, tools })) };
+			};
+			return (next: Response) => { mode = next; release(); };
+		});
+		const detail = page.locator('.ash-customize-resource-details:visible');
+		const tab = detail.getByRole('tab', { name: 'Permissions' });
+		const panel = detail.getByRole('tabpanel', { name: 'Permissions' });
+		const retry = panel.getByRole('button', { name: 'Retry' });
+		try {
+			await github.click();
+			await tab.click();
+			await expect(panel.getByRole('status')).toHaveText('Loading tool permissions…');
+			await expect(panel).toHaveAttribute('aria-busy', 'true');
+			await gate.evaluate(set => set('missing'));
+			await expect(panel.getByRole('status')).toHaveText('Could not load tool permissions.');
+			await expect(panel.getByRole('toolbar')).toHaveCount(0);
+			await gate.evaluate(set => set('failed'));
+			await retry.press('Enter');
+			await expect(detail.getByRole('switch')).toHaveCount(0);
+			await expect(retry).toBeVisible();
+			await gate.evaluate(set => set('ready'));
+			await retry.click();
+			await expect(panel.locator('.plugin-tool-name')).toHaveText('Read pull request');
+			await expect(panel).toHaveAttribute('aria-busy', 'false');
+			await expect(tab).toBeFocused();
+			await gate.evaluate(set => set('empty'));
+			await page.evaluate(() => window.ashSessionsIntegration.setNativeGitHubEnabled(true));
+			await expect(panel.getByRole('status')).toHaveText('This plugin has no configurable tool permissions.');
+			await expect(panel.getByRole('toolbar')).toHaveCount(0);
+		} finally {
+			await gate.evaluate(set => set('empty'));
+			await gate.dispose();
+		}
+	});
+
+	test('installed permissions keep an unavailable MCP server separate from a successful empty catalog', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&packageConnector=choice');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => {
+			const api = globalThis.ashWebWorkbenchHost!.api;
+			const read = api.extensionManagement.builtInProviders.bind(api.extensionManagement);
+			let fail = true;
+			api.extensionManagement.builtInProviders = async () => {
+				if (fail) { fail = false; throw new Error('offline'); }
+				return read();
+			};
+			let unavailable = true;
+			Object.assign(api.mcpServerStatus, {
+				isAvailable: true,
+				read: async () => {
+					const status = unavailable ? 'unavailable' : 'connected';
+					unavailable = false;
+					return {
+						catalogGeneration: 1, servers: [
+							{ id: 'marketplace:fixture.package-0:mcp:fixture.mcp', state: { status }, toolCount: 0 },
+							{ id: 'marketplace:other:mcp:fixture.mcp', state: { status: 'unavailable' }, toolCount: 0 },
+						]
+					};
+				},
+			});
+		});
+		await openPlugin(page, 'Data explorer');
+		const panel = page.getByRole('tabpanel', { name: 'Permissions' });
+		await page.getByRole('tab', { name: 'Permissions' }).click();
+		await expect(panel.getByRole('status')).toHaveText('Could not load tool permissions.');
+		const retry = panel.getByRole('button', { name: 'Retry' });
+		await retry.click();
+		await expect(retry).toBeVisible();
+		await retry.click();
+		await expect(panel.getByRole('status')).toHaveText('This plugin has no configurable tool permissions.');
+		await expect(retry).toHaveCount(0);
+		await expect(panel.getByRole('toolbar')).toHaveCount(0);
+	});
+
+	test('a late permission failure cannot replace another plugin after navigation', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&packageConnector=choice');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('tab', { name: 'Discover' }).click();
+		const gate = await page.evaluateHandle(() => {
+			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+			const read = api.builtInProviders;
+			let release!: () => void;
+			const pending = new Promise<void>(resolve => { release = resolve; });
+			api.builtInProviders = async () => { await pending; throw new Error('offline'); };
+			return () => { api.builtInProviders = read; release(); };
+		});
+		try {
+			await root.getByRole('button', { name: 'Data explorer', exact: true }).click();
+			await root.getByRole('tab', { name: 'Permissions' }).click();
+			await expect(root.getByRole('tabpanel', { name: 'Permissions' })).toHaveAttribute('aria-busy', 'true');
+			await root.getByRole('button', { name: 'Back to Discover' }).click();
+			await root.getByRole('button', { name: 'Document studio', exact: true }).click();
+			await expect(root.getByRole('tab', { name: 'Features' })).toBeVisible();
+		} finally {
+			await gate.evaluate(release => release());
+			await gate.dispose();
+		}
+		await expect(root.getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
+		await expect(root.getByRole('button', { name: 'Retry' })).toHaveCount(0);
 	});
 
 	test('Discover opens the installed release and shares its tool permissions with Yours', async () => {

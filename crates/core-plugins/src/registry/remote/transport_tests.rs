@@ -157,7 +157,10 @@ fn icon_transport_fetches_only_artwork_from_the_pinned_origin() {
         b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nicon".to_vec(),
     );
     let transport = IconTransport {
-        cached_targets: cached_targets.clone(),
+        cache: LocalTransport {
+            metadata: cached_targets.join("metadata/").unwrap(),
+            targets: cached_targets.clone(),
+        },
         origin: Url::parse(&format!("{}/dist/targets/", server.url())).unwrap(),
         tls: Some(CertificateBundle::from_der(vec![http_test_support::CA_DER.to_vec()]).unwrap()),
     };
@@ -179,4 +182,27 @@ fn icon_transport_fetches_only_artwork_from_the_pinned_origin() {
         "GET /dist/targets/packages/example/review/1.0.0/icon.svg HTTP/1.1"
     );
     server.assert_no_more_requests();
+}
+
+#[test]
+fn cached_metadata_preserves_encoded_role_names_under_native_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("Application Support #1 %20 扩展");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("publishers%2Fash.json"), b"role").unwrap();
+    let base = Url::from_directory_path(path).unwrap();
+    let url = base.join("publishers%2Fash.json").unwrap();
+    let bytes = runtime().block_on(async {
+        LocalTransport {
+            metadata: base.clone(),
+            targets: base.join("targets/").unwrap(),
+        }
+        .fetch(url)
+        .await
+        .unwrap()
+        .into_vec()
+        .await
+        .unwrap()
+    });
+    assert_eq!(bytes, b"role");
 }

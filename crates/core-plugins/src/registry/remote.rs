@@ -17,7 +17,6 @@ use semver::Version;
 use serde::Deserialize;
 use tempfile::TempDir;
 use tough::ExpirationEnforcement;
-use tough::FilesystemTransport;
 use tough::IntoVec;
 use tough::Limits;
 use tough::Repository;
@@ -541,7 +540,10 @@ impl RemoteSource {
         // Development distributions stay local; all online metadata and target reads use the
         // same proxy, certificate, timeout and redirect policies as other Ash HTTP consumers.
         let loader = if self.config.metadata_base_url.scheme() == "file" {
-            loader.transport(FilesystemTransport)
+            loader.transport(transport::LocalTransport {
+                metadata: self.config.metadata_base_url.clone(),
+                targets: self.config.targets_base_url.clone(),
+            })
         } else {
             loader.transport(transport::HttpsTransport::new(self.config.http_config())?)
         };

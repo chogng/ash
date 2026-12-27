@@ -525,8 +525,7 @@ test.describe('Built-in Agent plugins', () => {
 			await expect(row).toHaveCSS('padding', '12px 52px 12px 12px');
 			await expect(row).toHaveCSS('gap', '12px');
 			await expect(plugins.getByRole('heading', { name: '你的插件', exact: true })).toBeVisible();
-			// A cached marketplace image can replace the built-in glyph after restart.
-			const icon = row.locator('[data-ash-icon-id="github"], img.ash-customize-resource-icon');
+			const icon = row.locator(':scope > .ash-customize-resource-icon');
 			await expect(icon).toHaveCSS('width', '28px');
 			await expect(icon).toHaveCSS('height', '28px');
 			await expect(row).not.toContainText(/已启用|已禁用/);
@@ -538,8 +537,10 @@ test.describe('Built-in Agent plugins', () => {
 		await row.click();
 		let toggle = page.getByRole('switch', { name: '启用扩展' });
 		await expect(toggle).toBeChecked();
-		await expect(page.locator('.extension-detail-icon :is([data-ash-icon-id="github"], img)')).toBeVisible();
 		const detail = page.locator('.ash-customize-resource-details');
+		const icon = detail.locator('.extension-detail-icon > :is([data-ash-icon-id="github"], img):visible');
+		await expect(icon).toHaveCSS('width', '32px');
+		await expect(icon).toHaveCSS('height', '32px');
 		await expect(detail.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(1);
 		const more = detail.getByRole('button', { name: '更多操作', exact: true });
 		await more.click();
@@ -549,7 +550,9 @@ test.describe('Built-in Agent plugins', () => {
 		await page.screenshot({ path: test.info().outputPath('github-more-zh.png') });
 		await page.keyboard.press('Escape');
 		await expect(more).toBeFocused();
-		await expect(detail.locator('.extension-summary')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
+		// The verified marketplace listing can arrive before the bundled row is opened.
+		const summary = /^(处理议题和拉取请求，查看 CI 状态。|管理议题和拉取请求，查看持续集成状态。)$/;
+		await expect(detail.locator('.extension-summary')).toHaveText(summary);
 		const info = detail.getByRole('complementary');
 		await expect(info).not.toContainText('ash.github');
 		await expect(info.locator('dt')).toHaveText(['开发者', '版本', '适用窗口', '更新日期', '来源']);
@@ -575,7 +578,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(detail.getByRole('tab')).toHaveText(['概览', '功能', '权限']);
 		const overview = detail.getByRole('tabpanel', { name: '概览' });
 		await expect(overview).toContainText('在聊天中粘贴拉取请求链接');
-		await expect(overview).not.toContainText('处理议题和拉取请求，查看 CI 状态。');
+		await expect(overview).not.toContainText(await detail.locator('.extension-summary').innerText());
 		const connector = overview.locator('.extension-connector');
 		await expect(connector.locator('.extension-connector-row')).not.toContainText('未连接');
 		const connect = connector.getByRole('button', { name: '连接', exact: true });

@@ -11,9 +11,9 @@ export type ExtensionPackage =
 	| {
 		readonly source: ExtensionsInputSource.BuiltIn; readonly plugin?: BuiltInAgentPlugin;
 		readonly capabilities: readonly string[];
-	} & ({ readonly backend: BuiltInProviderModel; } | { readonly backend?: undefined; readonly enabled: boolean; })
+	} & ({ readonly backend: BuiltInProviderModel; } | { readonly backend?: undefined; readonly enabled: boolean; readonly providerState?: 'loading' | 'failed'; })
 	| { readonly source: ExtensionsInputSource.Local; readonly plugin: PluginPackageView; }
-	| { readonly source: ExtensionsInputSource.Registry; readonly installation?: ExtensionsInstalledPackage; readonly details?: ExtensionsPackageDetails; readonly enabled: boolean; };
+	| { readonly source: ExtensionsInputSource.Registry; readonly installation?: ExtensionsInstalledPackage; readonly details?: ExtensionsPackageDetails; readonly enabled: boolean | undefined; };
 
 export type ExtensionFeatureContext = Pick<ExtensionDetailContext, 'isCurrent' | 'open' | 'refresh' | 'signal' | 'target' | 'sessionId'>;
 

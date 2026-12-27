@@ -29,10 +29,10 @@ export function registerLocalPluginConnection(capabilityId: string, create: Loca
 	localConnections.set(capabilityId, create);
 }
 
-function previewStatus(installation: ExtensionsInstalledPackage | undefined, enabled: boolean): string {
+function previewStatus(installation: ExtensionsInstalledPackage | undefined, enabled: boolean | undefined): string {
 	if (!installation) { return localize({ bundle: 'ash.extensions', key: 'pluginInstallToConnect' }, 'Install the plugin to connect.'); }
 	if (installation.state === 'pendingRemoval') { return localize({ bundle: 'ash.extensions', key: 'removalPending' }, 'Removal pending'); }
-	if (!enabled) { return localize({ bundle: 'ash.extensions', key: 'mcpDisabled' }, 'Disabled'); }
+	if (enabled === false) { return localize({ bundle: 'ash.extensions', key: 'mcpDisabled' }, 'Disabled'); }
 	return localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
 }
 

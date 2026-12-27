@@ -31,7 +31,7 @@ import { changeExtensionPackage, offerPackageSignIn } from './extensionPackageAc
 import { exportPluginArchive, installPluginArchive, pickPluginArchive } from './pluginArchive.js';
 import { builtInPluginRegistry } from './agentPluginEditor/builtInPluginRegistry.js';
 import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
-import { BuiltInProviderModel, findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
+import { BuiltInProviderModel, declaresToolPermissions, findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
 import {
 	extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailDocument,
 	type ExtensionDetailEnablement, type ExtensionDetailFacts, type ExtensionDetailIcon, type ExtensionDetailProvider,
@@ -139,14 +139,21 @@ class PackageDetailsProviders {
 		const fallback = plugin ? { glyph: plugin.icon } : this.preview().icon;
 		void this.loadPackageDocument(context, facts, fallback, { descriptor: extension, generation: catalog.generation, manifest });
 		if ((manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers) {
-			const catalog = await this.extensions.listBuiltInProviders();
+			const capabilities: string[] = manifest.ashRuntime?.capabilities ?? manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id) ?? [];
+			const showPermissions = context.target === ExtensionUiTarget.Agents && plugin && declaresToolPermissions(plugin);
+			const withoutProvider = (providerState: 'loading' | 'failed') => extensionFeaturesRegistry.resolve({
+				source: ExtensionsInputSource.BuiltIn, plugin, capabilities, enabled: false, providerState,
+			}, this.input, context, this.instantiation);
+			const read = this.extensions.listBuiltInProviders().catch(() => undefined);
+			if (showPermissions) { await withoutProvider('loading'); }
+			const catalog = await read;
 			if (!context.isCurrent()) { return; }
-			const provider = catalog.providers.find(value => value.id === extension.id);
-			if (!provider) {
+			const provider = catalog?.providers.find(value => value.id === extension.id);
+			if (!catalog || !provider) {
 				context.update({ status: localize({ bundle: 'ash.extensions', key: 'backendUnavailable' }, 'This provider is unavailable on the connected backend.') });
+				if (showPermissions) { await withoutProvider('failed'); }
 				return;
 			}
-			const capabilities: string[] = manifest.ashRuntime?.capabilities ?? manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id) ?? [];
 			const backend = new BuiltInProviderModel(provider, catalog);
 			const status = catalog.canChangeEnablement ? '' : localize({ bundle: 'ash.extensions', key: 'providerEnablementReadOnly' }, 'This connection cannot enable or disable backend providers. Use an authorized desktop or remote host to manage this provider.');
 			context.own(autorun(reader => {
@@ -157,8 +164,8 @@ class PackageDetailsProviders {
 			if (provider.connectorId === undefined) {
 				context.update({
 					refresh: async isCurrent => {
-						const next = await this.extensions.listBuiltInProviders();
-						return !isCurrent() || backend.update(next);
+						const next = await this.extensions.listBuiltInProviders().catch(() => undefined);
+						return !isCurrent() || (!!next && backend.update(next));
 					},
 				});
 			}
@@ -341,12 +348,15 @@ class PackageDetailsProviders {
 		} else {
 			context.update({ icon });
 		}
-		let enabled = true;
+		let enabled: boolean | undefined = true;
 		if (installation?.state === 'installed') {
-			const catalog = await this.extensions.listEditorExtensions();
+			const catalog = await this.extensions.listEditorExtensions().catch(error => {
+				if (context.target !== ExtensionUiTarget.Agents || !installation.capabilities.some(item => item.kind === 'mcp')) { throw error; }
+				return undefined;
+			});
 			if (!context.isCurrent()) { return; }
-			const policy = catalog.extensions.find(value => value.installationId === installation.installationId);
-			enabled = policy?.enabled !== false;
+			const policy = catalog?.extensions.find(value => value.installationId === installation.installationId);
+			enabled = catalog && policy?.enabled !== false;
 			if (policy) {
 				context.update({
 					enablement: {

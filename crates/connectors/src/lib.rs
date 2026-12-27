@@ -25,7 +25,8 @@ pub struct App {
     pub id: &'static str,
     pub packages: &'static [&'static str],
     pub tool_set: &'static str,
-    pub native_tools: fn() -> Vec<(ToolDefinition, bool)>,
+    /// None means discovery failed. An empty catalog is a successful result.
+    pub native_tools: fn() -> Option<Vec<(ToolDefinition, bool)>>,
     pub owns_native: fn(&CapabilityToolContribution, &ToolDefinition) -> bool,
 }
 
@@ -56,10 +57,10 @@ impl<R> RegisteredApp<R> {
         }
     }
 
-    fn native_tools(&self) -> Vec<(ToolDefinition, bool)> {
+    fn native_tools(&self) -> Option<Vec<(ToolDefinition, bool)>> {
         match self.sign_in {
             SignIn::ProductAccount => (self.app.native_tools)(),
-            SignIn::RemoteMcp(_) => Vec::new(),
+            SignIn::RemoteMcp(_) => Some(Vec::new()),
         }
     }
 }

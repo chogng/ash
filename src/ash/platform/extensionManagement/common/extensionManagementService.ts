@@ -175,6 +175,7 @@ export interface PluginTool {
 
 export interface ExtensionsBuiltInProvider {
 	readonly connectorId?: string;
+	/** Omitted when the provider has no tool catalog or it could not be loaded. An empty list is authoritative. */
 	readonly tools?: readonly PluginTool[];
 	readonly id: string;
 	readonly enabled: boolean;

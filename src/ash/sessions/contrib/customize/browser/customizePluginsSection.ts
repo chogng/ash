@@ -8,7 +8,7 @@ import { IPluginManagementService } from '../../../../platform/extensionManageme
 import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MainThreadLocalization } from '../../../../workbench/api/browser/mainThreadLocalization.js';
-import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
+import { declaresToolPermissions, getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
 import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/builtInPluginRegistry.js';
 import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { installPluginArchive } from '../../../../workbench/contrib/extensions/browser/pluginArchive.js';
@@ -210,11 +210,12 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		if (!candidates.length) {
 			return [];
 		}
-		const { providers } = await this.extensions.listBuiltInProviders();
+		const providers = await this.extensions.listBuiltInProviders().then(snapshot => snapshot.providers, () => undefined);
 		const localization = this.instantiationService.createInstance(MainThreadLocalization);
 		const items: CustomizeItem[] = [];
 		for (const { extension, plugin } of candidates) {
-			if (!providers.some(item => item.id === extension.id)) {
+			// A failed provider read must leave the installed plugin reachable for retry.
+			if (providers ? !providers.some(item => item.id === extension.id) : !declaresToolPermissions(plugin)) {
 				continue;
 			}
 			const manifest = JSON.parse(await localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
