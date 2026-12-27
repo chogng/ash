@@ -13,6 +13,8 @@ description: 选用、注册、绘制、精修或删除 Ash 图标，构建 WOFF
 
 ## 图稿
 
+Choose the window first. The [IDE artwork](../../../resources/icons/ide/) and [Agent Window artwork](../../../resources/icons/agent-window/) directories define icon IDs. Place size-specific Agent Window drawings in [optical](../../../resources/icons/agent-window/optical/) under the target size. They inherit the matching master’s ID.
+
 [IDE](references/ide.md) 用 16px 静态字体，只有[截图工具栏](references/font-build.md#截图工具栏)用独立字体。Agent Window 的截图工具栏和其他控件都用 20px 可变字体。新增和重绘 Agent Window 图标时，遵循 [20px 图标设计语言](references/agent-window.md#design-language)。
 
 - SVG 文件名用小写 kebab-case，保留许可。两窗口共用 ID 和码点。构建时自动追加码点，换稿和删除保留映射。

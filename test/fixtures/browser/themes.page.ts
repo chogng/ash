@@ -259,13 +259,13 @@ resources.add(new Button(styledButtons, {
 }));
 appendIcon(Lxicon.add, document.querySelector<HTMLElement>('#product-icon')!);
 // Reference SVGs belong to this comparison fixture, never the runtime icon catalog.
-const colorGlyphSources = import.meta.glob<string>('../../../resources/icons/16/{claude,csv-green,docx-blue,inspect,layout-panel-off,layout-sidebar-left-off,layout-sidebar-right-off,pdf-red,symbol-method,xls-green,mic,search,git-branch,deepseek,gemini,paperclip}.svg', { query: '?raw', import: 'default', eager: true });
-const sessionsGlyphSources = import.meta.glob<string>('../../../resources/icons/20/{claude,csv-green,deepseek,docx-blue,gemini,inspect,layout-sidebar-left-off,layout-sidebar-right-off,pdf-red,symbol-method,xls-green}.svg', { query: '?raw', import: 'default', eager: true });
+const colorGlyphSources = import.meta.glob<string>('../../../resources/icons/ide/{claude,csv-green,docx-blue,inspect,layout-panel-off,layout-sidebar-left-off,layout-sidebar-right-off,pdf-red,symbol-method,xls-green,mic,search,git-branch,deepseek,gemini,paperclip}.svg', { query: '?raw', import: 'default', eager: true });
+const sessionsGlyphSources = import.meta.glob<string>('../../../resources/icons/agent-window/{claude,csv-green,deepseek,docx-blue,gemini,inspect,layout-sidebar-left-off,layout-sidebar-right-off,pdf-red,symbol-method,xls-green}.svg', { query: '?raw', import: 'default', eager: true });
 for (const [path, source] of Object.entries(colorGlyphSources)) {
 	const id = path.split('/').at(-1)!.slice(0, -4);
 	const icon = appendIcon({ id }, document.querySelector<HTMLElement>('#color-glyphs')!);
 	icon.dataset.svgReference = source;
-	const sessionsSource = sessionsGlyphSources[path.replace('/16/', '/20/')];
+	const sessionsSource = sessionsGlyphSources[path.replace('/ide/', '/agent-window/')];
 	if (sessionsSource) icon.dataset.sessionsSvgReference = sessionsSource;
 	icon.dataset.comparisonProfiles = sessionsSource ? 'both' : 'IDE';
 }

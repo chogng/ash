@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createLogger, createServer, type HMRPayload } from 'vite';
 import { localizationPlugin } from '../../resources/localization.ts';
+import { artworkDirectories } from '../../resources/icons/artwork.ts';
 import { browserExtensionRoots } from '../../builtin/extensions.ts';
 import { browserExtensionsPlugin } from './extensionsPlugin.ts';
 import { canReuseCommittedIcons, productIconsPlugin } from './productIconsPlugin.ts';
@@ -24,9 +25,9 @@ async function iconFixture(t: TestContext, minimal = false) {
 	if (minimal) {
 		// Exercise the real compiler and both faces with its required variable glyphs.
 		const names = new Set(['add', 'code', 'projects', 'clockface', 'ellipsis']);
-		for (const size of ['16', '20', '32', '40']) {
-			for (const file of await readdir(join(sourceDirectory, size))) {
-				if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, size, file)); }
+		for (const directory of artworkDirectories) {
+			for (const file of await readdir(join(sourceDirectory, directory))) {
+				if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, directory, file)); }
 			}
 		}
 		const profilePath = join(sourceDirectory, 'font/sessions.json');
@@ -35,8 +36,9 @@ async function iconFixture(t: TestContext, minimal = false) {
 			profile[field] = Object.fromEntries(Object.entries(profile[field] ?? {}).filter(([name]) => names.has(name)));
 		}
 		profile.fixedBrands = profile.fixedBrands.filter((name: string) => names.has(name));
-		const opticalSizes: Record<string, { aliases?: Record<string, string>; centerlines?: Record<string, string>; filledPaths?: Record<string, string>; }> = profile.opticalSizes;
+		const opticalSizes: Record<string, { shared?: string[]; aliases?: Record<string, string>; centerlines?: Record<string, string>; filledPaths?: Record<string, string>; }> = profile.opticalSizes;
 		for (const optical of Object.values(opticalSizes)) {
+			if (optical.shared) optical.shared = optical.shared.filter(name => names.has(name));
 			optical.aliases = Object.fromEntries(Object.entries(optical.aliases ?? {}).filter(([name, target]) => names.has(name) && names.has(target)));
 			optical.filledPaths = Object.fromEntries(Object.entries(optical.filledPaths ?? {}).filter(([name]) => names.has(name)));
 			optical.centerlines = Object.fromEntries(Object.entries(optical.centerlines ?? {}).filter(([name]) => names.has(name)));
@@ -50,8 +52,8 @@ test('a clean checkout reuses both fonts until artwork, compiler inputs or outpu
 	const root = await mkdtemp(join(tmpdir(), 'ash-committed-icons-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const git = (...args: string[]) => execute('git', args, { cwd: root, windowsHide: true });
-	const svg = 'resources/icons/20/verified.svg';
-	const optical = ['resources/icons/32/skill.svg', 'resources/icons/40/slides.svg'];
+	const svg = 'resources/icons/agent-window/verified.svg';
+	const optical = ['resources/icons/agent-window/optical/16/copy.svg', 'resources/icons/agent-window/optical/32/skill.svg', 'resources/icons/agent-window/optical/40/slides.svg'];
 	const font = 'src/ash/base/browser/ui/lxicons/lxicon-variable.woff2';
 	const compiler = '.agents/skills/svg-icon-font/scripts/build_font.py';
 	for (const path of [
@@ -67,7 +69,7 @@ test('a clean checkout reuses both fonts until artwork, compiler inputs or outpu
 	await git('-c', 'user.name=Ash', '-c', 'user.email=ash@example.com', 'commit', '--no-gpg-sign', '-qm', 'icons');
 	await writeFile(join(root, 'unrelated.ts'), 'edit');
 	assert.equal(await canReuseCommittedIcons(root), true);
-	const imported = join(root, 'resources/icons/20/imported.svg');
+	const imported = join(root, 'resources/icons/agent-window/imported.svg');
 	await writeFile(imported, 'new');
 	assert.equal(await canReuseCommittedIcons(root), false, 'untracked import');
 	await unlink(imported);
@@ -97,9 +99,11 @@ test('icon generation watches the font compiler and formatter inputs', async () 
 		plugin.configureServer({ watcher, httpServer, ws: { send() { } }, config: { logger: { error() { } } } });
 		const scripts = join(repository, '.agents/skills/svg-icon-font/scripts');
 		assert.ok(watched.includes(scripts));
+		assert.ok(watched.includes(join(repository, 'build/resources/icons/artwork.ts')));
 		assert.deepEqual(plugin.handleHotUpdate({ file: join(scripts, 'vifont.py') }), []);
-		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/32/skill.svg') }), []);
-		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/40/slides.svg') }), []);
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/optical/16/copy.svg') }), []);
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/optical/32/skill.svg') }), []);
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/optical/40/slides.svg') }), []);
 		assert.equal(plugin.handleHotUpdate({ file: join(scripts, 'test_build_font.py') }), undefined);
 		for (const file of inputs) {
 			assert.ok(watched.includes(file));
@@ -117,7 +121,7 @@ test('all resource plugins remove subscriptions and cancel pending generation on
 	const plugins = [
 		{ create: localizationPlugin, path: join(repository, 'src/ash/feature.ts') },
 		{ create: browserExtensionsPlugin, path: join(browserExtensionRoots[0]!, 'package.json') },
-		{ create: productIconsPlugin, path: join(repository, 'resources/icons/16/close.svg') },
+		{ create: productIconsPlugin, path: join(repository, 'resources/icons/ide/close.svg') },
 	];
 	for (const { create, path } of plugins) {
 		for (const middleware of [false, true]) {
@@ -196,7 +200,7 @@ test('failed resource preparation during a Vite restart keeps HTTP available and
 	await server.listen();
 	const httpServer = server.httpServer!;
 	const failed = once(events, 'failure');
-	const broken = join(fixture.sourceDirectory, '16/ellipsis.svg');
+	const broken = join(fixture.sourceDirectory, 'ide/ellipsis.svg');
 	await writeFile(broken, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="url(#gradient)" d="M2 2H14V14H2Z"/></svg>');
 	server.watcher.emit('all', 'change', broken);
 	assert.match(String((await failed)[0]), /gradients|external resources/);
@@ -262,7 +266,7 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	await server.listen();
 	// Initial discovery ignores existing files; wait for the source subscription
 	// before importing SVGs, even if the watcher's ready event already fired.
-	const subscribed = () => ['add.svg', 'code.svg', 'projects.svg', 'clockface.svg'].every(name => server.watcher.getWatched()[join(fixture.sourceDirectory, '16')]?.includes(name));
+	const subscribed = () => ['add.svg', 'code.svg', 'projects.svg', 'clockface.svg'].every(name => server.watcher.getWatched()[join(fixture.sourceDirectory, 'ide')]?.includes(name));
 	const watchDeadline = Date.now() + 10_000;
 	while (!subscribed() && Date.now() < watchDeadline) await delay(20);
 	assert.ok(subscribed(), 'The SVG source directory must be watched before imports');
@@ -274,12 +278,12 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 		...['lxicon.woff2', 'lxicon-variable.woff2'].map(name => join(fixture.fontDirectory, name)),
 	];
 	const contents = () => Promise.all(paths.map(path => readFile(path)));
-	const first = join(fixture.sourceDirectory, '16/watch-first.svg');
-	const second = join(fixture.sourceDirectory, '16/watch-second.svg');
+	const first = join(fixture.sourceDirectory, 'ide/watch-first.svg');
+	const second = join(fixture.sourceDirectory, 'ide/watch-second.svg');
 	const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="#000" d="M2 2H14V14H2Z"/></svg>';
 	const imported = nextReload();
-	const agentFirst = join(fixture.sourceDirectory, '20/watch-first.svg');
-	const agentSecond = join(fixture.sourceDirectory, '20/watch-second.svg');
+	const agentFirst = join(fixture.sourceDirectory, 'agent-window/watch-first.svg');
+	const agentSecond = join(fixture.sourceDirectory, 'agent-window/watch-second.svg');
 	const agentSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="none" stroke="#000" d="M3 3H17V17H3Z"/></svg>';
 	const colored = svg.replace('fill="none"', 'fill="#e53c43"');
 	await Promise.all([writeFile(first, svg), writeFile(second, colored), writeFile(agentFirst, agentSvg), writeFile(agentSecond, agentSvg.replace('fill="none"', 'fill="#e53c43"'))]);
@@ -331,7 +335,7 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	assert.equal(reloads.length, 3);
 
 	const shared = await contents();
-	const override = join(fixture.sourceDirectory, '20/ellipsis.svg');
+	const override = join(fixture.sourceDirectory, 'agent-window/ellipsis.svg');
 	const redrawn = nextReload();
 	await writeFile(override, agentSvg);
 	await redrawn;
@@ -340,4 +344,12 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	assert.deepEqual(updated[3], shared[3], 'Sessions artwork preserves the IDE font');
 	assert.notDeepEqual(updated[1], shared[1], 'the source fingerprints include Sessions artwork');
 	assert.notDeepEqual(updated[4], shared[4], 'Sessions artwork must rebuild the window font');
+
+	const compactReload = nextReload();
+	await writeFile(join(fixture.sourceDirectory, 'agent-window/optical/16/ellipsis.svg'), svg);
+	await compactReload;
+	const compact = await contents();
+	assert.deepEqual(compact[0], updated[0], 'an optical drawing keeps the same icon ID');
+	assert.deepEqual(compact[3], updated[3], 'the IDE keeps its own 16px glyph');
+	assert.notDeepEqual(compact[4], updated[4], 'the Agent font picks up its 16px drawing');
 });

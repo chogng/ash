@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { optimize } from 'svgo';
+import { opticalArtwork } from './artwork.ts';
 import { generateToTs } from './generate-to-ts.ts';
 
 const repositoryDirectory = resolve(import.meta.dirname, '../../..');
@@ -66,6 +67,7 @@ interface IconSourceUpdate {
 }
 
 interface IconCompilation {
+	readonly size: number;
 	readonly icons: GeneratedIcon[];
 	readonly sourceUpdates: readonly IconSourceUpdate[];
 }
@@ -83,9 +85,9 @@ export async function generateIcons(options: GenerateIconsOptions = {}): Promise
 	const profile = resolve(sourceDirectory, 'font/sessions.json');
 	const fixedBrands = new Set<string>(existsSync(profile) ? JSON.parse(await readFile(profile, 'utf8')).fixedBrands : []);
 	const [ide, agent, ...optical] = await Promise.all([
-		compileIcons(sourceDirectory, 16),
-		compileIcons(sourceDirectory, 20, fixedBrands),
-		...([32, 40] as const).map(async size => [size, await compileIcons(sourceDirectory, size)] as const),
+		compileIcons(sourceDirectory, 'ide', 16),
+		compileIcons(sourceDirectory, 'agent-window', 20, fixedBrands),
+		...opticalArtwork.map(async ({ directory, size }) => [directory, await compileIcons(sourceDirectory, directory, size)] as const),
 	]);
 	const byId = new Map<string, GeneratedIcon>();
 	const propertyNames = new Set<string>();
@@ -101,27 +103,28 @@ export async function generateIcons(options: GenerateIconsOptions = {}): Promise
 	}
 	// Optical drawings share the Agent Window glyph and its existing codepoint.
 	const agentIds = new Set(agent.icons.map(icon => icon.id));
-	for (const [size, face] of optical) {
+	for (const [directory, face] of optical) {
 		for (const icon of face.icons) {
 			if (!agentIds.has(icon.id)) {
-				throw new Error(`Missing 20px source for ${size}/${icon.fileName}`);
+				throw new Error(`Missing 20px source for ${directory}/${icon.fileName}`);
 			}
 		}
 	}
-	const faces = [[16, ide], [20, agent], ...optical] as const;
+	const faces = [['ide', ide], ['agent-window', agent], ...optical] as const;
 	const compilation = { icons: [...byId.values()], sourceUpdates: faces.flatMap(([, face]) => face.sourceUpdates) };
 	if (outputs.typescriptFile) {
 		const path = resolve(sourceDirectory, 'font/manifest.json');
 		// A missing prepared font must never silently turn the catalog into SVG icons.
 		const font: { codepoints: Record<string, string>; sources: Record<string, Record<string, string>>; layers?: Record<string, readonly { id: string; glyph: string; origin: readonly [number, number]; }[]>; } = JSON.parse(await readFile(path, 'utf8'));
-		for (const [size, face] of faces) {
+		for (const [directory, face] of faces) {
+			const size = directory === 'ide' ? '16px (IDE)' : `${face.size}px (Agent Window)`;
 			for (const icon of face.icons) {
-				if (font.sources[size]?.[icon.id] !== createHash('sha256').update(icon.svg).digest('hex')) {
-					throw new Error(`Icon font is stale for '${icon.id}' at ${size}px. Run 'pnpm icons:build'.`);
+				if (font.sources[directory]?.[icon.id] !== createHash('sha256').update(icon.svg).digest('hex')) {
+					throw new Error(`Icon font is stale for '${icon.id}' at ${size}. Run 'pnpm icons:build'.`);
 				}
 			}
-			if (Object.keys(font.sources[size] ?? {}).length !== face.icons.length) {
-				throw new Error(`Icon font is stale at ${size}px. Run 'pnpm icons:build'.`);
+			if (Object.keys(font.sources[directory] ?? {}).length !== face.icons.length) {
+				throw new Error(`Icon font is stale at ${size}. Run 'pnpm icons:build'.`);
 			}
 		}
 		for (let i = 0; i < compilation.icons.length; i++) {
@@ -170,10 +173,11 @@ export async function checkIcons(options: Omit<GenerateIconsOptions, 'sourceHand
 	return generateIcons({ ...options, sourceHandling: 'check' });
 }
 
-async function compileIcons(root: string, size: 16 | 20 | 32 | 40, fixedBrands?: ReadonlySet<string>): Promise<IconCompilation> {
-	const sourceDirectory = resolve(root, String(size));
-	if (size > 20 && !existsSync(sourceDirectory)) {
-		return { icons: [], sourceUpdates: [] };
+async function compileIcons(root: string, directory: string, size: number, fixedBrands?: ReadonlySet<string>): Promise<IconCompilation> {
+	const sourceDirectory = resolve(root, directory);
+	const optical = directory !== 'ide' && directory !== 'agent-window';
+	if (optical && !existsSync(sourceDirectory)) {
+		return { size, icons: [], sourceUpdates: [] };
 	}
 	const iconFiles = (await readdir(sourceDirectory, { withFileTypes: true }))
 		.filter((entry) => entry.isFile() && extname(entry.name) === '.svg')
@@ -183,7 +187,7 @@ async function compileIcons(root: string, size: 16 | 20 | 32 | 40, fixedBrands?:
 			const rightId = basename(right, '.svg');
 			return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
 		});
-	if (size <= 20 && iconFiles.length === 0) {
+	if (!optical && iconFiles.length === 0) {
 		throw new Error(`No product icons found in ${sourceDirectory}`);
 	}
 
@@ -198,8 +202,8 @@ async function compileIcons(root: string, size: 16 | 20 | 32 | 40, fixedBrands?:
 		const source = await readFile(sourcePath, 'utf8');
 		const svg = source.trim();
 		validateSvg(fileName, svg);
-		if (size !== 16 && (!viewBox.test(svg) || /\stransform\s*=/u.test(svg))) {
-			throw new Error(`${size}/${fileName} must be drawn directly in viewBox="0 0 ${size} ${size}" without transforms`);
+		if (directory !== 'ide' && (!viewBox.test(svg) || /\stransform\s*=/u.test(svg))) {
+			throw new Error(`${directory}/${fileName} must be drawn directly in viewBox="0 0 ${size} ${size}" without transforms`);
 		}
 		// Rounding brand curves can change their silhouettes and animated layer origins.
 		let optimizedSvg = svg;
@@ -211,7 +215,7 @@ async function compileIcons(root: string, size: 16 | 20 | 32 | 40, fixedBrands?:
 
 		const canonicalSource = `${optimizedSvg}\n`;
 		if (source !== canonicalSource) {
-			sourceUpdates.push({ content: canonicalSource, fileName: size + '/' + fileName, path: sourcePath });
+			sourceUpdates.push({ content: canonicalSource, fileName: directory + '/' + fileName, path: sourcePath });
 		}
 
 		const id = basename(fileName, '.svg');
@@ -225,7 +229,7 @@ async function compileIcons(root: string, size: 16 | 20 | 32 | 40, fixedBrands?:
 			svg: optimizedSvg,
 		});
 	}
-	return { icons, sourceUpdates };
+	return { size, icons, sourceUpdates };
 }
 
 function compileOutputs(icons: readonly GeneratedIcon[], outputs: IconOutputs): GeneratedOutput[] {
@@ -247,7 +251,7 @@ function generateManifest(icons: readonly GeneratedIcon[]): string {
 		version: 2,
 		icons: icons.map(({ fileName, id, rendering, onlySize }) => ({
 			id,
-			files: { 16: onlySize === 20 ? undefined : `16/${fileName}`, 20: onlySize === 16 ? undefined : `20/${fileName}` },
+			files: { 16: onlySize === 20 ? undefined : `ide/${fileName}`, 20: onlySize === 16 ? undefined : `agent-window/${fileName}` },
 			rendering,
 		})),
 	}, null, 2)}\n`;

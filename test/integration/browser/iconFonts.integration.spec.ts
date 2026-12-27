@@ -29,7 +29,7 @@ test('the nine brand font layers preserve the complete glyph and staggered reduc
 		let sourceDifference = 0;
 		for (let index = 3; index < actual.length; index += 4) sourceDifference += Math.abs(actual[index]! - reference[index]!);
 		return { layers: difference / (512 * 512 * 255), source: sourceDifference / (512 * 512 * 255) };
-	}, readFileSync(new URL('../../../resources/icons/16/ash-mark.svg', import.meta.url), 'utf8'));
+	}, readFileSync(new URL('../../../resources/icons/ide/ash-mark.svg', import.meta.url), 'utf8'));
 	expect(errors.layers).toBeLessThan(0.005);
 	expect(errors.source).toBeLessThan(0.01);
 	await button.hover();
@@ -251,10 +251,10 @@ test('WOFF2 glyphs preserve source shapes, paints and theme foreground without S
 test('Agent Window weights vary every interface icon and keep the original brand artwork', async ({ page }) => {
 	const catalog = JSON.parse(readFileSync(new URL('../../../resources/icons/font/manifest.json', import.meta.url), 'utf8'));
 	const brands: string[] = JSON.parse(readFileSync(new URL('../../../resources/icons/font/sessions.json', import.meta.url), 'utf8')).fixedBrands;
-	const icons = Object.keys(catalog.sources['20']).map(id => ({
+	const icons = Object.keys(catalog.sources['agent-window']).map(id => ({
 		id,
 		character: String.fromCodePoint(parseInt(catalog.codepoints[id], 16)),
-		brand: brands.includes(id) ? readFileSync(new URL(`../../../resources/icons/20/${id}.svg`, import.meta.url), 'utf8') : undefined,
+		brand: brands.includes(id) ? readFileSync(new URL(`../../../resources/icons/agent-window/${id}.svg`, import.meta.url), 'utf8') : undefined,
 	}));
 	await page.goto('/sessions.html?automations');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');

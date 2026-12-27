@@ -5,15 +5,16 @@ import { promisify } from 'node:util';
 import type { Plugin } from 'vite';
 import { watchRebuild, type RebuildServer } from '../../lib/watchRebuild.ts';
 import { pythonCommand } from '../../python.ts';
+import { artworkDirectories } from '../../resources/icons/artwork.ts';
 
 const execute = promisify(execFile);
 const repository = resolve(import.meta.dirname, '../../..');
 const skill = '.agents/skills/svg-icon-font';
 const scripts = resolve(repository, skill, 'scripts');
-const artworkSizes = ['16', '20', '32', '40'];
-const sourceInputs = ['font/sessions.json', 'variable/sidebar/manifest.yaml', 'variable/sidebar/preview.html'];
+const sourceInputs = ['font/sessions.json', 'agent-window/variable/sidebar/manifest.yaml', 'agent-window/variable/sidebar/preview.html'];
 const compilerInputs = [
 	`${skill}/requirements.txt`,
+	'build/resources/icons/artwork.ts',
 	'build/resources/icons/generate.ts',
 	'build/resources/icons/generate-to-ts.ts',
 	'build/lib/generatedTypeScript.ts',
@@ -34,7 +35,7 @@ export async function canReuseCommittedIcons(root: string): Promise<boolean> {
 	try {
 		const { stdout } = await execute('git', [
 			'--no-optional-locks', 'status', '--porcelain', '--untracked-files=all', '--ignored=traditional', '--',
-			...artworkSizes.map(size => `:(glob)resources/icons/${size}/*.svg`),
+			...artworkDirectories.map(directory => `:(glob)resources/icons/${directory}/*.svg`),
 			`:(glob)${skill}/scripts/*.py`, `:(exclude,glob)${skill}/scripts/test_*.py`,
 			...sourceInputs.map(path => `resources/icons/${path}`), ...compilerInputs, ...outputs,
 		], { cwd: root, windowsHide: true });
@@ -76,7 +77,7 @@ export function productIconsPlugin(options: ProductIconsPluginOptions = {}): Ash
 		...compilerInputs.map(path => resolve(repository, path)),
 	];
 	const accepts = (path: string): boolean =>
-		artworkSizes.some(size => isDirectSvgChild(path, resolve(sourceDirectory, size))) ||
+		artworkDirectories.some(directory => isDirectSvgChild(path, resolve(sourceDirectory, directory))) ||
 		(samePath(dirname(resolve(path)), scripts) && extname(path) === '.py' && !basename(path).startsWith('test_')) ||
 		inputs.some(input => samePath(resolve(path), input));
 	const debounceMilliseconds = options.debounceMilliseconds ?? 50;

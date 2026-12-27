@@ -18,8 +18,9 @@ from collections import Counter
 
 ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "resources/icons"
-FACE_SIZES = ("16", "20")
-OPTICAL_SIZES = ("32", "40")
+FACE_DIRECTORIES = ("ide", "agent-window")
+OPTICAL_DIRECTORIES = {size: f"agent-window/optical/{size}" for size in ("16", "32", "40")}
+ARTWORK_DIRECTORIES = (*FACE_DIRECTORIES, *OPTICAL_DIRECTORIES.values())
 MEDIA = ROOT / "src/ash/base/browser/ui/lxicons"
 SCRIPTS = Path(__file__).resolve().parent
 REQUIREMENTS = SCRIPTS.parent / "requirements.txt"
@@ -35,9 +36,9 @@ COLOR_GLYPHS = {
 
 
 def input_files(source):
-    artwork = [path for size in FACE_SIZES + OPTICAL_SIZES for path in sorted((source / size).glob("*.svg"))]
+    artwork = [path for directory in ARTWORK_DIRECTORIES for path in sorted((source / directory).glob("*.svg"))]
     return artwork + [source / name for name in (
-        "font/manifest.json", "font/sessions.json", "variable/sidebar/manifest.yaml", "variable/sidebar/preview.html")]
+        "font/manifest.json", "font/sessions.json", "agent-window/variable/sidebar/manifest.yaml", "agent-window/variable/sidebar/preview.html")]
 
 
 def snapshot(source):
@@ -51,7 +52,7 @@ def output_files(args):
 
 def tool_files():
     return sorted(path for path in SCRIPTS.glob("*.py") if not path.name.startswith("test_")) + [REQUIREMENTS,
-        ROOT / "build/resources/icons/generate.ts", ROOT / "build/resources/icons/generate-to-ts.ts", ROOT / "build/lib/generatedTypeScript.ts", ROOT / "build/format.ts", ROOT / "tsfmt.json", ROOT / "pnpm-lock.yaml", ROOT / ".prettierrc.toml"]
+        ROOT / "build/resources/icons/artwork.ts", ROOT / "build/resources/icons/generate.ts", ROOT / "build/resources/icons/generate-to-ts.ts", ROOT / "build/lib/generatedTypeScript.ts", ROOT / "build/format.ts", ROOT / "tsfmt.json", ROOT / "pnpm-lock.yaml", ROOT / ".prettierrc.toml"]
 
 
 def fingerprint(args):
@@ -133,6 +134,22 @@ def validate_layers(path, layers):
                 raise ValueError(f"{name}: font layers must preserve every outline point of the complete glyph")
 
 
+def optical_artwork(source, profile):
+    drawings = {size: {path.stem: path for path in (source / directory).glob("*.svg")}
+                for size, directory in OPTICAL_DIRECTORIES.items()}
+    # IDE artwork is opt-in. A glyph must have just one 16px source per window.
+    shared = set(profile.get("opticalSizes", {}).get("16", {}).get("shared", []))
+    if shared:
+        conflicts = shared & drawings["16"].keys()
+        if conflicts:
+            raise ValueError(f"Duplicate shared and Agent 16px artwork: {', '.join(sorted(conflicts))}")
+        drawings["16"].update({path.stem: path for path in (source / "ide").glob("*.svg") if path.stem in shared})
+        missing = shared - drawings["16"].keys()
+        if missing:
+            raise ValueError(f"Missing shared 16px artwork: {', '.join(sorted(missing))}")
+    return drawings
+
+
 def compile_fonts(source, media, typescript, out):
     from build_font import PAINT_ALIASES, UPM, build, make_glyph, normalize_svg
     from build_sessions_font import BASE_SIZE, build_sessions, merge_sessions
@@ -142,19 +159,19 @@ def compile_fonts(source, media, typescript, out):
     table = json.loads(manifest.read_text())
     codepoints = table["codepoints"]
     next_codepoint = max(int(value, 16) for value in codepoints.values()) + 1
-    ids = {path.stem for size in FACE_SIZES for path in (source / size).glob("*.svg")}
+    ids = {path.stem for directory in FACE_DIRECTORIES for path in (source / directory).glob("*.svg")}
     for icon_id in sorted(ids):
         if icon_id not in codepoints:
             codepoints[icon_id] = f"{next_codepoint:04X}"
             next_codepoint += 1
 
-    def face(size):
+    def face(window):
         nonlocal next_codepoint
-        directory = source / size
+        directory = source / window
         sources = sorted(directory.glob("*.svg"))
         glyphs = [{"id": path.stem, "unicode": codepoints[path.stem], "source": str(path)} for path in sources]
         layers = {}
-        layer_directory = out / f"layers-{size}"
+        layer_directory = out / f"layers-{window}"
         layer_directory.mkdir()
         for icon, prefix, count in (("ash-mark", "petal-", 9), ("voice-mode", "bar-", 5), ("mic", "part-", 3), ("projects", "part-", 3)):
             if not (directory / f"{icon}.svg").exists():
@@ -190,7 +207,7 @@ def compile_fonts(source, media, typescript, out):
             if len(components) != count:
                 raise ValueError(f"{icon} requires {count} named {prefix} paths")
             layers[icon] = components
-        temporary = out / f"manifest-{size}.json"
+        temporary = out / f"manifest-{window}.json"
         temporary.write_text(json.dumps({"family": table["family"], "glyphs": glyphs}, indent=2) + "\n")
         colors = {}
         for icon_source in sources:
@@ -213,15 +230,15 @@ def compile_fonts(source, media, typescript, out):
                 colors[icon_source.stem] = COLOR_GLYPHS.get(icon_source.stem, "Source solid colors or opacity")
         return temporary, layers, colors
 
-    ide, layers, colors = face("16")
-    agent, agent_layers, agent_colors = face("20")
+    ide, layers, colors = face("ide")
+    agent, agent_layers, agent_colors = face("agent-window")
     if layers != agent_layers:
         raise ValueError("Animated icon layers must share IDs and animation origins across sizes")
     # Keep IDE strokes on one vector paint path, including on opaque surfaces
     # where Chromium would otherwise apply LCD subpixel text antialiasing.
     report = build(ide, out / "static", colors, paint_foreground=True)
     sessions_profile = source / "font/sessions.json"
-    optical_sources = {size: {path.stem: path for path in (source / size).glob("*.svg")} for size in OPTICAL_SIZES}
+    optical_sources = optical_artwork(source, json.loads(sessions_profile.read_text()))
     sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors, layers=agent_layers,
                               optical_sources=optical_sources)
 
@@ -243,8 +260,8 @@ def compile_fonts(source, media, typescript, out):
     validate_layers(report["woff2"], layers)
     validate_layers(sessions_font, layers)
     table.pop("svg", None)
-    hashes = {size: {path.stem: hashlib.sha256(path.read_text().strip().encode()).hexdigest()
-                     for path in sorted((source / size).glob("*.svg"))} for size in FACE_SIZES + OPTICAL_SIZES}
+    hashes = {directory: {path.stem: hashlib.sha256(path.read_text().strip().encode()).hexdigest()
+                          for path in sorted((source / directory).glob("*.svg"))} for directory in ARTWORK_DIRECTORIES}
     table.update({"codepoints": codepoints, "color": {"16": colors, "20": agent_colors}, "layers": layers, "sources": hashes})
     write_manifest(manifest, table)
     media.mkdir(parents=True, exist_ok=True)

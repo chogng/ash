@@ -26,7 +26,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from build_font import UPM, build, normalize_svg
 from build_sidebar_variable import outlines
 from build_sessions_font import build_sessions, merge_sessions, prepare_svg
-from build_product_font import ROOT, compile_directory, publish, rebuild, validate_layers, write_manifest
+from build_product_font import ROOT, compile_directory, optical_artwork, publish, rebuild, validate_layers, write_manifest
 
 
 class SvgFontTests(unittest.TestCase):
@@ -177,12 +177,11 @@ glyphs:
     def test_product_publication_discards_a_snapshot_superseded_during_conversion(self):
         source = self.root / "icons"
         source.mkdir()
-        for name in ("font/manifest.json", "font/sessions.json", "variable/sidebar/manifest.yaml", "variable/sidebar/preview.html"):
+        for name in ("font/manifest.json", "font/sessions.json", "agent-window/variable/sidebar/manifest.yaml", "agent-window/variable/sidebar/preview.html"):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("{}")
-        (source / "20").mkdir()
-        artwork = source / "20/sample.svg"
+        artwork = source / "agent-window/sample.svg"
         artwork.write_text("old")
         args = SimpleNamespace(source_directory=source, font_directory=self.root / "fonts",
                                typescript_file=self.root / "catalog.ts", out=self.root / "build")
@@ -190,7 +189,7 @@ glyphs:
         conversions = []
 
         def convert(staged_source, media, typescript, _out):
-            content = (staged_source / "20/sample.svg").read_text()
+            content = (staged_source / "agent-window/sample.svg").read_text()
             conversions.append(content)
             self.assertFalse(args.typescript_file.exists(), "the superseded result must never be published")
             media.mkdir()
@@ -238,7 +237,7 @@ glyphs:
         ))
 
     def test_artifacts_font_preserves_both_card_outlines(self):
-        source = ROOT / "resources/icons/16/artifacts.svg"
+        source = ROOT / "resources/icons/ide/artifacts.svg"
         profile = json.loads((ROOT / "resources/icons/font/sessions.json").read_text())
         # Sample the hollow centers and the straight edges of the front and back cards.
         self.assert_card_outlines(source, profile, (
@@ -376,10 +375,36 @@ glyphs:
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual(build(manifest, self.root / "ide-again")["woff2Sha256"], ide["woff2Sha256"])
 
+    def test_only_selected_ide_artwork_is_shared_with_the_agent_window(self):
+        ide = self.root / "ide"
+        ide.mkdir()
+        for name in ("edit", "simple-edit"):
+            (ide / f"{name}.svg").write_text('<svg viewBox="0 0 16 16"/>')
+        profile = {"opticalSizes": {"16": {"shared": ["simple-edit"]}}}
+        self.assertEqual(optical_artwork(self.root, profile)["16"], {"simple-edit": ide / "simple-edit.svg"})
+        (ide / "simple-edit.svg").unlink()
+        with self.assertRaisesRegex(ValueError, "simple-edit"):
+            optical_artwork(self.root, profile)
+
+    def test_agent_16px_artwork_is_separate_from_ide_and_shared_drawings(self):
+        ide = self.root / "ide"
+        agent = self.root / "agent-window/optical/16"
+        ide.mkdir()
+        agent.mkdir(parents=True)
+        for path in (ide / "copy.svg", agent / "copy.svg", ide / "simple-edit.svg"):
+            path.write_text('<svg viewBox="0 0 16 16"/>')
+        profile = {"opticalSizes": {"16": {"shared": ["simple-edit"]}}}
+        self.assertEqual(optical_artwork(self.root, profile)["16"], {
+            "copy": agent / "copy.svg", "simple-edit": ide / "simple-edit.svg",
+        })
+        profile["opticalSizes"]["16"]["shared"].append("copy")
+        with self.assertRaisesRegex(ValueError, "copy"):
+            optical_artwork(self.root, profile)
+
     def test_sessions_native_optical_svg_keeps_its_own_stroke_and_codepoint(self):
         source = self.svg('<rect width="8" height="8"/>', "sample")
-        native = self.root / "32/sample.svg"
-        native.parent.mkdir()
+        native = self.root / "agent-window/optical/32/sample.svg"
+        native.parent.mkdir(parents=True)
         native.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
                           '<path d="M4 16H28" fill="none" stroke="#000" stroke-width="3"/></svg>')
         manifest = self.manifest([{"id": "sample", "unicode": "E001", "source": source.name}])
@@ -476,7 +501,8 @@ glyphs:
             glyphs = instance.getGlyphSet()
             for name, width, height in (("add", 14, 14), ("close", 12, 12), ("search", 15, 15),
                                         ("openai", 16, 16), ("gemini", 16, 16), ("meta", 16, 16 * 2 / 3),
-                                        ("copy", 15.25, 15.25), ("folder", 16, 13.25), ("mic", 14, 16),
+                                        ("copy", 14, 14), ("edit", 13.95, 13.95), ("simple-edit", 13.95, 13.95),
+                                        ("folder", 16, 13.25), ("mic", 14, 16),
                                         ("hourglass", 14, 15.5), ("projects", 14, 16), ("projects-filled", 14, 16),
                                         ("artifacts", 16, 16), ("artifacts-filled", 16, 16),
                                         ("briefcase", 15.5, 14.5), ("briefcase-filled", 15.5, 14.5)):
@@ -605,10 +631,10 @@ glyphs:
     def test_product_fonts_only_encode_their_own_artwork_and_layers(self):
         icons = ROOT / "resources/icons"
         manifest = json.loads((icons / "font/manifest.json").read_text())
-        for size, filename in (("16", "lxicon.woff2"), ("20", "lxicon-variable.woff2")):
-            with self.subTest(size=size), TTFont(ROOT / "src/ash/base/browser/ui/lxicons" / filename) as font:
-                sources = {path.stem for path in (icons / size).glob("*.svg")}
-                self.assertEqual(sources, set(manifest["sources"][size]))
+        for directory, filename in (("ide", "lxicon.woff2"), ("agent-window", "lxicon-variable.woff2")):
+            with self.subTest(directory=directory), TTFont(ROOT / "src/ash/base/browser/ui/lxicons" / filename) as font:
+                sources = {path.stem for path in (icons / directory).glob("*.svg")}
+                self.assertEqual(sources, set(manifest["sources"][directory]))
                 layers = {layer["glyph"] for name in sources for layer in manifest["layers"].get(name, [])}
                 expected = {int(manifest["codepoints"][name], 16): name for name in sources | layers}
                 self.assertEqual(font.getBestCmap(), expected)

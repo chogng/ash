@@ -187,13 +187,13 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     masters = args.out / "source-masters"
-    source = yaml.safe_load((args.source_directory / "variable/sidebar/manifest.yaml").read_text())
+    source = yaml.safe_load((args.source_directory / "agent-window/variable/sidebar/manifest.yaml").read_text())
     # Animated parts need the same weight masters as their complete glyph at every optical size.
     if args.product_manifest:
         for glyph in json.loads(args.product_manifest.read_text())["glyphs"]:
             if glyph["id"].startswith("projects-part-"):
                 source["glyphs"].append({"name": glyph["id"], "unicode": glyph["unicode"]})
-    write_masters(masters, args.source_directory / "20", args.centerline_directory,
+    write_masters(masters, args.source_directory / "agent-window", args.centerline_directory,
                   [glyph["name"] for glyph in source["glyphs"]])
     for glyph in source["glyphs"]:
         glyph["start"] = str((masters / f'{glyph["name"]}.regular.svg').resolve())
@@ -218,8 +218,8 @@ def main():
     reference.mkdir(exist_ok=True)
     for name in ICONS:
         artwork = args.centerline_directory / f"{name}.svg" if args.centerline_directory else None
-        shutil.copy2(artwork if artwork and artwork.is_file() else args.source_directory / "20" / f"{name}.svg", reference / f"{name}.svg")
-    shutil.copy2(args.source_directory / "variable/sidebar/preview.html", args.out / "index.html")
+        shutil.copy2(artwork if artwork and artwork.is_file() else args.source_directory / "agent-window" / f"{name}.svg", reference / f"{name}.svg")
+    shutil.copy2(args.source_directory / "agent-window/variable/sidebar/preview.html", args.out / "index.html")
     print(json.dumps({"artifacts": artifacts, "validation": validation}, indent=2))
 
 

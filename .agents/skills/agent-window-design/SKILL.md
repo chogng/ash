@@ -118,6 +118,8 @@ The full-row click target shares the row’s radius. **Use only the [predefined 
 
 Use the same symbol for the same action. Make navigation icons easy to spot and keep inline icons in proportion to text. A compact glyph still needs a generous target. Secondary actions may appear on hover or keyboard focus. Keep an entry point visible on touch screens.
 
+For new artwork, follow the [Agent Window icon guidelines](../svg-icon-font/references/agent-window.md). Compare the default drawing and any optical variants in the control that uses them.
+
 Judge alignment by the visible marks as well as their targets. When one symbol looks out of line, check the space inside its glyph before shifting a whole column or shrinking a target.
 
 An icon and label that perform one action share a target. Independent actions need distinct targets and accessible names. Support every action by keyboard and let focus follow reading order.

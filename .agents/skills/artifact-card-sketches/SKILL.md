@@ -21,10 +21,10 @@ description: 为 Ash Artifacts 首页的「创建新作品」卡片设计中心�
 
 | 参考原稿 | 保留的特征 |
 | --- | --- |
-| [文档](../../../resources/icons/40/file.svg)、[幻灯片](../../../resources/icons/40/slides.svg) | 圆弧折页，投影幕顶杆与两条支腿 |
-| [设计](../../../resources/icons/40/design.svg)、[动效](../../../resources/icons/40/motion.svg) | 调色盘内凹与三颗实心点，圆角播放键与三条速度线 |
-| [白板](../../../resources/icons/40/whiteboard.svg)、[数据](../../../resources/icons/40/database.svg) | 板框内的手写线与右下角的笔，圆柱的椭圆顶面和一条分层弧线 |
-| [电子表格](../../../resources/icons/40/sheets.svg) | 窄首列、三行和圆角外框 |
+| [文档](../../../resources/icons/agent-window/optical/40/docs.svg)、[幻灯片](../../../resources/icons/agent-window/optical/40/slides.svg) | 圆弧折页，投影幕顶杆与两条支腿 |
+| [设计](../../../resources/icons/agent-window/optical/40/design.svg)、[动效](../../../resources/icons/agent-window/optical/40/motion.svg) | 调色盘内凹与三颗实心点，圆角播放键与三条速度线 |
+| [白板](../../../resources/icons/agent-window/optical/40/whiteboard.svg)、[数据](../../../resources/icons/agent-window/optical/40/data.svg) | 板框内的手写线与右下角的笔，圆柱的椭圆顶面和一条分层弧线 |
+| [电子表格](../../../resources/icons/agent-window/optical/40/sheet.svg) | 窄首列、三行和圆角外框 |
 
 ## 从创作过程选底纹
 
@@ -38,7 +38,7 @@ description: 为 Ash Artifacts 首页的「创建新作品」卡片设计中心�
 
 ### 中心图标
 
-在 [40px 图稿目录](../../../resources/icons/40/) 按 `Lxicon` 的 ID 命名文件，按 [Agent Window 图标规范](../svg-icon-font/references/agent-window.md) 核对同名基础图稿，再[构建产品字体](../svg-icon-font/SKILL.md#构建产品字体)。
+在 [40px 图稿目录](../../../resources/icons/agent-window/optical/40/) 按 `Lxicon` 的 ID 命名文件，按 [Agent Window 图标规范](../svg-icon-font/references/agent-window.md) 核对同名基础图稿，再[构建产品字体](../svg-icon-font/SKILL.md#构建产品字体)。
 
 `NewArtifactWidget` 的 `creationIcons` 将类型键映射到 `Lxicon`。例如，`sheet` 对应 `Lxicon.sheets`。`appendIcon` 继承卡片主题色，`Ash UI Variable` 按字号选择图稿。只改卡片轮廓时，保留小尺寸图稿、底纹和已有作品封面。
 
