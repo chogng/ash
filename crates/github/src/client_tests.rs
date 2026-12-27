@@ -213,7 +213,7 @@ async fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
                     "base":{"sha":"b".repeat(40),"ref":"main","repo":{"full_name":"team/repo"}}
                 })).unwrap()),
                 GitHubRequest::PullRequestChecks { .. } => GitHubResponse::PullRequestChecks(PullRequestChecks {
-                    status:PullRequestChecksStatus::Success, latest_check_at_unix_ms:None,unreported_required_checks:vec![],
+                    status:PullRequestChecksStatus::Success, base_sha: None, latest_check_at_unix_ms:None,unreported_required_checks:vec![],
                 }),
                 GitHubRequest::ReviewThreads { .. } => GitHubResponse::ReviewThreads(ReviewThreadPage {
                     nodes:vec![],page_info:PageInfo{has_next_page:false,end_cursor:None},

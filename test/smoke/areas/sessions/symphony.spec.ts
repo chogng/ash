@@ -2437,7 +2437,9 @@ test('Workflow repairs the original session once, waits for a fresh retest and w
 		await quick.select('1 repair');
 		await quick.select('Dispatch automatically');
 		await quick.select('Push one repair commit to the PR branch');
+		await quick.select('Ask the original reviewers to review again');
 		await quick.select('Squash merge automatically with approval on this commit');
+		await expect(dialog).toContainText('GitHub may notify up to 10 people');
 		await expect(dialog).toContainText('blocking-ci.yml · ash-workflow-retest · retest.json');
 		await expect(dialog).toContainText('20 workflow/list measurements');
 		await expect(dialog).toContainText('same repair limit');
@@ -2445,7 +2447,7 @@ test('Workflow repairs the original session once, waits for a fresh retest and w
 		await expect(overview).toContainText('Check reviews, conflicts and base updates');
 		expect((await activity()).steps![3]).toMatchObject({
 			status: 'checking', repairAttempts: 0, target: null,
-			rule: { maxP95Ms: 250, actions: { workflow: 'blocking-ci.yml', artifact: 'ash-workflow-retest', prGate: true, push: true, merge: 'automatic' } },
+			rule: { maxP95Ms: 250, actions: { workflow: 'blocking-ci.yml', artifact: 'ash-workflow-retest', prGate: true, requestReview: true, push: true, merge: 'automatic' } },
 		});
 		expect(await turns(task)).toHaveLength(2);
 		expect(await turns(main)).toHaveLength(1);

@@ -9,9 +9,11 @@ export function stepStatus(step: WorkflowStep): string {
 		case 'confirmMerge': return localize('workflow.needsMerge', 'Awaiting confirmation to squash merge');
 		case 'merging': return localize('workflow.merging', 'Merging the verified commit');
 		case 'repairing': return localize('workflow.repairing', 'Waiting for the upstream repair');
-		case 'retesting': return localize('workflow.retesting', 'Waiting for fresh verification');
+		case 'retesting': return step.reviewRequestHead && step.awaitingReviewers?.length ? localize('workflow.prAgain', 'Waiting for re-review') : localize('workflow.retesting', 'Waiting for fresh verification');
 		case 'needsIntervention':
 			switch (step.intervention) {
+				case 'reviewUnconfirmed': return localize('workflow.reviewUnknown', 'Review request not confirmed. Check GitHub before requesting it manually.');
+				case 'reviewTimeout': return localize('workflow.reviewExpired', 'Review pending for 24 hours. Check the PR and follow up with the reviewers.');
 				case 'reviewRequired': return localize('workflow.reviewNeeded', 'Review the requested changes and open threads. Recheck after the reviewer responds.');
 				case 'integrationRequired': return localize('workflow.integrateNeeded', 'Update the PR branch and verify the new commit before continuing.');
 				case 'prBlocked': return localize('workflow.prStopped', 'Check the PR status and branch rules on GitHub, then recheck.');
@@ -95,7 +97,7 @@ export function reportTemplate(step: WorkflowStep): string | undefined {
 }
 
 export function publicationPolicy(actions: NonNullable<WorkflowStepRule['actions']>): string {
-	return [actions.prGate && localize('workflow.checkPr', 'Check reviews, conflicts and base updates'), actions.push && localize('workflow.autoPush', 'Push one repair commit to the PR branch'),
+	return [actions.prGate && localize('workflow.checkPr', 'Check reviews, conflicts and base updates'), actions.requestReview && localize('workflow.autoReview', 'Ask the original reviewers to review again'), actions.push && localize('workflow.autoPush', 'Push one repair commit to the PR branch'),
 	actions.merge === 'automatic' ? localize('workflow.autoMergeHint', 'Squash merge automatically with approval on this commit. Otherwise ask for confirmation.') :
 		actions.merge === 'confirm' ? localize('workflow.askMerge', 'Confirm squash merge in the main conversation') : localize('workflow.noMerge', 'Leave the pull request open')].filter(Boolean).join(' · ');
 }
@@ -116,6 +118,7 @@ function prLabel(state: NonNullable<NonNullable<WorkflowStep['actions']>['pr']>[
 		case 'conflict': return localize('workflow.prConflict', 'Merge conflict');
 		case 'behind': return localize('workflow.prBehind', 'PR branch is behind the base');
 		case 'baseChanged': return localize('workflow.prMoved', 'Base branch advanced');
+		case 'reviewPending': return localize('workflow.prPending', 'Waiting for requested reviews');
 		case 'awaitingReview': return localize('workflow.prAgain', 'Waiting for re-review');
 		case 'reviewThreads': return localize('workflow.prThreads', 'Unresolved review threads');
 		case 'draft': return localize('workflow.prDraft', 'Draft pull request');
@@ -136,6 +139,11 @@ export function verificationLines(step: WorkflowStep): string[] {
 			const pr = a.pr;
 			lines.push([prLabel(pr.state), pr.reviewIds.length && localize('workflow.prIds', 'Reviews {0}', pr.reviewIds.join(', ')),
 			pr.threads && localize('workflow.prOpen', 'Open threads {0}', pr.threads)].filter(Boolean).join(' · '));
+			if (pr.changesBy?.length) lines.push(localize('workflow.changesBy', 'Changes requested by {0}', pr.changesBy.join(', ')));
+			if (pr.requested?.length) lines.push(localize('workflow.pendingNames', 'Requested on GitHub · {0}', pr.requested.join(', ')));
+			if (pr.approvedBy?.length) lines.push(localize('workflow.approvedBy', 'Approved this commit · {0}', pr.approvedBy.join(', ')));
+			if (step.reviewRequestHead) lines.push(localize('workflow.reviewHead', 'Review request · {0}', step.reviewRequestHead.slice(0, 8)));
+			if (step.awaitingReviewers?.length && step.status !== 'repairing') lines.push(localize('workflow.waitingFor', 'Approval needed from {0}', step.awaitingReviewers.join(', ')));
 			lines.push([a.base, [pr.previousBase?.slice(0, 8), a.baseSha.slice(0, 8)].filter(Boolean).join(' → '),
 			pr.testedMerge && localize('workflow.testedMerge', 'Tested merge {0}', pr.testedMerge.slice(0, 8))].filter(Boolean).join(' · '));
 		}

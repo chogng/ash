@@ -232,7 +232,7 @@ ASH_WORKFLOW_GITHUB_PR='owner/repo#123' ASH_WORKFLOW_ACTIONS_FILE=retest.yml ASH
 
 [阻塞检查](../.github/workflows/blocking-ci.yml)选中前端检查时，[macOS Electron 作业](../.github/workflows/frontend.yml)复用[交响曲修复场景](../test/smoke/areas/sessions/symphony.spec.ts)。测试通过桌面端连接实际 App Server，连续测量 20 次 `workflow/list` 往返耗时。模型使用测试替身。这项指标只衡量工作流列表响应速度。
 
-同仓库 PR 的 [默认合并检出](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)中，[报告脚本](../scripts/workflow_retest.py)核对实际 HEAD 和两个父提交。第一个父提交是事件中的基线，第二个是 PR 头提交。脚本向上取整到毫秒，取从小到大的第 19 项作为 p95。运行成功后，Ash 在 `blocking-ci.yml` 的最新匹配 PR 运行中读取 `ash-workflow-retest` 制品，保留期为 14 天。
+同仓库 PR 的 [默认合并检出](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)中，[报告脚本](../scripts/workflow_retest.py)核对实际 HEAD 和两个父提交。第一个父提交是事件中的基线，第二个是 PR 头提交。脚本向上取整到毫秒，取从小到大的第 19 项作为 p95。桌面场景通过后即上传报告。Ash 在 `blocking-ci.yml` 的最新匹配 PR 运行中读取 `ash-workflow-retest` 制品，保留期为 14 天。
 
 `retest.json` 版本 2 增加 `metric`、`pullRequest`、`baseSha`、`mergeSha` 和 `samplesMs`。扩展核对运行、尝试次数、PR 和提交，再用原始样本复算 p95。宿主确认当前基线和检查结果。任务概览列出 PR、基线、测试合并提交、运行与制品编号。跳过前端检查、仅重跑其他失败作业、历史运行缺少制品或基线已变化时，旧数据不能用于验收。需要完整运行对应的检查。制品摘要能校验下载内容，启用自动合并前仍需确认仓库的测试代码和工作流可信。
 
@@ -258,6 +258,31 @@ ASH_WORKFLOW_GITHUB_PR='chogng/ash#123' ASH_WORKFLOW_PR_GATE=1 \
 | GitHub 暂不可读、评审分页不完整或缺少报告                            | 等待证据，30 分钟超时后提醒主对话。正在修复的任务单独使用 1 小时上限                                                   |
 
 宿主通过 [GitHub 提交比较接口](https://docs.github.com/en/rest/commits/commits#compare-two-commits)验证基线快进和修复提交的祖先关系。尚未派工时，验收依据改变会撤销旧验收与合并确认。修复领取记录先落盘，再投递到原会话或原 Symphony Issue。重启和重复轮询只核对回执。新结果必须属于该次修复，且 PR 头提交必须更新。CI、复测、评审和结果验收全部满足后才能继续。自动合并仍要求当前提交已获有效批准。已派工的下游不会因 PR 再次变化而重复创建。
+
+## 第九阶段 · 修复后的复审和合并
+
+### 报告和 CI 分开判定
+
+同仓库 PR 的 [Git 复测](../.github/workflows/retest.yml)在头提交测量 20 次 `git status` 耗时，产出 `ash-retest`，用于检查版本 1 制品传输。桌面场景在合并提交上单独测量 `workflow/list`，产出 `ash-workflow-retest`。两种报告不能互相替代。
+
+桌面场景与其余前端检查分别运行。任务概览可以先显示实测值和阈值判定。整条运行未完成、取消或失败时，验收不能通过。PR 快照中的基线与目标分支最新提交不一致时，工作流停止使用旧验收依据。更新 PR 后需要新报告。
+
+以下只读测试用登录的 `gh` 和临时会话读取目标 PR。测试会核对实际提交、制品、摘要及阈值判定，打印 CI、PR 和介入状态。测试不授权写入，不派工。例中的 500 毫秒只用于联调。
+
+```sh
+ASH_WORKFLOW_GITHUB_PR='chogng/ash#64' ASH_WORKFLOW_EXPECT_HEAD="$(gh pr view 64 --repo chogng/ash --json headRefOid --jq .headRefOid)" \
+  ASH_WORKFLOW_ACTIONS_FILE=blocking-ci.yml ASH_WORKFLOW_ARTIFACT=ash-workflow-retest \
+  ASH_WORKFLOW_MAX_P95_MS=500 just test ash-app-server-runtime --lib live_workflow_acceptance -- --ignored --nocapture
+```
+
+### 何时通知评审者
+
+支持 `workflowReviewRequests` 的宿主在启用 PR 检查和有限次修复后提供复审选项，默认手动。自动请求还需要用户对当前仓库、PR 和分支授权。[GitHub 复审接口](https://docs.github.com/en/rest/pulls/review-requests#request-reviewers-for-a-pull-request)会通知评审者。待评审名单与已经提交的评审分开读取。
+
+1. [修复前](../crates/app-server/src/server/workflow_steps/repair.rs)记录对失败提交要求修改的人工评审者。原任务按评审编号核对意见，普通评论、机器人和历史提交不能增加收件人。工作流不发布回复，也不代替评审者解决讨论。
+2. [复审前](../crates/app-server/src/server/workflow_steps/review.rs)核对修复回执、新头提交、基线、结果版本、CI 和复测摘要。只请求仍未批准新提交且不在待评审名单中的原评审者，一次最多 10 人。团队请求只跟踪进度。
+3. 请求前写入提交和时间。同一提交轮询、重启或回执丢失时不重复通知。回执不明、请求被移除却缺少批准、收件人异常或等待满 24 小时时，主对话提示用户介入。重新检查只读取已有结果。再次要求修改时仍受原修复预算限制。
+4. 合并前要求本轮待复审者已批准当前提交，且没有待评审人、有效的未解决讨论或修改请求。仅在用户授权自动合并、上游结果已验收、CI 和复测均通过、当前提交获人工批准且 GitHub 允许压缩合并时，宿主才提交合并请求。选择逐次确认时，主对话提示用户核对提交。草稿、冲突未解决、基线改写、权限变化或合并结果不明时不自动放行。
 
 ## 交响曲、团队和多智能体怎样分工
 
@@ -466,6 +491,8 @@ flowchart LR
 第七阶段复核了同一客户端中 `auto_merge_enabled`、`landing`、`reviewDecision` 和 `merge_verdict_head_sha` 的展示条件。Ash 分开记录检查、批准、合并中和合并回执。制品契约、推送范围、审批要求和压缩合并策略是 Ash 的实现选择。
 
 第八阶段再次核对 `c44e31986` 的 `changes_requested` 和 `approval_check_failed`，以及 `shared-1-ocX01mgy.js` 按 `merge_verdict_head_sha` 丢弃过期合并判定的逻辑。Ash 将评审决定、合并状态和 CI 分开记录。基线祖先校验、修复预算和实测制品由 Ash 实现。
+
+第九阶段复核了 Claude 客户端对修改请求、批准不足和过期合并判定的区分。客户端代码未说明服务端如何请求复审。收件人、等待时间、授权和防重规则由 Ash 定义。
 
 静态核对范围为表中五个打包模块。未运行 Claude 服务端或验证其内部实现。
 

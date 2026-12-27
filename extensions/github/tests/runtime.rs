@@ -1065,6 +1065,7 @@ async fn workflow_actions_archive_crosses_the_real_extension_without_credentials
     assert_eq!(
         report.result,
         github::RetestResult::Integrated {
+            run_passed: Some(true),
             base_sha: "b".repeat(40),
             merge_sha: "c".repeat(40),
             p95_ms: 1293,

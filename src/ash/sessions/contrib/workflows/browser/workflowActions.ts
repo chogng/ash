@@ -345,6 +345,14 @@ export class WorkflowActions {
 				]))?.[0];
 				if (!push) return;
 				actions.push = push.push;
+				if (actions.prGate && this.catalog.tasks?.supportsReviewRequests) {
+					const review = (await pick(this.input, localize('workflow.afterGreen', 'After the repaired commit passes CI and retesting'), [
+						{ label: localize('workflow.manualReview', 'Request re-review manually'), notify: false },
+						{ label: localize('workflow.autoReview', 'Ask the original reviewers to review again'), notify: true },
+					]))?.[0];
+					if (!review) return;
+					actions.requestReview = review.notify;
+				}
 			}
 			const merge = (await pick(this.input, localize('workflow.mergePolicy', 'Pull request before dispatch'), [
 				{ label: localize('workflow.noMerge', 'Leave the pull request open'), merge: 'never' as const },
@@ -370,6 +378,7 @@ export class WorkflowActions {
 				'ash' in gate && localize('workflow.ashSamples', 'Requires 20 workflow/list measurements from the macOS Electron job on the current PR merge commit.'),
 				actions?.prGate && repair && localize('workflow.returnPr', 'Change requests on this commit, conflicts and base updates use the same repair limit. Every fix requires fresh acceptance.'),
 				actions && localize('workflow.trustActions', 'Use a trusted workflow. A passing report on the PR commit can satisfy this requirement. Review the PR and branches separately before enabling writes.'),
+				actions?.requestReview && localize('workflow.reviewConsent', 'GitHub may notify up to 10 people who requested changes on the failed commit. Each repair needs their approval on the new commit.'),
 				actions && publicationPolicy(actions),
 				repairLabel,
 				reportFile && [reportFile.root, reportFile.path].join(' · '),
@@ -393,9 +402,10 @@ export class WorkflowActions {
 			if (!head || !step.actions?.writable || !step.rule.actions || !this.catalog.tasks?.supportsActions) return;
 			action = { type: step.status, version, head };
 			evidence = [head, step.actions.base + ' · ' + step.actions.baseSha,
+				step.status === 'authorizePublication' && step.rule.actions.requestReview && localize('workflow.reviewConsent', 'GitHub may notify up to 10 people who requested changes on the failed commit. Each repair needs their approval on the new commit.'),
 				step.status === 'authorizePublication' && step.rule.actions.prGate ? localize('workflow.baseConsent', 'Authorization covers this PR and forward updates of its base branch. When automatic push is enabled, a repair may merge that base into the PR branch. Rewritten history stops the workflow.') :
 					step.status === 'authorizePublication' ? localize('workflow.writeConsent', 'This follow-up may run in the background on this PR and its repair commits. A change of account, branches or base commit stops it.') :
-						localize('workflow.mergeConsent', 'Squash merge this exact commit after rechecking GitHub and the retest report. This updates the base branch.')].join('\n');
+						localize('workflow.mergeConsent', 'Squash merge this exact commit after rechecking GitHub and the retest report. This updates the base branch.')].filter(Boolean).join('\n');
 		}
 		else if (step.status === 'confirm' || step.status === 'blocked') {
 			action = { type: step.status === 'confirm' ? 'confirm' : 'retry', version };

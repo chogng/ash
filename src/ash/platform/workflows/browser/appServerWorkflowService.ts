@@ -24,6 +24,7 @@ export class AppServerWorkflowService extends Disposable implements IWorkflowBac
 		if (client.capabilities?.contracts.workflowDispatch?.version === 1) {
 			this.tasks = {
 				onDidChangeTask: this.taskChanged.event,
+				supportsReviewRequests: client.capabilities.contracts.workflowReviewRequests?.version === 1,
 				supportsPrGate: client.capabilities.contracts.workflowPrGate?.version === 1,
 				supportsActions: client.capabilities.contracts.workflowActions?.version === 1,
 				supportsRepair: client.capabilities.contracts.workflowRepair?.version === 1,

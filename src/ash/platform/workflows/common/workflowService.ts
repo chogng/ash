@@ -66,6 +66,7 @@ export interface WorkflowActivity {
 
 export interface IWorkflowDispatchBackend {
 	readonly supportsVerification?: boolean;
+	readonly supportsReviewRequests?: boolean;
 	readonly supportsPrGate?: boolean;
 	readonly supportsActions?: boolean;
 	readonly supportsRepair?: boolean;
@@ -80,7 +81,7 @@ export type WorkflowCheckState = 'pending' | 'passed' | 'failed' | 'unavailable'
 
 export interface WorkflowStepRule {
 	readonly repair?: { source: WorkflowTarget; maxAttempts: number; };
-	readonly actions?: { workflow: string; artifact: string; prGate?: boolean; push: boolean; merge: 'never' | 'confirm' | 'automatic'; };
+	readonly actions?: { workflow: string; artifact: string; prGate?: boolean; requestReview?: boolean; push: boolean; merge: 'never' | 'confirm' | 'automatic'; };
 	readonly reportCheck?: { name: string; appSlug: string; };
 	readonly additionalSources?: WorkflowTarget[];
 	readonly ciSources?: WorkflowTarget[];
@@ -99,14 +100,16 @@ export interface WorkflowStep {
 	readonly actions?: {
 		repository: string; number: string; branch: string; base: string; baseSha: string; writable: boolean; runId: string | null; attempt: number | null; artifactId: string | null;
 		pr?: {
-			state: 'ready' | 'pending' | 'changesRequested' | 'conflict' | 'behind' | 'baseChanged' | 'awaitingReview' | 'reviewThreads' | 'draft' | 'blocked' | 'baseRewritten' | 'unavailable';
-			reviewIds: string[]; threads: number; previousBase: string | null; testedMerge: string | null;
+			state: 'ready' | 'pending' | 'changesRequested' | 'conflict' | 'behind' | 'baseChanged' | 'awaitingReview' | 'reviewPending' | 'reviewThreads' | 'draft' | 'blocked' | 'baseRewritten' | 'unavailable';
+			reviewIds: string[]; changesBy?: string[]; approvedBy?: string[]; requested?: string[]; threads: number; previousBase: string | null; testedMerge: string | null;
 		} | null;
 	} | null;
+	readonly awaitingReviewers?: string[];
+	readonly reviewRequestHead?: string | null;
 	readonly publishedHead?: string | null;
 	readonly mergedHead?: string | null;
 	readonly repairAttempts?: number;
-	readonly intervention?: 'attemptsExhausted' | 'repairTimeout' | 'evidenceTimeout' | 'resultChanged' | 'deliveryFailed' | 'publicationBlocked' | 'pushUnconfirmed' | 'mergeBlocked' | 'mergeUnconfirmed' | 'reviewRequired' | 'integrationRequired' | 'prBlocked' | 'baseRewritten' | null;
+	readonly intervention?: 'attemptsExhausted' | 'repairTimeout' | 'evidenceTimeout' | 'resultChanged' | 'deliveryFailed' | 'publicationBlocked' | 'pushUnconfirmed' | 'mergeBlocked' | 'mergeUnconfirmed' | 'reviewRequired' | 'reviewUnconfirmed' | 'reviewTimeout' | 'integrationRequired' | 'prBlocked' | 'baseRewritten' | null;
 	readonly status: 'waiting' | 'authorizePublication' | 'confirmMerge' | 'merging' | 'repairing' | 'retesting' | 'needsIntervention' | 'checking' | 'review' | 'needsEvidence' | 'thresholdMissed' | 'confirm' | 'ready' | 'dispatching' | 'blocked' | 'dispatched' | 'stale' | 'reopened' | 'unavailable';
 	readonly resultVersion: string | null;
 	readonly sourceTurns?: readonly (string | null)[];

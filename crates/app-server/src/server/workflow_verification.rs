@@ -45,6 +45,7 @@ pub(super) fn valid_rule(rule: &WorkflowStepRule) -> bool {
             && rule.report_check.is_none()
             && rule.max_p95_ms.is_some()
             && (!a.push || rule.repair.is_some())
+            && (a.request_review != Some(true) || (a.checks_pr() && rule.repair.is_some()))
             && a.workflow.len() <= 128
             && (a.workflow.ends_with(".yml") || a.workflow.ends_with(".yaml"))
             && a.workflow
@@ -346,7 +347,21 @@ impl AppServer {
                 return Err(Check::Invalid);
             }
             let pr_gate = actions.is_some_and(|a| a.checks_pr());
-            let state = match client.pull_request_checks(repo, *number, &head).await {
+            let mut state = match client.pull_request_checks(repo, *number, &head).await {
+                // The PR snapshot can retain its last event's base long after
+                // the branch has advanced. Never authorize against that pair.
+                Ok(checks)
+                    if pr_gate
+                        && checks
+                            .base_sha
+                            .as_ref()
+                            .is_some_and(|sha| sha != &before.base.sha) =>
+                {
+                    return Err(Check::Changed);
+                }
+                Ok(checks) if pr_gate && checks.base_sha.is_none() => {
+                    return Err(Check::Unavailable);
+                }
                 Ok(checks) => ci_state(&checks),
                 Err(_) if pr_gate => Check::Unavailable,
                 Err(_) => return Err(Check::Unavailable),
@@ -408,6 +423,7 @@ impl AppServer {
                                     Ok((p95_ms, digest))
                                 }
                                 github::RetestResult::Integrated {
+                                    run_passed,
                                     p95_ms,
                                     digest,
                                     base_sha,
@@ -416,6 +432,11 @@ impl AppServer {
                                     && config.artifact == "ash-workflow-retest"
                                     && base_sha == before.base.sha =>
                                 {
+                                    if run_passed == Some(false) {
+                                        state = Check::Failed;
+                                    } else if run_passed.is_none() && state == Check::Passed {
+                                        state = Check::Pending;
+                                    }
                                     if let Some(pr) = evidence.pr.as_mut() {
                                         pr.tested_merge = Some(merge_sha);
                                     }
@@ -657,6 +678,7 @@ mod tests {
         use github::PullRequestChecksStatus::*;
         let mut check = github::PullRequestChecks {
             status: Success,
+            base_sha: None,
             latest_check_at_unix_ms: None,
             unreported_required_checks: vec!["lint".into()],
         };

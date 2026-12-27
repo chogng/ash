@@ -135,6 +135,11 @@ fn parse(bytes: &[u8], artifact: &Artifact, run: &Run, number: u64) -> Option<Re
             return None;
         }
         return Some(RetestResult::Integrated {
+            run_passed: match (run.status.as_str(), run.conclusion.as_deref()) {
+                ("completed", Some("success")) => Some(true),
+                ("completed", Some("failure")) => Some(false),
+                _ => None,
+            },
             p95_ms: report.p95_ms,
             digest,
             base_sha: base,
@@ -259,13 +264,12 @@ impl GitHub {
             artifact_id: None,
             result: RetestResult::Pending,
         };
-        if run.status != "completed" {
-            return Ok(Some(reading));
+        if run.status == "completed" && run.conclusion.as_deref() == Some("failure") {
+            reading.result = RetestResult::Failed;
         }
-        if run.conclusion.as_deref() != Some("success") {
-            if run.conclusion.as_deref() == Some("failure") {
-                reading.result = RetestResult::Failed;
-            }
+        // The desktop measurement and the aggregate CI decision are separate.
+        // A generic v1 artifact has no field carrying the aggregate verdict.
+        if !pr_only && (run.status != "completed" || run.conclusion.as_deref() != Some("success")) {
             return Ok(Some(reading));
         }
         let path = format!("actions/runs/{}/artifacts?per_page=100", run.id);
@@ -367,7 +371,7 @@ mod tests {
     fn ash_retest_requires_the_tested_pr_pair_and_recomputes_the_percentile() {
         let head = "a".repeat(40);
         let base = "b".repeat(40);
-        let run: Run = serde_json::from_value(json!({
+        let mut run: Run = serde_json::from_value(json!({
             "id":17,"run_attempt":2,"path":".github/workflows/blocking-ci.yml",
             "head_sha":head,"head_branch":"topic","event":"pull_request","status":"completed",
             "conclusion":"success","head_repository":{"full_name":"team/repo"},
@@ -377,7 +381,7 @@ mod tests {
         let data = json!({"version":2,"metric":"workflow/list","headSha":head,"baseSha":base,
             "mergeSha":"c".repeat(40),"runId":"17","runAttempt":2,"pullRequest":7,
             "p95Ms":19,"samplesMs":(1..=20).rev().collect::<Vec<_>>()});
-        let read = |d: serde_json::Value| {
+        let parse_run = |run: &Run, d: serde_json::Value| {
             let bytes = archive("retest.json", &d.to_string());
             let artifact = Artifact {
                 id: 42,
@@ -387,11 +391,28 @@ mod tests {
                 digest: Some(format!("sha256:{:x}", Sha256::digest(&bytes))),
                 workflow_run: None,
             };
-            parse(&bytes, &artifact, &run, 7)
+            parse(&bytes, &artifact, run, 7)
         };
+        for (status, conclusion, expected) in [
+            ("in_progress", None, None),
+            ("completed", Some("failure"), Some(false)),
+            ("completed", Some("cancelled"), None),
+        ] {
+            run.status = status.into();
+            run.conclusion = conclusion.map(str::to_owned);
+            assert!(
+                matches!(parse_run(&run, data.clone()), Some(RetestResult::Integrated { run_passed, p95_ms: 19, .. }) if run_passed == expected)
+            );
+        }
+        run.conclusion = Some("success".into());
+        let read = |data| parse_run(&run, data);
         assert!(matches!(
             read(data.clone()),
-            Some(RetestResult::Integrated { p95_ms: 19, .. })
+            Some(RetestResult::Integrated {
+                run_passed: Some(true),
+                p95_ms: 19,
+                ..
+            })
         ));
         for (key, value) in [
             ("version", json!(1)),

@@ -139,6 +139,9 @@ pub struct WorkflowStepView {
     pub source_turns: Vec<Option<ash_protocol::TurnId>>,
     pub verification: Option<ash_protocol::WorkflowVerification>,
     pub repair_attempts: u8,
+    #[serde(default)]
+    pub awaiting_reviewers: Vec<String>,
+    pub review_request_head: Option<String>,
     pub actions: Option<ash_protocol::WorkflowActionsEvidence>,
     pub published_head: Option<String>,
     pub merged_head: Option<String>,

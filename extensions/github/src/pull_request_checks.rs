@@ -164,7 +164,13 @@ impl Check {
 #[derive(Deserialize)]
 struct Branch {
     name: String,
+    commit: Option<BranchCommit>,
     protection: Option<Protection>,
+}
+
+#[derive(Deserialize)]
+struct BranchCommit {
+    sha: String,
 }
 
 #[derive(Deserialize)]
@@ -222,6 +228,7 @@ impl GitHub {
 
         let stale_checks = PullRequestChecks {
             status: PullRequestChecksStatus::Pending,
+            base_sha: None,
             latest_check_at_unix_ms: None,
             unreported_required_checks: Vec::new(),
         };
@@ -303,19 +310,21 @@ impl GitHub {
             } else if cursor.is_some() {
                 return Ok(stale_checks);
             }
-            let required = self.required_check_names(repository, &base).await?;
-            return Ok(summarize_checks(&checks, required));
+            let (required, base_sha) = self.branch_checks(repository, &base).await?;
+            let mut result = summarize_checks(&checks, required);
+            result.base_sha = base_sha;
+            return Ok(result);
         }
         Err(Error::InvalidResponse(
             "GitHub pull request checks exceeded the page limit".into(),
         ))
     }
 
-    async fn required_check_names(
+    async fn branch_checks(
         &self,
         repository: &Repository,
         base: &str,
-    ) -> Result<HashSet<String>> {
+    ) -> Result<(HashSet<String>, Option<String>)> {
         let encoded: String = url::form_urlencoded::byte_serialize(base.as_bytes()).collect();
         let branch: Branch = self
             .api(
@@ -330,6 +339,7 @@ impl GitHub {
                 "GitHub returned a different base branch".into(),
             ));
         }
+        let base_sha = branch.commit.map(|c| c.sha);
         let mut names = HashSet::new();
         if let Some(protection) = branch
             .protection
@@ -352,7 +362,7 @@ impl GitHub {
                 .await
             {
                 // Enterprise hosts that predate rulesets still report classic protection.
-                Err(Error::NotFound) if page == 1 => return Ok(names),
+                Err(Error::NotFound) if page == 1 => return Ok((names, base_sha)),
                 result => result?,
             };
             let last_page = rules.len() < PAGE_SIZE;
@@ -367,7 +377,7 @@ impl GitHub {
                 }
             }
             if last_page {
-                return Ok(names);
+                return Ok((names, base_sha));
             }
         }
         Err(Error::InvalidResponse(
@@ -403,6 +413,7 @@ fn summarize_checks(checks: &[Check], mut unreported: HashSet<String>) -> PullRe
     unreported_required_checks.sort_unstable();
     PullRequestChecks {
         status,
+        base_sha: None,
         latest_check_at_unix_ms,
         unreported_required_checks,
     }

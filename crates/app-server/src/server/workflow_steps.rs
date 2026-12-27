@@ -2,6 +2,7 @@
 //! or consume this authorization. The profile worker is the only dispatch writer.
 mod publication;
 mod repair;
+mod review;
 use super::workflow_operations::{error, invalid};
 use super::workflow_verification as verification;
 use super::{AppServer, ConnectionState, RpcError, core_error, decode, result};
@@ -198,7 +199,10 @@ fn view(step: &WorkflowStep, source: &Source) -> WorkflowStepView {
         Status::Waiting
     } else if publication::requires_authorization(step) {
         Status::AuthorizePublication
-    } else if step.rule.has_checks() && observation.is_none_or(|o| !verification::passed(o)) {
+    } else if step.rule.has_checks()
+        && (observation.is_none_or(|o| !verification::passed(o))
+            || !review::outstanding(step).is_empty())
+    {
         if step.repair.attempts > 0 {
             Status::Retesting
         } else {
@@ -242,6 +246,8 @@ fn view(step: &WorkflowStep, source: &Source) -> WorkflowStepView {
         status,
         source_turns: Vec::new(),
         repair_attempts: step.repair.attempts,
+        awaiting_reviewers: review::outstanding(step),
+        review_request_head: step.publication.review_request_head.clone(),
         actions: observation.and_then(|o| o.actions.clone()),
         published_head: step.publication.pushed.clone(),
         merged_head: step.publication.merged.clone(),
@@ -564,6 +570,7 @@ impl AppServer {
             if step.revision != request.expected_revision
                 || step.target.is_some()
                 || step.publication.merging.is_some()
+                || step.publication.requesting_review
             {
                 return Err(conflict());
             }
@@ -576,9 +583,18 @@ impl AppServer {
                             | ash_protocol::WorkflowIntervention::MergeBlocked
                             | ash_protocol::WorkflowIntervention::PrBlocked
                             | ash_protocol::WorkflowIntervention::ReviewRequired
+                            | ash_protocol::WorkflowIntervention::ReviewTimeout
+                            | ash_protocol::WorkflowIntervention::ReviewUnconfirmed
                             | ash_protocol::WorkflowIntervention::IntegrationRequired
                     )
                 {
+                    if matches!(
+                        reason,
+                        ash_protocol::WorkflowIntervention::ReviewUnconfirmed
+                            | ash_protocol::WorkflowIntervention::ReviewTimeout
+                    ) {
+                        step.publication.review_started_ms = None;
+                    }
                     step.repair.intervention = None;
                     if step.rule.actions.as_ref().is_some_and(|a| a.checks_pr()) {
                         step.repair.notified = false;
@@ -723,6 +739,17 @@ impl AppServer {
         if step.blocked || step.detached || main.definition.paused == Some(true) {
             return Ok(None);
         }
+        if step.publication.requesting_review {
+            step.publication.requesting_review = false;
+            self.intervene(
+                catalog,
+                &main,
+                &mut step,
+                ash_protocol::WorkflowIntervention::ReviewUnconfirmed,
+            )
+            .await?;
+            return Ok(None);
+        }
         if step.publication.merging.take().is_some() {
             self.intervene(
                 catalog,
@@ -764,6 +791,13 @@ impl AppServer {
                 )
                 .await?;
             }
+            return Ok(None);
+        }
+        if matches!(status, Status::Checking | Status::Retesting)
+            && self
+                .follow_reviews(catalog, &main, &mut step, &results)
+                .await?
+        {
             return Ok(None);
         }
         if monitored && matches!(status, Status::Checking | Status::Retesting | Status::Stale) {

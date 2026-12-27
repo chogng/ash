@@ -160,6 +160,10 @@ pub struct WorkflowActionsPolicy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pr_gate: Option<bool>,
+    /// Notify the original human reviewers once per verified repair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub request_review: Option<bool>,
     pub workflow: String,
     pub artifact: String,
     pub push: bool,
@@ -202,6 +206,7 @@ pub enum WorkflowPrState {
     Behind,
     BaseChanged,
     AwaitingReview,
+    ReviewPending,
     ReviewThreads,
     Draft,
     Blocked,
@@ -214,6 +219,12 @@ pub enum WorkflowPrState {
 pub struct WorkflowPrEvidence {
     pub state: WorkflowPrState,
     pub review_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approved_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requested: Vec<String>,
     pub threads: u32,
     pub previous_base: Option<String>,
     pub tested_merge: Option<String>,
@@ -263,6 +274,8 @@ pub enum WorkflowIntervention {
     MergeBlocked,
     MergeUnconfirmed,
     ReviewRequired,
+    ReviewUnconfirmed,
+    ReviewTimeout,
     IntegrationRequired,
     BaseRewritten,
     PrBlocked,

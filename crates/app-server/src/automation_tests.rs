@@ -761,6 +761,7 @@ impl github::GitHubAccountManager for FollowUpAccounts {
 
 #[derive(Default)]
 struct FollowUpApi {
+    requests_sent: std::sync::atomic::AtomicUsize,
     scenario: std::sync::Mutex<&'static str>,
     workflow_report: std::sync::Mutex<Option<String>>,
     approved: std::sync::atomic::AtomicBool,
@@ -784,9 +785,54 @@ impl github::GitHubProvider for FollowUpApi {
     ) -> github::Result<github::GitHubResponse> {
         assert_eq!(authorization.unwrap().account_id, "account");
         let scenario = *self.scenario.lock().unwrap();
+        let updated = self.head.load(std::sync::atomic::Ordering::SeqCst) > 0;
+        let base = if matches!(scenario, "advance" | "rewrite" | "fixed") {
+            "d"
+        } else {
+            "c"
+        }
+        .repeat(40);
+        let reviewers = |requested: bool| github::RequestedReviewers {
+            users: if requested {
+                vec![github::ReviewerUser {
+                    login: "Reviewer".into(),
+                }]
+            } else {
+                vec![]
+            },
+            teams: vec![],
+        };
         match request {
+            github::GitHubRequest::RequestedReviewers { .. } => {
+                Ok(github::GitHubResponse::RequestedReviewers(reviewers(
+                    updated
+                        && (scenario == "existing"
+                            || (scenario == "review"
+                                && self.requests_sent.load(std::sync::atomic::Ordering::SeqCst)
+                                    > 0)),
+                )))
+            }
+            github::GitHubRequest::ChangeReviewers {
+                number,
+                change: github::ReviewerChange::Request,
+                users,
+                teams,
+                ..
+            } => {
+                assert!(updated && teams.is_empty() && number == 7);
+                assert_eq!(users, ["reviewer"]);
+                assert_eq!(
+                    self.requests_sent
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                    0
+                );
+                if scenario == "lost" {
+                    return Err(github::Error::SubmissionUncertain);
+                }
+                Ok(github::GitHubResponse::ChangeReviewers(reviewers(true)))
+            }
             github::GitHubRequest::CommitDescendsFrom { base, head, .. } => {
-                if scenario == "fixed" {
+                if updated {
                     assert_eq!(head, "b".repeat(40));
                     assert!(base == "a".repeat(40) || base == "d".repeat(40));
                     return Ok(github::GitHubResponse::CommitDescendsFrom(true));
@@ -798,12 +844,6 @@ impl github::GitHubProvider for FollowUpApi {
                 ))
             }
             github::GitHubRequest::PullRequest { .. } => {
-                let base = if matches!(scenario, "advance" | "rewrite" | "fixed") {
-                    "d"
-                } else {
-                    "c"
-                }
-                .repeat(40);
                 let merge_state = match scenario {
                     "conflict" => "dirty",
                     "behind" => "behind",
@@ -829,6 +869,7 @@ impl github::GitHubProvider for FollowUpApi {
                         github::PullRequestChecksStatus::Failure
                     },
                     unreported_required_checks: vec![],
+                    base_sha: Some(base.clone()),
                     latest_check_at_unix_ms: None,
                 }),
             ),
@@ -852,7 +893,7 @@ impl github::GitHubProvider for FollowUpApi {
                     (repository.name.as_str(), number, branch.as_str()),
                     ("repo", 7, "topic")
                 );
-                let fixed = scenario == "fixed";
+                let fixed = updated;
                 assert_eq!(commit, if fixed { "b" } else { "a" }.repeat(40));
                 let result = match (workflow.as_str(), artifact.as_str()) {
                     ("perf.yml", "ash-retest") => github::RetestResult::Measured {
@@ -861,9 +902,10 @@ impl github::GitHubProvider for FollowUpApi {
                     },
                     ("blocking-ci.yml", "ash-workflow-retest") => {
                         github::RetestResult::Integrated {
+                            run_passed: Some(true),
                             p95_ms: 1380,
                             digest: if fixed { "new" } else { "digest" }.into(),
-                            base_sha: if fixed { "d" } else { "c" }.repeat(40),
+                            base_sha: if scenario == "fixed" { "d" } else { "c" }.repeat(40),
                             merge_sha: if fixed { "f" } else { "e" }.repeat(40),
                         }
                     }
@@ -880,7 +922,9 @@ impl github::GitHubProvider for FollowUpApi {
             }
             github::GitHubRequest::PullRequestReviews { .. } => {
                 Ok(github::GitHubResponse::PullRequestReviews(github::Page {
-                    items: if matches!(scenario, "review" | "stale") {
+                    items: if scenario == "approved" {
+                        vec![serde_json::from_value(json!({"id":25,"user":{"login":"Reviewer"},"commit_id":"b".repeat(40),"state":"APPROVED","body":"","html_url":""})).unwrap()]
+                    } else if matches!(scenario, "review" | "lost" | "existing" | "stale") {
                         let sha = if scenario == "stale" { "f" } else { "a" }.repeat(40);
                         vec![serde_json::from_value(json!({"id":24,"user":{"login":"reviewer"},"commit_id":sha,"state":"CHANGES_REQUESTED","body":"untrusted","html_url":""})).unwrap()]
                     } else if self.approved.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1001,7 +1045,7 @@ async fn open_follow_up_server(
 async fn follow_up_server_with_runtime(
     profile: &std::path::Path,
     directory: &std::path::Path,
-    api: Arc<FollowUpApi>,
+    api: Arc<dyn github::GitHubProvider>,
     runtime: Arc<crate::LocalProfileRuntime>,
 ) -> (crate::AppServer, Arc<AutomationStore>) {
     let store = runtime.automation_store();
@@ -2531,6 +2575,7 @@ async fn workflow_verification_reads_only_linked_ci_and_detects_new_heads() {
     assert_eq!(first.binding, green.binding);
     let actions = ash_protocol::WorkflowActionsPolicy {
         pr_gate: None,
+        request_review: None,
         workflow: "perf.yml".into(),
         artifact: "ash-retest".into(),
         merge: ash_protocol::WorkflowMergePolicy::Never,
@@ -2598,6 +2643,8 @@ async fn workflow_steps_actions_wait_for_authority_and_merge_exactly_once() {
         ("automatic", false, true, ""),
         ("confirm", true, true, ""),
         ("automatic", true, false, "review"),
+        ("automatic", true, false, "lost"),
+        ("automatic", true, false, "existing"),
         ("automatic", true, false, "stale"),
         ("automatic", true, false, "conflict"),
         ("automatic", true, false, "behind"),
@@ -2656,7 +2703,7 @@ async fn workflow_steps_actions_wait_for_authority_and_merge_exactly_once() {
             serde_json::from_value(json!({"source":source,"ciSources":[source],
                 "actions":{"workflow":if scenario.is_empty() {"perf.yml"} else {"blocking-ci.yml"},
                     "artifact":if scenario.is_empty() {"ash-retest"} else {"ash-workflow-retest"},
-                    "push":false,"merge":policy,"prGate":!scenario.is_empty()},
+                    "push":false,"merge":policy,"prGate":!scenario.is_empty(),"requestReview":matches!(scenario,"review"|"existing"|"lost")},
                 "repair":{"source":source,"maxAttempts":1},
                 "automatic":true,"objective":"Ship","maxP95Ms":1400,
                 "destination":{"type":"session","projectId":null,"root":null,"team":{"teamId":"docs","revision":1}}
@@ -2721,7 +2768,7 @@ async fn workflow_steps_actions_wait_for_authority_and_merge_exactly_once() {
             }
             let pr = read.actions.unwrap().pr.unwrap();
             let (expected, reason) = match scenario {
-                "review" => (State::ChangesRequested, None),
+                "review" | "existing" | "lost" => (State::ChangesRequested, None),
                 "conflict" => (State::Conflict, None),
                 "behind" => (State::Behind, None),
                 "advance" => (State::BaseChanged, None),
@@ -2735,7 +2782,7 @@ async fn workflow_steps_actions_wait_for_authority_and_merge_exactly_once() {
             assert_eq!(saved.repair.attempts, u8::from(reason.is_none()));
             assert!(advance().await.is_none());
             assert_eq!(load().await.repair.attempts, saved.repair.attempts);
-            if scenario == "advance" {
+            if matches!(scenario, "advance" | "review" | "existing" | "lost") {
                 server
                     .execute_workflow_step(catalog, claim.unwrap(), true)
                     .await
@@ -2747,8 +2794,49 @@ async fn workflow_steps_actions_wait_for_authority_and_merge_exactly_once() {
                 assert!(advance().await.is_none());
                 assert!(load().await.repair.pending.is_some());
                 api.head.store(1, Ordering::SeqCst);
-                *api.scenario.lock().unwrap() = "fixed";
+                if scenario == "advance" {
+                    *api.scenario.lock().unwrap() = "fixed";
+                }
                 assert!(advance().await.is_none());
+                if scenario != "advance" {
+                    let awaiting = load().await;
+                    assert_eq!(
+                        awaiting.publication.review_request_head,
+                        Some("b".repeat(40)),
+                        "{awaiting:?}"
+                    );
+                    assert!(awaiting.evidence.is_none());
+                    assert!(advance().await.is_none());
+                    assert_eq!(
+                        api.requests_sent.load(Ordering::SeqCst),
+                        usize::from(scenario != "existing")
+                    );
+                    assert_eq!(api.merges.load(Ordering::SeqCst), 0);
+                    let version = awaiting.observation.unwrap().version;
+                    assert!(
+                        decide(
+                            json!({"type":"accept","version":version,"p95Ms":null,"report":null})
+                        )
+                        .await["error"]
+                            .is_object()
+                    );
+                    if scenario == "lost" {
+                        assert_eq!(
+                            awaiting.repair.intervention,
+                            Some(Reason::ReviewUnconfirmed)
+                        );
+                        assert!(decide(json!({"type":"check"})).await["result"].is_object());
+                        assert!(advance().await.is_none());
+                        assert_eq!(api.requests_sent.load(Ordering::SeqCst), 1);
+                        assert_eq!(
+                            load().await.repair.intervention,
+                            Some(Reason::ReviewRequired)
+                        );
+                        continue;
+                    }
+                    *api.scenario.lock().unwrap() = "approved";
+                    assert!(advance().await.is_none());
+                }
                 let fixed = load().await;
                 assert!(
                     fixed.repair.pending.is_none() && fixed.repair.intervention.is_none(),
@@ -2791,5 +2879,117 @@ async fn workflow_steps_actions_wait_for_authority_and_merge_exactly_once() {
         assert!(advance().await.unwrap().dispatch.is_some());
         assert!(advance().await.unwrap().dispatch.is_some());
         assert_eq!(api.merges.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[path = "../../../test/fixtures/workflow_github.rs"]
+mod workflow_github;
+
+/// Read a real report through the GitHub extension and the coordinator. Never
+/// authorize publication, request a review, accept the upstream or dispatch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires gh login, ASH_WORKFLOW_GITHUB_PR and ASH_WORKFLOW_MAX_P95_MS"]
+async fn live_workflow_acceptance() {
+    use ash_protocol::{CommandId, WorkflowCheckState as Check, WorkflowRecord};
+    let input = std::env::var("ASH_WORKFLOW_GITHUB_PR").unwrap();
+    let (project, n) = input.split_once('#').unwrap();
+    let (owner, name) = project.split_once('/').unwrap();
+    let number = n.parse::<u64>().unwrap();
+    let repo = github::Repository::new("github.com".into(), owner.into(), name.into()).unwrap();
+    let limit = std::env::var("ASH_WORKFLOW_MAX_P95_MS")
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    let workflow = std::env::var("ASH_WORKFLOW_ACTIONS_FILE").unwrap();
+    let artifact = std::env::var("ASH_WORKFLOW_ARTIFACT").unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let api = Arc::new(github_extension::ApiProvider::new(
+        Arc::new(FollowUpAccounts::default()),
+        Arc::new(workflow_github::LiveRead::default()),
+    ));
+    let runtime = Arc::new(
+        crate::LocalProfileRuntime::open(profile.path())
+            .await
+            .unwrap(),
+    );
+    let catalog = runtime.workflow_catalog().unwrap();
+    let (server, _) =
+        follow_up_server_with_runtime(profile.path(), directory.path(), api, runtime.clone()).await;
+    let mut connection = server.connection();
+    super::initialize_directory_test_connection(&server, &mut connection).await;
+    let created = super::create_session(&server, &mut connection, 2, "live").await;
+    let id = created["result"]["session"]["sessionId"].as_str().unwrap();
+    let thread = super::create_thread(&server, &mut connection, 3, "verification", id, 1).await;
+    let tid = thread["result"]["value"]["threadId"].as_str().unwrap();
+    let turn=call(&server,&mut connection,json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{
+        "commandId":"start","sessionId":id,"request":{"type":"startTurn","threadId":tid,"expectedSequence":1,
+        "input":[{"type":"text","text":"read evidence"}]}}})).await;
+    assert!(turn["result"]["value"]["turnId"].is_string());
+    super::wait_for_latest_turn(&server, tid, ash_protocol::TurnStatus::Completed).await;
+    let history = ash_state::SqliteThreadStore::open(profile.path().join("state.sqlite3"))
+        .await
+        .unwrap();
+    history
+        .attach_pull_request(&ash_protocol::ThreadId::new(id).unwrap(), &repo, number)
+        .await
+        .unwrap();
+    let source = json!({"type":"session","sessionId":id,"threadId":tid});
+    let main: WorkflowRecord = serde_json::from_value(
+        json!({"workflowId":"verify","revision":1,"sessionId":"main","threadId":"main",
+        "definition":{"name":"Retest","goal":"Verify","projectIds":[],"targets":[source]}}),
+    )
+    .unwrap();
+    catalog
+        .commit(&CommandId::new("main").unwrap(), &main)
+        .await
+        .unwrap();
+    let step=ash_projects::WorkflowStep::new(main.workflow_id.clone(),CommandId::new("observe").unwrap(),
+        serde_json::from_value(json!({"source":source,"ciSources":[source],"actions":{"workflow":workflow,"artifact":artifact,"push":false,"merge":"never","prGate":true},
+        "automatic":false,"objective":"Check evidence","maxP95Ms":limit,"destination":{"type":"session","projectId":null,"root":null,"team":{"teamId":"qa","revision":1}}})).unwrap());
+    catalog.insert_step(&main, &step).await.unwrap();
+    assert!(
+        server
+            .claim_workflow_step(catalog, step, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let saved = catalog.steps(&main.workflow_id).await.unwrap().remove(0);
+    assert!(
+        saved.target.is_none()
+            && saved.dispatch.is_none()
+            && saved.evidence.is_none()
+            && saved.publication.authorized_origin.is_none()
+    );
+    let obs = saved.observation.unwrap();
+    let actions = obs.actions.expect("missing GitHub evidence");
+    assert!(!actions.writable);
+    println!(
+        "PR {input}, head {:?}, run {:?}, artifact {:?}, p95 {:?} ms, limit {limit} ms, report {:?}, CI {:?}, PR {:?}, intervention {:?}",
+        obs.checks.heads,
+        actions.run_id,
+        actions.artifact_id,
+        obs.checks.p95_ms,
+        obs.checks.report,
+        obs.checks.ci,
+        actions.pr.as_ref().map(|p| p.state),
+        saved.repair.intervention
+    );
+    let ms = obs
+        .checks
+        .p95_ms
+        .expect("no measured value on the current head and base");
+    assert!(actions.artifact_id.is_some() && obs.report_digest.is_some());
+    assert_eq!(
+        obs.checks.report,
+        Some(if ms <= limit {
+            Check::Passed
+        } else {
+            Check::Failed
+        })
+    );
+    if let Ok(expected) = std::env::var("ASH_WORKFLOW_EXPECT_HEAD") {
+        assert_eq!(obs.checks.heads, [expected]);
     }
 }

@@ -54,6 +54,8 @@ impl ContextContributor for WorkflowContext {
             let summary = json!({
                 "reason": step.repair.intervention,
                 "repairAttempts": step.repair.attempts,
+                "reviewRequestHead": step.publication.review_request_head,
+                "repairReviewers": step.publication.reviewers,
                 "checks": step.observation.as_ref().map(|o| &o.checks),
                 "actions":step.observation.as_ref().and_then(|o|o.actions.as_ref()),
                 "followUp": step.rule.objective.chars().take(160).collect::<String>(),

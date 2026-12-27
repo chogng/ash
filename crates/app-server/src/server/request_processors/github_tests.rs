@@ -224,6 +224,7 @@ impl github::GitHubProvider for CiProvider {
                 Ok(github::GitHubResponse::PullRequestChecks(
                     github::PullRequestChecks {
                         status: github::PullRequestChecksStatus::Failure,
+                        base_sha: None,
                         latest_check_at_unix_ms: Some(1_791_280_800_000),
                         unreported_required_checks: vec!["gate".into()],
                     },

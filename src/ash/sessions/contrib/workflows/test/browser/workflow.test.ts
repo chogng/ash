@@ -210,10 +210,20 @@ suite('Workflows', () => {
 		assert.match(evidence, /Base branch advanced · Reviews 23 · Open threads 2/);
 		assert.match(evidence, /main · cccccccc → bbbbbbbb · Tested merge dddddddd/);
 		assert.match(evidence, /Check reviews, conflicts and base updates/);
+		const waiting: WorkflowStep = {
+			...changed, status: 'retesting', intervention: null, awaitingReviewers: ['pat'], reviewRequestHead: head,
+			actions: { ...changed.actions!, pr: { ...changed.actions!.pr!, state: 'reviewPending', requested: ['pat'], approvedBy: ['alex'] } },
+		};
+		assert.equal(needsDecision(waiting), false);
+		assert.equal(stepStatus(waiting), 'Waiting for re-review');
+		const details = verificationLines(waiting).join('\n');
+		assert.match(details, /Approved this commit · alex/);
+		assert.match(details, /Approval needed from pat/);
+		assert.match(details, /Review request · aaaaaaaa/);
 		const lines = verificationLines({ ...step, publishedHead: head, mergedHead: head });
 		assert.ok(lines.includes('Pushed aaaaaaaa'));
 		assert.ok(lines.includes('Merged aaaaaaaa'));
-		for (const intervention of ['pushUnconfirmed', 'publicationBlocked', 'mergeBlocked', 'mergeUnconfirmed', 'reviewRequired', 'integrationRequired', 'prBlocked', 'baseRewritten'] as const) {
+		for (const intervention of ['pushUnconfirmed', 'publicationBlocked', 'mergeBlocked', 'mergeUnconfirmed', 'reviewRequired', 'reviewTimeout', 'reviewUnconfirmed', 'integrationRequired', 'prBlocked', 'baseRewritten'] as const) {
 			const stopped: WorkflowStep = { ...step, status: 'needsIntervention', intervention };
 			assert.ok(needsDecision(stopped));
 			assert.equal(stepActionLabel(stopped), undefined);

@@ -23,9 +23,17 @@ pub(super) fn merge_pending(step: &WorkflowStep) -> bool {
             .is_some_and(|a| a.merge != Merge::Never)
 }
 
+pub(super) fn auto_review(step: &WorkflowStep) -> bool {
+    step.rule
+        .actions
+        .as_ref()
+        .is_some_and(|a| a.checks_pr() && a.request_review == Some(true))
+}
+
 pub(super) fn requires_authorization(step: &WorkflowStep) -> bool {
     use ash_protocol::WorkflowPrState as Pr;
-    if step.publication.authorized_origin.is_some() || !(push_enabled(step) || merge_pending(step))
+    if step.publication.authorized_origin.is_some()
+        || !(push_enabled(step) || merge_pending(step) || auto_review(step))
     {
         return false;
     }
@@ -36,13 +44,14 @@ pub(super) fn requires_authorization(step: &WorkflowStep) -> bool {
     match actions.pr.as_ref().map(|p| p.state) {
         None | Some(Pr::Ready | Pr::Pending) => true,
         Some(Pr::Conflict | Pr::Behind | Pr::BaseChanged | Pr::ChangesRequested) => {
-            push_enabled(step)
+            push_enabled(step) || auto_review(step)
         }
         Some(
             Pr::BaseRewritten
             | Pr::Draft
             | Pr::Blocked
             | Pr::AwaitingReview
+            | Pr::ReviewPending
             | Pr::ReviewThreads
             | Pr::Unavailable,
         ) => false,
@@ -59,7 +68,7 @@ pub(super) fn matches_head(step: &WorkflowStep, head: &str) -> bool {
     })
 }
 
-fn authorized(step: &WorkflowStep) -> Option<(&WorkflowActionsEvidence, &str)> {
+pub(super) fn authorized(step: &WorkflowStep) -> Option<(&WorkflowActionsEvidence, &str)> {
     let obs = step.observation.as_ref()?;
     let head = obs.checks.heads.first()?;
     step.publication.authorized_origin.as_ref()?;
@@ -192,7 +201,7 @@ impl AppServer {
         })
     }
 
-    async fn save_publication(
+    pub(super) async fn save_publication(
         &self,
         catalog: &WorkflowCatalog,
         main: &WorkflowRecord,

@@ -372,6 +372,10 @@ impl AppServer {
                 );
             }
             capabilities.contracts.insert(
+                "workflowReviewRequests".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
                 "workflowPrGate".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );

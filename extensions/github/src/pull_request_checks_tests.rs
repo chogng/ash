@@ -47,7 +47,7 @@ async fn combines_classic_protection_with_rulesets_and_waits_for_an_unreported_r
             None,
         ),
     );
-    http.push(200, json!({"name":BASE,"protection":{"required_status_checks":{"enforcement_level":"everyone","contexts":["build"]}}}));
+    http.push(200, json!({"name":BASE,"commit":{"sha":MERGE},"protection":{"required_status_checks":{"enforcement_level":"everyone","contexts":["build"]}}}));
     http.push(200, json!([{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"gate"}]}}]));
     let status = github(http.clone())
         .await
@@ -55,6 +55,7 @@ async fn combines_classic_protection_with_rulesets_and_waits_for_an_unreported_r
         .await
         .unwrap();
     assert_eq!(status.status, PullRequestChecksStatus::Pending);
+    assert_eq!(status.base_sha.as_deref(), Some(MERGE));
     assert_eq!(status.unreported_required_checks, ["gate"]);
     let requests = http.requests.lock().unwrap();
     assert!(requests[1].url().ends_with("branches/release%2Fstable"));
@@ -219,6 +220,7 @@ fn no_branch_requirements_use_all_reported_checks_and_an_empty_rollup_is_neutral
         summarize_checks(&[], HashSet::new()),
         PullRequestChecks {
             status: PullRequestChecksStatus::Neutral,
+            base_sha: None,
             latest_check_at_unix_ms: None,
             unreported_required_checks: Vec::new(),
         },
@@ -238,91 +240,22 @@ fn failing_rollup_keeps_the_latest_timestamp_after_the_first_failure() {
         summarize_checks(&checks, HashSet::new()),
         PullRequestChecks {
             status: PullRequestChecksStatus::Failure,
+            base_sha: None,
             latest_check_at_unix_ms: Some(25_125),
             unreported_required_checks: Vec::new(),
         },
     );
 }
 
+#[path = "../../../test/fixtures/workflow_github.rs"]
+mod workflow_github;
+
 /// Exercise the production PR, ruleset and Check Run parsers against an open PR.
 /// The opt-in test uses gh's own login. No credentials pass through test output.
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires gh and ASH_WORKFLOW_GITHUB_PR=owner/repo#number"]
 async fn live_workflow_checks() {
-    use ash_http_client::{HttpClient, HttpRequest, HttpResponse};
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    // gh follows the artifact redirect itself. Replay the downloaded bytes
-    // on the extension's separate unauthenticated read without exposing a URL.
-    #[derive(Default)]
-    struct LiveRead(std::sync::Mutex<Option<Vec<u8>>>);
-    const DOWNLOAD: &str = "https://fixture.blob.core.windows.net/artifact";
-    impl HttpClient for LiveRead {
-        fn send_async<'a>(
-            &'a self,
-            request: &'a HttpRequest,
-            _: &'a ash_http_client::CancellationToken,
-            _: Option<&'a mut (dyn ash_http_client::HttpBodySink + Send)>,
-        ) -> ash_http_client::HttpFuture<'a> {
-            Box::pin(async move {
-                if request.url() == DOWNLOAD {
-                    assert_eq!(request.method(), HttpMethod::Get);
-                    assert!(
-                        request
-                            .headers()
-                            .iter()
-                            .all(|h| !h.name().eq_ignore_ascii_case("authorization"))
-                    );
-                    return Ok(HttpResponse::new(
-                        200,
-                        vec![],
-                        self.0.lock().unwrap().take().unwrap(),
-                    ));
-                }
-                let path = request
-                    .url()
-                    .strip_prefix("https://api.github.com/")
-                    .unwrap();
-                let mut cmd = Command::new("gh");
-                cmd.args(["api", "--hostname", "github.com", path]);
-                if path == "graphql" {
-                    assert_eq!(
-                        serde_json::from_slice::<Value>(request.body()).unwrap()["query"],
-                        QUERY
-                    );
-                    cmd.args(["--input", "-"]);
-                } else {
-                    assert!(
-                        path.starts_with("repos/")
-                            && request.method() == HttpMethod::Get
-                            && request.body().is_empty()
-                    );
-                }
-                let mut child = cmd
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .spawn()
-                    .unwrap();
-                child
-                    .stdin
-                    .take()
-                    .unwrap()
-                    .write_all(request.body())
-                    .unwrap();
-                let output = child.wait_with_output().unwrap();
-                assert!(output.status.success(), "GitHub read failed");
-                if path.contains("/actions/artifacts/") && path.ends_with("/zip") {
-                    *self.0.lock().unwrap() = Some(output.stdout);
-                    return Ok(HttpResponse::new(
-                        302,
-                        vec![ash_http_client::HttpHeader::new("Location", DOWNLOAD)],
-                        vec![],
-                    ));
-                }
-                Ok(HttpResponse::new(200, vec![], output.stdout))
-            })
-        }
-    }
+    use workflow_github::LiveRead;
     let input = std::env::var("ASH_WORKFLOW_GITHUB_PR").unwrap();
     let (repo, n) = input.split_once('#').unwrap();
     let (owner, name) = repo.split_once('/').unwrap();

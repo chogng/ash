@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 struct Reviews {
     requests: BTreeMap<String, (String, String)>,
+    approvals: BTreeMap<String, String>,
+    requested: BTreeSet<String>,
     threads: u32,
 }
 
@@ -24,6 +26,10 @@ impl Reviews {
             .ok_or(Check::Unavailable)?
             .login
             .to_ascii_lowercase();
+        self.approvals.remove(&login);
+        if r.state == "APPROVED" {
+            self.approvals.insert(login.clone(), r.commit_id.clone());
+        }
         if r.state == "CHANGES_REQUESTED" {
             self.requests.insert(login, (r.id.to_string(), r.commit_id));
         } else {
@@ -55,6 +61,9 @@ impl Reviews {
             .any(|(login, (_, sha))| sha == &pr.head.sha && !login.ends_with("[bot]"))
         {
             return State::ChangesRequested;
+        }
+        if !self.requested.is_empty() {
+            return State::ReviewPending;
         }
         if !self.requests.is_empty() {
             return State::AwaitingReview;
@@ -95,6 +104,22 @@ async fn reviews(
         }
         page = next;
     }
+    let pending = client
+        .requested_reviewers(repo, number)
+        .await
+        .map_err(|_| Check::Unavailable)?;
+    result.requested.extend(
+        pending
+            .users
+            .into_iter()
+            .map(|u| u.login.to_ascii_lowercase()),
+    );
+    result.requested.extend(
+        pending
+            .teams
+            .into_iter()
+            .map(|team| format!("team/{}", team.slug)),
+    );
     let mut cursor = None;
     let mut seen = BTreeSet::new();
     loop {
@@ -134,6 +159,9 @@ pub(super) async fn read(
     let mut evidence = WorkflowPrEvidence {
         state: State::Unavailable,
         review_ids: vec![],
+        changes_by: vec![],
+        approved_by: vec![],
+        requested: vec![],
         threads: 0,
         previous_base: None,
         tested_merge: None,
@@ -193,6 +221,19 @@ pub(super) async fn read(
     };
     evidence.state = reviews.classify(pr, evidence.previous_base.is_some(), ci);
     evidence.threads = reviews.threads;
+    evidence.changes_by = reviews
+        .requests
+        .iter()
+        .filter(|(login, (_, head))| head == &pr.head.sha && !login.ends_with("[bot]"))
+        .map(|(login, _)| login.clone())
+        .collect();
+    evidence.approved_by = reviews
+        .approvals
+        .into_iter()
+        .filter(|(login, head)| head == &pr.head.sha && !login.ends_with("[bot]"))
+        .map(|(login, _)| login)
+        .collect();
+    evidence.requested = reviews.requested.into_iter().collect();
     evidence.review_ids = reviews
         .requests
         .values()

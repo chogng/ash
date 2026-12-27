@@ -647,6 +647,9 @@ pub enum PullRequestChecksStatus {
 #[serde(rename_all = "camelCase")]
 pub struct PullRequestChecks {
     pub status: PullRequestChecksStatus,
+    /// Target branch tip read with branch protection. A PR snapshot can lag behind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
     /// Latest applicable check's completion time, or its start time if completion is unavailable.
     pub latest_check_at_unix_ms: Option<i64>,
     /// Required contexts for which GitHub has no matching check result.
@@ -938,6 +941,9 @@ pub enum RetestResult {
         digest: String,
     },
     Integrated {
+        /// The Electron artifact can be available before the aggregate run completes.
+        #[serde(default)]
+        run_passed: Option<bool>,
         p95_ms: u32,
         digest: String,
         base_sha: String,

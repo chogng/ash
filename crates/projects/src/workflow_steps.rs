@@ -49,6 +49,12 @@ pub struct WorkflowStep {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkflowPublication {
     pub authorized_origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewers: Vec<String>,
+    pub review_request_head: Option<String>,
+    pub review_started_ms: Option<u64>,
+    #[serde(default)]
+    pub requesting_review: bool,
     pub checkout: Option<String>,
     pub push_attempt: Option<u8>,
     pub pushed: Option<String>,

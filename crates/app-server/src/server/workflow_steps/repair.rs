@@ -10,7 +10,7 @@ use ash_protocol::{
 const REPAIR_MS: u64 = 60 * 60 * 1000;
 const EVIDENCE_MS: u64 = 30 * 60 * 1000;
 
-fn now() -> Result<u64, String> {
+pub(super) fn now() -> Result<u64, String> {
     ash_automation::now()
         .map(|t| t.get())
         .map_err(|e| e.to_string())
@@ -80,7 +80,9 @@ fn pr_decision(
         Pr::AwaitingReview | Pr::ReviewThreads => Decision::Stop(Reason::ReviewRequired),
         Pr::Unavailable if elapsed >= EVIDENCE_MS => Decision::Stop(Reason::EvidenceTimeout),
         Pr::Unavailable => Decision::Wait,
-        Pr::Ready | Pr::Pending => decision(&obs.checks, attempts, limit, elapsed),
+        Pr::Ready | Pr::Pending | Pr::ReviewPending => {
+            decision(&obs.checks, attempts, limit, elapsed)
+        }
     }
 }
 
@@ -386,6 +388,7 @@ impl AppServer {
                 step.repair
                     .failed_heads
                     .extend(checks.heads.iter().cloned());
+                review::remember_reviewers(&mut step);
                 step.repair.attempts += 1;
                 if step.rule.actions.as_ref().is_some_and(|a| a.checks_pr()) {
                     step.repair.notified = false;

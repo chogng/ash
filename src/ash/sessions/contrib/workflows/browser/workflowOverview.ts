@@ -234,7 +234,7 @@ export class WorkflowOverview extends ViewPane {
 					await this.opener.open(url, { openExternal: true, allowCommands: false, allowContributedOpeners: false });
 				});
 				const recheck = step.status === 'checking' || step.status === 'retesting' || (step.status === 'needsIntervention' &&
-					['attemptsExhausted', 'evidenceTimeout', 'mergeBlocked', 'reviewRequired', 'integrationRequired', 'prBlocked'].includes(step.intervention ?? ''));
+					['attemptsExhausted', 'evidenceTimeout', 'mergeBlocked', 'reviewRequired', 'reviewTimeout', 'reviewUnconfirmed', 'integrationRequired', 'prBlocked'].includes(step.intervention ?? ''));
 				if (recheck) button(controls, 'check' + step.stepId, {
 					label: localize('workflow.recheck', 'Check again'), size: 'small', enabled: !paused,
 				}, async () => backend.step?.({ workflowId: record.workflowId, stepId: step.stepId, expectedRevision: step.revision, action: { type: 'check' } }));
