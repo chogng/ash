@@ -52,7 +52,7 @@ export function registerArtifactCardActions(): void {
 	}
 	MenusRegistry.appendMenuItem(Menus.ArtifactCardContext, {
 		submenu: Menus.ArtifactCardMoveTo, title: localize2('sessions.artifacts.moveTo', 'Move to'),
-		icon: Lxicon.redo, group: '2_organize', order: 6,
+		icon: Lxicon.moveTo, group: '2_organize', order: 6,
 	});
 }
 

@@ -13,7 +13,7 @@ description: 选用、注册、绘制、精修或删除 Ash 图标，构建 WOFF
 
 ## 图稿
 
-[IDE](references/ide.md) 用 16px 静态字体，只有[截图工具栏](references/font-build.md#截图工具栏)用独立字体。[Agent Window](references/agent-window.md) 的截图工具栏和其他控件都用 20px 可变字体。
+[IDE](references/ide.md) 用 16px 静态字体，只有[截图工具栏](references/font-build.md#截图工具栏)用独立字体。Agent Window 的截图工具栏和其他控件都用 20px 可变字体。新增和重绘 Agent Window 图标时，遵循 [20px 图标设计语言](references/agent-window.md#design-language)。
 
 - SVG 文件名用小写 kebab-case，保留许可。两窗口共用 ID 和码点。构建时自动追加码点，换稿和删除保留映射。
 - 品牌用仓库原稿或供应商矢量图，仅允许等比缩放和平移。保留轮廓、裁剪、配色、透明度和图层 ID。

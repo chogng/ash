@@ -2331,6 +2331,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "move-to",
+      "files": {
+        "20": "20/move-to.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "note",
       "files": {
         "20": "20/note.svg"
