@@ -4,7 +4,7 @@ import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/comm
 export const sheet = ArtifactKindContext.isEqualTo('sheet');
 export const editable = new RawContextKey<boolean>('sessions.sheet.editable', false);
 export const askAvailable = new RawContextKey<boolean>('sessions.sheet.canAsk', false);
-export const dynamicFocus = new RawContextKey<boolean>('sessions.sheet.dynamicFocus', false);
+export const historyFocus = new RawContextKey<boolean>('sessions.sheet.historyFocus', false);
 export const canUndo = new RawContextKey<boolean>('sessions.sheet.canUndo', false);
 export const canRedo = new RawContextKey<boolean>('sessions.sheet.canRedo', false);
 export const canDeleteRow = new RawContextKey<boolean>('sessions.sheet.canDeleteRow', false);

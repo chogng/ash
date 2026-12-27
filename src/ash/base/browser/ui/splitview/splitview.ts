@@ -24,6 +24,13 @@ export interface ISplitViewStyles {
 interface RenderRange {
 	readonly start: number;
 	readonly end: number;
+	/** Also mount this many leading views. The host supplies their positions. */
+	readonly pinned?: number;
+}
+
+function* renderIndices({ start, end, pinned = 0 }: RenderRange, limit: number): Iterable<number> {
+	for (let index = Math.min(end, limit) - 1; index >= start; index--) yield index;
+	for (let index = Math.min(pinned, start, limit) - 1; index >= 0; index--) yield index;
 }
 
 /**
@@ -907,8 +914,9 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 	private renderWindow(range: RenderRange, resized: boolean): void {
 		const start = clamp(range.start, 0, this.length);
 		const end = clamp(range.end, start, this.length);
-		if (!resized && this.renderRange?.start === start && this.renderRange.end === end) return;
-		this.renderRange = { start, end };
+		const pinned = clamp(range.pinned ?? 0, 0, start);
+		if (!resized && this.renderRange?.start === start && this.renderRange.end === end && this.renderRange.pinned === pinned) return;
+		this.renderRange = { start, end, pinned };
 		this.releaseOutsideRange(this.renderRange, this.el.ownerDocument.activeElement);
 
 		// Insert only new panes, in index order, leaving focused DOM in place.
@@ -917,7 +925,7 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 			if (item.index >= end) next = item.container!;
 			if (resized) this.layoutPane(item);
 		}
-		for (let index = end - 1; index >= start; index--) {
+		for (const index of renderIndices(this.renderRange, this.length)) {
 			let item = this.mounted.get(index);
 			if (!item) {
 				const layout = this.options.independentLayout;
@@ -930,15 +938,15 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 		this.positionSashes(resized);
 	}
 
-	private releaseOutsideRange({ start, end }: RenderRange, focused: Node | null): void {
+	private releaseOutsideRange({ start, end, pinned = 0 }: RenderRange, focused: Node | null): void {
 		for (const [index, item] of this.mounted) {
-			if ((index >= start && index < end) || (index < this.length && item.container!.contains(focused))) continue;
+			if (index < pinned || (index >= start && index < end) || (index < this.length && item.container!.contains(focused))) continue;
 			this.mounted.delete(index);
 			item.container!.remove();
 			item.container = undefined;
 		}
 		for (const [index, item] of this.sashesByIndex) {
-			if ((index >= start && index < end) || (index < this.length && (item.active || item.sash.element.contains(focused)))) continue;
+			if (index < pinned || (index >= start && index < end) || (index < this.length && (item.active || item.sash.element.contains(focused)))) continue;
 			this.sashesByIndex.deleteAndDispose(index);
 		}
 	}
@@ -1174,19 +1182,19 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 
 	private positionSashes(resized = true): void {
 		if ((this.options.getRenderRange || this.options.independentLayout) && !this.renderRange) return;
-		const { start, end } = this.renderRange ?? { start: 0, end: this.length };
+		const range = this.renderRange ?? { start: 0, end: this.length };
 		const boundaryCount = this.options.independentLayout ? this.length : this.length - 1;
 		// A handle belongs to the pane on its leading side. Focus and pointer
 		// capture can keep a handle outside the current window.
 		let following: HTMLElement | undefined;
 		let followingIndex = this.length;
 		for (const [index, { sash }] of this.sashesByIndex) {
-			if (index >= end && index < followingIndex) {
+			if (index >= range.end && index < followingIndex) {
 				following = sash.element;
 				followingIndex = index;
 			}
 		}
-		for (let index = Math.min(end, boundaryCount) - 1; index >= start; index--) {
+		for (const index of renderIndices(range, boundaryCount)) {
 			if (!this.options.independentLayout && this.sashStates[index] === undefined) continue;
 			let sash = this.sashesByIndex.get(index)?.sash;
 			if (!sash) {

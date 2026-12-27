@@ -9,7 +9,7 @@ import { assertDefined } from '../../../common/types.js';
 import { ActionBar } from '../actionbar/actionbar.js';
 import { ActionViewItem, createActionViewItem } from '../actionbar/actionViewItems.js';
 import { IconLabel } from '../iconlabel/iconlabel.js';
-import type { TabListItem } from './tabList.js';
+import type { TabListItem, TabListOptions } from './tabList.js';
 import { localize } from '../../../../nls.js';
 
 export const TAB_CLOSE_ACTION_ID = 'ash.tab.close';
@@ -53,9 +53,13 @@ export class TabActionViewItem<T> extends ActionViewItem {
 	private rendered: TabListItem<T> | undefined;
 	private hover: IManagedHover | undefined;
 	private closeAction: IAction | undefined;
+	private updateControl?: () => void;
 	private readonly toolbar = this._register(new MutableDisposable<ActionBar>());
 
-	constructor(action: TabAction<T>, onClose: ((value: T) => void) | undefined, closeActionIcon: Icon | undefined, draggable: boolean) {
+	constructor(
+		action: TabAction<T>, onClose: ((value: T) => void) | undefined, closeActionIcon: Icon | undefined,
+		draggable: boolean, private readonly renderTab?: TabListOptions<T>['renderTab'],
+	) {
 		super(action, { draggable });
 		this.tabAction = action;
 		this.onClose = onClose;
@@ -92,7 +96,12 @@ export class TabActionViewItem<T> extends ActionViewItem {
 			this.label = this._register(new IconLabel(tab, { label: item.label, icon: item.icon, description: item.description }));
 		}
 		this.hover = this.setupHover(tab, this.tabAction.tooltip);
-		container.append(tab);
+		if (this.renderTab) {
+			container.classList.add('has-tab-control');
+			this.updateControl = this.renderTab(container, tab, this.tabAction, this._store);
+		} else {
+			container.append(tab);
+		}
 
 		this._register(addDisposableListener(tab, 'click', (event) => {
 			event.preventDefault();
@@ -163,6 +172,7 @@ export class TabActionViewItem<T> extends ActionViewItem {
 				tab.removeAttribute('aria-controls');
 			}
 		}
+		this.updateControl?.();
 		// Managed hover and IconLabel were initialized by render; unchanged content needs no DOM work.
 		this.rendered = item;
 		if (this.label && previous && (previous.label !== item.label || previous.description !== item.description || previous.icon !== item.icon)) {

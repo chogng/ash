@@ -43,7 +43,10 @@ export function renderWorkbook(book: WorkbookModel, title: string, doc: Document
 				const flags = sheet.formats[key] ?? 0;
 				const spec = sheet.numberFormats?.[key];
 				const base = values.display(r, c, !spec && !!(flags & CellFormat.Percent));
-				cell.textContent = spec ? numbers.display(base, spec) ?? base : base;
+				const text = spec ? numbers.display(base, spec) ?? base : base;
+				const href = sheet.links?.[key];
+				if (href) cell.append(h(doc, 'a', { attributes: { href, rel: 'noopener noreferrer' } }, text));
+				else cell.textContent = text;
 				if (flags & CellFormat.Bold) cell.style.fontWeight = 'bold';
 				if (flags & CellFormat.Italic) cell.style.fontStyle = 'italic';
 				if (flags & CellFormat.Center) cell.style.textAlign = 'center';

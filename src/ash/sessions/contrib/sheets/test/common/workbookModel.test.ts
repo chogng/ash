@@ -197,3 +197,62 @@ test('Import appends worksheets in one edit, disambiguates their names and focus
 	assert.equal(model.activeSheet, 1);
 	assert.ok(isWorkbook(model.content));
 });
+
+test('Cell protection covers rectangular writes and can be lifted for part of a selection', () => {
+	const book = new WorkbookModel('cells', 'sheet', [['a', 'b'], ['c', 'd']], undefined, () => { });
+	book.toggleCellProtection(parseSheetRange('B2:D4')!);
+	book.toggleCellProtection(parseSheetRange('C3')!);
+	const saved = structuredClone(book.content);
+	assert.ok(isWorkbook(saved));
+	book.restore(structuredClone(saved));
+	const version = book.version.get();
+	book.setCell(1, 1, 'blocked');
+	book.setCells(0, 0, [['1', '2'], ['3', '4']]);
+	book.setLink({ row: 1, column: 1 }, 'https://example.com/');
+	book.merge(parseSheetRange('A1:B2')!, 'all');
+	book.deleteRow(1);
+	book.deleteColumn(1);
+	assert.equal(book.version.get(), version);
+	assert.deepEqual(book.content, saved);
+	book.setCell(2, 2, 'allowed');
+	assert.equal(book.rows[2][2], 'allowed');
+	book.deleteRow(0);
+	book.insertLine('column', 0);
+	book.setCell(0, 2, 'blocked');
+	assert.equal(book.rows[0][2], 'd');
+	book.toggleCellProtection(parseSheetRange('C1:E3')!);
+	assert.deepEqual(book.content, book.rows);
+});
+
+test('Links preserve formulas, follow cells and round-trip with frozen panes', () => {
+	let saves = 0;
+	const book = new WorkbookModel('links', 'sheet', [['=1+1']], undefined, () => saves++);
+	const at = { row: 0, column: 0 };
+	const url = 'https://example.com/';
+	book.setLink({ row: -1, column: 0 }, url);
+	book.setLink({ row: 1000000, column: 1 }, url);
+	book.setLink(at, 'javascript:alert(1)');
+	assert.equal(saves, 0);
+	book.setLink(at, url);
+	assert.equal(book.rows[0][0], '=1+1');
+	book.setLink({ row: 1, column: 1 }, url);
+	assert.equal(saves, 2);
+	assert.equal(book.rows[1][1], url);
+	book.insertLine('row', 0);
+	book.setFrozen(2, 1);
+	const saved = structuredClone(book.content);
+	assert.ok(isWorkbook(saved));
+	book.restore(saved);
+	assert.deepEqual(book.sheet.frozen, { rows: 2, columns: 1 });
+	assert.deepEqual(book.sheet.links, { A2: url, B3: url });
+	for (const bad of [{ links: { A1: 'file:///secret' } }, { links: { A1: 'invalid' } }, { protectedRanges: [{}] }, { frozen: { columns: -1, rows: 1 } }]) {
+		assert.equal(isWorkbook({ ...saved, sheets: [{ ...book.sheet, ...bad }] }), false);
+	}
+	book.setFrozen(0, 0);
+	book.deleteRow(1);
+	book.setCell(1, 1, '');
+	assert.deepEqual(book.content, book.rows);
+	book.setLink(at, url);
+	book.replaceSheet({ ...book.sheet, rows: [['', ''], ['', '']] });
+	assert.deepEqual(book.content, book.rows);
+});

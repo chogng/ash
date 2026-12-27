@@ -66,6 +66,8 @@ Data 草稿使用 `data` 对象。结构和引用校验见 [dataDocument](../dat
 
 Sheets 默认单表沿用 `rows`，新增工作表、改名、合并单元格、设置格式、隐藏网格线或调整行高、列宽后，Sheets 以 `workbook` 保存所有工作表和当前标签。单元格默认使用 10 磅字号，文字可溢出到相邻空白单元格。行高默认随内容调整。拖动行号下边缘可固定行高，双击可恢复自动行高。工作表只保存手动指定的行高。裁剪只影响显示。每个工作表可单独显示或隐藏网格线。命名区域按工作表保存，可在本表公式中引用。地址栏下拉菜单可跳到各张可见工作表的命名区域。改名时公式同步更新，手动删除名称时公式改用单元格地址。边框颜色和线型按单元格的每条边保存，隐藏网格线会保留边框。条件格式按工作表保存，依次匹配单元格的值或公式计算结果，首条命中的规则决定显示效果。图表按工作表保存类型、数据范围、标题和位置尺寸，显示时重新计算数值。单选有内容的单元格会自动扩展到相邻数据区域，框选时使用指定范围。合并区域只显示左上角的值，取消合并后原有数据重新显示。版本历史保留整本工作簿，聊天工具和 CSV 导出读取当前工作表的原始单元格。工作表标签的菜单可复制、保护、隐藏、重命名或删除工作表，也可更改标签颜色。工作簿至少保留一张可见工作表。受保护的工作表禁止手动和聊天工具编辑，取消保护无需密码。底部加号旁的菜单可恢复隐藏的工作表或导入 CSV。数据直接填入可编辑的空表，其他情况会新建工作表。
 
+Each worksheet stores cell links, protected ranges and frozen row and column counts in the workbook. The grid and bound edits reject writes that overlap protected cells. Removing protection from a selection leaves the rest of the range protected. Links follow their cells across row and column edits.
+
 [Filter views](../sheets/browser/sheetFilterViews.ts) show a read-only subset of a worksheet. Filtering and sorting use calculated values and preserve the original row numbers. Copy uses the visible selection in display order. Named views save their criteria in local workspace storage. Temporary views expire on exit. Neither changes the workbook, undo history or CSV export.
 
 ## 画布工作区

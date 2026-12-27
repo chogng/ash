@@ -4,8 +4,8 @@ import { observableValue, type IObservable } from '../../../../base/common/obser
 import type { ConditionalFormat } from './conditionalFormats.js';
 import type { SheetChart } from './sheetCharts.js';
 import type { NumberSettings } from './numberFormats.js';
-import { SheetMerges, type MergeMode, type SheetRange } from './sheetRanges.js';
-import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, parseAddress, cellName, rangeLabel, rowHeight, validNamedRanges, type CellAddress, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { SheetMerges, subtractRange, validSheetRange, type MergeMode, type SheetRange } from './sheetRanges.js';
+import { asWorkbook, canDeleteLines, canInsertLine, cellProtected, fitsSheet, isProtected, validCellLink, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, parseAddress, cellName, rangeLabel, rowHeight, validNamedRanges, type CellAddress, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
 import { isNumeric, replaceFormulaNames } from './sheetFormula.js';
 import { isResult, updateDynamic } from './dynamicSheet.js';
 import { setTableCells } from './sheetCells.js';
@@ -65,6 +65,7 @@ export class WorkbookModel {
 
 	private get isPlainSheet(): boolean {
 		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected && !this.sheet.dynamic
+			&& !this.sheet.protectedRanges?.length && !this.sheet.frozen && !Object.keys(this.sheet.links ?? {}).length
 			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length && !this.sheet.namedRanges?.length
 			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
 			&& !Object.keys(this.sheet.comments ?? {}).length && !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
@@ -83,6 +84,12 @@ export class WorkbookModel {
 	public replaceSheet(sheet: Worksheet): void {
 		if (this.sheet.protected) return;
 		this.sheet.rows = sheet.rows;
+		if (sheet.protectedRanges?.length) this.sheet.protectedRanges = sheet.protectedRanges;
+		else delete this.sheet.protectedRanges;
+		if (sheet.links) {
+			this.sheet.links = { ...sheet.links };
+			this.clearBlankLinks(Object.keys(sheet.links).map(key => parseAddress(key)!));
+		} else delete this.sheet.links;
 		if (sheet.dynamic) this.sheet.dynamic = sheet.dynamic;
 		this.sheet.formats = sheet.formats;
 		if (sheet.numberFormats) this.sheet.numberFormats = sheet.numberFormats;
@@ -110,7 +117,7 @@ export class WorkbookModel {
 	}
 
 	public merge(range: SheetRange, mode: MergeMode): void {
-		if (this.sheet.protected || Math.max(this.cells.length, range.bottom + 1) * Math.max(this.columnCount, range.right + 1) > maxSheetCells) return;
+		if (isProtected(this.sheet, this.merges.expand(range)) || Math.max(this.cells.length, range.bottom + 1) * Math.max(this.columnCount, range.right + 1) > maxSheetCells) return;
 		const merges = this.merges.withMerge(range, mode);
 		if (mode !== 'unmerge' && this.cells[range.bottom]?.[range.right] === undefined) {
 			setTableCells(this.cells, range.bottom, range.right, [['']]);
@@ -270,6 +277,36 @@ export class WorkbookModel {
 		this.changed();
 	}
 
+	public toggleCellProtection(range: SheetRange): void {
+		if (this.sheet.protected || !validSheetRange(range, maxSheetCells)) return;
+		const ranges = this.sheet.protectedRanges ?? [];
+		const next = isProtected(this.sheet, range) ? ranges.flatMap(item => subtractRange(item, range)) : [...ranges, range];
+		if (next.length) this.sheet.protectedRanges = next;
+		else delete this.sheet.protectedRanges;
+		this.changed();
+	}
+
+	public setFrozen(rows: number, columns: number): void {
+		if (this.sheet.protected || ![rows, columns].every(n => Number.isInteger(n) && n >= 0 && n < maxSheetCells)) return;
+		if (rows || columns) this.sheet.frozen = { rows, columns };
+		else delete this.sheet.frozen;
+		this.changed();
+	}
+
+	public setLink(at: CellAddress, url?: string): void {
+		if (![at.row, at.column].every(n => Number.isInteger(n) && n >= 0) || cellProtected(this.sheet, at)) return;
+		if (url !== undefined && (!validCellLink(url) || !fitsSheet(this.sheet, at.row, at.column))) return;
+		const key = cellName(at);
+		const links = { ...this.sheet.links };
+		if (links[key] === url) return;
+		if (url) links[key] = url;
+		else delete links[key];
+		if (Object.keys(links).length) this.sheet.links = links;
+		else delete this.sheet.links;
+		if (url && !this.cells[at.row]?.[at.column]) this.setCell(at.row, at.column, url);
+		else this.changed();
+	}
+
 	public toggleProtection(sheet: Worksheet): void {
 		if (!this.sheets.includes(sheet)) return;
 		if (sheet.protected) delete sheet.protected;
@@ -311,21 +348,26 @@ export class WorkbookModel {
 	}
 
 	public setCell(row: number, column: number, value: string): void {
-		if (this.sheet.protected) return;
+		if (cellProtected(this.sheet, { row, column })) return;
 		if (this.cells[row]?.[column] === undefined) {
 			if (value) this.setCells(row, column, [[value]]);
 			return;
 		}
 		if (this.cells[row][column] === value) { return; }
 		this.cells[row][column] = value;
-		this.cellsChanged();
+		this.cellsChanged([{ row, column }]);
 	}
 
 	/** Applies a rectangular clipboard block as one model change and save request. */
 	public setCells(row: number, column: number, values: readonly (readonly string[])[]): void {
-		if (this.sheet.protected) return;
-		setTableCells(this.cells, row, column, values);
-		this.cellsChanged();
+		if (this.sheet.protected || this.sheet.protectedRanges?.length && isProtected(this.sheet, {
+			top: row, left: column, bottom: row + values.length - 1,
+			right: column + values.reduce((width, line) => Math.max(width, line.length), 0) - 1
+		})) return;
+		const changes: CellAddress[] = [];
+		const height = this.cells.length, width = this.columnCount;
+		setTableCells(this.cells, row, column, values, changes);
+		if (changes.length || height !== this.cells.length || width !== this.columnCount) this.cellsChanged(changes);
 	}
 
 	public canInsertLine(axis: keyof CellAddress, index: number, active?: CellAddress): boolean {
@@ -339,13 +381,13 @@ export class WorkbookModel {
 	}
 
 	public deleteRow(row: number): void {
-		if (this.sheet.protected || this.cells.length === 1) return;
+		if (!canDeleteLines(this.sheet, 'row', row, 1) || this.cells.length === 1) return;
 		deleteLines(this.sheet, 'row', row, 1, true);
 		this.cellsChanged();
 	}
 
 	public deleteColumn(column: number): void {
-		if (this.sheet.protected || this.columnCount === 1) return;
+		if (!canDeleteLines(this.sheet, 'column', column, 1) || this.columnCount === 1) return;
 		deleteLines(this.sheet, 'column', column, 1, true);
 		this.cellsChanged();
 	}
@@ -359,7 +401,7 @@ export class WorkbookModel {
 	public setDynamicInput(key: string, value: string): void {
 		if (this.sheet.protected || !this.sheet.dynamic?.inputs[key] || !isNumeric(value)) return;
 		const { row, column } = parseAddress(key)!;
-		if (this.cells[row][column] === value) return;
+		if (cellProtected(this.sheet, { row, column }) || this.cells[row][column] === value) return;
 		this.cells[row][column] = value;
 		// A transient calculation error (e.g. a zero divisor) must not remove the other sliders.
 		this.changed();
@@ -369,12 +411,22 @@ export class WorkbookModel {
 		if (this.sheet.protected || !this.sheet.dynamic) return;
 		for (const [key, baseline] of Object.entries(this.sheet.dynamic.inputs)) {
 			const { row, column } = parseAddress(key)!;
+			if (cellProtected(this.sheet, { row, column }) || this.cells[row][column] === baseline) continue;
 			this.cells[row][column] = baseline;
 		}
 		this.changed();
 	}
 
-	private cellsChanged(): void {
+	private clearBlankLinks(changes: readonly CellAddress[]): void {
+		const { links } = this.sheet;
+		if (!links) return;
+		for (const at of changes) {
+			if (!this.cells[at.row]?.[at.column]) delete links[cellName(at)];
+		}
+	}
+
+	private cellsChanged(changes?: CellAddress[]): void {
+		if (changes) this.clearBlankLinks(changes);
 		if (this.sheet.dynamic) updateDynamic(this.sheet);
 		this.changed();
 	}

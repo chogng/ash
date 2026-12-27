@@ -13,6 +13,10 @@ import { MenuItemAction } from '../common/actions.js';
 import { MenuEntryActionViewItem } from './menuEntryActionViewItem.js';
 
 export interface IDropdownWithPrimaryActionViewItemOptions extends ActionViewItemOptions {
+	/** Compose an existing primary trigger whose host owns activation, focus and horizontal navigation. */
+	readonly primaryButton?: HTMLButtonElement;
+	/** Paint the selected state on the split action, respecting separate button surfaces. */
+	readonly highlightChecked?: boolean;
 	/** Draw the shared hover background on two separate rounded surfaces. */
 	readonly separateButtons?: boolean;
 	/** Allow Up and Down on the primary button to open the menu in a horizontal toolbar. */
@@ -27,7 +31,7 @@ export interface IDropdownWithPrimaryActionViewItemOptions extends ActionViewIte
  * before the containing ActionBar resumes navigation between items.
  */
 export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
-	private readonly primaryItem: ButtonActionViewItem;
+	private readonly primaryItem?: ButtonActionViewItem;
 	private readonly dropdownItem = this._register(new MutableDisposable<DropdownMenuActionViewItem>());
 	private readonly dropdownVisibilityListener = this._register(new MutableDisposable());
 	private readonly dropdownRenderStore = this._register(new MutableDisposable<DisposableStore>());
@@ -46,13 +50,13 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 
 	override set actionRunner(runner: IActionRunner | undefined) {
 		super.actionRunner = runner;
-		this.primaryItem.actionRunner = runner;
+		if (this.primaryItem) this.primaryItem.actionRunner = runner;
 		if (this.dropdownItem.value) this.dropdownItem.value.actionRunner = runner;
 	}
 
 	override setActionContext(context: unknown): void {
 		super.setActionContext(context);
-		this.primaryItem.setActionContext(context);
+		this.primaryItem?.setActionContext(context);
 		this.dropdownItem.value?.setActionContext(context);
 	}
 
@@ -70,9 +74,11 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 		super(primaryAction, viewItemOptions);
 		this.contextMenuProvider = contextMenuProvider;
 		this.viewItemOptions = viewItemOptions;
-		this.primaryItem = this._register(primaryAction instanceof MenuItemAction
-			? new MenuEntryActionViewItem(primaryAction, viewItemOptions)
-			: new ButtonActionViewItem(primaryAction, viewItemOptions));
+		if (!options.primaryButton) {
+			this.primaryItem = this._register(primaryAction instanceof MenuItemAction
+				? new MenuEntryActionViewItem(primaryAction, viewItemOptions)
+				: new ButtonActionViewItem(primaryAction, viewItemOptions));
+		}
 		this.setDropdownItem(dropdownAction, dropdownActions);
 	}
 
@@ -84,11 +90,18 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 		container.classList.toggle('separated', this.viewItemOptions.separateButtons === true);
 		container.classList.toggle('primary', this.viewItemOptions.buttonPresentation === 'primary');
 		container.classList.toggle('disabled', !this.action.enabled);
+		if (this.viewItemOptions.highlightChecked) {
+			container.classList.add('highlight-checked');
+			const updateChecked = () => container.classList.toggle('checked', this.action.checked === true);
+			updateChecked();
+			if (this.action.onDidChange) this._register(this.action.onDidChange(updateChecked));
+		}
 
 		const primaryContainer = h(container.ownerDocument, 'div');
 		primaryContainer.className = 'ash-dropdown-with-primary-primary ash-split-action-primary';
 		primaryContainer.classList.toggle('icon', this.action.icon !== undefined);
-		this.primaryItem.render(primaryContainer);
+		if (this.viewItemOptions.primaryButton) primaryContainer.append(this.viewItemOptions.primaryButton);
+		else this.primaryItem!.render(primaryContainer);
 		const primaryButton = primaryContainer.querySelector<HTMLButtonElement>('button');
 		assertDefined(primaryButton, `Primary action button was not rendered: ${this.action.id}`);
 		this.primaryButton = primaryButton;
@@ -111,7 +124,7 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 				this.dropdownItem.value?.show(true);
 				return;
 			}
-			if (event.key !== 'ArrowRight') return;
+			if (event.key !== 'ArrowRight' || this.viewItemOptions.primaryButton) return;
 			stopEvent(event);
 			primaryButton.tabIndex = -1;
 			dropdownButton.tabIndex = 0;
@@ -134,7 +147,7 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 
 	override setTabbable(tabbable: boolean): void {
 		const useDropdown = this.primaryButton?.disabled === true || !!this.dropdownButton && this.dropdownButton === this.dropdownButton.ownerDocument.activeElement;
-		this.primaryItem.setTabbable(tabbable && !useDropdown);
+		this.primaryItem?.setTabbable(tabbable && !useDropdown);
 		this.dropdownItem.value?.setTabbable(tabbable && useDropdown && !this.dropdownButton?.disabled);
 	}
 
@@ -165,7 +178,7 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 			dropdownAction,
 			dropdownActions,
 			this.contextMenuProvider,
-			this.viewItemOptions,
+			{ ...this.viewItemOptions, compactIndicator: true },
 		);
 		this.dropdownItem.value = item;
 		item.actionRunner = this.actionRunner;
@@ -195,7 +208,7 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 			if (event.key !== 'ArrowLeft' || !primaryButton || primaryButton.disabled) return;
 			stopEvent(event);
 			dropdownButton.tabIndex = -1;
-			primaryButton.tabIndex = 0;
+			if (!this.viewItemOptions.primaryButton) primaryButton.tabIndex = 0;
 			primaryButton.focus();
 		}));
 		if (this.viewItemOptions.buttonPresentation === 'primary') {

@@ -4,7 +4,7 @@ import { deleteDropdownLines, validDropdowns, type SheetDropdown } from './sheet
 import { validNumberFormat, validNumberSettings, type CellNumberFormat } from './numberFormats.js';
 import { validChart, type SheetChart } from './sheetCharts.js';
 import { validConditionalFormat, type ConditionalFormat } from './conditionalFormats.js';
-import { deleteMergedLines, deleteRangeLines, validMerges, validSheetRange, type SheetRange } from './sheetRanges.js';
+import { deleteMergedLines, deleteRangeLines, intersects, validMerges, validSheetRange, type SheetRange } from './sheetRanges.js';
 import { getColumnName, isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
 import { formulaReference, isNumeric, type CellAddress } from './sheetCells.js';
 export { getColumnName, isSheetRows, maxSheetCells, type CellAddress };
@@ -153,6 +153,9 @@ export interface Worksheet {
 	name: string;
 	tabColor?: string;
 	protected?: boolean;
+	protectedRanges?: readonly SheetRange[];
+	links?: Record<string, string>;
+	frozen?: { rows: number; columns: number; };
 	hidden?: boolean;
 	rows: string[][];
 	formats: Record<string, number>;
@@ -170,6 +173,29 @@ export interface Worksheet {
 	/** Absent rows follow their content, even when a manual height would have the same pixel value. */
 	heights?: Record<number, number>;
 	merges?: SheetRange[];
+}
+
+export function isProtected(sheet: Worksheet, range: SheetRange): boolean {
+	return !!sheet.protected || !!sheet.protectedRanges?.some(locked => intersects(locked, range));
+}
+
+export function cellProtected(sheet: Worksheet, { row, column }: CellAddress): boolean {
+	return isProtected(sheet, { top: row, bottom: row, left: column, right: column });
+}
+
+export function canDeleteLines(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number): boolean {
+	const end = index + count - 1;
+	return !isProtected(sheet, axis === 'row'
+		? { top: index, bottom: end, left: 0, right: maxSheetCells - 1 }
+		: { top: 0, bottom: maxSheetCells - 1, left: index, right: end });
+}
+
+export function validCellLink(value: unknown): value is string {
+	if (typeof value !== 'string') return false;
+	try {
+		const url = new URL(value);
+		return url.protocol === 'https:' || url.protocol === 'http:' || url.protocol === 'mailto:' && !!url.pathname;
+	} catch { return false; }
 }
 
 export interface Workbook {
@@ -214,6 +240,15 @@ export function isWorkbook(value: unknown): value is Workbook {
 			&& (sheet.gridlines === undefined || typeof sheet.gridlines === 'boolean')
 			&& (sheet.tabColor === undefined || isColor(sheet.tabColor))
 			&& (sheet.protected === undefined || typeof sheet.protected === 'boolean')
+			&& (sheet.protectedRanges === undefined || Array.isArray(sheet.protectedRanges)
+				&& sheet.protectedRanges.every((range: unknown) => validSheetRange(range, maxSheetCells)))
+			&& (sheet.links === undefined || isRecord(sheet.links) && !Array.isArray(sheet.links)
+				&& Object.entries(sheet.links).every(([key, link]) => {
+					const at = parseAddress(key);
+					return at && cellName(at) === key && (at.row + 1) * (at.column + 1) <= maxSheetCells && validCellLink(link);
+				}))
+			&& (sheet.frozen === undefined || isRecord(sheet.frozen) && [sheet.frozen.rows, sheet.frozen.columns].every(n =>
+				typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < maxSheetCells))
 			&& (sheet.hidden === undefined || typeof sheet.hidden === 'boolean')
 			&& (sheet.charts === undefined || Array.isArray(sheet.charts) && sheet.charts.every(chart => validChart(chart, maxSheetCells)))
 			&& (sheet.dropdowns === undefined || validDropdowns(sheet.dropdowns, maxSheetCells))
@@ -265,7 +300,7 @@ export function canInsertLine(sheet: Worksheet, axis: keyof CellAddress, index: 
 		const next = insertRangeLine(range, axis, index);
 		return (next.bottom + 1) * (next.right + 1) <= maxSheetCells;
 	};
-	return (sheet.namedRanges ?? []).every(fits) && (sheet.charts ?? []).every(fits)
+	return (sheet.protectedRanges ?? []).every(range => fits({ range })) && (sheet.namedRanges ?? []).every(fits) && (sheet.charts ?? []).every(fits)
 		&& (sheet.dropdowns ?? []).every(fits) && (sheet.conditionalFormats ?? []).every(fits);
 }
 
@@ -284,6 +319,7 @@ export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: num
 	if (!adjustReferences) return;
 	const expand = (range: SheetRange) => insertRangeLine(range, axis, index);
 	if (sheet.merges) sheet.merges = sheet.merges.map(expand);
+	if (sheet.protectedRanges) sheet.protectedRanges = sheet.protectedRanges.map(expand);
 	if (sheet.namedRanges) sheet.namedRanges = sheet.namedRanges.map(item => ({ ...item, range: expand(item.range) }));
 	if (sheet.dropdowns) sheet.dropdowns = sheet.dropdowns.map(list => ({ ...list, range: expand(list.range) }));
 	if (sheet.charts) sheet.charts = sheet.charts.map(chart => ({ ...chart, range: expand(chart.range) }));
@@ -305,6 +341,8 @@ export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: nu
 		const range = deleteRangeLines(item.range, axis, index, count);
 		return range ? [{ ...item, range }] : [];
 	};
+	if (sheet.protectedRanges) sheet.protectedRanges = sheet.protectedRanges.flatMap(range => deleteRangeLines(range, axis, index, count) ?? []);
+	if (!sheet.protectedRanges?.length) delete sheet.protectedRanges;
 	if (sheet.namedRanges) sheet.namedRanges = sheet.namedRanges.flatMap(contract);
 	if (!sheet.namedRanges?.length) delete sheet.namedRanges;
 	if (sheet.charts) sheet.charts = sheet.charts.flatMap(contract);
@@ -347,6 +385,7 @@ function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: n
 	}
 	sheet.formats = shiftCells(sheet.formats);
 	if (sheet.comments) sheet.comments = shiftCells(sheet.comments);
+	if (sheet.links) sheet.links = shiftCells(sheet.links);
 	if (sheet.colors) sheet.colors = shiftCells(sheet.colors);
 	if (sheet.numberFormats) sheet.numberFormats = shiftCells(sheet.numberFormats);
 	if (sheet.borderStyles) sheet.borderStyles = shiftCells(sheet.borderStyles);

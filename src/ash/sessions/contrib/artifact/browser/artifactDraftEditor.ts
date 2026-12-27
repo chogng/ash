@@ -86,7 +86,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			return titleActions.getActions({
 				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id }, shareResource: this.store.resource(source),
 				exportActions: this.widget.value?.shareSource.exportActions,
-				showVersions: () => this.instantiation.createInstance(ArtifactVersionController).show(this.getDocumentTitle(source), this.versions(source)),
+				showVersions: () => this.showVersions(source),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${draftCodec(source.kind).exportFormat.extension}`, content: source.exportText() }),
 				rename: () => this.artifactEditorToolbar.beginRename(),
 				popOut: async () => {
@@ -172,6 +172,10 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	}
 	public getAccessibilityHelp(): string { return this.widget.value?.getAccessibilityHelp() ?? ''; }
 	public getAccessibleContent(): string { return this.widget.value?.getAccessibleContent() ?? ''; }
+
+	protected async showVersions(source: ArtifactDraft): Promise<void> {
+		if (this.source === source) await this.instantiation.createInstance(ArtifactVersionController).show(this.getDocumentTitle(source), this.versions(source));
+	}
 
 	private getDocumentTitle(source: ArtifactDraft): string {
 		return source.title.get() ?? localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(source.kind));

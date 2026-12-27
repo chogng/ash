@@ -23,6 +23,8 @@ import { innerBorders } from '../common/sheetBorders.js';
 import { decimalFormat } from '../common/sheetNumbers.js';
 import { CellFormat, cellName, type CellColors } from '../common/worksheet.js';
 import { cellFormatLabels } from './cellFormats.js';
+import { dropdownLabel } from './dropdownOptions.js';
+import { numberLabels } from './numberLabels.js';
 import type { formatItems } from './sheetActions.js';
 import { sheetBorderMenu, type BorderTool } from './sheetBorderMenu.js';
 import { sheetChartMenu } from './sheetChartMenu.js';
@@ -34,7 +36,7 @@ import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { getNumberMenuItem, sheetNumberMenu } from './sheetNumberMenu.js';
 import { sheetRuleMenu } from './sheetRuleMenu.js';
 import { boldKey, formats, italicKey } from './sheetSelectionActions.js';
-import { getSheetMenuItem, sheetTextActions, sheetTextMenus, type SheetTextAction } from './sheetTextMenu.js';
+import { getSheetMenuItem, sheetTextActions, sheetTextMenus, SheetValueMenu, type SheetTextAction } from './sheetTextMenu.js';
 
 export const sheetNavigationToolbar = new MenuId('sheet.navigation');
 export const filterViewsCommand = 'sheet.filterViews';
@@ -131,13 +133,16 @@ export class SheetToolbar extends Disposable {
 		const precision = mixed ? undefined : decimalFormat(spec, sample, percent);
 		const current = mixed ? undefined : spec ?? (percent ? precision ?? { kind: 'percent' as const, decimals: 0 } : undefined);
 		const { locale, timeZone } = source;
-		const state = JSON.stringify([flags, colors, canAsk, source.sheet.protected, undo, redo, across, down, merged,
+		const locked = editor.selectionProtected;
+		const state = JSON.stringify([flags, colors, canAsk, locked, across, down, merged,
 			inner.horizontal, inner.vertical, source.sheet.gridlines, this.borderTool.stroke, current, precision, !!sample, mixed, locale, timeZone, !!dropdown]);
 		const rules = source.sheet.conditionalFormats;
 		scope.bufferChangeEvents(() => {
 			for (const action of [...lines.rows.actions, ...lines.columns.actions]) {
 				scope.setContext('sessions.' + action.id + '.enabled', action.enabled);
 			}
+			scope.setContext(canUndo.key, undo);
+			scope.setContext(canRedo.key, redo);
 			scope.setContext(canDeleteRow.key, lines.deleteRow.enabled);
 			scope.setContext(canDeleteColumn.key, lines.deleteColumn.enabled);
 		});
@@ -148,14 +153,12 @@ export class SheetToolbar extends Disposable {
 			({ id: 'sheet.' + id, label, tooltip: label, icon, enabled, run });
 		const ask = canAsk ? action('ask', localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), Lxicon.chatSession, () => editor.ask()) : undefined;
 		const updateContext = () => scope.bufferChangeEvents(() => {
-			scope.setContext(editable.key, !source.sheet.protected);
+			scope.setContext(editable.key, !locked);
 			scope.setContext(askAvailable.key, canAsk);
-			scope.setContext(canUndo.key, undo);
-			scope.setContext(canRedo.key, redo);
 			scope.setContext(hasDropdown.key, !!dropdown);
 			for (const [name, , flag] of formats) scope.setContext('sessions.sheet.' + name, !!(flags & flag));
 		});
-		if (source.sheet.protected) {
+		if (locked) {
 			this.textActions = [];
 			this.contextActions = { ask };
 			this.formatting = undefined;
@@ -200,10 +203,6 @@ export class SheetToolbar extends Disposable {
 		const bold = { ...format('bold', Lxicon.bold, CellFormat.Bold), keybinding: boldKey };
 		const italic = { ...format('italic', Lxicon.italic, CellFormat.Italic), keybinding: italicKey };
 		const conditional = sheetRuleMenu(rules ?? [], (kind, index) => editor.editRule(kind, index), next => editor.saveRules(next));
-		this.contextActions = {
-			ask,
-			editing: { conditional, formatting: [bold, italic, underline, strikethrough], clearFormatting },
-		};
 		this.formatting = {
 			align: alignment,
 			textColor: colorMenu('text'),
@@ -222,6 +221,23 @@ export class SheetToolbar extends Disposable {
 				apply: (spec, keepOpen) => editor.setNumberFormat(spec, keepOpen), edit: type => editor.editNumber(type),
 				ask: canAsk ? request => editor.ask(request) : undefined,
 			}),
+		};
+		const automatic = cellFormatLabels.get(CellFormat.Automatic)!;
+		const typeLabel = dropdown ? dropdownLabel : mixed ? '' : current ? numberLabels[current.kind] : automatic;
+		const cellType = new SheetValueMenu('sheet.cellType', localize({ bundle: 'ash.artifacts', key: 'sheetCellType' }, 'Cell type'), Lxicon.dropdown, typeLabel,
+			dropdown ? dropdownCommands(editor.dropdownActions()) : [
+				{ ...action('auto', automatic, Lxicon.alignAutomatic, () => editor.setNumberFormat()), checked: !mixed && !current },
+				{ ...action('text', numberLabels.text, Lxicon.text, () => editor.setNumberFormat({ kind: 'text' })), checked: current?.kind === 'text' },
+				{ ...action('number', numberLabels.number, Lxicon.numberFormat, () => editor.setNumberFormat({ kind: 'number', decimals: 2 })), checked: current?.kind === 'number' },
+				{ ...action('date', numberLabels.date, Lxicon.calendar, () => editor.setNumberFormat({ kind: 'date' })), checked: current?.kind === 'date' },
+				action('dropdown', dropdownLabel, Lxicon.dropdown, () => editor.openDropdown()),
+			]);
+		const { textColor, fillColor, borders, numberFormat } = this.formatting;
+		this.contextActions = {
+			ask, editing: {
+				cellType, conditional, clearFormatting,
+				formatting: Separator.join([bold, italic, underline, strikethrough], [alignment, textColor, fillColor, borders, numberFormat]),
+			},
 		};
 		updateContext();
 		if (this.toolbar.actions instanceof MenuWorkbenchToolBar) this.toolbar.actions.refresh();

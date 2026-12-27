@@ -10,7 +10,7 @@ export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
 
 	protected override createWidget(document: Document, title: string, source: ArtifactDraft): SheetEditorWidget {
 		if (source.kind !== 'sheet') throw new TypeError('Unexpected artifact kind');
-		return this.instantiation.createInstance(SheetEditorWidget, document, title, source, this.artifactEditorToolbar);
+		return this.instantiation.createInstance(SheetEditorWidget, document, title, source, this.artifactEditorToolbar, () => this.showVersions(source));
 	}
 
 	protected override versions(source: ArtifactDraft) {

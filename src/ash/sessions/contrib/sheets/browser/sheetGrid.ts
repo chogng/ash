@@ -21,7 +21,7 @@ import { SheetChartView, type ChartAction } from './sheetChartView.js';
 import { SheetMerges, type SheetRange } from '../common/sheetRanges.js';
 import type { SheetDropdown } from '../common/sheetDropdowns.js';
 import { dropdownValues } from '../common/dropdownValues.js';
-import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, columnWidth, defaultFontSize, getColumnName, rowHeight, type CellAddress, type CellBorders } from '../common/worksheet.js';
+import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, cellProtected, isProtected, columnWidth, defaultFontSize, getColumnName, rowHeight, type CellAddress, type CellBorders } from '../common/worksheet.js';
 import { isNumeric, SheetCalculation } from '../common/sheetFormula.js';
 import { SheetNumbers } from '../common/sheetNumbers.js';
 import { SheetRules } from '../common/sheetRules.js';
@@ -170,6 +170,10 @@ export class SheetGrid extends Disposable {
 	private editing = false;
 	private extraRows = 0;
 	private extraColumns = 0;
+	private frozenRows = 0;
+	private frozenColumns = 0;
+	private scrollX = 0;
+	private scrollY = 0;
 
 	constructor(
 		private readonly document: Document,
@@ -203,13 +207,13 @@ export class SheetGrid extends Disposable {
 		const { columnLayout, layout, list } = this;
 		this.columnHeaders = this._register(new SplitView<number>(header, {
 			orientation: Orientation.HORIZONTAL,
-			getRenderRange: () => this.viewport.columns,
+			getRenderRange: () => ({ ...this.viewport.columns, pinned: this.frozenColumns }),
 			independentLayout: {
 				get viewCount() { return columnLayout.columnCount; },
 				get readOnly() { return !!order || !!source.sheet.protected; },
 				minimumSize: columnWidth.min, maximumSize: columnWidth.max, defaultSize: columnWidth.default,
 				getViewSize: index => columnLayout.columnWidth(index),
-				getViewOffset: index => columnLayout.columnOffset(index),
+				getViewOffset: index => columnLayout.columnOffset(index) + (index < this.frozenColumns ? this.scrollX : 0),
 				setViewSize: (index, width) => columnLayout.setColumnWidth(index, width),
 				createView: index => this.createHeader('column', index),
 				getSashLabel: index => localize({ bundle: 'ash.artifacts', key: 'columnWidth' }, 'Column {0} width', getColumnName(index)),
@@ -217,13 +221,13 @@ export class SheetGrid extends Disposable {
 		}));
 		this.rowHeaders = this._register(new SplitView<number>(this.canvas, {
 			orientation: Orientation.VERTICAL,
-			getRenderRange: () => this.viewport.rows,
+			getRenderRange: () => ({ ...this.viewport.rows, pinned: this.frozenRows }),
 			independentLayout: {
 				get viewCount() { return list.geometry.count; },
 				get readOnly() { return !!order || !!source.sheet.protected; },
 				minimumSize: rowHeight.min, maximumSize: rowHeight.max, defaultSize: rowHeight.default,
 				getViewSize: index => layout.rowSize(index),
-				getViewOffset: index => layout.offset(index),
+				getViewOffset: index => layout.offset(index) + (index < this.frozenRows ? this.scrollY : 0),
 				setViewSize: (index, height) => layout.previewHeight(index, height),
 				resetViewSize: index => layout.previewHeight(index, undefined),
 				createView: index => this.createHeader('row', index),
@@ -347,12 +351,14 @@ export class SheetGrid extends Disposable {
 			const { clientWidth, clientHeight, scrollLeft, scrollTop } = this.element;
 			// Exclude the frozen headers and leave room for floating actions.
 			const merge = this.merges.at(reveal.row, reveal.column);
+			const width = this.columnLayout.columnOffset(this.frozenColumns);
+			const height = this.layout.offset(this.frozenRows);
 			const position = this.grid.reveal(this.list.geometry, {
-				left: scrollLeft, top: scrollTop, width: clientWidth - gutter,
-				height: clientHeight - rowHeight.default - Math.min(72, clientHeight / 3),
+				left: scrollLeft + width, top: scrollTop + height, width: clientWidth - gutter - width,
+				height: clientHeight - height - rowHeight.default - Math.min(72, clientHeight / 3),
 			}, reveal.row, reveal.column, merge?.bottom, merge?.right);
-			if (position.top !== scrollTop) this.element.scrollTop = position.top;
-			if (position.left !== scrollLeft) this.element.scrollLeft = position.left;
+			if (reveal.row >= this.frozenRows && position.top !== scrollTop + height) this.element.scrollTop = position.top - height;
+			if (reveal.column >= this.frozenColumns && position.left !== scrollLeft + width) this.element.scrollLeft = position.left - width;
 		}
 		this.render();
 	}
@@ -382,10 +388,21 @@ export class SheetGrid extends Disposable {
 		}
 	}
 
+	/** Leave at least one scrollable cell and never split a merged cell between panes. */
+	canFreeze(rows: number, columns: number): boolean {
+		if (rows && (rows >= this.rowCount || this.layout.offset(rows) + rowHeight.default * 2 + 72 > this.element.clientHeight)) return false;
+		if (columns && (columns >= this.columnCount || this.columnLayout.columnOffset(columns) + gutter + columnWidth.min > this.element.clientWidth)) return false;
+		return !this.source.sheet.merges?.some(({ top, bottom, left, right }) =>
+			top < rows && rows <= bottom || left < columns && columns <= right);
+	}
+
 	private size(): void {
 		this.layout.resize(this.rowCount);
 		this.layout.reflow();
 		this.columnLayout.setColumns(this.columnCount, columnWidth.default);
+		const frozen = !this.order && this.source.sheet.frozen;
+		this.frozenRows = frozen && this.canFreeze(frozen.rows, 0) ? frozen.rows : 0;
+		this.frozenColumns = frozen && this.canFreeze(0, frozen.columns) ? frozen.columns : 0;
 		this.canvas.style.width = (gutter + this.grid.width) + 'px';
 		this.canvas.style.height = (this.list.contentHeight + rowHeight.default + 76) + 'px';
 		this.element.setAttribute('aria-rowcount', String(this.rowCount + 1));
@@ -410,6 +427,7 @@ export class SheetGrid extends Disposable {
 			layout: () => {
 				const { top, bottom, left, right } = this.range;
 				const selected = row ? index >= top && index <= bottom : index >= left && index <= right;
+				label.classList.toggle('frozen', index < (row ? this.frozenRows : this.frozenColumns));
 				label.classList.toggle('selected', (!this.selectedLine || this.selectedLine === axis) && selected);
 				label.setAttribute('aria-selected', String(this.selectedLine === axis && index === this.active[axis]));
 			},
@@ -440,19 +458,37 @@ export class SheetGrid extends Disposable {
 	render(): void {
 		this.size();
 		const readOnly = !!this.order || !!this.source.sheet.protected;
+		const selectionLocked = readOnly || isProtected(this.source.sheet, this.range);
 		const { scrollLeft, scrollTop, clientWidth, clientHeight } = this.element;
+		this.scrollX = scrollLeft;
+		this.scrollY = scrollTop;
+		const width = this.columnLayout.columnOffset(this.frozenColumns);
+		const height = this.layout.offset(this.frozenRows);
 		const viewport = this.grid.visible(this.list.geometry, {
-			left: scrollLeft, top: scrollTop, width: clientWidth, height: clientHeight,
+			left: scrollLeft + width, top: scrollTop + height, width: clientWidth - width, height: clientHeight - height,
 		}, { rows: 1, trailingWidth: columnWidth.default });
 		this.viewport = viewport;
 		const { columns } = viewport;
 		this.columnHeaders.layout(this.grid.width, rowHeight.default);
 		const { top, left, bottom, right } = this.range;
 		const merges = this.merges;
-		const visible = this.grid.cells(viewport, (row, column) => merges.at(row, column));
+		const span = (row: number, column: number) => merges.at(row, column);
+		const visible = this.grid.cells(viewport, span);
+		// Keep the fixed strips mounted without rendering the gap to a distant viewport.
+		const add = (window: GridWindow) => {
+			for (const [row, cells] of this.grid.cells(window, span)) {
+				const existing = visible.get(row);
+				if (existing) for (const column of cells) existing.add(column);
+				else visible.set(row, cells);
+			}
+		};
+		const rows = { start: 0, end: this.frozenRows }, cols = { start: 0, end: this.frozenColumns };
+		if (rows.end) add({ rows, columns });
+		if (cols.end) add({ rows: viewport.rows, columns: cols });
+		if (rows.end && cols.end) add({ rows, columns: cols });
 		// Text can spill into the viewport from the nearest occupied cell on either side.
-		for (let r = viewport.rows.start; r < viewport.rows.end; r++) {
-			const cells = visible.get(r)!;
+		for (const [r, cells] of visible) {
+			if (r >= this.frozenRows && (r < viewport.rows.start || r >= viewport.rows.end)) continue;
 			const occupied = this.occupiedColumns(r);
 			const before = occupied[findFirstIdxMonotonousOrArrLen(occupied, c => c >= columns.start) - 1];
 			const after = occupied[findFirstIdxMonotonousOrArrLen(occupied, c => c >= columns.end)];
@@ -468,6 +504,8 @@ export class SheetGrid extends Disposable {
 		const gaps: [OverflowText, OverflowText][] = [];
 		for (const [r, cells] of visible) {
 			const row = this.rows.get(r)!;
+			row.element.classList.toggle('frozen', r < this.frozenRows);
+			row.element.style.translate = r < this.frozenRows ? '0 ' + scrollTop + 'px' : '';
 			const selectedRow = r >= top && r <= bottom;
 			const sourceRow = this.sourceRow(r);
 			const lists = this.dropdowns.get(sourceRow);
@@ -478,7 +516,7 @@ export class SheetGrid extends Disposable {
 				}
 			}
 			let previous: OverflowText | undefined;
-			for (const c of cells) {
+			for (const c of this.frozenColumns ? [...cells].sort((a, b) => a - b) : cells) {
 				const input = row.inputs.get(c) ?? this.makeCell(row, { row: r, column: c });
 				const cell = input.parentElement!;
 				const active = this.active.row === r && this.active.column === c;
@@ -494,6 +532,14 @@ export class SheetGrid extends Disposable {
 					}));
 					else cell.querySelector('.ash-sheet-comment-pin')?.remove();
 				}
+				const link = !this.order && this.source.sheet.links?.[key];
+				cell.classList.toggle('linked', !!link);
+				if (link) input.title = link;
+				else input.removeAttribute('title');
+				cell.classList.toggle('frozen', c < this.frozenColumns);
+				cell.style.translate = c < this.frozenColumns ? scrollLeft + 'px' : '';
+				cell.classList.toggle('freeze-bottom', r + 1 === this.frozenRows);
+				cell.classList.toggle('freeze-right', c + 1 === this.frozenColumns);
 				const flags = this.source.sheet.formats[key] ?? 0;
 				const colors = this.source.sheet.colors?.[key];
 				const conditional = this.rules?.style(sourceRow, c);
@@ -511,7 +557,8 @@ export class SheetGrid extends Disposable {
 				const formatted = !editing && !dropdown && spec ? this.numbers.display(base, spec) : undefined;
 				const value = formatted ?? base;
 				if (input.value !== value) input.value = value;
-				if (input.readOnly !== readOnly) input.readOnly = readOnly;
+				const locked = active ? selectionLocked : readOnly || cellProtected(this.source.sheet, { row: sourceRow, column: c });
+				if (input.readOnly !== locked) input.readOnly = locked;
 				input.tabIndex = active ? 0 : -1;
 				const merge = merges.at(r, c);
 				cell.classList.toggle('merged', !!merge);
@@ -541,7 +588,7 @@ export class SheetGrid extends Disposable {
 				cell.classList.toggle('in-range', selected && !active);
 				cell.classList.toggle('active', active);
 				cell.classList.toggle('dynamic-input', !!this.source.sheet.dynamic?.inputs[key]);
-				if (!readOnly && active && !editing && !this.selectedLine && top === bottom && left === right) {
+				if (!locked && active && !editing && !this.selectedLine && top === bottom && left === right) {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();
 				cell.classList.toggle('editing', editing);
@@ -605,7 +652,7 @@ export class SheetGrid extends Disposable {
 		for (const [r, row] of this.rows) {
 			// An offscreen editor or merged cell can outlive its virtual row header.
 			const id = this.rowHeaderPrefix + r;
-			if (r >= viewport.rows.start && r < viewport.rows.end || focused?.id === id) row.element.setAttribute('aria-owns', id);
+			if (r < this.frozenRows || r >= viewport.rows.start && r < viewport.rows.end || focused?.id === id) row.element.setAttribute('aria-owns', id);
 			else row.element.removeAttribute('aria-owns');
 			row.element.style.setProperty('--ash-sheet-row', this.layout.height(r) + 'px');
 			const cells = visible.get(r);

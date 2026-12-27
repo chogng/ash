@@ -18,8 +18,20 @@ export function validSheetRange(value: unknown, limit: number): value is SheetRa
 
 export type MergeMode = 'all' | 'horizontal' | 'vertical' | 'unmerge';
 
-function intersects(a: SheetRange, b: SheetRange): boolean {
+export function intersects(a: SheetRange, b: SheetRange): boolean {
 	return a.top <= b.bottom && b.top <= a.bottom && a.left <= b.right && b.left <= a.right;
+}
+
+/** Keep only the parts of an existing protection outside the unlocked selection. */
+export function subtractRange(range: SheetRange, selection: SheetRange): SheetRange[] {
+	if (!intersects(range, selection)) return [range];
+	const result: SheetRange[] = [];
+	if (range.top < selection.top) result.push({ ...range, bottom: selection.top - 1 });
+	if (range.bottom > selection.bottom) result.push({ ...range, top: selection.bottom + 1 });
+	const top = Math.max(range.top, selection.top), bottom = Math.min(range.bottom, selection.bottom);
+	if (range.left < selection.left) result.push({ top, bottom, left: range.left, right: selection.left - 1 });
+	if (range.right > selection.right) result.push({ top, bottom, left: selection.right + 1, right: range.right });
+	return result;
 }
 
 function multiple(range: SheetRange): boolean {

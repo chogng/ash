@@ -135,6 +135,43 @@ suite('TabList incremental updates', () => {
 		}
 	});
 
+	test('custom tab controls stay mounted across activation and rename until their tab is removed', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			const mounted: string[] = [], disposed: string[] = [], activated: string[] = [];
+			using tabs = new TabList<string>(dom.window.document.body, {
+				ariaLabel: 'Documents', onActivate: id => activated.push(id),
+				renderTab(container, button, action, store) {
+					mounted.push(action.id);
+					container.append(button);
+					store.add(toDisposable(() => disposed.push(action.id)));
+					return () => { button.dataset.selectedLabel = action.checked ? action.label : ''; };
+				},
+			});
+			const first = tab('first'), second = tab('second');
+			tabs.setTabs([first, second], first.id);
+			tabs.focusSelected();
+			const button = tabs.element.querySelector<HTMLButtonElement>('#first-tab')!;
+			assert.equal(button.dataset.selectedLabel, 'first');
+			assert.equal(button.getAttribute('aria-controls'), 'first-panel');
+			button.dispatchEvent(keyboardEvent(dom.window, 'ArrowRight'));
+			const next = tabs.element.querySelector<HTMLButtonElement>('#second-tab')!;
+			next.click();
+			assert.deepEqual(activated, [second.id]);
+			tabs.setTabs([first, second], second.id);
+			tabs.setTabs([first, { ...second, label: 'Renamed' }], second.id);
+			assert.equal(dom.window.document.activeElement, next);
+			assert.equal(button.dataset.selectedLabel, '');
+			assert.equal(next.dataset.selectedLabel, 'Renamed');
+			assert.deepEqual(mounted, [first.id, second.id]);
+			assert.deepEqual(disposed, []);
+			tabs.setTabs([second], second.id);
+			assert.deepEqual(disposed, [first.id]);
+		} finally {
+			dom.window.close();
+		}
+	});
+
 	test('removing the focused primary action returns focus to its tab', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

@@ -35,6 +35,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	private dropdown: DropdownMenu | undefined;
 	private readonly indicator: 'automatic' | 'visible';
 	private readonly compactIndicator: boolean;
+	private readonly indicatorOnly: boolean;
 	private readonly menuWidth: IContextMenuDelegate['menuWidth'];
 
 	constructor(
@@ -50,6 +51,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		this.indicator = options.indicator ?? 'automatic';
 		this.menuWidth = options.menuWidth;
 		this.compactIndicator = !!options.compactIndicator;
+		this.indicatorOnly = !!options.iconOnly && !action.icon;
 	}
 
 	override render(container: HTMLElement): void {
@@ -57,7 +59,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			throw new Error(`Action view item is already rendered: ${this.action.id}`);
 		}
 		const button = this.createButton(container, {
-			label: this.action.label,
+			label: this.indicatorOnly ? '' : this.action.label,
 			icon: this.action.icon,
 			ariaLabel: this.action.label,
 			enabled: this.action.enabled,
@@ -107,7 +109,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 
 	setLabel(label: string, ariaLabel = label, description?: string): void {
 		if (!this.button) return;
-		this.button.setLabel(label, description);
+		if (!this.indicatorOnly) this.button.setLabel(label, description);
 		this.button.element.setAttribute('aria-label', ariaLabel);
 	}
 

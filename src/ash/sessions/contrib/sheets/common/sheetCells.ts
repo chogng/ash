@@ -10,12 +10,16 @@ export function isNumeric(text: string): boolean {
 	return numeric.test(text.trim()) && Number.isFinite(Number(text));
 }
 
-export function setTableCells(cells: string[][], row: number, column: number, values: readonly (readonly string[])[]): void {
+export function setTableCells(cells: string[][], row: number, column: number, values: readonly (readonly string[])[], changes?: CellAddress[]): void {
 	const width = Math.max(cells[0].length, column + values.reduce((width, line) => Math.max(width, line.length), 0));
 	while (cells.length < row + values.length) cells.push(Array<string>(cells[0].length).fill(''));
-	for (const line of cells) while (line.length < width) line.push('');
+	if (width > cells[0].length) for (const line of cells) while (line.length < width) line.push('');
 	for (const [offset, line] of values.entries()) {
-		for (const [cell, value] of line.entries()) cells[row + offset][column + cell] = value;
+		for (const [cell, value] of line.entries()) {
+			if (cells[row + offset][column + cell] === value) continue;
+			cells[row + offset][column + cell] = value;
+			changes?.push({ row: row + offset, column: column + cell });
+		}
 	}
 }
 

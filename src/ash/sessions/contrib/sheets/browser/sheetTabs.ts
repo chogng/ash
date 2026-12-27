@@ -1,7 +1,8 @@
+import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
-import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
-import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { TabList, type TabListOptions } from '../../../../base/browser/ui/tablist/tabList.js';
+import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../base/common/keybindings.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -61,15 +62,16 @@ export class SheetTabs extends Disposable {
 		}));
 		toolbar.setActions([{ ...add, icon: Lxicon.add }]);
 		this.tabs = this._register(new TabList<number>(footer, {
-			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), revealOnResize: true,
+			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), presentation: 'inset', revealOnResize: true,
 			onActivate: index => host.activate(index),
+			renderTab: this.renderTab,
 		}));
 		const menu = (event: MouseEvent | KeyboardEvent) => {
 			if (this.readOnly) return;
 			const tab = (event.target as HTMLElement).closest<HTMLElement>('.ash-tab:not(.renaming)');
 			if (!tab) return;
 			stopEvent(event);
-			this.showMenu(tab, event.type !== 'contextmenu');
+			this.showMenu(tab, { autoSelectFirstItem: event.type !== 'contextmenu', getActions: () => this.tabActions(tab) });
 		};
 		this._register(addDisposableListener(this.tabs.element, 'contextmenu', menu));
 		this._register(addDisposableListener(this.tabs.element, 'keydown', event => {
@@ -97,26 +99,41 @@ export class SheetTabs extends Disposable {
 		const state = JSON.stringify([activeSheet, this.readOnly, ...sheets.map(sheet => [sheet.name, sheet.hidden, sheet.protected, sheet.tabColor, !!sheet.dynamic])]);
 		if (state === this.state) return;
 		this.state = state;
-		const label = localize({ bundle: 'ash.artifacts', key: 'sheetTabMenu' }, 'Sheet actions for {0}', sheets[activeSheet].name);
-		const menu: IAction = {
-			id: 'sheet.tabMenu', label, tooltip: label, icon: Lxicon.chevronDown, enabled: true,
-			run: () => {
-				const tab = this.tabs.element.querySelector<HTMLElement>('.ash-tab.checked');
-				if (tab) this.showMenu(tab, true);
-			},
-		};
 		this.tabs.setTabs(sheets.flatMap((sheet, index) => sheet.hidden ? [] : [{
 			id: String(index), label: sheet.name, value: index, tabId: 'sheet-' + id + '-' + index,
 			icon: sheet.protected ? Lxicon.lock : sheet.dynamic ? Lxicon.chart : undefined,
 			ariaDescription: sheet.protected ? localize({ bundle: 'ash.artifacts', key: 'sheetProtected' }, 'Protected sheet') : undefined,
-			primaryAction: !this.readOnly && index === activeSheet ? menu : undefined,
 		}]), String(activeSheet));
-		for (const tab of this.tabs.element.querySelectorAll<HTMLElement>('.ash-tab')) {
-			const color = sheets[Number(tab.dataset.actionId)].tabColor;
-			tab.style.boxShadow = color ? 'inset 0 -3px ' + color : '';
-			tab.querySelector('.ash-tab-actions button')?.setAttribute('aria-haspopup', 'menu');
-		}
 	}
+
+	private readonly renderTab: NonNullable<TabListOptions<number>['renderTab']> = (tab, button, action, store) => {
+		const menu = store.add(new Action('sheet.tabMenu'));
+		const split = store.add(new DropdownWithPrimaryActionViewItem(action, menu,
+			() => this.tabActions(tab),
+			{
+				showContextMenu: request => this.showMenu(tab, {
+					...request, focusRestore: button === button.ownerDocument.activeElement ? button : request.dropdownTrigger,
+				})
+			},
+			{ primaryButton: button, iconOnly: true, separateButtons: true, highlightChecked: true, openMenuOnVerticalArrows: true },
+		));
+		split.render(tab);
+		let name: string | undefined;
+		let color: string | undefined;
+		return () => {
+			menu.enabled = action.checked === true && !this.readOnly;
+			if (name !== action.label) {
+				name = action.label;
+				menu.label = localize({ bundle: 'ash.artifacts', key: 'sheetTabMenu' }, 'Sheet actions for {0}', name);
+				menu.tooltip = name;
+			}
+			const sheet = this.source.sheets[Number(action.id)];
+			if (color !== sheet.tabColor) {
+				color = sheet.tabColor;
+				tab.style.boxShadow = color ? 'inset 0 -3px ' + color : '';
+			}
+		};
+	};
 
 	private addActions(): IAction[] {
 		const hidden = this.source.sheets.flatMap((sheet, index) => sheet.hidden ? [{
@@ -134,7 +151,19 @@ export class SheetTabs extends Disposable {
 		], hidden.length ? [new SubmenuAction('sheet.show', localize({ bundle: 'ash.artifacts', key: 'unhideSheet' }, 'Unhide Sheet'), hidden)] : []);
 	}
 
-	private showMenu(tab: HTMLElement, autoSelectFirstItem: boolean): void {
+	private showMenu(tab: HTMLElement, request: Omit<IContextMenuDelegate, 'getAnchor'>): void {
+		const trigger = request.dropdownTrigger ?? tab.querySelector<HTMLElement>('.ash-split-action-dropdown button:enabled');
+		this.menus.showContextMenu({
+			...request,
+			getAnchor: () => tab, anchorPosition: AnchorPosition.Above,
+			menuTarget: { element: tab, getExpandedTrigger: () => trigger },
+			getMenuClassName: () => 'ash-sheet-menu', submenuClassName: 'ash-sheet-menu',
+			iconPlacement: 'leading-with-trailing-check',
+			getCheckedActionsRepresentation: () => 'radio',
+		});
+	}
+
+	private tabActions(tab: HTMLElement): IAction[] {
 		const sheet = this.source.sheets[Number(tab.dataset.actionId)];
 		const canHide = this.source.canHideSheet(sheet);
 		const change = (run: () => void) => {
@@ -151,25 +180,17 @@ export class SheetTabs extends Disposable {
 		};
 		const protection = sheet.protected ? localize({ bundle: 'ash.artifacts', key: 'unprotectSheet' }, 'Unprotect Sheet')
 			: localize({ bundle: 'ash.artifacts', key: 'protectSheet' }, 'Protect Sheet');
-		const trigger = tab.querySelector<HTMLElement>('.ash-tab-actions button');
-		this.menus.showContextMenu({
-			getAnchor: () => tab, anchorPosition: AnchorPosition.Above,
-			menuTarget: { element: tab, getExpandedTrigger: () => trigger },
-			getMenuClassName: () => 'ash-sheet-menu', submenuClassName: 'ash-sheet-menu',
-			autoSelectFirstItem, iconPlacement: 'leading-with-trailing-check',
-			getCheckedActionsRepresentation: () => 'radio',
-			getActions: () => Separator.join([
-				{ id: 'sheet.duplicate', label: localize({ bundle: 'ash.artifacts', key: 'duplicateSheet' }, 'Duplicate'), icon: Lxicon.copy, tooltip: '', enabled: true, run: () => change(() => this.source.duplicateSheet(sheet)) },
-			], [
-				{ id: 'sheet.protect', label: protection, icon: Lxicon.lock, tooltip: '', enabled: true, run: () => change(() => this.source.toggleProtection(sheet)) },
-				{ id: 'sheet.hide', label: localize({ bundle: 'ash.artifacts', key: 'hideSheet' }, 'Hide Sheet'), icon: Lxicon.eye, tooltip: '', enabled: canHide, run: () => change(() => this.source.hideSheet(sheet)) },
-			], [
-				{ id: 'sheet.rename', label: localize({ bundle: 'ash.artifacts', key: 'renameSheetAction' }, 'Rename Sheet…'), icon: Lxicon.edit, tooltip: '', enabled: !sheet.protected, run: () => this.rename(tab, sheet) },
-				new SubmenuAction('sheet.tabColor', localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color'),
-					sheetColorActions('tab', () => sheet.tabColor?.toLowerCase(), apply, customize), Lxicon.symbolColor),
-				{ id: 'sheet.delete', label: localize({ bundle: 'ash.artifacts', key: 'deleteSheetAction' }, 'Delete Sheet…'), icon: Lxicon.trash, tooltip: '', destructive: true, enabled: canHide && !sheet.protected, run: () => this.deleteSheet(sheet) },
-			]),
-		});
+		return Separator.join([
+			{ id: 'sheet.duplicate', label: localize({ bundle: 'ash.artifacts', key: 'duplicateSheet' }, 'Duplicate'), icon: Lxicon.copy, tooltip: '', enabled: true, run: () => change(() => this.source.duplicateSheet(sheet)) },
+		], [
+			{ id: 'sheet.protect', label: protection, icon: Lxicon.lock, tooltip: '', enabled: true, run: () => change(() => this.source.toggleProtection(sheet)) },
+			{ id: 'sheet.hide', label: localize({ bundle: 'ash.artifacts', key: 'hideSheet' }, 'Hide Sheet'), icon: Lxicon.eye, tooltip: '', enabled: canHide, run: () => change(() => this.source.hideSheet(sheet)) },
+		], [
+			{ id: 'sheet.rename', label: localize({ bundle: 'ash.artifacts', key: 'renameSheetAction' }, 'Rename Sheet…'), icon: Lxicon.edit, tooltip: '', enabled: !sheet.protected, run: () => this.rename(tab, sheet) },
+			new SubmenuAction('sheet.tabColor', localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color'),
+				sheetColorActions('tab', () => sheet.tabColor?.toLowerCase(), apply, customize), Lxicon.symbolColor),
+			{ id: 'sheet.delete', label: localize({ bundle: 'ash.artifacts', key: 'deleteSheetAction' }, 'Delete Sheet…'), icon: Lxicon.trash, tooltip: '', destructive: true, enabled: canHide && !sheet.protected, run: () => this.deleteSheet(sheet) },
+		]);
 	}
 
 	private rename(tab: HTMLElement, sheet: Worksheet): void {

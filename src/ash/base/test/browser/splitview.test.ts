@@ -332,7 +332,7 @@ test('SplitView delegates independent resizing to sparse measurements and never 
 	try {
 		const columns = new GridColumnLayout();
 		columns.setColumns(1_000_000, 100);
-		let range = { start: 0, end: 3 };
+		let range: { start: number; end: number; pinned?: number; } = { start: 0, end: 3 };
 		let readOnly = false;
 		let created = 0;
 		let reads = 0;
@@ -384,6 +384,13 @@ test('SplitView delegates independent resizing to sparse measurements and never 
 		window.dispatchEvent(pointerEvent(window, 'pointerup', 35));
 		assert.deepEqual(changes, [0]);
 		assert.ok(!first.isConnected);
+		assert.equal(split.el.querySelectorAll('.ash-sash').length, 2);
+		range = { ...range, pinned: 2 };
+		split.refreshRenderRange();
+		assert.deepEqual([...split.el.querySelectorAll('.ash-split-view-pane')].map(pane => pane.textContent), ['0', '1', '999998', '999999']);
+		assert.equal(split.el.querySelectorAll('.ash-sash').length, 4);
+		range = { start: 999_998, end: 1_000_000 };
+		split.refreshRenderRange();
 		assert.equal(split.el.querySelectorAll('.ash-sash').length, 2);
 		const last = split.sashes[999_999]!.element;
 		assert.equal(last.getAttribute('aria-label'), 'Width 999999');

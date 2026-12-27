@@ -11,7 +11,7 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { ArtifactDraftEditor } from '../../artifact/browser/artifactDraftEditor.js';
 import { cellFormatLabels, colorLabels } from './cellFormats.js';
 import { dropdownLabel } from './dropdownOptions.js';
-import { askAvailable, canDeleteColumn, canDeleteRow, canRedo, canUndo, dynamicFocus, editing, hasDropdown, sheet, sheetGridActive } from './sheetContextKeys.js';
+import { askAvailable, canDeleteColumn, canDeleteRow, canRedo, canUndo, historyFocus, editing, hasDropdown, sheet, sheetGridActive } from './sheetContextKeys.js';
 import { SheetEditorWidget } from './sheetEditorWidget.js';
 import { formats, tableDeleteCommands, tableInsertCommands } from './sheetSelectionActions.js';
 
@@ -68,16 +68,16 @@ export function registerSheetActions(): void {
 	}
 	const menu = (group: string, order: number, when = editing) => ({ id: Menus.ArtifactFloatingToolbar, group, order, when });
 	registerSheetAction({
-		id: 'sheet.undo', title: localize({ bundle: 'ash.artifacts', key: 'undoSheet' }, 'Undo'), icon: Lxicon.redo,
-		menu: menu('navigation_1', 0, sheet), precondition: ContextKeyExpr.and(sheetGridActive, canUndo.isEqualTo(true)),
-		keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true })), when: dynamicFocus.isEqualTo(true), priority: 1000 },
+		id: 'sheet.undo', title: localize({ bundle: 'ash.artifacts', key: 'undoSheet' }, 'Undo'),
+		precondition: ContextKeyExpr.and(sheetGridActive, canUndo.isEqualTo(true)),
+		keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true })), when: historyFocus.isEqualTo(true), priority: 1000 },
 	}, editor => editor.undo());
 	registerSheetAction({
-		id: 'sheet.redo', title: localize({ bundle: 'ash.artifacts', key: 'redoSheet' }, 'Redo'), icon: Lxicon.redo,
-		menu: menu('navigation_1', 1, sheet), precondition: ContextKeyExpr.and(sheetGridActive, canRedo.isEqualTo(true)),
+		id: 'sheet.redo', title: localize({ bundle: 'ash.artifacts', key: 'redoSheet' }, 'Redo'),
+		precondition: ContextKeyExpr.and(sheetGridActive, canRedo.isEqualTo(true)),
 		keybinding: {
 			primary: Keybinding.single(logicalKey('z', { primaryKey: true, shiftKey: true })),
-			secondary: [Keybinding.single(logicalKey('y', { primaryKey: true }))], when: dynamicFocus.isEqualTo(true), priority: 1000
+			secondary: [Keybinding.single(logicalKey('y', { primaryKey: true }))], when: historyFocus.isEqualTo(true), priority: 1000
 		},
 	}, editor => editor.redo());
 	for (const [order, [name, icon, flag]] of formats.entries()) {

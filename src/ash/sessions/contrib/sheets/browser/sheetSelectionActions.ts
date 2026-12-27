@@ -3,13 +3,14 @@ import { Keybinding, logicalKey, resolveKeybinding } from '../../../../base/comm
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import { CellFormat, type CellAddress } from '../common/worksheet.js';
+import { canDeleteLines, CellFormat, type CellAddress } from '../common/worksheet.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
 
 export type TableClipboardAction = 'cut' | 'copy' | 'paste';
 
 export const tableShortcut = (key: string, shiftKey = false) => resolveKeybinding(Keybinding.single(logicalKey(key, { primaryKey: true, shiftKey })));
 
+export const commentKey = resolveKeybinding(Keybinding.single(logicalKey('m', { primaryKey: true, altKey: true })));
 export const boldKey = tableShortcut('b');
 export const italicKey = tableShortcut('i');
 
@@ -70,7 +71,7 @@ export function sheetLineActions(editor: SheetEditorWidget): SheetLineActions {
 		const { id, title: label, icon } = tableDeleteCommands[axis];
 		const enabled = () => {
 			const length = axis === 'row' ? source.rows.length : source.columnCount;
-			return !source.sheet.protected && length > 1 && activeCell.get()[axis] < length;
+			return length > 1 && activeCell.get()[axis] < length && canDeleteLines(source.sheet, axis, activeCell.get()[axis], 1);
 		};
 		return {
 			id, label, icon, tooltip: '', destructive: true,

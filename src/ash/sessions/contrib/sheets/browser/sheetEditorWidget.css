@@ -397,6 +397,32 @@
 	background: var(--ash-sheet-highlight);
 }
 
+/* Keep the top-left intersection above the scrolled rows' frozen columns. */
+.ash-sheet-row.frozen {
+	z-index: 3;
+	background-color: var(--ash-sheet-surface);
+}
+
+.ash-sheet-grid .ash-sheet-cell.frozen,
+.ash-sheet-header .ash-split-view-pane:has(.frozen),
+.ash-sheet-row-headers .ash-split-view-pane:has(.frozen) {
+	z-index: 2;
+	background-color: var(--ash-sheet-surface);
+}
+
+.ash-sheet-cell.freeze-bottom {
+	border-bottom: 2px solid var(--ash-description-foreground);
+}
+
+.ash-sheet-cell.freeze-right {
+	border-inline-end: 2px solid var(--ash-description-foreground);
+}
+
+.ash-sheet-cell.linked .ash-sheet-text {
+	color: var(--ash-textLink-foreground);
+	text-decoration: underline;
+}
+
 .ash-sheet-grid.hide-comment-pins .ash-sheet-comment-pin {
 	display: none;
 }
@@ -681,10 +707,6 @@
 	padding-inline: var(--ash-spacing-size100);
 }
 
-.ash-sheet-tools .ash-action-view-item:first-child .ash-icon-redo {
-	transform: scaleX(-1);
-}
-
 .ash-sheet-tools :is(.ash-icon-text-color, .ash-icon-fill-color) {
 	border-radius: var(--ash-cornerRadius-small);
 	outline: var(--ash-strokeThickness) solid
@@ -866,9 +888,7 @@
 	gap: var(--ash-spacing-size40);
 	padding-inline: var(--ash-spacing-size100);
 	background: var(--ash-sheet-chrome);
-	--ash-split-action-dropdown-width: calc(
-		var(--ash-lxiconFontSize-compact) + 2 * var(--ash-spacing-size20)
-	);
+	--ash-split-action-dropdown-width: var(--ash-spacing-size160);
 	border-top: var(--ash-strokeThickness) solid var(--ash-sheet-line);
 }
 
@@ -878,7 +898,9 @@
 }
 
 .ash-sheet-footer .ash-tab-list {
-	--ash-tab-height: 35px;
+	--ash-tab-height: var(--ash-toolbar-actionSize);
+	--ash-tabList-contentInset: 0px;
+	--ash-tab-list-item-radius: var(--ash-button-border-radius);
 	container-type: inline-size;
 	flex: 1;
 	min-width: 0;
@@ -886,76 +908,27 @@
 
 .ash-sheet-footer .ash-tab {
 	--ash-input-box-text-inset: var(--ash-spacing-size80);
-	font-weight: var(--ash-fontWeight-semiBold);
-	box-sizing: border-box;
+	--ash-tabList-itemContentInset: var(--ash-input-box-text-inset);
+	--ash-split-action-checked-background: var(--ash-tab-surface);
+	margin-inline: var(--ash-spacing-size20);
 	max-width: min(180px, 100cqi);
-	padding-inline: var(--ash-spacing-size20);
-	gap: var(--ash-spacing-size20);
-	color: var(--ash-description-foreground);
 }
 
-.ash-sheet-footer .ash-tab.checked {
-	color: var(--ash-foreground);
-	background: transparent;
-}
-
-.ash-sheet-footer .ash-tab-label,
-.ash-sheet-footer .ash-tab-actions {
-	height: var(--ash-toolbar-actionSize);
-	border-radius: var(--ash-button-border-radius);
-	background: var(--ash-tab-surface, transparent);
-}
-
-.ash-sheet-footer .ash-tab-label {
-	--ash-icon-label-text-overflow: ellipsis;
-	padding-inline: var(--ash-input-box-text-inset);
-	overflow: hidden;
-	white-space: nowrap;
-}
-
-.ash-sheet-footer .ash-tab-actions .ash-button.icon-only {
-	width: var(--ash-split-action-dropdown-width);
-	min-width: var(--ash-split-action-dropdown-width);
-	flex-basis: var(--ash-split-action-dropdown-width);
-
-	.ash-icon {
-		width: var(--ash-lxiconFontSize-compact);
-		height: var(--ash-lxiconFontSize-compact);
-		font-size: var(--ash-lxiconFontSize-compact);
-	}
-}
-
-.ash-sheet-footer .ash-tab:is(:hover, .ash-context-menu-target) {
-	--ash-tab-surface: var(--ash-toolbar-hoverBackground);
-}
-
-.ash-sheet-footer .ash-tab.checked .ash-tab-label:hover {
-	background-image: linear-gradient(
-		var(--ash-toolbar-hoverBackground) 0 100%
-	);
-}
-
-.ash-sheet-footer .ash-tab.checked > :is(.ash-tab-label, .ash-tab-actions) {
-	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
-		var(--ash-contrastBorder, transparent);
-}
-
-.ash-sheet-footer .ash-tab-label:focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
+.ash-sheet-footer .ash-tab .ash-split-action-dropdown:has(> button:disabled) {
+	display: none;
 }
 
 /* Keep the tab's footprint so typing a longer name never moves adjacent tabs. */
 .ash-sheet-footer
 	.ash-tab.renaming
-	:is(.ash-tab-label, .ash-tab-actions, .ash-tab-primary-action) {
+	> :is(.ash-split-action-primary, .ash-split-action-dropdown) {
 	visibility: hidden;
 }
 
 .ash-sheet-footer .ash-tab.renaming .ash-inline-edit-input {
 	position: absolute;
-	inset-inline-start: var(--ash-spacing-size20);
-	width: calc(100% - 2 * var(--ash-spacing-size20));
+	inset-inline-start: 0;
+	width: 100%;
 }
 
 @container (width < 430px) {
@@ -986,14 +959,6 @@
 [data-color-scheme="hcDark"] .ash-sheet-tools > *,
 [data-color-scheme="hcLight"] .ash-sheet-tools > * {
 	box-shadow: none;
-}
-
-:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-sheet-footer
-	.ash-tab.checked
-	:is(.ash-tab-label, .ash-button):is(:hover, :focus-visible) {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -3px;
 }
 
 .ash-sheet-menu .ash-sheet-rule-row {

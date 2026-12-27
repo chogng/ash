@@ -41,8 +41,11 @@
 	display: flex;
 	min-width: 0;
 	height: var(--ash-tab-height);
-	align-items: center;
 	cursor: pointer;
+}
+
+.ash-tab-list .ash-tab:where(:not(.has-tab-control)) {
+	align-items: center;
 }
 
 /* A draggable tab remains a pointer target until the drag gesture starts. */
@@ -143,7 +146,7 @@
 	background: var(--ash-tab-list-inactive-background, transparent);
 }
 
-.ash-tab-list-inset .ash-tab:hover {
+.ash-tab-list-inset .ash-tab:hover:where(:not(.has-tab-control)) {
 	background: var(
 		--ash-tab-list-item-hover-background,
 		var(--ash-tab-list-inactive-background, transparent)
@@ -161,11 +164,13 @@
 		var(--ash-tabList-activeBackground) 65%,
 		var(--ash-tab-list-inactive-background, transparent)
 	);
-	background: var(--ash-tab-surface);
 }
 
 .ash-tab-list .ash-tab.checked {
 	--ash-tab-surface: var(--ash-tabList-activeBackground);
+}
+
+.ash-tab-list .ash-tab:is(.selected, .checked):where(:not(.has-tab-control)) {
 	background: var(--ash-tab-surface);
 }
 

@@ -1262,6 +1262,10 @@ for (const kind of ['sheet', 'data'] as const) {
 	}
 }
 
+function activeSheetCell(page: Page) {
+	return page.locator('.ash-sheets-editor:visible .ash-sheet-cell.active textarea');
+}
+
 test('Sheet menu contributions use the originating selection and close when switching editors', { tag: ['@artifact-examples', '@sheet-actions'] }, async ({ page }) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	await home.click();
@@ -1308,7 +1312,8 @@ test('Sheet cell context menu keeps ranges, edits through the toolbar actions an
 	await cell('B1').click(rightClick);
 	await expect(address).toHaveValue('A1:B2');
 	await expect(item('Ask Ash')).toBeVisible();
-	await expect(page.locator('.ash-sheet-menu .ash-menu-keybinding')).toHaveCount(3);
+	await expect(sheet.getByRole('button', { name: /^(Undo|Redo)$/u })).toHaveCount(0);
+	await expect(page.locator('.ash-sheet-menu .ash-menu-keybinding')).toHaveCount(4);
 	await expect(item('Cut').locator('.ash-icon-cut')).toHaveCSS('font-size', '20px');
 	await expect(item('Paste').locator('.ash-icon-paste')).toHaveCSS('font-size', '20px');
 	await item('Insert rows or columns').hover();
@@ -1322,8 +1327,8 @@ test('Sheet cell context menu keeps ranges, edits through the toolbar actions an
 	await expect(cell('A1')).toBeFocused();
 	await expect(address).toHaveValue('A1:B2');
 	await cell('A1').press('Shift+F10');
-	await expect(item('Ask Ash')).toBeFocused();
-	await item('Cell formatting').press('ArrowRight');
+	await expect(item('Comment')).toBeFocused();
+	await item('Formatting').press('ArrowRight');
 	await expect(page.getByRole('menuitemcheckbox', { name: 'Bold', exact: true }).locator('.ash-menu-keybinding')).toBeVisible();
 	await page.getByRole('menuitemcheckbox', { name: 'Bold', exact: true }).click();
 	await expect(cell('B2')).toHaveCSS('font-weight', /^(600|700)$/u);
@@ -1356,6 +1361,157 @@ test('Sheet cell context menu keeps ranges, edits through the toolbar actions an
 	await cell('B1').click(rightClick);
 	await item('Ask Ash').click();
 	await expect(page.locator('.ash-chat-input-editor:visible')).toContainText('Sheet1!A1:B1');
+});
+
+test('Sheet cell menu opens the selected comment, named range and workbook history', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = sheet.getByRole('textbox', { name: 'Cell B2', exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	await cell.click({ button: 'right' });
+	await expect(item('Cell type')).toHaveAccessibleDescription('Automatic');
+	await page.screenshot({ path: testInfo.outputPath('sheet-cell-menu.png') });
+	await item('Comment').click();
+	const comment = page.getByRole('textbox', { name: 'Comment text' });
+	await expect(comment).toBeFocused();
+	await comment.fill('Check this value');
+	await page.getByRole('button', { name: 'Post comment' }).click();
+	await page.keyboard.press('Escape');
+	await cell.press('ControlOrMeta+Alt+m');
+	await expect(page.locator('.ash-resource-comments')).toContainText('Check this value');
+	await page.keyboard.press('Escape');
+	await cell.press('Shift+ArrowDown');
+	await cell.press('Shift+F10');
+	await item('Named ranges').press('ArrowRight');
+	await item('Name this range').click();
+	await expect(sheet.getByRole('textbox', { name: 'Range', exact: true })).toHaveValue('Sheet1!B2:B3');
+	await sheet.getByRole('button', { name: 'Close named ranges' }).click();
+	await cell.click({ button: 'right' });
+	await item('View history').click();
+	await expect(page.getByRole('dialog')).toContainText('Version history');
+	await page.keyboard.press('Escape');
+});
+
+test('Sheet cell menu formats numbers and opens a temporary sort or filter view', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = sheet.getByRole('textbox', { name: 'Cell C2', exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	await cell.click({ button: 'right' });
+	await item('Cell type').press('ArrowRight');
+	await page.getByRole('menuitemradio', { name: 'Number', exact: true }).click();
+	await expect(cell).toHaveValue('2,400.00');
+	await cell.press('Shift+F10');
+	await expect(item('Cell type')).toHaveAccessibleDescription('Number');
+	await item('Sort').press('ArrowRight');
+	await page.getByRole('menuitem', { name: /^Ascending/u }).click();
+	await expect(sheet.getByRole('rowheader')).toHaveText(['1', '4', '3', '2']);
+	const tabMenu = sheet.locator('.ash-sheet-footer .ash-tab.checked .ash-split-action-dropdown > button');
+	await expect(tabMenu).toBeDisabled();
+	await expect(tabMenu).toBeHidden();
+	await page.keyboard.press('Escape');
+	await expect(cell).toBeFocused();
+	await expect(tabMenu).toBeEnabled();
+	await expect(tabMenu).toBeVisible();
+	await cell.click({ button: 'right' });
+	await item('Filter').click();
+	const query = page.getByRole('textbox', { name: 'Which rows to show' });
+	await expect(query).toBeFocused();
+	await query.fill('Pilot');
+	await query.press('Enter');
+	await expect(sheet.getByRole('rowheader')).toHaveText(['1', '4']);
+	await page.keyboard.press('Escape');
+	await cell.press('ControlOrMeta+z');
+	await expect(cell).toHaveValue('2400');
+});
+
+test('Sheet cell menu protects a selection and rejects overlapping paste without blocking other cells', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	await cell('C2').click();
+	await cell('C3').click({ modifiers: ['Shift'] });
+	await cell('C3').click({ button: 'right' });
+	await item('Protect cells').click();
+	await expect(cell('C2')).not.toBeEditable();
+	await expect(cell('C3')).not.toBeEditable();
+	await expect(page.getByRole('textbox', { name: 'Formula bar' })).not.toBeEditable();
+	await cell('B2').click();
+	await cell('C2').click({ modifiers: ['Shift'] });
+	await expect(cell('B2')).not.toBeEditable();
+	await cell('B2').click();
+	await expect(cell('B2')).toBeEditable();
+	await pasteAssetText(cell('B2'), 'x\t999');
+	await expect(cell('B2')).toHaveValue('Mina');
+	await expect(cell('C2')).toHaveValue('2400');
+	await cell('B2').fill('Alex');
+	await cell('B2').press('Enter');
+	await cell('C2').click({ button: 'right' });
+	await expect(item('Copy')).toBeEnabled();
+	await expect(item('Cut')).toBeDisabled();
+	await item('Unprotect cells').click();
+	await expect(cell('C2')).toBeEditable();
+	await expect(cell('C3')).not.toBeEditable();
+	await cell('C2').press('ControlOrMeta+z');
+	await expect(cell('C2')).not.toBeEditable();
+	await expect(cell('B2')).toHaveValue('Alex');
+});
+
+test('Sheet cell menu freezes both axes while scrolling to a distant range', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const grid = page.locator('.ash-sheets-editor:visible').getByRole('grid');
+	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const freeze = async (value: string) => {
+		await cell('A1').click({ button: 'right' });
+		await item('Freeze').press('ArrowRight');
+		await item(value).click();
+	};
+	await freeze('First row');
+	await freeze('First column');
+	const fixed = await cell('A1').boundingBox();
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
+	await address.fill('AZ500');
+	await address.press('Enter');
+	await expect(cell('AZ500')).toBeFocused();
+	await expect(cell('AZ1')).toBeInViewport();
+	await expect(cell('A500')).toBeInViewport();
+	await expect(cell('B2')).toHaveCount(0);
+	await expect(grid.getByRole('columnheader', { name: 'A', exact: true })).toBeInViewport();
+	await expect(grid.getByRole('rowheader', { name: '1', exact: true })).toBeInViewport();
+	expect(await cell('A1').boundingBox()).toEqual(fixed);
+	expect(await grid.getByRole('row').count()).toBeLessThan(50);
+	await grid.screenshot({ path: testInfo.outputPath('sheet-frozen.png') });
+	await freeze('Unfreeze all');
+	await cell('A1').press('ControlOrMeta+z');
+	await expect(cell('A1').locator('..')).toHaveClass(/frozen/u);
+});
+
+test('Sheet cell menu adds and removes a link without replacing a value', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const cell = page.locator('.ash-sheets-editor:visible').getByRole('textbox', { name: 'Cell C2', exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	await cell.click({ button: 'right' });
+	await item('Add link').click();
+	const link = page.getByPlaceholder('https://');
+	await expect(link).toBeFocused();
+	await link.fill('https://example.com/');
+	await link.press('Enter');
+	await expect(cell).toHaveAttribute('title', 'https://example.com/');
+	await expect(cell).toHaveValue('2400');
+	await cell.press('Shift+F10');
+	await item('Link').press('ArrowRight');
+	await expect(item('Open link')).toBeEnabled();
+	await item('Remove link').click();
+	await expect(cell).not.toHaveAttribute('title');
+	await cell.press('ControlOrMeta+z');
+	await expect(cell).toHaveAttribute('title', 'https://example.com/');
 });
 
 test('Sheet header context menus act on the clicked axis, including blank lines and protected sheets', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
@@ -1404,7 +1560,9 @@ test('Sheet header context menus act on the clicked axis, including blank lines 
 		await expect(item('复制')).toBeEnabled();
 		await expect(item('剪切')).toBeDisabled();
 		await expect(item('粘贴')).toBeDisabled();
-		await expect(page.locator('.ash-sheet-menu:visible [role="menuitem"]')).toHaveCount(4);
+		await expect(item('清除')).toHaveCount(0);
+		await expect(item('保护单元格')).toHaveCount(0);
+		await expect(item('格式')).toHaveCount(0);
 		await page.keyboard.press('Escape');
 	}
 });
@@ -1491,9 +1649,9 @@ test('Sheet inserts beside the selection and deletes the active line from More A
 	await expect(cell('B2')).toBeFocused();
 	await expect(cell('C3')).toHaveValue('42');
 	await expect(cell('D4')).toHaveValue('84');
-	await button('Undo').click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(cell('B3')).toHaveValue('42');
-	await button('Redo').click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	await expect(cell('C3')).toHaveValue('42');
 
 	await cell('C3').click();
@@ -1578,9 +1736,9 @@ test('Sheet grid resizes one column at a time and keeps the last column resizabl
 	expect((await cell('B1').boundingBox())!.x).toBe(b.x + 32);
 	await page.mouse.up();
 	await expect.poll(extent).toBe(initial + 32);
-	await button('Undo').click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect.poll(extent).toBe(initial);
-	await button('Redo').click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	await expect.poll(extent).toBe(initial + 32);
 	await sash('A').dblclick();
 	await expect(header('A')).toHaveCSS('width', '104px');
@@ -1635,9 +1793,9 @@ test('Sheet grid pins virtual row headers and restores automatic heights after a
 	expect((await header(2).boundingBox())!.y).toBe(second.y + 34);
 	expect((await cell('B2').locator('..').boundingBox())!.y).toBe(second.y + 34);
 	await page.mouse.up();
-	await button('Undo').click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(header(1)).toHaveCSS('height', '28px');
-	await button('Redo').click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	await expect(sash(1)).toHaveAttribute('aria-valuenow', '62');
 	await button('Add sheet').click();
 	await expect(header(1)).toHaveCSS('height', '28px');
@@ -1774,9 +1932,9 @@ test('Sheet filter views sort and copy visible results without editing or reorde
 	await expect(cell('C4')).toHaveValue('800');
 	await cell('D4').click();
 	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=C4-160');
-	await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('640');
-	await sheet.getByRole('button', { name: 'Redo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=C4-160');
 	await home.click();
 	await card.click();
@@ -1957,7 +2115,7 @@ test('Sheet named ranges navigate across tabs and keep formulas intact on rename
 	await expect(address).toHaveValue('C2:C4');
 	await cell('C5').click();
 	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=SUM(C2:C4)');
-	await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=SUM(销售额)');
 	await sheet.getByRole('button', { name: 'Add sheet', exact: true }).click();
 	await go('Annual Budget!C2:C4');
@@ -2234,7 +2392,7 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	await expect(address).toHaveValue('A1:B2');
 	await cell('A1').press('Delete');
 	await expect(cell('B2')).toHaveValue('');
-	await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(cell('B2')).toHaveValue('delta');
 	await options.click();
 	await page.getByRole('menuitem', { name: 'Delete row' }).click();
@@ -2350,7 +2508,7 @@ for (const chinese of [false, true]) {
 		await item(chinese ? '移除下拉列表' : 'Remove dropdown').click();
 		await expect(chip('E2')).toHaveCount(0);
 		await expect(cell('E3')).toHaveValue(done);
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await expect(chip('E3')).toHaveText(done);
 		await cell('E3').click();
 		await page.keyboard.press('Escape');
@@ -2455,7 +2613,7 @@ for (const chinese of [false, true]) {
 		await expect(page.getByRole('dialog')).toContainText('1234.5 kg');
 		await apply.click();
 		await expect(cell('C2')).toHaveValue('1234.5 kg');
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await expect(cell('C2')).toHaveValue('€1,234.50');
 		await cell('D2').fill('46096.5');
 		await cell('D2').press('Enter');
@@ -2485,7 +2643,7 @@ for (const chinese of [false, true]) {
 		await apply.click();
 		await expect(cell('C2')).toHaveValue(/^1\.234,50\s€/u);
 		await expect(cell('D2')).toHaveValue('15.3.2026');
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await expect(cell('D2')).toHaveValue('3/15/2026');
 		await format.click();
 		await search.fill('0.0000');
@@ -2499,7 +2657,7 @@ for (const chinese of [false, true]) {
 		await apply.click();
 		await expect(cell('A5')).toHaveValue('3/15/2026');
 		await expect(formula).toHaveValue('2026-03-15');
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await expect(cell('A5')).toHaveValue('');
 		await format.click();
 		await search.fill('Display totals in thousands');
@@ -2578,7 +2736,7 @@ for (const chinese of [false, true]) {
 		expect((await figure.boundingBox())!.x).toBe(before.x);
 		await button(chinese ? '删除图表' : 'Delete chart').click();
 		await expect(figure).toHaveCount(0);
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await home.click();
 		await card.click();
 		await expect(plot.locator('circle')).toHaveCount(3);
@@ -2696,9 +2854,9 @@ for (const chinese of [false, true]) {
 		await dialog.getByRole('button', { name: chinese ? '绿色' : 'Green', exact: true }).click();
 		await apply.click();
 		await expect(cell('D2').locator('..')).toHaveCSS('background-image', /linear-gradient/u);
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await expect(cell('D2').locator('..')).toHaveCSS('background-image', 'none');
-		await button(chinese ? '重做' : 'Redo').click();
+		await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 		await home.click();
 		await card.click();
 		await expect(cell('D2').locator('..')).toHaveCSS('background-image', /linear-gradient/u);
@@ -2797,9 +2955,9 @@ for (const chinese of [false, true]) {
 		expect(await edges('B2')).toBe('0px');
 		expect(await edges('A2')).toBe('1px 0px 1px 1px');
 		await expect(cell('B2').locator('..')).toHaveCSS('background-color', 'rgb(216, 232, 255)');
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		expect(await edges('B2')).toBe('1px');
-		await button(chinese ? '重做' : 'Redo').click();
+		await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 		expect(await edges('B2')).toBe('0px');
 		await cell('F6').click();
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
@@ -2898,7 +3056,7 @@ for (const chinese of [false, true]) {
 		await item(chinese ? '清除边框' : 'Clear borders').click();
 		expect((await stroke('B3'))[0]).toMatch(/^0px/u);
 		expect((await stroke('B3'))[2]).toBe(outline);
-		await sheet.getByRole('button', { name: chinese ? '撤销' : 'Undo', exact: true }).click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		expect((await stroke('B2'))[2]).toBe('2px solid rgb(116, 58, 149)');
 		await cell('B2').press('ControlOrMeta+Backslash');
 		expect((await stroke('B2'))[2]).toMatch(/^0px/u);
@@ -2960,7 +3118,7 @@ for (const chinese of [false, true]) {
 		await expect(first).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(first).toHaveCSS('color', 'rgb(37, 99, 196)');
 		await expect(second).toHaveCSS('background-color', 'rgb(255, 240, 181)');
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await expect(first).toHaveCSS('background-color', 'rgb(255, 240, 181)');
 		await text.click();
 		await expect(blue).toHaveAttribute('aria-checked', 'true');
@@ -3070,7 +3228,7 @@ for (const chinese of [false, true]) {
 		await expect(text('A2')).toHaveCSS('text-decoration-line', 'none');
 		await expect(text('B2')).toHaveCSS('text-decoration-line', 'underline line-through');
 		await expect(cell('A2')).toHaveValue(chinese ? '视觉设计' : 'Visuals');
-		await button(chinese ? '撤销' : 'Undo').click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await cell('A2').press('ControlOrMeta+Shift+x');
 		await expect(text('A2')).toHaveCSS('text-decoration-line', 'underline');
 		await cell('A2').press('ControlOrMeta+Backslash');
@@ -3152,7 +3310,7 @@ for (const chinese of [false, true]) {
 		await item(chinese ? '取消' : 'Unmerge').click();
 		await expect(cell('B2')).toHaveValue('Mina');
 		await expect(cell('A3')).toHaveValue(chinese ? '文案' : 'Copy');
-		await sheet.getByRole('button', { name: chinese ? '撤销' : 'Undo', exact: true }).click();
+		await activeSheetCell(page).press('ControlOrMeta+z');
 		await expect(merged).toHaveAttribute('aria-rowspan', '2');
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		await openMerge();
@@ -3285,7 +3443,7 @@ test('Sheet text reflows when resizing, editing, merging and undoing a range', {
 	await page.mouse.move(sash.x + sash.width / 2 + 104, sash.y + sash.height / 2);
 	await page.mouse.up();
 	await expect.poll(() => height('A5')).toBeLessThan(narrow);
-	await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	expect(await height('A5')).toEqual(narrow);
 	await cell('A5').click();
 	await cell('A5').press('Shift+ArrowRight');
@@ -3302,9 +3460,9 @@ test('Sheet text reflows when resizing, editing, merging and undoing a range', {
 	await expect.poll(() => height('A5')).toBe(merged);
 	await format('Text wrapping', 'Clip');
 	expect(await height('A5')).toEqual(56);
-	await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	expect(await height('A5')).toEqual(merged);
-	await sheet.getByRole('button', { name: 'Redo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	expect(await height('A5')).toEqual(56);
 	await expect(cell('A5')).toHaveValue(text);
 	// Each label may expand into the empty column, but never paint over its neighbour.
@@ -3406,14 +3564,14 @@ test('Sheet clearing a formatted range preserves formulas, merges, widths and un
 	await expect(merged).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	// Clearing twice should not push a redundant snapshot.
 	await cell('A2').press('ControlOrMeta+Backslash');
-	await button('Undo').click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(cell('A2')).toHaveValue('50%');
 	await expect(merged).toHaveCSS('text-align', 'center');
 	await expect(merged).toHaveCSS('font-size', '24px');
 	await expect(merged).toHaveCSS('background-color', 'rgb(251, 218, 215)');
 	await expect(merged).toHaveClass(/\bwrap\b/u);
 	await expect(cell('A2')).toHaveCSS('text-decoration-line', 'line-through');
-	await button('Redo').click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	await format('Merge', 'Unmerge');
 	await expect(cell('B2')).toHaveValue('Mina');
 	await expect(cell('B2').locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -3427,6 +3585,9 @@ test('Sheet alignment stays available in the narrow toolbar overflow', { tag: '@
 	await page.setViewportSize({ width: 600, height: 700 });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 	const sheet = page.locator('.ash-sheets-editor:visible');
+	// Keep the worksheet narrow enough to exercise the first split button in overflow.
+	await sheet.evaluate(element => element.style.maxWidth = '260px');
+	await expect(sheet.getByRole('button', { name: 'Underline', exact: true })).toHaveCount(0);
 	const cell = sheet.getByRole('textbox', { name: 'Cell A1', exact: true });
 	await cell.press('Shift+ArrowRight');
 	await sheet.getByRole('button', { name: 'More Actions', exact: true }).click();
@@ -3571,23 +3732,52 @@ test('Sheets footer separates the add and tab menu triggers and keeps keyboard n
 	const tab = footer.getByRole('tab', { name: 'Sheet1' });
 	const actions = footer.getByRole('button', { name: 'Sheet actions for Sheet1' });
 	await expect(tab).toHaveAttribute('aria-selected', 'true');
-	const selectedBackground = await tab.evaluate(element => getComputedStyle(element).backgroundColor);
 	const transparent = 'rgba(0, 0, 0, 0)';
+	const expectSelectedTab = async () => {
+		const split = footer.locator('.ash-tab.checked');
+		await expect(split).toHaveCSS('background-color', transparent);
+		await expect(split).toHaveCSS('background-image', 'none');
+		await expect(split).toHaveClass(/ash-dropdown-with-primary-action-view-item/u);
+		await expect(split).toHaveClass(/separated/u);
+		await expect(split.locator('.ash-split-action-primary > [role="tab"]')).toHaveCount(1);
+		await expect(split.locator('.ash-split-action-dropdown > button')).toHaveCount(1);
+		for (const part of [split.locator('.ash-split-action-primary'), split.locator('.ash-split-action-dropdown')]) {
+			await expect(part).not.toHaveCSS('background-color', transparent);
+			await expect(part).not.toHaveCSS('border-radius', '0px');
+		}
+	};
+	await expectSelectedTab();
+	// The desktop bundle can load shared tab styles after the worksheet footer.
+	await page.addStyleTag({ path: 'src/ash/base/browser/ui/tablist/tablist.css' });
+	await expectSelectedTab();
 	for (const [main, arrow] of [[add, options], [tab, actions]]) {
 		await main.hover();
 		const primary = (await main.boundingBox())!;
 		const menu = (await arrow.boundingBox())!;
 		expect([primary.height, menu.width, menu.height, menu.x - primary.x - primary.width]).toEqual([28, 16, 28, 2]);
+		await expect(arrow.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-down-compact');
 		await expect(arrow.locator('.ash-icon')).toHaveCSS('font-size', '12px');
 		await arrow.hover();
 		await expect(arrow).not.toHaveCSS('background-color', transparent);
+		const radius = await arrow.evaluate(button => getComputedStyle(button.parentElement!).borderRadius);
+		expect(radius).not.toBe('0px');
+		expect(await arrow.evaluate(button => getComputedStyle(button).borderRadius)).toBe(radius);
 	}
-	await expect(tab).not.toHaveCSS('background-color', selectedBackground);
-	await expect(footer.locator('.ash-split-action-dropdown')).toHaveCSS('background-color', transparent);
+	await expect(page.getByRole('tooltip')).toHaveText('Sheet1');
+	const bounds = (await footer.boundingBox())!;
+	await page.screenshot({
+		path: testInfo.outputPath('sheet-tab-hover.png'), clip: {
+			x: bounds.x, y: bounds.y - 40, width: 240, height: bounds.height + 40,
+		}
+	});
+	await expectSelectedTab();
+	await expect(footer.locator('.ash-toolbar .ash-split-action-dropdown')).toHaveCSS('background-color', transparent);
+	await page.locator('.ash-sheets-editor:visible').getByRole('grid').hover();
 	await footer.screenshot({ path: testInfo.outputPath('sheet-footer.png') });
 	await add.hover();
-	await expect(footer.locator('.ash-split-action-dropdown')).not.toHaveCSS('background-color', transparent);
-	await expect(tab).toHaveCSS('background-color', selectedBackground);
+	await expect(footer.locator('.ash-toolbar .ash-split-action-dropdown')).not.toHaveCSS('background-color', transparent);
+	await expectSelectedTab();
+	await footer.screenshot({ path: testInfo.outputPath('sheet-footer-selected.png') });
 	await add.press('ArrowRight');
 	await expect(options).toBeFocused();
 	await options.press('ArrowLeft');
@@ -3607,22 +3797,55 @@ test('Sheets footer separates the add and tab menu triggers and keeps keyboard n
 	await add.click();
 	await expect(footer.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
 	await expect(actions).toHaveCount(0);
+	const splits = footer.locator('.ash-tab.ash-split-action');
+	await expect(splits).toHaveCount(2);
+	const inactiveArrow = splits.first().locator('.ash-split-action-dropdown');
+	await expect(inactiveArrow).toBeHidden();
+	await expect(inactiveArrow.locator('button')).toBeDisabled();
+	expect((await splits.first().boundingBox())!.width).toBeCloseTo((await tab.boundingBox())!.width, 1);
+	const retained = await footer.evaluateHandle(element => [...element.querySelectorAll('.ash-tab.ash-split-action, .ash-tab button')]);
+	await tab.press('ArrowDown');
+	await expect(tab).toBeFocused();
+	await expect(page.getByRole('menuitem', { name: 'Duplicate', exact: true })).toHaveCount(0);
 	await tab.click();
 	await expect(tab).toHaveAttribute('aria-selected', 'true');
 	await actions.press('Enter');
 	await expect(actions).toHaveAttribute('aria-expanded', 'true');
+	await expectSelectedTab();
 	await expect(page.getByRole('menuitem', { name: 'Rename Sheet…' })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(actions).toBeFocused();
+	await actions.press('ArrowLeft');
+	await expect(tab).toBeFocused();
+	await tab.press('ArrowDown');
+	await expect(page.getByRole('menuitem', { name: 'Duplicate', exact: true })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(tab).toBeFocused();
 	await tab.press('ArrowRight');
 	const second = footer.getByRole('tab', { name: 'Sheet2' });
 	await expect(second).toBeFocused();
 	await expect(tab).toHaveAttribute('aria-selected', 'true');
 	await second.press('Enter');
 	await expect(second).toHaveAttribute('aria-selected', 'true');
+	await expectSelectedTab();
+	await expect(inactiveArrow).toBeHidden();
+	await expect(inactiveArrow.locator('button')).toBeDisabled();
+	expect(await footer.evaluate((element, before) => {
+		const after = element.querySelectorAll('.ash-tab.ash-split-action, .ash-tab button');
+		return before.length === 6 && after.length === before.length && before.every((node, index) => node === after[index]);
+	}, retained)).toBe(true);
+	await retained.dispose();
+	await page.locator('.ash-sheets-editor:visible').getByRole('grid').hover();
+	await expect(splits.first()).toHaveCSS('background-color', transparent);
+	await expect(splits.first().locator('.ash-split-action-primary')).toHaveCSS('background-color', transparent);
+	await footer.screenshot({ path: testInfo.outputPath('sheet-footer-tabs.png') });
 	await page.setViewportSize({ width: 880, height: 720 });
 	await expect(second).toBeInViewport({ ratio: 1 });
 	await expect(footer.getByRole('button', { name: 'Sheet actions for Sheet2' })).toBeInViewport({ ratio: 1 });
+	for (const theme of ['ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light', 'ash-light']) {
+		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+		await expectSelectedTab();
+	}
 	await second.press('Shift+F11');
 	await expect(footer.getByRole('tab', { name: 'Sheet3' })).toHaveAttribute('aria-selected', 'true');
 });
@@ -3669,7 +3892,8 @@ test('Sheets rename in place on double-click and keep the clicked sheet as the m
 	await rename.press('Enter');
 	await expect(tab('预算')).toBeFocused();
 	await expect(tab('Sheet2')).toHaveAttribute('aria-selected', 'true');
-	await page.locator('.ash-sheets-editor:visible').getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(footer.locator('.ash-tab').filter({ hasText: '预算' }).locator('.ash-split-action-dropdown button')).toHaveAttribute('aria-label', 'Sheet actions for 预算');
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(tab('Sheet1')).toBeVisible();
 });
 
@@ -3698,7 +3922,7 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await expect(blue).toBeInViewport({ ratio: 1 });
 	await page.screenshot({ path: testInfo.outputPath('sheet-tab-menu.png') });
 	await blue.click();
-	await expect(tab('Sheet1').locator('..')).toHaveCSS('box-shadow', /rgb\(37, 99, 196\)/u);
+	await expect(sheet.locator('.ash-tab').filter({ has: page.getByRole('tab', { name: 'Sheet1', exact: true }) })).toHaveCSS('box-shadow', /rgb\(37, 99, 196\)/u);
 	await expect(cell).toHaveValue('');
 	await tab('Sheet1').click({ button: 'right' });
 	await item('Duplicate').click();
@@ -3712,6 +3936,7 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await rename.fill('Budget');
 	await rename.press('Enter');
 	await expect(tab('Budget')).toBeFocused();
+	await expect(button('Sheet actions for Budget')).toBeVisible();
 	await tab('Budget').click({ button: 'right' });
 	await item('Protect Sheet').click();
 	await tab('Budget').dblclick();
@@ -3734,7 +3959,7 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await item('Unhide Sheet').hover();
 	await item('Budget').click();
 	await expect(cell).not.toBeEditable();
-	await expect(tab('Budget').locator('..')).toHaveCSS('box-shadow', /rgb\(37, 99, 196\)/u);
+	await expect(sheet.locator('.ash-tab').filter({ has: page.getByRole('tab', { name: 'Budget', exact: true }) })).toHaveCSS('box-shadow', /rgb\(37, 99, 196\)/u);
 	await tab('Budget').click({ button: 'right' });
 	await item('Unprotect Sheet').click();
 	await expect(cell).toBeEditable();
@@ -3745,7 +3970,7 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await page.getByRole('dialog').getByRole('button', { name: 'Delete sheet', exact: true }).click();
 	await expect(tab('Budget')).toHaveCount(0);
 	await expect(tab('Sheet1')).toHaveAttribute('aria-selected', 'true');
-	await button('Undo').click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(tab('Budget')).toBeVisible();
 });
 
@@ -3767,7 +3992,7 @@ test('Excel import selects one worksheet and undoes the entire import', { tag: '
 	await expect(sheet.getByRole('tab', { name: 'Budget' })).toHaveAttribute('aria-selected', 'true');
 	await expect(sheet.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue('Units');
 	await expect(sheet.getByRole('textbox', { name: 'Cell B2', exact: true })).toHaveValue('60');
-	await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(sheet.getByRole('tab')).toHaveCount(1);
 	await expect(sheet.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue('Item');
 });
@@ -3797,10 +4022,10 @@ test('XLSM import selects all sheets by default, skips macros, reports cached fo
 	await page.screenshot({ path: testInfo.outputPath('sheets-result-zh.png') });
 	await sheet.getByRole('tab', { name: 'Summary' }).click();
 	await expect(sheet.getByRole('textbox', { name: '单元格 A1', exact: true })).toHaveValue('60');
-	await sheet.getByRole('button', { name: '撤销', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(sheet.getByRole('tab')).toHaveCount(1);
 	await expect(firstCell).toHaveValue(original);
-	await sheet.getByRole('button', { name: '重做', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	await expect(sheet.getByRole('tab')).toHaveCount(3);
 });
 
@@ -3844,7 +4069,7 @@ test('XLS import selects binary worksheets, cancels without edits and supports b
 	await expect(sheet.getByRole('tab', { name: '销售明细' })).toHaveAttribute('aria-selected', 'true');
 	await expect(sheet.getByRole('textbox', { name: '单元格 A2', exact: true })).toHaveValue('杭州');
 	await expect(sheet.getByRole('textbox', { name: '单元格 C2', exact: true })).toHaveValue('12.50%');
-	await sheet.getByRole('button', { name: '撤销', exact: true }).click();
+	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(sheet.getByRole('tab')).toHaveCount(1);
 	await expect(sheet.getByRole('tab', { name: 'Sheet1' })).toHaveAttribute('aria-selected', 'true');
 });
@@ -3875,7 +4100,7 @@ test('A dynamic sheet recalculates locally, keeps the source intact and restores
 	await expect(cell('A5')).toHaveValue('601');
 	await budget.press('ControlOrMeta+z');
 	await expect(cell('A5')).toHaveValue('600');
-	await button('Redo').click();
+	await activeSheetCell(page).press('ControlOrMeta+Shift+z');
 	await expect(cell('A5')).toHaveValue('601');
 	await sheet.screenshot({ path: testInfo.outputPath('dynamic-sheet.png') });
 	await home.click();

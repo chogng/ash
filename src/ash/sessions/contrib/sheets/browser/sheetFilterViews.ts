@@ -83,6 +83,15 @@ export class SheetFilterViews extends Disposable {
 		return this.menu;
 	}
 
+	newView(): void {
+		this.edit(undefined, this.bar.querySelector<HTMLElement>('.ash-sheet-views') ?? undefined);
+	}
+
+	sort(column: number, descending: boolean): void {
+		if (column >= this.book.columnCount) return;
+		this.apply({ name: '', filters: [], header: this.book.rows.length > 1, sort: { column, descending } });
+	}
+
 	showMenu(): void { this.menu?.show(true); }
 	get active(): boolean { return !!this.current; }
 	hide(): void { this.menu?.hide(); this.popup.hide(); }

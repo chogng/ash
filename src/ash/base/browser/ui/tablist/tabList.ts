@@ -4,7 +4,7 @@ import { observeResize } from '../../observer.js';
 import { AnimationFrameScheduler } from '../../scheduler.js';
 import type { Icon } from '../../../common/icon.js';
 import type { IAction } from '../../../common/actions.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
+import { Disposable, type DisposableStore, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import { ActionBar, type ActionBarDragAndDrop, type ActionBarDropPosition, type ActionBarOrientation } from '../actionbar/actionbar.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import type { ScrollableElementUpdateOptions } from '../scrollbar/scrollableElementOptions.js';
@@ -64,6 +64,8 @@ export interface TabListDragAndDrop<T> {
 export interface TabListOptions<T> {
 	readonly ariaLabel: string;
 	readonly presentation?: TabListPresentation;
+	/** Mount a control once per tab. Return a callback to refresh it from the retained action. */
+	readonly renderTab?: (container: HTMLElement, button: HTMLButtonElement, action: IAction, store: DisposableStore) => () => void;
 	/** Keep the focused or selected tab in view when the strip changes size. */
 	readonly revealOnResize?: boolean;
 	readonly orientation?: ActionBarOrientation;
@@ -142,7 +144,7 @@ export class TabList<T> extends Disposable {
 				if (!(action instanceof TabAction)) {
 					throw new TypeError(`Unsupported TabList action: ${action.id}`);
 				}
-				const view = new TabActionViewItem<T>(action, onClose, closeActionIcon, options.draggable === true);
+				const view = new TabActionViewItem<T>(action, onClose, closeActionIcon, options.draggable === true, options.renderTab);
 				this.views.set(action.id, view);
 				return view;
 			},

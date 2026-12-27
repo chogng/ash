@@ -111,7 +111,7 @@ export class SheetNamedRanges extends Disposable {
 		if (this.book.sheet === sheet) this.host.select(range);
 	}
 
-	private actions(): IAction[] {
+	actions(): IAction[] {
 		const entries = this.book.sheets.flatMap((sheet, index) => sheet.hidden ? [] : (sheet.namedRanges ?? []).map((entry, i) => ({
 			id: 'sheet.name.' + index + '.' + i, label: entry.name, labelDescription: sheet.name + '!' + rangeLabel(entry.range),
 			enabled: true, tooltip: '', run: () => {

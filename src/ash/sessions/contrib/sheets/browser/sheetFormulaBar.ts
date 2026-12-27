@@ -22,11 +22,11 @@ export class SheetFormulaBar extends Disposable {
 	readonly element: HTMLElement;
 	private readonly formula: InputBox;
 	readonly editor: SheetFormulaEditor;
-	private readonly names: SheetNamedRanges;
+	readonly names: SheetNamedRanges;
 	private readonly functions: SheetFunctionPicker;
 
 	constructor(
-		document: Document, private readonly source: WorkbookModel, grid: SheetGrid, host: FormulaBarHost,
+		document: Document, source: WorkbookModel, grid: SheetGrid, host: FormulaBarHost,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextMenuService menus: IContextMenuService,
 	) {
@@ -61,15 +61,15 @@ export class SheetFormulaBar extends Disposable {
 		return this.functions.keyDown(event) || this.editor.keyDown(event, active);
 	}
 
-	update(address: string, value: string): void {
+	update(address: string, value: string, readOnly: boolean): void {
 		this.names.updateAddress(address);
 		this.formula.value = value;
+		this.formula.readOnly = readOnly;
+		this.functions.enabled = !this.element.hidden && !readOnly;
 	}
 
 	refresh(): void {
 		this.names.refresh();
-		this.formula.readOnly = !!this.source.sheet.protected;
-		this.functions.enabled = !this.element.hidden && !this.formula.readOnly;
 	}
 
 	setVisible(visible: boolean): void {

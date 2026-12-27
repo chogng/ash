@@ -7,7 +7,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { isResult, parameterLabel, sliderRange } from '../common/dynamicSheet.js';
 import { SheetCalculation } from '../common/sheetFormula.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
-import { cellName, parseAddress, type CellAddress, type Worksheet } from '../common/worksheet.js';
+import { cellProtected, cellName, parseAddress, type CellAddress, type Worksheet } from '../common/worksheet.js';
 
 interface DynamicHost {
 	display(at: CellAddress, calculation?: SheetCalculation): string;
@@ -127,7 +127,7 @@ export class DynamicSheetPanel extends Disposable {
 			slider.setAttribute('aria-label', title.textContent);
 			slider.setAttribute('aria-valuetext', value.textContent);
 			slider.dataset.cell = key;
-			slider.disabled = !!sheet.protected;
+			slider.disabled = cellProtected(sheet, address);
 			slider.min = String(Math.min(min, current));
 			slider.max = String(Math.max(max, current));
 			slider.step = String(step);
