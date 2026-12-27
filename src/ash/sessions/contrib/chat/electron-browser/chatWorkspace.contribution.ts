@@ -366,7 +366,7 @@ function registerAshChatAccessibility(): void {
 						+ '\n\n' + getSessionsListNavigationHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()
 						+ '\n\n' + getChatRequestAccessibilityHelp(true)
-						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. Copy Chat Link copies an address that opens the saved chat in Ash. Fork starts a new Ash chat through this response.')
+						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. When a voice is available, choose Read aloud after Copy message. Choose Stop reading aloud or press Escape to stop. Retry on the latest reply runs the original request in a new chat. Fork starts a new Ash chat through this response. To copy the chat link, open the title menu and choose Copy, then Copy Deep Link.')
 						+ '\n\n' + getChatCodeBlockCardAccessibilityHelp()
 						+ '\n\n' + getChatTableAccessibilityHelp()
 						+ '\n\n' + getChatParagraphSourcesAccessibilityHelp()

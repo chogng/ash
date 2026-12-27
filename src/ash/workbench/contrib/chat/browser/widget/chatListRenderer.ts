@@ -411,7 +411,7 @@ export class ChatListItemRenderer extends Disposable {
 	private createMessageActions(): HTMLElement {
 		const actions = h(this.element.ownerDocument, 'div');
 		actions.className = 'ash-chat-message-actions';
-		if (this.item.type === 'agentMessage') {
+		if (this.item.type === 'agentMessage' || (this.item.type === 'userMessage' && this.contextKeys.getValue(IsSessionsWindowContext.key))) {
 			this.messageTime = h(this.element.ownerDocument, 'time');
 			this.messageTime.className = 'ash-chat-message-time';
 			actions.append(this.messageTime);
@@ -428,6 +428,8 @@ export class ChatListItemRenderer extends Disposable {
 		if (timestamp === undefined) {
 			if (time.dateTime) {
 				time.removeAttribute('datetime');
+				time.removeAttribute('title');
+				time.removeAttribute('aria-label');
 				time.textContent = '';
 			}
 			return;
@@ -435,7 +437,12 @@ export class ChatListItemRenderer extends Disposable {
 		const dateTime = new Date(timestamp).toISOString();
 		if (time.dateTime === dateTime) return;
 		time.dateTime = dateTime;
-		time.textContent = formatChatMessageTime(timestamp);
+		const full = formatChatMessageTime(timestamp);
+		if (this.contextKeys.getValue(IsSessionsWindowContext.key)) {
+			time.textContent = formatChatMessageTime(timestamp, 'short');
+			time.title = full;
+			time.setAttribute('aria-label', full);
+		} else time.textContent = full;
 	}
 
 	private createMessageToolbar(actions: HTMLElement, menu: MenuId, label: string, context: IContextKeyService, lifetime: DisposableStore): MenuWorkbenchToolBar {
@@ -455,6 +462,7 @@ export class ChatListItemRenderer extends Disposable {
 					?? new ButtonActionViewItem(action, buttonOptions);
 			},
 		} satisfies IMenuWorkbenchToolBarOptions));
+		toolbar.element.classList.add('ash-chat-message-toolbar');
 		lifetime.add(toolbar.actionRunner.onDidRun(event => {
 			if (event.error && !this.isDisposed && !isCancellationError(event.error)) this.notifications.error(String(event.error));
 		}));
@@ -481,7 +489,6 @@ export class ChatListItemRenderer extends Disposable {
 				void this.commands.executeCommand(EditChatRequestActionId, this.requestActionContext);
 			}));
 		}
-		actions.prepend(toolbar.element);
 		return actions;
 	}
 
@@ -520,6 +527,7 @@ export class ChatListItemRenderer extends Disposable {
 		const hasConversationLink = ChatContextKeys.responseHasConversationLink.bindTo(context);
 		const hasLoadedSkills = ChatContextKeys.responseHasLoadedSkills.bindTo(context);
 		const canFork = ChatContextKeys.responseCanFork.bindTo(context);
+		const canRetry = ChatContextKeys.responseCanRetry.bindTo(context);
 		const canCompareResults = ChatContextKeys.responseCanCompareResults.bindTo(context);
 		const inSessions = this.contextKeys.getValue<boolean>(IsSessionsWindowContext.key);
 		const vote = inSessions ? ChatContextKeys.responseVote.bindTo(context) : undefined;
@@ -543,20 +551,22 @@ export class ChatListItemRenderer extends Disposable {
 					? Array.from({ length: toolbar.getItemsLength() }, (_, i) => toolbar.getItemAction(i)).indexOf(focusedAction)
 					: -1;
 				reading.set(value);
-				// Read and Stop share a slot but have separate command IDs.
+				actions.classList.toggle('ash-chat-reading', value);
+				// Keep the keyboard on the replacement control when playback changes.
 				if (toolbar && index >= 0 && toolbar.getItemAction(index)?.id !== focusedAction?.id) toolbar.focus(index);
 			},
 			this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key),
 		));
 		const updateMenuContext = () => {
 			hasText.set(!!this.item.text);
-			canRead.set(!this.item.transient && !!this.item.text);
+			canRead.set(!this.item.transient && !this.item.isError && !!this.item.text);
 			const hasCompletedSource = !!this.item.feedbackSource && !this.item.transient && !this.item.isError;
 			hasFeedbackSurvey.set(hasCompletedSource && this.item.canGiveModelFeedback === true);
 			hasConversationLink.set(hasCompletedSource);
 			requestClientId.set(hasCompletedSource ? this.item.requestClientId ?? '' : '');
 			hasLoadedSkills.set(!this.contextKeys.getValue(ChatContextKeys.replyOnlyInput.key) && !!this.item.loadedSkills?.length);
 			canFork.set(hasCompletedSource && this.item.canForkAfterResponse === true);
+			canRetry.set(hasCompletedSource && !!this.item.retryRequestId);
 			canCompareResults.set(hasCompletedSource && this.item.canCompareResults === true);
 			updateVote();
 		};
@@ -1244,7 +1254,7 @@ export class ChatListItemRenderer extends Disposable {
 			this.options.pendingDrag?.attachDragHandle(article, actions, () => this.item.queueTarget, disposables);
 			const canSendImmediately = !this.contextKeys.getValue(ChatContextKeys.replyOnlyInput.key);
 			this.renderMessageCommandActions(actions, disposables, [
-				{ id: ChatEditPendingRequestAction.ID, label: localize('chat.queue.rowEdit', 'Edit queued message'), icon: Lxicon.edit },
+				{ id: ChatEditPendingRequestAction.ID, label: localize('chat.queue.rowEdit', 'Edit queued message'), icon: this.contextKeys.getValue(IsSessionsWindowContext.key) ? Lxicon.simpleEdit : Lxicon.edit },
 				...(canSendImmediately ? [{ id: ChatSendPendingImmediatelyAction.ID, label: localize('chat.queue.rowSendNow', 'Send queued message immediately'), icon: Lxicon.enter }] : []),
 				{ id: ChatRemovePendingRequestAction.ID, label: localize('chat.queue.rowRemove', 'Remove queued message'), icon: Lxicon.close },
 			], () => this.item.queueTarget);
@@ -1313,6 +1323,7 @@ function sameItemPresentation(left: IChatListItem, right: IChatListItem): boolea
 		&& equals(left.inlineFollowUp, right.inlineFollowUp)
 		&& left.isResponseProgress === right.isResponseProgress
 		&& left.canGiveModelFeedback === right.canGiveModelFeedback && left.canForkAfterResponse === right.canForkAfterResponse
+		&& left.retryRequestId === right.retryRequestId
 		&& left.canRunAnotherVersion === right.canRunAnotherVersion && left.canCompareResults === right.canCompareResults
 		&& left.feedbackSource?.sessionId === right.feedbackSource?.sessionId
 		&& left.feedbackSource?.threadId === right.feedbackSource?.threadId && left.feedbackSource?.turnId === right.feedbackSource?.turnId

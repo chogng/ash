@@ -1506,7 +1506,7 @@ window.ashChatTranscriptIntegration = {
 			resources.add(ChatInputEditors.register({ id: 'integration', create: options => chatServices.createInstance(ChatInputEditor, options) }));
 		}
 		chatServices.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);
-		const contextMenus: IContextMenuService = {
+		const contextMenus: IContextMenuService = new URLSearchParams(location.search).has('realMenus') ? services.get(IContextMenuService) : {
 			contextMenuStyle: 'custom', hideContextMenu() { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 			showContextMenu(delegate) {
 				if ('getActions' in delegate) document.body.dataset.chatContextActions = delegate.getActions?.().map(action => action.id).join(' ');

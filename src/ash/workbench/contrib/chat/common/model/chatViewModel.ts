@@ -16,9 +16,10 @@ import { lastChatAgentReply, parseChatFollowupFooter } from './chatFollowup.js';
 import { isQuestionTool, questionIdContext } from './chatUserInput.js';
 
 const messageTimeFormatter = new Lazy(() => safeIntl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium', timeStyle: 'short' }).value);
+const shortMessageTimeFormatter = new Lazy(() => safeIntl.DateTimeFormat(getNLSLanguage(), { timeStyle: 'short' }).value);
 
-export function formatChatMessageTime(timestamp: number): string {
-	return messageTimeFormatter.value.format(timestamp);
+export function formatChatMessageTime(timestamp: number, format: 'full' | 'short' = 'full'): string {
+	return (format === 'short' ? shortMessageTimeFormatter : messageTimeFormatter).value.format(timestamp);
 }
 
 /** Both Chat presentations describe the same backend-owned goal without translating user content. */
@@ -77,6 +78,8 @@ export interface IChatListItem {
 	readonly requestClientId?: string;
 	readonly canGiveModelFeedback?: boolean;
 	readonly canForkAfterResponse?: boolean;
+	/** Original accepted message for the final reply of the latest completed turn. */
+	readonly retryRequestId?: string;
 	readonly citations?: readonly ResponseCitation[];
 	readonly plan?: PlanUpdate;
 	readonly turnChanges?: TurnChangeSetSummary['statistics'];
@@ -377,6 +380,8 @@ export function chatTranscriptListItems(
 	const canRecoverLatest = !forkHistory?.archived && (latestKind === undefined || latestKind === 'coding' || latestKind === 'review');
 	const responseDirectories = directoryForTurn && new Map(turns.map(turn => [turn.turnId, directoryForTurn(turn)]));
 	const completedTurns = new Map(turns.filter(turn => turn.status === 'completed').map(turn => [turn.turnId, turn]));
+	const latest = latestTurnId && source?.groupResponsesByTurn && !forkHistory?.archived ? completedTurns.get(latestTurnId) : undefined;
+	const retryRequest = latest?.kind === 'coding' ? latest.items.find(item => item.type === 'userMessage') : undefined;
 	const turnChanges = new Map<string, TurnChangeSetSummary['statistics']>();
 	for (const { turnId, captureState, statistics } of changeSets) {
 		if (captureState !== 'sealed' || !statistics.files || !completedTurns.has(turnId)) continue;
@@ -530,6 +535,7 @@ export function chatTranscriptListItems(
 				requestClientId: requestClientIds.get(entry.turnId) ?? completedTurns.get(entry.turnId)?.items.find(item => item.type === 'userMessage')?.clientId ?? undefined,
 				canGiveModelFeedback: !!completedTurns.get(entry.turnId)?.model,
 				canForkAfterResponse: !forkHistory?.archived,
+				...(isFinalReply && entry.turnId === latestTurnId && retryRequest?.clientId && { retryRequestId: retryRequest.itemId }),
 				...(changes ? { turnChanges: changes } : {}),
 			};
 		}

@@ -631,7 +631,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 		valueType: 'select',
 		get options() { return [{ value: 'auto', label: localize('speech.language.auto', 'Display language') }, ...Object.entries(SPEECH_LANGUAGES).map(([value, language]) => ({ value, label: language.name }))]; },
 		get title() { return localize('speech.language.title', 'Speech language'); },
-		get description() { return localize('speech.language.description', 'Language used by Speech extensions for recognition and synthesis. Auto follows the display language when supported.'); },
+		get description() { return localize('speech.language.description', 'Preferred language for speech recognition and reading aloud. Auto follows the display language when supported.'); },
 	},
 });
 

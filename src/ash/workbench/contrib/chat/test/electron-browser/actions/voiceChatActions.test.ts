@@ -1,6 +1,7 @@
 import '../../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { mainWindow } from '../../../../../../base/browser/window.js';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../../../base/common/cancellation.js';
 import { canceled, isCancellationError } from '../../../../../../base/common/errors.js';
@@ -12,6 +13,7 @@ import { ExtensionIdentifier } from '../../../../../../platform/extensions/commo
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { SpeechService } from '../../../../speech/browser/speechService.js';
+import { createLocalSpeechSession } from '../../../../speech/browser/localSpeech.js';
 import { ISpeechService } from '../../../../speech/common/speechService.js';
 import '../../../electron-browser/actions/voiceChatActions.js';
 import { IChatWidgetService, type IChatWidget } from '../../../browser/chat.js';
@@ -56,6 +58,52 @@ function setup(owner: DisposableStore, ignoreCancellation = false) {
 
 suite('Desktop Chat response Speech commands', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	test('local playback selects an installed voice, waits for completion and cancels only the active utterance', async () => {
+		using owner = new DisposableStore();
+		const descriptor = Object.getOwnPropertyDescriptor(mainWindow, 'SpeechSynthesisUtterance');
+		Object.defineProperty(mainWindow, 'SpeechSynthesisUtterance', {
+			configurable: true, value: class {
+				constructor(readonly text: string) { }
+			}
+		});
+		owner.add(toDisposable(() => {
+			if (descriptor) Object.defineProperty(mainWindow, 'SpeechSynthesisUtterance', descriptor);
+			else Reflect.deleteProperty(mainWindow, 'SpeechSynthesisUtterance');
+		}));
+		const remote = { name: 'Remote', lang: 'zh-CN', localService: false, default: true, voiceURI: 'remote' };
+		const local = { ...remote, name: 'Local', localService: true, default: false, voiceURI: 'local' };
+		const voices = [remote];
+		const utterances: SpeechSynthesisUtterance[] = [];
+		let cancellations = 0;
+		const synthesis = {
+			speaking: false, pending: false, getVoices: () => voices,
+			speak: (utterance: SpeechSynthesisUtterance) => { utterances.push(utterance); },
+			cancel: () => { cancellations++; },
+		};
+		const first = owner.add(new CancellationTokenSource());
+		assert.throws(() => createLocalSpeechSession(synthesis, 'zh-CN', first.token, owner), /No local voice/);
+		voices.push({ ...local, lang: 'en-US' }, local);
+		const session = createLocalSpeechSession(synthesis, 'zh-CN', first.token, owner);
+		const playing = session.synthesize('你好');
+		const utterance = utterances[0];
+		assert.equal(utterance.voice, local);
+		assert.equal(utterance.text, '你好');
+		utterance.onend!(new mainWindow.Event('end') as SpeechSynthesisEvent);
+		await playing;
+		first.cancel();
+		assert.equal(cancellations, 0);
+		const second = owner.add(new CancellationTokenSource());
+		const next = createLocalSpeechSession(synthesis, 'zh-CN', second.token, owner);
+		synthesis.speaking = true;
+		await assert.rejects(next.synthesize('Busy'), /already in progress/);
+		synthesis.speaking = false;
+		const interrupted = next.synthesize('Stop');
+		second.cancel();
+		await assert.rejects(interrupted, isCancellationError);
+		assert.equal(cancellations, 1);
+		assert.equal(utterances[1].onend, null);
+	});
+
 	test('reads plaintext through the registered provider and releases its token after completion', async () => {
 		using owner = new DisposableStore(); const fixture = setup(owner); const source = owner.add(new CancellationTokenSource());
 		const reading = fixture.commands.executeCommand('workbench.action.chat.readChatResponseAloud', { type: 'agentMessage', text: '**Hello** [world](https://example.com)', source });

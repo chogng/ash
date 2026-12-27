@@ -290,6 +290,8 @@ export type RewriteChatRequestOptions = {
 } | {
 	/** Replay the accepted submission, without borrowing text from the rendered row. */
 	readonly text?: undefined;
+	/** A footer retry is valid only while this reply is still the latest one. */
+	readonly retryResponseId?: string;
 	readonly contexts?: undefined;
 	readonly commandInterpretation?: undefined;
 });

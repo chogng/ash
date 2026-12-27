@@ -10,7 +10,7 @@ import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEd
 import { URI } from '../../../../../base/common/uri.js';
 import { createSshRemoteWorkspaceUri, createProviderRemoteWorkspaceUri, withRemoteWorkspacePath } from '../../../../../platform/remote/common/remote.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -22,6 +22,7 @@ import { throwIfCancelled } from '../../../../../base/common/cancellation.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IWorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { ChatRequestActionContext, IChatWidgetService } from '../chat.js';
 import { isRecord } from '../../../../../base/common/types.js';
 
@@ -31,14 +32,10 @@ export const EditChatRequestActionId = 'workbench.action.chat.editRequests';
 const canEditRequest = ContextKeyExpr.and(ChatContextKeys.requestCanEdit.isEqualTo(true), ChatContextKeys.transcriptProgressActive.isEqualTo(false));
 
 export function registerChatEditRequestAction(): void {
+	const command = { id: EditChatRequestActionId, title: localize2('chat.edit.label', 'Edit message') };
 	registerAction2(class EditAction extends Action2 {
 		constructor() {
-			super({
-				id: EditChatRequestActionId,
-				title: localize2('chat.edit.label', 'Edit message'),
-				icon: Lxicon.edit,
-				menu: { id: MenuId.ChatMessageTitle, group: 'navigation', order: 2, when: canEditRequest },
-			});
+			super(command);
 		}
 
 		override async run(accessor: ServicesAccessor, context: unknown): Promise<void> {
@@ -51,6 +48,15 @@ export function registerChatEditRequestAction(): void {
 			}
 		}
 	});
+	for (const [windowContext, icon] of [
+		[IsSessionsWindowContext.isEqualTo(true), Lxicon.simpleEdit],
+		[ContextKeyExpr.not(IsSessionsWindowContext.key), Lxicon.edit],
+	] as const) {
+		MenusRegistry.appendMenuItem(MenuId.ChatMessageTitle, {
+			command: { ...command, icon }, group: 'navigation', order: 2,
+			when: ContextKeyExpr.and(canEditRequest, windowContext),
+		});
+	}
 }
 
 export function registerChatRestoreCheckpointAction(): void {

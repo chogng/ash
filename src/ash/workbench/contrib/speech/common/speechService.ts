@@ -8,6 +8,7 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 
 export const ISpeechService = createDecorator<ISpeechService>('speechService');
 export const HasSpeechProvider = new RawContextKey<boolean>('hasSpeechProvider', false);
+export const HasLocalSpeechVoice = new RawContextKey<boolean>('hasLocalSpeechVoice', false);
 export const SpeechToTextInProgress = new RawContextKey<boolean>('speechToTextInProgress', false);
 export const TextToSpeechInProgress = new RawContextKey<boolean>('textToSpeechInProgress', false);
 

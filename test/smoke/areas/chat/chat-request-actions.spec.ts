@@ -63,7 +63,8 @@ const requestActionScenarios = {
 	history: 'edits requests, starts a new chat and forks history through the owning App Server',
 	clipboard: 'copies response selections through the native clipboard and restores its draft',
 	checkpoint: 'forks before a request through the owning App Server',
-	reply: 'shares and forks from the native reply toolbar',
+	reply: 'copies the chat link from the title and forks from a historical reply',
+	retry: 'retries only the last reply with its original request and context',
 	restore: 'restores a message checkpoint through the owning App Server',
 	redo: 'redoes a request from its transcript marker through the owning App Server',
 	queue: 'manages queued messages from their transcript rows through the owning App Server',
@@ -71,16 +72,16 @@ const requestActionScenarios = {
 	versions: 'reruns a request from its Git checkpoint and compares both results',
 };
 
-for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const scenario of ['history', 'clipboard', 'checkpoint', 'reply', 'restore', 'redo', 'queue', 'turnChanges', 'versions'] as const) {
+for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const scenario of ['history', 'clipboard', 'checkpoint', 'reply', 'retry', 'restore', 'redo', 'queue', 'turnChanges', 'versions'] as const) {
 	if ((scenario === 'restore' || scenario === 'redo' || scenario === 'queue') && surface !== 'IDE') continue;
 	if (scenario === 'turnChanges' && surface !== 'IDE' && surface !== 'Agents Code') continue;
 	if (scenario === 'versions' && surface !== 'Agents Code') continue;
 	const ashChat = surface === 'Ash Chat';
-	if (scenario === 'reply' ? surface !== 'Agents Code' && !ashChat : ashChat) continue;
+	if (scenario === 'reply' || scenario === 'retry' ? surface === 'IDE' : ashChat) continue;
 	test(`${surface} ${requestActionScenarios[scenario]}`, { tag: ashChat ? ['@electron-app-server'] : ['@electron-app-server', '@browser-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
 		const clipboardOnly = scenario === 'clipboard';
 		const writesFiles = scenario === 'turnChanges' || scenario === 'versions';
-		const needsCheckpoint = scenario === 'checkpoint' || scenario === 'reply' || scenario === 'restore' || scenario === 'redo' || writesFiles;
+		const needsCheckpoint = scenario === 'checkpoint' || scenario === 'reply' || scenario === 'retry' || scenario === 'restore' || scenario === 'redo' || writesFiles;
 		const approvalMode = writesFiles ? 'bypassPermissions' : 'manual';
 		test.setTimeout(180_000);
 		let modelCalls = 0;
@@ -151,7 +152,10 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				await client.request(methods['session/request'], {
 					sessionId, commandId: 'request-actions-follow-up', request: {
 						type: 'startTurn', threadId: root, expectedSequence: source.sequence, approvalMode, model,
-						input: [{ type: 'text', text: 'Follow-up request' }],
+						input: [
+							...(scenario === 'retry' ? [{ type: 'context' as const, name: 'Follow-up file', content: 'Follow-up snapshot' }] : []),
+							{ type: 'text', text: 'Follow-up request' },
+						],
 					},
 				});
 				await expect.poll(async () => (await read(root)).turns.at(-1)?.status).toBe('completed');
@@ -185,7 +189,10 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 			if (scenario === 'versions') {
 				const request = transcript.locator('.ash-chat-item-userMessage').filter({ hasText: 'Original request' });
 				const reply = (answer: number) => transcript.locator('.ash-chat-item-agentMessage').filter({ hasText: `Request action answer ${answer}` });
-				const openReplyMenu = (answer: number) => reply(answer).getByRole('button', { name: 'More Actions', exact: true }).click();
+				const openReplyMenu = async (answer: number) => {
+					await reply(answer).hover();
+					await reply(answer).getByRole('button', { name: 'More Actions', exact: true }).click();
+				};
 				expect((await window.menus.inspect(application, () => openReplyMenu(1))).map(item => item.label)).not.toContain('Compare results');
 				const source = await read(root);
 				const rootDirectory = (await client.request(methods['session/thread/read'], { sessionId, threadId: root })).directory;
@@ -222,21 +229,61 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				expect(modelCalls).toBe(6);
 				return;
 			}
+			if (scenario === 'retry') {
+				await expect(transcript).toContainText('Request action answer 2');
+				const retry = transcript.getByRole('button', { name: 'Retry', exact: true });
+				const latest = transcript.locator('.ash-chat-item-agentMessage').filter({ hasText: 'Request action answer 2' });
+				await expect(retry).toHaveCount(1);
+				await expect(latest.getByRole('toolbar').getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
+				await draft.focus();
+				await page.keyboard.insertText('Keep this unsent draft');
+				await expect(composer.locator('.view-lines')).toContainText('Keep this unsent draft');
+				await retry.press('Enter');
+				await expect(transcript).toContainText('Request action answer 3');
+				await expect(transcript).not.toContainText('Request action answer 2');
+				await expect(transcript).toContainText('Request action answer 1');
+				await expect(retry).toHaveCount(1);
+				const original = await read(root);
+				const alternate = await read((await chat.getAttribute('data-thread-id'))!);
+				expect(alternate.origin).toMatchObject({ type: 'rewind', parentThreadId: root, beforeTurnId: original.turns[1].turnId });
+				expect(alternate.turns).toHaveLength(2);
+				expect(alternate.turns[1].items).toEqual(expect.arrayContaining([
+					expect.objectContaining({ type: 'userMessage', text: 'Follow-up request' }),
+					expect.objectContaining({ type: 'userContext', content: 'Follow-up snapshot' }),
+				]));
+				expect(original.turns[1].items).toContainEqual(expect.objectContaining({ type: 'agentMessage', text: expect.stringContaining('Request action answer 2') }));
+				expect(modelCalls).toBe(3);
+				if (ashChat) {
+					await page.locator(`.ash-chat-navigation [data-item="ash:${sessionId}"] .ash-sessions-list-item`).click();
+				} else {
+					await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
+				}
+				await expect(chat).toHaveAttribute('data-thread-id', root);
+				await expect(composer.locator('.view-lines')).toContainText('Keep this unsent draft');
+				return;
+			}
 			if (scenario === 'reply') {
 				await expect(transcript).toContainText('Request action answer 2');
 				const reply = transcript.locator('.ash-chat-item-agentMessage').filter({ hasText: 'Request action answer 1' });
 				const toolbar = reply.getByRole('toolbar', { name: 'Response actions', exact: true });
+				await reply.hover();
+				await expect(toolbar).toHaveCSS('opacity', '1');
 				await expect(toolbar.getByRole('button', { name: 'Copy message', exact: true })).toBeVisible();
 				await expect(toolbar.getByRole('button', { name: /ChatGPT/u })).toHaveCount(0);
 				await expect(toolbar.getByRole('button', { name: 'Review comments', exact: true })).toHaveCount(ashChat ? 0 : 1);
-				if ('windows' in application) await expect(toolbar.getByRole('button', { name: 'Read aloud', exact: true })).toBeVisible();
-				else await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+				const hasVoice = 'windows' in application && await page.evaluate(() => speechSynthesis.getVoices().some(voice => voice.localService));
+				await expect(toolbar.getByRole('button', { name: 'Read aloud', exact: true })).toHaveCount(hasVoice ? 1 : 0);
+				await expect(toolbar.getByRole('button', { name: 'Copy Chat Link', exact: true })).toHaveCount(0);
+				if (!('windows' in application)) await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 				const readClipboard = () => 'windows' in application
 					? application.evaluate(({ clipboard }) => clipboard.readText())
 					: page.evaluate(() => navigator.clipboard.readText());
 				const previousClipboard = await readClipboard();
 				try {
-					await toolbar.getByRole('button', { name: 'Copy Chat Link', exact: true }).press('Enter');
+					await window.menus.select(application, async () => {
+						await page.locator('.ash-sessions-titlebar-more:visible').click();
+						await expect(page.getByRole('menuitem', { name: 'Copy', exact: true })).toBeVisible();
+					}, ['Copy', 'Copy Deep Link']);
 					await expect.poll(async () => {
 						const link = await readClipboard();
 						return link.startsWith('agent-host-session:') ? parseOpenSessionLinkUri(URI.parse(link)) : undefined;
@@ -245,9 +292,12 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 					if ('windows' in application) await application.evaluate(({ clipboard }, text) => clipboard.writeText(text), previousClipboard);
 					else await page.evaluate(text => navigator.clipboard.writeText(text), previousClipboard);
 				}
-				const openMore = () => toolbar.getByRole('button', { name: 'More Actions', exact: true }).click();
+				const openMore = async () => {
+					await reply.hover();
+					await toolbar.getByRole('button', { name: 'More Actions', exact: true }).click();
+				};
 				expect((await window.menus.inspect(application, openMore)).map(item => item.label)).toEqual([
-					...(ashChat ? [] : ['Fork']), 'Good response', 'Bad response', 'Give model feedback',
+					'Good response', 'Bad response', 'Give model feedback',
 				]);
 				await window.menus.select(application, openMore, ['Good response']);
 				expect((await window.menus.inspect(application, openMore)).find(item => item.label === 'Good response')).toMatchObject({ checked: true });
@@ -255,8 +305,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				const voted = await window.menus.inspect(application, openMore);
 				expect(voted.find(item => item.label === 'Good response')).toMatchObject({ checked: false });
 				expect(voted.find(item => item.label === 'Bad response')).toMatchObject({ checked: true });
-				if (ashChat) await toolbar.getByRole('button', { name: 'Fork', exact: true }).press('Enter');
-				else await window.menus.select(application, openMore, ['Fork']);
+				await toolbar.getByRole('button', { name: 'Fork', exact: true }).press('Enter');
 				await expect(chat).not.toHaveAttribute('data-thread-id', root);
 				await expect(chat).toHaveAttribute('data-thread-id', /.+/u);
 				await expect(chat).toHaveAttribute('data-session-id', sessionId);

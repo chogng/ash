@@ -12,8 +12,10 @@ import { localize } from '../../../../../../nls.js';
 import { ActionListItemKind, type IActionListItem } from '../../../../../../platform/actionWidget/browser/actionList.js';
 import { IActionWidgetService } from '../../../../../../platform/actionWidget/browser/actionWidget.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
+import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { IChatService, isTaskSlashCommand, type QueuedMessage, type QueueMessageTarget } from '../../../../../services/chat/common/chatService.js';
 import { IChatSideChatService } from '../../../common/chatSideChatService.js';
 import { ChatConfiguration } from '../../../common/constants.js';
@@ -47,6 +49,7 @@ export class ChatInputQueue extends Disposable {
 		@IChatSideChatService private readonly sideChats: IChatSideChatService,
 		@IActionWidgetService private readonly menus: IActionWidgetService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
@@ -176,7 +179,8 @@ export class ChatInputQueue extends Disposable {
 		if (!widget?.visible || this.menuRow === row) return;
 		const items: IActionListItem<() => Promise<void>>[] = [];
 		items.push({
-			kind: ActionListItemKind.Action, label: localize('chat.queue.editMessage', 'Edit message'), group: { title: '', icon: Lxicon.edit },
+			kind: ActionListItemKind.Action, label: localize('chat.queue.editMessage', 'Edit message'),
+			group: { title: '', icon: this.contextKeys.getValue(IsSessionsWindowContext.key) ? Lxicon.simpleEdit : Lxicon.edit },
 			item: async () => widget.startEditing(message), disabled,
 		});
 		const resource = LocalChatSessionUri.forSession(sessionId, threadId);

@@ -91,6 +91,72 @@
 	--ash-toolbar-icon-font-size: var(--ash-lxiconFontSize);
 }
 
+.ash-sessions-window
+	.ash-chat-user-message
+	> .ash-chat-message-actions
+	> .ash-chat-message-time {
+	margin-inline: 0 var(--ash-spacing-size40);
+}
+
+.ash-sessions-window .ash-chat-message-toolbar {
+	--ash-toolbar-iconForeground: var(--ash-description-foreground);
+	--ash-button-border-radius: var(--ash-cornerRadius-medium);
+
+	&
+		.ash-button-quiet:enabled:is(
+			:hover,
+			:focus-visible,
+			[aria-expanded="true"]
+		) {
+		color: var(--ash-foreground);
+	}
+}
+
+.ash-sessions-window article[data-transient] > .ash-chat-message-actions {
+	> .ash-chat-message-toolbar,
+	> .ash-chat-message-time {
+		display: none;
+	}
+}
+
+/* Keep the measured row height and the keyboard path stable. Files, sources,
+   playback errors and edit controls stay visible independently of the toolbar. */
+@media (hover: hover) and (pointer: fine) {
+	.ash-sessions-window .ash-chat-message-toolbar {
+		--ash-actionBar-gap: 0px;
+	}
+
+	.ash-sessions-window
+		:is(.ash-chat-item-agentMessage, .ash-native-chat-item-agentMessage) {
+		/* Keep the full hit area and focus ring when the row uses content-visibility. */
+		overflow-clip-margin: var(--ash-spacing-size80);
+
+		& > .ash-chat-message-actions > .ash-chat-message-toolbar {
+			/* Align the ink of the first icon with the reply text. */
+			margin-inline-start: calc(-1 * var(--ash-spacing-size60));
+		}
+	}
+
+	.ash-sessions-window article:not(:hover, :focus-within) {
+		& > .ash-chat-message-actions > .ash-chat-message-time,
+		&:not(.ash-chat-latest-reply)
+			> .ash-chat-message-actions:not(.ash-chat-reading)
+			> .ash-chat-message-toolbar:not(.ash-toolbar-menu-visible) {
+			opacity: 0;
+			pointer-events: none;
+		}
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.ash-sessions-window .ash-chat-message-actions {
+		> .ash-chat-message-toolbar,
+		> .ash-chat-message-time {
+			transition: opacity 100ms ease-in-out;
+		}
+	}
+}
+
 .ash-sessions-window .ash-chat-message-actions > .ash-button.icon-only {
 	box-sizing: border-box;
 	inline-size: var(--ash-button-icon-size);

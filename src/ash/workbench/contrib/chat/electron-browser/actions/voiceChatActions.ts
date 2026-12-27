@@ -3,10 +3,11 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../../
 import { canceled } from '../../../../../base/common/errors.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
-import { ISpeechService, HasSpeechProvider, TextToSpeechInProgress } from '../../../speech/common/speechService.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
+import { ISpeechService, HasLocalSpeechVoice, HasSpeechProvider, TextToSpeechInProgress } from '../../../speech/common/speechService.js';
 import { ChatResponseActionContext, IChatWidgetService } from '../../browser/chat.js';
 import { renderChatMarkdownPlaintext } from '../../browser/widget/chatMarkdownRichContent.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
@@ -38,14 +39,19 @@ export class ReadChatResponseAloud extends Action2 {
 	static readonly ID = 'workbench.action.chat.readChatResponseAloud';
 
 	constructor() {
+		const available = ContextKeyExpr.or(HasSpeechProvider.isEqualTo(true), HasLocalSpeechVoice.isEqualTo(true));
+		const idle = ChatContextKeys.responseIsReadingAloud.isEqualTo(false);
 		super({
 			id: ReadChatResponseAloud.ID,
 			title: localize2('chat.message.readAloud', 'Read aloud'),
 			icon: Lxicon.unmute,
-			precondition: ContextKeyExpr.and(HasSpeechProvider.isEqualTo(true), ChatContextKeys.responseCanRead.isEqualTo(true), ContextKeyExpr.not(TextToSpeechInProgress.key)),
+			precondition: ContextKeyExpr.and(available, ChatContextKeys.responseCanRead.isEqualTo(true), ContextKeyExpr.not(TextToSpeechInProgress.key)),
 			menu: {
 				id: MenuId.ChatMessageFooter, group: 'navigation', order: 2,
-				when: ContextKeyExpr.and(ChatContextKeys.responseIsReadingAloud.isEqualTo(false), HasSpeechProvider.isEqualTo(true)),
+				when: ContextKeyExpr.and(idle, ContextKeyExpr.or(
+					ContextKeyExpr.and(ContextKeyExpr.not(IsSessionsWindowContext.key), HasSpeechProvider.isEqualTo(true)),
+					ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), available, ChatContextKeys.responseCanRead.isEqualTo(true)),
+				)),
 			},
 		});
 	}
@@ -135,18 +141,6 @@ function isResponse(value: unknown): value is { readonly type: 'agentMessage'; r
 }
 
 registerAction2(ReadChatResponseAloud);
-MenusRegistry.appendMenuItem(MenuId.ChatMessageFooter, {
-	command: {
-		id: ReadChatResponseAloud.ID,
-		title: localize2('chat.message.readAloud', 'Read aloud'),
-		tooltip: localize2('chat.message.readAloudUnavailable', 'Read aloud requires a speech provider'),
-		icon: Lxicon.unmute,
-		precondition: HasSpeechProvider.isEqualTo(true),
-	},
-	group: 'navigation',
-	order: 2,
-	when: ContextKeyExpr.and(ChatContextKeys.responseIsReadingAloud.isEqualTo(false), ChatContextKeys.responseHasConversationLink.isEqualTo(true), ContextKeyExpr.not(HasSpeechProvider.key)),
-});
 registerAction2(StartVoiceChatAction);
 registerAction2(StopReadAloud);
 registerAction2(StopReadChatItemAloud);

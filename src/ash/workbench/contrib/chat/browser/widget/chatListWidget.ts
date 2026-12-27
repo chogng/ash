@@ -139,6 +139,7 @@ export class ChatListWidget extends DomWidget {
 	private pinnedPrompt: { readonly item: IChatListItem; readonly index: number; readonly total: number; } | undefined;
 	private readonly layoutTrace: ChatLayoutTrace;
 	private readonly renderedItems = this._register(new DisposableMap<string, ChatListItemRenderer>());
+	private latestReplyId: string | undefined;
 	private readonly imageBatches = this._register(new DisposableMap<string, RenderedImageBatch>());
 	private imageBatchItems: readonly (readonly IChatListItem[])[] = [];
 	private readonly classPrefix: string;
@@ -786,6 +787,7 @@ export class ChatListWidget extends DomWidget {
 				},
 				onDidChangeContent: () => this._onDidChangeContent.fire(),
 			}, this.layoutTrace));
+			if (item.id === this.latestReplyId) row.element.classList.add('ash-chat-latest-reply');
 			this.viewportObserver?.observe(row.element);
 			if (this.viewportObserver) this.pendingViewportMeasurements.add(item.id);
 		}
@@ -808,6 +810,15 @@ export class ChatListWidget extends DomWidget {
 			}
 		};
 		if (!viewportOnly) {
+			if (this.contextKeys.getValue(IsSessionsWindowContext.key)) {
+				// Use the full history, not the last mounted row in a virtualized viewport.
+				const latest = findLast(items, item => item.type === 'agentMessage' && !item.transient && !item.isResponseProgress && !item.isError)?.id;
+				if (latest !== this.latestReplyId) {
+					if (this.latestReplyId) this.renderedItems.get(this.latestReplyId)?.element.classList.remove('ash-chat-latest-reply');
+					this.latestReplyId = latest;
+					if (latest) this.renderedItems.get(latest)?.element.classList.add('ash-chat-latest-reply');
+				}
+			}
 			const useVirtualRows = items.length >= (this.options.virtualizeHistoryFrom?.get() ?? Infinity) && !this.accessibilityService.isScreenReaderOptimized();
 			this.imageBatchItems = getImageGenerationBatches(items);
 			const changedVirtualMode = useVirtualRows !== this.virtualized;

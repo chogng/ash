@@ -1,3 +1,6 @@
+import { addDisposableListener } from '../../../../base/browser/dom.js';
+import { mainWindow } from '../../../../base/browser/window.js';
+import { environment } from '../../../../base/common/platform.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
@@ -7,7 +10,8 @@ import { canceled, isCancellationError } from '../../../../base/common/errors.js
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { ISpeechService, SpeechToTextStatus, type ISpeechToTextEvent, type ISpeechToTextSession, type ISpeechProvider, type ITextToSpeechSession, KeywordRecognitionStatus, SPEECH_LANGUAGE_CONFIG, speechLanguageConfigToLanguage, HasSpeechProvider, SpeechToTextInProgress, TextToSpeechInProgress } from '../common/speechService.js';
+import { ISpeechService, SpeechToTextStatus, type ISpeechToTextEvent, type ISpeechToTextSession, type ISpeechProvider, type ITextToSpeechSession, KeywordRecognitionStatus, SPEECH_LANGUAGE_CONFIG, speechLanguageConfigToLanguage, HasLocalSpeechVoice, HasSpeechProvider, SpeechToTextInProgress, TextToSpeechInProgress } from '../common/speechService.js';
+import { createLocalSpeechSession } from './localSpeech.js';
 
 export interface ISpeechProviderDescriptor {
 	readonly name: string;
@@ -28,7 +32,7 @@ ExtensionsRegistry.registerExtensionPoint<readonly ISpeechProviderDescriptor[]>(
 });
 
 interface ProviderEntry { readonly provider: ISpeechProvider; }
-interface ProviderLease { readonly entry: ProviderEntry; readonly lifetime: DisposableStore; }
+interface ProviderLease { readonly entry: ProviderEntry | undefined; readonly lifetime: DisposableStore; }
 
 interface Recording {
 	provider?: ProviderEntry;
@@ -47,7 +51,7 @@ interface Recording {
 	cancelled: boolean;
 }
 
-/** Owns extension speech providers and their cancellation-scoped sessions. */
+/** Owns extension speech providers and window-local speech sessions. */
 export class SpeechService extends Disposable implements ISpeechService {
 	public readonly _serviceBrand = undefined;
 	private readonly stateChanged = this._register(new Emitter<void>());
@@ -69,6 +73,7 @@ export class SpeechService extends Disposable implements ISpeechService {
 	private readonly keywordEnded = this._register(new Emitter<void>());
 	public readonly onDidEndKeywordRecognition = this.keywordEnded.event;
 	private ttsCount = 0;
+	private readonly localSpeech = environment.runtime === 'electron' ? mainWindow?.speechSynthesis : undefined;
 	private keywordCount = 0;
 	public get hasActiveTextToSpeechSession(): boolean { return this.ttsCount > 0; }
 	public get hasActiveKeywordRecognition(): boolean { return this.keywordCount > 0; }
@@ -84,6 +89,15 @@ export class SpeechService extends Disposable implements ISpeechService {
 	) {
 		super();
 		if (contextKeys) {
+			// A voice can read a reply without providing dictation or keyword recognition.
+			const localSpeech = this.localSpeech;
+			if (localSpeech) {
+				const available = HasLocalSpeechVoice.bindTo(contextKeys);
+				const updateVoices = () => available.set(localSpeech.getVoices().some(voice => voice.localService));
+				this._register(addDisposableListener(localSpeech, 'voiceschanged', updateVoices));
+				this._register(toDisposable(() => available.reset()));
+				updateVoices();
+			}
 			const provider = HasSpeechProvider.bindTo(contextKeys);
 			const recognition = SpeechToTextInProgress.bindTo(contextKeys);
 			const synthesis = TextToSpeechInProgress.bindTo(contextKeys);
@@ -123,7 +137,7 @@ export class SpeechService extends Disposable implements ISpeechService {
 		return this.providers.values().next().value!;
 	}
 
-	private leaseProvider(entry: ProviderEntry, token: CancellationToken): { readonly lifetime: DisposableStore; readonly source: CancellationTokenSource; } {
+	private leaseProvider(entry: ProviderEntry | undefined, token: CancellationToken): { readonly lifetime: DisposableStore; readonly source: CancellationTokenSource; } {
 		if (token.isCancellationRequested) throw canceled();
 		const lifetime = new DisposableStore();
 		const source = new CancellationTokenSource();
@@ -135,12 +149,16 @@ export class SpeechService extends Disposable implements ISpeechService {
 		return { lifetime, source };
 	}
 
-	public async createTextToSpeechSession(token: CancellationToken, _context?: string): Promise<ITextToSpeechSession> {
+	public async createTextToSpeechSession(token: CancellationToken, context?: string): Promise<ITextToSpeechSession> {
+		this.assertNotDisposed();
+		const local = context === 'chat' && !this.hasSpeechProvider ? this.localSpeech : undefined;
 		if (this.hasDeclaredProvider) await this.activateProvider(token, 'textToSpeech');
-		const entry = this.selectProvider();
+		const entry = local ? undefined : this.selectProvider();
 		const lease = this.leaseProvider(entry, token);
 		try {
-			const session = entry.provider.createTextToSpeechSession(lease.source.token, { language: speechLanguageConfigToLanguage(this.configuration?.getValue(SPEECH_LANGUAGE_CONFIG) ?? 'auto') });
+			const language = speechLanguageConfigToLanguage(this.configuration?.getValue(SPEECH_LANGUAGE_CONFIG) ?? 'auto');
+			const session = entry ? entry.provider.createTextToSpeechSession(lease.source.token, { language })
+				: createLocalSpeechSession(local!, language, lease.source.token, lease.lifetime);
 			if (lease.source.token.isCancellationRequested) throw canceled();
 			this.ttsCount++;
 			lease.lifetime.add(toDisposable(() => { this.ttsCount--; this.ttsEnded.fire(); }));

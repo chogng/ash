@@ -723,7 +723,7 @@ suite('chatTranscript browser component', () => {
 			const copyIcon = copy.locator('[data-ash-icon-id="copy"]');
 			const checkIcon = copy.locator('[data-ash-icon-id="check"]');
 			await expect(copyIcon).toBeVisible();
-			await expect(edit.locator('[data-ash-icon-id="edit"]')).toBeVisible();
+			await expect(edit.locator('[data-ash-icon-id="simple-edit"]')).toBeVisible();
 			await row.focus();
 			await page.keyboard.press('Shift+F10');
 			await expect(page.locator('body')).toHaveAttribute('data-chat-context-actions', 'sessions.chat.runAnotherVersion');
@@ -876,6 +876,7 @@ suite('chatTranscript browser component', () => {
 			const editor = chat.locator('.ash-chat-request-editor');
 			const edit = chat.getByRole('button', { name: locale === 'en' ? 'Edit message' : '编辑消息', exact: true });
 			await expect(card).toHaveText('Original request');
+			await expect(edit.locator('[data-ash-icon-id="edit"]')).toBeVisible();
 			await edit.focus();
 			await page.keyboard.press('Enter');
 			const input = chat.getByRole('textbox', { name: locale === 'en' ? 'Edit request' : '编辑请求', exact: true });
@@ -964,9 +965,15 @@ suite('chatTranscript browser component', () => {
 			await page.evaluate(native => window.ashChatTranscriptIntegration.prepareRequestEditing(native, 'Create a CSV file'), mode === 'Chat');
 			await page.locator('#app-chat').evaluate(chat => chat.classList.add('ash-sessions-window'));
 			for (const id of ['presentation-entry', 'following-answer']) {
-				const toolbar = page.locator(`[data-item-id="${id}"]`).getByRole('toolbar');
+				const message = page.locator(`[data-item-id="${id}"]`);
+				const toolbar = message.getByRole('toolbar');
 				const copy = toolbar.getByRole('button', { name: 'Copy message', exact: true });
 				await expect(copy).toBeVisible();
+				if (id === 'following-answer') {
+					// At desktop density the first glyph, including its 2px inset, aligns with the text.
+					const start = (await message.boundingBox())!.x;
+					expect((await copy.boundingBox())!.x).toBe(start - (size === 24 ? 6 : 0));
+				}
 				for (const button of await toolbar.getByRole('button').all()) {
 					const icon = button.locator('.ash-icon:visible');
 					await expect(icon).toHaveCSS('font-size', '16px');
@@ -979,6 +986,110 @@ suite('chatTranscript browser component', () => {
 				await expect(copy.locator('[data-ash-icon-id="check"]')).toHaveCSS('font-size', '16px');
 			}
 		});
+	});
+
+	test('Agent Window reveals sent and historical actions without moving messages and keeps the newest reply available', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&locale=en');
+		const timestamp = Date.UTC(2026, 0, 15, 12);
+		await page.evaluate(timestamp => {
+			const chat = window.ashChatTranscriptIntegration;
+			chat.showChatApp(false, true);
+			document.querySelector('#app-chat')!.classList.add('ash-sessions-window');
+			chat.appendChatItem({
+				id: 'presentation-entry', type: 'userMessage', text: 'Original request', transient: false, timestamp: timestamp - 60000,
+				requestSource: { sessionId: 'app-session', threadId: 'app-thread', turnId: 'turn', itemId: 'request' }
+			});
+			chat.appendChatItem({
+				id: 'first', type: 'agentMessage', text: 'First reply', transient: false, timestamp,
+				feedbackSource: { sessionId: 'app-session', threadId: 'app-thread', turnId: 'turn', itemId: 'first' }
+			});
+		}, timestamp);
+		const request = page.locator('[data-item-id="presentation-entry"]');
+		const reply = page.locator('[data-item-id="first"]');
+		const actions = request.getByRole('toolbar');
+		const footer = reply.getByRole('toolbar');
+		const sent = request.locator('time');
+		const time = reply.locator('time');
+		await page.mouse.move(0, 0);
+		await expect(actions).toHaveCSS('opacity', '0');
+		await expect(sent).toHaveCSS('opacity', '0');
+		await expect(footer).toHaveCSS('opacity', '1');
+		await expect(footer.getByRole('button', { name: 'Copy Chat Link' })).toHaveCount(0);
+		await expect(time).toHaveCSS('opacity', '0');
+		const bounds = await reply.boundingBox();
+		await request.getByText('Original request').hover();
+		await expect(actions).toHaveCSS('opacity', '1');
+		await expect(sent).toHaveCSS('opacity', '1');
+		await expect(sent).toHaveAttribute('datetime', new Date(timestamp - 60000).toISOString());
+		expect((await sent.boundingBox())!.x).toBeLessThan((await actions.boundingBox())!.x);
+		await actions.getByRole('button', { name: 'Copy message' }).hover();
+		expect(await reply.boundingBox()).toEqual(bounds);
+		await reply.hover();
+		await expect(time).toHaveCSS('opacity', '1');
+		const formatted = await page.evaluate(value => ({
+			short: new Intl.DateTimeFormat('en', { timeStyle: 'short' }).format(value),
+			full: new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(value),
+		}), timestamp);
+		expect(await time.textContent()).toBe(formatted.short);
+		await expect(time).toHaveAttribute('title', formatted.full);
+		await page.mouse.move(0, 0);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.appendChatItem({ id: 'last', type: 'agentMessage', text: 'Last reply', transient: false }));
+		await expect(footer).toHaveCSS('opacity', '0');
+		await expect(page.locator('[data-item-id="last"]').getByRole('toolbar')).toHaveCSS('opacity', '1');
+		await footer.getByRole('button', { name: 'Copy message' }).focus();
+		await expect(footer).toHaveCSS('opacity', '1');
+		await actions.getByRole('button', { name: 'Edit message' }).focus();
+		await expect(actions).toHaveCSS('opacity', '1');
+		await expect(footer).toHaveCSS('opacity', '0');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.appendChatItem({ id: 'live', type: 'agentMessage', text: 'Streaming', transient: true }));
+		await expect(page.locator('[data-item-id="live"]')).toHaveText(/Streaming/u);
+		await expect(page.locator('[data-item-id="live"] .ash-chat-message-toolbar')).toBeHidden();
+	});
+
+	test('Agent Window keeps the historical toolbar open for More and replaces Read aloud with Stop in place', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&realMenus');
+		await page.evaluate(async () => {
+			const chat = window.ashChatTranscriptIntegration;
+			await chat.showReadAloudMessage('Earlier reply', true);
+			document.querySelector('#app-chat')!.classList.add('ash-sessions-window');
+			chat.appendChatItem({
+				id: 'readable', type: 'agentMessage', text: '**Read** this reply', transient: false,
+				feedbackSource: { sessionId: 'app-session', threadId: 'app-thread', turnId: 'turn', itemId: 'response' }
+			});
+			chat.appendChatItem({ id: 'latest', type: 'agentMessage', text: 'Another reply', transient: false });
+		});
+		const row = page.locator('[data-item-id="readable"]');
+		const footer = row.getByRole('toolbar');
+		const read = footer.getByRole('button', { name: 'Read aloud' });
+		await row.hover();
+		await expect(read).toBeEnabled();
+		await expect(footer.getByRole('button').nth(1)).toHaveAccessibleName('Read aloud');
+		await footer.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByText('Good response', { exact: true }).hover();
+		await expect(page.getByRole('menuitem', { name: 'Read aloud' })).toHaveCount(0);
+		await expect(footer).toHaveCSS('opacity', '1');
+		await page.keyboard.press('Escape');
+		const bounds = await read.boundingBox();
+		await read.press('Enter');
+		await page.mouse.move(0, 0);
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.readAloudState().text)).toEqual(['Read this reply']);
+		await expect(footer).toHaveCSS('opacity', '1');
+		const stop = footer.getByRole('button', { name: 'Stop reading aloud' });
+		await expect(stop).toBeFocused();
+		expect(await stop.boundingBox()).toEqual(bounds);
+		await stop.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.readAloudState().open)).toBe(0);
+		await expect(read).toBeFocused();
+		await read.click();
+		await page.mouse.move(0, 0);
+		await page.locator('[data-item-id="latest"]').getByRole('button', { name: 'Copy message' }).focus();
+		await expect(footer).toHaveCSS('opacity', '1');
+		await stop.click();
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.readAloudState().open)).toBe(0);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.revokeReadAloudProvider());
+		await expect(read).toHaveCount(0);
 	});
 
 	test('A long request keeps its bubble position when its actions give way to the editor', async function () {

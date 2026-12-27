@@ -5,6 +5,7 @@ import type { AskInlineOptions, ChatContextUsage, IChatRequestSubmittedEvent, Re
 import { getAcceptedChatRequest, isTaskSlashCommand } from '../common/chatService.js';
 import type { AgentInteractionOffer, AgentInput, CommandInterpretation, ThreadRead, ThreadSnapshotHistory } from '../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../nls.js';
+import { findLast } from '../../../../base/common/arraysFind.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -197,8 +198,12 @@ export class ChatService extends Disposable implements IChatService {
 		if (!request || request.message.itemId !== options.itemId) {
 			throw new Error(localize('chat.edit.unavailable', 'This request is no longer available for editing.'));
 		}
-		if (options.text === undefined && (thread.status !== 'active' || turn?.status !== 'completed' || turn.kind !== 'coding')) {
-			throw new Error(localize('chat.requestVersions.unavailable', 'This request is no longer available to run again.'));
+		if (options.text === undefined) {
+			const staleRetry = options.retryResponseId !== undefined && (turn !== thread.turns.at(-1)
+				|| !turn || findLast(turn.items, item => item.type === 'agentMessage' && (item.phase == null || item.phase === 'final_answer'))?.itemId !== options.retryResponseId);
+			if (staleRetry || thread.status !== 'active' || turn?.status !== 'completed' || turn.kind !== 'coding') {
+				throw new Error(localize('chat.requestVersions.unavailable', 'This request is no longer available to run again.'));
+			}
 		}
 		const input = request.input;
 		if (options.text !== undefined) {

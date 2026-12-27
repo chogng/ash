@@ -236,7 +236,13 @@ Ash 保留现有模型、供应商、推理运行时和凭据归属。当前本�
 
 `speechLanguageConfigToLanguage` 从 TypeScript `SPEECH_LANGUAGE_CONFIG` 解析语言，同一次 factory 向 Host 递交；auto 使用 display language，未知输入回到 en-US。旧 `dictation.language` 只控制原后端，不双写。onSpeech 激活等待、provider acquisition 和 capture 归原 recording/token；等待时显示 Starting，收到 Started 才显示 Listening，同步取消后不再启动后端。精确 session 事件不写入另一个输入，预取消 keyword 返回 Canceled。
 
-Desktop 只给已完成 Agent 回答提供 Read Aloud。`voiceChatActions.ts` 经 `renderAsPlaintext` → SpeechService／MainThreadSpeech 向原扩展逐段合成，每段遵守 Host 16384 UTF-16 上限且不拆代理对；RPC 接受不代表播放结束，必须等待 Stopped 后才能下一段。Error／取消／注册撤销拒绝等待并释放。来源文字改变、移除、隐藏、行 Escape 或窗口 StopReadAloud 取消本次 CTS，不停止其他窗口或其他 owner 的 TTS；旧 finally 不能清除同窗口新操作。Web 未装配 Desktop command 或 provider 撤销时隐藏按钮。
+In Chat and Code, the latest completed reply keeps its toolbar visible. Hover over an earlier reply or move keyboard focus into it to reveal its toolbar. On desktop, choose **Read aloud** beside **Copy message**. **Stop reading aloud** stays visible during playback. Escape on the reply also stops playback.
+
+**Retry** appears only on the final answer of the latest completed request that supports replay. It opens a new conversation from just before that request and submits the original text, context and attachments. The original conversation remains available. Starting another turn removes Retry from the previous answer. In Code, **Run another version** remains available on eligible earlier requests with a completed Git checkpoint.
+
+`SpeechService` uses a registered or declared speech extension first. Without one, it selects an installed voice that Electron reports as local, preferring the configured speech language. The toolbar omits Read aloud if neither source is available. Local voices do not enable dictation or keyword recognition. The web app does not register these desktop commands.
+
+`voiceChatActions.ts` converts Markdown to plain text and waits for playback to finish before sending the next chunk. Each chunk fits the host limit of 16,384 UTF-16 code units and preserves surrogate pairs. Changing the text, removing the reply, hiding the chat, or running Stop cancels playback. A failed or retired provider releases the session. Late completion cannot clear a newer session.
 
 标准 HasSpeechProvider／SpeechToTextInProgress／TextToSpeechInProgress context keys 由 SpeechService 的事实驱动，不另存录音状态。无障碍提示、语言偏好、焦点、控制可用性均使用同一窗口服务；fixture 也必须在 window 级注册一次配置、ContextKey、ExtensionService 和 SpeechService。
 

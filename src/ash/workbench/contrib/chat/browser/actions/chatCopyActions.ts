@@ -12,6 +12,7 @@ import { IClipboardService } from '../../../../../platform/clipboard/common/clip
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IWebWorkerService } from '../../../../../platform/webWorker/browser/webWorkerService.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IChatService, type ThreadRead } from '../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService, withChatConversation } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
@@ -90,7 +91,7 @@ export class CopyChatSessionLinkAction extends Action2 {
 					id: MenuId.ChatMessageFooter,
 					group: 'navigation',
 					order: 11,
-					when: ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(true), ChatContextKeys.responseHasConversationLink.isEqualTo(true)),
+					when: ContextKeyExpr.and(ContextKeyExpr.not(IsSessionsWindowContext.key), ChatContextKeys.enabled.isEqualTo(true), ChatContextKeys.responseHasConversationLink.isEqualTo(true)),
 				},
 			],
 		});

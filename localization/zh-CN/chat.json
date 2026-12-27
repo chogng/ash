@@ -261,7 +261,6 @@
     "chat.sessionLink.connection": "此聊天链接所属的连接不可用。",
     "chat.sessionLink.help": "在聊天的“更多操作”中选择“复制聊天链接”，或在命令面板中选择“聊天：复制聊天链接”。也可右击聊天标题，或聚焦标题后按 Shift+F10 打开菜单。请先在草稿中发送消息。按 Tab 移动到聊天回复中的聊天链接，按 Enter 打开链接。链接会保留准确的聊天分支；所属连接不可用时不会改为打开其他聊天。",
     "chat.message.readAloud": "朗读",
-    "chat.message.readAloudUnavailable": "朗读需要语音提供程序",
     "chat.message.actions": "回复操作",
     "chat.mermaid.diagram": "Mermaid 图表",
     "chat.mermaid.help": "Mermaid 图表显示后，按 Tab 到达预览按钮或“Mermaid 源码”。按 Enter 或空格打开图片预览或展开代码。按 Escape 关闭预览并将焦点返回图表。",

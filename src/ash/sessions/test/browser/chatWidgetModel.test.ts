@@ -1707,6 +1707,53 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} shares only the pr
 	assert.deepEqual(f.starts[1].input, [message]);
 });
 
+test('Retry follows the last final answer and disappears when a new turn starts or the thread is archived', () => {
+	const turn = { ...snapshot('A', 1, true).thread.turns[0], status: 'completed' as const };
+	const { turnId } = turn;
+	const items: typeof turn.items = [
+		{ type: 'userMessage', turnId, itemId: 'original', clientId: 'accepted', text: 'Question' },
+		{ type: 'agentMessage', turnId, itemId: 'partial', text: 'Intermediate answer' },
+		{ type: 'userMessage', turnId, itemId: 'steer', clientId: 'follow-up', text: 'Steering' },
+		{ type: 'agentMessage', turnId, itemId: 'final', text: 'Final answer' },
+	];
+	const entries = items.map(item => ({ type: 'item' as const, item, entryId: item.itemId, turnId, transient: false }));
+	const source = { sessionId: 'session', threadId: 'A', groupResponsesByTurn: true };
+	const current = { ...turn, items };
+	const next = { ...turn, turnId: 'next', status: 'running' as const };
+	const actions = (turns: ThreadRead['thread']['turns'], archived = false) => chatTranscriptListItems(entries, turns.at(-1)?.turnId, turns, source, { archived })
+		.filter(item => item.retryRequestId).map(item => [item.id, item.retryRequestId]);
+	assert.deepEqual(actions([current]), [['final', 'original']]);
+	assert.deepEqual(actions([current, next]), []);
+	assert.deepEqual(actions([current], true), []);
+});
+
+test('Retry rechecks the latest turn and answer before replaying the original input', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	const read = snapshot('A', 8, true);
+	const turn = read.thread.turns[0];
+	const { turnId } = turn;
+	const items: typeof turn.items = [
+		{ type: 'userMessage', turnId, itemId: 'original', clientId: 'accepted', text: 'Question' },
+		{ type: 'userMessage', turnId, itemId: 'steer', clientId: 'other', text: 'Steering' },
+		{ type: 'agentMessage', turnId, itemId: 'answer', text: 'Final answer' },
+	];
+	const current = { ...turn, status: 'completed' as const, items };
+	const request = { sessionId: 'session', threadId: 'A', turnId, itemId: 'original', commandId: 'retry', retryResponseId: 'answer' };
+	const inputs: unknown[] = [];
+	f.threadApi.rewrite = async options => {
+		inputs.push(options.input);
+		return { sessionId: options.sessionId, threadId: 'new' };
+	};
+	f.threadApi.read = async () => ({ ...read, thread: { ...read.thread, turns: [current, { ...turn, turnId: 'next' }] } });
+	await assert.rejects(f.chat.rewriteRequest(request), /no longer available/);
+	f.threadApi.read = async () => ({ ...read, thread: { ...read.thread, turns: [current] } });
+	await assert.rejects(f.chat.rewriteRequest({ ...request, retryResponseId: 'stale' }), /no longer available/);
+	assert.deepEqual(inputs, []);
+	await f.chat.rewriteRequest(request);
+	assert.deepEqual(inputs, [[{ type: 'text', text: 'Question' }]]);
+});
+
 test('rewriting a request replaces or removes the original preferred name without changing attachments', async () => {
 	const f = fixture('Code');
 	using resources = f.resources;

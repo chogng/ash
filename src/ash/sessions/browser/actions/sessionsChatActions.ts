@@ -28,8 +28,8 @@ registerChatFocusActions(ContextKeyExpr.or(ChatConversationPageContext.isEqualTo
 registerAction2(class extends ForkConversationAction {
 	constructor() {
 		super({
-			primaryWhen: ChatContextKeys.messageActionSurface.isEqualTo('chat'),
-			secondaryWhen: ContextKeyExpr.notEquals(ChatContextKeys.messageActionSurface.key, 'chat'),
+			primaryWhen: ContextKeyExpr.has(ChatContextKeys.messageActionSurface.key),
+			secondaryWhen: ContextKeyExpr.not(ChatContextKeys.messageActionSurface.key),
 		});
 	}
 
