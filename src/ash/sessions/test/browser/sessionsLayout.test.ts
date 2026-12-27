@@ -1319,10 +1319,43 @@ suite('sessions browser component', () => {
 		await home.click();
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		await expect(header.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
+		await expect(header.getByRole('toolbar', { name: 'Sheet navigation' }).locator('[data-action-id="sheet.filterViews"]')).toBeVisible();
+		await expect(header.locator('.ash-artifact-title-actions [data-action-id="sessions.artifacts.comments"]')).toBeVisible();
+		await expect(header.getByRole('toolbar').getByRole('textbox')).toHaveCount(0);
 		const toolbar = page.locator('.ash-artifact-draft-pane:visible .ash-floating-toolbar');
 		await expect(toolbar.locator('[data-action-id="sheet.bold"]')).toBeVisible();
 		await expect(toolbar.locator('[data-action-id="sheet.ask"]')).toBeVisible();
 		await expect(toolbar.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
+	});
+
+	test('Sheet commands focus the current formula bar and preserve the cell while browsing functions', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts&artifactExamples');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const sheet = page.locator('.ash-sheets-editor:visible');
+		const commands = new QuickAccess(page);
+		const address = page.getByRole('textbox', { name: 'Go to cell' });
+		const formula = page.getByRole('textbox', { name: 'Formula bar' });
+		const cell = sheet.getByRole('textbox', { name: 'Cell C2', exact: true });
+		await sheet.getByRole('textbox', { name: 'Cell A1', exact: true }).click();
+		await commands.runCommand('sheet.goToCell');
+		await expect(address).toBeFocused();
+		await address.fill('C2');
+		await address.press('Enter');
+		await expect(cell).toBeFocused();
+		await commands.runCommand('sheet.focusFormulaBar');
+		await expect(formula).toBeFocused();
+		await expect(formula).toHaveValue('2400');
+		await commands.runCommand('sheet.insertFunction');
+		await expect(page.getByRole('listbox', { name: 'Functions' })).toBeVisible();
+		await expect(formula).toBeFocused();
+		await formula.press('Escape');
+		await expect(formula).toHaveValue('2400');
+		await commands.runCommand('sheet.manageNames');
+		await expect(sheet.getByRole('region', { name: 'Named ranges' })).toBeVisible();
+		await expect(cell).toHaveValue('2400');
 	});
 
 	test('Sheet comments restore the selected cell and append only on Ask Ash', async () => {
@@ -1339,6 +1372,9 @@ suite('sessions browser component', () => {
 		await expect(all).toBeFocused();
 		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
 		const draft = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
+		await all.click();
+		await panel.getByRole('button', { name: 'Close comments' }).click();
+		await expect(all).toBeFocused();
 		await all.click();
 		await panel.getByRole('button', { name: 'Add comment' }).click();
 		const input = panel.getByRole('textbox', { name: 'Comment text' });

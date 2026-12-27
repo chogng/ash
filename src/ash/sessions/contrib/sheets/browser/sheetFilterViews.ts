@@ -1,7 +1,8 @@
 import { addDisposableListener, getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
+import type { ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
-import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -12,13 +13,12 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { filterRows, isFilterView, type SheetFilterView } from '../common/sheetFilterView.js';
+import type { SheetCalculation } from '../common/sheetFormula.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { CellAddress, Worksheet } from '../common/worksheet.js';
-import type { SheetCalculation } from '../common/sheetFormula.js';
 import { filterViewPopover, editViewLabel, newViewLabel, popoverActions } from './sheetFilterPopover.js';
 import { SheetViewGrid } from './sheetViewGrid.js';
 
-const title = localize({ bundle: 'ash.artifacts', key: 'filterViews' }, 'Filter views');
 const exitLabel = localize({ bundle: 'ash.artifacts', key: 'exitFilterView' }, 'Exit view');
 const deleteLabel = localize({ bundle: 'ash.artifacts', key: 'deleteFilterView' }, 'Delete view');
 const small = { ...defaultButtonStyles, size: 'small', iconOnly: true } as const;
@@ -32,8 +32,8 @@ interface ViewHost {
 }
 
 export class SheetFilterViews extends Disposable {
-	private readonly menu: DropdownMenu;
-	private readonly trigger: Button;
+	private menu?: DropdownMenuActionViewItem;
+	private trigger?: HTMLElement;
 	private readonly popup: ContextView;
 	private readonly content = this._register(new DisposableStore());
 	private readonly summary: HTMLElement;
@@ -47,18 +47,10 @@ export class SheetFilterViews extends Disposable {
 		private readonly book: WorkbookModel, private readonly host: ViewHost,
 		@IStorageService private readonly storage: IStorageService,
 		@IConfigurationService private readonly config: IConfigurationService,
-		@IContextMenuService menus: IContextMenuService,
+		@IContextMenuService private readonly menus: IContextMenuService,
 	) {
 		super();
 		this.popup = this._register(new ContextView(parent));
-		const button = this.trigger = this._register(new Button(bar, { ...small, label: title, title, icon: Lxicon.layers }));
-		button.element.classList.add('ash-sheet-views');
-		this.menu = this._register(new DropdownMenu(button.element, () => this.actions(), {
-			showContextMenu: request => menus.showContextMenu({
-				...request, ...artifactMenuPresentation({ menuClassName: 'ash-sheet-menu' }, request),
-				focusRestore: button.element, ariaLabel: title, getCheckedActionsRepresentation: () => 'radio',
-			}),
-		}));
 		const doc = bar.ownerDocument;
 		this.summary = h(doc, 'div', { attributes: { role: 'status' } });
 		const controls = h(doc, 'div', { className: 'ash-sheet-view-controls' }, this.summary);
@@ -78,8 +70,22 @@ export class SheetFilterViews extends Disposable {
 		}
 	}
 
+	createMenuItem(action: IAction, options: ActionViewItemOptions): DropdownMenuActionViewItem {
+		this.menu = new DropdownMenuActionViewItem(action, () => this.actions(), {
+			showContextMenu: request => {
+				this.trigger = request.dropdownTrigger;
+				this.menus.showContextMenu({
+					...request, ...artifactMenuPresentation({ menuClassName: 'ash-sheet-menu' }, request),
+					focusRestore: this.trigger, ariaLabel: action.label, getCheckedActionsRepresentation: () => 'radio',
+				});
+			},
+		}, { ...options, iconOnly: true, buttonSize: 'small', buttonClassName: 'ash-sheet-views' });
+		return this.menu;
+	}
+
+	showMenu(): void { this.menu?.show(true); }
 	get active(): boolean { return !!this.current; }
-	hide(): void { this.menu.hide(); this.popup.hide(); }
+	hide(): void { this.menu?.hide(); this.popup.hide(); }
 	focus(): void { (this.grid ?? this.editButton).focus(); }
 	text(): string { return this.grid?.text() ?? ''; }
 
@@ -151,7 +157,8 @@ export class SheetFilterViews extends Disposable {
 		focus();
 	}
 
-	private edit(view?: SheetFilterView, anchor = this.trigger.element): void {
+	private edit(view?: SheetFilterView, anchor = this.trigger): void {
+		if (!anchor) return;
 		const store = new DisposableStore();
 		const saved = this.saved();
 		const { panel, focus } = filterViewPopover(store, anchor.ownerDocument, this.book, this.host.calculation(), this.host.column(), saved, view, result => {
@@ -169,7 +176,7 @@ export class SheetFilterViews extends Disposable {
 
 	private remove(): void {
 		const view = this.current;
-		if (!view?.name) return;
+		if (!view?.name || !this.trigger) return;
 		const store = new DisposableStore();
 		const doc = this.bar.ownerDocument;
 		const panel = h(doc, 'form', { className: 'ash-sheet-view-popover ash-sheet-view-footer', attributes: { 'aria-label': deleteLabel } },
@@ -181,7 +188,7 @@ export class SheetFilterViews extends Disposable {
 			this.save(this.saved().filter(entry => entry.name !== view.name));
 			this.exit();
 		}));
-		this.show(store, this.trigger.element, panel, () => cancel.focus());
+		this.show(store, this.trigger, panel, () => cancel.focus());
 	}
 
 	private apply(view: SheetFilterView): void {

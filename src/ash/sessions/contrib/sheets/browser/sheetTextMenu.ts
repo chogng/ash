@@ -13,7 +13,7 @@ import { CellFormat, cellFontSize, cellFontSizes, fontSizeFormat } from '../comm
 import { getBorderMenuItem } from './sheetBorderMenu.js';
 import { getChartMenuItem } from './sheetChartMenu.js';
 import { SheetColorChoice } from './sheetColorMenu.js';
-import { tableShortcut } from './sheetActions.js';
+import { tableShortcut } from './sheetSelectionActions.js';
 
 const underlineKey = tableShortcut('u');
 const strikeKey = tableShortcut('x', true);

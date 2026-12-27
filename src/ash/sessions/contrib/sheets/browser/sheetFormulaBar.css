@@ -1,0 +1,218 @@
+.ash-sheet-formula-bar:not([hidden]) {
+	position: relative;
+	display: flex;
+	align-items: center;
+	flex: 1;
+	min-width: 0;
+	container-type: inline-size;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-sheet-formula-bar input {
+	height: 30px;
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sheet-formula-bar input:focus {
+	background: var(--ash-editor-background);
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+
+.ash-sheet-address {
+	field-sizing: content;
+	min-inline-size: min(48px, 34%);
+	max-inline-size: min(164px, 40%);
+	text-align: center;
+	text-overflow: ellipsis;
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-sheet-formula-bar > .ash-button.icon-only {
+	flex: none;
+	color: var(--ash-description-foreground);
+}
+
+.ash-sheet-names:not([hidden]) {
+	grid-area: 1 / 1;
+	place-self: start end;
+	z-index: 5;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: min(336px, calc(100% - var(--ash-spacing-size160)));
+	max-height: calc(100% - var(--ash-spacing-size160));
+	margin: var(--ash-spacing-size80);
+	background: var(--ash-menu-background);
+	color: var(--ash-menu-foreground);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-widget-border));
+	border-radius: var(--ash-cornerRadius-large);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+
+	header,
+	footer,
+	.ash-sheet-name-row {
+		display: flex;
+		align-items: center;
+		gap: var(--ash-spacing-size40);
+	}
+
+	header {
+		justify-content: space-between;
+		padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+		border-bottom: var(--ash-strokeThickness) solid var(--ash-sheet-line);
+	}
+
+	footer {
+		justify-content: flex-end;
+	}
+
+	.ash-sheet-names-body {
+		display: flex;
+		flex-direction: column;
+		gap: var(--ash-spacing-size80);
+		padding: var(--ash-spacing-size120);
+		overflow: auto;
+		overscroll-behavior: contain;
+
+		> * {
+			flex-shrink: 0;
+		}
+
+		> span {
+			color: var(--ash-description-foreground);
+			font-size: var(--ash-fontSize-label1);
+			line-height: 1.5;
+			overflow-wrap: anywhere;
+		}
+	}
+
+	.ash-sheet-format-form {
+		gap: var(--ash-spacing-size80);
+	}
+
+	.ash-sheet-format-field {
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: var(--ash-spacing-size40);
+
+		label {
+			grid-column: 1 / -1;
+			color: var(--ash-description-foreground);
+		}
+
+		&:not(.range) .ash-input-box {
+			grid-column: 1 / -1;
+		}
+	}
+
+	.ash-sheet-name-row > .ash-button:first-child {
+		flex: 1;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--ash-spacing-size20);
+		min-width: 0;
+		text-align: start;
+
+		small {
+			font-size: var(--ash-fontSize-label1);
+			color: var(--ash-description-foreground);
+			overflow-wrap: anywhere;
+		}
+	}
+}
+
+@container (width < 540px) {
+	.ash-sheet-names:not([hidden]) {
+		align-self: end;
+		max-height: 60%;
+	}
+}
+
+.ash-sheet-formula-bar .ash-sheet-address,
+.ash-sheet-fx,
+.ash-sheet-formula::placeholder {
+	color: var(--ash-description-foreground);
+}
+
+.ash-sheet-formula-bar > .ash-sheet-fx {
+	flex: none;
+	width: 28px;
+	min-width: 0;
+	padding: 0;
+	font-style: italic;
+	font-size: var(--ash-fontSize-body1);
+	user-select: none;
+}
+
+.ash-sheet-functions {
+	width: min(200px, 80vw);
+	padding: var(--ash-spacing-size60);
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-sheet-function-heading,
+.ash-sheet-function {
+	padding-inline: var(--ash-spacing-size100);
+	line-height: 28px;
+}
+
+.ash-sheet-function-heading {
+	line-height: 24px;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-sheet-function {
+	border-radius: var(--ash-cornerRadius-large);
+	cursor: pointer;
+}
+
+.ash-sheet-function:hover {
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+.ash-sheet-functions .focused .ash-sheet-function {
+	background: var(--ash-menu-selectionBackground);
+	color: var(--ash-menu-selectionForeground);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	outline-offset: -1px;
+}
+
+.ash-sheet-function-hint {
+	max-width: min(210px, 75vw);
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.ash-sheet-function-hint > :last-child {
+	margin-top: var(--ash-spacing-size40);
+	font-size: var(--ash-fontSize-label1);
+	opacity: 0.8;
+}
+
+.ash-sheet-function.named {
+	display: flex;
+	gap: var(--ash-spacing-size60);
+	justify-content: space-between;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.ash-sheet-function.named span {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-sheet-formula {
+	flex: 1;
+}
+
+@container (width < 160px) {
+	.ash-sheet-formula-bar .ash-sheet-formula-mirror,
+	.ash-sheet-formula-bar input {
+		padding-inline: var(--ash-spacing-size40);
+	}
+}

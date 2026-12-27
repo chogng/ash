@@ -93,7 +93,8 @@ export class SheetFunctionPicker extends Disposable {
 		if (!value) this.hide();
 	}
 
-	private toggle(): void {
+	toggle(): void {
+		if (!this.button.enabled || this.formula.readOnly) return;
 		if (this.editor) { this.hide(); return; }
 		const input = this.formula;
 		const editing = input.ownerDocument.activeElement === input;

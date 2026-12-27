@@ -1741,6 +1741,9 @@ test('Sheet filter views sort and copy visible results without editing or reorde
 	await page.screenshot({ path: testInfo.outputPath('sheet-view-configure.png') });
 	await button('Apply').click();
 	await expect(sheet.getByRole('grid', { name: 'Review' })).toHaveAttribute('aria-readonly', 'true');
+	await expect(menu).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toBeHidden();
+	await expect(button('Show all comments')).toBeHidden();
 	await expect(sheet.getByRole('rowheader')).toHaveText(['1', '4', '2']);
 	await expect(cell('C3')).toHaveCount(0);
 	await expect(cell('D4')).toHaveValue('640');
@@ -1763,6 +1766,8 @@ test('Sheet filter views sort and copy visible results without editing or reorde
 	await page.screenshot({ path: testInfo.outputPath('sheet-view-results.png') });
 	await page.keyboard.press('Escape');
 	await expect(cell('C3')).toBeFocused();
+	await expect(menu).toHaveAttribute('aria-pressed', 'false');
+	await expect(button('Show all comments')).toBeVisible();
 	await expect(cell('C2')).toHaveValue('2400');
 	await expect(cell('C3')).toHaveValue('1200');
 	await expect(cell('C4')).toHaveValue('800');

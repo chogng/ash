@@ -2,12 +2,7 @@ import { Separator, SubmenuAction, type IAction } from '../../../../base/common/
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { getSheetMenuItem, SheetValueMenu } from './sheetTextMenu.js';
-import { tableClipboardActions, tableInsertMenu, type TableClipboardAction, type TableInsertActions } from './sheetActions.js';
-
-export interface SheetLineActions extends TableInsertActions {
-	readonly deleteRow: IAction;
-	readonly deleteColumn: IAction;
-}
+import { tableClipboardActions, tableInsertMenu, type TableClipboardAction, type SheetLineActions } from './sheetSelectionActions.js';
 
 export interface SheetContextActions {
 	readonly ask?: IAction;

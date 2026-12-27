@@ -26,7 +26,7 @@ function splitAddress(value: string) {
 	};
 }
 
-interface RangeHost {
+export interface RangeHost {
 	selection(): SheetRange;
 	select(range: SheetRange): void;
 	activate(index: number): void;
@@ -124,7 +124,7 @@ export class SheetNamedRanges extends Disposable {
 		}
 	}
 
-	private show(edit?: NamedRange | 'new', focus = true): void {
+	show(edit?: NamedRange | 'new', focus = true): void {
 		this.controls.clear();
 		const panel = this.element;
 		const doc = panel.ownerDocument;

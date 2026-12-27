@@ -1,14 +1,35 @@
+import '../../artifact/browser/artifactDrafts.contribution.js';
 import './sheetPreview.css';
 import { h } from '../../../../base/browser/dom.js';
-import '../../artifact/browser/artifactDrafts.contribution.js';
-import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
-import { SheetPropertiesViewPane } from './sheetPropertiesView.js';
-import { registerArtifactDraftCatalog } from '../../artifact/browser/artifactDraftCatalog.js';
+import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { registerArtifactDraftCatalog } from '../../artifact/browser/artifactDraftCatalog.js';
+import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
+import { formatItems, registerSheetActions } from './sheetActions.js';
+import { SheetEditorWidget } from './sheetEditorWidget.js';
+import { SheetPropertiesViewPane } from './sheetPropertiesView.js';
+import { registerSheetViewActions } from './sheetViewActions.js';
 import { SheetsEditor } from './sheetsEditor.js';
+
+registerSheetActions();
+registerSheetViewActions();
+registerWorkbenchContribution('sessions.sheets.toolbar', WorkbenchPhase.BlockRestore, accessor => {
+	const views = accessor.get(IActionViewItemService);
+	const store = new DisposableStore();
+	for (const { name, submenu } of formatItems) {
+		store.add(views.register(Menus.ArtifactFloatingToolbar, submenu, (_action, options) => {
+			const editor = options.actionContext;
+			return editor instanceof SheetEditorWidget ? editor.toolbar.createMenuItem(name, options) : undefined;
+		}));
+	}
+	return store;
+});
 
 registerArtifactProperties(SheetPropertiesViewPane);
 registerArtifactDraftCatalog('sheet', (owner, draft) => {
