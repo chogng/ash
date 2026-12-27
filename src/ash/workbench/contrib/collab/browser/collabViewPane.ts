@@ -11,10 +11,12 @@ import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import type { ObjectTreeElement } from '../../../../base/browser/ui/tree/objectTreeModel.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { cancelOnDispose } from '../../../../base/common/cancellation.js';
+import { DisposableMap, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IChannelService, isArchivedDirect, type Channel, type ChannelRole, type ChannelFailure } from '../../../../platform/collab/common/channelService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -24,7 +26,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ViewPane, type IViewPaneOptions } from '../../../browser/parts/views/viewPane.js';
 import { CallsFocusedContext, CallWidget } from '../../call/browser/callWidget.js';
@@ -42,7 +44,7 @@ export class CollabViewPane extends ViewPane {
 	private readonly selectionLabel: HTMLElement;
 	private readonly selectionToolbar: WorkbenchToolBar;
 	private readonly watching = this._register(new MutableDisposable<IDisposable>());
-	private readonly quickPicks = this._register(new DisposableStore());
+	private readonly pickerToken = cancelOnDispose(this._store);
 	private readonly rowResources = this._register(new DisposableMap<string>());
 	private readonly channelService: IChannelService | undefined;
 	private readonly callService: ICallService | undefined;
@@ -64,6 +66,7 @@ export class CollabViewPane extends ViewPane {
 		@IHoverService private readonly hover: IHoverService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
+		@IDialogService private readonly dialogs: IDialogService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 	) {
@@ -263,8 +266,13 @@ export class CollabViewPane extends ViewPane {
 				const channel = this.channels?.find(entry => entry.id === id);
 				if (!channel || !this.writable) return;
 				const generation = this.connectionGeneration;
-				const choice = await this.pick([{ label: localize('collaboration.confirmRemove', 'Remove {0} and all subchannels', channel.name) }], { title: localize('collaboration.remove', 'Remove Channel and Subchannels'), placeHolder: localize('collaboration.removeHelp', 'These channels and their messages will be deleted for everyone in the space.') });
-				if (!choice || this.isDisposed || generation !== this.connectionGeneration) return;
+				const { confirmed } = await this.dialogs.confirm({
+					custom: true, destructive: true,
+					message: localize('collaboration.confirmRemove', 'Remove {0} and all subchannels?', channel.name),
+					detail: localize('collaboration.removeHelp', 'These channels and their messages will be deleted for everyone in the space.'),
+					primaryButton: localize('collaboration.removeChannel', 'Remove Channel'),
+				});
+				if (!confirmed || this.isDisposed || generation !== this.connectionGeneration || !this.writable) return;
 				await this.channelService?.edit({ type: 'remove', channelId: id });
 				if (this.isDisposed || generation !== this.connectionGeneration) return;
 				this.selectedId = channel.parentId; this.render(); this.focusTree();
@@ -390,18 +398,6 @@ export class CollabViewPane extends ViewPane {
 
 		this.focusTree();
 	}
-	private pick<T extends IQuickPickItem>(items: readonly T[], options: { title: string; placeHolder?: string; }): Promise<T | undefined> {
-		return new Promise(resolve => {
-			const resources = this.quickPicks.add(new DisposableStore());
-			const picker = resources.add(this.quickInput.createQuickPick<T>());
-			picker.ariaLabel = options.title; picker.placeholder = options.placeHolder ?? options.title; picker.items = items;
-			resources.add(toDisposable(() => resolve(undefined)));
-			resources.add(picker.onDidAccept(() => { resolve(picker.selectedItems[0] ?? picker.activeItems[0]); picker.hide(); }));
-			resources.add(picker.onDidHide(() => { this.quickPicks.delete(resources); }));
-			picker.show();
-		});
-	}
-
 	private async copyKey(): Promise<void> {
 		const key = await this.channelService?.signInKey();
 		if (key && !this.isDisposed) {
@@ -411,12 +407,19 @@ export class CollabViewPane extends ViewPane {
 	}
 	private async confirmAccountChange(): Promise<boolean> {
 		if (!this.channelService?.space) return true;
-		const action = await this.pick([
-			{ label: localize('collaboration.copyKey', 'Copy My Sign-in Key'), id: 'copy' },
-			{ label: localize('collaboration.forgetAccount', 'Continue and Forget Saved Account'), id: 'continue' },
-		], { title: localize('collaboration.accountChange', 'Change Collab Account'), placeHolder: localize('collaboration.keepKey', 'Keep your sign-in key before leaving. Without it, you will need another administrator to invite you.') });
-		if (action?.id === 'copy') await this.copyKey();
-		return action?.id === 'continue' && !this.isDisposed;
+		const generation = this.connectionGeneration;
+		const { result } = await this.dialogs.prompt<'copy' | 'continue'>({
+			custom: true,
+			title: localize('collaboration.accountChange', 'Change Collab Account'),
+			message: localize('collaboration.keepKey', 'Keep your sign-in key before leaving. Without it, you will need another administrator to invite you.'),
+			buttons: [
+				{ label: localize('collaboration.copyKey', 'Copy My Sign-in Key'), run: () => 'copy' },
+				{ label: localize('collaboration.forgetAccount', 'Continue and Forget Saved Account'), run: () => 'continue' },
+			],
+		});
+		if (this.isDisposed || generation !== this.connectionGeneration) return false;
+		if (result === 'copy') await this.copyKey();
+		return result === 'continue';
 	}
 	private async disconnect(): Promise<void> {
 		if (await this.confirmAccountChange()) await this.channelService?.disconnect();
@@ -425,12 +428,18 @@ export class CollabViewPane extends ViewPane {
 	private async connect(): Promise<void> {
 		const service = this.channelService;
 		if (!service || service.busy || !(await this.confirmAccountChange())) return;
-		const mode = await this.pick([
-			{ label: localize('collaboration.join', 'Join with Invitation'), type: 'join' as const },
-			{ label: localize('collaboration.createSpace', 'Create Collab Space'), type: 'create' as const },
-		], { title: localize('collaboration.connect', 'Connect Channels') });
-		if (!mode || this.isDisposed) return;
-		if (mode.type === 'join') {
+		const generation = this.connectionGeneration;
+		const { result: mode } = await this.dialogs.prompt<'join' | 'create'>({
+			custom: true,
+			title: localize('collaboration.connect', 'Connect Channels'),
+			message: localize('collaboration.connectHelp', 'Connect to a collaboration server to create a space or join with an invitation.'),
+			buttons: [
+				{ label: localize('collaboration.join', 'Join with Invitation'), run: () => 'join' },
+				{ label: localize('collaboration.createSpace', 'Create Collab Space'), run: () => 'create' },
+			],
+		});
+		if (!mode || this.isDisposed || generation !== this.connectionGeneration) return;
+		if (mode === 'join') {
 			const invitation = await this.quickInput.input({
 				title: localize('collaboration.join', 'Join with Invitation'), password: true,
 				placeHolder: localize('collaboration.invitationPrompt', 'Paste the invitation copied by a space administrator'),
@@ -462,7 +471,7 @@ export class CollabViewPane extends ViewPane {
 		const owner = this.role === 'owner';
 		const items = space.members.map(member => ({ label: member.name, description: this.roleLabel(member.role), id: member.id }));
 		if (owner) items.unshift({ label: localize('collaboration.invite', 'Invite Member'), description: '', id: 'invite' });
-		const member = await this.pick(items, { title: localize('collaboration.members', 'Members and Permissions'), placeHolder: localize('collaboration.inheritance', 'Space members can access public channels. Private discussions are limited to their participants.') });
+		const member = await this.quickInput.pick(items, { ariaLabel: localize('collaboration.members', 'Members and Permissions'), placeHolder: localize('collaboration.inheritance', 'Space members can access public channels. Private discussions are limited to their participants.') }, this.pickerToken);
 		if (!member || !owner || this.isDisposed || generation !== this.connectionGeneration) return;
 		if (member.id === 'invite') {
 			const name = await this.quickInput.input({ title: localize('collaboration.invitee', 'Member Display Name'), validateInput: async value => this.validateName(value) });
@@ -470,26 +479,39 @@ export class CollabViewPane extends ViewPane {
 			const role = await this.pickRole();
 			if (!role || this.isDisposed || generation !== this.connectionGeneration) return;
 			const invitation = await service.invite(name.trim(), role);
-			if (!invitation || this.isDisposed) return;
-			const copy = await this.pick([{ label: localize('collaboration.copyInvitation', 'Copy Invitation') }], { title: localize('collaboration.invitationReady', 'Invitation for {0}', name.trim()), placeHolder: localize('collaboration.invitationSecret', 'This invitation grants access. Share it privately with this member.') });
-			if (copy) await this.instantiation.invokeFunction(accessor => accessor.get(IClipboardService).writeText(JSON.stringify(invitation)));
+			if (!invitation || this.isDisposed || generation !== this.connectionGeneration) return;
+			const { confirmed } = await this.dialogs.confirm({
+				custom: true,
+				title: localize('collaboration.invitationReady', 'Invitation for {0}', name.trim()),
+				message: localize('collaboration.invitationSecret', 'This invitation grants access. Share it privately with this member.'),
+				primaryButton: localize('collaboration.copyInvitation', 'Copy Invitation'),
+			});
+			if (confirmed && !this.isDisposed && generation === this.connectionGeneration) {
+				await this.instantiation.invokeFunction(accessor => accessor.get(IClipboardService).writeText(JSON.stringify(invitation)));
+			}
 		} else {
-			const action = await this.pick([
-				{ label: localize('collaboration.changeRole', 'Change Role'), id: 'role' },
-				...(member.id === space.memberId ? [] : [{ label: localize('collaboration.removeMember', 'Remove Member'), id: 'remove' }]),
-			], { title: member.label });
+			const changeRole = { label: localize('collaboration.changeRole', 'Change Role'), run: () => 'role' as const };
+			const remove = { label: localize('collaboration.removeMember', 'Remove Member'), run: () => 'remove' as const };
+			const { result: action } = await this.dialogs.prompt({
+				custom: true, title: member.label, message: member.description,
+				buttons: member.id === space.memberId ? [changeRole] : [changeRole, remove],
+			});
 			if (!action || this.isDisposed || generation !== this.connectionGeneration) return;
-			if (action.id === 'role') {
+			if (action === 'role') {
 				const role = await this.pickRole();
 				if (role && !this.isDisposed && generation === this.connectionGeneration) await service.edit({ type: 'setRole', memberId: member.id, role });
 			} else {
-				const confirm = await this.pick([{ label: localize('collaboration.confirmMember', 'Revoke access for {0}', member.label) }], { title: localize('collaboration.removeMember', 'Remove Member') });
-				if (confirm && !this.isDisposed && generation === this.connectionGeneration) await service.edit({ type: 'removeMember', memberId: member.id });
+				const { confirmed } = await this.dialogs.confirm({
+					custom: true, destructive: true,
+					message: localize('collaboration.confirmMember', 'Revoke access for {0}?', member.label),
+					primaryButton: remove.label,
+				});
+				if (confirmed && !this.isDisposed && generation === this.connectionGeneration && this.role === 'owner') await service.edit({ type: 'removeMember', memberId: member.id });
 			}
 		}
 	}
 	private async pickRole(): Promise<ChannelRole | undefined> {
-		return (await this.pick((['viewer', 'editor', 'owner'] as const).map(role => ({ label: this.roleLabel(role), role })), { title: localize('collaboration.role', 'Member Role'), placeHolder: localize('collaboration.roleHelp', 'Viewers read channels; editors change channels; administrators also manage members.') }))?.role;
+		return (await this.quickInput.pick((['viewer', 'editor', 'owner'] as const).map(role => ({ label: this.roleLabel(role), role })), { ariaLabel: localize('collaboration.role', 'Member Role'), placeHolder: localize('collaboration.roleHelp', 'Viewers read channels; editors change channels; administrators also manage members.') }, this.pickerToken))?.role;
 	}
 	private roleLabel(role: ChannelRole): string {
 		return role === 'owner' ? localize('collaboration.owner', 'Administrator') : role === 'editor' ? localize('collaboration.editor', 'Editor') : localize('collaboration.viewer', 'Viewer');

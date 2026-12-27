@@ -9,6 +9,9 @@ import { IProjectService } from '../../../../../../platform/projects/common/proj
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
+import { DialogService } from '../../../../../../workbench/services/dialogs/common/dialogService.js';
+import { BrowserDialogHandler } from '../../../../../../workbench/browser/parts/dialogs/dialogHandler.js';
+import { DialogHandlerContribution } from '../../../../../../workbench/browser/parts/dialogs/dialog.web.contribution.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { createLabelKeybindingService } from '../../../../../../platform/keybinding/test/common/keybindingTestUtils.js';
 import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
@@ -460,6 +463,9 @@ services.registerInstance(IContextViewService, resources.add(new BrowserContextV
 services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
 const hover = resources.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), services.get(IContextMenuService)));
 resources.add(setHoverDelegate(hover));
+const dialogs = resources.add(new DialogService());
+services.registerInstance(IDialogService, dialogs);
+resources.add(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(root, { layout: 'form' })));
 
 if (parameters.has('hosts')) {
 	services.registerInstance(IHostService, new TestHostService());
@@ -478,7 +484,6 @@ if (parameters.has('hosts')) {
 	const { SSHAgentHostContribution } = await import('../../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
 	resources.add(services.createInstance(SSHAgentHostContribution));
 	await import('../../../../preferences/browser/sessionsPreferences.js');
-	services.registerInstance(IDialogService, {} as IDialogService);
 	const connectionSettings = resources.add(new MutableDisposable<DisposableStore>());
 	resources.add(CommandsRegistry.register(OpenSettingsCommandId, (_accessor, options) => {
 		if ((options as { section?: string; }).section !== 'connections') throw new Error('Unexpected settings section');

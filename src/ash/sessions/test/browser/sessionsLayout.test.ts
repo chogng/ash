@@ -691,7 +691,8 @@ suite('sessions browser component', () => {
 		await expect(cards.nth(1)).toBeVisible();
 		await home.getByRole('button', { name: 'New', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'New folder' }).click();
-		const name = page.getByPlaceholder('Folder name');
+		const name = page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox', { name: 'Folder name' });
+		await expect(name).toBeFocused();
 		await name.fill('Launch');
 		await name.press('Enter');
 		const folder = home.getByRole('button', { name: 'Launch, Folder', exact: true });
@@ -732,6 +733,92 @@ suite('sessions browser component', () => {
 		await filter.click();
 		await page.getByText('Reset filters', { exact: true }).click();
 		await expect(cards.nth(1)).toBeVisible();
+	});
+
+	test('Agent Window messages share the form layout and keep one focused action across severities', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?dialogMessages');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		for (const [title, severity, message, detail] of [
+			['Information', 'info', 'Saved.', ''],
+			['Warning', 'warning', 'Check the destination.', 'The folder is read-only.'],
+			['Error', 'error', 'Could not save.', 'Permission denied.'],
+		] as const) {
+			const dialog = page.getByRole('dialog', { name: title });
+			await expect(dialog).toHaveClass(/\bash-dialog-form\b/);
+			const radius = await dialog.evaluate(node => getComputedStyle(node).getPropertyValue('--ash-cornerRadius-xxLarge').trim());
+			await expect(dialog).toHaveCSS('border-radius', radius);
+			await expect(dialog).toHaveAttribute('data-dialog-severity', severity);
+			await expect(dialog.locator('.ash-dialog-icon')).toBeVisible();
+			await expect(dialog.locator('.ash-dialog-message')).toHaveText(message);
+			await expect(dialog).toHaveAccessibleDescription(detail);
+			await expect(dialog.locator('.ash-dialog-actions button')).toHaveText(['OK']);
+			await expect(dialog.getByRole('button', { name: 'OK' })).toBeFocused();
+			await page.keyboard.press(severity === 'warning' ? 'Escape' : 'Enter');
+			await expect(dialog).toHaveCount(0);
+		}
+	});
+
+	test('Your library uses the folder form for Move to and keeps duplicate names editable in New', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 1214, height: 798 });
+		await page.goto('/sessions.html?artifacts&artifactExamples');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library' }).click();
+		const home = page.locator('.ash-library-home');
+		const sheet = home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' });
+		const more = home.getByRole('button', { name: 'More actions for Sheets example' });
+		const moveToNewFolder = async () => {
+			await sheet.hover();
+			await more.click();
+			await page.getByRole('menuitem', { name: 'Move to' }).press('ArrowRight');
+			await page.getByRole('menuitem', { name: 'New folder' }).click();
+		};
+		await moveToNewFolder();
+		const dialog = page.getByRole('dialog', { name: 'New folder', exact: true });
+		const name = dialog.getByRole('textbox', { name: 'Folder name' });
+		const create = dialog.getByRole('button', { name: 'Create', exact: true });
+		await expect(name).toBeFocused();
+		await expect(dialog).toHaveClass(/\bash-dialog-form\b/);
+		await expect(dialog.locator('.ash-input-box-form')).toBeVisible();
+		await expect(dialog.locator('.ash-dialog-icon, .ash-dialog-close, .ash-dialog-message')).toHaveCount(0);
+		await page.screenshot({ path: info.outputPath('artifact-new-folder.png') });
+		await name.fill('x'.repeat(201));
+		await name.press('Enter');
+		await expect(dialog).toHaveAccessibleDescription(/200/);
+		await expect(name).toHaveValue('x'.repeat(201));
+		await name.fill('   ');
+		await create.click();
+		await expect(name).toHaveValue('');
+		await expect(dialog).toHaveAccessibleDescription(/200/);
+		await name.press('Escape');
+		await expect(more).toBeFocused();
+		await moveToNewFolder();
+		await expect(name).toHaveValue('');
+		await name.fill('  Launch  ');
+		await create.click();
+		await expect(dialog).toBeHidden();
+		await expect(sheet.locator('time')).toContainText('Launch');
+		await expect(more).toBeFocused();
+
+		const trigger = home.getByRole('button', { name: 'New', exact: true });
+		await trigger.click();
+		await page.getByRole('menuitem', { name: 'New folder' }).click();
+		await name.fill('launch');
+		await name.press('Enter');
+		await expect(dialog).toHaveAccessibleDescription(/already exists/);
+		await expect(name).toHaveValue('launch');
+		await expect(name).toBeFocused();
+		await page.setViewportSize({ width: 360, height: 640 });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await expect(dialog.getByText(/already exists/)).toBeInViewport({ ratio: 1 });
+		await expect(create).toBeInViewport({ ratio: 1 });
+		await page.screenshot({ path: info.outputPath('artifact-new-folder-narrow.png') });
+		await name.fill('Review');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(trigger).toBeFocused();
+		await expect(home.getByRole('button', { name: 'Review, Folder' })).toHaveCount(0);
 	});
 
 	test('Your library keeps tabs stable when page actions change', async () => {
@@ -846,7 +933,8 @@ suite('sessions browser component', () => {
 		await expect(create.locator('.ash-input-box-form')).toBeVisible();
 		expect(box.x + box.width / 2).toBeCloseTo(viewport.width / 2, 0);
 		expect(box.y + box.height / 2).toBeCloseTo(viewport.height / 2, 0);
-		await expect(create.getByRole('button', { name: 'Create group' })).toBeDisabled();
+		await create.getByRole('button', { name: 'Create group' }).click();
+		await expect(create).toHaveAccessibleDescription(/128/);
 		await expect(name).toBeFocused();
 		await name.fill('Review');
 		await page.screenshot({ path: info.outputPath('new-group.png') });
@@ -1364,6 +1452,8 @@ suite('sessions browser component', () => {
 		await copy.press('Shift+F10');
 		await page.keyboard.press('r');
 		const dialog = page.locator('.ash-dialog[open]');
+		await expect(dialog).toHaveAccessibleName('Rename artifact');
+		await expect(dialog.locator('.ash-input-box-form')).toBeVisible();
 		await dialog.getByRole('textbox').fill('Edited brief');
 		await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
 		const pinned = sidebar.getByRole('button', { name: 'Edited brief', exact: true });
@@ -2098,14 +2188,35 @@ suite('sessions browser component', () => {
 		expect(await calls()).toEqual(['chatgpt-subscription/work', 'chatgpt-subscription/work']);
 		await accounts.click();
 		await logout.click();
-		await expect(dialog.getByRole('checkbox')).toHaveCount(1);
-		await expect(personal).toBeChecked();
+		await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+		await expect(dialog).toContainText('personal@example.com');
+		await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
 		await submit.click();
 		await expect(dialog).toBeHidden();
 		await accounts.click();
 		await expect(menu).toBeVisible();
 		await expect(logout).toHaveCount(0);
 		await expect(menu.getByRole('separator')).toHaveCount(0);
+	});
+
+	test('account menu retries a single logout and ignores a confirmation for an account that disappeared', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&subscriptionLogout=work');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		const logout = page.getByRole('menuitem', { name: 'Log out', exact: true });
+		await logout.click();
+		const dialog = page.getByRole('dialog', { name: 'Log out?' });
+		await expect(dialog).toContainText('work@example.com');
+		const submit = dialog.getByRole('button', { name: 'Log out', exact: true });
+		await submit.click();
+		await expect(dialog).toHaveAccessibleDescription(/Could not disconnect ChatGPT/);
+		await expect(dialog).toContainText('work@example.com');
+		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual(['chatgpt-subscription/work']);
+		await page.evaluate(() => window.ashSessionsIntegration.removeWorkSubscription!());
+		await submit.click();
+		await expect(dialog).toBeHidden();
+		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual(['chatgpt-subscription/work']);
 	});
 
 	test('account menu keeps only failed accounts checked after a partial logout', async () => {
@@ -2158,8 +2269,9 @@ suite('sessions browser component', () => {
 		const dialog = page.getByRole('dialog', { name: '确认退出？', exact: true });
 		await accounts.click();
 		await logout.click();
-		await expect(dialog.getByText('选择要退出的账号', { exact: true })).toBeVisible();
-		await expect(dialog.getByRole('checkbox', { name: 'Kimi Desktop' })).toBeChecked();
+		await expect(dialog).toContainText('Kimi Desktop');
+		await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+		await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused();
 		await page.screenshot({ path: info.outputPath('subscription-logout-zh.png') });
 		await dialog.getByRole('button', { name: '取消' }).click();
 		await expect(accounts).toBeFocused();
@@ -2176,6 +2288,7 @@ suite('sessions browser component', () => {
 		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
 		const input = page.getByRole('checkbox', { name: 'Kimi Desktop' });
+		await input.check();
 		await expect(input).toBeChecked();
 		await input.blur(); // Keep the blue focus outline out of the pixel measurement.
 		await page.mouse.move(0, 0);
@@ -2193,7 +2306,7 @@ suite('sessions browser component', () => {
 
 		test('the checked box paints identically at whole and half-pixel positions', async () => {
 			const { page } = browserTests;
-			await page.goto('/sessions.html?catalog&subscriptionLogout=desktop');
+			await page.goto('/sessions.html?catalog&subscriptionLogout=mixed');
 			await page.locator('body[data-ready="true"]').waitFor();
 			const even = await captureCheckedBox(1140);
 			const odd = await captureCheckedBox(1141);
@@ -2206,7 +2319,7 @@ suite('sessions browser component', () => {
 
 		test('the checked box centers the mark inside 25 physical pixels', async () => {
 			const { page } = browserTests;
-			await page.goto('/sessions.html?catalog&subscriptionLogout=desktop');
+			await page.goto('/sessions.html?catalog&subscriptionLogout=mixed');
 			await page.locator('body[data-ready="true"]').waitFor();
 			for (const width of [1140, 1141]) {
 				// Leave room for rounding at the edges of Playwright's screenshot clip.
@@ -4807,8 +4920,8 @@ suite('sessions browser component', () => {
 		await page.getByRole('button', { name: 'Discussion Space', exact: true }).click();
 		await page.getByRole('button', { name: 'Members and Permissions', exact: true }).click();
 		await page.getByRole('option', { name: /Alice/ }).click();
-		await page.getByRole('option', { name: 'Remove Member', exact: true }).click();
-		await page.getByRole('option', { name: 'Revoke access for Alice', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove Member', exact: true }).click();
+		await page.getByRole('dialog').filter({ hasText: 'Revoke access for Alice?' }).getByRole('button', { name: 'Remove Member', exact: true }).click();
 		await expect(view.locator('header')).toContainText('This member has left the space.');
 		await expect(view.getByRole('textbox')).toHaveCount(0);
 		await expect(view.getByRole('log')).toContainText('Hello Alice');
@@ -4818,7 +4931,8 @@ suite('sessions browser component', () => {
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.ash-bots-page')).toHaveAccessibleName('Advisor');
 		await page.getByRole('button', { name: 'Pin', exact: true }).click();
-		await expect(sessions.getByRole('button', { name: 'Advisor', exact: true })).toHaveCount(2);
+		await expect(sessions.locator('[data-parent-section="pinned"]').getByRole('button', { name: 'Advisor', exact: true })).toBeVisible();
+		await expect(sessions.getByRole('button', { name: 'Advisor', exact: true })).toHaveCount(1);
 	});
 
 	test('Discussions opens personal and workspace Bots directly without folders', async () => {
@@ -8248,6 +8362,12 @@ suite('sessions browser component', () => {
 		await expect(hosts.getByRole('menuitem', { name: chinese ? '云端（不可用）' : 'Cloud (unavailable)', exact: true })).toBeDisabled();
 		const hostPopup = dialog.locator('.ash-action-widget').filter({ has: page.getByRole('menu', { name: runInLabel, exact: true }) });
 		await expectMenuSurface(hostPopup);
+		await page.keyboard.press('Alt+F1');
+		const actionHelp = page.locator('.ash-accessible-view-content');
+		await expect(actionHelp).toHaveValue(chinese ? /用上下方向键切换可用操作/u : /move between available actions/u);
+		await page.keyboard.press('Escape');
+		await expect(actionHelp).toHaveCount(0);
+		await expect(thisComputer).toBeFocused();
 		const expectHostMenuAligned = () => expect.poll(async () => {
 			const triggerBounds = (await runIn.boundingBox())!;
 			const popupBounds = (await hostPopup.boundingBox())!;

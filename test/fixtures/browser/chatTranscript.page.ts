@@ -64,7 +64,6 @@ import { ILogService, ILoggerService, LogLevel, type LogEntry } from '../../../s
 import { ITerminalLogService } from '../../../src/ash/platform/terminal/common/terminal.js';
 import { TerminalLogService } from '../../../src/ash/platform/terminal/common/terminalLogService.js';
 import { LogService } from '../../../src/ash/platform/log/common/logServiceImpl.js';
-import { IDialogsModel } from '../../../src/ash/workbench/common/dialogs.js';
 import { DialogService } from '../../../src/ash/workbench/services/dialogs/common/dialogService.js';
 import { BrowserDialogHandler } from '../../../src/ash/workbench/browser/parts/dialogs/dialogHandler.js';
 import { DialogHandlerContribution } from '../../../src/ash/workbench/browser/parts/dialogs/dialog.web.contribution.js';
@@ -232,7 +231,6 @@ if (new URLSearchParams(location.search).has('sessions')) {
 }
 const dialogs = resources.add(new DialogService());
 services.registerInstance(IDialogService, dialogs);
-services.registerInstance(IDialogsModel, dialogs.model);
 resources.add(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(document.body)));
 resources.add(bindTestColorTheme(theme, document.body));
 let clipboardText = '';

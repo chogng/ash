@@ -32,7 +32,6 @@ suite('OnboardingTryoutService', () => {
 			onWillShowDialog: Event.None,
 			onDidShowDialog: Event.None,
 			about: async () => { throw new Error('Unexpected about dialog'); },
-			async showMessage() { },
 			async info() { },
 			async warn() { },
 			async error() { },

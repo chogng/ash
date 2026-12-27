@@ -2,7 +2,7 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IAccountService, type AccountLoginCompletion } from '../../../../platform/accounts/common/accountService.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { DialogSeverity, IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { ILocalizationService } from '../../localization/common/localizationService.js';
 import type { IGitHubConnectionService } from '../common/gitHubConnectionService.js';
@@ -45,7 +45,7 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 				return;
 			}
 			if (challenge.type === 'connected') {
-				this.showMessage(DialogSeverity.Info, this.label('account.githubAlreadyConnected', 'GitHub is already connected.'));
+				void this.dialogs.info(this.label('account.githubAlreadyConnected', 'GitHub is already connected.')).catch(this.logDialogError);
 				return;
 			}
 			if (challenge.type !== 'browser') throw new Error('GitHub browser login returned a different challenge');
@@ -62,7 +62,10 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 				this.cancelRequested = false;
 				return;
 			}
-			this.showError(error);
+			const message = error instanceof AppServerRemoteError && error.errorName === 'AccountUnavailable'
+				? this.label('account.githubUnavailable', 'GitHub connection is unavailable. Check this build’s GitHub configuration.')
+				: this.label('account.githubConnectionFailed', 'Could not connect GitHub. Try again.');
+			void this.dialogs.error(message).catch(this.logDialogError);
 		}
 	}
 
@@ -85,23 +88,11 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 		if (completion.status.type === 'succeeded') {
 			this.accessibility.status(this.label('account.githubConnected', 'GitHub account connected.'));
 		} else {
-			this.showMessage(DialogSeverity.Error, this.label('account.githubConnectionFailed', 'Could not connect GitHub. Try again.'));
+			void this.dialogs.error(this.label('account.githubConnectionFailed', 'Could not connect GitHub. Try again.')).catch(this.logDialogError);
 		}
 	}
 
-	private showError(error: unknown): void {
-		this.showMessage(DialogSeverity.Error, error instanceof AppServerRemoteError && error.errorName === 'AccountUnavailable'
-			? this.label('account.githubUnavailable', 'GitHub connection is unavailable. Check this build’s GitHub configuration.')
-			: this.label('account.githubConnectionFailed', 'Could not connect GitHub. Try again.'));
-	}
-
-	private showMessage(severity: DialogSeverity, message: string): void {
-		void this.dialogs.showMessage({
-			title: this.label('workbench.connectGitHub', 'Connect GitHub'),
-			message,
-			severity,
-		}).catch(error => this.log.error('github', 'Could not show GitHub connection dialog', error));
-	}
+	private readonly logDialogError = (error: unknown) => this.log.error('github', 'Could not show GitHub connection dialog', error);
 
 	private label(key: string, fallback: string): string {
 		return this.localization.translate('ash', key, fallback);

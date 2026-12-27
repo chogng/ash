@@ -2754,6 +2754,34 @@ suite('automations browser component', () => {
 		expect(await page.evaluate(() => window.ashAutomations.notifications().length)).toBe(2);
 	});
 
+	test('Connections settings uses the window input dialog for SSH creation and editing', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html?hosts=1&locale=en&theme=dark');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => { void window.ashAutomations.manageHosts(); });
+		const add = page.getByRole('button', { name: 'Add SSH Connection' });
+		await add.press('Enter');
+		const dialog = page.getByRole('dialog', { name: 'New SSH Connection' });
+		const name = dialog.getByRole('textbox', { name: 'Connection name' });
+		await expect(name).toBeFocused();
+		await name.fill('build-c');
+		await dialog.getByRole('textbox', { name: 'OpenSSH host alias' }).fill('server-c');
+		const workspace = dialog.getByRole('textbox', { name: 'Absolute workspace path' });
+		await workspace.fill('relative');
+		await workspace.press('Enter');
+		await expect(dialog).toHaveAccessibleDescription(/Could not save the SSH connection/);
+		await expect(name).toHaveValue('build-c');
+		await expect(workspace).toHaveValue('relative');
+		await page.keyboard.press('Escape');
+		await expect(add).toBeFocused();
+		const edit = page.getByRole('button', { name: 'Edit connection build-a' });
+		await edit.press('Enter');
+		const editing = page.getByRole('dialog', { name: 'Edit SSH Connection' });
+		await expect(editing.getByRole('textbox', { name: 'OpenSSH host alias' })).toHaveValue('server-a');
+		await editing.getByRole('button', { name: 'Cancel' }).click();
+		await expect(edit).toBeFocused();
+	});
+
 	for (const [locale, theme] of [['en', 'hcLight'], ['zh-CN', 'dark']] as const) {
 		test(`Agents connects two hosts with equal automation IDs and disconnects one through the keyboard (${locale}, ${theme})`, async function () {
 			const { page } = browserTests;

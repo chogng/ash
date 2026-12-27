@@ -1,4 +1,5 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -6,7 +7,7 @@ import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { dynamicSnapshot, updateDynamic } from '../common/dynamicSheet.js';
 import { isNumeric, supportsFormula } from '../common/sheetFormula.js';
@@ -68,11 +69,13 @@ export async function createDynamicSheet(accessor: ServicesAccessor, owner: HTML
 		result = { sheet, range, ask };
 		dialog.dispose();
 	};
-	const dialog = store.add(createWorkbenchFormDialog(accessor.get(ILayoutService).getContainer(getWindow(owner)),
-		localize({ bundle: 'ash.artifacts', key: 'dynamicSheetTitle' }, 'New dynamic sheet'), form, {
-		primaryButton: localize({ bundle: 'ash.artifacts', key: 'dynamicCreate' }, 'Create sheet'),
-		secondaryButton: canAsk ? { label: localize({ bundle: 'ash.artifacts', key: 'dynamicAsk' }, 'Create and ask Ash…'), run: () => submit(true) } : undefined,
-	}, accessor.get(IHostService)));
+	const dialog = store.add(new Dialog(accessor.get(ILayoutService).getContainer(getWindow(owner)),
+		localize({ bundle: 'ash.artifacts', key: 'dynamicSheetTitle' }, 'New dynamic sheet'),
+		[localize({ bundle: 'ash.artifacts', key: 'dynamicCreate' }, 'Create sheet'), localize('dialog.cancel', 'Cancel'), ...(canAsk ? [localize({ bundle: 'ash.artifacts', key: 'dynamicAsk' }, 'Create and ask Ash…')] : [])],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+			buttonOptions: [undefined, undefined, { run: () => submit(true) }],
+		}, accessor.get(IHostService))));
 	store.add(addDisposableListener(form, 'submit', event => {
 		event.preventDefault();
 		submit(false);

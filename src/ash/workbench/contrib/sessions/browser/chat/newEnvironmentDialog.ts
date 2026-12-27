@@ -6,16 +6,17 @@ import { addDisposableListener, h, isHTMLElement } from '../../../../../base/bro
 import { getHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
-import type { Dialog } from '../../../../../base/browser/ui/dialog/dialog.js';
+import { Dialog } from '../../../../../base/browser/ui/dialog/dialog.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
+import type { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ActionListItemKind, type IActionListItem } from '../../../../../platform/actionWidget/browser/actionList.js';
 import type { IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionWidgetDropdown } from '../../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../browser/parts/dialogs/dialog.js';
 import type { SessionExecutionTarget } from '../../../../services/sessions/common/workspaceSelection.js';
 
 interface EnvironmentHost {
@@ -45,7 +46,7 @@ export class NewEnvironmentDialog extends Disposable {
 	readonly appendHost: (host: EnvironmentHost) => void;
 	private readonly title = localize('sessions.environment.newEnvironment', 'New Environment');
 
-	constructor(container: HTMLElement, options: EnvironmentDialogOptions, menus: IActionWidgetService, hostService?: WorkbenchDialogHost) {
+	constructor(container: HTMLElement, options: EnvironmentDialogOptions, menus: IActionWidgetService, dialogs: IDialogService, hostService?: WorkbenchDialogHost) {
 		super();
 		const doc = container.ownerDocument;
 		const folders: EnvironmentFolder[] = options.initialFolders.map(target => ({ target }));
@@ -402,17 +403,17 @@ export class NewEnvironmentDialog extends Disposable {
 		});
 		const initialDraft = draft();
 		const form = h(doc, 'form', {}, main, editor, error);
-		this.dialog = this._register(createWorkbenchFormDialog(container, this.title, form, {
+		this.dialog = this._register(new Dialog(container, this.title, [createLabel, localize('dialog.cancel', 'Cancel'), localize('sessions.environment.back', 'Back')], createWorkbenchDialogOptions({
+			form, cancelId: 1,
 			extraClasses: ['ash-new-environment-dialog'],
-			primaryButton: createLabel,
-			secondaryButton: { label: localize('sessions.environment.back', 'Back'), run: () => switchPage(false) },
+			buttonOptions: [undefined, undefined, { run: () => switchPage(false) }],
 			modal: false,
 			closeOnBackdropClick: true,
-			shouldConfirmDiscard: () => draft() !== initialDraft,
-		}, hostService));
-		const primary = this.dialog.getButton(FormDialogButton.Submit);
-		const cancel = this.dialog.getButton(FormDialogButton.Cancel);
-		const back = this.dialog.getButton(FormDialogButton.Secondary);
+			confirmDiscard: { dialogService: dialogs, isDirty: () => draft() !== initialDraft },
+		}, hostService)));
+		const primary = this.dialog.getButton(0);
+		const cancel = this.dialog.getButton(1);
+		const back = this.dialog.getButton(2);
 		back.hidden = true;
 		// Keep creation explicit while editing the name, searching folders or entering paths.
 		this._register(addDisposableListener(form, 'keydown', event => {

@@ -1,5 +1,5 @@
 import { Emitter, type Event } from '../../base/common/event.js';
-import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, type IDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import {
 	type DialogRequest,
 	DialogResult,
@@ -83,7 +83,7 @@ export class DialogsModel
 		return [...this._dialogs];
 	}
 
-	show(request: DialogRequest): IDialogHandle {
+	show({ token, ...request }: DialogRequest): IDialogHandle {
 		if (this.isDisposed) {
 			throw new ReferenceError('DialogsModel is already disposed');
 		}
@@ -95,12 +95,14 @@ export class DialogsModel
 			rejectResult = reject;
 		});
 		let settled = false;
+		let cancellation: IDisposable | undefined;
 
 		const item: IDialogViewItem = {
 			request,
 			close: (dialogResult) => {
 				if (settled) return;
 				settled = true;
+				cancellation?.dispose();
 				this.remove(item);
 				resolveResult(dialogResult);
 				this._onDidCloseDialog.fire({
@@ -113,11 +115,19 @@ export class DialogsModel
 			fail: (error) => {
 				if (settled) return;
 				settled = true;
+				cancellation?.dispose();
 				this.remove(item);
 				rejectResult(error);
 				this._onDidCloseDialog.fire({ kind: 'error', item, error });
 			},
 		};
+		// Retire queued requests immediately and keep the token out of host IPC.
+		if (token?.isCancellationRequested) {
+			settled = true;
+			resolveResult({ button: DialogResult.Cancel });
+			return { item, result };
+		}
+		cancellation = token?.onCancellationRequested(item.cancel);
 		this._dialogs.push(item);
 		this._onWillShowDialog.fire(item);
 		return { item, result };

@@ -1,4 +1,4 @@
-import { addDisposableListener, h, stopEvent } from '../../../../../base/browser/dom.js';
+import { h, stopEvent } from '../../../../../base/browser/dom.js';
 import { Dialog } from '../../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { List } from '../../../../../base/browser/ui/list/listWidget.js';
@@ -7,8 +7,7 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
 import { defaultInputBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton, createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../browser/parts/dialogs/dialog.js';
-import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../browser/parts/dialogs/dialog.js';
 import '../media/sessionGroupDialog.css';
 
 interface GroupChoice {
@@ -70,40 +69,4 @@ export async function pickSessionGroup(container: HTMLElement, host: WorkbenchDi
 	store.add(search.onDidChange(filterGroups));
 	await dialog.show();
 	return selected;
-}
-
-export async function showNewSessionGroupDialog(container: HTMLElement, host: WorkbenchDialogHost | undefined, create: (name: string) => Promise<void>): Promise<void> {
-	using store = new DisposableStore();
-	const form = h(container.ownerDocument, 'form');
-	const label = localize('sessions.list.groupName', 'Group name');
-	const name = store.add(new InputBox(form, {
-		inputBoxStyles: defaultInputBoxStyles, presentation: 'form', ariaLabel: label, placeholder: label,
-	}));
-	const dialog = store.add(createWorkbenchFormDialog(container, localize('sessions.list.newGroupTitle', 'New group'), form, {
-		primaryButton: localize('sessions.list.createGroup', 'Create group'),
-		extraClasses: ['ash-session-group-dialog'], disableCloseButton: true, closeOnBackdropClick: true,
-	}, host));
-	const submit = dialog.getButton(FormDialogButton.Submit);
-	submit.enabled = false;
-	store.add(name.onDidChange(value => {
-		const length = value.trim().length;
-		submit.enabled = length > 0 && length <= 128;
-		name.showValidation(value && !submit.enabled ? localize('sessions.list.invalidGroup', 'Enter a name with 1 to 128 characters.') : '');
-	}));
-	store.add(addDisposableListener(form, 'submit', async event => {
-		event.preventDefault();
-		if (!submit.enabled || dialog.formBusy) return;
-		dialog.formBusy = true;
-		name.readOnly = true;
-		try {
-			await create(name.value.trim());
-			dialog.dispose();
-		} catch (error) {
-			dialog.formBusy = false;
-			name.readOnly = false;
-			name.showValidation(toErrorMessage(error));
-			name.focus();
-		}
-	}));
-	await dialog.show();
 }

@@ -1,6 +1,10 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ChannelServiceFixture } from '../../../../../../../../test/fixtures/browser/channelServiceFixture.js';
 import { IChannelService, type ChannelRole } from '../../../../../../platform/collab/common/channelService.js';
+import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
+import { DialogService } from '../../../../../services/dialogs/common/dialogService.js';
+import { DialogHandlerContribution } from '../../../../../browser/parts/dialogs/dialog.web.contribution.js';
+import { BrowserDialogHandler } from '../../../../../browser/parts/dialogs/dialogHandler.js';
 import { IClipboardService } from '../../../../../../platform/clipboard/common/clipboardService.js';
 import '../../../../../../base/browser/ui/styles.css';
 import '../../../../../browser/media/style.css';
@@ -81,6 +85,9 @@ const menus = resources.add(new BrowserContextMenuService(menuService, context,
 services.registerInstance(IContextMenuService, menus);
 services.registerInstance(IHoverService, resources.add(new HoverService(configuration, contextView, menus)));
 services.registerInstance(IOpenerService, { open: async () => { throw new Error('Unexpected collaboration picker link'); } } as unknown as IOpenerService);
+const dialogs = resources.add(new DialogService());
+services.registerInstance(IDialogService, dialogs);
+resources.add(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(root, parameters.has('sessions') ? { layout: 'form' } : undefined)));
 services.registerInstance(IQuickInputService, resources.add(services.createInstance(QuickInputService)));
 services.registerInstance(IAccessibleViewService, {
 	getOpenAriaHint: key => configuration.getValue<boolean>(key) ? 'Alt+F1' : undefined,

@@ -9,7 +9,6 @@ import {
 	IDialogService,
 	type IInputDialogOptions,
 	type IInputDialogResult,
-	type IMessageDialogOptions,
 	DialogResult,
 	DialogSeverity,
 } from '../../../../platform/dialogs/common/dialogs.js';
@@ -28,26 +27,16 @@ export class DialogService extends Disposable
 	readonly onDidShowDialog: Event<void> = (listener, thisArgs, disposables) =>
 		this.model.onDidCloseDialog(() => listener.call(thisArgs, undefined), undefined, disposables);
 
-	async showMessage(options: IMessageDialogOptions): Promise<void> {
-		const handle = this.model.show({
-			kind: 'message',
-			...options,
-			title: options.title ?? messageTitle(options.severity),
-			primaryButton: options.primaryButton ?? localize('dialog.ok', 'OK'),
-		});
-		await handle.result;
+	async info(message: string, detail?: string): Promise<void> {
+		await this.prompt({ severity: DialogSeverity.Info, message, detail });
 	}
 
-	info(message: string, detail?: string): Promise<void> {
-		return this.showMessage({ severity: DialogSeverity.Info, message, detail });
+	async warn(message: string, detail?: string): Promise<void> {
+		await this.prompt({ severity: DialogSeverity.Warning, message, detail });
 	}
 
-	warn(message: string, detail?: string): Promise<void> {
-		return this.showMessage({ severity: DialogSeverity.Warning, message, detail });
-	}
-
-	error(message: string, detail?: string): Promise<void> {
-		return this.showMessage({ severity: DialogSeverity.Error, message, detail });
+	async error(message: string, detail?: string): Promise<void> {
+		await this.prompt({ severity: DialogSeverity.Error, message, detail });
 	}
 
 	async confirm(options: IConfirmationDialogOptions): Promise<IConfirmationDialogResult> {
@@ -62,9 +51,22 @@ export class DialogService extends Disposable
 		return { confirmed: result.button === DialogResult.Primary, checkboxChecked: result.checkboxChecked };
 	}
 
-	async prompt<T>(options: IActionPromptOptions<T>): Promise<IActionPromptResult<T>> {
+	async prompt<T>({ buttons = [], cancelButton, ...options }: IActionPromptOptions<T>): Promise<IActionPromptResult<T>> {
+		if (!buttons.length && cancelButton === undefined) {
+			const severity = options.severity ?? DialogSeverity.Info;
+			const result = await this.model.show({
+				kind: 'message',
+				...options,
+				severity,
+				title: options.title ?? messageTitle(severity),
+				primaryButton: localize('dialog.ok', 'OK'),
+			}).result;
+			return { checkboxChecked: result.checkboxChecked };
+		}
+
 		const result = await this.model.show({
 			kind: 'choice',
+			token: options.token,
 			message: options.message,
 			custom: options.custom,
 			title: options.title ?? localize('dialog.confirm', 'Confirm'),
@@ -72,14 +74,14 @@ export class DialogService extends Disposable
 			...(options.detailPresentation && { detailPresentation: options.detailPresentation }),
 			severity: options.severity,
 			checkbox: options.checkbox,
-			buttons: options.buttons.map(button => button.label),
-			cancelButton: typeof options.cancelButton === 'object'
-				? options.cancelButton.label : options.cancelButton ?? localize('dialog.cancel', 'Cancel'),
+			buttons: buttons.map(button => button.label),
+			cancelButton: typeof cancelButton === 'object'
+				? cancelButton.label : cancelButton ?? localize('dialog.cancel', 'Cancel'),
 		}).result;
 		const checkbox = { checkboxChecked: result.checkboxChecked };
 		const action = result.buttonIndex === undefined
-			? typeof options.cancelButton === 'object' ? options.cancelButton : undefined
-			: options.buttons[result.buttonIndex];
+			? typeof cancelButton === 'object' ? cancelButton : undefined
+			: buttons[result.buttonIndex];
 		return { result: action ? await action.run(checkbox) : undefined, ...checkbox };
 	}
 
@@ -87,7 +89,6 @@ export class DialogService extends Disposable
 		const result = await this.model.show({
 			kind: 'input',
 			...options,
-			title: options.title ?? localize('dialog.input', 'Input'),
 			primaryButton: options.primaryButton ?? localize('dialog.ok', 'OK'),
 			cancelButton: options.cancelButton ?? localize('dialog.cancel', 'Cancel'),
 		}).result;
@@ -98,8 +99,8 @@ export class DialogService extends Disposable
 		};
 	}
 
-	about(additionalDetails: readonly string[] = []): Promise<void> {
-		return this.showMessage({
+	async about(additionalDetails: readonly string[] = []): Promise<void> {
+		await this.prompt({
 			severity: DialogSeverity.Info,
 			title: localize('dialog.aboutTitle', 'About Ash'),
 			message: 'Ash',

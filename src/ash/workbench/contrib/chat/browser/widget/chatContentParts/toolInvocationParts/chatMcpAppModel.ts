@@ -1,5 +1,5 @@
 import { disposableTimeout } from '../../../../../../../base/common/async.js';
-import { subscribeCancellation } from '../../../../../../../base/common/cancellation.js';
+import { CancellationTokenSource } from '../../../../../../../base/common/cancellation.js';
 import { observeResize } from '../../../../../../../base/browser/observer.js';
 import { decodeBase64Strict, encodeBase64, VSBuffer } from '../../../../../../../base/common/buffer.js';
 import { IImageResizeService } from '../../../../../../../platform/imageResize/common/imageResizeService.js';
@@ -7,8 +7,7 @@ import { createImageAttachment } from '../../../chatImageUtils.js';
 import type { ChatContextAttachment } from '../../../../../../services/chat/common/chatContextService.js';
 import { triggerDownload } from '../../../../../../../base/browser/fileAccess.js';
 import { ILogService } from '../../../../../../../platform/log/common/log.js';
-import { IDialogsModel } from '../../../../../../common/dialogs.js';
-import { DialogResult } from '../../../../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService } from '../../../../../../../platform/dialogs/common/dialogs.js';
 import { addDisposableListener } from '../../../../../../../base/browser/dom.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { IOpenerService } from '../../../../../../../platform/opener/common/opener.js';
@@ -76,7 +75,7 @@ export class ChatMcpAppModel extends Disposable {
 		@IThemeService private readonly themes: IThemeService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IOpenerService private readonly opener: IOpenerService,
-		@IDialogsModel private readonly dialogs: IDialogsModel,
+		@IDialogService private readonly dialogs: IDialogService,
 		@ILogService private readonly logs: ILogService,
 		@IChatOutputPartStateCache private readonly outputState: IChatOutputPartStateCache,
 		@IImageResizeService private readonly imageResize: IImageResizeService,
@@ -382,12 +381,16 @@ export class ChatMcpAppModel extends Disposable {
 
 	private async download(entries: readonly DownloadEntry[], signal: AbortSignal): Promise<{ readonly isError?: boolean; }> {
 		if (signal.aborted) throw canceled();
-		const confirmation = this.dialogs.show({ kind: 'confirmation', title: localize('chat.mcpApp.downloadTitle', 'Download App files'), message: localize('chat.mcpApp.downloadConfirm', 'Download these files from the interactive App?'), detail: entries.map(entry => entry.name).join('\n'), primaryButton: localize('chat.mcpApp.downloadButton', 'Download'), cancelButton: localize('chat.mcpApp.downloadCancel', 'Cancel') });
-		let confirmed: boolean;
-		{
-			using cancellation = subscribeCancellation(signal, () => confirmation.item.cancel());
-			confirmed = (await confirmation.result).button === DialogResult.Primary;
-		}
+		using cancellation = CancellationTokenSource.fromAbortSignal(signal);
+		const { confirmed } = await this.dialogs.confirm({
+			token: cancellation.token,
+			custom: true,
+			title: localize('chat.mcpApp.downloadTitle', 'Download App files'),
+			message: localize('chat.mcpApp.downloadConfirm', 'Download these files from the interactive App?'),
+			detail: entries.map(entry => entry.name).join('\n'),
+			primaryButton: localize('chat.mcpApp.downloadButton', 'Download'),
+			cancelButton: localize('chat.mcpApp.downloadCancel', 'Cancel'),
+		});
 		if (signal.aborted) throw canceled();
 		if (!confirmed) return { isError: true };
 		const files: { readonly name: string; readonly blob: Blob; }[] = [];

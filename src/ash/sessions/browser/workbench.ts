@@ -900,7 +900,7 @@ export abstract class Workbench extends Disposable {
 			setWindowDimmed: (targetWindow: Window, dimmed: boolean) =>
 				services.getOptional(IHostService)?.setWindowDimmed(targetWindow, dimmed) ?? Promise.resolve(),
 		};
-		this._register(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(this.domNode, { confirmationLayout: 'form' }, dialogHost)));
+		this._register(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(this.domNode, { layout: 'form' }, dialogHost)));
 
 		const contextKeys = this._register(new ContextKeyService());
 		services.registerInstance(IContextKeyService, contextKeys);

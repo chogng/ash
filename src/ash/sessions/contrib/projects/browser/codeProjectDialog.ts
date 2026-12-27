@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { equals } from '../../../../base/common/arrays.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -7,19 +8,20 @@ import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { createProjectFoldersField } from './projectFoldersField.js';
 import { createProjectRepositories } from './projectRepositories.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
+import { createProjectNameInput } from './projectForm.js';
 
 export const CodeProjectEditingFocused = new RawContextKey<boolean>('sessionsCodeProjectEditingFocused', false);
 
@@ -73,15 +75,21 @@ export class CodeProjectDialog {
 		let created: CreatedCodeProject | undefined;
 		const detailsChanged = () => name.value !== (base?.name ?? '') || description.value !== (base?.description ?? '')
 			|| folders.changedSince(base) || !equals(repositories.urls(), base?.repositoryUrls ?? []);
-		const dialog = store.add(createProjectFormDialog(container, editing
+		const dialog = store.add(new Dialog(container, editing
 			? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
-			: localize('projects.createTitle', 'Create a project'), form, {
-			primaryButton: editing ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
-			canClose: () => !folders.picking,
-			shouldConfirmDiscard: () => detailsChanged() ||
-				appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,
-		}, this.hostService));
-		const submit = dialog.getButton(FormDialogButton.Submit);
+			: localize('projects.createTitle', 'Create a project'),
+			[editing ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'), localize('dialog.cancel', 'Cancel')],
+			createWorkbenchDialogOptions({
+				form, cancelId: 1, modal: false, closeOnBackdropClick: true,
+				extraClasses: ['ash-projects-dialog'],
+				canClose: () => !folders.picking,
+				confirmDiscard: {
+					dialogService: this.services.get(IDialogService),
+					isDirty: () => detailsChanged() ||
+						appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,
+				},
+			}, this.hostService)));
+		const submit = dialog.getButton(0);
 		function updateSubmit(): void {
 			submit.enabled = (!editing || !!name.value.trim()) && !folders.picking && !dialog.formBusy;
 		}

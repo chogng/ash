@@ -1,4 +1,5 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -8,7 +9,7 @@ import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { conditionLabels, rangeLabel, ruleKinds } from './ruleLabels.js';
 import { conditions, ruleNumber, validOperands, type Condition, type ConditionalFormat } from '../common/conditionalFormats.js';
@@ -154,9 +155,11 @@ export async function editSheetRule(accessor: ServicesAccessor, owner: HTMLEleme
 	}
 	form.append(error);
 	const title = rule ? localize({ bundle: 'ash.artifacts', key: 'ruleEdit' }, 'Edit rule') : ruleKinds[kind];
-	const dialog = store.add(createWorkbenchFormDialog(container, title, form, {
-		primaryButton: localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'),
-	}, accessor.get(IHostService)));
+	const dialog = store.add(new Dialog(container, title,
+		[localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'), localize('dialog.cancel', 'Cancel')],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+		}, accessor.get(IHostService))));
 	store.add(addDisposableListener(form, 'submit', event => {
 		event.preventDefault();
 		const range = parseSheetRange(cells.box.value);

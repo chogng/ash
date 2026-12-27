@@ -7,11 +7,11 @@ import { CodeEditorWidget } from '../../../../editor/browser/widget/codeEditor/c
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
 import { localize } from '../../../../nls.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createWorkbenchDialogOptions, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ProjectTextInput } from './projectTextInput.js';
-import { createProjectFormDialog } from './projectFormDialog.js';
 
 /** Presents the editor and read-only preview for material text. */
 export class ProjectMaterialTextDialog {
@@ -82,12 +82,14 @@ export class ProjectMaterialTextDialog {
 			titleLabel,
 			content.element,
 			feedback);
-		const dialog = store.add(createProjectFormDialog(container, localize('projects.addTextContent', 'Add text content'), form, {
-			extraClasses: ['ash-project-text-dialog'],
-			primaryButton: localize('projects.addContent', 'Add Content'),
-			shouldConfirmDiscard: () => !!(title.value || content.value),
-		}, this.instantiation.getOptional(IHostService)));
-		const submit = dialog.getButton(FormDialogButton.Submit);
+		const dialog = store.add(new Dialog(container, localize('projects.addTextContent', 'Add text content'),
+			[localize('projects.addContent', 'Add Content'), localize('dialog.cancel', 'Cancel')],
+			createWorkbenchDialogOptions({
+				form, cancelId: 1, modal: false, closeOnBackdropClick: true,
+				extraClasses: ['ash-projects-dialog', 'ash-project-text-dialog'],
+				confirmDiscard: { dialogService: this.instantiation.get(IDialogService), isDirty: () => !!(title.value || content.value) },
+			}, this.instantiation.getOptional(IHostService))));
+		const submit = dialog.getButton(0);
 		let tooLong = false;
 		const updateSubmit = () => {
 			const text = content.value;

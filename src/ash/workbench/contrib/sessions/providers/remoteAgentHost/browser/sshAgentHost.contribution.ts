@@ -1,29 +1,60 @@
-import { Dialog } from '../../../../../../base/browser/ui/dialog/dialog.js';
-import { IHostService } from '../../../../../services/host/browser/host.js';
-import { createWorkbenchDialogOptions } from '../../../../../browser/parts/dialogs/dialog.js';
-import { Disposable, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
+import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
+import { isCancellationError } from '../../../../../../base/common/errors.js';
+import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../../nls.js';
 import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
-import { ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
+import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { OpenSettingsCommandId } from '../../../../preferences/common/preferences.js';
-import { canonicalRemoteConnectionDefinition, IRemoteConnectionService } from '../../../../../../platform/remote/common/remoteConnectionService.js';
+import { canonicalRemoteConnectionDefinition, IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../../../platform/remote/common/remoteConnectionService.js';
 import { IRemoteAgentHostService } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 
 const manageHostsCommand = 'sessions.action.manageAgentHosts';
 
+export async function editSSHConnection(
+	dialogs: IDialogService,
+	original: RemoteConnectionDefinition | undefined,
+	save: (connection: RemoteConnectionDefinition) => Promise<RemoteConnectionDefinition | undefined>,
+): Promise<RemoteConnectionDefinition | undefined> {
+	let draft = original;
+	let detail: string | undefined;
+	while (true) {
+		const result = await dialogs.input({
+			message: original ? localize('sessions.settings.connections.editSSH', 'Edit SSH Connection')
+				: localize('sessions.environment.newSSH', 'New SSH Connection'),
+			detail,
+			inputs: [
+				{ placeholder: localize('sessions.environment.connectionName', 'Connection name'), value: draft?.name },
+				{ placeholder: localize('sessions.environment.sshHost', 'OpenSSH host alias'), value: draft?.host },
+				{ placeholder: localize('sessions.environment.workspacePath', 'Absolute workspace path'), value: draft?.workspace },
+			],
+			primaryButton: localize('sessions.environment.save', 'Save'),
+		});
+		if (!result.confirmed || !result.values) return;
+		const [name, host, workspace] = result.values;
+		draft = { name, host, workspace };
+		try {
+			const connection = canonicalRemoteConnectionDefinition(draft);
+			if (original && original.name === connection.name && original.host === connection.host && original.workspace === connection.workspace) return;
+			return await save(connection);
+		} catch (error) {
+			if (isCancellationError(error)) return;
+			detail = localize('sessions.settings.connections.saveFailed', 'Could not save the SSH connection: {0}', toErrorMessage(error));
+		}
+	}
+}
+
 /** Opens the Connections settings and handles remote setup from the environment picker. */
 export class SSHAgentHostContribution extends Disposable {
-	private readonly newEnvironment = this._register(new MutableDisposable<Dialog>());
+	private addingEnvironment = false;
 
 	constructor(
 		@IRemoteAgentHostService remoteHosts: IRemoteAgentHostService,
 		@IRemoteConnectionService private readonly connections: IRemoteConnectionService,
-		@ILayoutService private readonly layout: ILayoutService,
+		@IDialogService private readonly dialogs: IDialogService,
 		@ICommandService private readonly commands: ICommandService,
-		@IHostService private readonly hostService: IHostService,
 	) {
 		super();
 		if (!remoteHosts.isAvailable) { return; }
@@ -41,45 +72,28 @@ export class SSHAgentHostContribution extends Disposable {
 	}
 
 	private async addEnvironment(transport?: 'ssh' | 'tunnel'): Promise<boolean> {
-		if (this.newEnvironment.value || (transport === 'ssh' && !this.connections.available)) return false;
-		const cancel = localize('sessions.environment.cancel', 'Cancel');
-		const transports = this.connections.available ? [
-			localize('sessions.environment.ssh', 'SSH'),
-			localize('sessions.environment.tunnel', 'Ash Tunnel'),
-		] : [localize('sessions.environment.tunnel', 'Ash Tunnel')];
+		if (this.addingEnvironment || (transport === 'ssh' && !this.connections.available)) return false;
+		this.addingEnvironment = true;
 		try {
 			if (transport === undefined) {
-				const choose = new Dialog(this.layout.activeContainer, localize('sessions.environment.newEnvironment', 'New Environment'), [...transports, cancel], createWorkbenchDialogOptions({
-					cancelId: transports.length,
-					detail: localize('sessions.environment.transportHelp', 'Save an SSH connection or connect using an authenticated Ash Tunnel URL.'),
-				}, this.hostService));
-				this.newEnvironment.value = choose;
-				const choice = await choose.show();
-				if (this.isDisposed || choice.button === transports.length) return false;
-				this.newEnvironment.clear();
-				transport = transports.length === 1 || choice.button === 1 ? 'tunnel' : 'ssh';
+				const ssh = { label: localize('sessions.environment.ssh', 'SSH'), run: () => 'ssh' as const };
+				const tunnel = { label: localize('sessions.environment.tunnel', 'Ash Tunnel'), run: () => 'tunnel' as const };
+				const { result } = await this.dialogs.prompt<'ssh' | 'tunnel'>({
+					title: localize('sessions.environment.newEnvironment', 'New Environment'),
+					message: localize('sessions.environment.transportHelp', 'Save an SSH connection or connect using an authenticated Ash Tunnel URL.'),
+					buttons: this.connections.available ? [ssh, tunnel] : [tunnel],
+				});
+				if (this.isDisposed || !result) return false;
+				transport = result;
 			}
 			if (transport === 'tunnel') {
 				return !!await this.commands.executeCommand<string>('sessions.action.connectTunnelAgentHost');
 			}
 			if (!this.connections.available) return false;
-			const ssh = new Dialog(this.layout.activeContainer, localize('sessions.environment.newSSH', 'New SSH Connection'), [localize('sessions.environment.save', 'Save'), cancel], createWorkbenchDialogOptions({
-				cancelId: 1,
-				inputs: [
-					{ placeholder: localize('sessions.environment.connectionName', 'Connection name') },
-					{ placeholder: localize('sessions.environment.sshHost', 'OpenSSH host alias') },
-					{ placeholder: localize('sessions.environment.workspacePath', 'Absolute workspace path') },
-				],
-			}, this.hostService));
-			this.newEnvironment.value = ssh;
-			const result = await ssh.show();
-			if (this.isDisposed || result.button !== 0 || !result.values) return false;
-			const [name, host, workspace] = result.values;
-			await this.connections.save(canonicalRemoteConnectionDefinition({ name: name!, host: host!, workspace: workspace! }));
-			return !this.isDisposed;
+			const saved = await editSSHConnection(this.dialogs, undefined, async value => this.isDisposed ? undefined : this.connections.save(value));
+			return !!saved && !this.isDisposed;
 		} finally {
-			this.newEnvironment.clear();
+			this.addingEnvironment = false;
 		}
 	}
-
 }

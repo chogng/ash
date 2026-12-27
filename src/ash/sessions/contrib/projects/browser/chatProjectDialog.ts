@@ -1,4 +1,5 @@
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
@@ -12,13 +13,13 @@ import { basename } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { OPEN_MEMORIES_COMMAND_ID } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { IChatListCatalog, IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
@@ -29,7 +30,7 @@ import { IProjectsViewService } from '../../../../workbench/contrib/sessions/bro
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFoldersField } from './projectFoldersField.js';
 import { createProjectRepositories } from './projectRepositories.js';
-import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
+import { createProjectNameInput } from './projectForm.js';
 
 function projectMemoryOptions() {
 	return [
@@ -264,27 +265,33 @@ export class ChatProjectDialog {
 		form.append(feedback, conflicts);
 		let didSave = false;
 		const dialog = store.add(
-			createProjectFormDialog(
+			new Dialog(
 				container,
 				instructionsOnly ? localize('projects.setInstructions', 'Set project instructions')
 					: edit ? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
 						: localize('projects.createTitle', 'Create a project'),
-				form,
-				{
+				[
+					instructionsOnly ? localize('projects.saveInstructions', 'Save instructions')
+						: edit ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
+					localize('dialog.cancel', 'Cancel'),
+					localize('projects.reloadMerge', 'Reload and merge'),
+				],
+				createWorkbenchDialogOptions({
+					form, cancelId: 1, modal: false, closeOnBackdropClick: true,
+					buttonOptions: [undefined, undefined, { run: () => void reloadAndMerge() }],
 					extraClasses: [
+						'ash-projects-dialog',
 						...(instructionsOnly ? ['ash-project-instructions-dialog'] : []),
 						...(hasCreationDetails ? ['ash-project-creation-dialog'] : []),
 					],
-					primaryButton: instructionsOnly ? localize('projects.saveInstructions', 'Save instructions')
-						: edit ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
-					secondaryButton: { label: localize('projects.reloadMerge', 'Reload and merge'), run: () => void reloadAndMerge() },
 					renderFooter: readMemory ? footer => { memory = this.createMemoryButton(footer, readMemory, store); } : undefined,
 					canClose: () => !name.disabled && !pickingFolder && !folders?.picking,
-					shouldConfirmDiscard: () => name.value !== (base?.name ?? initialName) ||
-						instructionsChanged() ||
-						!!chosenFolder || !!folders?.changedSince() || !!repositories?.urls().length || appearanceChanged() || memoryModeChanged() || unresolved.size > 0,
-				},
-				this.instantiation.getOptional(IHostService),
+					confirmDiscard: {
+						dialogService: this.instantiation.get(IDialogService),
+						isDirty: () => name.value !== (base?.name ?? initialName) || instructionsChanged() ||
+							!!chosenFolder || !!folders?.changedSince() || !!repositories?.urls().length || appearanceChanged() || memoryModeChanged() || unresolved.size > 0,
+					},
+				}, this.instantiation.getOptional(IHostService)),
 			),
 		);
 		instructionsInput.setAttribute('aria-describedby', intro ? `${intro.id} ${instructionsError.id}` : instructionsError.id);
@@ -338,8 +345,8 @@ export class ChatProjectDialog {
 			store.add(sourceChoice.onDidSelect(updateSource));
 			updateSource();
 		}
-		const submit = dialog.getButton(FormDialogButton.Submit);
-		const reload = dialog.getButton(FormDialogButton.Secondary);
+		const submit = dialog.getButton(0);
+		const reload = dialog.getButton(2);
 		reload.hidden = true;
 		const validName = () => instructionsOnly ? instructionsChanged() : !name.required || !!name.value.trim();
 		const updateSubmit = () => {

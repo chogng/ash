@@ -20,6 +20,49 @@ suite('collaboration browser component', () => {
 
 	function channel(page: Page, id: string) { return page.getByRole('treeitem').filter({ has: page.locator(`[data-channel-id="${id}"]`) }); }
 
+	test('Agent Window keeps the account when a prompt is cancelled or the sign-in key is copied', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 360, height: 700 });
+		await page.goto('/collaboration.html?sessions&theme=dark');
+		const disconnect = async () => {
+			await page.getByRole('searchbox').focus();
+			await page.locator('#title-actions').getByRole('button', { name: 'More Actions' }).click();
+			await page.getByRole('menuitem', { name: 'Disconnect This Account' }).click();
+		};
+		const prompt = page.getByRole('dialog', { name: 'Change Collab Account' });
+		await disconnect();
+		await expect(prompt.getByRole('button', { name: 'Cancel' })).toBeFocused();
+		await expect(prompt.getByRole('button', { name: 'Continue and Forget Saved Account' })).toBeInViewport();
+		await page.screenshot({ path: info.outputPath('change-collab-account.png') });
+		await page.keyboard.press('Escape');
+		await expect(channel(page, 'general')).toBeVisible();
+		await disconnect();
+		await prompt.getByRole('button', { name: 'Copy My Sign-in Key' }).click();
+		expect(JSON.parse(await page.evaluate(() => window.ashCollaboration.clipboard())).credential).toHaveLength(64);
+		await expect(channel(page, 'general')).toBeVisible();
+		await disconnect();
+		await prompt.getByRole('button', { name: 'Continue and Forget Saved Account' }).click();
+		await page.getByRole('button', { name: 'Connect Channels', exact: true }).click();
+		const connect = page.getByRole('dialog', { name: 'Connect Channels' });
+		await connect.getByRole('button', { name: 'Join with Invitation' }).click();
+		await expect(page.getByRole('textbox', { name: 'Join with Invitation' })).toBeFocused();
+	});
+
+	test('Agent Window rechecks channel permissions after removal confirmation', async () => {
+		const { page } = browserTests;
+		await page.goto('/collaboration.html?sessions');
+		await channel(page, 'rooms').click();
+		await page.keyboard.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Remove Channel and Subchannels' }).click();
+		const dialog = page.getByRole('dialog').filter({ hasText: 'Remove rooms and all subchannels?' });
+		await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+		await page.evaluate(() => window.ashCollaboration.setRole('viewer'));
+		await dialog.getByRole('button', { name: 'Remove Channel' }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(channel(page, 'rooms')).toBeVisible();
+		await expect(channel(page, 'engineering')).toBeVisible();
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		for (const theme of ['light', 'dark', 'hcDark', 'hcLight']) {
 			test(`Collab panel ${locale} ${theme}: channels, call controls and narrow layout`, async function () {
@@ -99,11 +142,11 @@ suite('collaboration browser component', () => {
 		await expect(page.locator('.collaboration-selection-label')).toHaveText('# rooms / planning');
 		await page.keyboard.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Remove Channel and Subchannels', exact: true }).click();
-		await page.getByRole('option', { name: /Remove .* and all subchannels/ }).click();
+		await page.getByRole('dialog').filter({ hasText: 'Remove planning and all subchannels?' }).getByRole('button', { name: 'Remove Channel', exact: true }).click();
 		await expect(page.getByRole('treeitem').filter({ hasText: 'planning' })).toHaveCount(0);
 		await page.keyboard.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Remove Channel and Subchannels', exact: true }).click();
-		await page.getByRole('option', { name: /Remove .* and all subchannels/ }).click();
+		await page.getByRole('dialog').filter({ hasText: 'Remove rooms and all subchannels?' }).getByRole('button', { name: 'Remove Channel', exact: true }).click();
 		await expect(channel(page, 'rooms')).toHaveCount(0);
 		await expect(channel(page, 'design')).toHaveCount(0);
 		await expect(channel(page, 'engineering')).toHaveCount(0);
@@ -144,15 +187,15 @@ suite('collaboration browser component', () => {
 		const input = page.getByRole('textbox', { name: 'Member Display Name' });
 		await input.fill('Bob'); await input.press('Enter');
 		await page.getByRole('option', { name: 'Editor', exact: true }).click();
-		await page.getByRole('option', { name: 'Copy Invitation', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Copy Invitation', exact: true }).click();
 		expect(JSON.parse(await page.evaluate(() => window.ashCollaboration.clipboard())).credential).toHaveLength(64);
 		await members.click(); await page.getByRole('option', { name: /Bob/ }).click();
-		await page.getByRole('option', { name: 'Change Role', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Change Role', exact: true }).click();
 		await page.getByRole('option', { name: 'Viewer', exact: true }).click();
 		await members.click(); await expect(page.getByRole('option', { name: /Bob/ })).toContainText('Viewer');
 		await page.getByRole('option', { name: /Bob/ }).click();
-		await page.getByRole('option', { name: 'Remove Member', exact: true }).click();
-		await page.getByRole('option', { name: 'Revoke access for Bob', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove Member', exact: true }).click();
+		await page.getByRole('dialog').filter({ hasText: 'Revoke access for Bob?' }).getByRole('button', { name: 'Remove Member', exact: true }).click();
 		await members.click(); await expect(page.getByRole('option', { name: /Bob/ })).toHaveCount(0); await page.keyboard.press('Escape');
 		await page.evaluate(() => window.ashCollaboration.setRole('viewer'));
 		await expect(page.getByRole('button', { name: 'New Channel', exact: true })).toBeDisabled();

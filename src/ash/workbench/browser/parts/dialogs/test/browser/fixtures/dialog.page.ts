@@ -29,7 +29,7 @@ import { BrowserStorageService } from '../../../../../../services/storage/browse
 import { ICodeEditorService } from '../../../../../../../editor/browser/services/codeEditorService.js';
 import { IMenuService } from '../../../../../../../platform/actions/common/actions.js';
 import type { IQuickPick, IQuickPickItem, IQuickPickDidAcceptEvent } from '../../../../../../../platform/quickinput/common/quickInput.js';
-import { createWorkbenchDialogOptions, createWorkbenchFormDialog, FormDialogButton } from '../../../dialog.js';
+import { createWorkbenchDialogOptions } from '../../../dialog.js';
 import { BrowserDialogHandler } from '../../../dialogHandler.js';
 import { DialogHandlerContribution } from '../../../dialog.web.contribution.js';
 import { CommandsQuickAccessProvider } from '../../../../../../contrib/quickaccess/browser/commandsQuickAccess.js';
@@ -48,6 +48,7 @@ declare global {
 			showPrompt(): void;
 			showChoice(form?: boolean): void;
 			showInput(): void;
+			showInputForm(): void;
 			showCheckboxConfirmation(): void;
 			showBare(): void;
 			showNested(): void;
@@ -84,7 +85,10 @@ const dialogHost = {
 	},
 };
 const handler = new BrowserDialogHandler(document.body, undefined, dialogHost);
+const formHandler = new BrowserDialogHandler(document.body, { layout: 'form' }, dialogHost);
 const commandResources = new DisposableStore();
+const formDialogs = commandResources.add(new DialogService());
+commandResources.add(new DialogHandlerContribution(formDialogs.model, formHandler));
 const directoryFlow = commandResources.add(new MutableDisposable<DisposableStore>());
 const directoryPrompt = {
 	kind: 'prompt', title: 'Directory permissions', message: 'Authorize this workspace directory.', detail: '/srv/project',
@@ -180,7 +184,7 @@ window.ashDialogIntegration = {
 	},
 	showChoice(form = false): void {
 		controller = new AbortController();
-		const choiceHandler = form ? new BrowserDialogHandler(document.body, { confirmationLayout: 'form' }, dialogHost) : handler;
+		const choiceHandler = form ? formHandler : handler;
 		void choiceHandler.showDialog({
 			kind: 'choice', severity: DialogSeverity.Warning, title: 'Choose action', message: 'Select one action.',
 			buttons: ['First', 'Second', 'Third'], cancelButton: 'Cancel',
@@ -195,6 +199,14 @@ window.ashDialogIntegration = {
 			message: 'Enter server address',
 			inputs: [{ placeholder: 'Server address', value: 'https://' }],
 			checkbox: { label: 'Remember server', checked: false },
+		}, controller.signal).then(result => { window.ashDialogIntegration.lastOutcome = result; });
+	},
+	showInputForm(): void {
+		controller = new AbortController();
+		void formHandler.showDialog({
+			kind: 'input', title: 'Connect', message: 'Enter credentials', detail: 'Use your server account.',
+			inputs: [{ placeholder: 'User', value: 'Ada' }, { placeholder: 'Secret', type: 'password' }],
+			checkbox: { label: 'Remember server', checked: true }, primaryButton: 'Connect', cancelButton: 'Back',
 		}, controller.signal).then(result => { window.ashDialogIntegration.lastOutcome = result; });
 	},
 	showCheckboxConfirmation(): void {
@@ -219,7 +231,7 @@ window.ashDialogIntegration = {
 		const labels = kind === 'default' ? undefined : kind === 'blocked' ? ['Complete'] : kind === 'footer' ? [] : ['Keep', 'Cancel', 'Discard'];
 		const dialog = resources.add(new Dialog(document.body, 'Core dialog', labels, createWorkbenchDialogOptions({
 			dialogStyles: { ...defaultDialogStyles, textLinkForeground: 'rgb(4, 5, 6)' },
-			shouldConfirmDiscard: kind === 'confirm-close' ? () => true : undefined,
+			confirmDiscard: kind === 'confirm-close' ? { dialogService: formDialogs, isDirty: () => true } : undefined,
 			cancelId: kind === 'blocked' ? 0 : 1,
 			alignment: kind === 'vertical' ? DialogContentsAlignment.Vertical : undefined,
 			buttonOptions: kind === 'buttons' ? [{ styleButton: button => { button.enabled = false; } }] : undefined,
@@ -271,17 +283,17 @@ window.ashDialogIntegration = {
 		name.required = true;
 		const notes = document.createElement('textarea');
 		form.append(name, notes);
-		const dialog = bareDialog = createWorkbenchFormDialog(document.body, 'Edit', form, {
+		const dialog = bareDialog = new Dialog(document.body, 'Edit', ['Save', 'Cancel', 'Check'], createWorkbenchDialogOptions({
+			form, cancelId: 1,
 			modal,
-			primaryButton: 'Save',
-			secondaryButton: { label: 'Check', run: () => { notes.value = 'Checked'; } },
-			shouldConfirmDiscard: () => !!name.value,
-		}, dialogHost);
-		dialog.getButton(FormDialogButton.Secondary).setTitle('Validate entries');
+			buttonOptions: [undefined, undefined, { run: () => { notes.value = 'Checked'; } }],
+			confirmDiscard: { dialogService: formDialogs, isDirty: () => !!name.value },
+		}, dialogHost));
+		dialog.getButton(2).setTitle('Validate entries');
 		form.onsubmit = event => {
 			event.preventDefault();
 			dialog.formBusy = true;
-			dialog.getButton(FormDialogButton.Secondary).enabled = false;
+			dialog.getButton(2).enabled = false;
 		};
 		void dialog.show().then(result => {
 			window.ashDialogIntegration.lastCoreResult = result;

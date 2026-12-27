@@ -177,7 +177,7 @@ import { DevContainerAgentHostService } from '../../../workbench/contrib/session
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { ViewsService } from '../../../workbench/services/views/browser/viewsService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { DialogResult, IDialogService, type IMessageDialogOptions } from '../../../platform/dialogs/common/dialogs.js';
+import { DialogResult, IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import { TestQuickInputService } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { Dimension, h } from '../../../base/browser/dom.js';
 import { FileKind, IFileService } from '../../../platform/files/common/files.js';
@@ -254,7 +254,7 @@ function createInputServices(
 	services.registerInstance(IContextViewService, contextView);
 	services.registerInstance(IMenuService, menus ?? new MenuService(inputResources.add(new CommandService(services)), services.get(IContextKeyService)));
 	services.registerInstance(IContextMenuService, contextMenus ?? { showContextMenu: () => { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None } as unknown as IContextMenuService);
-	services.registerInstance(IDialogService, recordingDialogService([]));
+	services.registerInstance(IDialogService, testDialogService());
 	services.registerInstance(INotificationService, notifications);
 	services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
 	services.registerInstance(ISessionsService, {
@@ -817,7 +817,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	});
 	using keybindingFiles = new KeybindingTestServices();
 	using editorServices = createTestEditorServices(undefined, keybindingFiles.services);
-	editorServices.registerInstance(IDialogService, recordingDialogService([]));
+	editorServices.registerInstance(IDialogService, testDialogService());
 	using preferences: PreferencesService = new BrowserPreferencesService({
 		...emptyEditorServiceState,
 		openEditor: async (_input, options, target) => {
@@ -836,7 +836,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IAppServerSkillApi, skillServices.get(chat)!);
 	services.registerInstance(IQuickInputService, quickInput);
-	services.registerInstance(IDialogService, recordingDialogService([]));
+	services.registerInstance(IDialogService, testDialogService());
 	services.registerInstance(IContextKeyService, contextKeys);
 	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
@@ -2022,7 +2022,7 @@ for (const background of [false, true]) test(background
 		editorServices.registerSingleton(ISessionGitActionsService, () => editorServices.createInstance(SessionGitActionsService));
 		editorServices.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 		editorServices.registerInstance(IContextMenuService, { showContextMenu: () => undefined } as unknown as IContextMenuService);
-		editorServices.registerInstance(IDialogService, recordingDialogService([]));
+		editorServices.registerInstance(IDialogService, testDialogService());
 		editorServices.registerInstance(IChatService, chat);
 		editorServices.registerInstance(IConfigurationService, configurationServices.get(chat)!);
 		editorServices.registerSingleton(IPromptsService, () => editorServices.createInstance(PromptsService));
@@ -5713,12 +5713,11 @@ function currentQuickPickItems(quickInput: IQuickInputService): readonly IQuickP
 	return (picker as IQuickPick<IQuickPickItem>).items.filter((item): item is IQuickPickItem => !('type' in item));
 }
 
-function recordingDialogService(messages: IMessageDialogOptions[]): IDialogService {
+function testDialogService(): IDialogService {
 	return {
 		onWillShowDialog: Event.None,
 		onDidShowDialog: Event.None,
 		about: async () => { throw new Error('Unexpected about dialog'); },
-		showMessage: async options => { messages.push(options); },
 		info: async () => { },
 		warn: async () => { },
 		error: async () => { },
@@ -6120,7 +6119,7 @@ for (const locale of ['en', 'zh-CN']) for (const kind of ['Code', 'Cowork'] as c
 		const services = createInputServices(contextView, chat);
 		const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, {} as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
 		using widget = kind === 'Code'
-			? new ChatWidget(document.body, 'goal-banner', model, () => { }, {} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, recordingDialogService([]), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
+			? new ChatWidget(document.body, 'goal-banner', model, () => { }, {} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, testDialogService(), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
 			: services.createInstance(NativeChatWidget, document.body, 'goal-banner', model, () => { }, createInput);
 		widget.setVisible(true);
 		const banner = widget.domNode.querySelector<HTMLDivElement>('.ash-chat-goal-banner')!;
@@ -6160,7 +6159,7 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} widget submits inl
 	const services = createInputServices(contextView, chat);
 	const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, {} as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
 	using widget = kind === 'Code'
-		? new ChatWidget(document.body, 'ordered-snapshots', model, () => { }, {} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, recordingDialogService([]), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
+		? new ChatWidget(document.body, 'ordered-snapshots', model, () => { }, {} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, testDialogService(), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
 		: services.createInstance(NativeChatWidget, document.body, 'ordered-snapshots', model, () => { }, createInput);
 	widget.setVisible(true);
 	const first = new DeferredPromise<{ name: string; content: string; }>();
@@ -6195,7 +6194,7 @@ test('Chat footer permission changes use the current model and confirm full acce
 	const services = createInputServices(contextView, chat);
 	let confirmed = false;
 	let confirmations = 0;
-	const dialogs = { ...recordingDialogService([]), confirm: async () => { confirmations++; return { confirmed }; } };
+	const dialogs = { ...testDialogService(), confirm: async () => { confirmations++; return { confirmed }; } };
 	const delegates: ChatInputDelegate[] = [];
 	using widget = new ChatWidget(document.body, 'footer-permissions', model, () => { },
 		{} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications,

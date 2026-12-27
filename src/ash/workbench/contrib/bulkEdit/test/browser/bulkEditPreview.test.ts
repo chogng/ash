@@ -145,7 +145,7 @@ for (const outcome of ['accept', 'conflict', 'cancel', 'dispose', 'abort', 'repl
 		services.registerInstance(IDialogService, {
 			onWillShowDialog: EventUtils.None, onDidShowDialog: EventUtils.None,
 			confirm: async () => ({ confirmed: true }),
-			showMessage: async () => { }, info: async () => { }, warn: async () => { }, error: async () => { },
+			info: async () => { }, warn: async () => { }, error: async () => { },
 			prompt: async () => ({}), input: async () => ({ confirmed: false }), about: async () => { },
 		});
 		try {

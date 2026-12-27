@@ -301,7 +301,7 @@ export class ContextView
 		if (options.dismissOnFocusOut ?? (isMenu && !!this.pointerShield)) {
 			this.visibleListeners.add(DOM.addDisposableListener(ownerDocument, 'focusin', event => {
 				const target = DOM.getComposedEventTarget(event);
-				if (!DOM.isNode(target) || this.contains(target) || (!this.pointerShield && anchorContains(anchor, target))) return;
+				if (!DOM.isNode(target) || this.contains(target) || isTargetInAnotherModal(target, this.element) || (!this.pointerShield && anchorContains(anchor, target))) return;
 				this.hide();
 			}, true));
 		}
@@ -602,7 +602,7 @@ function isTopmostContextView(contextView: ContextView): boolean {
 	return stack?.[stack.length - 1] === contextView;
 }
 
-/** A modal above the anchored view owns its clicks and Escape until it closes. */
+/** A modal above the anchored view owns its focus, clicks and Escape until it closes. */
 function isTargetInAnotherModal(target: EventTarget | null, view: HTMLElement): boolean {
 	if (!DOM.isNode(target)) return false;
 	const modal = DOM.closestAcrossShadowRoots(DOM.isElement(target) ? target : target.parentElement, 'dialog:modal');

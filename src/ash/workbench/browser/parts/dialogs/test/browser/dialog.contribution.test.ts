@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../../test/unit/browser/context.js';
 import { release } from 'node:os';
+import { CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import type { BrowserWindow } from 'electron';
 import type { MessageBoxOptions } from '../../../../../../base/parts/sandbox/common/electronTypes.js';
 import { DialogMainService } from '../../../../../../platform/dialogs/electron-main/dialogMainService.js';
@@ -73,10 +74,7 @@ test('dialog handler contribution presents the model queue serially', async () =
 		handler,
 	);
 	const confirmation = service.confirm({ message: 'Continue?' });
-	const message = service.showMessage({
-		severity: DialogSeverity.Info,
-		message: 'Finished',
-	});
+	const message = service.info('Finished');
 
 	assert.equal(service.model.dialogs.length, 2);
 	assert.equal(handler.calls.length, 1);
@@ -107,18 +105,18 @@ test('dialog handler contribution picks up existing model items', async () => {
 	assert.equal((await confirmation).confirmed, false);
 });
 
-test('closing the active model item aborts its handler', async () => {
+test('cancelling a confirmation through the service aborts its active handler', async () => {
 	using service = new DialogService();
 	const handler = new TestDialogHandler();
 	using contribution = new DialogHandlerContribution(
 		service.model,
 		handler,
 	);
-	const confirmation = service.confirm({ message: 'Cancel?' });
-	const item = service.model.dialogs[0];
+	using source = new CancellationTokenSource();
+	const confirmation = service.confirm({ message: 'Cancel?', token: source.token });
 	const call = handler.calls[0];
 
-	item?.cancel();
+	source.cancel();
 
 	assert.equal((await confirmation).confirmed, false);
 	assert.equal(call?.signal.aborted, true);
@@ -132,10 +130,7 @@ test('dialog handler contribution continues after a handler failure', async () =
 		service.model,
 		handler,
 	);
-	const failed = service.showMessage({
-		severity: DialogSeverity.Error,
-		message: 'Failure',
-	});
+	const failed = service.error('Failure');
 	const next = service.confirm({ message: 'Retry?' });
 
 	handler.calls[0]?.reject(new Error('render failed'));
@@ -762,6 +757,8 @@ suite('dialog browser component', () => {
 		await page.evaluate(() => window.ashDialogIntegration.showInput());
 		const dialog = page.getByRole('dialog', { name: 'Connect' });
 		const input = dialog.getByRole('textbox', { name: 'Server address' });
+		await expect(dialog.locator('form')).toHaveCount(0);
+		await expect(dialog.getByRole('button', { name: 'Close Dialog' })).toBeVisible();
 		await expect(input).toBeFocused();
 		expect(await input.evaluate(element => {
 			const input = element as HTMLInputElement;
@@ -775,6 +772,35 @@ suite('dialog browser component', () => {
 			button: 'primary',
 			checkboxChecked: true,
 			values: ['https://example.test'],
+		});
+	});
+
+	test('input dialogs in form layout preserve prompts, raw values, checkbox state and cancellation', async () => {
+		const { page } = browserTests;
+		await page.goto('/dialog.html');
+		await page.evaluate(() => window.ashDialogIntegration.showInputForm());
+		const dialog = page.getByRole('dialog', { name: 'Connect' });
+		const user = dialog.getByRole('textbox', { name: 'User' });
+		const secret = dialog.getByPlaceholder('Secret');
+		await expect(dialog).toHaveClass(/\bash-dialog-form\b/);
+		await expect(dialog.locator('.ash-input-box-form')).toHaveCount(2);
+		await expect(user).toBeFocused();
+		await expect(dialog.getByText('Enter credentials')).toBeVisible();
+		await expect(dialog).toHaveAccessibleDescription('Use your server account.');
+		await expect(secret).toHaveAttribute('type', 'password');
+		await user.pressSequentially(' Sam ');
+		await expect(user).toHaveValue(' Sam ');
+		await secret.fill('test');
+		await secret.press('Shift+Enter');
+		await expect(dialog).toBeVisible();
+		await secret.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.lastOutcome)).toEqual({
+			button: 'primary', checkboxChecked: true, values: [' Sam ', 'test'],
+		});
+		await page.evaluate(() => window.ashDialogIntegration.showInputForm());
+		await dialog.getByRole('button', { name: 'Back' }).click();
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.lastOutcome)).toEqual({
+			button: 'cancel', checkboxChecked: true, values: undefined,
 		});
 	});
 
@@ -879,6 +905,7 @@ suite('dialog browser component', () => {
 		await page.evaluate(() => window.ashDialogIntegration.showCommandFailure());
 		const dialog = page.getByRole('dialog', { name: 'Error' });
 		await expect(dialog).toBeVisible();
+		await expect(dialog).not.toHaveClass(/\bash-dialog-form\b/);
 		await expect(dialog.locator('.ash-dialog-message')).toHaveText("Command 'Failing command' resulted in an error");
 		await expect(dialog.locator('.ash-dialog-detail')).toHaveText('The command could not finish.');
 		await expect(dialog.getByRole('button', { name: 'OK' })).toBeFocused();

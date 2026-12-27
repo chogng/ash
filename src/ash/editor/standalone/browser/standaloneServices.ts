@@ -4,6 +4,10 @@ import type { ModelServiceTokenizationOptions } from '../../common/services/mode
 import { getSingletonServiceDescriptors } from '../../../platform/instantiation/common/extensions.js';
 import { ResolvedKeybindingItem } from '../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import { KeybindingsRegistry, KeybindingRuleKind } from '../../../platform/keybinding/common/keybindingsRegistry.js';
+import { Dialog } from '../../../base/browser/ui/dialog/dialog.js';
+import { localize } from '../../../nls.js';
+import { defaultButtonStyles, defaultCheckboxStyles, defaultDialogStyles, defaultInputBoxStyles } from '../../../platform/theme/browser/defaultStyles.js';
+import { createActionWidgetHelpProvider } from '../../../platform/actionWidget/browser/actionList.js';
 import { ActionWidgetService, IActionWidgetService } from '../../../platform/actionWidget/browser/actionWidget.js';
 import '../../common/services/languageFeatureDebounce.js';
 import { StandaloneCodeEditorService } from './standaloneCodeEditorService.js';
@@ -52,7 +56,7 @@ import { ILogService, NullLoggerService } from '../../../platform/log/common/log
 import { BrowserClipboardService } from '../../../platform/clipboard/browser/clipboardService.js';
 import { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { addDisposableListener, stopEvent } from '../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, stopEvent } from '../../../base/browser/dom.js';
 import { ContextView } from '../../../base/browser/ui/contextview/contextview.js';
 import { RunOnceScheduler } from '../../../base/common/async.js';
 import { parseKeybinding } from '../../../base/common/keybindingParser.js';
@@ -497,6 +501,20 @@ class StandaloneContextViewService extends ContextView implements IContextViewSe
 
 	constructor() {
 		super(document.body);
+		// Standalone editors have no workbench accessibility commands or Accessible View host.
+		this._register(addDisposableListener(this.element, 'keydown', async event => {
+			if (event.defaultPrevented || !event.altKey || event.key !== 'F1') return;
+			using provider = createActionWidgetHelpProvider(getActiveElement(this.element.ownerDocument));
+			if (!provider) return;
+			stopEvent(event);
+			using help = new Dialog(this.container, localize('actionWidget.helpTitle', 'Action menu accessibility help'), [], {
+				buttonStyles: defaultButtonStyles, dialogStyles: defaultDialogStyles,
+				checkboxStyles: defaultCheckboxStyles, inputBoxStyles: defaultInputBoxStyles,
+				disableDefaultAction: true, detail: provider.provideContent(),
+			});
+			using hide = this.onDidHide(() => help.dispose());
+			await help.show();
+		}));
 	}
 }
 

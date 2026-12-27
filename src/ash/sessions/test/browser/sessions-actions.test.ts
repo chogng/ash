@@ -19,6 +19,10 @@ import { NEW_CHAT_COMMAND_ID, SHOW_CHAT_HISTORY_COMMAND_ID } from '../../../work
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import '../../browser/actions/sessionsChatActions.js';
+import '../../browser/actions/devContainerActions.js';
+import { IDevContainerAgentHostService } from '../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
+import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { IProgressService } from '../../../platform/progress/common/progress.js';
 import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
@@ -46,7 +50,7 @@ import type { ApprovalReviewModelSelection } from '../../../platform/models/comm
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { formatNlsMessage, localize, setNlsResolver, resetNlsResolver } from '../../../nls.js';
 import { approvalModeDefinitions, type ApprovalMode } from '../../../platform/agentHost/common/approvalModes.js';
-import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
+import { IDialogService, type IConfirmationDialogOptions } from '../../../platform/dialogs/common/dialogs.js';
 import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -59,6 +63,46 @@ import '../../../workbench/contrib/sessions/browser/sessionsActions.contribution
 
 registerNewChatActions();
 registerChatActions();
+
+test('Dev Container removal confirms the selected workspace and rechecks Code mode', async () => {
+	using services = new InstantiationService();
+	using commands = new CommandService(services);
+	using contexts = new ContextKeyService();
+	services.registerInstance(IContextKeyService, contexts);
+	services.registerInstance(ICommandService, commands);
+	const mode = AgentWindowModeContext.bindTo(contexts);
+	mode.set('code');
+	const removed: string[] = [];
+	const confirmations: IConfirmationDialogOptions[] = [];
+	const workspace = '/work/project';
+	services.registerInstance(ISessionsManagementService, { sessions: [], untitledSessions: [] } as unknown as ISessionsManagementService);
+	services.registerInstance(IDevContainerAgentHostService, {
+		getTargets: async () => [{ type: 'provider', providerId: 'ash.dev-containers', workspace, root: '/app' }],
+		removeContainer: async (value: string) => { removed.push(value); },
+	} as unknown as IDevContainerAgentHostService);
+	services.registerInstance(IQuickInputService, { pick: async (items: IQuickPickItem[]) => items[0] } as unknown as IQuickInputService);
+	services.registerInstance(IProgressService, { withProgress: (_options, run) => run({ report() { } }) });
+	let confirmed = false;
+	let switchMode = false;
+	services.registerInstance(IDialogService, {
+		confirm: async (options: IConfirmationDialogOptions) => {
+			confirmations.push(options);
+			if (switchMode) mode.set('chat');
+			return { confirmed };
+		},
+	} as unknown as IDialogService);
+	await commands.executeCommand('sessions.devContainer.remove');
+	assert.equal(confirmations[0].detail, workspace);
+	assert.equal(confirmations[0].destructive, true);
+	assert.deepEqual(removed, []);
+	confirmed = true;
+	await commands.executeCommand('sessions.devContainer.remove');
+	assert.deepEqual(removed, [workspace]);
+	switchMode = true;
+	await commands.executeCommand('sessions.devContainer.remove');
+	assert.deepEqual(removed, [workspace]);
+	assert.equal(confirmations.length, 3);
+});
 
 test('permission commands use shared Chinese copy and require confirmation only for Bypass', async () => {
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;

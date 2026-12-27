@@ -1,6 +1,6 @@
+import { getErrorMessage } from '../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { DialogSeverity } from '../../../../platform/dialogs/common/dialogs.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import type { IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
@@ -27,7 +27,7 @@ export async function showRemoteConnectionManager(connections: IRemoteConnection
 	try {
 		available = await connections.list();
 	} catch (error) {
-		await showManagementError(dialogs, 'Could not load saved Remote connections', error);
+		await dialogs.error('Could not load saved Remote connections', getErrorMessage(error));
 		return;
 	}
 
@@ -56,9 +56,9 @@ async function addConnection(connections: IRemoteConnectionService, quickInput: 
 	if (!connection) return;
 	try {
 		const saved = await connections.save(connection);
-		await showManagementSuccess(dialogs, 'Remote connection saved', `'${saved.name}' now points to ${saved.host}:${saved.workspace}`);
+		await dialogs.info('Remote connection saved', `'${saved.name}' now points to ${saved.host}:${saved.workspace}`);
 	} catch (error) {
-		await showManagementError(dialogs, 'Could not save the Remote connection', error);
+		await dialogs.error('Could not save the Remote connection', getErrorMessage(error));
 	}
 }
 
@@ -69,9 +69,9 @@ async function editConnection(connections: IRemoteConnectionService, quickInput:
 	if (!connection) return;
 	try {
 		const updated = await connections.update(original.name, connection);
-		await showManagementSuccess(dialogs, 'Remote connection updated', `'${updated.name}' now points to ${updated.host}:${updated.workspace}`);
+		await dialogs.info('Remote connection updated', `'${updated.name}' now points to ${updated.host}:${updated.workspace}`);
 	} catch (error) {
-		await showManagementError(dialogs, 'Could not update the Remote connection', error);
+		await dialogs.error('Could not update the Remote connection', getErrorMessage(error));
 	}
 }
 
@@ -87,13 +87,12 @@ async function removeConnection(connections: IRemoteConnectionService, quickInpu
 	if (!confirmed.confirmed) return;
 	try {
 		const removed = await connections.remove(connection.name);
-		await showManagementSuccess(
-			dialogs,
+		await dialogs.info(
 			removed ? 'Remote connection removed' : 'Remote connection already removed',
 			removed ? `'${removed.name}' was removed from the shared catalog.` : `'${connection.name}' no longer exists in the shared catalog.`,
 		);
 	} catch (error) {
-		await showManagementError(dialogs, 'Could not remove the Remote connection', error);
+		await dialogs.error('Could not remove the Remote connection', getErrorMessage(error));
 	}
 }
 
@@ -172,18 +171,5 @@ function pickOne<TItem extends IQuickPickItem>(quickInput: IQuickInputService, p
 			disposables.dispose();
 		}));
 		picker.show();
-	});
-}
-
-function showManagementSuccess(dialogs: IDialogService, message: string, detail: string): Promise<void> {
-	return dialogs.showMessage({ severity: DialogSeverity.Info, title: 'Saved Remote connections', message, detail });
-}
-
-function showManagementError(dialogs: IDialogService, message: string, error: unknown): Promise<void> {
-	return dialogs.showMessage({
-		severity: DialogSeverity.Error,
-		title: 'Saved Remote connection failed',
-		message,
-		detail: error instanceof Error ? error.message : String(error),
 	});
 }

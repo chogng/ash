@@ -467,12 +467,18 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	let confirmClearUsage = false;
 	let clearRequests = 0;
 	let usageDetailsReads = 0;
+	let discardPrompts = 0;
 	let confirmProviderDeletion = false;
 	let confirmArchiveDeletion = false;
 	const archiveConfirmations: string[] = [];
 	services.registerInstance(IDialogService, {
 		confirm: async options => {
 			assert.equal(options.destructive, true);
+			if (options.message === 'Discard unsaved changes?') {
+				discardPrompts++;
+				assert.equal(options.cancelButton, 'Keep editing');
+				return { confirmed: false };
+			}
 			if (options.message === 'Clear all usage records on this server?') return { confirmed: confirmClearUsage };
 			if (options.message === 'Delete provider Renamed and its saved API key?') return { confirmed: confirmProviderDeletion };
 			archiveConfirmations.push(options.message);
@@ -2345,9 +2351,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const saveDefaults = [...defaultsDialog.querySelectorAll('button')].find(button => button.textContent === 'Save')!;
 	assert.equal(saveDefaults.disabled, false);
 	[...defaultsDialog.querySelectorAll('button')].find(button => button.textContent === 'Cancel')!.click();
-	const discard = window.document.querySelector<HTMLDialogElement>('.ash-dialog-close-confirmation[open]')!;
-	assert.ok(discard);
-	[...discard.querySelectorAll('button')].find(button => button.textContent === 'Keep editing')!.click();
+	assert.equal(discardPrompts, 1);
 	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(defaultsDialog.open, true);
 	saveDefaults.click();

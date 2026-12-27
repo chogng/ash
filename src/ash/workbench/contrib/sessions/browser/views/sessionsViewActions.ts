@@ -31,7 +31,8 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { projectFolders, IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { getSessionGroupSectionId, ISessionGroupsService, type SessionGroupDestination } from '../sessionGroupsService.js';
 import { SessionsListStateStorage } from './sessionsListStateStorage.js';
-import { pickSessionGroup, showNewSessionGroupDialog } from './sessionGroupDialog.js';
+import { pickSessionGroup } from './sessionGroupDialog.js';
+import { createSessionGroup } from './sessionsListActions.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
 import { ITerminalProcessService } from '../../../../../platform/terminal/common/terminal.js';
@@ -328,8 +329,7 @@ export function registerSessionsViewActions(): void {
 			const mode = accessor.getOptional(IContextKeyService)?.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat';
 			const tree = groups.getTree(mode);
 			const { available, current } = tree.getDestinations(target.sessionId);
-			const container = accessor.get(ILayoutService).activeContainer;
-			const host = accessor.getOptional(IHostService);
+			const dialogs = accessor.get(IDialogService);
 			const list = accessor.get(ISessionsListModelService);
 			const sidebar = new SessionsListStateStorage(mode, accessor.get(IStorageService));
 			const move = async (to: SessionGroupDestination) => {
@@ -342,6 +342,8 @@ export function registerSessionsViewActions(): void {
 			};
 			// Direct invocations without a submenu still need a destination picker.
 			if (destination === undefined && available.length) {
+				const container = accessor.get(ILayoutService).activeContainer;
+				const host = accessor.getOptional(IHostService);
 				const selected = await pickSessionGroup(container, host, available.map(({ sectionId }) => ({ sectionId, label: tree.getLabel(sectionId) })), current);
 				if (!selected) return;
 				destination = selected.sectionId;
@@ -352,7 +354,7 @@ export function registerSessionsViewActions(): void {
 				return;
 			}
 			if (destination !== undefined && !(isRecord(destination) && destination.choice === 'new')) return;
-			await showNewSessionGroupDialog(container, host, name => move({ newGroup: name, parentId: current ?? undefined }));
+			await createSessionGroup(dialogs, name => move({ newGroup: name, parentId: current ?? undefined }));
 		}
 	});
 

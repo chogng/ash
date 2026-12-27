@@ -4,8 +4,8 @@ import type { ServicesAccessor } from '../../../platform/instantiation/common/in
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { IProgressService, ProgressLocation } from '../../../platform/progress/common/progress.js';
-import { IQuickInputService, type IQuickPickItem } from '../../../platform/quickinput/common/quickInput.js';
-import { DisposableStore } from '../../../base/common/lifecycle.js';
+import { IQuickInputService } from '../../../platform/quickinput/common/quickInput.js';
+import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import { CancellationTokenSource, CancellationToken } from '../../../base/common/cancellation.js';
 import { canceled } from '../../../base/common/errors.js';
 import { localize, localize2 } from '../../../nls.js';
@@ -77,8 +77,12 @@ for (const operation of ['stop', 'remove'] as const) {
 			const contextKeys = accessor.get(IContextKeyService);
 			if (contextKeys.getValue(AgentWindowModeContext.key) !== 'code') return;
 			const service = accessor.get(IDevContainerAgentHostService);
-			const targets = await service.getTargets(CancellationToken.None);
 			const sessions = accessor.get(ISessionsManagementService);
+			const quickInput = accessor.get(IQuickInputService);
+			const dialogs = accessor.get(IDialogService);
+			const progress = accessor.get(IProgressService);
+			const targets = await service.getTargets(CancellationToken.None);
+			if (contextKeys.getValue(AgentWindowModeContext.key) !== 'code') return;
 			const choices = sessions.untitledSessions.flatMap(session => session.workspace.type === 'provider' && session.workspace.providerId === 'ash.dev-containers' ? [{ label: session.title, description: session.workspace.workspace, workspace: session.workspace.workspace }] : []);
 			for (const session of sessions.sessions) {
 				const runtime = session.workspace.get()?.runtime;
@@ -87,43 +91,26 @@ for (const operation of ['stop', 'remove'] as const) {
 			for (const target of targets) {
 				if (target.type === 'provider') { choices.push({ label: target.workspace, description: target.root, workspace: target.workspace }); }
 			}
-			const choice = await pick(accessor.get(IQuickInputService), localize('sessions.devContainer.select', 'Select a Dev Container workspace'), choices.filter((item, index) => choices.findIndex(other => other.workspace === item.workspace) === index));
-			if (!choice) { return; }
+			const choice = await quickInput.pick(choices.filter((item, index) => choices.findIndex(other => other.workspace === item.workspace) === index), {
+				placeHolder: localize('sessions.devContainer.select', 'Select a Dev Container workspace'),
+			});
+			if (!choice || contextKeys.getValue(AgentWindowModeContext.key) !== 'code') return;
 			if (operation === 'remove') {
-				const confirm = await pick(accessor.get(IQuickInputService), choice.workspace, [{ label: localize('sessions.devContainer.confirmRemove', 'Remove this container'), remove: true }, { label: localize('sessions.devContainer.cancel', 'Cancel'), remove: false }]);
-				if (!confirm?.remove) { return; }
+				const { confirmed } = await dialogs.confirm({
+					message: localize('sessions.devContainer.removeQuestion', 'Remove this Dev Container?'),
+					detail: choice.workspace, detailPresentation: 'resource',
+					primaryButton: localize('sessions.devContainer.confirmRemove', 'Remove this container'),
+					destructive: true,
+				});
+				if (!confirmed || contextKeys.getValue(AgentWindowModeContext.key) !== 'code') return;
 			}
-			if (contextKeys.getValue(AgentWindowModeContext.key) !== 'code') return;
 			const title = operation === 'stop'
 				? localize('sessions.devContainer.stopping', 'Stopping Dev Container...')
 				: localize('sessions.devContainer.removing', 'Removing Dev Container...');
-			await withOperation(accessor.get(IProgressService), title, token => operation === 'stop'
+			await withOperation(progress, title, token => operation === 'stop'
 				? service.stopContainer(choice.workspace, token)
 				: service.removeContainer(choice.workspace, token));
 		}
-	});
-}
-
-function pick<T extends IQuickPickItem>(input: IQuickInputService, placeholder: string, items: readonly T[]): Promise<T | undefined> {
-	const lifetime = new DisposableStore();
-	const picker = lifetime.add(input.createQuickPick<T>());
-	picker.items = items;
-	picker.placeholder = placeholder;
-	picker.ariaLabel = placeholder;
-	return new Promise(resolve => {
-		let settled = false;
-		const finish = (item: T | undefined): void => {
-			if (settled) { return; }
-			settled = true;
-			resolve(item);
-			lifetime.dispose();
-		};
-		lifetime.add(picker.onDidHide(() => finish(undefined)));
-		lifetime.add(picker.onDidAccept(() => {
-			const item = picker.selectedItems[0];
-			if (item) { finish(item); }
-		}));
-		picker.show();
 	});
 }
 

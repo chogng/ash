@@ -8,7 +8,7 @@ import type { IEditorPaneDescriptor } from '../../../../browser/editor.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { type URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
-import { DialogSeverity, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { BINARY_EDITOR_ID, BaseBinaryResourceEditor, binaryEditorDescriptor } from '../../../../browser/parts/editor/binaryEditor.js';
@@ -95,7 +95,7 @@ export class BinaryFileEditor extends BaseBinaryResourceEditor {
 			await this.editors.openEditor({ resource, encoding: selected.id }, { preferredEditorId: CODE_EDITOR_ID });
 		} catch (error) {
 			if (this.isDisposed || this.resource !== resource) return;
-			await this.dialogs.showMessage({ severity: DialogSeverity.Error, title: localize('files.openWithEncoding', 'Open with Encoding'), message: localize('files.openWithEncodingFailed', 'Could not open this file with the selected encoding: {0}', error instanceof Error ? error.message : String(error)) });
+			await this.dialogs.error(localize('files.openWithEncodingFailed', 'Could not open this file with the selected encoding: {0}', error instanceof Error ? error.message : String(error)));
 		} finally {
 			if (this.encodingPicker.value === resources) this.encodingPicker.clear();
 		}
@@ -112,15 +112,14 @@ export class BinaryFileEditor extends BaseBinaryResourceEditor {
 				{ preferredEditorId: CODE_EDITOR_ID },
 			);
 		} catch (error) {
-			await this.dialogs.showMessage({
-				severity: DialogSeverity.Error,
-				title: localize('files.binaryTextPreviewFailedTitle', 'Could not open text preview'),
-				message: localize(
+			await this.dialogs.error(
+				localize('files.binaryTextPreviewFailedTitle', 'Could not open text preview'),
+				localize(
 					'files.binaryTextPreviewFailed',
 					'Could not open a text preview of this file: {0}',
 					error instanceof Error ? error.message : String(error),
 				),
-			});
+			);
 		}
 	}
 }

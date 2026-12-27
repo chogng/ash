@@ -1,4 +1,5 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
@@ -9,7 +10,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { Severity, type INotification } from '../../../../platform/notification/common/notification.js';
 import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
-import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { maxImportSize, parseTableText } from '../../../common/delimitedText.js';
 import type { ExcelFormat, ImportedWorksheet } from '../common/excelWorksheet.js';
@@ -33,11 +34,13 @@ async function chooseWorksheets(accessor: ServicesAccessor, owner: Document, sig
 	const count = h(owner, 'span', { attributes: { role: 'status' } });
 	header.append(count);
 	const boxes = names.map(label => store.add(new Checkbox(list, { ...defaultCheckboxStyles, label, checked: true })));
-	const dialog = store.add(createWorkbenchFormDialog(accessor.get(ILayoutService).getContainer(getWindow(owner)),
-		localize({ bundle: 'ash.artifacts', key: 'pickExcelSheets' }, 'Choose worksheets to import'), form, {
-		primaryButton: localize({ bundle: 'ash.artifacts', key: 'importSelectedSheets' }, 'Import'),
-	}, accessor.get(IHostService)));
-	const submit = dialog.getButton(FormDialogButton.Submit);
+	const dialog = store.add(new Dialog(accessor.get(ILayoutService).getContainer(getWindow(owner)),
+		localize({ bundle: 'ash.artifacts', key: 'pickExcelSheets' }, 'Choose worksheets to import'),
+		[localize({ bundle: 'ash.artifacts', key: 'importSelectedSheets' }, 'Import'), localize('dialog.cancel', 'Cancel')],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+		}, accessor.get(IHostService))));
+	const submit = dialog.getButton(0);
 	const update = () => {
 		const selected = boxes.filter(box => box.checked).length;
 		all.checked = selected === names.length;

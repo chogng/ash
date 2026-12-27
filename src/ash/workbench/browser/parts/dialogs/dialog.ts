@@ -1,5 +1,6 @@
 import { defaultButtonStyles, defaultCheckboxStyles, defaultDialogStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { Dialog, type IDialogOptions } from '../../../../base/browser/ui/dialog/dialog.js';
+import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import type { IDialogOptions } from '../../../../base/browser/ui/dialog/dialog.js';
 import { localize } from '../../../../nls.js';
 import type { IHostService } from '../../../services/host/browser/host.js';
 
@@ -21,33 +22,7 @@ export function updateWindowDimmingOverlay(hostService: WorkbenchDialogHost, tar
 }
 
 interface WorkbenchDialogOptions extends Partial<IDialogOptions> {
-	readonly shouldConfirmDiscard?: () => boolean;
-}
-
-export const enum FormDialogButton {
-	Submit,
-	Cancel,
-	Secondary,
-}
-
-export interface WorkbenchFormDialogOptions extends Pick<WorkbenchDialogOptions, 'extraClasses' | 'modal' | 'disableCloseButton' | 'closeOnBackdropClick' | 'canClose' | 'shouldConfirmDiscard' | 'renderFooter'> {
-	readonly primaryButton: string;
-	readonly secondaryButton?: { readonly label: string; readonly run: () => void; };
-}
-
-/** The caller owns the form's submit handler and disposes the dialog after a successful save. */
-export function createWorkbenchFormDialog(container: HTMLElement, title: string, form: HTMLFormElement,
-	{ primaryButton, secondaryButton, ...options }: WorkbenchFormDialogOptions,
-	hostService: WorkbenchDialogHost | undefined,
-): Dialog {
-	const labels = [primaryButton, localize('dialog.cancel', 'Cancel')];
-	if (secondaryButton) labels.push(secondaryButton.label);
-	return new Dialog(container, title, labels, createWorkbenchDialogOptions({
-		form,
-		cancelId: FormDialogButton.Cancel,
-		buttonOptions: secondaryButton ? [undefined, undefined, { run: secondaryButton.run }] : undefined,
-		...options,
-	}, hostService));
+	readonly confirmDiscard?: { readonly dialogService: IDialogService; readonly isDirty: () => boolean; };
 }
 
 /** Standard form presentation for confirmations in the Agents window. */
@@ -62,7 +37,7 @@ export function workbenchFormConfirmationPresentation(
 }
 
 export function createWorkbenchDialogOptions(
-	{ shouldConfirmDiscard, ...options }: WorkbenchDialogOptions,
+	{ confirmDiscard, ...options }: WorkbenchDialogOptions,
 	hostService: WorkbenchDialogHost | undefined,
 ): IDialogOptions {
 	return {
@@ -74,14 +49,20 @@ export function createWorkbenchDialogOptions(
 			onVisibilityChange: (targetWindow, visible) => updateWindowDimmingOverlay(hostService, targetWindow, visible),
 		}),
 		...options,
-		...(shouldConfirmDiscard && {
-			confirmClose: {
-				shouldConfirm: shouldConfirmDiscard,
-				message: localize('dialog.discardChangesTitle', 'Discard unsaved changes?'),
-				detail: localize('dialog.discardChangesDetail', 'Your changes haven’t been saved and will be lost.'),
-				confirmButton: localize('dialog.discardChangesButton', 'Discard'),
-				cancelButton: localize('dialog.keepEditingButton', 'Keep editing'),
-				confirmPresentation: 'danger',
+		...(confirmDiscard && {
+			canClose: async token => {
+				const allowed = options.canClose?.(token) ?? true;
+				if (!(typeof allowed === 'boolean' ? allowed : await allowed) || token.isCancellationRequested) return false;
+				if (!confirmDiscard.isDirty()) return true;
+				const message = localize('dialog.discardChangesTitle', 'Discard unsaved changes?');
+				const { confirmed } = await confirmDiscard.dialogService.confirm({
+					token, custom: true, destructive: true,
+					title: message, message,
+					detail: localize('dialog.discardChangesDetail', 'Your changes haven’t been saved and will be lost.'),
+					primaryButton: localize('dialog.discardChangesButton', 'Discard'),
+					cancelButton: localize('dialog.keepEditingButton', 'Keep editing'),
+				});
+				return confirmed;
 			},
 		}),
 	};

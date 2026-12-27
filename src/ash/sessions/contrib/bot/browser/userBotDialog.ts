@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -7,8 +8,9 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
+import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { isReservedAgentBotHandle } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
 import { changeAvatarLabel, pickAvatar } from '../../avatar/browser/avatarPicker.js';
@@ -23,7 +25,7 @@ interface UserBotText {
 	readonly prompt: string;
 }
 
-export async function showUserBotDialog(container: HTMLElement, token: CancellationToken,
+export async function showUserBotDialog(container: HTMLElement, token: CancellationToken, dialogs: IDialogService,
 	save: (definition: UserBotText, avatar: string | null | undefined) => Promise<void>, existing?: UserBotText, currentAvatar?: string, hostService?: WorkbenchDialogHost,
 ): Promise<string | undefined> {
 	if (token.isCancellationRequested) return undefined;
@@ -73,11 +75,16 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	prompt.value = existing?.prompt ?? '';
 	form.append(error);
 	let savedName: string | undefined;
-	const dialog = store.add(createWorkbenchFormDialog(container, existing ? editUserBotLabel.value : createUserBotLabel.value, form, {
-		primaryButton: existing ? localize('sessions.bots.saveUserBot', 'Save') : createUserBotLabel.value,
-		shouldConfirmDiscard: () => savedName === undefined && (chosenAvatar !== undefined || name.value !== (existing?.name ?? '')
-			|| description.value !== (existing?.description ?? '') || prompt.value !== (existing?.prompt ?? '')),
-	}, hostService));
+	const dialog = store.add(new Dialog(container, existing ? editUserBotLabel.value : createUserBotLabel.value,
+		[existing ? localize('sessions.bots.saveUserBot', 'Save') : createUserBotLabel.value, localize('dialog.cancel', 'Cancel')],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+			confirmDiscard: {
+				dialogService: dialogs,
+				isDirty: () => savedName === undefined && (chosenAvatar !== undefined || name.value !== (existing?.name ?? '')
+					|| description.value !== (existing?.description ?? '') || prompt.value !== (existing?.prompt ?? '')),
+			},
+		}, hostService)));
 	store.add(token.onCancellationRequested(() => dialog.dispose()));
 	store.add(addDisposableListener(form, 'submit', async event => {
 		event.preventDefault();
@@ -108,7 +115,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 			name.readOnly = !!existing;
 			avatar.enabled = true;
 			error.textContent = toErrorMessage(failure);
-			dialog.getButton(FormDialogButton.Submit).focus();
+			dialog.getButton(0).focus();
 		}
 	}));
 	const result = dialog.show();

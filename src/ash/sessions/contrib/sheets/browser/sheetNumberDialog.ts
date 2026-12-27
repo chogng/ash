@@ -1,4 +1,5 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -7,7 +8,7 @@ import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { numberLabels } from './numberLabels.js';
 import { maxPatternLength, type NumberSettings } from '../common/numberFormats.js';
@@ -88,9 +89,11 @@ export async function editSheetNumber(accessor: ServicesAccessor, owner: HTMLEle
 		}
 	}
 	form.append(error);
-	const dialog = store.add(createWorkbenchFormDialog(container, settingsDialog ? sheetSettings : numberDialogs[type], form, {
-		primaryButton: localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'),
-	}, accessor.get(IHostService)));
+	const dialog = store.add(new Dialog(container, settingsDialog ? sheetSettings : numberDialogs[type],
+		[localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'), localize('dialog.cancel', 'Cancel')],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+		}, accessor.get(IHostService))));
 	let result: Result | undefined;
 	store.add(addDisposableListener(form, 'submit', event => {
 		event.preventDefault();

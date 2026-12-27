@@ -1,11 +1,14 @@
 import { type ISession, chatExecutionWorkspace, type IActiveSessionThread } from '../../../../services/sessions/common/session.js';
 import { Separator, type IAction, SubmenuAction } from '../../../../../base/common/actions.js';
+import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
+import { isCancellationError } from '../../../../../base/common/errors.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import type { ISessionsListModelService, SessionSortDirection, SessionSortMode, SessionsListMode } from '../sessionsListModelService.js';
-import type { SessionGroupTree, ISessionGroupsService } from '../sessionGroupsService.js';
+import { validateSessionGroupName, type SessionGroupTree, type ISessionGroupsService } from '../sessionGroupsService.js';
 import { getSessionById, type ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import type { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import { joinContextMenuGroups, MenusRegistry, type IMenuService, type MenuActionGroup, type MenuId } from '../../../../../platform/actions/common/actions.js';
@@ -182,6 +185,28 @@ export const conversationMenuPresentation = {
 	submenuClassName: 'ash-conversation-submenu',
 	getCheckedActionsRepresentation: (action: IAction): 'radio' | 'checkbox' => action.id.startsWith(groupDestinationPrefix) ? 'radio' : 'checkbox',
 } as const;
+
+export async function createSessionGroup<T>(dialogs: IDialogService, create: (name: string) => Promise<T>): Promise<T | undefined> {
+	let value = '';
+	let detail: string | undefined;
+	while (true) {
+		const result = await dialogs.input({
+			message: localize('sessions.list.newGroupTitle', 'New group'), detail,
+			inputs: [{ placeholder: localize('sessions.list.groupName', 'Group name'), value }],
+			primaryButton: localize('sessions.list.createGroup', 'Create group'),
+		});
+		if (!result.confirmed) return;
+		value = result.values?.[0]?.trim() ?? '';
+		detail = validateSessionGroupName(value);
+		if (detail) continue;
+		try {
+			return await create(value);
+		} catch (error) {
+			if (isCancellationError(error)) return;
+			detail = toErrorMessage(error);
+		}
+	}
+}
 
 function createMoveToGroupMenu(action: IAction, target: ConversationMenuTarget, tree: SessionGroupTree, commands: ICommandService): SubmenuAction {
 	const { available, current } = tree.getDestinations('sessionId' in target ? target.sessionId : undefined);

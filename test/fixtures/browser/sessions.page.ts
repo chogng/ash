@@ -1,5 +1,5 @@
 import '../../../src/ash/workbench/contrib/modernUI/browser/media/windowMaterial.css';
-import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
+import { IDialogService, IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { HTMLFileSystemProvider } from '../../../src/ash/platform/files/browser/htmlFileSystemProvider.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { ChannelServiceFixture } from './channelServiceFixture.js';
@@ -71,6 +71,19 @@ if (new URL(location.href).searchParams.has('compactChat')) {
 		install: ({ container, register }) => {
 			register(CommandsRegistry.register('sessions.open.new', (accessor, origin) => accessor.get(ICommandService).executeCommand('sessions.chat.newAshChat', origin)));
 			return register(container.createInstance(ChatWorkspaceContribution, constObservable([])));
+		},
+	});
+}
+if (new URL(location.href).searchParams.has('dialogMessages')) {
+	registerWorkbenchServiceContribution({
+		service: createServiceIdentifier('test.dialogMessages'),
+		dependencies: [IDialogService],
+		install: ({ container }) => {
+			const dialogs = container.get(IDialogService);
+			void dialogs.info('Saved.');
+			void dialogs.warn('Check the destination.', 'The folder is read-only.');
+			void dialogs.error('Could not save.', 'Permission denied.');
+			return {};
 		},
 	});
 }
@@ -405,7 +418,7 @@ if (new URL(location.href).searchParams.has('subscriptionLogout')) {
 	const events = new Emitter<ServerNotification>();
 	window.addEventListener('pagehide', () => events.dispose(), { once: true });
 	const accounts = [
-		...(mode === 'desktop' ? [] : [['chatgpt-subscription', 'personal']]),
+		...(mode === 'desktop' || mode === 'work' ? [] : [['chatgpt-subscription', 'personal']]),
 		...(mode === 'desktop' || mode === 'mixed' ? [] : [['chatgpt-subscription', 'work']]),
 		['kimi-subscription', 'expired'], ['github', 'github'],
 	].map(([provider, accountId]) => ({
@@ -419,7 +432,7 @@ if (new URL(location.href).searchParams.has('subscriptionLogout')) {
 		revision++;
 		events.fire({ method: 'account/updated', params: { account: snapshot() } });
 	};
-	removeWorkSubscription = () => removeAccount(1);
+	removeWorkSubscription = () => removeAccount(accounts.findIndex(account => account.accountId === 'work'));
 	let failWorkLogout = true;
 	globalThis.ashWebWorkbenchHost = { api: {
 		...api,

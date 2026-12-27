@@ -4,7 +4,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { DialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
+import { DialogResult, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -13,7 +13,8 @@ import { IWorkspaceContextService } from '../../../../../platform/workspace/comm
 import { IWorkspaceTrustManagementService, IWorkspaceTrustRequestService } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
-import { DialogsModel, IDialogsModel, type IDialogViewItem } from '../../../../common/dialogs.js';
+import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
+import type { DialogsModel, IDialogViewItem } from '../../../../common/dialogs.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { WorkspaceTrustRequestService } from '../../../../services/workspaces/common/workspaceTrust.js';
@@ -34,13 +35,14 @@ function fixture(uris: readonly URI[], options: { readonly running?: boolean; re
 	const contexts = resources.add(new ContextKeyService());
 	services.registerInstance(IContextKeyService, contexts);
 	IsSessionsWindowContext.bindTo(contexts).set(options.agents === true);
-	const dialogs = resources.add(new DialogsModel());
+	const service = resources.add(new DialogService());
+	const dialogs = service.model;
 	const saved = new DeferredPromise<boolean>();
 	const persisted = new DeferredPromise<void>();
 	const editor = new DeferredPromise<string>();
 	let trusted = false;
 	services.registerInstance(IWorkspaceContextService, workspace);
-	services.registerInstance(IDialogsModel, dialogs);
+	services.registerInstance(IDialogService, service);
 	services.registerInstance(IWorkspaceTrustManagementService, {
 		onDidChangeTrust: Event.None,
 		workspaceTrustInitialized: Promise.resolve(),

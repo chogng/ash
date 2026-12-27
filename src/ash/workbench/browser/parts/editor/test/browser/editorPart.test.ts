@@ -157,6 +157,7 @@ import { IKeybindingService } from '../../../../../../platform/keybinding/common
 import {
 	ConfirmResult,
 	DialogResult,
+	DialogSeverity,
 	IDialogService,
 	type IFileDialogService,
 } from '../../../../../../platform/dialogs/common/dialogs.js';
@@ -7086,14 +7087,18 @@ test('the error dialog preference applies immediately and automatic opens remain
 	}
 });
 
-for (const disabledAction of [false, true]) {
-	test(`editor open errors have one dismiss choice when recovery actions are ${disabledAction ? 'disabled' : 'absent'}`, async () => {
+for (const [forceSeverity, severity] of [
+	[undefined, DialogSeverity.Error],
+	[Severity.Info, DialogSeverity.Info],
+	[Severity.Warning, DialogSeverity.Warning],
+] as const) {
+	test(`editor open errors use a standard ${severity} message without enabled recovery actions`, async () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		const registry = new EditorPaneRegistry();
 		registry.registerEditorPane(
 			descriptor('test.editor.dialog', '.dialog', () => {
 				const pane = new TestEditorPane('test.editor.dialog');
-				pane.inputError = disabledAction
+				pane.inputError = forceSeverity !== undefined
 					? createEditorOpenError(
 						'Unavailable',
 						[
@@ -7105,7 +7110,7 @@ for (const disabledAction of [false, true]) {
 								run: () => assert.fail('Disabled recovery must not run'),
 							},
 						],
-						{ allowDialog: true },
+						{ allowDialog: true, forceSeverity },
 					)
 					: new Error('Unavailable');
 				return pane;
@@ -7118,11 +7123,11 @@ for (const disabledAction of [false, true]) {
 			const opening = editor.openEditor(resource, { source: EditorOpenSource.USER });
 			await nextTask();
 			const dialog = dialogs.model.dialogs[0];
-			assert.equal(dialog?.request.kind, 'choice');
-			if (dialog?.request.kind === 'choice') {
-				assert.deepEqual(dialog.request.buttons, []);
-				assert.equal(dialog.request.cancelButton, 'Dismiss');
-			}
+			assert.equal(dialog?.request.kind, 'message');
+			assert.equal(dialog.request.severity, severity);
+			assert.equal(dialog.request.primaryButton, 'OK');
+			assert.equal(dialog.request.message, 'Unable to open unavailable.dialog');
+			assert.equal(dialog.request.detail, forceSeverity !== undefined ? 'Unavailable' : undefined);
 			dialog?.cancel();
 			await opening;
 			assert.equal(dialogs.model.dialogs.length, 0);

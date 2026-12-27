@@ -1,9 +1,9 @@
 import { IAppServerApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../../../../nls.js';
+import { getErrorMessage } from '../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { DialogSeverity } from '../../../../platform/dialogs/common/dialogs.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -74,7 +74,7 @@ registerAction2(class ReconnectRemoteAction extends Action2 {
 		try {
 			await accessor.get(IAppServerRemoteAgentService).reconnect();
 		} catch (error) {
-			await showConnectionError(accessor.get(IDialogService), 'Could not reconnect to the Remote Workspace', error);
+			await accessor.get(IDialogService).error('Could not reconnect to the Remote Workspace', getErrorMessage(error));
 		}
 	}
 });
@@ -107,16 +107,14 @@ export async function showRemoteConnectionPicker(
 	try {
 		available = await connections.list();
 	} catch (error) {
-		await showConnectionError(dialogs, 'Could not load saved Remote connections', error);
+		await dialogs.error('Could not load saved Remote connections', getErrorMessage(error));
 		return;
 	}
 	if (available.length === 0) {
-		await dialogs.showMessage({
-			severity: DialogSeverity.Info,
-			title: 'No saved Remote connections',
-			message: 'Add a credential-free SSH target before connecting.',
-			detail: "Run 'Remote: Manage Saved SSH Hosts' from the Command Palette.",
-		});
+		await dialogs.info(
+			'No saved Remote connections',
+			"Add a credential-free SSH target before connecting. Run 'Remote: Manage Saved SSH Hosts' from the Command Palette.",
+		);
 		return;
 	}
 
@@ -146,7 +144,7 @@ async function connectToRemote(connection: RemoteConnectionDefinition, connectio
 	try {
 		connection = await connections.resolveConnection(`ssh+${connection.name}`, new AbortController().signal);
 	} catch (error) {
-		await showConnectionError(dialogs, 'Could not connect to the Remote Workspace', error);
+		await dialogs.error('Could not connect to the Remote Workspace', getErrorMessage(error));
 		return;
 	}
 	const confirmed = await dialogs.confirm({
@@ -159,17 +157,8 @@ async function connectToRemote(connection: RemoteConnectionDefinition, connectio
 	try {
 		await connections.connect(connection.name, connection);
 	} catch (error) {
-		await showConnectionError(dialogs, 'Could not connect to the Remote Workspace', error);
+		await dialogs.error('Could not connect to the Remote Workspace', getErrorMessage(error));
 	}
-}
-
-function showConnectionError(dialogs: IDialogService, message: string, error: unknown): Promise<void> {
-	return dialogs.showMessage({
-		severity: DialogSeverity.Error,
-		title: 'Remote connection failed',
-		message,
-		detail: error instanceof Error ? error.message : String(error),
-	});
 }
 
 export const AppServerRecoveryAvailableContext = new RawContextKey<boolean>('appServerRecoveryAvailable', false);

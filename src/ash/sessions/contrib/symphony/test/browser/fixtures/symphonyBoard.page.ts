@@ -9,6 +9,9 @@ import '../../../../../../workbench/browser/media/style.css';
 import '../../../../../../workbench/contrib/sessions/common/theme.js';
 import '../../../../../browser/media/style.css';
 import '../../../browser/symphony.css';
+import { DialogService } from '../../../../../../workbench/services/dialogs/common/dialogService.js';
+import { DialogHandlerContribution } from '../../../../../../workbench/browser/parts/dialogs/dialog.web.contribution.js';
+import { BrowserDialogHandler } from '../../../../../../workbench/browser/parts/dialogs/dialogHandler.js';
 import { SymphonyDialogs } from '../../../browser/symphonyDialogs.js';
 import type { SymphonyIssueEditor, SymphonyIssueTarget } from '../../../../../../platform/symphony/common/symphonyService.js';
 import type { ISymphonyService } from '../../../browser/symphonyService.js';
@@ -70,9 +73,11 @@ if (field === 'new' || field === 'content' || field === 'labels' || field === 'a
 	const files: Pick<Dependencies[1], 'showOpenDialog'> = {
 		showOpenDialog: async () => ++attempts === 1 ? undefined : [URI.file('/chosen')],
 	};
+	const service = resources.add(new DialogService());
+	resources.add(new DialogHandlerContribution(service.model, new BrowserDialogHandler(document.body, { layout: 'form' }, host)));
 	const dialogs = resources.add(new SymphonyDialogs(
 		symphony as ISymphonyService, files as Dependencies[1], github as IGitHubService, {} as Dependencies[3],
-		host as Dependencies[4],
+		host as Dependencies[4], service,
 	));
 	if (field === 'new') void dialogs.newIssue(document.body, {
 		...projectRecord, sourceFolders: params.has('unbound') ? [] : [URI.file('/workspace')], repositoryUrls: params.has('github') ? ['https://github.com/team/repo'] : [],

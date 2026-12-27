@@ -8,6 +8,9 @@ import { join, resolve } from 'node:path';
 import { developmentAshPackagePath } from '../../../../build/desktop/runtimeStore.ts';
 import { expect, test } from '../../../automation/test.js';
 
+// Reopening the test profile must restore the owner before membership can be revoked.
+test.use({ useInMemorySecretStorage: false });
+
 test('Persistent collaboration channels share across windows and enforce member permissions', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, reloadWorkbench, testWorkspace }, testInfo) => {
 	test.setTimeout(180_000);
 	const reservation = createServer();
@@ -48,7 +51,7 @@ test('Persistent collaboration channels share across windows and enforce member 
 		}
 		await workbench.quickaccess.runCommand('ash.collaboration.open');
 		await page.getByRole('button', { name: 'Connect Channels', exact: true }).click();
-		await page.getByRole('option', { name: 'Create Collab Space', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Create Collab Space', exact: true }).click();
 		for (const [name, value] of [['Collab Server', url], ['Server Administrator Credential', administrator], ['Space Name', 'Ash shared space'], ['Your Display Name', 'Owner']]) {
 			const input = page.getByRole('textbox', { name, exact: true }); await input.fill(value!); await input.press('Enter');
 		}
@@ -88,7 +91,7 @@ test('Persistent collaboration channels share across windows and enforce member 
 		await page.getByRole('option', { name: /Invite Member/ }).click();
 		const member = page.getByRole('textbox', { name: 'Member Display Name', exact: true }); await member.fill('Viewer'); await member.press('Enter');
 		await page.getByRole('option', { name: 'Viewer', exact: true }).click();
-		await page.getByRole('option', { name: 'Copy Invitation', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Copy Invitation', exact: true }).click();
 		const copied = 'windows' in application ? await application.evaluate(({ clipboard }) => clipboard.readText()) : await page.evaluate(() => navigator.clipboard.readText());
 		const invitation = JSON.parse(copied) as { credential: string; };
 		const headers = { authorization: `Bearer ${invitation.credential}`, 'content-type': 'application/json' };
@@ -105,8 +108,8 @@ test('Persistent collaboration channels share across windows and enforce member 
 		await page.getByRole('searchbox', { name: 'Search channels' }).focus();
 		await page.getByRole('button', { name: 'Members and Permissions', exact: true }).click();
 		await page.getByRole('option', { name: /^Viewer/ }).click();
-		await page.getByRole('option', { name: 'Remove Member', exact: true }).click();
-		await page.getByRole('option', { name: 'Revoke access for Viewer', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Remove Member', exact: true }).click();
+		await page.getByRole('dialog').filter({ hasText: 'Revoke access for Viewer?' }).getByRole('button', { name: 'Remove Member', exact: true }).click();
 		await expect.poll(async () => (await fetch(`${url}/v1/channels/read`, { headers })).status).toBe(403);
 		await page.screenshot({ path: testInfo.outputPath('collaboration-connected.png') });
 	} finally {

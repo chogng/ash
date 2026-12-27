@@ -1233,7 +1233,6 @@ function createServices(api: IExtensionHostApi, languages: ILanguageFeaturesServ
 		dialogService: {
 			onWillShowDialog: Event.None, onDidShowDialog: Event.None,
 			confirm: remote?.confirm ?? (() => assert.fail('Unexpected Remote confirmation')),
-			showMessage: () => assert.fail('Unexpected dialog'),
 			info: () => assert.fail('Unexpected dialog'), warn: () => assert.fail('Unexpected dialog'), error: () => assert.fail('Unexpected dialog'),
 			about: () => assert.fail('Unexpected dialog'), prompt: () => assert.fail('Unexpected dialog'), input: () => assert.fail('Unexpected dialog'),
 		},

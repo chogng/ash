@@ -337,7 +337,7 @@ test('Manage Accounts command opens the account picker when the account service 
 
 test('desktop GitHub connection error uses a window dialog', { tag: ['@electron-ui'] }, async ({ target, application, workbench }) => {
 	const page = workbench.page;
-	const message = await workbench.dialogs.expectMessage(application, 'Connect GitHub', () => workbench.menus.select(application, () => page.getByRole('button', { name: 'Accounts' }).click(), ['Connect GitHub']));
+	const message = await workbench.dialogs.expectMessage(application, 'Error', () => workbench.menus.select(application, () => page.getByRole('button', { name: 'Accounts', exact: true }).click(), ['Connect GitHub']));
 	expect(message.message).toBe('Could not connect GitHub. Try again.');
 	await expect(page.locator('.ash-notification')).toHaveCount(0);
 });
@@ -362,7 +362,7 @@ test('desktop GitHub authorization opens a browser URL and can be cancelled with
 		expect(url.searchParams.get('code_challenge_method')).toBe('S256');
 		await workbench.menus.select(application, () => page.getByRole('button', { name: 'Accounts' }).click(), ['Cancel GitHub connection']);
 		expect(await workbench.menus.inspect(application, () => page.getByRole('button', { name: 'Accounts' }).click())).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Connect GitHub', enabled: true })]));
-		await expect(page.getByRole('dialog', { name: 'Connect GitHub' })).toHaveCount(0);
+		await expect(page.getByRole('dialog', { name: 'Error', exact: true })).toHaveCount(0);
 		await expect(page.locator('.ash-notification')).toHaveCount(0);
 	} finally {
 		await electron.evaluate(() => (globalThis as typeof globalThis & { ashGitHubBrowser?: { restore: () => void; }; }).ashGitHubBrowser?.restore());

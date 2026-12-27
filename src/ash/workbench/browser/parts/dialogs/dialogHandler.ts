@@ -18,7 +18,6 @@ interface BrowserDialogPresentation extends Pick<
 	'disableCloseButton' | 'disableDefaultAction' | 'focusCancelButton'
 > {
 	readonly messageAsTitle?: boolean;
-	readonly confirmationLayout?: 'form';
 }
 
 /** Presents a workbench dialog in the container owned by its caller. */
@@ -35,24 +34,29 @@ export class BrowserDialogHandler implements IDialogHandler {
 		}
 
 		const { buttons, cancelId } = getDialogButtons(request);
-		const { messageAsTitle, confirmationLayout, ...presentation } = this.presentation ?? {};
-		const formConfirmation = confirmationLayout === 'form' && (request.kind === 'confirmation' || request.kind === 'choice');
+		const { messageAsTitle, ...presentation } = this.presentation ?? {};
+		const formInput = presentation.layout === 'form' && request.kind === 'input';
+		const formConfirmation = presentation.layout === 'form' && (request.kind === 'confirmation' || request.kind === 'choice');
 		const destructiveForm = formConfirmation && request.kind === 'confirmation' && request.destructive;
 		const severity = request.kind === 'message' || request.kind === 'choice' ? request.severity : undefined;
 		const showSeverity = severity === DialogSeverity.Warning || severity === DialogSeverity.Error;
-		const title = messageAsTitle ? request.message : request.title ?? defaultTitle(request);
+		const compactConfirmation = formConfirmation && request.title === request.message;
+		const useMessageAsTitle = messageAsTitle || compactConfirmation || (formInput && (!request.title || request.title === request.message));
+		const title = useMessageAsTitle ? request.message : request.title ?? defaultTitle(request);
 		const options = createWorkbenchDialogOptions({
 			...presentation,
+			...((formInput || compactConfirmation) && { disableCloseButton: true }),
+			...(compactConfirmation && { disableDefaultAction: true }),
 			...(formConfirmation && workbenchFormConfirmationPresentation(destructiveForm, presentation.extraClasses)),
 			...(destructiveForm && { buttonOptions: [{ presentation: 'danger' }, { presentation: 'secondary' }] }),
 			cancelId,
-			type: messageAsTitle || (formConfirmation && !showSeverity) ? 'none' : severity ?? 'question',
+			type: messageAsTitle || formInput || (formConfirmation && !showSeverity) ? 'none' : severity ?? 'question',
 			detail: request.detail,
 			detailPresentation: request.detailPresentation,
 			inputs: request.kind === 'input' ? request.inputs.map(input => ({ ...input })) : undefined,
 			checkboxLabel: request.checkbox?.label,
 			checkboxChecked: request.checkbox?.checked,
-			renderBody: messageAsTitle ? undefined : body => {
+			renderBody: useMessageAsTitle ? undefined : body => {
 				body.append(h(body.ownerDocument, 'p', { className: 'ash-dialog-message' }, request.message));
 			},
 		}, this.hostService);

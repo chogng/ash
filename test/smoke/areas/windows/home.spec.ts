@@ -95,7 +95,8 @@ emptyWindowTest('Connections settings adds, edits and deletes one SSH node with 
 	const save = add.getByRole('button', { name: 'Save', exact: true });
 	await workspace.fill('relative');
 	await save.press('Enter');
-	await expect(add.getByRole('status')).toContainText('Could not save the SSH connection');
+	await expect(add).toHaveAccessibleDescription(/Could not save the SSH connection/);
+	await expect(workspace).toHaveValue('relative');
 	await workspace.fill('/srv/project');
 	await save.press('Enter');
 	await expect(add).toHaveCount(0);

@@ -20,8 +20,8 @@ import { BrowserEditor } from './browserEditor.js';
 import { BrowserEditorInput, type IBrowserEditorInputData } from '../common/browserEditorInput.js';
 import { BrowserNewTabPlacementSettingId, BrowserViewModel, type BrowserNewTabPlacement, type IBrowserViewNetworkResolver, type IBrowserViewNetworkStatus, type IBrowserViewOpenOptions, type IBrowserViewContextualFilter, type IBrowserViewFilterContext, type IBrowserViewOpenHandler, type IBrowserViewWorkbenchService, type IBrowserViewWorkbenchCreateOptions } from '../common/browserView.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
-import { IDialogsModel, type IDialogHandle } from '../../../common/dialogs.js';
-import { DialogResult, DialogSeverity } from '../../../../platform/dialogs/common/dialogs.js';
+import { cancelOnDispose } from '../../../../base/common/cancellation.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { localize } from '../../../../nls.js';
 import { BrowserViewUri } from '../../../../platform/browserView/common/browserViewUri.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -50,8 +50,7 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 	private initialized = false;
 	private initialization: Promise<void> | undefined;
 	private readonly userControlPrompts = this._register(new DisposableMap<string, DisposableStore>());
-	private readonly permissionDialogs = new Map<string, IDialogHandle>();
-	private readonly authenticationDialogs = new Map<string, IDialogHandle>();
+	private readonly browserRequests = this._register(new DisposableMap<string, DisposableStore>());
 	private readonly sideGroupIds = new WeakMap<IEditorPart, number>();
 	private browserWindow: Promise<IEditorPart> | undefined;
 
@@ -66,7 +65,7 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 		@IEditorPartsService private readonly editorPart: IEditorPartsService,
 		@IContextKeyService private readonly contexts: IContextKeyService,
 		@IAgentHostConnectionsService private readonly hosts: IAgentHostConnectionsService,
-		@IDialogsModel private readonly dialogs: IDialogsModel,
+		@IDialogService private readonly dialogService: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ITelemetryService private readonly telemetry: ITelemetryService,
 	) {
@@ -391,6 +390,74 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 		resources.add(toDisposable(() => prompt.close()));
 	}
 
+	private async handleBrowserRequest(event: Extract<BrowserViewEvent, { type: 'passwordSaveRequested' | 'passwordFillRequested' | 'authenticationRequested' | 'permissionRequested'; }>): Promise<void> {
+		const { requestId, targetId } = event;
+		const lifetime = new DisposableStore();
+		const token = cancelOnDispose(lifetime);
+		this.browserRequests.set(requestId, lifetime);
+		try {
+			if (event.type === 'passwordSaveRequested') {
+				const { confirmed } = await this.dialogService.confirm({
+					token, custom: true,
+					title: event.update ? localize('browser.passwords.updateTitle', 'Update website password') : localize('browser.passwords.saveTitle', 'Save website password'),
+					message: localize('browser.passwords.saveMessage', 'Save the password for {0} on {1}?', event.username, event.origin),
+					detail: localize('browser.passwords.saveDetail', 'The password is encrypted on this device. Manage saved accounts in Settings > Workbench > Browser.'),
+					primaryButton: event.update ? localize('browser.passwords.update', 'Update password') : localize('browser.passwords.save', 'Save password'),
+					cancelButton: localize('browser.passwords.notNow', 'Not now'),
+				});
+				if (!token.isCancellationRequested) await this.service.respondToPasswordSave(targetId, requestId, confirmed);
+			} else if (event.type === 'passwordFillRequested') {
+				const { result } = await this.dialogService.prompt({
+					token, custom: true,
+					title: localize('browser.passwords.chooseTitle', 'Choose a saved account'),
+					message: localize('browser.passwords.chooseMessage', 'Choose an account for {0}.', event.origin),
+					buttons: event.accounts.map(account => ({ label: account.username, run: () => account.id })),
+					cancelButton: localize('browser.passwords.notNow', 'Not now'),
+				});
+				if (!token.isCancellationRequested) await this.service.respondToPasswordFill(targetId, requestId, result ?? null);
+			} else if (event.type === 'authenticationRequested') {
+				const { confirmed, values, checkboxChecked } = await this.dialogService.input({
+					token, custom: true,
+					title: localize({ bundle: 'ash.workbench', key: 'browser.auth.title' }, 'Browser authentication'),
+					message: event.isProxy
+						? localize({ bundle: 'ash.workbench', key: 'browser.auth.proxy' }, 'Sign in to proxy {0}', event.origin)
+						: localize({ bundle: 'ash.workbench', key: 'browser.auth.site' }, 'Sign in to {0}', event.origin),
+					detail: [event.realm, event.storageFailed ? localize({ bundle: 'ash.workbench', key: 'browser.auth.storageUnavailable' }, 'Saved credentials could not be accessed. You can sign in for this session; credentials are never saved without encryption.') : ''].filter(Boolean).join('\n'),
+					inputs: [
+						{ placeholder: localize({ bundle: 'ash.workbench', key: 'browser.auth.username' }, 'Username') },
+						{ type: 'password', placeholder: localize({ bundle: 'ash.workbench', key: 'browser.auth.password' }, 'Password') },
+					],
+					checkbox: event.canRemember ? { label: localize({ bundle: 'ash.workbench', key: 'browser.auth.remember' }, 'Remember encrypted credentials for this browser session'), checked: false } : undefined,
+					primaryButton: localize({ bundle: 'ash.workbench', key: 'browser.auth.signIn' }, 'Sign in'),
+				});
+				if (token.isCancellationRequested) return;
+				const credentials = confirmed && values?.length === 2
+					? { username: values[0]!, password: values[1]!, remember: event.canRemember && checkboxChecked === true }
+					: null;
+				await this.service.respondToAuthentication(targetId, requestId, credentials);
+			} else {
+				const { confirmed } = await this.dialogService.confirm({
+					token, custom: true,
+					title: localize({ bundle: 'ash.workbench', key: 'browser.permissionTitle' }, 'Website permission'),
+					message: localize({ bundle: 'ash.workbench', key: 'browser.permissionDescription' }, '{0} requests access to {1}.', event.origin, permissionLabel(event.permission)),
+					primaryButton: localize({ bundle: 'ash.workbench', key: 'browser.allow' }, 'Allow'),
+					cancelButton: localize({ bundle: 'ash.workbench', key: 'browser.deny' }, 'Deny'),
+				});
+				if (!token.isCancellationRequested) await this.service.respondToPermission(targetId, requestId, confirmed);
+			}
+		} catch (error) {
+			if (token.isCancellationRequested) return;
+			if (event.type === 'authenticationRequested') {
+				// Invalid input or a disconnected channel must not leave Chromium waiting for credentials.
+				try { await this.service.respondToAuthentication(targetId, requestId, null); } catch { /* Request retired. */ }
+			} else if (event.type === 'permissionRequested') {
+				console.error('Browser permission response failed', error);
+			}
+		} finally {
+			if (this.browserRequests.get(requestId) === lifetime) this.browserRequests.deleteAndDispose(requestId);
+		}
+	}
+
 	private acceptEvent(event: BrowserViewEvent): void {
 		if (event.type === 'userControlRequested') {
 			this.promptForUserControl(event);
@@ -400,64 +467,13 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 			this.userControlPrompts.deleteAndDispose(event.requestId);
 			return;
 		}
-		if (event.type === 'passwordSaveRequested' || event.type === 'passwordFillRequested') {
-			const handle = event.type === 'passwordSaveRequested' ? this.dialogs.show({
-				kind: 'confirmation',
-				title: event.update ? localize('browser.passwords.updateTitle', 'Update website password') : localize('browser.passwords.saveTitle', 'Save website password'),
-				message: localize('browser.passwords.saveMessage', 'Save the password for {0} on {1}?', event.username, event.origin),
-				detail: localize('browser.passwords.saveDetail', 'The password is encrypted on this device. Manage saved accounts in Settings > Workbench > Browser.'),
-				primaryButton: event.update ? localize('browser.passwords.update', 'Update password') : localize('browser.passwords.save', 'Save password'),
-				cancelButton: localize('browser.passwords.notNow', 'Not now'),
-			}) : this.dialogs.show({
-				kind: 'choice', title: localize('browser.passwords.chooseTitle', 'Choose a saved account'),
-				message: localize('browser.passwords.chooseMessage', 'Choose an account for {0}.', event.origin),
-				buttons: event.accounts.map(account => account.username), cancelButton: localize('browser.passwords.notNow', 'Not now'),
-			});
-			this.authenticationDialogs.set(event.requestId, handle);
-			void handle.result.then(async outcome => {
-				if (!this.authenticationDialogs.delete(event.requestId)) { return; }
-				if (event.type === 'passwordSaveRequested') { await this.service.respondToPasswordSave(event.targetId, event.requestId, outcome.button === DialogResult.Primary); }
-				else { await this.service.respondToPasswordFill(event.targetId, event.requestId, outcome.button === DialogResult.Cancel ? null : event.accounts[outcome.buttonIndex ?? 0]?.id ?? null); }
-			}).catch(() => { });
-		} else if (event.type === 'passwordRequestClosed') {
-			const handle = this.authenticationDialogs.get(event.requestId);
-			this.authenticationDialogs.delete(event.requestId); handle?.item.cancel();
-		} else if (event.type === 'authenticationRequested') {
-			const handle = this.dialogs.show({
-				kind: 'input',
-				title: localize({ bundle: 'ash.workbench', key: 'browser.auth.title' }, 'Browser authentication'),
-				message: event.isProxy
-					? localize({ bundle: 'ash.workbench', key: 'browser.auth.proxy' }, 'Sign in to proxy {0}', event.origin)
-					: localize({ bundle: 'ash.workbench', key: 'browser.auth.site' }, 'Sign in to {0}', event.origin),
-				detail: [event.realm, event.storageFailed ? localize({ bundle: 'ash.workbench', key: 'browser.auth.storageUnavailable' }, 'Saved credentials could not be accessed. You can sign in for this session; credentials are never saved without encryption.') : ''].filter(Boolean).join('\n'),
-				inputs: [
-					{ placeholder: localize({ bundle: 'ash.workbench', key: 'browser.auth.username' }, 'Username') },
-					{ type: 'password', placeholder: localize({ bundle: 'ash.workbench', key: 'browser.auth.password' }, 'Password') },
-				],
-				checkbox: event.canRemember ? { label: localize({ bundle: 'ash.workbench', key: 'browser.auth.remember' }, 'Remember encrypted credentials for this browser session'), checked: false } : undefined,
-				primaryButton: localize({ bundle: 'ash.workbench', key: 'browser.auth.signIn' }, 'Sign in'),
-			});
-			this.authenticationDialogs.set(event.requestId, handle);
-			void handle.result.then(async outcome => {
-				if (!this.authenticationDialogs.delete(event.requestId)) { return; }
-				const credentials = outcome.button === DialogResult.Primary && outcome.values?.length === 2
-					? { username: outcome.values[0]!, password: outcome.values[1]!, remember: event.canRemember && outcome.checkboxChecked === true }
-					: null;
-				await this.service.respondToAuthentication(event.targetId, event.requestId, credentials);
-			}).catch(async () => {
-				// Invalid input or a disconnected channel must not leave Chromium waiting for credentials.
-				try { await this.service.respondToAuthentication(event.targetId, event.requestId, null); } catch { /* Request retired. */ }
-			});
-		} else if (event.type === 'authenticationRequestClosed') {
-			const handle = this.authenticationDialogs.get(event.requestId);
-			this.authenticationDialogs.delete(event.requestId);
-			handle?.item.cancel();
+		if (event.type === 'passwordSaveRequested' || event.type === 'passwordFillRequested' || event.type === 'authenticationRequested' || event.type === 'permissionRequested') {
+			void this.handleBrowserRequest(event);
+		} else if (event.type === 'passwordRequestClosed' || event.type === 'authenticationRequestClosed' || event.type === 'permissionRequestClosed') {
+			this.browserRequests.deleteAndDispose(event.requestId);
 		} else if (event.type === 'authenticationStorageFailed') {
-			const handle = this.dialogs.show({
-				kind: 'message', severity: DialogSeverity.Warning,
-				message: localize({ bundle: 'ash.workbench', key: 'browser.auth.saveFailed' }, 'Credentials could not be saved securely. This sign-in will continue without saving them.'),
-			});
-			void handle.result.catch(() => { });
+			void this.dialogService.warn(localize({ bundle: 'ash.workbench', key: 'browser.auth.saveFailed' },
+				'Credentials could not be saved securely. This sign-in will continue without saving them.')).catch(() => { });
 		} else if (event.type === 'fileRequested') {
 			void (async () => {
 				let data: string | null = null;
@@ -471,23 +487,6 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 					if (!this.isDisposed) { await this.service.respondToFileRequest(event.targetId, event.requestId, data); }
 				}
 			})().catch(error => console.error('Browser file read failed', error));
-		} else if (event.type === 'permissionRequested') {
-			const handle = this.dialogs.show({
-				kind: 'confirmation',
-				title: localize({ bundle: 'ash.workbench', key: 'browser.permissionTitle' }, 'Website permission'),
-				message: localize({ bundle: 'ash.workbench', key: 'browser.permissionDescription' }, '{0} requests access to {1}.', event.origin, permissionLabel(event.permission)),
-				primaryButton: localize({ bundle: 'ash.workbench', key: 'browser.allow' }, 'Allow'),
-				cancelButton: localize({ bundle: 'ash.workbench', key: 'browser.deny' }, 'Deny'),
-			});
-			this.permissionDialogs.set(event.requestId, handle);
-			void handle.result.then(async outcome => {
-				if (!this.permissionDialogs.delete(event.requestId)) { return; }
-				await this.service.respondToPermission(event.targetId, event.requestId, outcome.button === DialogResult.Primary);
-			}).catch(error => console.error('Browser permission response failed', error));
-		} else if (event.type === 'permissionRequestClosed') {
-			const handle = this.permissionDialogs.get(event.requestId);
-			this.permissionDialogs.delete(event.requestId);
-			handle?.item.cancel();
 		} else if (event.type === 'created') {
 			if (event.info.canvas) { return; }
 			const known = this.inputs.has(event.info.id);
@@ -526,10 +525,6 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 		}
 	}
 	protected override disposeCore(): void {
-		for (const handle of this.authenticationDialogs.values()) { handle.item.cancel(); }
-		this.authenticationDialogs.clear();
-		for (const handle of this.permissionDialogs.values()) { handle.item.cancel(); }
-		this.permissionDialogs.clear();
 		this.networkResolver = undefined;
 		this.filters.clear();
 		this.openHandlers.clear();

@@ -881,10 +881,11 @@ test('Settings JSON rejects invalid values and preserves dirty edits during a co
 	const tab = group.tabs.filter({ hasText: 'User Settings (JSON)' });
 	await expect(group.editor.input).toBeFocused();
 	await group.editor.input.press('ControlOrMeta+A');
-	await expect(group.content.locator('.stanza-editor-accessibility-status')).toContainText('characters selected');
+	await expect(group.editor.element.locator('.stanza-editor-accessibility-status')).toContainText('characters selected');
 	await pasteJson(group.editor.input, '{ "editor.fontSize": "invalid" }');
-	const invalid = await workbench.dialogs.expectMessage(application, 'Could not save file', () => group.editor.input.press('ControlOrMeta+S'));
-	expect(`${invalid.message} ${invalid.detail}`).toContain('editor.fontSize');
+	const invalid = await workbench.dialogs.expectMessage(application, 'Error', () => group.editor.input.press('ControlOrMeta+S'));
+	expect(invalid.message).toBe('Could not save file');
+	expect(invalid.detail).toContain('editor.fontSize');
 	await expect(tab.locator('..')).toHaveAttribute('data-state', /dirty|conflict/u);
 	await workbench.settingsEditor.openUserSettingsUI();
 	await workbench.settingsEditor.element.getByRole('searchbox').fill('@modified @id:editor.fontSize');
@@ -892,7 +893,7 @@ test('Settings JSON rejects invalid values and preserves dirty edits during a co
 	await workbench.settingsEditor.element.locator('.ash-modal-editor-close').click();
 	await group.editor.waitForEditorFocus();
 	await group.editor.input.press('ControlOrMeta+A');
-	await expect(group.content.locator('.stanza-editor-accessibility-status')).toContainText('characters selected');
+	await expect(group.editor.element.locator('.stanza-editor-accessibility-status')).toContainText('characters selected');
 	await pasteJson(group.editor.input, '{ "editor.fontSize": 18 }');
 
 	await workbench.settingsEditor.openUserSettingsUI();
@@ -909,8 +910,9 @@ test('Settings JSON rejects invalid values and preserves dirty edits during a co
 	const persisted = await readUserSettings(page);
 	await writeUserSettings(page, '{ "editor.fontSize": 20 }', persisted.revision);
 	await group.editor.waitForEditorFocus();
-	const conflict = await workbench.dialogs.expectMessage(application, 'File changed on disk', () => group.editor.input.press('ControlOrMeta+S'));
-	expect(`${conflict.message} ${conflict.detail}`).toContain('Your unsaved changes are still open');
+	const conflict = await workbench.dialogs.expectMessage(application, 'Warning', () => group.editor.input.press('ControlOrMeta+S'));
+	expect(conflict.message).toBe('File changed on disk');
+	expect(conflict.detail).toContain('Your unsaved changes are still open');
 	await expect(tab.locator('..')).toHaveAttribute('data-state', /dirty|conflict/u);
 	await group.editor.waitForEditorContents(content => content.includes('18'));
 });

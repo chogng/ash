@@ -488,10 +488,6 @@
 	inline-size: 480px;
 }
 
-.ash-settings-form-dialog .ash-dialog-footer > .ash-settings-section-actions {
-	justify-content: flex-end;
-}
-
 .ash-settings-form-dialog .ash-settings-section {
 	padding: 0;
 }

@@ -1,4 +1,5 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -7,7 +8,7 @@ import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { chartLabels } from './chartLabels.js';
 import { rangeLabel } from './ruleLabels.js';
@@ -56,9 +57,11 @@ export async function editChart(accessor: ServicesAccessor, owner: HTMLElement, 
 	const error = h(doc, 'div', { attributes: { role: 'alert' } });
 	form.append(preview, error);
 	const insert = localize({ bundle: 'ash.artifacts', key: 'chartInsert' }, 'Insert chart');
-	const dialog = store.add(createWorkbenchFormDialog(container, creating ? insert : localize({ bundle: 'ash.artifacts', key: 'chartEdit' }, 'Edit chart'), form, {
-		primaryButton: creating ? insert : localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'),
-	}, accessor.get(IHostService)));
+	const dialog = store.add(new Dialog(container, creating ? insert : localize({ bundle: 'ash.artifacts', key: 'chartEdit' }, 'Edit chart'),
+		[creating ? insert : localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'), localize('dialog.cancel', 'Cancel')],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+		}, accessor.get(IHostService))));
 	const update = () => {
 		const kind = type.value as ChartType;
 		title.placeholder = chartLabels[kind];

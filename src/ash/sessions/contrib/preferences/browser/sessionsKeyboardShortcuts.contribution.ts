@@ -1,6 +1,7 @@
 import './media/sessionsKeyboardShortcuts.css';
 import { addDisposableListener, getActiveElement, h, isHTMLElement, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
@@ -20,9 +21,10 @@ import { IKeybindingService } from '../../../../platform/keybinding/common/keybi
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { SessionsSearchDialog } from '../../search/browser/searchDialog.js';
+import { renderSearchHeader, searchDialogPresentation } from '../../search/browser/searchHeader.js';
 import { filterSessionsKeyboardShortcutGroups, getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts, type ShortcutArea } from './sessionsKeyboardShortcuts.js';
 
 const title = () => localize2('sessions.shortcuts.title', 'Agent Window Keyboard Shortcuts');
@@ -42,7 +44,8 @@ const categoryLabels = (): Record<Category, string> => ({
 
 class SessionsKeyboardShortcutsDialog extends Disposable {
 	private readonly labels = this._register(new DisposableStore());
-	private readonly dialog: SessionsSearchDialog;
+	private readonly dialog: Dialog;
+	private readonly input: HTMLInputElement;
 	private readonly categories: TabList<Category>;
 	private readonly panel: HTMLElement;
 	private readonly scrollable: ScrollableElement;
@@ -60,14 +63,15 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 		super();
 		const document = container.ownerDocument;
 		const content = h(document, 'div');
-		this.dialog = this._register(new SessionsSearchDialog(container, content, {
-			title: title().value,
-			ariaLabel: localize('sessions.shortcuts.search', 'Search Agent Window shortcuts'),
-			placeholder: localize('sessions.shortcuts.searchPlaceholder', 'Search by feature or key combination'),
-			className: 'ash-sessions-shortcuts-dialog',
-			hostService,
-		}));
-		const search = this.dialog.input;
+		this.dialog = this._register(new Dialog(container, title().value, [], createWorkbenchDialogOptions({
+			extraClasses: ['ash-sessions-search-shell', 'ash-sessions-shortcuts-dialog'],
+			...searchDialogPresentation,
+			renderBody: body => body.append(content),
+		}, hostService)));
+		const search = this.input = renderSearchHeader(content, this._store,
+			localize('sessions.shortcuts.search', 'Search Agent Window shortcuts'),
+			localize('sessions.shortcuts.searchPlaceholder', 'Search by feature or key combination'),
+			() => this.dialog.requestClose());
 		const hint = accessibleView.getOpenAriaHint(verbosity);
 		if (hint) search.setAttribute('aria-description', hint);
 		const updateResults = () => {
@@ -120,7 +124,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 	}
 
 	async show(): Promise<void> { await this.dialog.show(); }
-	focus(): void { this.dialog.input.focus(); }
+	focus(): void { this.input.focus(); }
 
 	private refresh(): void {
 		this.groups = getSessionsKeyboardShortcutGroups(this.keybindings);
@@ -147,7 +151,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 		this.results.replaceChildren();
 		const document = this.results.ownerDocument;
 		const scope = this.category === 'all' ? this.groups : this.groups.filter(group => group.area === this.category);
-		const groups = filterSessionsKeyboardShortcutGroups(scope, this.dialog.input.value, this.keybindings);
+		const groups = filterSessionsKeyboardShortcutGroups(scope, this.input.value, this.keybindings);
 		const categoryNames = categoryLabels();
 		const createList = () => h(document, 'ul', { className: 'ash-sessions-shortcut-list', attributes: { role: 'list' } });
 		const flatList = this.category !== 'all' && groups.length ? createList() : undefined;
@@ -176,7 +180,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 			count += group.shortcuts.length;
 		}
 		if (!count) {
-			this.results.append(h(document, 'p', { className: 'ash-sessions-shortcut-empty' }, this.dialog.input.value.trim()
+			this.results.append(h(document, 'p', { className: 'ash-sessions-shortcut-empty' }, this.input.value.trim()
 				? localize('sessions.shortcuts.noMatches', 'No Agent Window shortcuts match your search.')
 				: localize('sessions.shortcuts.empty', 'No Agent Window shortcuts are assigned.')));
 		}

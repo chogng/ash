@@ -5,7 +5,7 @@ import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { agentHostConnectionAddress, IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { IRemoteAgentHostService, isSSHAgentHost, tunnelEndpoint } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
-import { canonicalRemoteConnectionDefinition, IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../platform/remote/common/remoteConnectionService.js';
+import { IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../platform/remote/common/remoteConnectionService.js';
 import { forgetTunnelEndpoint, listSavedTunnelEndpoints, onDidChangeSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/browser/tunnelAgentHostStorage.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import type { Team, TeamMessage, TeamRole, TeamRun } from '../../../../workbench/services/teams/common/team.js';
@@ -1341,7 +1341,6 @@ export class ConnectionsSettings extends Disposable implements SettingsCompositi
 	private visible = false;
 
 	constructor(
-		private readonly openFormDialog: SettingsSectionContext['openFormDialog'],
 		@IRemoteConnectionService private readonly catalog: IRemoteConnectionService,
 		@IAgentHostConnectionsService private readonly hosts: IAgentHostConnectionsService,
 		@IRemoteAgentHostService private readonly remote: IRemoteAgentHostService,
@@ -1488,23 +1487,19 @@ export class ConnectionsSettings extends Disposable implements SettingsCompositi
 	}
 
 	private async edit(original?: RemoteConnectionDefinition): Promise<void> {
-		let saved: RemoteConnectionDefinition | undefined;
-		await this.openFormDialog({
-			createModel: () => new SSHConnectionForm(original, async value => {
-				if (original) await this.assertCurrent(original);
-				saved = original ? await this.catalog.update(original.name, value) : await this.catalog.save(value);
-				if (this.isDisposed) return;
-				this.saved = [...this.saved.filter(target => target.name !== original?.name && target.name !== saved?.name), saved];
-				this.message = undefined;
-				this.changed.fire();
-			}),
-			saveLabel: localize('sessions.environment.save', 'Save'),
-			cancelLabel: localize('sessions.environment.cancel', 'Cancel'),
+		const { editSSHConnection } = await import('../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
+		if (this.isDisposed || !this.visible) return;
+		const saved = await editSSHConnection(this.dialogs, original, async value => {
+			if (this.isDisposed || !this.visible) return;
+			if (original) await this.assertCurrent(original);
+			return original ? this.catalog.update(original.name, value) : this.catalog.save(value);
 		});
-		if (saved && !this.isDisposed) {
-			await this.refresh();
-			if (this.visible) this.reveal.fire(sshConnectionNode(saved.name));
-		}
+		if (!saved || this.isDisposed) return;
+		this.saved = [...this.saved.filter(target => target.name !== original?.name && target.name !== saved.name), saved];
+		this.message = undefined;
+		this.changed.fire();
+		await this.refresh();
+		if (this.visible) this.reveal.fire(sshConnectionNode(saved.name));
 	}
 
 	private async assertCurrent(original: RemoteConnectionDefinition): Promise<void> {
@@ -1552,65 +1547,10 @@ export class ConnectionsSettings extends Disposable implements SettingsCompositi
 	}
 }
 
-class SSHConnectionForm extends Disposable implements ManagementFormModel {
-	private readonly changed = this._register(new Emitter<void>());
-	readonly onDidChange = this.changed.event;
-	readonly categoryId = connectionCategory;
-	readonly hideInnerTitle = true;
-	readonly description = '';
-	private draft: RemoteConnectionDefinition;
-	private error = '';
-	isSaving = false;
-
-	constructor(private readonly original: RemoteConnectionDefinition | undefined, private readonly write: (value: RemoteConnectionDefinition) => Promise<void>) {
-		super();
-		this.draft = original ?? { name: '', host: '', workspace: '' };
-	}
-	get title(): string {
-		return this.original
-			? localize('sessions.settings.connections.editSSH', 'Edit SSH Connection')
-			: localize('sessions.environment.newSSH', 'New SSH Connection');
-	}
-	get help(): string {
-		return localize('sessions.settings.connections.formHelp', 'Enter a connection name, an OpenSSH host alias, and an absolute workspace path. Use Tab to reach Save and Cancel. Escape cancels editing.');
-	}
-	get hasChanges(): boolean {
-		return this.draft.name !== (this.original?.name ?? '') || this.draft.host !== (this.original?.host ?? '') || this.draft.workspace !== (this.original?.workspace ?? '');
-	}
-	get fields(): readonly ManagementFormField[] {
-		const text = (id: keyof RemoteConnectionDefinition, label: string, placeholder = ''): ManagementFormField => ({
-			id, kind: 'text', label, value: this.draft[id], placeholder, enabled: !this.isSaving,
-			setValue: value => { this.draft = { ...this.draft, [id]: value }; this.error = ''; this.changed.fire(); },
-		});
-		return [
-			text('name', localize('sessions.environment.connectionName', 'Connection name')),
-			text('host', localize('sessions.environment.sshHost', 'OpenSSH host alias')),
-			text('workspace', localize('sessions.environment.workspacePath', 'Absolute workspace path'), '/srv/project'),
-			{ id: 'status', kind: 'status', text: this.error, error: !!this.error },
-		];
-	}
-	async save(): Promise<boolean> {
-		this.isSaving = true;
-		this.error = '';
-		this.changed.fire();
-		try {
-			await this.write(canonicalRemoteConnectionDefinition(this.draft));
-			this.draft = this.original ?? { name: '', host: '', workspace: '' };
-			return true;
-		} catch (error) {
-			this.error = localize('sessions.settings.connections.saveFailed', 'Could not save the SSH connection: {0}', toErrorMessage(error));
-			return false;
-		} finally {
-			this.isSaving = false;
-			if (!this.isDisposed) this.changed.fire();
-		}
-	}
-}
-
 registerSettingsSection({
 	...sessionForm, id: connectionCategory, categoryId: connectionCategory,
 	isAvailable: services => services.getOptional(IRemoteAgentHostService)?.isAvailable === true,
-	createModel: (instantiation, { openFormDialog }) => instantiation.createInstance(ConnectionsSettings, openFormDialog),
+	createModel: instantiation => instantiation.createInstance(ConnectionsSettings),
 });
 
 if (isNative && isWindows) {

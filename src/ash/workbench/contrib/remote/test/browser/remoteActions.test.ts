@@ -16,7 +16,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { DialogResult, type IDialogService, type IPromptDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
+import { DialogSeverity, type IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IConfirmationDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IMessageDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -64,6 +64,7 @@ test('Remote connection picker explains how to seed an empty catalog', async () 
 	using resolvers = services.createInstance(RemoteConnectionService);
 	await showRemoteConnectionPicker(resolvers, new TestQuickInputService(), dialogs);
 
+	assert.equal(dialogs.messages[0]?.severity, DialogSeverity.Info);
 	assert.match(dialogs.messages[0]?.detail ?? '', /Manage Saved SSH Hosts/);
 });
 
@@ -84,6 +85,7 @@ test('Remote connection picker reports catalog failures without opening a picker
 	await showRemoteConnectionPicker(resolvers, quickInput, dialogs);
 
 	assert.equal(quickInput.picker, undefined);
+	assert.equal(dialogs.messages[0]?.severity, DialogSeverity.Error);
 	assert.equal(dialogs.messages[0]?.detail, 'catalog busy');
 });
 
@@ -184,12 +186,9 @@ class TestDialogService implements IDialogService {
 	readonly messages: IMessageDialogOptions[] = [];
 	readonly confirmations: IConfirmationDialogOptions[] = [];
 
-	async showMessage(options: IMessageDialogOptions): Promise<void> {
-		this.messages.push(options);
-	}
-	async info(): Promise<void> { }
-	async warn(): Promise<void> { }
-	async error(): Promise<void> { }
+	async info(message: string, detail?: string): Promise<void> { this.messages.push({ severity: DialogSeverity.Info, message, detail }); }
+	async warn(): Promise<void> { throw new Error('Unexpected warning'); }
+	async error(message: string, detail?: string): Promise<void> { this.messages.push({ severity: DialogSeverity.Error, message, detail }); }
 	async about(): Promise<void> { throw new Error('Unexpected about dialog'); }
 
 	async confirm(options: IConfirmationDialogOptions): Promise<{ confirmed: boolean; }> {

@@ -1,14 +1,12 @@
 import { getTabbableElements } from '../../../base/browser/focus.js';
-import { defaultButtonStyles, defaultDialogStyles, defaultInputBoxStyles, defaultMenuStyles, defaultKeybindingLabelStyles, defaultCheckboxStyles } from '../../theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultInputBoxStyles, defaultMenuStyles, defaultKeybindingLabelStyles } from '../../theme/browser/defaultStyles.js';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement, stopEvent } from '../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../base/browser/ui/inputbox/inputbox.js';
 import { Emitter } from '../../../base/common/event.js';
-import '../../../base/browser/ui/dialog/dialog.css';
 import '../../../base/browser/ui/menu/menu.css';
 import { Switch } from '../../../base/browser/ui/toggle/toggle.js';
-import { Dialog } from '../../../base/browser/ui/dialog/dialog.js';
 import type { AnchorPosition, ContextView } from '../../../base/browser/ui/contextview/contextview.js';
 import { KeybindingLabel } from '../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { appendIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
@@ -16,7 +14,7 @@ import { Menu, type IMenuOptions } from '../../../base/browser/ui/menu/menu.js';
 import { Separator, SubmenuAction, type IAction } from '../../../base/common/actions.js';
 import type { Icon } from '../../../base/common/icon.js';
 import type { ResolvedKeybinding } from '../../../base/common/keybindings.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../base/common/observable.js';
 import { isMacintosh } from '../../../base/common/platform.js';
@@ -236,7 +234,6 @@ export class ActionList<T> extends Disposable {
 	private filterText = '';
 	private readonly filterHost: HTMLElement | undefined;
 	private readonly preview: Button | undefined;
-	private readonly help = this._register(new MutableDisposable<DisposableStore & { readonly dialog: Dialog; }>());
 	private readonly layoutRequested = this._register(new Emitter<void>());
 	public readonly onDidRequestLayout = this.layoutRequested.event;
 	private focusedEntry: IActionListItem<T> | undefined;
@@ -396,29 +393,9 @@ export class ActionList<T> extends Disposable {
 				}
 				return;
 			}
-			if (event.altKey && event.key === 'F1') {
+			if (event.altKey && event.key === 'F1' && this.options.accessibilityHelp) {
 				stopEvent(event);
-				if (this.options.accessibilityHelp) {
-					this.options.accessibilityHelp();
-					return;
-				}
-				const lifetime = new DisposableStore();
-				const provider = lifetime.add(createHelpProvider(getActiveElement(this.domNode.ownerDocument)));
-				const dialog = lifetime.add(new Dialog(container, localize('actionWidget.helpTitle', 'Action menu accessibility help'), [], {
-					buttonStyles: defaultButtonStyles,
-					dialogStyles: defaultDialogStyles,
-					checkboxStyles: defaultCheckboxStyles,
-					inputBoxStyles: defaultInputBoxStyles,
-					disableDefaultAction: true,
-					detail: provider.provideContent(),
-				}));
-				this.help.value = Object.assign(lifetime, { dialog });
-				void dialog.show().finally(() => {
-					if (this.help.value?.dialog === dialog) {
-						this.help.clear();
-					}
-				});
-				return;
+				this.options.accessibilityHelp();
 			}
 		}, true));
 	}
@@ -731,7 +708,7 @@ export class ActionList<T> extends Disposable {
 	}
 
 	public contains(target: Node): boolean {
-		return this.domNode.contains(target) || this.menu?.contains(target) === true || this.help.value?.dialog.domNode.contains(target) === true;
+		return this.domNode.contains(target) || this.menu?.contains(target) === true;
 	}
 
 	public focus(focusItem = true): void {
@@ -748,12 +725,13 @@ export class ActionList<T> extends Disposable {
 	}
 }
 
-function createHelpProvider(source: Element | null): AccessibleContentProvider {
+export function createActionWidgetHelpProvider(source: Element | null): AccessibleContentProvider | undefined {
+	if (!source?.closest('.ash-action-widget')) return undefined;
 	return new AccessibleContentProvider(
 		AccessibleViewProviderId.ActionWidget,
 		{ type: AccessibleViewType.Help },
 		() => {
-			if (source?.closest('.ash-multi-select-dropdown')) {
+			if (source.closest('.ash-multi-select-dropdown')) {
 				return localize('actionWidget.multiSelectHelp', 'Use Up and Down Arrow to move between choices. Enter or Space toggles the focused choice immediately and keeps the menu open. In the search box, Space inserts text and Enter toggles the active result. Tab and Shift+Tab move between search and choices. Escape closes the menu and returns focus to its trigger without undoing selections. Disabled choices and group headings are skipped.');
 			}
 			return localize('actionWidget.help', 'Use Up and Down Arrow to move between available actions. Tab and Shift+Tab move between the filter, actions and footer controls. Home and End move to the first and last action. Enter or Space runs the focused action. When tabs are available, Left and Right Arrow move between them, Enter or Space selects a tab, and Down Arrow returns to the actions. When a filter is available, Ctrl+F or Command+F focuses it; type to filter, then Down Arrow returns to the actions. When Preview is available, Ctrl+Enter or Command+Enter previews the focused action. Escape closes the menu and returns focus to its source. Unavailable actions and group labels are skipped.');
@@ -771,8 +749,5 @@ AccessibleViewRegistry.register({
 	type: AccessibleViewType.Help,
 	priority: 100,
 	name: 'action-widget',
-	getProvider: accessor => {
-		const active = getActiveElement(accessor.get(IContextViewService).container.ownerDocument);
-		return active?.closest('.ash-action-widget') ? createHelpProvider(active) : undefined;
-	},
+	getProvider: (accessor, target) => createActionWidgetHelpProvider(target ?? getActiveElement(accessor.get(IContextViewService).container.ownerDocument)),
 });

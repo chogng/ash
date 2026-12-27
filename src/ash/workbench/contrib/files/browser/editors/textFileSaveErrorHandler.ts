@@ -35,39 +35,34 @@ export class TextFileSaveErrorHandler {
 			return result.result === true;
 		}
 		if (error instanceof TextModelSaveCompletionError) {
-			await this.dialogs.showMessage({
-				severity: DialogSeverity.Warning,
-				title: localize('files.saveBackupFailedTitle', 'File saved; recovery backup incomplete'),
-				message: localize('files.saveBackupFailedMessage', "'{0}' was saved, but its recovery backup could not be completed: {1}. Save again to retry. Any changes made after that save remain in the editor.", basename(error.resource), errorMessage(error)),
-			});
+			await this.dialogs.warn(
+				localize('files.saveBackupFailedTitle', 'File saved; recovery backup incomplete'),
+				localize('files.saveBackupFailedMessage', "'{0}' was saved, but its recovery backup could not be completed: {1}. Save again to retry. Any changes made after that save remain in the editor.", basename(error.resource), errorMessage(error)),
+			);
 			return false;
 		}
 		if (error instanceof TextModelConflictError) {
-			await this.dialogs.showMessage({
-				severity: DialogSeverity.Warning,
-				title: localize('files.saveConflictTitle', 'File changed on disk'),
-				message: localize(
+			await this.dialogs.warn(
+				localize('files.saveConflictTitle', 'File changed on disk'),
+				localize(
 					'files.saveConflictMessage',
 					"Could not save '{0}' because the file changed on disk. Your unsaved changes are still open in the editor.",
 					basename(error.resource),
 				),
-			});
+			);
 			return false;
 		}
-		const message = {
-			severity: DialogSeverity.Error,
-			title: localize('files.saveFailedTitle', 'Could not save file'),
-			message: localize(
-				'files.saveFailedMessage',
-				"Could not save '{0}': {1}. Your unsaved changes are still open in the editor.",
-				resource ? basename(resource) : localize('files.untitledFile', 'Untitled'),
-				errorMessage(error),
-			),
-		};
+		const title = localize('files.saveFailedTitle', 'Could not save file');
+		const message = localize(
+			'files.saveFailedMessage',
+			"Could not save '{0}': {1}. Your unsaved changes are still open in the editor.",
+			resource ? basename(resource) : localize('files.untitledFile', 'Untitled'),
+			errorMessage(error),
+		);
 		if (recovery) {
-			return (await this.dialogs.prompt({ ...message, buttons: this.recoveryButtons(recovery) })).result === true;
+			return (await this.dialogs.prompt({ severity: DialogSeverity.Error, title, message, buttons: this.recoveryButtons(recovery) })).result === true;
 		}
-		await this.dialogs.showMessage(message);
+		await this.dialogs.error(title, message);
 		return false;
 	}
 

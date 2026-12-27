@@ -59,7 +59,7 @@ export class UserBotManagement {
 
 	async save({ parent, restoreFocus, isCurrent, token }: Omit<IBotItemActionContext, 'bot' | 'openBot'>, providerId: string, role?: AgentRoleDefinition): Promise<void> {
 		const scope = this.scopes.getProviderScope(providerId);
-		const name = await showUserBotDialog(parent, token, async (definition, avatar) => {
+		const name = await showUserBotDialog(parent, token, this.dialogs, async (definition, avatar) => {
 			const { session } = scope.services.host;
 			scope.assertCurrent();
 			try {

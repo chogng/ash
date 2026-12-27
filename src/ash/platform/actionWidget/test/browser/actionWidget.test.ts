@@ -214,7 +214,11 @@ test('accessibility help is available to the workbench only while the action men
 		service.show('help', false, [{ kind: ActionListItemKind.Action, item: 1, label: 'Run' }], {
 			onSelect: () => { }, onHide: () => { },
 		}, dom.window.document.querySelector<HTMLButtonElement>('#source')!);
-		const focusedAction = dom.window.document.activeElement;
+		const focusedAction = dom.window.document.activeElement!;
+		const help = new dom.window.KeyboardEvent('keydown', { key: 'F1', altKey: true, bubbles: true, cancelable: true });
+		focusedAction.dispatchEvent(help);
+		assert.equal(help.defaultPrevented, false, 'Alt+F1 is handled by the workbench keybinding');
+		assert.equal(dom.window.document.querySelector('.ash-dialog'), null);
 		using provider = services.invokeFunction(accessor => implementation.getProvider(accessor))!;
 		assert.equal(provider.id, AccessibleViewProviderId.ActionWidget);
 		assert.equal(provider.verbositySettingKey, AccessibilityVerbositySettingId.ActionWidget);

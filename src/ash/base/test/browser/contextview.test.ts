@@ -603,7 +603,13 @@ test('ContextView does not reclaim focus owned by a child hosted inside its cont
 
 test("ContextView closing beneath a modal keeps the dialog's focus", () => {
 	using fixture = createFocusFixture();
-	fixture.show();
+	fixture.anchor.focus();
+	fixture.contextView.show({
+		anchor: fixture.anchor, content: fixture.content, dismissOnFocusOut: true,
+		focusRestore: ContextViewFocusRestore.Previous, onHide: reason => fixture.reasons.push(reason),
+	});
+	fixture.content.focus();
+	const attempts = fixture.focusAttempts();
 	const dialog = h(environment.window.document, 'dialog');
 	const content = h(environment.window.document, 'button');
 	dialog.append(content);
@@ -616,7 +622,7 @@ test("ContextView closing beneath a modal keeps the dialog's focus", () => {
 	assert.equal(fixture.contextView.visible, true);
 	fixture.contextView.hide();
 	assert.deepEqual({ focused: environment.window.document.activeElement, attempts: fixture.focusAttempts(), reasons: fixture.reasons }, {
-		focused: content, attempts: 0, reasons: [ContextViewHideReason.Programmatic],
+		focused: content, attempts, reasons: [ContextViewHideReason.Programmatic],
 	});
 });
 

@@ -1,3 +1,4 @@
+import type { CancellationToken } from '../../../base/common/cancellation.js';
 import {
 	createServiceIdentifier,
 } from '../../instantiation/common/instantiation.js';
@@ -14,6 +15,8 @@ export enum DialogSeverity {
 
 /** Content shared by message and confirmation dialogs. */
 export interface IDialogOptions {
+	/** Dismiss the pending dialog as cancelled when its request expires. */
+	readonly token?: CancellationToken;
 	readonly title?: string;
 	readonly message: string;
 	readonly detail?: string;
@@ -74,7 +77,7 @@ export interface IActionPromptButton<T> {
 
 export interface IActionPromptOptions<T> extends IDialogOptions {
 	readonly severity?: DialogSeverity;
-	readonly buttons: readonly IActionPromptButton<T>[];
+	readonly buttons?: readonly IActionPromptButton<T>[];
 	readonly cancelButton?: string | IActionPromptButton<T>;
 }
 
@@ -163,7 +166,6 @@ export interface IDialogHandler {
 export interface IDialogService {
 	readonly onWillShowDialog: Event<void>;
 	readonly onDidShowDialog: Event<void>;
-	showMessage(options: IMessageDialogOptions): Promise<void>;
 	info(message: string, detail?: string): Promise<void>;
 	warn(message: string, detail?: string): Promise<void>;
 	error(message: string, detail?: string): Promise<void>;

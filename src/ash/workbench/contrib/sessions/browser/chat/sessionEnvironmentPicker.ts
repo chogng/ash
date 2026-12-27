@@ -14,7 +14,7 @@ import { IHostService } from '../../../../services/host/browser/host.js';
 import { NewEnvironmentDialog } from './newEnvironmentDialog.js';
 import { projectForFolder, readLocalProjects } from './sessionWorkspaceProjects.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
-import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IWorkspacesService } from '../../../../../platform/workspaces/common/workspaces.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -556,7 +556,7 @@ export class SessionEnvironmentPicker extends Disposable {
 					this.storage.store(key, JSON.stringify({ providerId, environment, projectId: applied.projectId }), StorageScope.PROFILE, StorageTarget.MACHINE);
 				}
 			},
-		}, this.menus, this.instantiation.getOptional(IHostService));
+		}, this.menus, this.instantiation.get(IDialogService), this.instantiation.getOptional(IHostService));
 		this.newEnvironment.value = dialog;
 		const canUpdate = () => this.newEnvironment.value === dialog && this.isCurrent(draft);
 		void catalog.distros.then(distros => {

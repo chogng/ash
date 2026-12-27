@@ -2796,6 +2796,7 @@ test('Debug workspace close waits for a conflict, preserves the draft on cancel 
 	let prompts = 0;
 	const dialogs = {
 		async prompt<T>(options: IActionPromptOptions<T>) {
+			assert.ok(options.buttons);
 			assert.deepEqual(options.buttons.map(button => button.label), ['重试保存', '放弃调试修改']);
 			assert.equal(options.cancelButton, '保持窗口打开');
 			return ++prompts === 1 ? {} : { result: await options.buttons[1]!.run({}) };
@@ -2838,6 +2839,7 @@ test('Debug workspace quit retries every draft edit on the latest nonoverlapping
 	let prompts = 0;
 	const dialogs = {
 		async prompt<T>(options: IActionPromptOptions<T>) {
+			assert.ok(options.buttons);
 			assert.equal(++prompts, 1);
 			return { result: await options.buttons[0]!.run({}) };
 		},
@@ -2862,6 +2864,7 @@ test('Debug workspace quit keeps a draft when retry would remove another window�
 	let prompts = 0;
 	const dialogs = {
 		async prompt<T>(options: IActionPromptOptions<T>) {
+			assert.ok(options.buttons);
 			prompts++;
 			if (prompts === 1) return { result: await options.buttons[0]!.run({}) };
 			assert.match(options.detail ?? '', /overlap with changes from another window/);

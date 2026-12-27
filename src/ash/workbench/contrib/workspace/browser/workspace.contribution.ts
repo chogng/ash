@@ -6,7 +6,7 @@ import { darkColorTheme, lightColorTheme } from '../../../../platform/theme/comm
 import { generateColorThemeCSS } from '../../../services/themes/browser/colorThemeCss.js';
 import type { WorkbenchDialogHost } from '../../../browser/parts/dialogs/dialog.js';
 import { BrowserDialogHandler } from '../../../browser/parts/dialogs/dialogHandler.js';
-import { DialogResult, type DialogRequest, type IDialogHandler, type IDialogOutcome } from '../../../../platform/dialogs/common/dialogs.js';
+import { DialogResult, IDialogService, type DialogRequest, type IDialogHandler, type IDialogOutcome } from '../../../../platform/dialogs/common/dialogs.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerEditorPane } from '../../../browser/editor.js';
@@ -18,7 +18,7 @@ import { MANAGE_TRUST_COMMAND_ID } from '../common/workspace.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IWorkspaceTrustManagementService, IWorkspaceTrustRequestService, type DirectoryPermissionRequest, type IDirectoryPermissionRequestService, type IWorkspaceTrustInfo, type WorkspaceTrustRequestOptions } from '../../../../platform/workspace/common/workspaceTrust.js';
-import { IDialogsModel, type IDialogHandle } from '../../../common/dialogs.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { registerWorkbenchContribution, WorkbenchPhase, type IWorkbenchContribution } from '../../../common/contributions.js';
@@ -232,14 +232,14 @@ class WorkspacePermissionStatus extends Disposable implements IWorkbenchContribu
 /** Dialog presentation is separate from the window's single pending trust decision. */
 class WorkspaceTrustRequestHandler extends Disposable implements IWorkbenchContribution {
 	private generation = 0;
-	private dialog: IDialogHandle | undefined;
+	private dialog: CancellationTokenSource | undefined;
 	private readonly isSessionsWindow: boolean;
 
 	constructor(
 		@IWorkspaceTrustRequestService private readonly requests: IWorkspaceTrustRequestService,
 		@IWorkspaceTrustManagementService private readonly management: IWorkspaceTrustManagementService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
-		@IDialogsModel private readonly dialogs: IDialogsModel,
+		@IDialogService private readonly dialogs: IDialogService,
 		@IEditorService private readonly editors: IEditorService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ITerminalService private readonly terminals: ITerminalService,
@@ -249,7 +249,7 @@ class WorkspaceTrustRequestHandler extends Disposable implements IWorkbenchContr
 		super();
 		this.isSessionsWindow = contexts.getValue(IsSessionsWindowContext.key) === true;
 		this._register(requests.onDidInitiateWorkspaceTrustRequest(options => { void this.showRequest(options); }));
-		this._register(workspace.onDidChangeWorkspace(() => { this.generation++; this.dialog?.item.cancel(); this.dialog = undefined; }));
+		this._register(workspace.onDidChangeWorkspace(() => { this.generation++; this.dialog?.cancel(); this.dialog = undefined; }));
 		if (this.isSessionsWindow) return;
 		this._register(requests.onDidInitiateWorkspaceTrustRequestOnStartup(() => { void this.showRequest(); }));
 		void management.workspaceTrustInitialized.then(async () => {
@@ -263,7 +263,7 @@ class WorkspaceTrustRequestHandler extends Disposable implements IWorkbenchContr
 
 	private async showRequest(options?: WorkspaceTrustRequestOptions): Promise<void> {
 		const generation = ++this.generation;
-		this.dialog?.item.cancel();
+		this.dialog?.cancel();
 		const current = (): boolean => !this.isDisposed && generation === this.generation;
 		try {
 			await this.management.workspaceResolved;
@@ -281,8 +281,10 @@ class WorkspaceTrustRequestHandler extends Disposable implements IWorkbenchContr
 			const paths = folders.map(folder => isRemoteResource(folder.uri) ? getRemoteWorkspacePath(folder.uri) : folder.uri.fsPath).join('\n');
 			const hasRunningSessions = this.terminals.instances.some(instance => instance.state !== 'exited' && instance.state !== 'error')
 				|| this.debug.sessions.some(session => session.state !== 'terminated' && session.state !== 'error');
-			const dialog = this.dialog = this.dialogs.show({
-				kind: 'choice',
+			using dialog = new CancellationTokenSource();
+			this.dialog = dialog;
+			const { result } = await this.dialogs.prompt({
+				token: dialog.token,
 				custom: true,
 				title: localize('workspaceTrust.editorTitle', 'Workspace Trust'),
 				message: localize('workspaceTrust.requestMessage', 'Do you trust the authors of the files in this workspace?'),
@@ -292,13 +294,11 @@ class WorkspaceTrustRequestHandler extends Disposable implements IWorkbenchContr
 					localize('workspaceTrust.requestFolders', 'Folders to trust:\n{0}', paths),
 					...(hasRunningSessions ? [localize('workspaceTrust.runningSessionsWarning', 'Changing permissions may terminate running terminal commands and debug sessions. Unsaved process state may be lost.')] : []),
 				].filter(Boolean).join('\n\n'),
-				buttons: actions.map(button => button.label),
+				buttons: actions.map(button => ({ label: button.label, run: () => button.type })),
 				cancelButton: buttons.find(button => button.type === 'Cancel')?.label ?? localize('dialog.cancel', 'Cancel'),
 			});
-			const result = await dialog.result;
-			if (this.dialog === dialog) this.dialog = undefined;
 			if (!current()) return;
-			switch (result.buttonIndex === undefined ? undefined : actions[result.buttonIndex]?.type) {
+			switch (result) {
 				case 'ContinueWithTrust': await this.requests.completeWorkspaceTrustRequest(true); break;
 				case 'ContinueWithoutTrust': await this.requests.completeWorkspaceTrustRequest(false); break;
 				case 'Manage':
@@ -309,11 +309,13 @@ class WorkspaceTrustRequestHandler extends Disposable implements IWorkbenchContr
 			}
 		} catch (error) {
 			if (current()) { this.requests.cancelWorkspaceTrustRequest(); this.notifications.error(getErrorMessage(error)); }
+		} finally {
+			if (current()) this.dialog = undefined;
 		}
 	}
 
 	protected override disposeCore(): void {
-		this.dialog?.item.cancel();
+		this.dialog?.cancel();
 		this.dialog = undefined;
 		super.disposeCore();
 	}

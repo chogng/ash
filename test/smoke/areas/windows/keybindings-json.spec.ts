@@ -728,7 +728,8 @@ test('Keybindings external changes reload clean models and preserve dirty text o
 	await group.editor.waitForEditorContents(content => content === '// unsaved\n' + source);
 	await expect(group.tabs.filter({ hasText: 'Keyboard Shortcuts (JSON)' }).locator('..')).toHaveAttribute('data-state', 'dirty');
 	await writeFile(join(profile, 'keybindings.json'), '[]');
-	await workbench.dialogs.expectMessage(application, 'File changed on disk', () => workbench.quickaccess.runCommand('workbench.action.files.save'));
+	const warning = await workbench.dialogs.expectMessage(application, 'Warning', () => workbench.quickaccess.runCommand('workbench.action.files.save'));
+	expect(warning.message).toBe('File changed on disk');
 	await expect(group.tabs.filter({ hasText: 'Keyboard Shortcuts (JSON)' }).locator('..')).toHaveAttribute('data-state', /conflict/u);
 	await group.editor.waitForEditorContents(content => content === '// unsaved\n' + source);
 	expect(await readFile(join(profile, 'keybindings.json'), 'utf8')).toBe('[]');

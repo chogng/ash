@@ -641,8 +641,9 @@ test.describe('welcome brand', () => {
 	});
 
 	test('Connect GitHub reports when account service is unavailable', { tag: ['@browser-ui'] }, async ({ target, workbench }) => {
+		await workbench.quickaccess.runCommand('workbench.action.openWelcome');
 		await workbench.editors.groupAt(0).welcome.getByRole('button', { name: 'Connect GitHub' }).click();
-		const dialog = workbench.page.getByRole('dialog', { name: 'Connect GitHub' });
+		const dialog = workbench.page.getByRole('dialog', { name: 'Error', exact: true });
 		await expect(dialog).toContainText('Could not connect GitHub. Try again.');
 		await expect(workbench.page.locator('.ash-notification')).toHaveCount(0);
 		const [bounds, titlebarBounds] = await Promise.all([dialog.boundingBox(), workbench.page.locator('[data-part="titlebar"]').boundingBox()]);

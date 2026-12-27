@@ -318,6 +318,7 @@ test('Connector actions keep refresh, sign-out and connection enablement distinc
 	let current = true;
 	const dialogs = {
 		prompt: async <T>(options: IActionPromptOptions<T>) => {
+			assert.ok(options.buttons);
 			current = false;
 			return { result: await options.buttons[0].run({}) };
 		},
@@ -598,7 +599,10 @@ test('marketplace cards share a heading and declaration, with independent accoun
 	} as Partial<IConnectorService> as IConnectorService);
 	const pending = promiseWithResolvers<{ confirmed: boolean; values: string[]; }>();
 	services.registerInstance(IDialogService, {
-		prompt: async <T>(options: IActionPromptOptions<T>) => ({ result: await options.buttons[1].run({}) }),
+		prompt: async <T>(options: IActionPromptOptions<T>) => {
+			assert.ok(options.buttons);
+			return { result: await options.buttons[1].run({}) };
+		},
 		input: async () => pending.promise,
 	} as Partial<IDialogService> as IDialogService);
 	services.registerInstance(IClipboardService, { writeText: async () => { } } as Partial<IClipboardService> as IClipboardService);
@@ -622,7 +626,7 @@ test('marketplace cards share a heading and declaration, with independent accoun
 	assert.equal(parent.querySelectorAll('h2').length, 1);
 	assert.deepEqual([...parent.querySelectorAll('.extension-connector-tools div')].map(el => el.textContent), ['search', 'list']);
 	assert.deepEqual([...parent.querySelectorAll('.extension-connector-name')].map(el => el.textContent), ['Team', 'Other']);
-	assert.equal(parent.querySelectorAll('.ash-icon-linear').length, 2);
+	assert.equal(parent.querySelectorAll(`.extension-connector-row > .ash-icon-${Lxicon.extensions.id}`).length, 2);
 	const [first, second] = parent.querySelectorAll<HTMLButtonElement>('.extension-connector-row button:first-of-type');
 	first.click();
 	await setImmediate();

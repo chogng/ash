@@ -3,7 +3,6 @@ import { basename, dirname, extUri } from '../../../../base/common/resources.js'
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import {
-	DialogSeverity,
 	type FileFilter,
 	type IDialogService,
 	type IFileDialogService,
@@ -137,7 +136,7 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 			const name = result.values?.[0] ?? '';
 			if (await this.paths.hasValidBasename(directory, name)) {
 				if (filter && !matchesFileFilters(name, [filter])) {
-					await this.dialogs().showMessage({ severity: DialogSeverity.Error, message: localize('dialog.fileTypeMismatch', 'Choose a file name matching the selected file types.') });
+					await this.dialogs().error(localize('dialog.fileTypeMismatch', 'Choose a file name matching the selected file types.'));
 					continue;
 				}
 				const target = directory.joinPathSegment(name);
@@ -149,10 +148,7 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 					throw error;
 				}
 				if (kind !== FileKind.File) {
-					await this.dialogs().showMessage({
-						severity: DialogSeverity.Error,
-						message: localize('dialog.saveTargetNotFile', 'Choose a file name, not a folder.'),
-					});
+					await this.dialogs().error(localize('dialog.saveTargetNotFile', 'Choose a file name, not a folder.'));
 					continue;
 				}
 				const decision = await this.dialogs().confirm({
@@ -161,10 +157,7 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 				});
 				return decision.confirmed ? target : undefined;
 			}
-			await this.dialogs().showMessage({
-				severity: DialogSeverity.Error,
-				message: localize('dialog.invalidFileName', 'Enter a valid file name for the target file system.'),
-			});
+			await this.dialogs().error(localize('dialog.invalidFileName', 'Enter a valid file name for the target file system.'));
 		}
 	}
 
@@ -185,10 +178,7 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 			if (!root) { return undefined; }
 		}
 		if (!root) {
-			await this.dialogs().showMessage({
-				severity: DialogSeverity.Warning,
-				message: localize('dialog.openFileRequiresFolder', 'Open a folder to choose a file.'),
-			});
+			await this.dialogs().warn(localize('dialog.openFileRequiresFolder', 'Open a folder to choose a file.'));
 			return undefined;
 		}
 		const filter = await this.chooseFileFilter(options.filters);

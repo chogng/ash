@@ -1736,8 +1736,9 @@ test('file state checks keep unchanged documents clean and report disk conflicts
 	await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 	await expect(tab).toHaveAttribute('data-state', 'dirty');
 	await expect(group.editor.lines).toHaveText(['local saved', 'text']);
-	const warning = await workbench.dialogs.expectMessage(application, 'File changed on disk', () => input.press('ControlOrMeta+s'));
-	expect(warning.message).toContain('Your unsaved changes are still open in the editor.');
+	const warning = await workbench.dialogs.expectMessage(application, 'Warning', () => input.press('ControlOrMeta+s'));
+	expect(warning.message).toBe('File changed on disk');
+	expect(warning.detail).toContain('Your unsaved changes are still open in the editor.');
 	await expect(tab).toHaveAttribute('data-state', 'conflict');
 	await expect(page.locator('[data-part="statusbar"]')).toContainText('Conflict');
 	await expect(group.editor.lines).toHaveText(['local saved', 'text']);

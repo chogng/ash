@@ -54,6 +54,7 @@ import { Action, Separator, SubmenuAction, type IAction } from '../../../../base
 import { structuralEquals } from '../../../../base/common/equals.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { AccessibleContentProvider, AccessibleViewType, type AccessibleViewProviderId, type AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
@@ -655,29 +656,27 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 			container: content, compactSelectIndicator: context.compactSelectIndicator,
 		}, model, provider, verbosity));
 		content.append(form.renderSection());
-		const actions = h(document, 'div', { className: 'ash-settings-section-actions' });
-		const dialog = resources.add(new Dialog(parent, model.title, [], createWorkbenchDialogOptions({
+		const dialog = resources.add(new Dialog(parent, model.title, [options.saveLabel, options.cancelLabel], createWorkbenchDialogOptions({
 			layout: 'form',
 			extraClasses: ['ash-settings-form-dialog'],
 			closeOnBackdropClick: true,
 			disableDefaultAction: true,
+			cancelId: 1,
 			canClose: () => !model.isSaving,
-			shouldConfirmDiscard: () => model.hasChanges,
+			confirmDiscard: { dialogService: instantiation.get(IDialogService), isDirty: () => model.hasChanges },
 			renderBody: body => body.append(content),
-			renderFooter: footer => footer.append(actions),
+			buttonOptions: [{
+				run: async () => {
+					if (await model.save() && !resources.isDisposed) await dialog.requestClose();
+				}
+			}],
 		}, instantiation.getOptional(IHostService))));
-		const cancel = resources.add(new Button(actions, {
-			...defaultButtonStyles, presentation: 'secondary', label: options.cancelLabel,
-			onClick: () => { void dialog.requestClose(); },
-		}));
-		const save = resources.add(new Button(actions, {
-			...defaultButtonStyles, presentation: 'primary', label: options.saveLabel, enabled: model.hasChanges,
-			onClick: async () => { if (await model.save() && !resources.isDisposed) await dialog.requestClose(); },
-		}));
-		if (model.onDidChange) resources.add(model.onDidChange(() => {
-			cancel.enabled = !model.isSaving;
-			save.enabled = model.hasChanges && !model.isSaving;
-		}));
+		const updateActions = () => {
+			dialog.getButton(0).enabled = model.hasChanges && !model.isSaving;
+			dialog.getButton(1).enabled = !model.isSaving;
+		};
+		updateActions();
+		if (model.onDidChange) resources.add(model.onDidChange(updateActions));
 		const result = dialog.show();
 		form.setVisible(true);
 		await result;

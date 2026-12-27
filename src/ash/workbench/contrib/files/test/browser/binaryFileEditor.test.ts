@@ -28,7 +28,6 @@ test('Binary file editor opens a bounded read-only text preview', async () => {
 		onWillShowDialog: Event.None,
 		onDidShowDialog: Event.None,
 		about: async () => { throw new Error('Unexpected about dialog'); },
-		showMessage: async () => { },
 		info: async () => { },
 		warn: async () => { },
 		error: async () => { },

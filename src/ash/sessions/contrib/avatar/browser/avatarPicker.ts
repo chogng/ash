@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -6,7 +7,7 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { renderAvatar } from './avatar.js';
 import { AvatarGallery } from './avatarGallery.js';
 import { avatarId, avatarPreset, collections, portraits, type AvatarPreset, type AvatarStyle } from './avatarPresets.js';
@@ -121,10 +122,11 @@ export async function pickAvatar(
 		}));
 	}
 	const title = mode === 'gallery' ? chooseAvatarLabel : changeAvatarLabel;
-	const dialog = lifetime.add(createWorkbenchFormDialog(parent, title.value, form, {
+	const dialog = lifetime.add(new Dialog(parent, title.value, [localize('sessions.avatar.save', 'Save'), localize('dialog.cancel', 'Cancel')], createWorkbenchDialogOptions({
+		form, cancelId: 1,
 		modal: mode !== 'gallery',
 		closeOnBackdropClick: mode === 'gallery',
-		extraClasses: ['ash-avatar-dialog'], primaryButton: localize('sessions.avatar.save', 'Save'),
+		extraClasses: ['ash-avatar-dialog'],
 		renderFooter: footer => {
 			const shuffle = localize('sessions.avatar.shuffle', 'Shuffle');
 			lifetime.add(new Button(upload ? controls : footer, {
@@ -138,7 +140,7 @@ export async function pickAvatar(
 				}));
 			}
 		},
-	}, hostService));
+	}, hostService)));
 
 	function shuffleAvatar(): void {
 		if (style === 'emoji') {
@@ -176,7 +178,7 @@ export async function pickAvatar(
 				button.style.backgroundColor = palette[index].background;
 			});
 		}
-		dialog.getButton(FormDialogButton.Submit).enabled = value !== selected;
+		dialog.getButton(0).enabled = value !== selected;
 	}
 
 	update(draft);

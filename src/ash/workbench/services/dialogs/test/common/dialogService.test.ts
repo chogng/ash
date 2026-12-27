@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import {
 	DialogResult,
 	DialogSeverity,
@@ -55,6 +56,25 @@ test('confirmation keeps its checkbox selection', async () => {
 	const confirmation = service.confirm({ message: 'Remove credentials?', checkbox: { label: 'Remove stored data' } });
 	service.model.dialogs[0]?.close({ button: DialogResult.Primary, checkboxChecked: true });
 	assert.deepEqual(await confirmation, { confirmed: true, checkboxChecked: true });
+});
+
+test('a prompt without actions uses OK unless it has an explicit cancel action', async () => {
+	using service = new DialogService();
+	const message = service.prompt({ title: 'Review', message: 'Saved', checkbox: { label: 'Remember' } });
+	const notice = service.model.dialogs[0]!;
+	assert.equal(notice.request.kind, 'message');
+	assert.equal(notice.request.title, 'Review');
+	assert.equal(notice.request.severity, DialogSeverity.Info);
+	assert.equal(notice.request.primaryButton, 'OK');
+	notice.close({ button: DialogResult.Primary, checkboxChecked: true });
+	assert.equal((await message).checkboxChecked, true);
+
+	const prompt = service.prompt({ message: 'Finished', cancelButton: { label: 'Close', run: () => 'closed' } });
+	const choice = service.model.dialogs[0]!;
+	assert.equal(choice.request.kind, 'choice');
+	assert.equal(choice.request.cancelButton, 'Close');
+	choice.cancel();
+	assert.equal((await prompt).result, 'closed');
 });
 
 test('action prompt maps a secondary choice to its callback', async () => {
@@ -121,6 +141,7 @@ test('input dialog returns values and checkbox state from the selected action', 
 	});
 	const item = service.model.dialogs[0];
 	assert.equal(item?.request.kind, 'input');
+	assert.equal(item?.request.title, undefined);
 	item?.close({ button: DialogResult.Primary, values: ['https://example.test'], checkboxChecked: true });
 	assert.deepEqual(await input, {
 		confirmed: true,
@@ -132,10 +153,7 @@ test('input dialog returns values and checkbox state from the selected action', 
 test('disposing dialog service cancels every queued model request', async () => {
 	const service = new DialogService();
 	const confirmation = service.confirm({ message: 'Active' });
-	const message = service.showMessage({
-		severity: DialogSeverity.Warning,
-		message: 'Queued',
-	});
+	const message = service.warn('Queued');
 
 	assert.equal(service.model.dialogs.length, 2);
 	service.dispose();
@@ -147,10 +165,7 @@ test('disposing dialog service cancels every queued model request', async () => 
 
 test('dialog service propagates model presentation failures', async () => {
 	using service = new DialogService();
-	const result = service.showMessage({
-		severity: DialogSeverity.Error,
-		message: 'Failure',
-	});
+	const result = service.error('Failure');
 
 	service.model.dialogs[0]?.fail(new Error('render failed'));
 
@@ -172,4 +187,25 @@ test('info, warn, and error use the dialog queue with their severity', async () 
 	]);
 	for (const item of service.model.dialogs) item.close({ button: DialogResult.Primary });
 	await Promise.all(results);
+});
+
+test('cancellation retires active and queued dialogs without showing an expired request', async () => {
+	using service = new DialogService();
+	using active = new CancellationTokenSource();
+	using queued = new CancellationTokenSource();
+	const events: string[] = [];
+	using opening = service.onWillShowDialog(() => events.push('open'));
+	using closing = service.onDidShowDialog(() => events.push('close'));
+	const login = service.input({ token: active.token, message: 'Sign in', inputs: [{ type: 'password' }] });
+	const choice = service.prompt({ token: queued.token, message: 'Account', buttons: [{ label: 'Account', run: () => assert.fail() }] });
+	const expired = await service.confirm({ token: CancellationToken.Cancelled, message: 'Expired' });
+	assert.equal(expired.confirmed, false);
+	assert.deepEqual(events, ['open', 'open']);
+	queued.cancel();
+	assert.equal((await choice).result, undefined);
+	assert.deepEqual(service.model.dialogs.map(item => item.request.kind), ['input']);
+	active.cancel();
+	assert.equal((await login).confirmed, false);
+	assert.equal(service.model.dialogs.length, 0);
+	assert.deepEqual(events, ['open', 'open', 'close', 'close']);
 });

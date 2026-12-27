@@ -52,10 +52,9 @@ export async function openPickedFolder(folder: URI, host: IHostService, dialogs:
 	} catch (error) {
 		if (error instanceof Error && error.message.includes('Directory permissions were not selected')) return;
 		if (!(error instanceof Error) || !error.message.includes('Finish the active request')) throw error;
-		await dialogs().showMessage({
-			severity: DialogSeverity.Info,
-			message: localize({ bundle: 'ash', key: 'workbench.folderOpenBlocked' }, 'Finish the active request before opening another folder.'),
-			detail: localize({ bundle: 'ash', key: 'workbench.folderOpenBlockedDetail' }, 'The current Workspace was kept unchanged.'),
-		});
+		await dialogs().info(
+			localize({ bundle: 'ash', key: 'workbench.folderOpenBlocked' }, 'Finish the active request before opening another folder.'),
+			localize({ bundle: 'ash', key: 'workbench.folderOpenBlockedDetail' }, 'The current Workspace was kept unchanged.'),
+		);
 	}
 }

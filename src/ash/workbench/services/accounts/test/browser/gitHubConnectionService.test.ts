@@ -4,6 +4,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { IAccountService, type AccountLoginMethod, type AccountLoginChallenge, type AccountLoginCompletion, type AccountState } from '../../../../../platform/accounts/common/accountService.js';
+import { DialogService } from '../../../dialogs/common/dialogService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
@@ -36,9 +37,8 @@ for (const host of ['github.com', 'ghe.example']) {
 		services.registerInstance(IAccessibilityService, {
 			status: (message: string) => { announcements.push(message); },
 		} as IAccessibilityService);
-		services.registerInstance(IDialogService, {
-			showMessage: async () => { throw new Error('Unexpected dialog'); },
-		} as unknown as IDialogService);
+		const dialogs = disposables.add(new DialogService());
+		services.registerInstance(IDialogService, dialogs);
 		services.registerInstance(ILocalizationService, {
 			whenReady: Promise.resolve(),
 			translate: (_bundle: string, _key: string, fallback: string) => fallback,
@@ -59,6 +59,7 @@ for (const host of ['github.com', 'ghe.example']) {
 			isConnecting: false,
 			announcements: ['GitHub account connected.'],
 		});
+		assert.equal(dialogs.model.dialogs.length, 0);
 	});
 
 }

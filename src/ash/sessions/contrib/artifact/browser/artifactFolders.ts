@@ -77,25 +77,32 @@ export class ArtifactFolders {
 			label: query ? localize('sessions.artifacts.createFolder', 'Create “{0}”', query) : localize('sessions.artifacts.newFolder', 'New folder'),
 			run: async () => {
 				let name = query;
-				if (!name) {
-					const result = await this.dialogs.input({
-						message: localize('sessions.artifacts.newFolder', 'New folder'),
-						inputs: [{ placeholder: localize('sessions.artifacts.folderName', 'Folder name') }],
-						primaryButton: localize('sessions.artifacts.create', 'Create'),
-					});
-					if (!result.confirmed) return;
-					name = result.values?.[0]?.trim() ?? '';
-				}
-				if (!isArtifactName(name)) throw new Error(localize('sessions.artifacts.invalidName', 'Enter a name of up to 200 characters.'));
-				const folders = this.read();
-				const existing = folders.find(folder => folder.name.toLocaleLowerCase() === name.toLocaleLowerCase());
-				if (move) return move(existing?.name ?? name);
-				if (existing) {
-					await this.dialogs.info(localize('sessions.artifacts.folderExists', 'A folder named “{0}” already exists.', existing.name));
+				let detail: string | undefined;
+				while (true) {
+					if (!query || detail) {
+						const result = await this.dialogs.input({
+							message: localize('sessions.artifacts.newFolder', 'New folder'), detail,
+							inputs: [{ placeholder: localize('sessions.artifacts.folderName', 'Folder name'), value: name }],
+							primaryButton: localize('sessions.artifacts.create', 'Create'),
+						});
+						if (!result.confirmed) return;
+						name = result.values?.[0]?.trim() ?? '';
+					}
+					if (!isArtifactName(name)) {
+						detail = localize('sessions.artifacts.invalidName', 'Enter a name of up to 200 characters.');
+						continue;
+					}
+					const folders = this.read();
+					const existing = folders.find(folder => folder.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+					if (move) return move(existing?.name ?? name);
+					if (existing) {
+						detail = localize('sessions.artifacts.folderExists', 'A folder named “{0}” already exists.', existing.name);
+						continue;
+					}
+					this.save([...folders, { name, items: [], modifiedAt: Date.now() }]);
+					this.accessibility.status(localize('sessions.artifacts.folderCreated', 'Created folder “{0}”.', name));
 					return;
 				}
-				this.save([...folders, { name, items: [], modifiedAt: Date.now() }]);
-				this.accessibility.status(localize('sessions.artifacts.folderCreated', 'Created folder “{0}”.', name));
 			},
 		};
 	}

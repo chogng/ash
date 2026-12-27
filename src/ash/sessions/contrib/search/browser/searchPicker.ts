@@ -1,6 +1,7 @@
 import './searchPicker.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -23,9 +24,10 @@ import {
 	IAccessibleViewService,
 	AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
-import { SessionsSearchDialog } from './searchDialog.js';
+import { renderSearchHeader, searchDialogPresentation } from './searchHeader.js';
 import { SessionsSearchModel, type SearchCategory, type SearchResult, type SearchTarget } from './searchModel.js';
 
 interface SearchPickerState {
@@ -36,7 +38,7 @@ interface SearchPickerState {
 
 /** Product search owns its DOM and presentation; shared controls supply interaction primitives. */
 export class SessionsSearchPicker extends Disposable {
-	private readonly dialog: SessionsSearchDialog;
+	private readonly dialog: Dialog;
 	private readonly input: HTMLInputElement;
 	private readonly model: SessionsSearchModel;
 	private readonly results: WorkbenchList<SearchResult>;
@@ -67,16 +69,15 @@ export class SessionsSearchPicker extends Disposable {
 		const content = h(document, 'div', { className: 'ash-sessions-search' });
 		const title = localize('sessions.search.title', 'Search');
 		const hint = accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.SessionsSearch);
-		this.dialog = this._register(new SessionsSearchDialog(container, content, {
-			title,
-			placeholder: title,
-			ariaLabel: hint ? localize('sessions.search.ariaLabel', 'Search. {0}', hint) : title,
-			className: 'ash-sessions-search-dialog',
-			hostService: instantiation.getOptional(IHostService),
-		}));
+		this.dialog = this._register(new Dialog(container, title, [], createWorkbenchDialogOptions({
+			extraClasses: ['ash-sessions-search-shell', 'ash-sessions-search-dialog'],
+			...searchDialogPresentation,
+			renderBody: body => body.append(content),
+		}, instantiation.getOptional(IHostService))));
 		const scope = this._register(contextKeys.createScoped(content));
 		scope.createKey('sessionsSearchFocused', true);
-		this.input = this.dialog.input;
+		this.input = renderSearchHeader(content, this._store,
+			hint ? localize('sessions.search.ariaLabel', 'Search. {0}', hint) : title, title, () => this.dialog.requestClose());
 		this.input.setAttribute('role', 'combobox');
 		this.input.setAttribute('aria-autocomplete', 'list');
 		this.input.setAttribute('aria-expanded', 'true');

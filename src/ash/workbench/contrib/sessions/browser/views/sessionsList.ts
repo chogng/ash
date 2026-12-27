@@ -1,6 +1,3 @@
-import { IHostService } from '../../../../services/host/browser/host.js';
-import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
-import { showNewSessionGroupDialog } from './sessionGroupDialog.js';
 import { IAutomationService } from '../../../../services/automation/common/automationService.js';
 import { scheduledMessages, SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
 import { SessionsListNotification } from './sessionsListNotification.js';
@@ -70,7 +67,7 @@ import { cancelOnDispose, CancellationToken } from '../../../../../base/common/c
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { conversationMenuActions, conversationMenuPresentation, createConversationForkAction, sessionCopyOperations, type ConversationMenuOptions, automationVisibilityActions, sessionSortActions } from './sessionsListActions.js';
+import { conversationMenuActions, conversationMenuPresentation, createConversationForkAction, createSessionGroup, sessionCopyOperations, type ConversationMenuOptions, automationVisibilityActions, sessionSortActions } from './sessionsListActions.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { SessionListPreviewContent } from '../sessionHoverContent.js';
@@ -779,11 +776,8 @@ export class SessionsList extends DomWidget {
 			actions.push({
 				id: 'sessions.list.newSubgroup', label: localize('sessions.list.newSubgroup', 'New subgroup…'), tooltip: '', enabled: true,
 				run: async () => {
-					const container = this.instantiation.get(ILayoutService).activeContainer;
-					let created: ISessionGroup | undefined;
-					await showNewSessionGroupDialog(container, this.instantiation.getOptional(IHostService), async name => {
-						created = await this.groups.createGroup(name, undefined, undefined, group.sectionId);
-					});
+					const created = await createSessionGroup(this.dialogs, async name =>
+						this.isDisposed ? undefined : this.groups.createGroup(name, undefined, undefined, group.sectionId));
 					if (created && !this.isDisposed) {
 						this.tree.setSectionCollapsed(getSessionGroupSectionId(group.sectionId), false);
 						this.tree.focusRow('section:' + getSessionGroupSectionId(created.sectionId));

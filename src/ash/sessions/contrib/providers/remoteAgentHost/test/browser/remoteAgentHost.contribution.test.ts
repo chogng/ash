@@ -2,6 +2,9 @@ import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/
 import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
 import { IHostService } from '../../../../../../workbench/services/host/browser/host.js';
 import { TestHostService } from '../../../../../../workbench/services/host/test/browser/testHostService.js';
+import { DialogService } from '../../../../../../workbench/services/dialogs/common/dialogService.js';
+import { BrowserDialogHandler } from '../../../../../../workbench/browser/parts/dialogs/dialogHandler.js';
+import { DialogHandlerContribution } from '../../../../../../workbench/browser/parts/dialogs/dialog.web.contribution.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { OpenSettingsCommandId } from '../../../../../../workbench/contrib/preferences/common/preferences.js';
 import { ConnectionsSettings } from '../../../../preferences/browser/sessionsPreferences.js';
@@ -311,12 +314,14 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IHostService, new TestHostService());
 	const scopeOwner = lifetime.add(services.createInstance(RemoteAgentHostContribution));
+	const dialogs = lifetime.add(new DialogService());
+	services.registerInstance(IDialogService, dialogs);
+	lifetime.add(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(container, { layout: 'form' })));
 	lifetime.add(services.createInstance(SSHAgentHostContribution));
 	lifetime.add(services.createInstance(WSLAgentHostContribution));
 	lifetime.add(services.createInstance(TunnelAgentHostContribution));
 	const automations = lifetime.add(services.createInstance(ProviderAutomationService));
-	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
-	const settings = lifetime.add(services.createInstance(ConnectionsSettings, async () => assert.fail('Unexpected form dialog')));
+	const settings = lifetime.add(services.createInstance(ConnectionsSettings));
 	const openedSettings: unknown[] = [];
 	lifetime.add(CommandsRegistry.register(OpenSettingsCommandId, (_accessor, options) => {
 		openedSettings.push(options);
@@ -521,6 +526,58 @@ test('Connections settings shows connection status and reconnects the exact reta
 	assert.deepEqual(context.reconnected, [id]);
 	assert.deepEqual(context.closed, []);
 	assert.equal(context.registry.getProviders().find(provider => provider.label === 'build-a'), first);
+});
+
+test('SSH setup uses the window input dialog, retains rejected fields and saves once', async () => {
+	using context = fixture();
+	const saved: RemoteConnectionDefinition[] = [];
+	context.services.get(IRemoteConnectionApi).save = async value => { saved.push(value); return value; };
+	const setup = context.commands.executeCommand('sessions.action.newRemoteEnvironment');
+	const button = (label: string) => {
+		const action = [...context.container.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(button => button.textContent === label);
+		assert.ok(action, label);
+		action.click();
+	};
+	button('SSH');
+	await timeout(0);
+	const fields = () => [...context.container.querySelectorAll<HTMLInputElement>('dialog[open].ash-dialog-form .ash-input-box-form input')];
+	const inputs = fields();
+	assert.deepEqual(inputs.map(input => input.placeholder), ['Connection name', 'OpenSSH host alias', 'Absolute workspace path']);
+	assert.equal(await context.commands.executeCommand('sessions.action.newRemoteEnvironment', 'ssh'), false);
+	inputs[0].value = 'Build-C';
+	inputs[1].value = 'server-c';
+	inputs[2].value = 'relative';
+	button('Save');
+	await timeout(0);
+	assert.match(context.container.querySelector('.ash-dialog-detail')!.textContent, /Could not save/);
+	assert.deepEqual(fields().map(input => input.value), ['Build-C', 'server-c', 'relative']);
+	assert.deepEqual(saved, []);
+	fields()[2].value = '/srv/project';
+	button('Save');
+	assert.equal(await setup, true);
+	assert.deepEqual(saved, [{ name: 'build-c', host: 'server-c', workspace: '/srv/project' }]);
+	const cancelled = context.commands.executeCommand('sessions.action.newRemoteEnvironment', 'ssh');
+	button('Cancel');
+	assert.equal(await cancelled, false);
+	assert.equal(saved.length, 1);
+});
+
+test('Connections settings edits the original SSH target using the same input fields', async () => {
+	using context = fixture();
+	const updated: [string, RemoteConnectionDefinition][] = [];
+	context.services.get(IRemoteConnectionApi).update = async (name, value) => { updated.push([name, value]); return value; };
+	await context.commands.executeCommand(manageHosts);
+	const editing = context.choose('Edit connection build-a');
+	for (let i = 0; i < 100 && !context.container.querySelector('dialog[open]'); i++) await timeout(0);
+	const dialog = context.container.querySelector('dialog[open].ash-dialog-form')!;
+	assert.equal(dialog.querySelector('h2')?.textContent, 'Edit SSH Connection');
+	const inputs = [...dialog.querySelectorAll('input')];
+	assert.deepEqual(inputs.map(input => input.value), [targets[0].name, targets[0].host, targets[0].workspace]);
+	inputs[0].value = 'renamed';
+	inputs[2].value = '/srv/new';
+	dialog.querySelector<HTMLButtonElement>('.ash-button-primary')!.click();
+	await editing;
+	assert.deepEqual(updated, [['build-a', { name: 'renamed', host: targets[0].host, workspace: '/srv/new' }]]);
 });
 
 test('an active saved target has one settings node and actions reflect its current state', async () => {

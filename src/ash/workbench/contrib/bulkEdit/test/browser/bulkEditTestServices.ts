@@ -41,7 +41,6 @@ export class TestDialogService implements IDialogService {
 	public readonly confirmations: IConfirmationDialogOptions[] = [];
 	public readonly errors: string[] = [];
 	public async confirm(options: IConfirmationDialogOptions) { this.confirmations.push(options); return { confirmed: this.confirmed }; }
-	public async showMessage(): Promise<void> { }
 	public async info(): Promise<void> { }
 	public async warn(): Promise<void> { }
 	public async error(message: string): Promise<void> { this.errors.push(message); }

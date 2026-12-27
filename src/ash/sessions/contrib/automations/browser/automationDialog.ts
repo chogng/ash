@@ -2,7 +2,7 @@ import { IWorkflowCatalog } from '../../workflows/browser/workflowCatalog.js';
 import { workflowScheduleLabel } from '../../workflows/browser/workflowSchedule.js';
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
-import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Action } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -25,12 +25,13 @@ import { isTaskModel, type ModelCatalogEntry } from '../../../../workbench/servi
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { localAutomationTimeZone, type AutomationTarget, type IAutomationSchedule } from '../../../../workbench/services/automation/common/automation.js';
 import type { IAutomationProviderDescriptor } from '../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDialogResult, IShowAutomationDialogOptions } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import './media/automationDialog.css';
 
 /** One editing transaction. A rejected commit leaves the user's form and captured revision intact. */
@@ -301,14 +302,19 @@ export class AutomationDialog extends Disposable {
 		const values = () => [...fields.map(field => field.type === 'checkbox' && 'checked' in field ? field.checked : field.value), ...this.selectors.map(selector => selector.value)];
 		const initialValues = values();
 		const title = options.existing ? localize('scheduled.edit', 'Edit scheduled task') : localize('scheduled.new', 'New task');
-		this.dialog = this._register(createWorkbenchFormDialog(parent, title, this.form, {
-			extraClasses: ['ash-automation-dialog'],
-			primaryButton: options.existing ? localize('scheduled.save', 'Save') : localize('scheduled.create', 'Create'),
-			modal: false,
-			closeOnBackdropClick: true,
-			shouldConfirmDiscard: () => !sameModel(this.model, this.initialModel) || this.reasoningEffort !== initial?.target?.reasoningEffort
-				|| values().some((value, index) => value !== initialValues[index]),
-		}, instantiation.getOptional(IHostService)));
+		this.dialog = this._register(new Dialog(parent, title,
+			[options.existing ? localize('scheduled.save', 'Save') : localize('scheduled.create', 'Create'), localize('dialog.cancel', 'Cancel')],
+			createWorkbenchDialogOptions({
+				form: this.form, cancelId: 1,
+				extraClasses: ['ash-automation-dialog'],
+				modal: false,
+				closeOnBackdropClick: true,
+				confirmDiscard: {
+					dialogService: instantiation.get(IDialogService),
+					isDirty: () => !sameModel(this.model, this.initialModel) || this.reasoningEffort !== initial?.target?.reasoningEffort
+						|| values().some((value, index) => value !== initialValues[index]),
+				},
+			}, instantiation.getOptional(IHostService))));
 		this._register(contexts.createScoped(this.dialog.domNode)).createKey('sessionsAutomationDialogFocused', true);
 		this._register(addDisposableListener(this.form, 'submit', event => {
 			event.preventDefault();
@@ -357,7 +363,7 @@ export class AutomationDialog extends Disposable {
 			if (!this.isDisposed && !this.dialog.isDisposed) {
 				this.dialog.formBusy = false;
 				const document = this.form.ownerDocument;
-				if (getActiveElement(document) === document.body) this.dialog.getButton(FormDialogButton.Submit).focus();
+				if (getActiveElement(document) === document.body) this.dialog.getButton(0).focus();
 			}
 		}
 	}

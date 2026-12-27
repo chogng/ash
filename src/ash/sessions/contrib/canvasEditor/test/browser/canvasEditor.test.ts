@@ -42,7 +42,7 @@ test('A standalone canvas offers SVG export without Code, Motion or interaction 
 		showSaveConfirm: unexpected, showSaveDialog: unexpected, showOpenDialog: unexpected,
 	});
 	services.registerInstance(IDialogService, {
-		onWillShowDialog: Event.None, onDidShowDialog: Event.None, showMessage: unexpected, info: unexpected,
+		onWillShowDialog: Event.None, onDidShowDialog: Event.None, info: unexpected,
 		warn: unexpected, error: unexpected, confirm: unexpected, prompt: unexpected, input: unexpected, about: unexpected,
 	});
 	services.registerInstance(IAssetService, {

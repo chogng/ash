@@ -1,4 +1,5 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { ColorPicker } from '../../../../base/browser/ui/colorPicker/colorPicker.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Color } from '../../../../base/common/color.js';
@@ -8,7 +9,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { colorLabels } from './cellFormats.js';
@@ -84,9 +85,11 @@ export async function pickSheetColor(accessor: ServicesAccessor, owner: HTMLElem
 	const title = channel === 'border' ? localize({ bundle: 'ash.artifacts', key: 'borderColorTitle' }, 'Border color')
 		: channel === 'tab' ? localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color')
 			: channel === 'dropdown' ? localize({ bundle: 'ash.artifacts', key: 'sheetDropdownColor' }, 'Option color') : colorLabels[channel];
-	const dialog = store.add(createWorkbenchFormDialog(container, title, form, {
-		primaryButton: localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'),
-	}, accessor.get(IHostService)));
+	const dialog = store.add(new Dialog(container, title,
+		[localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'), localize('dialog.cancel', 'Cancel')],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+		}, accessor.get(IHostService))));
 	let color: string | undefined;
 	store.add(addDisposableListener(form, 'submit', event => {
 		event.preventDefault();

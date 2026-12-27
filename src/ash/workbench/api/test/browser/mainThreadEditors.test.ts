@@ -130,6 +130,7 @@ test('extension modal choices preserve labels, selection, cancellation and bound
 	using api = bridge([], async () => ({ confirmed: true }), [], {}, undefined, async options => {
 		assert.equal(options.message, 'Synchronize origin/main?');
 		assert.equal(options.severity, 'warning');
+		assert.ok(options.buttons);
 		assert.deepEqual(options.buttons.map(button => button.label), ['OK', "OK, Don't Show Again"]);
 		return { result: selection === undefined ? undefined : await options.buttons[selection].run({}) };
 	});

@@ -16,7 +16,7 @@ import { IEditorPartsService } from '../../../../browser/parts/editor/editorPart
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { createProviderRemoteWorkspaceUri } from '../../../../../platform/remote/common/remote.js';
-import { DialogsModel, IDialogsModel } from '../../../../common/dialogs.js';
+import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import type { EditorPartChangeEvent } from '../../../../services/editor/common/editorState.js';
@@ -35,7 +35,7 @@ import { CommandService } from '../../../../services/commands/common/commandServ
 import { BrowserEditor, CONTEXT_BROWSER_HAS_ERROR, CONTEXT_BROWSER_HAS_URL } from '../../electron-browser/browserEditor.js';
 import { CONTEXT_BROWSER_DEVTOOLS_OPEN } from '../../electron-browser/features/browserDevToolsFeature.js';
 import { ChatContextKeys } from '../../../chat/common/actions/chatContextKeys.js';
-import { DialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
+import { DialogResult, DialogSeverity, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import { IEditorGroupsService, type IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
@@ -67,7 +67,7 @@ suite('Browser Workbench page lifecycle', () => {
 		try {
 			setNlsMessages('zh-CN', chinese);
 			using f = fixture(); await f.views.initialize();
-			const dialogs = f.services.get(IDialogsModel);
+			const dialogs = f.dialogs;
 			const answered = promiseWithResolvers<unknown>();
 			f.service.respondToAuthentication = async (...args) => { answered.resolve(args); };
 			const event = { type: 'authenticationRequested' as const, targetId: id, requestId: 'one', origin: 'https://private.test', realm: 'Private area', isProxy: false, canRemember: true, storageFailed: false };
@@ -90,6 +90,66 @@ suite('Browser Workbench page lifecycle', () => {
 			await Promise.resolve();
 			assert.deepEqual([dialogs.dialogs.length, lateResponses], [0, 0]);
 		} finally { resetNlsResolver(); }
+	});
+
+	test('saving a password and picking a saved account return the chosen answers', async () => {
+		using f = fixture();
+		await f.views.initialize();
+		const site = { targetId: id, origin: 'https://example.test' };
+		const saved = promiseWithResolvers<unknown>();
+		const filled = promiseWithResolvers<unknown>();
+		f.service.respondToPasswordSave = async (...args) => { saved.resolve(args); };
+		f.service.respondToPasswordFill = async (...args) => { filled.resolve(args); };
+
+		f.events.fire({ ...site, type: 'passwordSaveRequested', requestId: 'save', username: 'reader', update: true });
+		const save = f.dialogs.dialogs[0]!;
+		assert.equal(save.request.kind, 'confirmation');
+		save.close({ button: DialogResult.Primary });
+		assert.deepEqual(await saved.promise, [id, 'save', true]);
+
+		f.events.fire({
+			...site, type: 'passwordFillRequested', requestId: 'fill', accounts: [
+				{ id: 'a', username: 'reader' }, { id: 'b', username: 'writer' },
+			]
+		});
+		const fill = f.dialogs.dialogs[0]!;
+		assert.equal(fill.request.kind, 'choice');
+		fill.close({ button: DialogResult.Primary, buttonIndex: 1 });
+		assert.deepEqual(await filled.promise, [id, 'fill', 'b']);
+	});
+
+	test('denying permission replies once, retiring browser requests sends no reply', async () => {
+		using f = fixture();
+		await f.views.initialize();
+		const site = { targetId: id, origin: 'https://example.test' };
+		const responses: unknown[] = [];
+		f.service.respondToPermission = async (...args) => { responses.push(args); };
+		f.service.respondToPasswordSave = async (...args) => { responses.push(args); };
+
+		f.events.fire({ ...site, type: 'permissionRequested', requestId: 'deny', permission: 'camera' });
+		const permission = f.dialogs.dialogs[0]!;
+		assert.equal(permission.request.kind, 'confirmation');
+		permission.cancel();
+		f.events.fire({ ...site, type: 'permissionRequested', requestId: 'retired', permission: 'camera' });
+		f.events.fire({ ...site, type: 'passwordSaveRequested', requestId: 'save', username: 'reader', update: false });
+		assert.equal(f.dialogs.dialogs.length, 2);
+		f.events.fire({ type: 'passwordRequestClosed', requestId: 'save', targetId: id });
+		f.events.fire({ type: 'permissionRequestClosed', requestId: 'retired', targetId: id });
+		await new Promise(resolve => setImmediate(resolve));
+		assert.equal(f.dialogs.dialogs.length, 0);
+		assert.deepEqual(responses, [[id, 'deny', false]]);
+	});
+
+	test('credential storage failures use the standard warning without asking for credentials again', async () => {
+		using f = fixture();
+		await f.views.initialize();
+		f.events.fire({ type: 'authenticationStorageFailed', targetId: id });
+		const dialog = f.dialogs.dialogs[0]!;
+		assert.equal(dialog.request.kind, 'message');
+		assert.equal(dialog.request.severity, DialogSeverity.Warning);
+		assert.match(dialog.request.message, /sign-in will continue without saving/);
+		assert.equal(dialog.request.primaryButton, 'OK');
+		dialog.close({ button: DialogResult.Primary });
 	});
 
 	test('new user pages resolve storage preferences, remote isolation and live backend trust', async () => {
@@ -509,7 +569,7 @@ function fixture() {
 		onDidChangeEditors: editorEvents.event,
 		groups: [{ inputs: f.groupInputs, closeEditor: (input: IResourceEditorInput) => f.closeEditor(input) }],
 	} as unknown as IEditorPart;
-	const dialogs = resources.add(new DialogsModel());
+	const dialogs = resources.add(new DialogService());
 	const telemetryEvents: Array<{ name: string; data: unknown; }> = [];
 	const telemetry = new NullTelemetryServiceShape();
 	telemetry.publicLog2 = (name, data) => { telemetryEvents.push({ name, data }); };
@@ -527,9 +587,9 @@ function fixture() {
 			get ambientConnection(): never { throw new Error('Unexpected connection acquisition'); },
 			onDidChangeConnections: Event.None, get connections() { return f.hosts; },
 			resolveConnection: resource => f.hosts.find(host => !host.isAmbient && host.authority === resource.authority),
-		} satisfies IAgentHostConnectionsService], [IDialogsModel, dialogs], [ITelemetryService, telemetry])));
+		} satisfies IAgentHostConnectionsService], [IDialogService, dialogs], [ITelemetryService, telemetry])));
 	const views = resources.add(services.createInstance(BrowserViewWorkbenchService));
-	return Object.assign(f, { [Symbol.dispose]: () => resources.dispose(), views, service, services, telemetryEvents, configuration });
+	return Object.assign(f, { [Symbol.dispose]: () => resources.dispose(), views, service, services, telemetryEvents, configuration, dialogs: dialogs.model });
 }
 
 import { IFileService } from '../../../../../platform/files/common/files.js';

@@ -1,6 +1,6 @@
 import { addDisposableListener, getActiveElement, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -9,12 +9,12 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IMemoriesService, Memory, MemoryScope, MemorySummary } from '../../../../platform/memories/common/memoriesService.js';
 import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createProjectFormDialog } from './projectFormDialog.js';
 import type { CatalogProjectDetails, CatalogProjectMemoryEditor } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 
 export type ProjectMemoryTarget =
@@ -84,15 +84,17 @@ export class ProjectMemoryDialog extends Disposable {
 		const memoryStatus = h(document, 'div', { className: 'ash-project-memory-status', properties: { hidden: true } });
 		appendIcon(Lxicon.memory, memoryStatus);
 		memoryStatus.append(statusText);
-		this.dialog = this._register(createProjectFormDialog(owner, localize('projects.projectMemories', 'Project memory'), form, {
-			extraClasses: ['ash-project-memory-dialog'],
-			primaryButton: localize('projects.saveMemory', 'Save'),
-			modal: nested,
-			shouldConfirmDiscard: () => this.dirty,
-			renderFooter: footer => footer.append(memoryStatus),
-		}, instantiation.getOptional(IHostService)));
-		this.save = this.dialog.getButton(FormDialogButton.Submit);
-		this.cancel = this.dialog.getButton(FormDialogButton.Cancel);
+		this.dialog = this._register(new Dialog(owner, localize('projects.projectMemories', 'Project memory'),
+			[localize('projects.saveMemory', 'Save'), localize('dialog.cancel', 'Cancel')],
+			createWorkbenchDialogOptions({
+				form, cancelId: 1, closeOnBackdropClick: true,
+				extraClasses: ['ash-projects-dialog', 'ash-project-memory-dialog'],
+				modal: nested,
+				confirmDiscard: { dialogService: instantiation.get(IDialogService), isDirty: () => this.dirty },
+				renderFooter: footer => footer.append(memoryStatus),
+			}, instantiation.getOptional(IHostService))));
+		this.save = this.dialog.getButton(0);
+		this.cancel = this.dialog.getButton(1);
 		this.picker = this._register(new SelectBox(pickerRow, {
 			options: [],
 			ariaLabel: localize('projects.savedMemories', 'Saved memories'),

@@ -5,7 +5,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import { DialogResult, type IDialogService, type IPromptDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
+import { DialogSeverity, type IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IConfirmationDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IMessageDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -55,6 +55,7 @@ test('Remote connection manager adds a credential-free target', async () => {
 	await operation;
 
 	assert.deepEqual(connections.saved, [BuildConnection]);
+	assert.equal(dialogs.messages.at(-1)?.severity, DialogSeverity.Info);
 	assert.equal(dialogs.messages.at(-1)?.message, 'Remote connection saved');
 });
 
@@ -148,6 +149,7 @@ test('Remote connection manager reports catalog mutation failures', async () => 
 	await enterText(quickInput, 3, '/srv/project');
 	await operation;
 
+	assert.equal(dialogs.messages.at(-1)?.severity, DialogSeverity.Error);
 	assert.equal(dialogs.messages.at(-1)?.detail, 'connection already exists');
 });
 
@@ -274,10 +276,9 @@ class TestDialogService implements IDialogService {
 	readonly confirmations: IConfirmationDialogOptions[] = [];
 	confirmResult = true;
 
-	async showMessage(options: IMessageDialogOptions): Promise<void> { this.messages.push(options); }
-	async info(): Promise<void> { }
-	async warn(): Promise<void> { }
-	async error(): Promise<void> { }
+	async info(message: string, detail?: string): Promise<void> { this.messages.push({ severity: DialogSeverity.Info, message, detail }); }
+	async warn(): Promise<void> { throw new Error('Unexpected warning'); }
+	async error(message: string, detail?: string): Promise<void> { this.messages.push({ severity: DialogSeverity.Error, message, detail }); }
 	async about(): Promise<void> { throw new Error('Unexpected about dialog'); }
 	async confirm(options: IConfirmationDialogOptions): Promise<{ confirmed: boolean; }> {
 		this.confirmations.push(options);

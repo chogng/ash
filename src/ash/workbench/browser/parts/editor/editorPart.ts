@@ -693,13 +693,20 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const title = localize('workbench.editorOpenFailure', 'Unable to open {0}', input.label || basename(input.resource));
 		const severity = openError?.forceSeverity === Severity.Warning ? DialogSeverity.Warning
 			: openError?.forceSeverity === Severity.Info ? DialogSeverity.Info : DialogSeverity.Error;
-		const actions = openError?.actions ?? [];
+		const actions = openError?.actions.filter(action => action.enabled) ?? [];
+		if (!actions.length) {
+			switch (severity) {
+				case DialogSeverity.Info: return this.dialogService.info(title, openError?.message);
+				case DialogSeverity.Warning: return this.dialogService.warn(title, openError?.message);
+				case DialogSeverity.Error: return this.dialogService.error(title, openError?.message);
+			}
+		}
 		const { result } = await this.dialogService.prompt({
 			title,
 			message: openError?.forceMessage ? openError.message : title,
 			detail: openError && !openError.forceMessage ? openError.message : undefined,
 			severity,
-			buttons: actions.filter(action => action.enabled).map(action => ({ label: action.label, run: () => action })),
+			buttons: actions.map(action => ({ label: action.label, run: () => action })),
 			cancelButton: localize('workbench.editorOpenDismiss', 'Dismiss'),
 		});
 		if (result) {

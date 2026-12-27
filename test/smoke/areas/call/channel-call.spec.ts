@@ -96,7 +96,7 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 		await command(alice, 'ash.collaboration.open');
 		await alice.getByRole('button', { name: 'Members and Permissions', exact: true }).click();
 		await alice.getByRole('option', { name: /^Bob/ }).click();
-		await alice.getByRole('option', { name: 'Change Role', exact: true }).click();
+		await alice.getByRole('dialog').getByRole('button', { name: 'Change Role', exact: true }).click();
 		await alice.getByRole('option', { name: 'Viewer', exact: true }).click();
 		await expect(peerCall.getByRole('button', { name: 'Unmute microphone', exact: true })).toBeDisabled({ timeout: 30_000 });
 		await expect(peerCall.getByRole('status')).toHaveText('Connected · Microphone off', { timeout: 30_000 });
@@ -108,8 +108,8 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 		await command(alice, 'ash.collaboration.open');
 		await alice.getByRole('button', { name: 'Members and Permissions', exact: true }).click();
 		await alice.getByRole('option', { name: /^Bob/ }).click();
-		await alice.getByRole('option', { name: 'Remove Member', exact: true }).click();
-		await alice.getByRole('option', { name: 'Revoke access for Bob', exact: true }).click();
+		await alice.getByRole('dialog').getByRole('button', { name: 'Remove Member', exact: true }).click();
+		await alice.getByRole('dialog').filter({ hasText: 'Revoke access for Bob?' }).getByRole('button', { name: 'Remove Member', exact: true }).click();
 		await expect(peerCall.getByRole('status')).toContainText('call access denied', { timeout: 30_000 });
 		await expect(peerCall.getByRole('list', { name: 'People in this call' })).toBeHidden();
 		await bob.screenshot({ path: testInfo.outputPath('peer-revoked.png') });
@@ -142,7 +142,7 @@ async function command(page: Page, commandId: string): Promise<void> {
 async function joinChannel(page: Page, url: string, credential: string): Promise<void> {
 	await command(page, 'ash.collaboration.open');
 	await page.getByRole('button', { name: 'Connect Channels', exact: true }).click();
-	await page.getByRole('option', { name: 'Join with Invitation', exact: true }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Join with Invitation', exact: true }).click();
 	const invitation = page.getByRole('textbox', { name: 'Join with Invitation', exact: true });
 	await invitation.fill(JSON.stringify({ serverUrl: url, credential })); await invitation.press('Enter');
 	await page.getByRole('treeitem', { name: 'engineering', exact: true }).click();

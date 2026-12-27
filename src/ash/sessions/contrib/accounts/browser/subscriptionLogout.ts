@@ -1,5 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
@@ -8,11 +8,12 @@ import { IAccountService, type Account, type AccountState } from '../../../../pl
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import type { ModelProviderCredentialStatus } from '../../../../platform/models/common/agentModels.js';
 import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '../../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { disconnectAccount, isSubscriptionConnection } from './accountConnections.js';
 
@@ -52,6 +53,7 @@ function sameAccount(left: LogoutTarget, right: LogoutTarget): boolean {
 export class SubscriptionLogout extends Disposable {
 	private readonly available;
 	private readonly active = this._register(new MutableDisposable<Dialog>());
+	private pendingLogout: LogoutTarget | undefined;
 	private targets: readonly LogoutTarget[] = [];
 	private state: AccountState | undefined;
 	private generation = 0;
@@ -60,6 +62,7 @@ export class SubscriptionLogout extends Disposable {
 		@IAccountService private readonly accounts: IAccountService,
 		@ISessionPrimaryProviderServices private readonly primary: ISessionProviderServices,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@IDialogService private readonly dialogs: IDialogService,
 		@ILayoutService private readonly layout: ILayoutService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
 		@IHostService private readonly hostService: IHostService,
@@ -99,6 +102,8 @@ export class SubscriptionLogout extends Disposable {
 	}
 
 	private update(targets: readonly LogoutTarget[]): void {
+		const pending = this.pendingLogout;
+		if (pending && !targets.some(target => sameAccount(pending, target))) this.pendingLogout = undefined;
 		// Each successful logout can publish a new account list before the batch finishes.
 		if (this.active.value && !this.active.value.formBusy && this.targets.some(previous => !targets.some(target => sameAccount(previous, target)))) {
 			this.active.clear();
@@ -107,9 +112,44 @@ export class SubscriptionLogout extends Disposable {
 		this.available.set(targets.length > 0);
 	}
 
+	private async disconnect(target: LogoutTarget): Promise<boolean> {
+		try {
+			await disconnectAccount(target.account, this.accounts, this.primary.models);
+		} catch {
+			return false;
+		}
+		if (!this.isDisposed) this.update(this.targets.filter(current => !sameAccount(current, target)));
+		return true;
+	}
+
 	private async show(): Promise<void> {
 		const targets = this.targets;
-		if (!targets.length || this.active.value) return;
+		if (!targets.length || this.active.value || this.pendingLogout) return;
+		const title = localize('sessions.accountMenu.confirmLogOut', 'Log out?');
+		const primaryButton = localize('sessions.accountMenu.confirm', 'Log out');
+		if (targets.length === 1) {
+			const target = this.pendingLogout = targets[0];
+			const { account } = target;
+			const identity = account === 'kimi-desktop' ? undefined : account.email || account.displayName || account.accountId;
+			let detail: string | undefined;
+			try {
+				while (!this.isDisposed && this.pendingLogout === target) {
+					const { confirmed } = await this.dialogs.confirm({
+						title, primaryButton, destructive: true, detail,
+						message: identity ? `${target.title} · ${identity}` : target.title,
+					});
+					if (!confirmed || this.isDisposed || this.pendingLogout !== target) return;
+					if (await this.disconnect(target)) {
+						if (!this.isDisposed) void this.refresh();
+						return;
+					}
+					detail = localize('sessions.account.disconnectFailed', 'Could not disconnect {0}. Try again.', target.title);
+				}
+			} finally {
+				if (this.pendingLogout === target) this.pendingLogout = undefined;
+			}
+			return;
+		}
 		using store = new DisposableStore();
 		const container = this.layout.activeContainer;
 		const document = container.ownerDocument;
@@ -121,20 +161,20 @@ export class SubscriptionLogout extends Disposable {
 			if (account !== 'kimi-desktop') {
 				content.append(h(document, 'span', { className: 'identity' }, account.email || account.displayName || account.accountId));
 			}
-			boxes.set(target, new Checkbox(choices, { ...defaultCheckboxStyles, content, checked: targets.length === 1 }));
+			boxes.set(target, new Checkbox(choices, { ...defaultCheckboxStyles, content, checked: false }));
 		}
 		const error = h(document, 'div', { attributes: { role: 'alert' } });
 		const form = h(document, 'form', { className: 'ash-subscription-logout' }, choices, error);
-		const dialog = this.active.value = createWorkbenchFormDialog(container, localize('sessions.accountMenu.confirmLogOut', 'Log out?'), form, {
-			primaryButton: localize('sessions.accountMenu.confirm', 'Log out'),
-		}, this.hostService);
+		const dialog = this.active.value = new Dialog(container, title, [primaryButton, localize('dialog.cancel', 'Cancel')], createWorkbenchDialogOptions({
+			form, cancelId: 1,
+		}, this.hostService));
 		store.add(this.contextKeys.createScoped(dialog.domNode)).createKey('sessionsActivityBarFocused', true);
 		const hint = this.accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.SessionsActivityBar);
 		if (hint) dialog.domNode.setAttribute('aria-description', hint);
-		const submit = dialog.getButton(FormDialogButton.Submit);
+		const submit = dialog.getButton(0);
 		submit.presentation = 'danger';
 		const selection = () => [...boxes].filter(([, box]) => box.checked).map(([target]) => target);
-		submit.enabled = selection().length > 0;
+		submit.enabled = false;
 		store.add(addDisposableListener(choices, 'change', () => {
 			submit.enabled = selection().length > 0;
 			error.textContent = '';
@@ -148,15 +188,8 @@ export class SubscriptionLogout extends Disposable {
 			const failures: string[] = [];
 			for (const target of selected) {
 				if (dialog.isDisposed) return;
-				try {
-					await disconnectAccount(target.account, this.accounts, this.primary.models);
-				} catch {
-					failures.push(target.title);
-					continue;
-				}
-				if (dialog.isDisposed) return;
-				boxes.deleteAndDispose(target);
-				this.update(this.targets.filter(current => !sameAccount(current, target)));
+				if (!await this.disconnect(target)) failures.push(target.title);
+				else if (!dialog.isDisposed) boxes.deleteAndDispose(target);
 			}
 			if (dialog.isDisposed) return;
 			if (selected.length > failures.length) void this.refresh();

@@ -2,6 +2,7 @@ import { closeModal, registerModalDismissal, showModal } from './modal.js';
 import './dialog.css';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement } from '../../dom.js';
 import { StandardKeyboardEvent } from '../../keyboardEvent.js';
+import { type CancellationToken, CancellationTokenSource } from '../../../common/cancellation.js';
 import { onUnexpectedError } from '../../../common/errors.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import { suspendWindowDrag } from '../../window.js';
@@ -44,15 +45,6 @@ export interface IDialogStyles {
 	readonly textLinkForeground: string | undefined;
 }
 
-interface IDialogCloseConfirmation {
-	readonly shouldConfirm: () => boolean;
-	readonly message: string;
-	readonly detail?: string;
-	readonly confirmButton: string;
-	readonly cancelButton: string;
-	readonly confirmPresentation?: ButtonPresentation;
-}
-
 /** The base widget owns dismissal and standard controls; hosts render custom content. */
 export interface IDialogOptions {
 	readonly modal?: boolean;
@@ -60,9 +52,7 @@ export interface IDialogOptions {
 	/** Mount this form as the body. The first action submits it natively without closing the dialog. */
 	readonly form?: HTMLFormElement;
 	/** Approves user-initiated dismissal. Programmatic disposal always closes the dialog. */
-	readonly canClose?: () => boolean | Promise<boolean>;
-	/** Checked after canClose allows dismissal. The dialog owns the confirmation lifetime. */
-	readonly confirmClose?: IDialogCloseConfirmation;
+	readonly canClose?: (token: CancellationToken) => boolean | Promise<boolean>;
 	readonly cancelId?: number;
 	readonly detail?: string;
 	readonly detailElement?: HTMLElement;
@@ -116,11 +106,10 @@ export class Dialog extends Disposable {
 	private shown = false;
 	private visible = false;
 	private dragSuspension?: IDisposable;
-	private closePending = false;
-	private closeConfirmation: Dialog | undefined;
+	private closePending: CancellationTokenSource | undefined;
 	private focusToReturn: HTMLElement | undefined;
 
-	constructor(private readonly container: HTMLElement, message: string, buttons: string[] | undefined, private readonly options: IDialogOptions) {
+	constructor(container: HTMLElement, message: string, buttons: string[] | undefined, private readonly options: IDialogOptions) {
 		super();
 		const ownerDocument = container.ownerDocument;
 		const element = h(ownerDocument, 'dialog');
@@ -202,7 +191,7 @@ export class Dialog extends Disposable {
 					inputBoxStyles: options.inputBoxStyles,
 					type: inputOptions.type,
 					placeholder: inputOptions.placeholder,
-					presentation: 'field',
+					presentation: options.layout === 'form' ? 'form' : 'field',
 					ariaLabel: inputOptions.placeholder ?? localize('dialog.inputNumber', '{0}, field {1}', message, index + 1),
 				}));
 				input.value = inputOptions.value ?? '';
@@ -375,7 +364,7 @@ export class Dialog extends Disposable {
 
 	private activateButton(index: number): void {
 		const run = this.options.buttonOptions?.[index]?.run;
-		if (index === this.options.cancelId && (this.options.canClose || this.options.confirmClose)) {
+		if (index === this.options.cancelId && this.options.canClose) {
 			void this.requestClose();
 		} else if (run) {
 			run();
@@ -386,43 +375,18 @@ export class Dialog extends Disposable {
 
 	public async requestClose(): Promise<void> {
 		if (!this.resolve || this.options.disableCloseAction || this.formBusy || this.closePending) return;
-		this.closePending = true;
+		using pending = new CancellationTokenSource();
+		this.closePending = pending;
 		try {
-			const allowed = this.options.canClose?.() ?? true;
+			const allowed = this.options.canClose?.(pending.token) ?? true;
+			if (typeof allowed !== 'boolean') this.element.classList.add('ash-dialog-confirming-close');
 			if (!(typeof allowed === 'boolean' ? allowed : await allowed) || !this.resolve || this.formBusy) return;
-			const confirmation = this.options.confirmClose;
-			if (confirmation?.shouldConfirm() && !await this.confirmDismissal(confirmation)) return;
 			this.finish(this.options.cancelId ?? 0);
 		} catch (error) {
 			onUnexpectedError(error);
 		} finally {
-			this.closePending = false;
-		}
-	}
-
-	private async confirmDismissal(confirmation: IDialogCloseConfirmation): Promise<boolean> {
-		const dialog = new Dialog(this.container, confirmation.message, [confirmation.confirmButton, confirmation.cancelButton], {
-			buttonStyles: this.options.buttonStyles,
-			checkboxStyles: this.options.checkboxStyles,
-			inputBoxStyles: this.options.inputBoxStyles,
-			dialogStyles: this.options.dialogStyles,
-			layout: this.options.form ? 'form' : this.options.layout,
-			extraClasses: ['ash-dialog-close-confirmation'],
-			detail: confirmation.detail,
-			buttonOptions: [{ presentation: confirmation.confirmPresentation }, { presentation: 'secondary' }],
-			cancelId: 1,
-			focusCancelButton: true,
-			disableCloseButton: true,
-			disableDefaultAction: true,
-		});
-		this.closeConfirmation = dialog;
-		this.element.classList.add('ash-dialog-confirming-close');
-		try {
-			return (await dialog.show()).button === 0;
-		} finally {
 			this.element.classList.remove('ash-dialog-confirming-close');
-			this.closeConfirmation = undefined;
-			dialog.dispose();
+			this.closePending = undefined;
 		}
 	}
 
@@ -472,7 +436,7 @@ export class Dialog extends Disposable {
 		const resolve = this.resolve;
 		if (!resolve) return;
 		this.resolve = undefined;
-		this.closeConfirmation?.dispose();
+		this.closePending?.cancel();
 		const result: IDialogResult = {
 			button,
 			...(this.checkbox ? { checkboxChecked: this.checkbox.checked } : {}),

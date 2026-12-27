@@ -1,4 +1,5 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
@@ -15,7 +16,7 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { rangeLabel } from './ruleLabels.js';
 import { maxDropdownOptions, type SheetDropdown } from '../common/sheetDropdowns.js';
@@ -77,9 +78,11 @@ export async function editDropdownOptions(accessor: ServicesAccessor, owner: HTM
 	const error = h(doc, 'div', { attributes: { role: 'alert' } });
 	const footer = h(doc, 'div', { className: 'ash-sheet-dropdown-add' });
 	form.append(range, toggles, presets, options, footer, error);
-	const dialog = store.add(createWorkbenchFormDialog(container, dropdownLabel, form, {
-		primaryButton: localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'),
-	}, accessor.get(IHostService)));
+	const dialog = store.add(new Dialog(container, dropdownLabel,
+		[localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'), localize('dialog.cancel', 'Cancel')],
+		createWorkbenchDialogOptions({
+			form, cancelId: 1,
+		}, accessor.get(IHostService))));
 	const original = () => list.options.map(option => ({ ...option, original: option.label }));
 	let draft: DraftOption[] = original();
 	const customEdit = () => { preset.value = '-1'; error.textContent = ''; };

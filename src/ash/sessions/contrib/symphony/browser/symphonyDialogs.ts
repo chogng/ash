@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -8,11 +9,11 @@ import { Disposable, DisposableStore, MutableDisposable } from '../../../../base
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IGitHubService } from '../../../../platform/github/common/githubService.js';
 import type { SymphonyAutomation, SymphonyConversation, SymphonyIssueEditor, SymphonyIssueTarget, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
@@ -36,6 +37,7 @@ export class SymphonyDialogs extends Disposable {
 		@IGitHubService private readonly github: IGitHubService,
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 		@IHostService private readonly hostService: IHostService,
+		@IDialogService private readonly dialogService: IDialogService,
 	) { super(); }
 
 	private field(container: HTMLElement, title: string): HTMLLabelElement {
@@ -67,13 +69,13 @@ export class SymphonyDialogs extends Disposable {
 		});
 		form.append(error);
 		const secondary = content.secondary;
-		const dialog = resources.add(createWorkbenchFormDialog(host, title, form, {
-			primaryButton: content.primary.label,
-			secondaryButton: secondary && { label: secondary.label, run: () => void perform(secondary.run) },
-			shouldConfirmDiscard: () => !saved && content.dirty(),
-		}, this.hostService));
-		const primary = dialog.getButton(FormDialogButton.Submit);
-		const dispatch = secondary && dialog.getButton(FormDialogButton.Secondary);
+		const dialog = resources.add(new Dialog(host, title, [content.primary.label, localize('dialog.cancel', 'Cancel'), ...(secondary ? [secondary.label] : [])], createWorkbenchDialogOptions({
+			form, cancelId: 1,
+			buttonOptions: secondary ? [undefined, undefined, { run: () => void perform(secondary.run) }] : undefined,
+			confirmDiscard: { dialogService: this.dialogService, isDirty: () => !saved && content.dirty() },
+		}, this.hostService)));
+		const primary = dialog.getButton(0);
+		const dispatch = secondary && dialog.getButton(2);
 		const update = () => {
 			dialog.formBusy = !!busy;
 			primary.enabled = content.valid();

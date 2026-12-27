@@ -18,12 +18,13 @@ import { ServiceCollection } from '../../../../../platform/instantiation/common/
 import '../../../path/browser/pathService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { ConfirmResult, DialogResult, DialogSeverity, type IDialogService, IFileDialogService, type IInputDialogOptions, type IMessageDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
+import { ConfirmResult, DialogResult, DialogSeverity, type IDialogService, IFileDialogService, type IInputDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { HTMLFileSystemProvider } from '../../../../../platform/files/browser/htmlFileSystemProvider.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../../platform/files/common/files.js';
 import type { IQuickInputService, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { openPickedFolder } from '../../browser/abstractFileDialogService.js';
 import { FileDialogService } from '../../browser/fileDialogService.js';
 import { DialogService } from '../../common/dialogService.js';
 import type { IWebWorkspaceClient } from '../../../workspaces/browser/appServerWebWorkspaceClient.js';
@@ -323,6 +324,37 @@ test('server folder dialog selects folders across directory navigation', async (
 	assert.ok(shown[3]?.includes('Done (2)'));
 });
 
+test('opening a folder blocked by an active request explains why the workspace stayed open', async () => {
+	using dialogs = new DialogService();
+	const host = new TestHostService();
+	host.openWindow = async () => { throw new Error('Finish the active request'); };
+	const shown = new Promise<void>(resolve => Event.once(dialogs.onWillShowDialog)(resolve));
+	const opening = openPickedFolder(URI.file('/work'), host, () => dialogs);
+	await shown;
+	const item = dialogs.model.dialogs[0]!;
+	assert.equal(item.request.kind, 'message');
+	assert.equal(item.request.severity, DialogSeverity.Info);
+	assert.match(item.request.message, /Finish the active request/);
+	assert.match(item.request.detail!, /kept unchanged/);
+	item.cancel();
+	await opening;
+});
+
+test('opening a file without a workspace shows a warning before asking for a selection', async () => {
+	using dialogs = new DialogService();
+	const service = createFileDialogService({
+		kind: 'server', client: {} as IWebWorkspaceClient, workspaceRoot: () => undefined,
+		quickInput: () => assert.fail('Unexpected picker'), fileService: () => assert.fail('Unexpected file access'),
+	}, () => dialogs);
+	const opening = service.showOpenDialog({ canSelectFiles: true });
+	const item = dialogs.model.dialogs[0]!;
+	assert.equal(item.request.kind, 'message');
+	assert.equal(item.request.severity, DialogSeverity.Warning);
+	assert.equal(item.request.message, 'Open a folder to choose a file.');
+	item.cancel();
+	assert.equal(await opening, undefined);
+});
+
 test('browser Save As applies the chosen filter and custom dialog labels', async () => {
 	const messages: string[] = [];
 	let inputs = 0;
@@ -332,7 +364,7 @@ test('browser Save As applies the chosen filter and custom dialog labels', async
 			assert.equal(options.primaryButton, 'Write');
 			return { confirmed: true, values: [inputs++ === 0 ? 'report.txt' : 'report.md'] };
 		},
-		showMessage: async (options: { message: string; }) => { messages.push(options.message); },
+		error: async (message: string) => { messages.push(message); },
 	} as unknown as IDialogService;
 	const service = createFileDialogService({
 		kind: 'server', client: {} as IWebWorkspaceClient,
@@ -342,7 +374,7 @@ test('browser Save As applies the chosen filter and custom dialog labels', async
 	}, () => dialogs);
 	assert.deepEqual(await service.showSaveDialog({ title: 'Export', saveLabel: 'Write', defaultUri: URI.file('/work/report.md'), filters: [{ name: 'Markdown', extensions: ['md'] }] }), URI.file('/work/report.md'));
 	assert.equal(inputs, 2);
-	assert.equal(messages.length, 1);
+	assert.deepEqual(messages, ['Choose a file name matching the selected file types.']);
 	await assert.rejects(service.showOpenDialog({ canSelectFiles: true, availableFileSystems: ['other'] }), /file scheme only/);
 });
 
@@ -400,7 +432,7 @@ test('server Save As rejects Windows aliases before touching disk and accepts th
 	const checked: string[] = [];
 	const dialogs = {
 		input: async () => ({ confirmed: true, values: [names.shift()!] }),
-		showMessage: async (options: IMessageDialogOptions) => { messages.push(options.message); },
+		error: async (message: string) => { messages.push(message); },
 	} as unknown as IDialogService;
 	const service = createFileDialogService({
 		kind: 'server', client: {} as IWebWorkspaceClient, workspaceRoot: () => URI.parse('file:///C:/work'),
