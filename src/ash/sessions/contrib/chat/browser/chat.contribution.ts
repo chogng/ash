@@ -1,4 +1,4 @@
-import { registerLibraryPage } from '../../../browser/ui/libraryPage.js';
+import { registerLibraryPage } from '../../library/browser/libraryPage.js';
 import { ChatsPage } from './chatsPage.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';

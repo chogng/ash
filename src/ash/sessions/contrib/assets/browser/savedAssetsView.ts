@@ -24,7 +24,7 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { CatalogFilterToolbar } from '../../../browser/ui/catalogFilterToolbar.js';
 import { createCatalogMenuButton } from '../../../browser/ui/catalogPage.js';
-import { LibraryCardWidget, type LibraryCardOptions } from '../../../browser/ui/libraryCardWidget.js';
+import { LibraryCardWidget, type LibraryCardOptions } from '../../library/browser/libraryCardWidget.js';
 import { bindAssetCardActions } from './assetCardActions.js';
 import { AssetCollectionsView } from './assetCollectionsView.js';
 import { ISavedAssets, artifactAssetSnapshot, type AssetCollection, type SavedAsset, type ArtifactAsset } from './savedAssets.js';

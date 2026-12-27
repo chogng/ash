@@ -24,7 +24,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactsPage, registerArtifactCatalogActions } from './artifactsPage.js';
-import { registerLibraryPage } from '../../../browser/ui/libraryPage.js';
+import { registerLibraryPage } from '../../library/browser/libraryPage.js';
 import { openLibraryCommand } from '../../library/common/library.js';
 import { ArtifactWorkspaceHost } from './artifactWorkspaceHost.js';
 import { ArtifactEditor } from './artifactEditor.js';

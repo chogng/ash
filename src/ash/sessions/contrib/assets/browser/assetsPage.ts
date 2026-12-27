@@ -4,8 +4,8 @@ import { localize, localize2 } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { LibraryCatalogToolbar, registerLibraryCatalog } from '../../../browser/ui/libraryCatalogToolbar.js';
-import type { ILibraryPage, LibraryPageHost } from '../../../browser/ui/libraryPage.js';
+import { LibraryCatalogToolbar, registerLibraryCatalog } from '../../library/browser/libraryCatalogToolbar.js';
+import type { ILibraryPage, LibraryPageHost } from '../../library/browser/libraryPage.js';
 import { SavedAssetsView } from './savedAssetsView.js';
 
 const filterId = 'sessions.assets.filterMenu';

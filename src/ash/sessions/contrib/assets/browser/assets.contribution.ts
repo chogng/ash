@@ -1,4 +1,4 @@
-import { registerLibraryPage } from '../../../browser/ui/libraryPage.js';
+import { registerLibraryPage } from '../../library/browser/libraryPage.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { ArtifactAssetAccess, IArtifactAssetAccess } from './artifactAssetAccess.js';
 import { registerAssetCardActions } from './assetCardActions.js';

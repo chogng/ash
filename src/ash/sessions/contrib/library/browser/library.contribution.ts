@@ -18,8 +18,8 @@ import { EditorInputCapabilities } from '../../../../workbench/common/editor.js'
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { entryOpenOptions, IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { registerLibraryLayoutActions } from '../../../browser/ui/libraryCatalogToolbar.js';
-import { getLibraryPages } from '../../../browser/ui/libraryPage.js';
+import { registerLibraryLayoutActions } from './libraryCatalogToolbar.js';
+import { getLibraryPages } from './libraryPage.js';
 import { libraryActivityContext, openLibraryCommand, showLibraryCommand } from '../common/library.js';
 import { LibraryView } from './libraryView.js';
 

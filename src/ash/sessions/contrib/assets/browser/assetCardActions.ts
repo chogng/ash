@@ -4,7 +4,7 @@ import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { registerLibraryCardMenu } from '../../../browser/ui/libraryCardWidget.js';
+import { registerLibraryCardMenu } from '../../library/browser/libraryCardWidget.js';
 
 const commands = {
 	pin: { id: 'sessions.assets.pin', title: localize2('sessions.assets.pin', 'Pin'), icon: Lxicon.pin },

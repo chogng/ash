@@ -401,11 +401,14 @@ test('Shared canvas does not depend on Artifacts modes or Sessions composition',
 
 test('Library hosts independently registered pages and Assets owns the editor panel', () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
+	const registry = join(contributions, 'library/browser/libraryPage.ts');
+	const libraryApi = new Set([registry, join(contributions, 'library/browser/libraryCardWidget.ts'), join(contributions, 'library/browser/libraryCatalogToolbar.ts')]);
 	const violations: string[] = [];
 	for (const name of ['library', 'assets']) {
 		const root = join(contributions, name);
 		for (const file of productionTypeScriptFiles(root)) {
 			for (const target of localImports(file)) {
+				if (name === 'assets' && libraryApi.has(target)) continue;
 				if (target.startsWith(contributions + sep) && !target.startsWith(root + sep)) {
 					violations.push(sourceName(file) + ' -> ' + sourceName(target));
 				}
@@ -414,7 +417,6 @@ test('Library hosts independently registered pages and Assets owns the editor pa
 	}
 	assert.deepEqual(violations, []);
 
-	const registry = join(sourceRoot, 'sessions/browser/ui/libraryPage.ts');
 	assert.ok(localImports(join(contributions, 'library/browser/libraryView.ts')).includes(registry));
 	for (const [owner, page] of [['artifact', 'artifactsPage'], ['chat', 'chatsPage'], ['assets', 'assetsPage']]) {
 		const browser = join(contributions, owner, 'browser');

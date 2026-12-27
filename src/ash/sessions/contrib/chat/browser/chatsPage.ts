@@ -10,7 +10,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import type { ILibraryPage, LibraryPageHost } from '../../../browser/ui/libraryPage.js';
+import type { ILibraryPage, LibraryPageHost } from '../../library/browser/libraryPage.js';
 import { RecentChats } from '../../projects/browser/views/projectRecents.js';
 import './chatsPage.css';
 

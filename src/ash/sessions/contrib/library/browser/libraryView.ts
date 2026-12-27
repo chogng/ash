@@ -11,7 +11,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
-import { getLibraryPages, type ILibraryPage, type LibraryLayout, type LibraryPageDescriptor, type LibraryPageHost } from '../../../browser/ui/libraryPage.js';
+import { getLibraryPages, type ILibraryPage, type LibraryLayout, type LibraryPageDescriptor, type LibraryPageHost } from './libraryPage.js';
 import './library.css';
 
 const views = new WeakMap<Element, LibraryView>();

@@ -17,7 +17,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { readArtifactSessionBindings, removeArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { artifactNameMaxLength, isArtifactName } from '../common/artifactWorkspace.js';
-import { registerLibraryCardMenu } from '../../../browser/ui/libraryCardWidget.js';
+import { registerLibraryCardMenu } from '../../library/browser/libraryCardWidget.js';
 import { artifactCardId } from './artifactCatalog.js';
 import { ArtifactFolders } from './artifactFolders.js';
 import { IArtifactPinService } from './artifactPinService.js';

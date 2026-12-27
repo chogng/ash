@@ -1,13 +1,13 @@
-import { ActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
-import { SegmentedControl } from '../../../base/browser/ui/segmentedControl/segmentedControl.js';
-import { autorun } from '../../../base/common/observable.js';
-import { Lxicon } from '../../../base/common/lxicons.js';
-import { localize2, type ILocalizedString } from '../../../nls.js';
-import { MenusRegistry, SubmenuItemAction, type MenuId } from '../../../platform/actions/common/actions.js';
-import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
-import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
-import { CatalogFilterToolbar, registerCatalogFilter, type FilterOptions } from './catalogFilterToolbar.js';
+import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
+import { autorun } from '../../../../base/common/observable.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { localize2, type ILocalizedString } from '../../../../nls.js';
+import { MenusRegistry, SubmenuItemAction, type MenuId } from '../../../../platform/actions/common/actions.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { CatalogFilterToolbar, registerCatalogFilter, type FilterOptions } from '../../../browser/ui/catalogFilterToolbar.js';
 import type { LibraryPageHost } from './libraryPage.js';
 
 const commands = {
