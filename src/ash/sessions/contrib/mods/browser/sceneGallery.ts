@@ -2,10 +2,10 @@ import type { ThemeScope } from './themeRecipe.js';
 import { selectScene, type CoverageChoice, type SceneSelection, type ThemeChoice } from './themeCatalog.js';
 import { ComposerBand } from './composerBand.js';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
-import { GridColumnLayout, VirtualGrid } from '../../../../base/browser/ui/list/virtualGrid.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { GridColumnLayout, GridVirtualizer } from '../../../../base/common/virtualizer.js';
 import { localize } from '../../../../nls.js';
 import type { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { isSceneCoverage, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
@@ -85,7 +85,7 @@ export class SceneGallery extends ComposerBand {
 		const buttons = new Map<GalleryScene, { button: HTMLButtonElement; lifetime: DisposableStore; }>();
 		const renamed = new Map<GalleryScene, string>();
 		const columns = new GridColumnLayout();
-		const virtualGrid = new VirtualGrid(columns);
+		const virtualizer = new GridVirtualizer(columns);
 		const virtual = items.length > 32;
 		const tileWidth = 72;
 		let current: GalleryScene | undefined;
@@ -244,7 +244,7 @@ export class SceneGallery extends ComposerBand {
 			if (virtual) {
 				const gap = parseFloat(getWindow(grid).getComputedStyle(grid).columnGap) || 0;
 				columns.setColumns(count, tileWidth, gap);
-				({ start, end } = virtualGrid.visibleColumns(Math.abs(grid.scrollLeft), grid.clientWidth, 2));
+				({ start, end } = virtualizer.visibleColumns(Math.abs(grid.scrollLeft), grid.clientWidth, 2));
 			}
 			const visible = new Set(items.slice(start + offset, end + offset));
 			if (active && (active !== inherit || !offset) && buttons.has(active)) visible.add(active);
