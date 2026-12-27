@@ -571,9 +571,8 @@ test('Code sidebar groups and counts project conversations without reading proje
 		new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, hoverService);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const projectButton = list.domNode.querySelector<HTMLButtonElement>('[data-project-id="release"] .ash-sessions-list-section-toggle')!;
-	const emptyRow = () => list.domNode.querySelector('.ash-sessions-list-project-empty');
 	const assertProjectConversations = (count: number, label: string) => {
-		assert.equal(list.domNode.querySelectorAll('[data-parent-project-id="release"][data-row-order-id]').length, count);
+		assert.equal(list.domNode.querySelectorAll('[data-parent-project-id="release"]').length, count);
 		assert.ok(typeof projectHover === 'function');
 		const hover = projectHover(CancellationToken.None);
 		assert.ok(hover && typeof hover !== 'string');
@@ -603,7 +602,6 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.equal(projectStatus(projectButton), '');
 	assert.equal(projectButton.querySelector('.ash-sessions-list-project-status'), null);
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
-	assert.equal(emptyRow(), null);
 	pendingArchives.set(new Set(['member']), undefined);
 	assert.equal(member('recent'), null);
 	assertProjectConversations(0, '0 sessions');
@@ -611,18 +609,14 @@ test('Code sidebar groups and counts project conversations without reading proje
 	sessionsChanged.fire();
 	pendingArchives.set(new Set(), undefined);
 	assertProjectConversations(0, '0 sessions');
-	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
-	assert.equal(emptyRow()?.textContent, 'No sessions in this project');
-	assert.equal(emptyRow()?.closest('[role="treeitem"]')?.getAttribute('aria-disabled'), 'true');
+	assert.equal(projectButton.hasAttribute('aria-expanded'), false);
+	assert.equal(projectButton.closest('[role="treeitem"]')?.hasAttribute('aria-expanded'), false);
 	projectButton.click();
-	assert.equal(projectButton.getAttribute('aria-expanded'), 'false');
-	assert.equal(emptyRow(), null);
-	projectButton.click();
-	assert.equal(emptyRow()?.textContent, 'No sessions in this project');
+	assert.equal(projectButton.hasAttribute('aria-expanded'), false);
 	currentSession = session;
 	sessionsChanged.fire();
 	assertProjectConversations(1, '1 session');
-	assert.equal(emptyRow(), null);
+	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
 	assert.deepEqual(listRequests, [[]]);
 	assert.equal(detailReads, 0);
 });
@@ -1031,6 +1025,7 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	assert.equal(dom.window.document.activeElement, project());
 	project().click();
 	assertCurrent(projectChat());
+	assert.equal(project().getAttribute('aria-expanded'), 'true');
 	const filed = { ...active, sessionId: 'draft' };
 	const grouped = catalog(filed, 'Research');
 	snapshot.set({ ...grouped, sections: [...grouped.sections, { key: 'group:writing', rows: [filed], projects: [] }] }, undefined);
@@ -1046,8 +1041,9 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	listModel.setGrouping('chat', 'projects');
 	assertCurrent(inGroup());
 	snapshot.set(catalog(row, 'New project name', updatedAt.getTime(), []), undefined);
-	assert.equal(project().getAttribute('aria-expanded'), 'true');
-	assert.equal(list.domNode.querySelector('.ash-sessions-list-project-empty')?.textContent, 'No chats in this project');
+	assert.equal(project().hasAttribute('aria-expanded'), false);
+	assert.equal(project().closest('[role="treeitem"]')?.hasAttribute('aria-expanded'), false);
+	assert.equal(list.domNode.querySelector('[data-parent-project-id="research"]'), null);
 	assert.deepEqual([...preview(project()).children].slice(1).map(child => child.textContent), ['Project notes', '0 chats']);
 });
 

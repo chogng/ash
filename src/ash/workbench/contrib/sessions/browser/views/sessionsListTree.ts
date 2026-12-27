@@ -77,7 +77,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			expandOnlyOnTwistieClick: true,
 			accessibilityProvider: {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
-				isDisabled: element => element.template === 'placeholder' || undefined,
 			},
 			dnd,
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',

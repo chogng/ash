@@ -497,8 +497,8 @@ export class SessionPlaceholderTemplate {
 	readonly domNode: HTMLElement;
 	readonly button = undefined;
 
-	constructor(document: Document, status: boolean) {
-		this.domNode = h(document, 'p', { className: status ? 'ash-sessions-empty' : 'ash-sessions-list-project-empty' });
+	constructor(document: Document) {
+		this.domNode = h(document, 'p', { className: 'ash-sessions-empty' });
 	}
 
 	renderCollapse(): void { }

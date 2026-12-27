@@ -72,7 +72,10 @@
 .ash-sessions-list-tree
 	.ash-tree-row:has([data-parent-project-id])
 	.ash-tree-indent {
-	inset-inline-start: calc(var(--ash-toolbar-actionSize) / 2);
+	/* Center the guide on the sidebar navigation icons, including the button border. */
+	inset-inline-start: calc(
+		var(--ash-strokeThickness) + var(--ash-sessions-sidebar-row-height) / 2
+	);
 }
 
 .ash-sessions-list-tree .ash-tree-contents {
@@ -83,30 +86,11 @@
 	margin-block-start: var(--ash-spacing-size20);
 }
 
-.ash-sessions-list-tree
-	.ash-tree-row:has(
-		.ash-sessions-list-project-empty,
-		.ash-sessions-list-row[data-parent-project-id]
-	) {
+.ash-sessions-list-tree .ash-tree-row:has([data-parent-project-id]) {
 	/* Reserve the leading inset for the project guide. */
 	--ash-list-row-padding-start: calc(
 		var(--ash-toolbar-actionSize) + var(--ash-spacing-size60)
 	);
-}
-
-.ash-sessions-list-tree .ash-tree-row:has(.ash-sessions-list-project-empty) {
-	--ash-list-style-list-hover-background: transparent;
-}
-
-.ash-sessions-list-project-empty {
-	display: flex;
-	align-items: center;
-	min-height: var(--ash-sessions-sidebar-row-height);
-	margin: 0;
-	padding: var(--ash-sessions-sidebar-item-inset);
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-label1);
-	overflow-wrap: anywhere;
 }
 
 .ash-sessions-list-section-row[data-tree-depth="1"]:not([data-index="0"]) {
@@ -341,6 +325,8 @@
 	font-size: inherit;
 }
 
+.ash-sessions-list-section-toggle:not([aria-expanded])
+	.ash-sessions-list-project-icon,
 .ash-sessions-list-project-icon.loading > .ash-icon {
 	display: none;
 }

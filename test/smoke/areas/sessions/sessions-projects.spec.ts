@@ -297,18 +297,18 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true })).toBeVisible();
 		await expect(chat.getByText('No Project', { exact: true })).toHaveCount(0);
 		await firstProject.press('ArrowRight');
-		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
-		const emptyProject = chat.getByText('No chats in this project', { exact: true });
-		await expect(emptyProject).toBeVisible();
+		await expect(firstProject).not.toHaveAttribute('aria-expanded');
+		await expect(firstProject.locator('.ash-sidebar-group-chevron')).toBeHidden();
 		await expect(chat.getByRole('button', { name: codeWorkspace.name, exact: true })).toBeVisible();
 		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: title, exact: true })).toHaveCount(0);
 		await row.dragTo(firstProject);
 		await expect.poll(() => members(first.projectId)).toEqual([chatSession.sessionId]);
-		await expect(emptyProject).toHaveCount(0);
+		await expect(firstProject).toHaveAttribute('aria-expanded', 'false');
 		const projectRow = chat.locator(`[data-parent-project="project:${first.projectId}"]`)
 			.getByRole('button', { name: chatSession.title, exact: true });
 		await firstProject.press('ArrowRight');
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
+		await expect(firstProject.locator('.ash-sidebar-group-chevron')).toBeVisible();
 		await firstProject.press('ArrowLeft');
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'false');
 		await expect(projectRow).toBeHidden();
@@ -338,8 +338,8 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await destinations.getByRole('menuitem', { name: second.name, exact: true }).click();
 		await expect.poll(() => members(second.projectId)).toEqual([chatSession.sessionId]);
 		await expect.poll(() => members(first.projectId)).toEqual([]);
-		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
-		await expect(emptyProject).toBeVisible();
+		await expect(firstProject).not.toHaveAttribute('aria-expanded');
+		await expect(chat.locator(`[data-parent-project-id="${first.projectId}"]`)).toHaveCount(0);
 		await expect(secondProject).toHaveAttribute('aria-expanded', 'false');
 		await grouping('Projects & groups', 'None');
 		await expect(projects).toHaveCount(0);
@@ -385,10 +385,11 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(code).toBeVisible();
 		const titleActions = titleBar.locator('.ash-sessions-titlebar-more');
 		await titleActions.press('Enter');
-		await expect(page.getByRole('menuitem').first()).toHaveAccessibleName('Open in new window');
-		await expect(page.getByRole('menuitem').last()).toHaveAccessibleName('Delete');
-		await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toHaveAttribute('aria-keyshortcuts', 'R');
-		await expect(page.getByRole('menu').locator('.ash-menu-action-icon')).toHaveCount(0);
+		const sessionMenu = page.getByRole('menu');
+		await expect(sessionMenu.getByRole('menuitem').first()).toHaveAccessibleName('Open in new window');
+		await expect(sessionMenu.getByRole('menuitem').last()).toHaveAccessibleName('Delete');
+		await expect(sessionMenu.getByRole('menuitem', { name: 'Rename', exact: true })).toHaveAttribute('aria-keyshortcuts', 'R');
+		await expect(sessionMenu.locator('.ash-menu-action-icon')).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(titleActions).toBeFocused();
 		await conversation.click({ button: 'right' });
@@ -404,6 +405,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expectConversationMenu('code');
 		await page.getByRole('menuitem', { name: 'Remove from project', exact: true }).click();
 		await expect.poll(() => members(codeWorkspace.projectId)).toEqual([]);
+		await expect(codeProject).not.toHaveAttribute('aria-expanded');
 		expect(await members(second.projectId)).toEqual([chatSession.sessionId]);
 		await expect(codeRow).not.toHaveAttribute('data-parent-project-id');
 		await expect(codeRow).toHaveAttribute('data-parent-section', 'recent');
@@ -417,7 +419,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 
 		await chatMode.click();
 		await secondProject.press('ArrowRight');
-		await row.click();
+		await chat.locator(`[data-parent-project-id="${second.projectId}"]`).getByRole('button', { name: chatSession.title, exact: true }).click();
 		await expect(titleActions).toHaveAccessibleName(`More chat actions (${chatSession.title})`);
 		await titleActions.click();
 		const chatMenu = page.getByRole('menu');

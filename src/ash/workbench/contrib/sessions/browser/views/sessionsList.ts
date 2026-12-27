@@ -467,6 +467,9 @@ export class SessionsList extends DomWidget {
 		const selectedGrouping = model.getGrouping(this.mode);
 		const group = (value: SessionGrouping, label: string): IAction =>
 			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => {
+				// The toolbar moves to the new first heading. Blur it before removing the old row can trigger another render.
+				const active = this.domNode.ownerDocument.activeElement;
+				if (isHTMLElement(active) && this.listToolbar.element.contains(active)) active.blur();
 				model.setGrouping(this.mode, value);
 				this.listToolbar.focus();
 			});
@@ -1133,8 +1136,7 @@ export class SessionsList extends DomWidget {
 
 	private createTemplate(document: Document, template: SessionTemplateId): SessionTemplate {
 		switch (template) {
-			case 'placeholder':
-			case 'status': return new SessionPlaceholderTemplate(document, template === 'status');
+			case 'status': return new SessionPlaceholderTemplate(document);
 			case 'section':
 			case 'project':
 				return this.instantiation.createInstance(SessionListSection, document, template, this.mode);
@@ -1264,13 +1266,7 @@ export class SessionsList extends DomWidget {
 				groupDropTarget: group && group.kind !== 'comparison',
 				data: { title, header: options },
 			};
-			const sorted: readonly SessionListElement[] = options.showEmptyProject && !children.length ? [{
-				id: 'empty:' + key, template: 'placeholder', data: {
-					title: this.mode === 'code'
-						? localize('sessions.list.emptyCodeProject', 'No sessions in this project')
-						: localize('sessions.list.emptyChatProject', 'No chats in this project')
-				},
-			}] : sortRows(children);
+			const sorted = sortRows(children);
 			childrenByRow.set(element, key === attentionSection ? sorted
 				: reorderChildren(sorted, ids => this.listModel.getSessionOrder(this.mode, key, ids), 'rowOrderId'));
 			return element;
@@ -1406,7 +1402,6 @@ export class SessionsList extends DomWidget {
 				const node = sectionFor(key, project.title, children, 'project', {
 					project: project.localProject, pinned: section.key === 'pinned', loading: project.loading, catalogProjectId: project.key, projectAppearance: project.appearance,
 					startChat: project.startChat,
-					showEmptyProject: historyComplete && !project.rows.length,
 					status: getSessionsAggregateStatus(project.rows.filter(row => placements.get(row.id)?.section === `project:${project.key}`).map(row => forkChildren.has(row.id)
 						? highestForkStatus(row, forkChildren, [row.id]) : row.status)),
 					preview: { kind: 'project', mode: 'chat', title: project.title, details: preview },
@@ -1527,7 +1522,6 @@ export class SessionsList extends DomWidget {
 			const node = sectionFor(key, project.name, members, 'project', {
 				project, pinned: destination === pinned, conversationCount: count,
 				status: getSessionsAggregateStatus(members.map(member => member.rowOrderId ? projectStatuses.get(member.rowOrderId) : undefined)),
-				showEmptyProject: !count && sessionsState !== 'loading' && sessionsState !== 'error',
 				preview: this.mode === 'code' ? undefined : {
 					kind: 'project', mode: 'chat', title: project.name,
 					details: {
@@ -1624,7 +1618,8 @@ export class SessionsList extends DomWidget {
 			const rowChildren = childrenByRow.get(element) ?? [];
 			const fork = this.catalogForks.get(element.id);
 			const sessionId = element.sessionCollapseId;
-			const collapsible = !!fork || sessionId !== undefined || key !== undefined;
+			const collapsible = !!fork || sessionId !== undefined || key !== undefined
+				&& (element.projectId === undefined || rowChildren.length > 0 || this.catalogProjects.has(key));
 			let collapsed: ObjectTreeElementCollapseState | undefined;
 			if (fork) {
 				const id = element.id;

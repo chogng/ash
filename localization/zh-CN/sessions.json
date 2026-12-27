@@ -370,8 +370,6 @@
     "sessions.list.unpin": "取消置顶",
     "sessions.list.untitled": "未命名会话",
     "sessions.list.loading": "正在加载会话…",
-    "sessions.list.emptyCodeProject": "此项目没有会话",
-    "sessions.list.emptyChatProject": "此项目没有聊天",
     "sessions.list.draft": "{0}（草稿）",
     "sessions.loadingHistory": "正在加载历史记录…",
     "sessions.list.projectsLoadFailed": "无法加载项目。",

@@ -67,7 +67,6 @@ export interface SessionSectionData {
 	readonly catalogProjectId?: string;
 	readonly startChat?: SessionsCatalogProject['startChat'];
 	readonly preview?: SessionListPreviewContent;
-	readonly showEmptyProject?: boolean;
 	readonly status?: SessionsCatalogRow['status'];
 	readonly loading?: boolean;
 	readonly conversationCount?: number;
@@ -92,7 +91,7 @@ export interface SessionItemData {
 	readonly pullRequest?: { readonly icon?: ThemeIcon; readonly description: string; };
 }
 
-export const sessionTemplateIds = ['section', 'project', 'session', 'catalog', 'reference', 'draft', 'command', 'placeholder', 'status'] as const;
+export const sessionTemplateIds = ['section', 'project', 'session', 'catalog', 'reference', 'draft', 'command', 'status'] as const;
 export type SessionTemplateId = typeof sessionTemplateIds[number];
 
 /** Identifies one tree row, including a nested thread or fork reference. */

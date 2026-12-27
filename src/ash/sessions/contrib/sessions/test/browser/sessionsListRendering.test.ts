@@ -77,6 +77,10 @@ suite('Sessions list rendering', () => {
 			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
 			expect(childStart).toBeGreaterThan(start);
 			expect((await project.locator('.ash-sessions-list-section-label').boundingBox())!.x).toBeCloseTo(start, 0);
+			const icon = (await page.locator('.ash-sessions-activity-content [data-ash-icon-id="add"]:visible').first().boundingBox())!;
+			const guideCenter = await tree.locator('.ash-tree-indent-guide:visible').evaluate(guide =>
+				guide.getBoundingClientRect().left + parseFloat(getComputedStyle(guide).borderLeftWidth) / 2);
+			expect(guideCenter).toBeCloseTo(icon.x + icon.width / 2, 0);
 		});
 	}
 
