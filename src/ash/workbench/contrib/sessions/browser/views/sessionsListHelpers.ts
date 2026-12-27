@@ -10,8 +10,9 @@ export function getSessionListStatus(management: SessionManagementInfo | undefin
 	switch (management?.status) {
 		case 'needsInput': return { label, kind: 'static', icon: Lxicon.question, priority: 4 };
 		case 'failed': return { label, kind: 'static', icon: Lxicon.error, priority: 3 };
-		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2, preferArtifactIcon: true };
+		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2 };
 		case 'working': return { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 };
+		case 'completed': return { label, kind: 'static', icon: Lxicon.check, priority: 0 };
 		default: return undefined;
 	}
 }
@@ -19,6 +20,8 @@ export function getSessionListStatus(management: SessionManagementInfo | undefin
 export function getSessionsAggregateStatus(statuses: Iterable<ISessionStatusIcon | undefined>): ISessionStatusIcon | undefined {
 	let highest: ISessionStatusIcon | undefined;
 	for (const status of statuses) {
+		// A completed conversation doesn't mean its project or parent is complete.
+		if (status?.priority === 0) continue;
 		if (status && (!highest || (status.priority ?? 0) > (highest.priority ?? 0))) highest = status;
 	}
 	return highest;

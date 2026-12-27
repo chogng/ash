@@ -3,7 +3,6 @@ import { SessionsWindowScopeController } from './views/sessionsWindowScopeContro
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
-import { getLxiconDefinition } from '../../../../base/common/lxiconsUtil.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -96,8 +95,6 @@ export interface ISessionsListModelService {
 	isSessionPinned(session: SessionListIdentity): boolean;
 	pinSession(session: SessionListIdentity): void;
 	unpinSession(session: SessionListIdentity): void;
-	getRowIcon(rowId: string, scope?: 'catalog'): string | undefined;
-	setRowIcon(rowId: string, iconId: string | undefined, scope?: 'catalog'): void;
 	registerTree(mode: SessionsListMode, tree: ISessionsListTree): IDisposable;
 	revealSession(mode: SessionsListMode, sessionId: string): HTMLElement | undefined;
 	readTree(mode: SessionsListMode): readonly ISessionsListTreeNode[] | undefined;
@@ -118,9 +115,6 @@ const attentionGroupKey = 'sessions.list.showAttentionGroup';
 const manualOrderPrefix = 'sessions.list.manualOrder.';
 const discussionRunPrefix = 'sessions.list.discussionRun.';
 const pinnedSessionPrefix = 'sessions.list.pinned.';
-const rowIconPrefix = 'sessions.list.rowIcon.';
-// Preserve existing catalog conversation icons in their original profile namespace.
-const catalogRowIconPrefix = 'sessions.chat.icon:';
 
 /** Owns profile-local list filters, pins, and manual row order. */
 export class SessionsListModelService implements ISessionsListModelService {
@@ -178,7 +172,7 @@ export class SessionsListModelService implements ISessionsListModelService {
 				|| event.key.startsWith(`${sortDirectionKey}.`) || event.key.startsWith(`${groupingKey}.`) || event.key === comparisonGroupsKey
 				|| event.key === attentionGroupKey || event.key === automationFilterKey
 				|| event.key.startsWith(discussionRunPrefix) || event.key.startsWith(automationOverridePrefix) || event.key.startsWith(automationReplyPrefix)
-				|| event.key.startsWith(pinnedSessionPrefix) || event.key.startsWith(manualOrderPrefix) || event.key.startsWith(rowIconPrefix) || event.key.startsWith(catalogRowIconPrefix))) {
+				|| event.key.startsWith(pinnedSessionPrefix) || event.key.startsWith(manualOrderPrefix))) {
 				listener.call(thisArgs);
 			}
 		}, undefined, disposables);
@@ -329,15 +323,6 @@ export class SessionsListModelService implements ISessionsListModelService {
 
 	pinSession(session: SessionListIdentity): void {
 		this.storage.store(pinnedSessionPrefix + session.sessionId, true, StorageScope.PROFILE, StorageTarget.USER);
-	}
-
-	getRowIcon(rowId: string, scope?: 'catalog'): string | undefined {
-		return this.storage.get((scope === 'catalog' ? catalogRowIconPrefix : rowIconPrefix) + rowId, StorageScope.PROFILE);
-	}
-
-	setRowIcon(rowId: string, iconId: string | undefined, scope?: 'catalog'): void {
-		if (iconId !== undefined && !getLxiconDefinition(iconId)) { return; }
-		this.storage.store((scope === 'catalog' ? catalogRowIconPrefix : rowIconPrefix) + rowId, iconId, StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
 	unpinSession(session: SessionListIdentity): void {

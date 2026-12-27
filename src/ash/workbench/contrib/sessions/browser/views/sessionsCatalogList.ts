@@ -35,8 +35,6 @@ export interface SessionsCatalogRow extends ChatMenuEntry {
 	readonly actionsDisabled?: boolean;
 	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (options?: SessionsCatalogOpenOptions) => void | Promise<void>; };
 	readonly sidebarIcon?: Icon;
-	readonly iconId?: string;
-	readonly setIcon?: (icon: Icon | undefined) => void;
 	readonly pinned?: boolean;
 	readonly validateRename?: (title: string) => string | undefined;
 	organization(): SessionListOrganization | undefined;

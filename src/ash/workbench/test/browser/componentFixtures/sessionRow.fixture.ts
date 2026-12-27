@@ -11,7 +11,6 @@ import { DomWidget } from '../../../../platform/domWidget/browser/domWidget.js';
 import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createChatPillButton, chatPillsRowClassName } from '../../../browser/chatPills.js';
-import { SessionLeadingIcon } from '../../../contrib/sessions/browser/ui/sessionLeadingIcon.js';
 import { SessionListRowRenderer } from '../../../contrib/sessions/browser/views/sessionsListRenderers.js';
 import { defineComponentFixture, defineThemedFixtureGroup } from './fixtureUtils.js';
 
@@ -42,8 +41,7 @@ class SessionSwitcher extends DomWidget {
 		const services = this._register(new InstantiationService());
 		services.registerSingleton(IAccessibilityService, () => new AccessibilityService({ root: this.element, contextKeyService, configurationService }));
 		for (const session of model.rows) {
-			const leading = this._register(services.createInstance(SessionLeadingIcon, doc, session.title, undefined));
-			const row = this._register(new SessionListRowRenderer(doc, leading.element));
+			const row = this._register(new SessionListRowRenderer(doc, services));
 			list.append(row.element);
 			row.setTitle(session.title, session.title);
 			this._register(addDisposableListener(row.button, 'click', () => model.selected.set(session)));
@@ -53,7 +51,7 @@ class SessionSwitcher extends DomWidget {
 			this._register(autorun(reader => {
 				const running = session.running.read(reader);
 				const label = running ? 'Running' : 'Stopped';
-				leading.setStatus(running ? { kind: 'inProgress', icon: Lxicon.play, label } : { kind: 'static', icon: Lxicon.stop, label });
+				row.setStatus(running ? { kind: 'inProgress', icon: Lxicon.play, label } : { kind: 'static', icon: Lxicon.stop, label });
 				row.button.setAttribute('aria-label', session.title + ' · ' + label);
 			}));
 		}

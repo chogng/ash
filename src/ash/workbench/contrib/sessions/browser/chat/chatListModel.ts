@@ -6,7 +6,7 @@ import { sessionCopyOperations, type ChatMenuEntry } from '../views/sessionsList
 import { getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
 import { ISessionsService } from '../sessionsService.js';
 import { getMainChat, isInlineFollowUp, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
-import { sessionKey, type SessionGroupingContext } from '../views/sessionsListCommon.js';
+import type { SessionGroupingContext } from '../views/sessionsListCommon.js';
 import { getSessionListStatus, sessionManagementLabel } from '../views/sessionsListHelpers.js';
 import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../../services/sessions/common/chatWorkspace.js';
@@ -238,23 +238,12 @@ export class ChatListCatalog extends Disposable implements IChatListCatalog {
 
 	constructor(adapters: readonly SyncDescriptor<ChatListSource>[],
 		@IInstantiationService instantiation: IInstantiationService,
-		@ISessionsListModelService list: ISessionsListModelService,
 		@IStorageService storage: IStorageService,
 	) {
 		super();
 		this.sources = adapters.map(adapter => {
 			const source = instantiation.createInstance(adapter);
 			if (isDisposable(source)) this._register(source);
-			if (source.onDidRetirePreferenceIdentity) {
-				this._register(source.onDidRetirePreferenceIdentity(({ key, replacementKey }) => {
-					const icon = list.getRowIcon(key, 'catalog');
-					if (replacementKey === key || icon === undefined) return;
-					if (replacementKey && list.getRowIcon(replacementKey, 'catalog') === undefined) {
-						list.setRowIcon(replacementKey, icon, 'catalog');
-					}
-					list.setRowIcon(key, undefined, 'catalog');
-				}));
-			}
 			return source;
 		});
 		this.forks = this._register(new ChatListForks(this.sources, storage));
@@ -372,7 +361,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						selected: selectedThreadId === child.threadId,
 						status: getSessionListStatus(child.management.read(reader), sessionManagementLabel(child.management.read(reader))),
 						defaultIcon: Lxicon.chatSession,
-						sidebarIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
 						forkTarget: { session, threadId: child.threadId },
 						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
@@ -389,7 +377,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					selectedThreadId,
 					status: getSessionListStatus(thread.management.get() ?? session.management.get(), sessionManagementLabel(thread.management.get() ?? session.management.get())),
 					defaultIcon: Lxicon.chatSession,
-					sidebarIcon: Lxicon.chatSession,
 					forkSource: forkSource(thread),
 					pinned: isPinned,
 					setPinned: pinned => pinned ? list.pinSession(session) : list.unpinSession(session),
@@ -545,13 +532,10 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IProjectService private readonly projectService: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
-		@ISessionsListModelService private readonly list: ISessionsListModelService,
 		@ICommandService private readonly commands: ICommandService,
 	) {
 		super();
-		const listChanged = observableSignalFromEvent(this, list.onDidChange);
 		this.snapshot = derived(reader => {
-			listChanged.read(reader);
 			const { projects: summaries, selected } = this.projects.state.read(reader);
 			const projects = summaries.filter(project => !project.archived);
 			this.membershipVersion.read(reader);
@@ -692,8 +676,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		const sessionId = entry.sessionId;
 		const forkSource = entry.forkSource;
 		const openSource = forkSource?.open;
-		const iconKey = sessionId ? sessionKey(sessionId) : entry.preferenceKey;
-		const iconScope = sessionId ? undefined : 'catalog';
 		const project = () => {
 			const membership = destinations.find(project => {
 				if (!project.sessionCount) return false;
@@ -723,8 +705,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 					? openSource(options.signal, options.sidebarContainerId) : this.openConversation(openSource)),
 			},
 			sidebarIcon: entry.sidebarIcon,
-			iconId: iconKey ? this.list.getRowIcon(iconKey, iconScope) : undefined,
-			setIcon: iconKey ? icon => this.list.setRowIcon(iconKey, icon?.id, iconScope) : undefined,
 			pinned: entry.pinned,
 			setPinned: entry.setPinned,
 			rename: entry.rename,

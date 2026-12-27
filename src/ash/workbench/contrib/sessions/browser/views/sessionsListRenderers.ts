@@ -4,7 +4,7 @@ import { observeResize } from '../../../../../base/browser/observer.js';
 import { AbstractDisposable, Disposable, MutableDisposable, type IDisposable, toDisposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { bindSidebarShortcut } from '../parts/sidebar/sidebarShortcut.js';
 import type { IListRenderer, IListVirtualDelegate } from '../../../../../base/browser/ui/list/list.js';
-import { appendIcon, getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, derived, type IObservable } from '../../../../../base/common/observable.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
@@ -41,15 +41,10 @@ import { SessionListPreview } from '../sessionHoverContent.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { artifactBindingKey, getThreadArtifactBindings } from '../../common/artifactSessionBinding.js';
 import { getArtifactIcon, getArtifactTitle } from '../artifact/artifactKindPresentation.js';
-import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
-import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
-import type { SessionManagementInfo } from '../../../../services/sessions/common/session.js';
-import { SessionLeadingIcon } from '../ui/sessionLeadingIcon.js';
 import { getSessionListStatus, sessionManagementLabel } from './sessionsListHelpers.js';
-import type { SessionsCatalogRow } from './sessionsCatalogList.js';
 import type { SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
-import type { SessionListElement, SessionTemplateId } from './sessionsListCommon.js';
+import type { SessionListElement } from './sessionsListCommon.js';
 
 export class SessionNotificationRenderer extends Disposable {
 	constructor(container: HTMLElement, mode: SessionsListMode, notices: IObservable<readonly ISessionsListNotice[]>,
@@ -148,20 +143,21 @@ export class SessionListTitle extends AbstractDisposable {
 export class SessionListRowRenderer extends Disposable {
 	readonly element: HTMLElement;
 	readonly button: HTMLButtonElement;
+	readonly trailing: HTMLElement;
 	private readonly label: SessionListTitle;
 	private fullTitle = '';
+	private statusIcon?: SessionStatusIcon;
+	private detailIcon?: { slot: HTMLElement; icon: SessionStatusIcon; };
 
-	constructor(document: Document, leading?: HTMLElement) {
+	constructor(document: Document, private readonly instantiation: IInstantiationService) {
 		super();
 		this.element = h(document, 'div', { className: 'ash-sessions-list-row' });
 		this.button = h(document, 'button', { className: 'ash-sessions-list-item', attributes: { type: 'button' } });
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-label', 'fade'));
 		this.button.append(this.label.element);
-		if (leading) {
-			this.element.classList.add('has-leading-icon');
-			this.element.append(leading);
-		}
-		this.element.append(this.button);
+		this.trailing = h(document, 'div', { className: 'ash-sessions-list-trailing' });
+		this.element.append(this.button, this.trailing);
+		this.label.observeActions(this.trailing);
 		// The tree owns navigation between rows. Embedded controls own activation within a row.
 		this._register(addDisposableListener(this.element, 'click', event => event.stopPropagation()));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
@@ -187,8 +183,22 @@ export class SessionListRowRenderer extends Disposable {
 		this.label.setTitle(label);
 	}
 
-	observeActions(actions: HTMLElement): void {
-		this.label.observeActions(actions);
+	setStatus(status: ISessionStatusIcon | undefined, detail?: ISessionStatusIcon): void {
+		if (status) this.statusIcon ??= this.createIndicator().icon;
+		if (detail) this.detailIcon ??= this.createIndicator();
+		this.statusIcon?.setStatus(status);
+		// Keep the same detail node when an activity or branch takes the rightmost cell.
+		if (this.detailIcon) {
+			this.detailIcon.slot.classList.toggle('ash-sessions-list-secondary', !!status && !!detail);
+			this.detailIcon.icon.setStatus(detail);
+		}
+	}
+
+	private createIndicator() {
+		const slot = h(this.element.ownerDocument, 'span', { className: 'ash-sessions-list-status', attributes: { 'aria-hidden': 'true' } });
+		slot.inert = true;
+		this.trailing.append(slot);
+		return { slot, icon: this._register(this.instantiation.createInstance(SessionStatusIcon, slot)) };
 	}
 }
 
@@ -241,7 +251,7 @@ export class SessionShortcutListRenderer implements IListRenderer<SessionShortcu
 }
 
 function prepareInlineRename(row: HTMLElement, project: boolean): string {
-	// Measure before hiding the label so leading status and pull request icons keep their space.
+	// Measure before hiding the label so leading icons keep their space.
 	const label = row.querySelector(project ? '.ash-sessions-list-section-label' : '.ash-sessions-list-label')!;
 	const labelBounds = label.getBoundingClientRect();
 	const rowBounds = row.getBoundingClientRect();
@@ -584,52 +594,35 @@ export class SessionItemTemplate extends AbstractDisposable {
 	readonly domNode: HTMLElement;
 	private element?: SessionListElement;
 	readonly scheduledCard = new MutableDisposable<SessionScheduledRequestsCard>();
+	get trailing() { return this.row.trailing; }
 	get target() { return this.element?.data.item?.target; }
 	private menuRequest?: CancellationTokenSource;
-	readonly leadingIcon?: SessionLeadingIcon;
-	private artifactKey: string | undefined;
-	private customIcon: Icon | undefined;
-	private defaultIcon: Icon | undefined;
+	private artifactKey?: string;
+	private artifact?: ISessionStatusIcon;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview;
 	private readonly actions: WorkbenchToolBar;
 	private readonly moreAction: IAction;
 	private readonly row: SessionListRowRenderer;
-	private readonly pullRequest: HTMLSpanElement;
 	private readonly statusAnnouncement: HTMLSpanElement;
-	private managementDescription: string | undefined;
-	private catalogCollapsed = false;
-	private collapsedStatus: SessionsCatalogRow['status'];
-	private updateCatalogPreview?: (statusLabel: string | undefined) => void;
-	private pullRequestDescription = '';
-	private pullRequestIconKey: string | undefined;
-	private open: () => void = () => { };
+	private collapsed = false;
+	private hoverService?: IHoverService;
 	private readonly clickListener;
 	private readonly contextListeners;
 	private getActions: ((token: CancellationToken) => IAction[] | Promise<IAction[]>) | undefined;
 	private moreDropdown: DropdownMenuActionViewItem | undefined;
-	private catalogRow: SessionsCatalogRow | undefined;
-	private toggleForks: (() => void) | undefined;
-	private toggleThreads?: () => void;
-
 	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code',
-		template: SessionTemplateId, instantiation: IInstantiationService,
+		instantiation: IInstantiationService,
 		showMenuForRow: (item: SessionListElement, delegate: IContextMenuDelegate) => void,
-		private readonly onActivate: (id: string) => void, private readonly didPinCatalogRow: (item: SessionListElement, id: string) => void,
-		pickIcon: (item: SessionListElement, icon: Icon | undefined) => void,
+		private readonly onActivate: (id: string) => void,
 	) {
 		super();
-		const leadingIcon = this.leadingIcon = template === 'draft' || template === 'command' ? undefined
-			: instantiation.createInstance(SessionLeadingIcon, ownerDocument, '',
-				template === 'reference' || template === 'catalogStatic' ? undefined : (icon: Icon | undefined) => {
-					if (this.element) pickIcon(this.element, icon);
-				});
-		this.row = new SessionListRowRenderer(ownerDocument, leadingIcon?.element);
+		this.row = new SessionListRowRenderer(ownerDocument, instantiation);
 		this.domNode = this.row.element;
 		this.button = this.row.button;
 		this.preview = new SessionListPreview(this.button, this.domNode);
 		this.moreAction = rowMoreAction(() => this.moreDropdown?.show(true), false);
-		this.actions = new WorkbenchToolBar(this.domNode, contextMenus, {
+		this.actions = new WorkbenchToolBar(this.row.trailing, contextMenus, {
 			actionViewItemProvider: (action, options) => {
 				if (action !== this.moreAction) return undefined;
 				return this.moreDropdown = new DropdownMenuActionViewItem(action, token => this.getActions?.(token) ?? [], {
@@ -640,21 +633,11 @@ export class SessionItemTemplate extends AbstractDisposable {
 		});
 		this.actions.element.classList.add('ash-sessions-list-actions');
 		this.actions.element.hidden = true;
-		this.row.observeActions(this.actions.element);
 		this.statusAnnouncement = h(ownerDocument, 'span', {
 			className: 'ash-aria-live',
 			attributes: { 'aria-live': 'polite' },
 		});
 		this.domNode.append(this.statusAnnouncement);
-		this.pullRequest = h(ownerDocument, 'span');
-		this.pullRequest.className = 'ash-sessions-list-pr';
-		this.pullRequest.setAttribute('aria-hidden', 'true');
-		this.pullRequest.hidden = true;
-		// Keep attention metadata clear of the trailing hover actions.
-		this.button.prepend(this.pullRequest);
-		if (mode === 'code' && !leadingIcon) {
-			this.button.prepend(appendIcon(Lxicon.circle, this.button));
-		}
 		this.button.setAttribute('aria-current', 'false');
 		this.clickListener = addDisposableListener(this.button, 'click', () => this.activate());
 		const showMenu = (event: MouseEvent | KeyboardEvent): void => {
@@ -689,44 +672,28 @@ export class SessionItemTemplate extends AbstractDisposable {
 	}
 
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
-		if (this.toggleThreads) {
-			const toggle = this.actions.element.querySelector('[data-action-id="sessions.list.threads"] button');
-			if (toggle) setAriaAttribute(toggle, 'expanded', String(!collapsed));
-			return;
-		}
-		if (!this.toggleForks) return;
-		this.catalogCollapsed = collapsed && collapsible;
-		this.updateCatalogStatus();
-		const toggle = this.actions.element.querySelector('[data-action-id="sessions.list.forkTree"] button');
-		if (toggle) setAriaAttribute(toggle, 'expanded', collapsible ? String(!collapsed) : undefined);
+		setAriaAttribute(this.button, 'expanded', collapsible ? !collapsed : undefined);
+		if (this.collapsed === collapsed) return;
+		this.collapsed = collapsed;
+		if (this.element?.data.item?.collapsedStatus) this.updateStatus();
 	}
 
-	bind(element: SessionListElement, current: boolean, customId: string | undefined, chatStorage: IStorageService | undefined,
-		hoverService: IHoverService | undefined, toggle: () => void, getActions?: (token: CancellationToken) => IAction[] | Promise<IAction[]>): void {
+	bind(element: SessionListElement, current: boolean, storage: IStorageService, hoverService: IHoverService | undefined,
+		getActions?: (token: CancellationToken) => IAction[] | Promise<IAction[]>): void {
 		this.element = element;
 		const { title, item } = element.data;
 		if (!item) return;
-		const { catalog, standalone } = item;
-		if (catalog) {
-			const reference = element.template === 'reference';
-			this.updateCatalogRow(catalog, current, item.open, item.openForkSource, item.toggleForks, reference, item.collapsedStatus,
-				statusLabel => this.preview.update(hoverService, {
-					kind: 'chatConversation', title, projectName: item.projectName, timestamp: catalog.updatedAt ?? catalog.createdAt,
-					timestampSource: catalog.timestampSource, statusLabel,
-				}));
-			if (standalone) this.button.setAttribute('aria-description', standalone.description);
-			else this.button.removeAttribute('aria-description');
-			if (getActions) this.setContextMenu(getActions);
-		} else {
-			this.defaultIcon = item.defaultIcon;
-			this.customIcon = customId ? getRegisteredIcon(customId, this.domNode.ownerDocument) : undefined;
-			this.update(title, current, item.open, item.management);
-			if (getActions) this.setContextMenu(getActions);
-			if (item.preview) this.preview.update(hoverService, item.preview);
-			this.updatePullRequests(item.pullRequest?.icon, item.pullRequest?.description ?? '');
-			this.setThreadToggle(element.sessionCollapseId, toggle);
-		}
-		this.updateRestingIcon(chatStorage, !!element.parentProjectId);
+		this.hoverService = hoverService;
+		this.row.setTitle(title, title);
+		this.renderCurrent(current);
+		this.domNode.classList.toggle('ash-chat-navigation-row', !!item.catalog);
+		this.button.classList.toggle('ash-chat-navigation-item', !!item.catalog);
+		this.getActions = getActions;
+		if (getActions && !this.moreButton) this.actions.setActions([this.moreAction]);
+		this.actions.element.hidden = !getActions;
+		if (item.catalog) this.setDisabled(!!item.catalog.disabled, !!item.catalog.actionsDisabled);
+		this.updateArtifact(storage);
+		this.updateStatus();
 	}
 
 	reset(): void {
@@ -735,41 +702,17 @@ export class SessionItemTemplate extends AbstractDisposable {
 		this.menuRequest?.dispose(true);
 		this.menuRequest = undefined;
 		this.moreDropdown?.hide();
-		this.leadingIcon?.closePicker();
-		this.leadingIcon?.setNavigationAction(undefined);
 		this.preview.reset();
+		this.hoverService = undefined;
+		this.row.setStatus(undefined);
 		this.artifactKey = undefined;
-		this.catalogRow = undefined;
-		this.catalogCollapsed = false;
-		this.collapsedStatus = undefined;
-		this.updateCatalogPreview = undefined;
-		this.toggleForks = this.toggleThreads = undefined;
+		this.artifact = undefined;
+		this.collapsed = false;
 		this.getActions = undefined;
-		this.open = () => { };
 		this.actions.element.hidden = true;
 		this.button.removeAttribute('aria-description');
 		this.setDisabled(false, false);
 		this.row.current = false;
-	}
-
-	private setThreadToggle(id: string | undefined, run: () => void): void {
-		this.toggleThreads = id ? run : undefined;
-		if (this.domNode.dataset.sessionCollapseId === id) return;
-		if (id === undefined) {
-			delete this.domNode.dataset.sessionCollapseId;
-			this.actions.setActions([this.moreAction]);
-			return;
-		}
-		this.domNode.dataset.sessionCollapseId = id;
-		const label = localize('sessions.list.threads', 'Session threads');
-		this.actions.setActions([{ id: 'sessions.list.threads', label, tooltip: label, enabled: true, icon: Lxicon.gitBranch, run: () => this.toggleThreads?.() }, this.moreAction]);
-	}
-
-	private setContextMenu(actions: (token: CancellationToken) => IAction[] | Promise<IAction[]>): void {
-		this.getActions = actions;
-		if (!this.moreButton) this.actions.setActions([this.moreAction]);
-		this.actions.element.hidden = false;
-		if (this.catalogRow) this.setDisabled(!!this.catalogRow.disabled, !!this.catalogRow.actionsDisabled);
 	}
 
 	get moreButton(): HTMLButtonElement | null {
@@ -787,149 +730,81 @@ export class SessionItemTemplate extends AbstractDisposable {
 	refreshArtifactIcon(storage: IStorageService, key: string): void {
 		if (this.artifactKey !== key) return;
 		this.artifactKey = undefined;
-		this.updateRestingIcon(storage, false);
+		this.updateArtifact(storage);
+		this.updateStatus();
 	}
 
-	private updateRestingIcon(chatStorage: IStorageService | undefined, inProject: boolean): void {
-		if (!this.leadingIcon) return;
-		const sessionId = this.catalogRow?.sessionId ?? this.target?.sessionId;
-		const threadId = this.catalogRow?.rootThreadId ?? this.target?.threadId;
-		if (chatStorage && !inProject && !this.customIcon && sessionId && threadId) {
-			const key = artifactBindingKey(sessionId, threadId);
-			if (this.artifactKey === key) return;
-			this.artifactKey = key;
-			const bindings = getThreadArtifactBindings(chatStorage, sessionId, threadId);
-			if (bindings.length) {
-				const counts = new Map<typeof bindings[number]['kind'], number>();
-				for (const { kind } of bindings) counts.set(kind, (counts.get(kind) ?? 0) + 1);
-				const description = [...counts].map(([kind, count]) => `${getArtifactTitle(kind)} × ${count}`).join(' · ');
-				const icon = counts.size === 1 ? getArtifactIcon(bindings[0].kind) : Lxicon.artifacts;
-				this.leadingIcon.setRestingIcon(icon, { source: 'artifact', description });
-				return;
-			}
-		} else {
-			this.artifactKey = undefined;
-		}
-		this.leadingIcon.setRestingIcon(this.customIcon ?? (inProject ? undefined : this.defaultIcon));
+	private updateArtifact(storage: IStorageService): void {
+		const catalog = this.element?.data.item?.catalog;
+		const sessionId = catalog?.sessionId ?? this.target?.sessionId;
+		const threadId = catalog?.rootThreadId ?? this.target?.threadId;
+		const key = sessionId && threadId ? artifactBindingKey(sessionId, threadId) : undefined;
+		if (this.artifactKey === key) return;
+		this.artifactKey = key;
+		this.artifact = undefined;
+		if (!sessionId || !threadId) return;
+		const bindings = getThreadArtifactBindings(storage, sessionId, threadId);
+		if (!bindings.length) return;
+		const counts = new Map<typeof bindings[number]['kind'], number>();
+		for (const { kind } of bindings) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+		const label = [...counts].map(([kind, count]) => `${getArtifactTitle(kind)} × ${count}`).join(' · ');
+		const icon = counts.size === 1 ? getArtifactIcon(bindings[0].kind) : Lxicon.artifacts;
+		this.artifact = { kind: 'static', icon, label };
 	}
 
-	private updateCatalogRow(entry: SessionsCatalogRow, selected: boolean, open: () => void, openForkSource: (() => void) | undefined,
-		toggleForks: (() => void) | undefined, reference: boolean, collapsedStatus: SessionsCatalogRow['status'],
-		updatePreview: (statusLabel: string | undefined) => void): void {
-		const previous = this.catalogRow;
-		const hadForks = !!this.toggleForks;
-		this.catalogRow = entry;
-		this.toggleForks = toggleForks;
-		this.collapsedStatus = collapsedStatus;
-		this.updateCatalogPreview = updatePreview;
-		this.updateRow(entry.title, selected, open, this.catalogStatus()?.label);
-		if (!previous) {
-			this.domNode.classList.add('ash-chat-navigation-row');
-			this.button.classList.add('ash-chat-navigation-item');
-		}
-		const icon = entry.iconId ? getRegisteredIcon(entry.iconId, this.domNode.ownerDocument) : undefined;
-		this.customIcon = entry.forkSource ? Lxicon.fork : icon;
-		this.defaultIcon = entry.sidebarIcon;
-		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), openForkSource);
-		this.updateCatalogStatus();
-		if (!previous || hadForks !== !!toggleForks || !!previous.setPinned !== !!entry.setPinned || previous.pinned !== entry.pinned) {
-			const actions: IAction[] = [];
-			if (toggleForks) {
-				const label = localize('sessions.list.forkTree', 'Chat branches');
-				actions.push({
-					id: 'sessions.list.forkTree', label, tooltip: label, enabled: true,
-					icon: Lxicon.gitBranch, run: () => this.toggleForks?.(),
-				});
-			}
-			if (!reference && entry.setPinned) {
-				const label = entry.pinned ? localize('sessions.chatList.unpin', 'Unpin chat') : localize('sessions.chatList.pin', 'Pin chat');
-				actions.push({
-					id: 'sessions.chatList.pin', label, tooltip: label, enabled: true, checked: !!entry.pinned,
-					icon: entry.pinned ? Lxicon.pinFilled : Lxicon.pin,
-					run: async () => {
-						const item = this.element;
-						const row = this.catalogRow;
-						if (!item || !row?.setPinned) return;
-						await row.setPinned(!row.pinned);
-						this.didPinCatalogRow(item, row.id);
-					},
-				});
-			}
-			if (!reference) actions.push(this.moreAction);
-			this.actions.setActions(actions);
-		}
-		if (reference) {
-			this.actions.element.hidden = !toggleForks;
-			this.setDisabled(!!entry.disabled, !!entry.actionsDisabled);
-		}
-	}
-
-	private catalogStatus(): SessionsCatalogRow['status'] {
-		return (this.catalogCollapsed && this.collapsedStatus) || this.catalogRow?.status;
-	}
-
-	private updateCatalogStatus(): void {
-		const status = this.catalogStatus();
-		this.leadingIcon?.setStatus(status);
-		this.updateCatalogPreview?.(status?.label);
-		this.managementDescription = status?.label;
-		this.updateDescription();
-		if (this.statusAnnouncement.textContent !== (status?.label ?? '')) {
-			this.statusAnnouncement.textContent = status?.label ?? '';
-		}
-	}
-
-	private update(title: string, selected: boolean, open: () => void, management?: SessionManagementInfo): void {
+	private updateStatus(): void {
+		const element = this.element;
+		const item = element?.data.item;
+		if (!element || !item) return;
+		const { catalog, management, forkSource, pullRequest } = item;
 		const state = sessionManagementLabel(management);
-		this.updateRow(title, selected, open, [state, management?.activity?.text, management?.summary].filter(Boolean).join('. '));
-		this.leadingIcon?.setStatus(getSessionListStatus(management, state));
-		if (this.statusAnnouncement.textContent !== (state ?? '')) this.statusAnnouncement.textContent = state ?? '';
-	}
+		const status = catalog ? (this.collapsed ? item.collapsedStatus : undefined) ?? catalog.status : getSessionListStatus(management, state);
+		const statusLabel = catalog ? status?.label : state;
+		const source = forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', forkSource.title);
+		const branches = item.hasBranches || element.sessionCollapseId;
+		const icon = catalog?.sidebarIcon ?? item.defaultIcon;
 
-	private updateRow(title: string, selected: boolean, open: () => void, description: string | undefined): void {
-		this.row.setTitle(title, title);
-		this.leadingIcon?.setTitle(title);
-		this.managementDescription = description;
-		this.updateDescription();
-		this.renderCurrent(selected);
-		this.open = open;
+		let indicator = status;
+		if (!indicator && source) indicator = { kind: 'static', icon: Lxicon.fork, label: source };
+		if (!indicator && branches) indicator = { kind: 'static', icon: Lxicon.gitBranch, label: localize('sessions.list.forkTree', 'Chat branches') };
+
+		let detail = this.artifact;
+		if (!detail && pullRequest?.icon) detail = { kind: 'static', icon: pullRequest.icon, label: pullRequest.description };
+		if (!detail && icon) detail = { kind: 'static', icon, label: item.standalone?.description ?? this.row.title };
+		this.row.setStatus(indicator, detail);
+
+		if (catalog) {
+			this.preview.update(this.hoverService, {
+				kind: 'chatConversation', title: this.row.title, projectName: item.projectName, timestamp: catalog.updatedAt ?? catalog.createdAt,
+				timestampSource: catalog.timestampSource, statusLabel,
+			});
+		} else if (item.preview) {
+			this.preview.update(this.hoverService, item.preview);
+		}
+		const parts = [this.row.title, statusLabel, management?.activity?.text, management?.summary, pullRequest?.description].filter(Boolean);
+		const description = [item.standalone?.description, source, this.artifact?.label].filter(Boolean).join('. ');
+		if (description) this.button.setAttribute('aria-description', description);
+		else this.button.removeAttribute('aria-description');
+		this.preview.setFallback([...parts, description].filter(Boolean).join('\n'));
+		setAriaAttribute(this.button, 'label', parts.join('. '));
+		if (this.statusAnnouncement.textContent !== (statusLabel ?? '')) this.statusAnnouncement.textContent = statusLabel ?? '';
 	}
 
 	private activate(): void {
-		if (this.element) this.onActivate(this.element.id);
-		this.open();
+		const element = this.element;
+		if (!element) return;
+		this.onActivate(element.id);
+		element.data.item?.open();
 	}
 
 	renderCurrent(selected: boolean): void {
 		this.row.current = selected;
 	}
 
-	private updatePullRequests(icon: ThemeIcon | undefined, description: string): void {
-		const iconKey = icon && `${icon.id}:${icon.color?.id}`;
-		if (this.pullRequestIconKey !== iconKey) {
-			this.pullRequestIconKey = iconKey;
-			this.pullRequest.replaceChildren();
-			this.pullRequest.hidden = icon === undefined;
-			if (icon) {
-				appendIcon(icon, this.pullRequest);
-				this.pullRequest.style.color = `var(${colorCssVariable(icon.color!.id)})`;
-			}
-		}
-		this.pullRequestDescription = description;
-		this.updateDescription();
-	}
-
-	private updateDescription(): void {
-		const parts = [this.row.title, this.managementDescription, this.pullRequestDescription].filter(Boolean);
-		this.preview.setFallback(parts.join('\n'));
-		setAriaAttribute(this.button, 'label', parts.join('. '));
-	}
-
 	protected override disposeCore(): void {
 		this.reset();
 		this.scheduledCard.dispose();
 		this.preview.dispose();
-		this.leadingIcon?.dispose();
 		this.clickListener.dispose();
 		this.actions.dispose();
 		for (const listener of this.contextListeners) listener.dispose();

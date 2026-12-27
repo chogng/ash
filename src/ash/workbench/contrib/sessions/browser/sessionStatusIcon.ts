@@ -2,12 +2,13 @@ import './media/sessionStatusIcon.css';
 import { h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { createPixelSpinner } from '../../../../base/browser/ui/pixelSpinner/pixelSpinner.js';
-import type { Icon } from '../../../../base/common/icon.js';
+import type { ThemeIcon } from '../../../../base/common/themables.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { colorCssVariable } from '../../../../platform/theme/common/colorUtils.js';
 
-export type ISessionStatusIcon = { readonly label: string; readonly priority?: number; readonly preferArtifactIcon?: boolean; } & (
-	| { readonly kind: 'inProgress' | 'static'; readonly icon: Icon; }
+export type ISessionStatusIcon = { readonly label: string; readonly priority?: number; } & (
+	| { readonly kind: 'inProgress' | 'static'; readonly icon: ThemeIcon; }
 	| { render(container: HTMLElement, reducedMotion: boolean): IDisposable | void; }
 );
 
@@ -25,8 +26,6 @@ export class SessionStatusIcon extends Disposable {
 	private readonly transition = this._register(new MutableDisposable<DisposableStore>());
 	private current: IconLayer | undefined;
 	private status: ISessionStatusIcon | undefined;
-	private restingIcon: Icon | undefined;
-	private restingSource: 'default' | 'artifact' = 'default';
 
 	constructor(private readonly container: HTMLElement,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
@@ -40,13 +39,6 @@ export class SessionStatusIcon extends Disposable {
 		}));
 	}
 
-	setRestingIcon(icon: Icon | undefined, source: 'default' | 'artifact' = 'default'): void {
-		if (this.restingIcon?.id === icon?.id && this.restingSource === source) { return; }
-		this.restingIcon = icon;
-		this.restingSource = source;
-		if (!this.status || this.status.preferArtifactIcon) { this.render(true); }
-	}
-
 	setStatus(status: ISessionStatusIcon | undefined): void {
 		if (this.status === status) { return; }
 		this.status = status;
@@ -55,11 +47,12 @@ export class SessionStatusIcon extends Disposable {
 
 	private render(animate: boolean, motionChanged = false): void {
 		const reducedMotion = this.accessibility.isMotionReduced();
-		const status = this.restingSource === 'artifact' && this.status?.preferArtifactIcon ? undefined : this.status;
+		const status = this.status;
 		const custom = status && 'render' in status ? status.render : undefined;
 		const statusIcon = status && 'kind' in status ? status : undefined;
-		const icon = statusIcon?.icon ?? this.restingIcon;
-		const key = custom ?? (statusIcon?.kind === 'inProgress' && !reducedMotion ? spinner : icon?.id);
+		const icon = statusIcon?.icon;
+		const iconKey = icon?.color ? `${icon.id}:${icon.color.id}` : icon?.id;
+		const key = custom ?? (statusIcon?.kind === 'inProgress' && !reducedMotion ? spinner : iconKey);
 		const previous = this.current;
 		// Keep the spinner running when the label changes between in-progress states.
 		if (previous?.key === key && !(custom && motionChanged)) { return; }
@@ -78,6 +71,7 @@ export class SessionStatusIcon extends Disposable {
 				resources.add(createPixelSpinner(element, { variant: 'grid' }));
 			} else if (icon) {
 				appendIcon(icon, element);
+				if (icon.color) element.style.color = `var(${colorCssVariable(icon.color.id)})`;
 			}
 			this.container.append(element);
 			this.current = { element, key, resources };

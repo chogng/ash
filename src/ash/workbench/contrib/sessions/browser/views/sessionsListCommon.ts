@@ -90,15 +90,14 @@ export interface SessionItemData {
 	readonly standalone?: ISessionsListRecentItem;
 	readonly projectName?: string;
 	readonly collapsedStatus?: SessionsCatalogRow['status'];
-	readonly toggleForks?: () => void;
-	readonly openForkSource?: () => void;
+	readonly hasBranches?: boolean;
+	readonly forkSource?: { readonly title: string; readonly open?: () => void; };
 	readonly defaultIcon?: Icon;
-	readonly iconKey?: string;
 	readonly preview?: SessionListPreviewContent;
 	readonly pullRequest?: { readonly icon?: ThemeIcon; readonly description: string; };
 }
 
-export const sessionTemplateIds = ['section', 'subgroup', 'project', 'projectLink', 'session', 'catalog', 'catalogStatic', 'reference', 'draft', 'command', 'placeholder', 'status'] as const;
+export const sessionTemplateIds = ['section', 'subgroup', 'project', 'projectLink', 'session', 'catalog', 'reference', 'draft', 'command', 'placeholder', 'status'] as const;
 export type SessionTemplateId = typeof sessionTemplateIds[number];
 
 /** Identifies one occurrence. A conversation may appear in both a project and Recents. */

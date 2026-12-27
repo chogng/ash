@@ -89,8 +89,6 @@ import { BlockedSessionReason, IBlockedSessionsIndicatorService, type IBlockedSe
 const codeFolderProjectMigrationKey = 'sessions.code.folderProjectsMigrated';
 const createCodeProjectAction = 'sessions.list.createCodeProject';
 
-const quietSessionIcon = Lxicon.circle;
-
 export type SessionsListPresentation = 'chat' | 'code' | ({
 	readonly pendingSections?: IObservable<readonly IPendingSessionSection[]>;
 } & (
@@ -400,11 +398,11 @@ export class SessionsList extends DomWidget {
 				if (item instanceof SessionItemTemplate) item.refreshArtifactIcon(storage, key);
 			}
 		};
-		if (mode === 'chat') this._register(onDidChangeDraftArtifactBindings(event => {
+		this._register(onDidChangeDraftArtifactBindings(event => {
 			if (event.storage === storage) refreshArtifactIcon(event.key);
 		}));
 		this._register(storage.onDidChangeValue(event => {
-			if (mode === 'chat' && event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) refreshArtifactIcon(event.key);
+			if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) refreshArtifactIcon(event.key);
 			if (this.stateStorage.affects(event.scope, event.key)) this.render();
 		}));
 		this._register(listModel.windowScope.onDidChange(() => this.render()));
@@ -694,7 +692,6 @@ export class SessionsList extends DomWidget {
 		if (this.listToolbar.element.classList.contains('ash-toolbar-menu-visible')) this.contextMenus.hideContextMenu();
 		this.catalogMenu.clear();
 		this.rowMenu.clear();
-		for (const item of this.rows.visible) if (item instanceof SessionItemTemplate) item.leadingIcon?.closePicker();
 	}
 
 	public restoreViewState(state: ReturnType<SessionsList['getViewState']>): void {
@@ -1062,12 +1059,39 @@ export class SessionsList extends DomWidget {
 		});
 	}
 
+	private getBranchActions(element: SessionListElement): IAction[] {
+		const item = element.data.item;
+		const actions: IAction[] = [];
+		const source = item?.forkSource;
+		if (source?.open) {
+			const label = localize('sessions.list.openForkSource', 'Go to source chat');
+			actions.push({ id: 'sessions.openForkSource', label, tooltip: source.title, enabled: true, run: source.open });
+		}
+		if (item?.hasBranches || element.sessionCollapseId) {
+			const collapsed = this.tree.isCollapsed(element.id);
+			const label = collapsed ? localize('sessions.list.expandBranches', 'Expand branches') : localize('sessions.list.collapseBranches', 'Collapse branches');
+			actions.push({
+				id: 'sessions.list.toggleBranches', label, tooltip: label, enabled: true,
+				run: () => this.tree.setRowCollapsed(element.id, !collapsed),
+			});
+		}
+		if (element.template === 'reference' && item?.catalog?.forkTarget) {
+			const fork = createConversationForkAction('chat', item.catalog.forkTarget, this.commands);
+			if (fork) actions.push(fork);
+		}
+		return actions;
+	}
+
 	private getConversationActions(item: SessionListElement, options: ConversationMenuOptions & { readonly catalog?: SessionsCatalogRow; }): IAction[] {
 		const view = this.rows.get(item.id);
-		if (!this.menuContext || !view) return [];
+		if (!(view instanceof SessionItemTemplate)) return [];
+		const branches = this.getBranchActions(item);
+		if (!this.menuContext) return branches;
 		using context = this.menuContext.createScoped(view.domNode);
 		const { target, catalog: row } = options;
-		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.configuration, options).map(action => {
+		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.configuration, {
+			...options, groups: [['navigation', branches], ...options.groups ?? []],
+		}).map(action => {
 			if (action.id === 'agentSession.archive') return {
 				...action, run: async () => {
 					// Capture the row before archiving removes it from the list.
@@ -1199,7 +1223,7 @@ export class SessionsList extends DomWidget {
 		if (!plans) {
 			if (card) view.scheduledCard.clear();
 		} else if (!card || plans.length !== card.plans.length || plans.some((plan, index) => plan !== card.plans[index])) {
-			view.scheduledCard.value = new SessionScheduledRequestsCard(plans, view.domNode, this.hoverService, this.automations, this.instantiation, this.notifications);
+			view.scheduledCard.value = new SessionScheduledRequestsCard(plans, view.trailing, this.hoverService, this.automations, this.instantiation, this.notifications);
 		}
 	}
 
@@ -1213,15 +1237,9 @@ export class SessionsList extends DomWidget {
 			case 'projectLink':
 				return this.instantiation.createInstance(SessionListSection, document, template === 'projectLink' ? 'project' : template, this.mode, template === 'projectLink');
 			default:
-				return new SessionItemTemplate(document, this.contextMenus, this.mode, template, this.instantiation,
+				return new SessionItemTemplate(document, this.contextMenus, this.mode, this.instantiation,
 					(item, delegate) => this.showRowMenu(item, delegate),
-					id => this.tree.syncSelection(id),
-					(item, id) => this.revealAfterPin(item, { catalogId: id }),
-					(element, icon) => {
-						const item = element.data.item;
-						if (item?.catalog) item.catalog.setIcon?.(icon);
-						else this.listModel.setRowIcon(item?.iconKey ?? element.id, icon?.id);
-					});
+					id => this.tree.syncSelection(id));
 		}
 	}
 
@@ -1249,13 +1267,13 @@ export class SessionsList extends DomWidget {
 		}
 		if (!item) return;
 		const { catalog, standalone, selection } = item;
-		const fork = element.template === 'reference' && catalog?.forkTarget && createConversationForkAction('chat', catalog.forkTarget, this.commands);
-		const getActions = fork ? () => [fork] : standalone ? () => standalone.getActions()
-			: catalog && element.template !== 'reference' ? (token: CancellationToken) => this.getCatalogActions(catalog, element, token)
-				: selection ? () => this.getItemActions(selection, element) : undefined;
-		const customId = !catalog && view.leadingIcon ? this.listModel.getRowIcon(item.iconKey ?? element.id) : undefined;
-		view.bind(element, this.tree.currentId === element.id, customId, this.mode === 'chat' ? this.storage : undefined,
-			this.hoverService, () => this.tree.setRowCollapsed(element.id), getActions);
+		let getActions: ((token: CancellationToken) => IAction[] | Promise<IAction[]>) | undefined;
+		if (element.template === 'reference') {
+			if (item.forkSource?.open || item.hasBranches || catalog?.forkTarget) getActions = () => this.getBranchActions(element);
+		} else if (standalone) getActions = () => standalone.getActions();
+		else if (catalog) getActions = token => this.getCatalogActions(catalog, element, token);
+		else if (selection) getActions = () => this.getItemActions(selection, element);
+		view.bind(element, this.tree.currentId === element.id, this.storage, this.hoverService, getActions);
 		this.updateScheduledCard(view);
 	}
 
@@ -1332,7 +1350,6 @@ export class SessionsList extends DomWidget {
 		const activeSelection = this.displayedSelection;
 		this.activeUnlistedSessionId = this.unlistedSessionId(activeSelection);
 		let selectedNativeRow: string | undefined;
-		const restingIcon = this.mode === 'code' ? quietSessionIcon : undefined;
 		const itemFor = (id: string, template: SessionTemplateId, title: string, item: SessionItemData,
 			rowOrderId?: string, sessionCollapseId?: string): SessionListElement => {
 			present.add(id);
@@ -1431,13 +1448,15 @@ export class SessionsList extends DomWidget {
 			const children = forkChildren.get(row.id)?.filter(child => !path.includes(child.id));
 			const openForkSource = row.forkSource?.open;
 			const targetId = threadId ?? row.rootThreadId;
-			const template = reference ? 'reference' : row.setIcon ? 'catalog' : 'catalogStatic';
+			const template = reference ? 'reference' : 'catalog';
 			const item = itemFor(key, template, row.title, {
 				catalog: row, active: row.selected, projectName, standalone,
 				target: !standalone && !reference && row.sessionId && targetId ? { sessionId: row.sessionId, threadId: targetId } : undefined,
 				open: () => this.openCatalogConversation(() => row.open(threadId)),
-				openForkSource: openForkSource && (() => this.openCatalogConversation(openForkSource)),
-				toggleForks: children?.length ? () => this.tree.setRowCollapsed(key) : undefined,
+				forkSource: row.forkSource && {
+					title: row.forkSource.title, open: openForkSource && (() => this.openCatalogConversation(openForkSource)),
+				},
+				hasBranches: !!children?.length,
 				collapsedStatus: children?.length ? highestForkStatus(row, forkChildren, path) : undefined,
 			}, reference ? undefined : row.sessionId);
 			if (children?.length) {
@@ -1499,6 +1518,26 @@ export class SessionsList extends DomWidget {
 				(section.key === 'pinned' ? pinned : projectRows).push(node);
 			}
 		}
+		// A fork can outlive its parent or move to another session. Index sources only if needed.
+		let threads: Map<string, { sessionId: string; title: string; }> | undefined;
+		const forkSource = (thread: IChat): SessionItemData['forkSource'] => {
+			const origin = thread.origin.get();
+			if (origin.type !== 'fork') return undefined;
+			if (!threads) {
+				threads = new Map();
+				for (const session of catalog) {
+					for (const chat of session.chats.get()) {
+						if (chat.isArchived.get() || isInlineFollowUp(chat.origin.get())) continue;
+						threads.set(chat.threadId, { sessionId: session.sessionId, title: chat.title.get() || session.title.get() });
+					}
+				}
+			}
+			const parent = threads.get(origin.parentThreadId);
+			return parent ? {
+				title: parent.title,
+				open: () => this.openRow(options => this.viewService.openSession(parent.sessionId, origin.parentThreadId, options)),
+			} : { title: localize('sessions.list.forkSourceUnavailable', 'Source chat unavailable') };
+		};
 		// Only explicit forks need a draft row under their source conversation.
 		const catalogIds = new Set(catalog.map(session => session.sessionId));
 		const nestedDrafts = new Map<string, SessionListElement[]>();
@@ -1553,7 +1592,7 @@ export class SessionsList extends DomWidget {
 					const active = current?.threadId === chat.threadId;
 					if (active && !copy) selectedNativeRow = childId;
 					return itemFor(copy ? recentRowKey(childId) : childId, 'session', title, {
-						active, iconKey: childId, defaultIcon: restingIcon, preview: preview(title, chat),
+						active, preview: preview(title, chat), forkSource: forkSource(chat),
 						target: { sessionId: session.sessionId, threadId: chat.threadId },
 						selection: { kind: 'session', active: { session, threadId: chat.threadId } },
 						management: chat.management.get(),
@@ -1563,7 +1602,7 @@ export class SessionsList extends DomWidget {
 				const descendants = copy ? children : [...children, ...(nestedDrafts.get(session.sessionId) ?? [])];
 				const title = session.title.get() || localize('sessions.list.untitled', 'Untitled Session');
 				const item = itemFor(key, 'session', title, {
-					active: selected, iconKey: id, defaultIcon: contributed?.sidebarIcon ?? restingIcon, preview: preview(title, thread),
+					active: selected, defaultIcon: contributed?.sidebarIcon, preview: preview(title, thread), forkSource: forkSource(thread),
 					target: { sessionId: session.sessionId, threadId: targetId }, selectionThreadId: thread.threadId,
 					selection: { kind: 'session', active: { session, threadId: thread.threadId } }, management,
 					pullRequest: { icon: getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), description: requestLabels.join('\n') },
