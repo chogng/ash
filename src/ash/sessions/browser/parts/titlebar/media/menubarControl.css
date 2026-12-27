@@ -3,12 +3,10 @@
 }
 
 .ash-sessions-titlebar-actions {
-	--ash-actionBar-gap: var(--ash-spacing-size80);
 	--ash-menubar-hover-background: var(--ash-toolbar-hoverBackground);
 	color: var(--ash-titleBar-foreground);
 }
 
 .ash-titlebar-left-actions.ash-sessions-titlebar-actions {
-	--ash-actionBar-gap: var(--ash-spacing-size20);
 	--ash-menubar-action-radius: var(--ash-cornerRadius-large);
 }
