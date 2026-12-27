@@ -124,7 +124,7 @@ export class ErrorPlaceholderEditor extends EditorPane implements IEditorPane {
 		}
 		this.buttons.add(new Button(this.actionsDomNode, {
 			...defaultButtonStyles,
-			label: localize('workbench.editorOpenClose', 'Close Editor'),
+			label: localize('workbench.closeEditor', 'Close'),
 			presentation: 'secondary',
 			onClick: () => { void this.runAction({ id: 'workbench.editor.close', label: '', tooltip: '', enabled: true, run: this.onClose }); },
 		}));
