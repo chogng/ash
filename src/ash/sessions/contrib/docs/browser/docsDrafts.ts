@@ -10,6 +10,9 @@ import { dirname } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { shareCommand } from '../../share/browser/shareActions.js';
+import { docsCardShareSource } from './docsShare.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 
 registerArtifactDraftProvider('docs', {
@@ -54,4 +57,9 @@ registerArtifactDraftProvider('docs', {
 		});
 	},
 	open: (commands, resource, title) => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title),
+	async share(accessor, resource, title, isCurrent) {
+		if (!isBoundDocsDraft(accessor.get(IUserDataProfileService).currentProfile.location, resource)) throw artifactUnavailable();
+		const source = docsCardShareSource(accessor.get(IInstantiationService), resource, title, isCurrent);
+		await accessor.get(ICommandService).executeCommand(shareCommand.id, source);
+	},
 });

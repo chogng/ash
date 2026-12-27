@@ -1,18 +1,14 @@
 import type { URI } from '../../../../base/common/uri.js';
-import { mainWindow } from '../../../../base/browser/window.js';
-import { exportDocsFile } from './docsImportExport.js';
-import { docsExportActions, docsShareSource } from './docsShare.js';
+import { docsCardShareSource, documentBytes } from './docsShare.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { createDocsDraftFile, createDocsOpener, docsTitlePrefix } from './documentActions.js';
-import { decodeDocsDocument, DocsWorkingCopy } from './docsWorkingCopy.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { h } from '../../../../base/browser/dom.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -100,15 +96,9 @@ registerArtifactCatalogSource(accessor => {
 		storage.store(docsTitlePrefix + resource.toString(), title, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		updateCreatedArtifactTitle(storage, resource, title);
 	}
-	async function documentBytes(resource: URI, signal: AbortSignal, duplicate = false) {
-		const working = services.get(IWorkingCopyService).get(resource).find(copy => copy.isDirty);
-		return working instanceof DocsWorkingCopy ? working.serialize(signal, duplicate)
-			: working?.backupKind === 'text' ? new TextEncoder().encode(working.backup())
-				: (await files.readFileBytes(resource, { size: DOCX_MAX_BYTES })).bytes;
-	}
 	async function duplicate(this: ArtifactCard, title: string) {
 		const resource = this.resource!;
-		const bytes = await documentBytes(resource, new AbortController().signal, true);
+		const bytes = await documentBytes(services, resource, new AbortController().signal, true);
 		const copy = await services.invokeFunction(createDocsDraftFile, isDocsResource(resource) ? 'document.docx' : 'document.md', bytes);
 		storage.store(docsTitlePrefix + copy.toString(), title, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		await docs.refreshDrafts();
@@ -132,22 +122,10 @@ registerArtifactCatalogSource(accessor => {
 		const resource = card.resource!;
 		const id = basename(dirname(resource));
 		const title = storage.get(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE) ?? card.title;
-		async function read(signal: AbortSignal) {
-			const working = services.get(IWorkingCopyService).get(resource).find(copy => copy.isDirty);
-			if (working instanceof DocsWorkingCopy) return working.model.getValue();
-			if (working?.backupKind === 'text') return working.backup();
-			if (!isDocsResource(resource)) return (await files.readFile(resource)).content;
-			const { bytes } = await files.readFileBytes(resource, { size: DOCX_MAX_BYTES });
-			return (await decodeDocsDocument(bytes, extUri.isEqualOrParent(resource, profile), mainWindow.document, signal)).source;
-		}
 		const draft = isUUID(id) && extUri.isEqual(dirname(dirname(resource)), draftHome);
 		return {
 			...card, previewLayout: 'page', watchPreviewResource: true, createPreview, rename, duplicate,
-			title, shareSource: docsShareSource(resource, () => title, read, docsExportActions(async format => {
-				const signal = new AbortController().signal;
-				const source = format === 'docx' && isDocsResource(resource) ? await documentBytes(resource, signal) : await read(signal);
-				await services.invokeFunction(exportDocsFile, source, resource, format, mainWindow.document, () => true);
-			})),
+			title, shareSource: docsCardShareSource(services, resource, title),
 			workspaceKey: draft ? `docs:${id}` : card.workspaceKey,
 			delete: draft ? remove : card.delete,
 		};

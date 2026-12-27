@@ -1,4 +1,8 @@
 import { testSessionPanes } from './testSessionPanes.js';
+import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
+import type { IShareSource } from '../../contrib/share/browser/shareService.js';
+import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
 import { DOCX_CONTENT_TYPE } from '../../contrib/docs/common/docs.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
@@ -4834,6 +4838,43 @@ async function artifactCleanupFixture() {
 		[Symbol.dispose]() { deleted.dispose(); backups.dispose(); canvases.dispose(); draftService.dispose(); fixture.dispose(); },
 	};
 }
+
+test('Share on a creation card targets its own artifact even after another tab is selected', async () => {
+	using f = await artifactCleanupFixture();
+	const { createDocsDraftFile } = await import('../../contrib/docs/browser/documentActions.js');
+	const { getActiveArtifactBinding, removeArtifactSessionBindings } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const { shareCommand } = await import('../../contrib/share/browser/shareActions.js');
+	using commands = new CommandService(f.child);
+	f.child.registerInstance(ICommandService, commands);
+	const menus = f.child.createInstance(MenuService);
+	const sources: IShareSource[] = [];
+	using share = CommandsRegistry.register(shareCommand.id, (_accessor, source) => sources.push(source as IShareSource));
+	const owner = { sessionId: 'chat', threadId: 'main' };
+	const other = f.draftService.resource(await f.draftService.create('sheet', [['Other']]));
+	for (const kind of chatCreationKinds) {
+		const title = 'Created ' + kind;
+		const resource = kind === 'docs' ? await f.child.invokeFunction(createDocsDraftFile, 'document.docx', title)
+			: kind === 'sheet' || kind === 'data' ? f.draftService.resource(await f.draftService.create(kind, undefined, title))
+				: f.canvases.createArtifactDocument(kind, createSlides(), title).resource;
+		const creation = { id: generateUuid(), title, turnId: kind };
+		await f.bind({ ...owner, kind, resource, creation });
+		await f.bind({ ...owner, kind: 'sheet', resource: other });
+		const actions = menus.getMenuActions(Menus.ChatArtifactCardToolbar, { args: [owner.sessionId, owner.threadId, creation.id] });
+		const action = actions.flatMap(([, items]) => items).find(item => item.id === SHARE_CREATED_ARTIFACT_COMMAND_ID);
+		assert.ok(action);
+		await action.run();
+		const source = sources.pop()!;
+		assert.equal(source.title, title);
+		assert.equal(source.resource.with({ fragment: '' }).toString(), resource.toString());
+		assert.ok(source.exportActions?.length);
+		assert.ok(source.isCurrent?.());
+		assert.deepEqual(getActiveArtifactBinding(f.storage, owner.sessionId, owner.threadId)?.resource, other);
+		removeArtifactSessionBindings(f.storage, owner.sessionId, new Set([resource.toString()]));
+		assert.equal(source.isCurrent?.(), false);
+		await assert.rejects(async () => action.run(), /unavailable/);
+		assert.equal(sources.length, 0);
+	}
+});
 
 test('Session artifact deletion removes only pristine Chat drafts across threads and closes their bindings', async () => {
 	using f = await artifactCleanupFixture();

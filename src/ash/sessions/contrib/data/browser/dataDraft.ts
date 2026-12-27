@@ -3,6 +3,8 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { refreshData } from './dataRefresh.js';
+import { dataShareSource } from './dataShare.js';
+import { shareDraft } from '../../artifact/browser/artifactDraftCatalog.js';
 import { resolveDraftForEdit } from '../../artifact/browser/artifactDraftService.js';
 import { dataEdits, dataPage, initialData } from './dataEdits.js';
 import { DataModel } from '../common/dataModel.js';
@@ -53,4 +55,5 @@ registerArtifactDraftProvider('data', {
 		});
 	},
 	open: (commands, resource) => commands.executeCommand(openArtifactCommands.data, resource.toString()),
+	share: shareDraft('data', dataShareSource),
 });

@@ -8,6 +8,9 @@ import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
+import { createCanvasShareSource } from './canvasShare.js';
+import { shareCommand } from '../../share/browser/shareActions.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 
 async function prepareEdits(assetContext: IArtifactAssetContextService | undefined, kind: CanvasKind, content: string, edits: readonly ArtifactCanvasEdit[], caller?: ArtifactCaller) {
 	const images = new Map<string, CanvasAsset>();
@@ -76,5 +79,14 @@ for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 			});
 		},
 		open: (commands, resource) => commands.executeCommand(openArtifactCommands.canvas, basename(resource)),
+		async share(accessor, resource, _title, isCurrent) {
+			const commands = accessor.get(ICommandService);
+			const document = await accessor.get(ICanvasWorkingCopyService).resolve(resource);
+			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
+			await document.ready;
+			const source = createCanvasShareSource(document, isCurrent);
+			if (!source || !isCurrent()) throw artifactUnavailable();
+			await commands.executeCommand(shareCommand.id, source);
+		},
 	});
 }

@@ -1,5 +1,7 @@
 import { csvExport } from '../../../common/delimitedText.js';
 import { worksheetEdits } from './tools/worksheetEdits.js';
+import { sheetShareSource } from './sheetShare.js';
+import { shareDraft } from '../../artifact/browser/artifactDraftCatalog.js';
 import { resolveDraftForEdit } from '../../artifact/browser/artifactDraftService.js';
 import { localize } from '../../../../nls.js';
 import { WorkbookModel } from '../common/workbookModel.js';
@@ -49,4 +51,5 @@ registerArtifactDraftProvider('sheet', {
 		});
 	},
 	open: (commands, resource) => commands.executeCommand(openArtifactCommands.sheet, resource.toString()),
+	share: shareDraft('sheet', sheetShareSource),
 });

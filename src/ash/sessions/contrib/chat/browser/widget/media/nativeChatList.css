@@ -412,21 +412,35 @@
 	font: inherit;
 }
 
-.ash-chat-created-artifact:not([hidden]) {
+.ash-chat-created-artifact-row {
+	--ash-toolbar-actionSize: max(
+		28px,
+		var(--ash-sessions-inline-action-size, 24px)
+	);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: center;
+	max-width: 520px;
+	margin-top: 12px;
+}
+
+.ash-chat-created-artifact {
+	grid-area: 1 / 1;
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
 	column-gap: 12px;
 	align-items: center;
 	width: 100%;
-	max-width: 520px;
 	text-align: start;
-	margin-top: 12px;
 	min-height: 64px;
 	padding: 12px calc(16px - var(--ash-strokeThickness));
+	padding-inline-end: calc(
+		28px + var(--ash-toolbar-actionSize) - var(--ash-strokeThickness)
+	);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	border-radius: var(--ash-cornerRadius-xLarge);
-	background: color-mix(in srgb, var(--ash-foreground) 5%, transparent);
+	background: color-mix(in srgb, var(--ash-foreground) 3%, transparent);
 	color: var(--ash-foreground);
 	font: inherit;
 	font-size: var(--ash-fontSize-body1);
@@ -434,8 +448,15 @@
 	cursor: pointer;
 }
 
-.ash-chat-created-artifact:hover {
+.ash-chat-created-artifact-row:hover > .ash-chat-created-artifact {
 	background: var(--ash-list-hoverBackground);
+}
+
+.ash-chat-created-artifact-row > .ash-toolbar {
+	--ash-actionRow-actionBackground: transparent;
+	grid-area: 1 / 1;
+	justify-self: end;
+	margin-inline-end: 16px;
 }
 
 .ash-chat-created-artifact > span:first-child {

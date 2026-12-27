@@ -3,7 +3,7 @@ import { IArtifactHost } from '../../../services/artifact/common/artifactHost.js
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { artifactDetailsWhen, toggleArtifactDetails } from './artifactProperties.js';
-import { CREATE_ARTIFACT_SESSION_COMMAND_ID, OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { CREATE_ARTIFACT_SESSION_COMMAND_ID, OPEN_CREATED_ARTIFACT_COMMAND_ID, SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -37,7 +37,7 @@ import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { prepareArtifactCatalog, restoreArtifactMode } from './artifactWorkspaceOpener.js';
 import { registerArtifactCardActions } from './artifactCardActions.js';
 import { ArtifactPinService, IArtifactPinService } from './artifactPinService.js';
-import { addArtifactToChat, createArtifactSession, openChatArtifact } from './newArtifactAction.js';
+import { addArtifactToChat, createArtifactSession, runChatArtifactAction } from './newArtifactAction.js';
 
 librarySectionRegistry.register({
 	id: ArtifactsWidget.id, order: 20, isDefault: true, get title() { return ArtifactsWidget.title; },
@@ -49,9 +49,11 @@ registerArtifactCardActions();
 registerSingleton(IArtifactHost, ArtifactHost, InstantiationType.Delayed);
 registerSingleton(IArtifactPinService, ArtifactPinService, InstantiationType.Eager);
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);
-CommandsRegistry.register(OPEN_CREATED_ARTIFACT_COMMAND_ID, (accessor, sessionId, threadId, id) => {
-	if (typeof sessionId === 'string' && typeof threadId === 'string' && typeof id === 'string') return openChatArtifact(accessor, sessionId, threadId, id);
-});
+for (const [command, action] of [[OPEN_CREATED_ARTIFACT_COMMAND_ID, 'open'], [SHARE_CREATED_ARTIFACT_COMMAND_ID, 'share']] as const) {
+	CommandsRegistry.register(command, (accessor, sessionId, threadId, id) => {
+		if (typeof sessionId === 'string' && typeof threadId === 'string' && typeof id === 'string') return runChatArtifactAction(accessor, action, sessionId, threadId, id);
+	});
+}
 
 CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => {
 	const link = typeof value === 'string' ? parseArtifactLink(URI.parse(value)) : undefined;

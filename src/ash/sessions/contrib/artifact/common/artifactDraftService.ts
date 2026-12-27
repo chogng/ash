@@ -41,6 +41,7 @@ interface ArtifactDraftProvider {
 	withContent(accessor: ServicesAccessor, context: ArtifactEditContext, run: (content: ArtifactContent | undefined) => Promise<ArtifactHostResult>): Promise<ArtifactHostResult>;
 	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string, caller?: ArtifactCaller): Promise<{ resource: URI; discard(): Promise<void>; }>;
 	open(commands: ICommandService, resource: URI, title: string): Promise<unknown>;
+	share(accessor: ServicesAccessor, resource: URI, title: string, isCurrent: () => boolean): Promise<void>;
 }
 
 const drafts = new Map<ChatCreationKind, ArtifactDraftProvider>();

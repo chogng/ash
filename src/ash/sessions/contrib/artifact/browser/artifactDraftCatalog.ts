@@ -2,12 +2,13 @@ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import type { IShareSource } from '../../share/browser/shareService.js';
+import { shareCommand } from '../../share/browser/shareActions.js';
 import { rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Event } from '../../../../base/common/event.js';
 import { activeDraftKey } from './artifactStorage.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
@@ -17,10 +18,19 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 import { registerArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
 import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
 import { artifactDetailEntry, artifactPropertiesContainerId, openArtifactCommands } from '../common/artifactWorkspace.js';
-import { IArtifactDraftService, draftCodec, type ArtifactDraft } from '../common/artifactDraftService.js';
+import { IArtifactDraftService, artifactUnavailable, draftCodec, type ArtifactDraft } from '../common/artifactDraftService.js';
 import { boundArtifactSessionEntry } from './artifactSessionEntry.js';
 
 type DraftShareSource<T extends ArtifactDraft> = (services: IInstantiationService, draft: T, active?: () => boolean) => IShareSource;
+
+export function shareDraft<K extends ArtifactDraft['kind']>(kind: K, source: DraftShareSource<Extract<ArtifactDraft, { kind: K; }>>) {
+	return async (accessor: ServicesAccessor, resource: URI, _title: string, isCurrent: () => boolean): Promise<void> => {
+		const services = accessor.get(IInstantiationService);
+		const draft = await resolveDraft(accessor.get(IArtifactDraftService), kind, resource.toString());
+		if (!draft || !isCurrent()) throw artifactUnavailable();
+		await services.get(ICommandService).executeCommand(shareCommand.id, source(services, draft, isCurrent));
+	};
+}
 
 export function draftShareSource<T extends ArtifactDraft>(render: (draft: T, title: string, owner: Document) => ReturnType<IShareSource['render']>): DraftShareSource<T> {
 	return (services, draft, active) => {
@@ -115,15 +125,19 @@ function draftEntry(accessor: ServicesAccessor, source: ArtifactDraft): IAgentWi
 	};
 }
 
-async function resolveDraft(store: IArtifactDraftService, kind: ArtifactDraft['kind'], value: string): Promise<ArtifactDraft | undefined> {
+async function resolveDraft<K extends ArtifactDraft['kind']>(store: IArtifactDraftService, kind: K, value: string) {
 	const catalog = store.forKind(kind);
 	await catalog.ready;
 	const drafts = catalog.drafts.get();
 	const id = value.startsWith(kind + ':') ? value.slice(kind.length + 1) : value;
-	if (isUUID(id)) return drafts.get(id);
-	let resource: URI;
-	try { resource = URI.parse(value); } catch { return undefined; }
-	return [...drafts.values()].find(draft => extUri.isEqual(store.resource(draft), resource));
+	let draft: ArtifactDraft | undefined;
+	if (isUUID(id)) draft = drafts.get(id);
+	else {
+		let resource: URI;
+		try { resource = URI.parse(value); } catch { return undefined; }
+		draft = [...drafts.values()].find(item => extUri.isEqual(store.resource(item), resource));
+	}
+	return draft?.kind === kind ? draft as Extract<ArtifactDraft, { kind: K; }> : undefined;
 }
 
 function getDraftTitle(kind: ArtifactDraft['kind']): string {

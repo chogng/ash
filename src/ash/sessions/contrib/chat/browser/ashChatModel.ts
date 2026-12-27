@@ -3,6 +3,7 @@ import { ArtifactAssetComposer } from './artifactAssetComposer.js';
 import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
 import { assetDocumentId, IAssetLibraryService } from '../../assets/browser/assetLibraryService.js';
 import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactBindingKey, getThreadArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { getArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
@@ -90,6 +91,7 @@ export class AshChatModel extends ChatWidgetModel {
 		return {
 			title: binding.creation.title, detail: getArtifactTitle(binding.kind), icon: getArtifactIcon(binding.kind),
 			command: OPEN_CREATED_ARTIFACT_COMMAND_ID, args: [sessionId, threadId, binding.creation.id],
+			toolbar: Menus.ChatArtifactCardToolbar,
 		};
 	}
 

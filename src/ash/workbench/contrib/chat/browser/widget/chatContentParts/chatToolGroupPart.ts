@@ -1,10 +1,13 @@
 import { bindChatDisclosure, setChatDisclosureExpanded } from './chatDisclosure.js';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
+import { AnchorPosition } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
+import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../../base/common/event.js';
-import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { equals } from '../../../../../../base/common/objects.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
+import { MenuWorkbenchToolBar } from '../../../../../../platform/actions/browser/toolbar.js';
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -32,7 +35,8 @@ export class ChatToolGroupPart extends Disposable {
 	private readonly summary: HTMLElement;
 	private readonly label: HTMLElement;
 	private readonly body: HTMLDivElement;
-	private readonly card: HTMLButtonElement;
+	private readonly cardResources = this._register(new DisposableStore());
+	private card?: { readonly data: NonNullable<IChatToolGroup['card']>; readonly open: HTMLButtonElement; readonly toolbar: MenuWorkbenchToolBar; };
 	private readonly parts = this._register(new DisposableMap<string, ChatToolInvocationPart>());
 	private readonly height = this._register(new Emitter<void>());
 	readonly onDidChangeHeight = this.height.event;
@@ -50,9 +54,9 @@ export class ChatToolGroupPart extends Disposable {
 
 	constructor(document: Document, private item: IChatListItem, private readonly openLink: ((href: string) => void) | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@ICommandService commands: ICommandService,
+		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
-		@INotificationService notifications: INotificationService,
+		@INotificationService private readonly notifications: INotificationService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 	) {
 		super();
@@ -60,12 +64,7 @@ export class ChatToolGroupPart extends Disposable {
 		this.summary = h(document, 'summary', { attributes: { 'aria-live': 'polite' } }, this.label);
 		this.body = h(document, 'div', { className: 'ash-chat-tool-rows' });
 		this.disclosure = h(document, 'details', {}, this.summary, this.body);
-		this.card = h(document, 'button', { className: 'ash-chat-created-artifact', attributes: { type: 'button' } });
-		this.domNode = h(document, 'div', { className: 'ash-chat-tool-group' }, this.disclosure, this.card);
-		this._register(addDisposableListener(this.card, 'click', () => {
-			const card = this.item.toolGroup?.card;
-			if (card) void commands.executeCommand(card.command, ...card.args).catch(error => notifications.error(error));
-		}));
+		this.domNode = h(document, 'div', { className: 'ash-chat-tool-group' }, this.disclosure);
 		bindChatDisclosure(this._store, this.disclosure, () => {
 			this.renderCalls();
 			this.height.fire();
@@ -193,15 +192,38 @@ export class ChatToolGroupPart extends Disposable {
 			open = single || inspecting;
 		}
 		if (this.label.textContent !== item.text) this.label.textContent = item.text;
-		const card = item.toolGroup?.card;
-		this.card.hidden = !card;
-		if (card) {
-			const doc = this.domNode.ownerDocument;
-			const icon = h(doc, 'span', { attributes: { 'aria-hidden': 'true' } });
-			appendIcon(card.icon, icon);
-			this.card.replaceChildren(icon, h(doc, 'span', {}, card.title), h(doc, 'span', {}, card.detail));
-		}
+		this.renderCard(item.toolGroup?.card);
 		if (open === undefined || !setChatDisclosureExpanded(this.disclosure, open)) this.renderCalls();
+	}
+
+	private renderCard(card: IChatToolGroup['card']): void {
+		const previous = this.card?.data;
+		if (previous && (!card || previous.toolbar !== card.toolbar || previous.command !== card.command || !equals(previous.args, card.args))) {
+			this.cardResources.clear();
+			this.card = undefined;
+		}
+		if (!card) return;
+		const doc = this.domNode.ownerDocument;
+		if (!this.card) {
+			const open = h(doc, 'button', { className: 'ash-chat-created-artifact', attributes: { type: 'button' } });
+			const row = h(doc, 'div', { className: 'ash-chat-created-artifact-row ash-action-row' }, open);
+			this.domNode.append(row);
+			this.cardResources.add(toDisposable(() => row.remove()));
+			this.cardResources.add(addDisposableListener(open, 'click', () => {
+				void this.commands.executeCommand(card.command, ...card.args).catch(error => this.notifications.error(error));
+			}));
+			const toolbar = this.cardResources.add(this.instantiation.createInstance(MenuWorkbenchToolBar, row, card.toolbar, {
+				presentation: 'inline-action', hoverAnchorPosition: AnchorPosition.Above, menuOptions: { args: card.args },
+			}));
+			this.cardResources.add(toolbar.actionRunner.onDidRun(({ error }) => {
+				if (error && !isCancellationError(error)) this.notifications.error(String(error));
+			}));
+			this.card = { data: card, open, toolbar };
+		}
+		this.card.toolbar.setAriaLabel(card.title);
+		const icon = h(doc, 'span', { attributes: { 'aria-hidden': 'true' } });
+		appendIcon(card.icon, icon);
+		this.card.open.replaceChildren(icon, h(doc, 'span', {}, card.title), h(doc, 'span', {}, card.detail));
 	}
 
 	private rememberCalls(ids: Iterable<string>): void {

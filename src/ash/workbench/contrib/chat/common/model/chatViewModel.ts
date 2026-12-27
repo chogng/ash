@@ -1,5 +1,6 @@
 import type { Icon } from '../../../../../base/common/icon.js';
 import { findLast } from '../../../../../base/common/arraysFind.js';
+import type { MenuId } from '../../../../../platform/actions/common/actions.js';
 import { isPreferredNameContext } from '../../../../../platform/chat/common/chatSettings.js';
 import type { ChatMarkdownRichContent } from './chatMarkdownRichContent.js';
 import type { FileSearchDirectory } from '../../../../../platform/search/common/fileSearch.js';
@@ -53,7 +54,14 @@ export interface IChatToolGroup {
 	readonly reasoning?: IChatListItem;
 	readonly activity?: boolean;
 	readonly calls: readonly (IChatToolInvocation & { readonly attachmentSource?: IChatListItem['attachmentSource']; })[];
-	readonly card?: { readonly title: string; readonly detail: string; readonly icon: Icon; readonly command: string; readonly args: readonly string[]; };
+	readonly card?: {
+		readonly title: string;
+		readonly detail: string;
+		readonly icon: Icon;
+		readonly command: string;
+		readonly toolbar: MenuId;
+		readonly args: readonly string[];
+	};
 }
 
 export interface IChatListItem {

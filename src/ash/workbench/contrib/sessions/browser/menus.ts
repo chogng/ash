@@ -54,6 +54,7 @@ export const Menus = {
 	AssetCardToolbar: new MenuId('AssetCardToolbar'),
 	AssetCardContext: new MenuId('AssetCardContext'),
 	ArtifactCardToolbar: new MenuId('ArtifactCardToolbar'),
+	ChatArtifactCardToolbar: new MenuId('ChatArtifactCardToolbar'),
 	ArtifactCardContext: new MenuId('ArtifactCardContext'),
 	ArtifactCardMoveTo: new MenuId('ArtifactCardMoveTo'),
 	AddArtifactToChat: new MenuId('SessionsAddArtifactToChat'),

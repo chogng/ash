@@ -2,7 +2,7 @@ import { discardUntitledArtifact } from '../../../../workbench/contrib/sessions/
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { artifactDraftProvider } from '../common/artifactDraftService.js';
+import { artifactDraftProvider, artifactUnavailable } from '../common/artifactDraftService.js';
 import type { ArtifactCaller, CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { extUri } from '../../../../base/common/resources.js';
@@ -27,10 +27,18 @@ export async function createArtifactSession(accessor: ServicesAccessor, kind: un
 	await openChatDraftWith(accessor, { creationKind: kind }, libraryDraftTarget(accessor));
 }
 
-export async function openChatArtifact(accessor: ServicesAccessor, sessionId: string, threadId: string, id: string): Promise<unknown> {
-	const binding = getThreadArtifactBindings(accessor.get(IStorageService), sessionId, threadId).find(item => item.creation?.id === id);
-	if (!binding?.creation) throw new Error(localize('sessions.artifacts.linkUnavailable', 'This artifact is unavailable.'));
-	return artifactDraftProvider(binding.kind).open(accessor.get(ICommandService), binding.resource, binding.creation.title);
+export async function runChatArtifactAction(accessor: ServicesAccessor, action: 'open' | 'share', sessionId: string, threadId: string, id: string): Promise<unknown> {
+	const storage = accessor.get(IStorageService);
+	const lookup = () => getThreadArtifactBindings(storage, sessionId, threadId).find(item => item.creation?.id === id);
+	const binding = lookup();
+	if (!binding?.creation) throw artifactUnavailable();
+	const provider = artifactDraftProvider(binding.kind);
+	const { resource, creation } = binding;
+	if (action === 'open') return provider.open(accessor.get(ICommandService), resource, creation.title);
+	return provider.share(accessor, resource, creation.title, () => {
+		const current = lookup();
+		return current?.bindingId === binding.bindingId && current.kind === binding.kind && extUri.isEqual(current.resource, resource);
+	});
 }
 
 /** A creation request is local to this thread and remains pending across clarification turns. */

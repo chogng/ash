@@ -15,6 +15,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { readArtifactSessionBindings, removeArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactNameMaxLength, isArtifactName } from '../common/artifactWorkspace.js';
 import { shareCommand } from '../../share/browser/shareActions.js';
 import type { IShareSource } from '../../share/browser/shareService.js';
@@ -34,6 +35,10 @@ const cardCommands = {
 type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>> & { shareSource?: IShareSource; };
 
 export function registerArtifactCardActions(): void {
+	MenusRegistry.appendMenuItem(Menus.ChatArtifactCardToolbar, {
+		command: { id: SHARE_CREATED_ARTIFACT_COMMAND_ID, title: shareCommand.title, icon: shareCommand.icon },
+		group: 'navigation', order: 1,
+	});
 	registerLibraryItemMenu(Menus.ArtifactCardToolbar, Menus.ArtifactCardContext);
 	const placements = [
 		['pin', 1, 'P'], ['unpin', 1, 'P'], ['rename', 2, 'R'], ['duplicate', 3],
