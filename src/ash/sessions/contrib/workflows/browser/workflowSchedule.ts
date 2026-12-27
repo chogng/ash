@@ -9,7 +9,7 @@ export const workflowIssueOptions = [
 ] as const;
 
 export function workflowScheduleLabel(destination: WorkflowDestination | null): string {
-	if (!destination) return localize('workflow.wake', 'Wake main conversation');
+	if (!destination) return localize('workflow.wake', 'Wake main chat');
 	if (destination.type === 'issue') {
 		const option = workflowIssueOptions.find(item => item.mode === destination.mode && item.template === destination.template);
 		return [localize('workflow.issue', 'Local Symphony issue'), option?.label].filter(Boolean).join(' · ');

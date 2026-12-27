@@ -78,9 +78,11 @@ export function parseModView(value: unknown, slots: readonly ModSlot[] = modSlot
 	if (view.kind !== 'band' || view.source !== undefined || view.query !== undefined) invalid();
 	const actions = view.actions === undefined ? [] : view.actions;
 	if (!Array.isArray(actions) || actions.length > 8 || slot === 'underlay' && actions.length > 0) invalid();
+	const body = view.text === undefined ? undefined : text(view.text, 512);
+	if (slot === 'underlay') return { kind: 'band', id, title, slot, text: body, actions: [] };
 	const names = new Set<string>();
 	return {
-		kind: 'band', id, title, ...(view.slot === undefined ? {} : { slot }), text: view.text === undefined ? undefined : text(view.text, 512),
+		kind: 'band', id, title, ...(view.slot === undefined ? {} : { slot }), text: body,
 		actions: actions.map(item => {
 			const action = record(item, ['id', 'label']);
 			const key = identifier(action.id);

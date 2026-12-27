@@ -10,6 +10,9 @@ let activation;
 let registrationListener;
 let fullRegistrationSnapshots = false;
 let registrationRevision = 0;
+// Mods can only register during activation. Keep withdrawals in every later
+// partial snapshot because the supervisor may coalesce updates during startup.
+const retiredModRegistrations = [];
 let speechRegistrationGeneration = 0;
 const dynamicTerminalRegistration = kind => ['terminalProfileProvider', 'terminalPty', 'terminalLinkProvider', 'terminalCompletionProvider', 'terminalQuickFixProvider'].includes(kind);
 const dynamicRegistration = (kind, channelId) => kind === 'speechProvider' || kind === 'treeDataProvider' || kind === 'dataChannel' && ['canvas.provider.v1', 'chat.context.v1', 'chat.sessions.v1'].includes(channelId) || dynamicTerminalRegistration(kind);
@@ -23,6 +26,7 @@ function publishDynamicRegistrations() {
 	}
 	registrationListener?.(JSON.stringify({
 		revision: ++registrationRevision,
+		...(retiredModRegistrations.length && { retiredModRegistrations }),
 		treeProviders: active.filter(value => value.kind === 'treeDataProvider')
 			.map(({ registrationId, kind, viewId, title, containerId }) => ({ registrationId, kind, viewId, title, ...(containerId ? { containerId } : {}) })),
 		speechProviders: active.filter(value => value.kind === 'speechProvider')
@@ -88,11 +92,14 @@ function register(registration) {
 		dispose() {
 			if (registrations.get(registration.registrationId) === registration) {
 				registrations.delete(registration.registrationId);
-				if (dynamicRegistration(registration.kind, registration.channelId) || fullRegistrationSnapshots) {
+				const mod = registration.kind === 'dataChannel' && registration.channelId === 'mod.ui.v1';
+				if (mod && !fullRegistrationSnapshots && phase === 'active') retiredModRegistrations.push(registration.registrationId);
+				const publish = mod || fullRegistrationSnapshots || dynamicRegistration(registration.kind, registration.channelId);
+				if (publish) {
 					for (const source of invocations.values()) if (source.registration === registration) { try { source.cancel(); } catch { /* Revocation still retires the registration when an extension listener throws. */ } }
 				}
 				try { registration.disposeResources?.(); }
-				finally { if (dynamicRegistration(registration.kind, registration.channelId) || fullRegistrationSnapshots) publishDynamicRegistrations(); }
+				finally { if (publish) publishDynamicRegistrations(); }
 			}
 		}
 	});

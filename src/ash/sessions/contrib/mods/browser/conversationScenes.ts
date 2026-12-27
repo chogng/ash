@@ -5,7 +5,7 @@ import { autorun } from '../../../../base/common/observable.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -282,7 +282,8 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private async apply(scope: ThemeScope, project: string | undefined, selection: SceneSelection | undefined): Promise<void> {
 		const value = selection && encodeScene(selection);
 		if (scope === 'global') {
-			await this.configuration.updateValue(defaults, value ?? '');
+			// A confirmed global choice belongs to the profile even if another pane takes focus during the write.
+			await this.configuration.updateValue(defaults, value ?? '', ConfigurationTarget.USER_LOCAL);
 			return;
 		}
 		if (scope.startsWith('project') && !project) return;
@@ -632,7 +633,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		}
 		const requested = browse.recipe?.scope;
 		if (requested?.startsWith('project') && !project) {
-			this.notifications.warn(localize('sessions.scene.unavailable', 'Open a conversation in the project to preview its theme.'));
+			this.notifications.warn(localize('sessions.scene.unavailable', 'Open a chat in the project to preview its theme.'));
 			return;
 		}
 		const close = () => {

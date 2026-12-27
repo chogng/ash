@@ -990,7 +990,7 @@ export class SessionsPreferences extends Disposable {
 			valueType: 'select',
 			control: 'segmented',
 			title: localize('sessions.sessionActivityBar.positionTitle', 'Activity bar position'),
-			description: localize('sessions.sessionActivityBar.positionDescription', 'Float beside the conversation or dock at the right edge of the window.'),
+			description: localize('sessions.sessionActivityBar.positionDescription', 'Float beside the chat or dock at the right edge of the window.'),
 			options: [
 				{ value: false, label: localize('sessions.sessionActivityBar.floating', 'Floating') },
 				{ value: true, label: localize('sessions.sessionActivityBar.docked', 'Docked') },

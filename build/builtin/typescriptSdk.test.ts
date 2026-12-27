@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
@@ -41,7 +41,82 @@ test('a TypeScript author installs the packed Ash SDK and builds outside the che
 		assert.deepEqual(Object.keys(manifest.dependencies ?? {}), [], 'the author does not install Ash internals');
 		assert(!packed[0].files.some(file => /(?:^|\/)(?:Cargo\.(?:toml|lock)|crates|resources\/extension-host)(?:\/|$)/u.test(file.path)), 'Rust and host implementations stay in the Ash product');
 		await writeFile(join(project, 'extension.ts'), `import * as ash from '@ash/sdk';
+const gallery = { command: 'browse', title: 'Browse' };
+const scenes = [{ id: 'reef', label: 'Reef', coverage: 'content', still: 'reef.png' }] as const;
+const art: ash.ModArtwork = {
+  palette: ['#000000', '#000011', '#000022', '#ffffff'], effect: 'ocean', particles: 'stars', speed: 'slow'
+};
+// @ts-expect-error A palette has four entries.
+const shortPalette: ash.ModArtwork = { ...art, palette: ['#000000'] };
+// @ts-expect-error A scene uses either inline art or PNG resources.
+const mixedScene: ash.ModScene = { ...scenes[0], art };
+// @ts-expect-error A sprite strip has at most eight frames.
+const tooManyFrames: ash.ModScene = { ...scenes[0], sprites: [{ layer: 'a.png', frames: 9, periodMs: 10000, x: 1, y: 2, width: 3, travel: 4 }] };
+const mods: ash.ModContribution[] = [
+  { id: 'themes', apiVersion: 1, scenes, gallery },
+  { id: 'counter', apiVersion: 1, commands: ['count'] },
+  { id: 'custom', apiVersion: 1, commands: ['show'], scenes },
+  // @ts-expect-error A gallery needs scenes.
+  { id: 'empty', apiVersion: 1, gallery },
+  // @ts-expect-error A gallery and custom commands are mutually exclusive.
+  { id: 'mixed', apiVersion: 1, commands: ['show'], scenes, gallery },
+  // @ts-expect-error An interactive Mod must declare a command.
+  { id: 'empty', apiVersion: 1, commands: [] },
+  // @ts-expect-error A scene pack must contain a scene.
+  { id: 'empty', apiVersion: 1, scenes: [] },
+];
+// @ts-expect-error A named option consumes exactly one value.
+const option: ash.ModCommandParameter = { name: 'step', kind: 'option', rest: true };
+// @ts-expect-error Only dynamic choice providers may return an empty list.
+const noChoices: ash.ModCommandParameter = { name: 'step', choices: [] };
+// @ts-expect-error Binding handlers must be synchronous.
+ash.mods.register('async', async on => on('activate', () => {}));
+// @ts-expect-error Importing the SDK must not add browser globals to a Node project.
+type BrowserCanvas = OffscreenCanvas;
 export function activate(context: ash.ExtensionContext): void {
+  context.subscriptions.push(ash.mods.register('counter', on => {
+    on('activate', ($, event) => {
+      const type: 'activate' = event.type;
+      $.command.register({ name: 'count', description: 'Count', parameters: [
+        { name: 'start', choices: ['1', '2'] },
+        { name: 'step', kind: 'option', choices: { async search(query, params, token) {
+          return token.isCancellationRequested ? [] : [params.start ?? query];
+        } } },
+        { name: 'label', rest: true, choices: params => params.step ? [params.step] : [] },
+      ] });
+      // @ts-expect-error Omit parameters for raw arguments.
+      $.command.register({ name: 'empty', description: 'Empty', parameters: [] });
+      // @ts-expect-error No UI effects during activation.
+      $.ui.close({ id: 'count' });
+    });
+    on('command.run', { command: 'count' }, ($, event) => {
+      const type: 'command.run' = event.type;
+      // @ts-expect-error The host freezes the event.
+      event.args = 'changed';
+      // @ts-expect-error Optional values can be absent even for a parameterized command.
+      if (event.params) event.params.start.toUpperCase();
+      // @ts-expect-error Commands can only be registered during activation.
+      $.command.register({ name: 'late', description: 'Late' });
+      const view = { kind: 'band', id: 'count', title: 'Count', text: event.args } as const;
+      const actions = [{ id: 'add', label: 'Add' }];
+      if (event.args) $.ui.place({ ...view, slot: 'underlay' });
+      else $.ui.place({ ...view, slot: 'abovePrompt', actions });
+      // @ts-expect-error The underlay cannot contain buttons.
+      const invalid: ash.ModView = { ...view, slot: 'underlay', actions };
+      // @ts-expect-error A scene picker cannot inherit band text through a spread.
+      const mixed: ash.ModView = { ...view, kind: 'scenes', source: 'all' };
+    });
+    on('ui.action', { id: 'count' }, ($, event) => {
+      const type: 'ui.action' = event.type;
+      if (event.action === 'close') $.ui.close({ id: event.id });
+    });
+    on('ui.dismiss', { id: 'count' }, ($, event) => {
+      const type: 'ui.dismiss' = event.type;
+      const slots: readonly ash.ModSlot[] = $.ui.slots;
+      // @ts-expect-error Dismissal allows cleanup only.
+      $.ui.place({ kind: 'scenes', id: event.id, title: 'Themes', source: 'all' });
+    });
+  }));
   context.subscriptions.push(ash.env.onDidChangeLanguage(language => {
     const current: string = language;
     if (current !== ash.env.language) throw new Error('Unexpected display language');
@@ -115,7 +190,11 @@ export function activate(context: ash.ExtensionContext): void {
   void ash.CompletionItemKind.Color;
 }
 `);
-		await writeFile(join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', types: [], lib: ['ES2022'], outDir: 'dist' }, include: ['extension.ts'] }));
+		const guide = await readFile(join(repository, 'crates/skills/assets/ash-mod-creator/SKILL.md'), 'utf8');
+		const counter = /```ts\r?\n([^]*?)\r?\n```/u.exec(guide);
+		assert.ok(counter, 'The Mod authoring guide must include the TypeScript counter');
+		await writeFile(join(project, 'counter.ts'), counter[1]);
+		await writeFile(join(project, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', types: [], lib: ['ES2022'], outDir: 'dist' }, include: ['extension.ts', 'counter.ts'] }));
 		const require = createRequire(import.meta.url);
 		const compiler = resolve(dirname(require.resolve('@ash/typescript-compiler/package.json')), 'bin/tsc');
 		const built = spawnSync(process.execPath, [compiler, '--project', join(project, 'tsconfig.json')], { cwd: project, encoding: 'utf8', timeout: 30_000 });
@@ -125,6 +204,13 @@ export function activate(context: ash.ExtensionContext): void {
 		assert.match(compiled, /from ['"]@ash\/sdk['"]/u);
 		assert.doesNotMatch(compiled, /src\/ash|Cargo|vscode/u);
 		assert(!compiled.includes(repository));
+		// Compile the real home effect against the same package with only Worker globals.
+		const snow = join(project, 'snow');
+		await cp(join(repository, 'extensions/snow/browser'), snow, { recursive: true });
+		await writeFile(join(snow, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.json', compilerOptions: { lib: ['ES2022', 'WebWorker'], noEmit: true }, include: ['*.ts'] }));
+		const worker = spawnSync(process.execPath, [compiler, '--project', join(snow, 'tsconfig.json')], { cwd: snow, encoding: 'utf8', timeout: 30_000 });
+		assert.ifError(worker.error);
+		assert.equal(worker.status, 0, worker.stdout + worker.stderr);
 		// Compile the maintained author example as shipped, using the installed SDK
 		// above it rather than the checkout's TypeScript paths or node_modules.
 		const example = join(project, 'inspect');

@@ -4,11 +4,14 @@ export type ProviderResult<T> = T | undefined | null | PromiseLike<T | undefined
 
 /** Declarative artwork shared by scene contributions and assistant previews. */
 export interface ModArtwork {
-	readonly palette: readonly string[];
+	/** Four #RRGGBB colors. The first three form the background gradient. */
+	readonly palette: readonly [string, string, string, string];
 	readonly effect: 'gradient' | 'aurora' | 'mist' | 'dusk' | 'ocean';
 	readonly particles: 'snow' | 'rain' | 'petals' | 'stars' | 'fireflies' | 'none';
 	readonly speed: 'slow' | 'gentle' | 'lively';
+	/** 3–12 equal rows of 3–12 pixels. Use . or a palette index from 0 to 3. */
 	readonly motif?: readonly string[];
+	/** Up to six layers. */
 	readonly layers?: readonly ModPathLayer[];
 }
 
@@ -30,10 +33,12 @@ export type ModScene = {
 	| { readonly art: ModArtwork; readonly still?: never; readonly motion?: never; readonly sprites?: never; }
 	| {
 		readonly art?: never;
+		/** All image paths refer to static PNG files in the package. */
 		readonly still: string;
 		readonly motion?: { readonly kind: 'drift'; readonly layer: string; readonly periodMs: number; };
+		/** Up to two horizontal strips of square frames. Periods are 10000–300000 ms. */
 		readonly sprites?: readonly {
-			readonly layer: string; readonly frames: number; readonly periodMs: number;
+			readonly layer: string; readonly frames: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8; readonly periodMs: number;
 			readonly x: number; readonly y: number; readonly width: number; readonly travel: number;
 		}[];
 	}
@@ -44,7 +49,7 @@ export type ModContribution = {
 	readonly id: string;
 	readonly apiVersion: 1;
 } & ({
-	/** A new-chat decoration with a host-owned toggle in the right titlebar. */
+	/** Only for a standalone built-in Agent Window extension with a browser entry. */
 	readonly homeEffect: {
 		readonly icon: string; readonly offIcon: string;
 		readonly turnOn: string; readonly turnOff: string;
@@ -55,26 +60,40 @@ export type ModContribution = {
 	readonly scenes?: never;
 } | {
 	readonly homeEffect?: never;
-	readonly commands?: readonly string[];
-	readonly gallery?: { readonly command: string; readonly title: string; };
+	/** 1–16 distinct slash command names, without the slash. */
+	readonly commands: readonly [string, ...string[]];
+	readonly gallery?: never;
 	readonly scenes?: readonly ModScene[];
+} | {
+	readonly homeEffect?: never;
+	readonly commands?: never;
+	readonly gallery?: { readonly command: string; readonly title: string; };
+	/** 1–32 scenes when no commands are declared. */
+	readonly scenes: readonly [ModScene, ...ModScene[]];
 });
 
 /** Named Agent Window surfaces. Workbench integrations can contribute additional host.* names. */
 export type ModSlot = 'abovePrompt' | 'besidePrompt' | 'belowPrompt' | 'pane' | 'transcript' | 'titlebar' | 'sidebar' | 'statusLine' | 'toast' | 'underlay' | `host.${string}`;
 
 export type ModView = { readonly id: string; readonly title: string; } & (
-	| { readonly kind: 'band'; readonly slot?: ModSlot; readonly text?: string; readonly actions?: readonly { readonly id: string; readonly label: string; }[]; }
-	| { readonly kind: 'scenes'; readonly slot?: 'abovePrompt'; readonly source: 'all' | 'mod'; readonly query?: string; }
+	| ({ readonly kind: 'band'; readonly text?: string; readonly source?: never; readonly query?: never; } & (
+		| { readonly slot?: Exclude<ModSlot, 'underlay'>; readonly actions?: readonly { readonly id: string; readonly label: string; }[]; }
+		| { readonly slot: 'underlay'; readonly actions?: readonly []; }
+	))
+	| { readonly kind: 'scenes'; readonly slot?: 'abovePrompt'; readonly source: 'all' | 'mod'; readonly query?: string; readonly text?: never; readonly actions?: never; }
 );
-/** Positional values follow declaration order. An option consumes --name and one value. */
-export interface ModCommandParameter {
+
+/** Only supplied arguments have values. Completion sees just the preceding arguments. */
+export type ModCommandValues = Readonly<Partial<Record<string, string>>>;
+
+/**
+ * Positional values follow declaration order. Only the final positional can collect
+ * the remaining words with rest. An option consumes --name and one value.
+ */
+export type ModCommandParameter = {
 	readonly name: string;
-	readonly kind?: 'positional' | 'option';
 	readonly description?: string;
 	readonly required?: boolean;
-	/** The last positional parameter can collect the remaining words. */
-	readonly rest?: boolean;
 	/**
 	 * Up to 128 distinct plain strings. Function results are filtered locally.
 	 * Use { search } to receive the decoded current value up to the cursor, including
@@ -82,29 +101,46 @@ export interface ModCommandParameter {
 	 * Both forms receive preceding argument values before submission. Check cancellation
 	 * after awaits. Return [] for no matches. Validate free-form input in command.run.
 	 */
-	readonly choices?: readonly string[]
-		| ((params: Readonly<Record<string, string>>, token: CancellationToken) => readonly string[] | Promise<readonly string[]>)
-		| { readonly search: (query: string, params: Readonly<Record<string, string>>, token: CancellationToken) => readonly string[] | Promise<readonly string[]> };
-}
+	readonly choices?: readonly [string, ...string[]]
+		| ((params: ModCommandValues, token: CancellationToken) => readonly string[] | Promise<readonly string[]>)
+		| { readonly search: (query: string, params: ModCommandValues, token: CancellationToken) => readonly string[] | Promise<readonly string[]> };
+} & (
+	| { readonly kind?: 'positional'; readonly rest?: boolean; }
+	| { readonly kind: 'option'; readonly rest?: false; }
+);
+
+/** Available in every Mod event handler, including ui.dismiss. */
 export interface ModContext {
 	readonly cancellationToken: CancellationToken;
-	readonly command: {
-		/** Only during activate. runOnAccept executes a bare slash command when its completion is accepted. */
-		register(command: { name: string; description: string; runOnAccept?: boolean; parameters?: readonly ModCommandParameter[] }): void;
-	};
 	readonly ui: {
 		/** Registered surfaces at the start of this callback. */
 		readonly slots: readonly ModSlot[];
-		/** Show one view in one slot. A new placement replaces the previous view. Defaults to abovePrompt. */
+	};
+}
+export interface ModActivationContext extends ModContext {
+	readonly command: {
+		/** Register a declared command with a command.run handler. Required parameters disable runOnAccept. */
+		register(command: {
+			name: string; description: string; runOnAccept?: boolean;
+			/** 1–16 parameters. Omit for a command that accepts raw arguments. */
+			parameters?: readonly [ModCommandParameter, ...ModCommandParameter[]];
+		}): void;
+	};
+}
+export interface ModInteractionContext extends ModContext {
+	/** Place or close at most one view per callback. The default slot is abovePrompt. */
+	readonly ui: ModContext['ui'] & {
 		place(view: ModView): void;
 		close(view: { id: string }): void;
 	};
 }
 export interface ModEvents {
-	(event: 'activate', handler: ($: ModContext) => void | Promise<void>): void;
-	(event: 'command.run', filter: { command: string }, handler: ($: ModContext, event: { command: string; args: string; params?: Readonly<Record<string, string>> }) => void | Promise<void>): void;
-	(event: 'ui.action', filter: { id: string }, handler: ($: ModContext, event: { id: string; action: string }) => void | Promise<void>): void;
-	(event: 'ui.dismiss', filter: { id: string }, handler: ($: ModContext, event: { id: string }) => void | Promise<void>): void;
+	(event: 'activate', handler: ($: ModActivationContext, event: { readonly type: 'activate' }) => void | Promise<void>): void;
+	(event: 'command.run', filter: { command: string }, handler: ($: ModInteractionContext, event: {
+		readonly type: 'command.run'; readonly command: string; readonly args: string; readonly params?: ModCommandValues;
+	}) => void | Promise<void>): void;
+	(event: 'ui.action', filter: { id: string }, handler: ($: ModInteractionContext, event: { readonly type: 'ui.action'; readonly id: string; readonly action: string }) => void | Promise<void>): void;
+	(event: 'ui.dismiss', filter: { id: string }, handler: ($: ModContext, event: { readonly type: 'ui.dismiss'; readonly id: string }) => void | Promise<void>): void;
 }
 
 export interface HomeEffectBounds {
@@ -127,25 +163,33 @@ export interface HomeEffectPointer {
 	readonly x: number;
 	readonly y: number;
 }
-/** A standalone built-in homeEffect exports createHomeEffect(surface) from its browser entry.
- * The Worker owns rendering and its animation clock. All coordinates are CSS pixels.
- */
+// Node extensions also load these declarations without DOM or WebWorker libraries.
+type HomeEffectNative<K extends string> = typeof globalThis extends Record<K, { prototype: infer T }> ? T : never;
+type HomeEffectCanvas = HomeEffectNative<'OffscreenCanvas'>;
+
 export interface HomeEffectSurface {
-	readonly canvas: OffscreenCanvas;
+	readonly canvas: HomeEffectCanvas;
+	/** One additional canvas per mount. Resolves to undefined if transfer fails or the mount ends first. */
+	getAlternateCanvas?(): Promise<HomeEffectAlternateCanvas | undefined>;
 	/** Up to 48 draggable background regions, each at most 80 CSS pixels tall. */
 	setHandles(handles: readonly HomeEffectBounds[]): void;
+}
+export interface HomeEffectAlternateCanvas {
+	readonly canvas: HomeEffectCanvas;
+	/** Show the alternate canvas, or return to the original canvas. */
+	setActive(active: boolean): void;
 }
 export interface HomeEffectRenderer {
 	layout(layout: HomeEffectLayout): void;
 	pointer(event: HomeEffectPointer): void;
-	/** Coalesced hint to yield rendering time while the composer is being edited. No input data is shared. */
+	/** Coalesced hint that the composer is being edited. No input data is shared. */
 	inputActivity?(): void;
 	dispose(): void;
 }
 
 export namespace mods {
-	/** Bind handlers synchronously during extension activation. */
-	function register(id: string, setup: (on: ModEvents) => void): Disposable;
+	/** Bind handlers synchronously during extension activation. An activate handler is required. */
+	function register(id: string, setup: (on: ModEvents) => void | undefined): Disposable;
 }
 
 export interface Disposable { dispose(): void | Promise<void>; }

@@ -1,6 +1,7 @@
 import { copyChat, createSession, copySession } from '../../../src/ash/workbench/contrib/sessions/common/sessionModel.js';
 import { SessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/providerSessionCatalog.js';
 import { ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
+import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { GitHubDiffSide } from '../../../src/ash/platform/github/common/githubService.js';
 import type { AgentInteractionOffer, AgentSessionChange } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
@@ -24,6 +25,7 @@ import { ISessionComparisonService } from '../../../src/ash/workbench/contrib/se
 import { ISessionsProvidersService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsService.js';
+import { IUserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/common/userDataProfile.js';
 import type { ISessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/sessionsProvider.js';
 import { sessionIdentity, threadIdentity, type AgentTreeNode, type ISession, type ISessionGitBranch, type SessionGitBranch } from '../../../src/ash/workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/workspaceSelection.js';
@@ -58,6 +60,7 @@ export function installMultiHostSessionsFixture(): {
 	sortChats(direction: 'ascending' | 'descending'): void;
 	pauseNextRename(): void;
 	rejectPausedRename(): void;
+	pauseNextUserSettingsRead(): { readonly paused: boolean; resume(): void; };
 	stopForMemory(host: string): void;
 	completeRequiredCheck(): void;
 	requiredCheckReads(): number;
@@ -455,6 +458,24 @@ export function installMultiHostSessionsFixture(): {
 		},
 		stopForMemory(host) {
 			memoryEvents.get(host)?.();
+		},
+		pauseNextUserSettingsRead() {
+			const files = services.get(IFileService);
+			const settings = services.get(IUserDataProfileService).currentProfile.settingsResource;
+			const read = files.readFile;
+			const gate = new DeferredPromise<void>();
+			let paused = false;
+			files.readFile = async (...args) => {
+				if (!paused && args[0].toString() === settings.toString()) {
+					paused = true;
+					await gate.p;
+				}
+				return read.call(files, ...args);
+			};
+			return {
+				get paused() { return paused; },
+				resume() { files.readFile = read; void gate.complete(); },
+			};
 		},
 		pauseNextRename() {
 			pausedRename = new DeferredPromise<void>();

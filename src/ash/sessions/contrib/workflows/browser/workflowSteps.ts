@@ -99,7 +99,7 @@ export function reportTemplate(step: WorkflowStep): string | undefined {
 export function publicationPolicy(actions: NonNullable<WorkflowStepRule['actions']>): string {
 	return [actions.prGate && localize('workflow.checkPr', 'Check reviews, conflicts and base updates'), actions.requestReview && localize('workflow.autoReview', 'Ask the original reviewers to review again'), actions.push && localize('workflow.autoPush', 'Push one repair commit to the PR branch'),
 	actions.merge === 'automatic' ? localize('workflow.autoMergeHint', 'Squash merge automatically with approval on this commit. Otherwise ask for confirmation.') :
-		actions.merge === 'confirm' ? localize('workflow.askMerge', 'Confirm squash merge in the main conversation') : localize('workflow.noMerge', 'Leave the pull request open')].filter(Boolean).join(' · ');
+		actions.merge === 'confirm' ? localize('workflow.askMerge', 'Confirm squash merge in the main chat') : localize('workflow.noMerge', 'Leave the pull request open')].filter(Boolean).join(' · ');
 }
 
 export function workflowPrUrl(step: WorkflowStep): string | undefined {

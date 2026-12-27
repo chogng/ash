@@ -4711,6 +4711,29 @@ suite('sessions browser component', () => {
 		}
 	});
 
+	test('the session activity bar toggle survives switching workspaces during the settings read', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		const bar = page.getByRole('toolbar', { name: 'Session Activity Bar', exact: true });
+		await expect(bar).toBeHidden();
+		const settings = await page.evaluateHandle(() => window.ashSessionsIntegration.multiHost!.pauseNextUserSettingsRead());
+		try {
+			await new QuickAccess(page).runCommand('ash.sessions.toggleSessionActivityBar');
+			await expect.poll(() => settings.evaluate(read => read.paused)).toBe(true);
+			await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
+		} finally {
+			await settings.evaluate(read => read.resume());
+			await settings.dispose();
+		}
+		await expect(bar).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
+		await expect(bar).toBeVisible();
+		await expect(page.locator('.ash-notification-error')).toHaveCount(0);
+	});
+
 	test('the floating session activity bar follows the pointer without capture and stays near the bottom on resize', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost');

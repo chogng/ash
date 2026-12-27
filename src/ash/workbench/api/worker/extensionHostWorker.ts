@@ -1,5 +1,5 @@
-import type { HomeEffectRenderer, HomeEffectSurface } from '@ash/sdk';
-import type { HomeEffectEvent, HomeEffectHandles, HomeEffectTransfer } from '../../services/extensions/browser/modSurface.js';
+import type { HomeEffectAlternateCanvas, HomeEffectRenderer, HomeEffectSurface } from '@ash/sdk';
+import type { HomeEffectEvent, HomeEffectReply, HomeEffectTransfer } from '../../services/extensions/browser/homeEffectProtocol.js';
 import type { BrowserExtensionHostRequest } from '../../services/extensions/common/extensionHostProtocol.js';
 import type { JsonValue } from '../../../platform/extensions/common/extensionHostApi.js';
 
@@ -16,20 +16,47 @@ let detachHomeEffect: (() => void) | undefined;
 function attachHomeEffect(canvas: OffscreenCanvas, port: MessagePort): void {
 	detachHomeEffect?.();
 	if (!createHomeEffect) { port.close(); return; }
-	const renderer = createHomeEffect({
-		canvas,
-		setHandles: handles => port.postMessage({ handles } satisfies HomeEffectHandles),
-	});
+	let alternate: Promise<HomeEffectAlternateCanvas | undefined> | undefined;
+	let resolveAlternate: ((value: HomeEffectAlternateCanvas | undefined) => void) | undefined;
+	const reply = (message: HomeEffectReply) => port.postMessage(message);
+	const close = () => {
+		resolveAlternate?.(undefined);
+		resolveAlternate = undefined;
+		alternate = Promise.resolve(undefined);
+		port.onmessage = null;
+		port.close();
+	};
+	let renderer: HomeEffectRenderer;
+	try {
+		const surface: HomeEffectSurface = {
+			canvas,
+			getAlternateCanvas: () => alternate ??= new Promise<HomeEffectAlternateCanvas | undefined>(resolve => {
+				resolveAlternate = resolve;
+				reply({ type: 'requestAlternateCanvas' });
+			}),
+			setHandles: handles => reply({ type: 'handles', handles }),
+		};
+		renderer = createHomeEffect(surface);
+	} catch (error) {
+		close();
+		throw error;
+	}
 	const detach = () => {
 		if (detachHomeEffect !== detach) return;
 		detachHomeEffect = undefined;
-		port.onmessage = null;
-		port.close();
+		close();
 		renderer.dispose();
 	};
 	detachHomeEffect = detach;
 	port.onmessage = ({ data }: MessageEvent<HomeEffectEvent>) => {
 		switch (data.type) {
+			case 'alternateCanvas':
+				resolveAlternate?.(data.canvas && {
+					canvas: data.canvas,
+					setActive: active => reply({ type: 'showAlternateCanvas', active }),
+				});
+				resolveAlternate = undefined;
+				break;
 			case 'layout': renderer.layout(data.layout); break;
 			case 'pointer': renderer.pointer(data.pointer); break;
 			case 'inputActivity': renderer.inputActivity?.(); break;

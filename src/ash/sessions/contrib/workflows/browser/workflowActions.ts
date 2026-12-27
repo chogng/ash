@@ -275,7 +275,7 @@ export class WorkflowActions {
 		const choice = await this.destination(record, route.route);
 		if (!choice) return;
 		const policies = [
-			{ label: stepPolicy(false), description: localize('workflow.askHint', 'Wake the main conversation for a decision'), automatic: false },
+			{ label: stepPolicy(false), description: localize('workflow.askHint', 'Wake the main chat for a decision'), automatic: false },
 			{ label: stepPolicy(true), description: localize('workflow.autoHint', 'Send this task once without another approval'), automatic: true },
 		];
 		const repairOption = { label: localize('workflow.withRepair', 'Repair and retest…'), description: localize('workflow.repairHint', 'Send failed checks back to one upstream task'), automatic: undefined };
@@ -294,7 +294,7 @@ export class WorkflowActions {
 				[1, 2, 3].map(count => ({ label: count === 1 ? localize('workflow.oneRepair', '1 repair') : localize('workflow.moreRepairs', '{0} repairs', count), count }))))?.[0];
 			if (!budget) return;
 			repair = { source: owner.task.target, maxAttempts: budget.count };
-			repairLabel = localize('workflow.repairConsent', 'On failure, reopen {0} for repair and retest. Repair limit is {1}. The main conversation will ask for help if verification stalls or the limit is reached.', owner.label, budget.count);
+			repairLabel = localize('workflow.repairConsent', 'On failure, reopen {0} for repair and retest. Repair limit is {1}. The main chat will ask for help if verification stalls or the limit is reached.', owner.label, budget.count);
 			policy = (await pick(this.input, after, policies))?.[0];
 			if (!policy) return;
 		}
@@ -317,7 +317,7 @@ export class WorkflowActions {
 			}
 			const merge = (await pick(this.input, localize('workflow.mergePolicy', 'Pull request before dispatch'), [
 				{ label: localize('workflow.noMerge', 'Leave the pull request open'), merge: 'never' as const },
-				{ label: localize('workflow.askMerge', 'Confirm squash merge in the main conversation'), merge: 'confirm' as const },
+				{ label: localize('workflow.askMerge', 'Confirm squash merge in the main chat'), merge: 'confirm' as const },
 				{ label: localize('workflow.autoMerge', 'Squash merge automatically with approval on this commit'), merge: 'automatic' as const },
 			]))?.[0];
 			if (!merge) return;
@@ -329,7 +329,7 @@ export class WorkflowActions {
 			destination: choice.destination, objective, maxP95Ms, automatic: policy.automatic,
 		};
 		const explanation = policy.automatic ? localize('workflow.autoConsent', 'An eligible result can start this task immediately, even when the window is closed.') :
-			localize('workflow.askConsent', 'The main conversation will ask for confirmation before this task starts.');
+			localize('workflow.askConsent', 'The main chat will ask for confirmation before this task starts.');
 		const { confirmed } = await this.dialogs.confirm({
 			message: localize('workflow.after', 'After acceptance of {0}', sourceNames),
 			detail: [objective, choice.summary.filter(Boolean).join(' · '), stepRoute(rule, this.teams.teams.get()),
@@ -417,7 +417,7 @@ export class WorkflowActions {
 
 	async schedule(record: WorkflowRecord): Promise<void> {
 		const choices = [
-			{ label: localize('workflow.wake', 'Wake main conversation'), description: localize('workflow.wakeHint', 'Ask for a summary or decision. Queue if busy.'), route: 'main' as const },
+			{ label: localize('workflow.wake', 'Wake main chat'), description: localize('workflow.wakeHint', 'Ask for a summary or decision. Queue if busy.'), route: 'main' as const },
 			{ ...dispatchRoutes.team, route: 'team' as const },
 			...(this.symphony.available ? [{ ...dispatchRoutes.issue, route: 'issue' as const }] : []),
 		];
@@ -525,7 +525,7 @@ export class WorkflowActions {
 	private async openSession(sessionId: string, threadId: string): Promise<void> {
 		const session = await this.sessions.readCatalog(sessionId);
 		if (!session?.memoryNamespace || session.backendSessionId !== undefined || session.isArchived.get() || session.getChat(threadId)?.isArchived.get() !== false) {
-			throw new Error(localize('workflow.unavailable', 'This conversation is unavailable. It may have been archived or deleted.'));
+			throw new Error(localize('workflow.unavailable', 'This chat is unavailable. It may have been archived or deleted.'));
 		}
 		if (getSessionWindowMode(session) === 'code') {
 			await this.view.openSession(sessionId, threadId, { reveal: 'code' });

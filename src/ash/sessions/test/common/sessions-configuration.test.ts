@@ -3,8 +3,10 @@ import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { resetNlsResolver, setNlsResolver } from '../../../nls.js';
+import { ConfigurationTarget } from '../../../platform/configuration/common/configuration.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
+import { LocalizationConfiguration } from '../../../workbench/services/localization/common/locale.js';
 import { SESSIONS_DIFF_HIGHLIGHT_WORDS, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../workbench/services/sessions/common/editorConfiguration.js';
 import { SessionsConfiguration } from '../../../workbench/services/sessions/common/configuration.js';
 import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
@@ -61,6 +63,51 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 test('Agent Window uses a fixed sidebar layout', () => {
 	const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 	assert.ok(!registry.getConfiguration('sessions.activityBar.location'));
+});
+
+test('Agent Window profile preferences survive a workspace switch during both save and reset', async () => {
+	const { ConfigurationService } = await import('../../services/configuration/browser/configurationService.js');
+	const SessionsConfigurationService = testConfigurationService(ConfigurationService);
+	using sessions = new SessionsConfigurationService();
+	await sessions.initialize(sessions.fileService);
+	const preferences = [
+		[SessionsConfiguration.detailsPosition, 'left'],
+		[LocalizationConfiguration.locale, 'zh-CN'],
+		[SessionsConfiguration.showSessionActivityBar, true],
+		[SessionsConfiguration.sessionActivityBarFixedColumn, true],
+		[SESSIONS_DIFF_VIEW_MODE, 'inline'],
+		[SESSIONS_DIFF_WORD_WRAP, true],
+		[SESSIONS_DIFF_IGNORE_WHITESPACE, false],
+		[SESSIONS_DIFF_HIGHLIGHT_WORDS, false],
+		['terminal.integrated.cursorBlinking', true],
+	] as const;
+	for (const [key, value] of preferences) {
+		const save = sessions.updateValue(key, value);
+		sessions.updateWorkspace({ id: 'save-' + key });
+		await save;
+		assert.equal(sessions.inspect(key).userLocalValue, value, key);
+		const reset = sessions.updateValue(key, undefined);
+		sessions.updateWorkspace({ id: 'reset-' + key });
+		await reset;
+		assert.equal(sessions.inspect(key).userLocalValue, undefined, key);
+	}
+});
+
+test('Agent Window saves concurrent profile edits in order without losing a later reset', async () => {
+	const { ConfigurationService } = await import('../../services/configuration/browser/configurationService.js');
+	const SessionsConfigurationService = testConfigurationService(ConfigurationService);
+	using sessions = new SessionsConfigurationService();
+	await sessions.initialize(sessions.fileService);
+	await Promise.all([
+		sessions.updateValue(SessionsConfiguration.detailsPosition, 'left', ConfigurationTarget.USER_LOCAL),
+		sessions.updateValue(SessionsConfiguration.backgroundColor, 'cool', ConfigurationTarget.USER_LOCAL),
+		sessions.updateValue(SessionsConfiguration.reduceMotion, 'on'),
+		sessions.updateValue(SessionsConfiguration.reduceMotion, undefined),
+	]);
+	assert.deepEqual(JSON.parse((await sessions.read()).source), {
+		[SessionsConfiguration.detailsPosition]: 'left',
+		[SessionsConfiguration.backgroundColor]: 'cool',
+	});
 });
 
 test('Agent Window motion preferences stay independent of IDE preferences', async () => {

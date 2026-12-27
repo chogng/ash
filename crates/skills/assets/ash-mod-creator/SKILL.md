@@ -51,7 +51,7 @@ Write three files in one directory. Use distinct names for the plugin and comman
 }
 ```
 
-For `extension.js` copy the handler below, replacing the import with `const { mods } = require('@ash/sdk');`, the declaration with `exports.activate = () => {` and removing the TypeScript annotation `: ModContext`. Ash supplies the SDK. No browser entry or SDK bundling is required.
+For `extension.js` copy the handler below, replacing the import with `const { mods } = require('@ash/sdk');`, the declaration with `exports.activate = () => {` and removing the TypeScript annotation `: ModInteractionContext`. Ash supplies the SDK. No browser entry or SDK bundling is required.
 
 Run **Install extension from workspace** with the workspace-relative directory. In **Manage local extensions**, review Node execution access and permissions with the user and enable the package. A Node plugin runs code with local process access. Never silently grant it, spoof the runtime identity or copy scripts into the renderer. Reinstall modified packages. If a command is missing, check the enabled package, granted digest, startup activation, command declaration, ID collisions and registration logs. Test disable and re-enable.
 
@@ -61,7 +61,7 @@ For an interactive built-in, use `extensions/<name>/package.json` with a browser
 
 ```json
 {
-  "name": "counter", "publisher": "ash", "version": "1.0.0",
+  "name": "counter", "publisher": "ash", "author": "Ash", "version": "1.0.0",
   "engines": { "ash": "*" }, "ashUiTargets": ["agents"],
   "browser": "./extension.ts",
   "contributes": { "mods": [{ "id": "count", "apiVersion": 1, "commands": ["show-count"] }] }
@@ -69,13 +69,13 @@ For an interactive built-in, use `extensions/<name>/package.json` with a browser
 ```
 
 ```ts
-import { mods, type ModContext } from '@ash/sdk';
+import { mods, type ModInteractionContext } from '@ash/sdk';
 
 export function activate() {
   mods.register('count', on => {
     let count = 0;
     let step = 1;
-    const show = ($: ModContext) => $.ui.place({
+    const show = ($: ModInteractionContext) => $.ui.place({
       id: 'counter', kind: 'band', slot: 'abovePrompt', title: 'Counter', text: String(count),
       actions: [{ id: 'add', label: 'Add ' + step }, { id: 'close', label: 'Close' }]
     });
@@ -89,8 +89,8 @@ export function activate() {
             choices: {
               search(query, { start }) {
                 const steps = Number(start) >= 10 ? ['1', '5', '10'] : ['1', '2', '5'];
-                const aliases: Record<string, string> = { 1: 'one 一', 2: 'two 二', 5: 'five 五', 10: 'ten 十' };
-                return steps.filter(value => value.startsWith(query) || aliases[value].includes(query.toLowerCase()));
+                const aliases = new Map([['1', 'one 一'], ['2', 'two 二'], ['5', 'five 五'], ['10', 'ten 十']]);
+                return steps.filter(value => value.startsWith(query) || aliases.get(value)?.includes(query.toLowerCase()));
               }
             }
           }
