@@ -44,7 +44,7 @@
 | [宿主契约](../../crates/tools/src/lib.rs) | `ash-tools` 提供定义、Schema、绑定、注册表、执行器接口、结果类型及来源转换。                                                                                                                | 注册表快照与进程内调用。           |
 | [执行编排](../core.md)                    | `ash-core` 定义 [`ToolService` 端口](../../crates/core/src/services.rs)，负责调度、审批等待、取消、重试、结果顺序和恢复。                                                                   | Thread、Turn 和单次操作。          |
 
-App Server 负责把三层接起来。来源运行时实际访问文件、进程、客户端或外部服务。`ash-tools` 不读取实时配置、凭据、Thread 存储或 MCP 连接。模型供应商的 HTTP 数据结构留在 [`ash-api`](../model-api.md)。
+App Server 负责把三层接起来。来源运行时实际访问文件、进程、客户端或外部服务。`ash-tools` 不读取实时配置、凭据、Thread 存储或 MCP 连接。模型供应商的 HTTP 数据结构留在 [`ash-api`](../models/model-api.md)。
 
 ## 4. 工具来源与执行位置
 
@@ -363,7 +363,7 @@ JavaScript 使用 `tools` 调用已投影的目标。[嵌套调用](../../crates
 
 ## 16. 供应商适配器
 
-[`ash-api`](../model-api.md) 将已选中的函数定义、内容和有效图片精度编码为供应商请求，再把响应转换成共享协议值。供应商适配器不重新查询宿主目录，不根据供应商名称改变目标绑定，也不能为了通过参数校验而静默放宽约束。
+[`ash-api`](../models/model-api.md) 将已选中的函数定义、内容和有效图片精度编码为供应商请求，再把响应转换成共享协议值。供应商适配器不重新查询宿主目录，不根据供应商名称改变目标绑定，也不能为了通过参数校验而静默放宽约束。
 
 供应商的调用 ID、宿主的路由键、服务连接和界面交互分别有自己的生命周期。跨协议传递时以经过校验的 `ToolCallId` 配对结果，保留原始调用来源。传输格式差异不改变工具授权、重试和恢复规则。
 
@@ -444,6 +444,10 @@ a restart. Policy denials have a separate interruption rule.
 | 生效时间   | 默认和可选组合调整在新 Turn 生效。撤权和连接失效仍影响当前操作。Cowork 与 Design 接入能力时分别声明组合，不能自动继承 Code。                              |
 
 ## 19. 验证范围
+
+The [October 2026 comparison](../research/tools/CODEX_CURSOR_ASH_VSCODE_TOOL_COMPARISON_2026-10-01.md)
+records the tool sets used in that study. Use the [live catalog](tool-catalog.md)
+to check the definitions exported by Ash.
 
 | 依据                                                                                                                                            | 可以验证什么                                                                                                |
 | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |

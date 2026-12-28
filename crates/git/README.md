@@ -398,7 +398,7 @@ bazel test //crates/git:git-unit-tests
 
 这两个接口只处理对象。Session/Thread/Turn 归属、选择版本、提交记录与进度由
 [`git-turn-changes`](../../docs/chat-session-inspector.md#选择文件预览和提交) 持有；条件发布与恢复由提交事务持有。
-详细能力边界见 [Git 能力划分方案](../../docs/git-capabilities.md)。
+详细能力边界见 [Git 提交职责](../../docs/git.md#turn-commits)。
 
 ## 条件提交与恢复
 

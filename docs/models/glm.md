@@ -1,6 +1,6 @@
 # GLM：BigModel 与 Z.AI 接入
 
-BigModel 和 Z.AI 各有 Coding Plan、Start Plan 与开发者 API 三种接入，共六个独立连接。两个 Coding Plan 会只读使用本机 ZCode 已登录的个人版 Coding Plan 账号；没有对应账号时，按[官方 ZCode](https://zcode.z.ai/en/docs/configuration) 的流程打开浏览器，在 Ash 内登录并保存请求凭据。订阅页不要求填写 Key。开发者 API 仍单独录入 API key。`/usage` 查询 Coding Plan 额度，以及 Start Plan 返回的套餐名称、模型额度与周期。Coding Plan 的实际套餐等级仍未提供。其他订阅的对比见[订阅计划接入与额度](../subscriptions.md)。
+BigModel 和 Z.AI 各有 Coding Plan、Start Plan 与开发者 API 三种接入，共六个独立连接。两个 Coding Plan 会只读使用本机 ZCode 已登录的个人版 Coding Plan 账号；没有对应账号时，按[官方 ZCode](https://zcode.z.ai/en/docs/configuration) 的流程打开浏览器，在 Ash 内登录并保存请求凭据。订阅页不要求填写 Key。开发者 API 仍单独录入 API key。`/usage` 查询 Coding Plan 额度，以及 Start Plan 返回的套餐名称、模型额度与周期。Coding Plan 的实际套餐等级仍未提供。其他订阅的对比见[订阅计划接入与额度](subscriptions.md)。
 
 ## 连接与请求目标
 
@@ -13,7 +13,7 @@ BigModel 和 Z.AI 各有 Coding Plan、Start Plan 与开发者 API 三种接入�
 | BigModel API         | `bigmodel`             | BigModel 标准 API 端点                                               |
 | Z.AI API             | `zai`                  | Z.AI 标准 API 端点                                                   |
 
-ZCode 登录保存在其用户目录的 `~/.zcode/v2/credentials.json`，Ash 每次调用前直接读取当前账号和请求密钥，不复制到 Ash，也不修改 ZCode 文件；若设置了 `ZCODE_DATA_BASE_DIR`，则读取该目录下的 `.zcode/v2/credentials.json`。Ash 自己发起的登录分别保存账户和内部请求凭据。两个开发者 API 连接各自保存用户输入的密钥。同一型号可分别选择 `bigmodel/glm-5.3` 和 `zai/glm-5.3`。两家独立选择连接，互不回退。已有的 Z.AI API 密钥不会自动用于 Coding Plan。选择与请求规则见[供应商凭据边界](../model-provider.md#6-供应商凭据边界)。
+ZCode 登录保存在其用户目录的 `~/.zcode/v2/credentials.json`，Ash 每次调用前直接读取当前账号和请求密钥，不复制到 Ash，也不修改 ZCode 文件；若设置了 `ZCODE_DATA_BASE_DIR`，则读取该目录下的 `.zcode/v2/credentials.json`。Ash 自己发起的登录分别保存账户和内部请求凭据。两个开发者 API 连接各自保存用户输入的密钥。同一型号可分别选择 `bigmodel/glm-5.3` 和 `zai/glm-5.3`。两家独立选择连接，互不回退。已有的 Z.AI API 密钥不会自动用于 Coding Plan。选择与请求规则见[供应商凭据边界](model-provider.md#6-供应商凭据边界)。
 
 Coding Plan 自动获取 Ash 内部请求密钥时，只有一个机构或项目就直接使用；有多个时只接受名称恰好为“默认机构”或“默认项目”的唯一条目。无法明确选择时登录失败，不会按列表顺序创建密钥。
 

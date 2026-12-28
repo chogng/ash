@@ -1,6 +1,6 @@
 # Super Grok 订阅账户
 
-Super Grok 可以在 Ash 中通过设备码登录。如果运行 Ash 后端的主机已有可用的 Grok 登录，Ash 也可以只读使用它。账户使用 `xai-subscription` 标识，模型仍归在 `xai` 厂商下；开发者 API 密钥是另一种接入。其他订阅的对比见[订阅计划接入与额度](../subscriptions.md)，套餐名称见[订阅套餐一览](plans-and-pricing.md)。
+Super Grok 可以在 Ash 中通过设备码登录。如果运行 Ash 后端的主机已有可用的 Grok 登录，Ash 也可以只读使用它。账户使用 `xai-subscription` 标识，模型仍归在 `xai` 厂商下；开发者 API 密钥是另一种接入。其他订阅的对比见[订阅计划接入与额度](subscriptions.md)，套餐名称见[订阅套餐一览](plans-and-pricing.md)。
 
 ## 登录与凭据
 

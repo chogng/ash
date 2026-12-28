@@ -15,9 +15,9 @@ lastUpdated: 2026-09-29
 的兼容入口；Rust DTO、生成的 TypeScript 和 JSON Schema 必须始终一致。
 
 具体 method registry、artifact generator 与 schema fixture 见
-[`ash-app-server-protocol` README](../crates/app-server-protocol/README.md)；JSON-RPC dispatch、
+[`ash-app-server-protocol` README](../../crates/app-server-protocol/README.md)；JSON-RPC dispatch、
 subscription broker、resource store 与 local composition 见
-[`ash-app-server` README](../crates/app-server/README.md)。本文拥有跨客户端 API 语义与演进方向，
+[`ash-app-server` README](../../crates/app-server/README.md)。本文拥有跨客户端 API 语义与演进方向，
 两个 README 拥有当前实现接口与修改路径。
 
 ## 快速理解
@@ -55,13 +55,13 @@ Session、Thread、Turn 和更新流，不建立第二套领域模型。
 - `call/control` 控制静音、停止收听、设备发言权及轨道音量。`call/leave` 释放本连接的媒体与设备后返回；`call/end` 由房间所有者关闭整个房间。
 - 邀请、移除、角色变更和结束操作携带操作身份与已读修订号，冲突明确失败。邀请密钥只按显式邀请操作返回，普通状态通知不携带密钥。
 - 连接关闭会释放其资源；其他窗口的通话不受影响。媒体重连期间停止采集，房间换代后重新取得权限和票据。
-- AI 任务委托、屏幕共享及文档关联尚未进入此协议。类型和错误以 [通话协议源](../crates/app-server-protocol/src/protocol/call.rs)及生成 schema 为准。
+- AI 任务委托、屏幕共享及文档关联尚未进入此协议。类型和错误以 [通话协议源](../../crates/app-server-protocol/src/protocol/call.rs)及生成 schema 为准。
 
 ### 听写资源
 
 - `dictation/start` 与 `dictation/stop` 使用客户端生成的 `resourceId`。只有受信产品 host 可以启动听写；停止只能针对同一连接创建的资源。
 - `backend` 明确选择本地模型，或选择 `openAi` / `xai` 云端供应商及其转写模型。云端识别使用该供应商的直接 API 凭据，不读取当前文字模型的订阅凭据。
-- [realtime-voice](../crates/realtime-voice/README.md) 管理设备所在进程的识别会话，一个进程同时只占用一个麦克风。`dictation/transcript` 携带临时或最终文本，`dictation/ended` 携带结束及错误；这些通知只送给发起连接。停止响应也携带最终文本。
+- [realtime-voice](../../crates/realtime-voice/README.md) 管理设备所在进程的识别会话，一个进程同时只占用一个麦克风。`dictation/transcript` 携带临时或最终文本，`dictation/ended` 携带结束及错误；这些通知只送给发起连接。停止响应也携带最终文本。
 - 停止请求或连接关闭会释放听写资源。App Server 在所在设备上采集音频；远端客户端需要由本机语音会话持有麦克风。
 - `dictation/model/read` 查询模型包是否已安装，不加载识别器、不采集麦克风。`dictation/model/start` 使用连接所属的 `resourceId` 接受准备或导入操作，立即响应；`dictation/model/progress` 报告检查、下载字节数、加载及最终结果。停止请求和连接关闭取消该连接的操作，等待写入与工作线程结束后释放资源。模型发布成功与取消竞争时，已发布的包保留；可重复停止，不恢复断线前的操作。
 - Rust 统一决定模型缓存目录。导入参数只包含模型 ID 和源目录；源目录包含 `dictation-model.json`、`encoder.onnx`、`decoder.onnx`、`tokens.txt`。下载校验和导入均在临时目录中完成，实际加载通过后再发布；跨进程文件锁阻止同一模型同时安装，已安装的包不可覆盖。下载进度为每个文件实际收到的字节数，没有未知总大小的百分比。
@@ -97,7 +97,7 @@ flowchart LR
 
 ## 1. 产品模型
 
-Canonical 产品实体和内部契约的详细定义见 [`protocol.md`](protocol.md)。本 API 直接暴露
+Canonical 产品实体和内部契约的详细定义见 [`protocol.md`](../protocol.md)。本 API 直接暴露
 其中的 readable Session/Thread/Turn/ThreadItem view，不维护第二份领域定义。
 
 - App Server connection/session 只是传输生命周期，不能与产品 Session 混用。
@@ -125,7 +125,7 @@ App Server 收到确认后才切换原 Turn 的连接绑定和交互分配。它
 
 Chat 和 Code 按项目创建时的模式分别列出本地项目。模型按会话归属获取活跃项目的指令和文本资料，合计最多 16 KiB。文件和目录引用不触发文件读取。
 
-Project 是独立持久化领域，保存长期根目录表以及对 Session 的弱关联；它不复制 Thread 事件，也不改变 Session 只读聚合语义。一次多 Agent 工作只由同一 Session 的 Agent tree 表达。Team 另存跨任务成员关系和任务引用，不建立跨 Session 的执行树；见 [Agent Team](teams.md)。
+Project 是独立持久化领域，保存长期根目录表以及对 Session 的弱关联；它不复制 Thread 事件，也不改变 Session 只读聚合语义。一次多 Agent 工作只由同一 Session 的 Agent tree 表达。Team 另存跨任务成员关系和任务引用，不建立跨 Session 的执行树；见 [Agent Team](../teams.md)。
 
 Memory 是独立 profile 持久化领域。同一项目的记忆保留来源命名空间和各自的读写授权。它不属于 Thread transcript，也不因 Session 关闭而删除；Profile、Project 和 Dir 作用域使用各自稳定身份，Dir 作用域不保存路径。
 
@@ -161,11 +161,11 @@ notification contract，不能拥有隐藏业务接口。JSONL/stdio、WebSocket
 
 ### 本地连接的存活与关闭
 
-[传输层](../crates/app-server-transport/src/lib.rs) 对每条回环 WebSocket 连接单独验证能力令牌，
+[传输层](../../crates/app-server-transport/src/lib.rs) 对每条回环 WebSocket 连接单独验证能力令牌，
 限制消息和双向队列。空闲 20 秒发送 Ping，10 秒内收到对应 Pong 或其他有效消息即恢复空闲计时，
 否则断开。背压暂停读取时不判定探测超时，交付待处理帧后重新计时。
 本地套接字接入和客户端初始化前都要核对系统用户和提权上下文。
-`LocalStream` 读到 EOF 或错误时唤醒写端，避免客户端停止读取后留下挂起的线程。有限 stdio 输入另按[关闭流程](app-server-client.md#8-正确关闭)处理。
+`LocalStream` 读到 EOF 或错误时唤醒写端，避免客户端停止读取后留下挂起的线程。有限 stdio 输入另按[关闭流程](client.md#8-正确关闭)处理。
 
 ## 4. 初始化
 
@@ -234,8 +234,8 @@ description 不能为空，同一 snapshot 中 name 必须唯一。可选字段 
 客户端必须按命令契约分发。Skill 和 server prompt command 通过 `StartTurn.input` 保留 `/name`、text/image 顺序；
 内置 `/compact` 通过 `session/request::CompactContext` 执行，不发送普通聊天文本。
 校验、local/server 合并与 Rust client 交互状态的 canonical owner 是
-[`ash-slash-commands`](../crates/slash-commands/README.md)；App Server 只组合并发布 server snapshot。
-三种 client surface 的合并、执行与渲染边界见 [`slash-commands.md`](slash-commands.md)。
+[`ash-slash-commands`](../../crates/slash-commands/README.md)；App Server 只组合并发布 server snapshot。
+三种 client surface 的合并、执行与渲染边界见 [`slash-commands.md`](../slash-commands.md)。
 
 ### 客户端-hosted 浏览器能力
 
@@ -294,7 +294,7 @@ App Server deadline 为 30 秒。Turn 取消或 deadline 到达时，Server 发�
 version 1 宿主同时声明 `observe + input`；最后一个完整宿主断开会移除该工具 port，Environment runtime 切换则重建对应 Tool generation。恢复条件后
 只影响后续 Tool generation，不恢复或重放旧调用。
 Desktop 当前实现和 Playwright 后续边界见
-[`desktop-architecture.md#7-浏览器能力`](desktop-architecture.md#7-浏览器能力)。
+[`desktop-architecture.md#7-浏览器能力`](../desktop-architecture.md#7-浏览器能力)。
 
 ### Agents 窗口应用工具宿主
 
@@ -310,7 +310,7 @@ Server → Client `app/request`，不增加 Main 中的业务分发。
 请求绑定到发起 Turn 的连接，其他连接不能响应。它复用 ClientHost 的 30 秒 deadline、
 `$/cancelRequest`、断连失效和晚到响应处理。取消会阻止尚未提交的 UI 操作；已经完成的导航
 或保存不会回滚，因此未知结果时应先查询状态，不自动重放。缺少窗口或能力时返回执行错误。
-工具定义和使用约束见 [工具契约](agent-tools-spec.md#应用级工具)。
+工具定义和使用约束见 [工具契约](../agent-tools-spec.md#应用级工具)。
 
 ## 5. 方法清单
 
@@ -472,7 +472,7 @@ Connector account 是 GitHub、Slack 等外部产品账号，不是第 11 节的
 
 同一 Session 的 Agent 协作只通过 Thread tree、委托消息、等待和取消接口表达；Project 不建立第二套执行状态或跨 Session 工作关系。
 
-[`ProjectCoordinator`](../crates/projects/src/lib.rs) 将项目与命令回执一起提交。
+[`ProjectCoordinator`](../../crates/projects/src/lib.rs) 将项目与命令回执一起提交。
 资料只保存名称、文件或文件夹类型及规范化绝对路径。旧记录缺少 `materials` 时按空列表加载，更新时省略保留原值，传空列表清空。
 `primaryFolder` 指向已有文件夹，旧项目先取第一个文件夹资料，再取第一个目录根。
 调整主要文件夹和资料共用一次版本检查，只有新建 Code 会话采用新目录。
@@ -481,7 +481,7 @@ Connector account 是 GitHub、Slack 等外部产品账号，不是第 11 节的
 
 ### Memory
 
-[`ash-memories`](../crates/memories/src/lib.rs) 校验作用域和引用。`read_context_citation` 返回片段，
+[`ash-memories`](../../crates/memories/src/lib.rs) 校验作用域和引用。`read_context_citation` 返回片段，
 `read_context_memory` 核对任务范围、授权、版本和 UTF-8 字节边界后才读取完整正文。
 SQLite 在同一个读事务中核对授权和内容，显式管理使用独立的 `read_citation`。
 
@@ -511,7 +511,7 @@ list/search 默认每页 20 条，最大 50 条。cursor 绑定 catalog revision
 
 自动召回在当前查询未命中 Project 记忆时，从已获读取授权的关联 Project 取最近更新的最多 3 条作为索引，每条正文至多 320 字节，并计入同一预算。显式搜索仍按查询词返回命中。
 
-[记忆扩展](../crates/ext/memories/src/lib.rs)通过 `MemoryScopeProvider` 按宿主提供的 Session、Thread 身份解析授权范围，工具参数无法改变任务身份。
+[记忆扩展](../../crates/ext/memories/src/lib.rs)通过 `MemoryScopeProvider` 按宿主提供的 Session、Thread 身份解析授权范围，工具参数无法改变任务身份。
 `ContextContributor` 在首次模型调用前提供有界参考资料，由 Core 按低信任数据处理、分配预算并在重试时重读。
 `ReadOnlyToolContributor` 注册查询工具，`memories-save` 单独声明 `ManagedStateWrite` 权限。
 搜索和引用读取复用对应作用域的 `firstInvocation` 读取授权；`disabled` 同时关闭自动召回与工具读取。模型保存由独立的 `modelWrite` 控制。
@@ -750,7 +750,7 @@ tracked working tree，不删除 untracked 文件。Git operation 按实际仓�
 默认选择、显式 `repositoryId` 和 linked worktree 共享排队身份。相同仓库的读写按接收顺序串行，读取也更新状态缓存或游标并取得仓库操作锁；
 不同仓库及其他领域的查询不等待这个许可。后台提交继续使用同一仓库的领域操作锁。当前
 没有可观测 queue、progress 或 caller cancellation。跨层 ownership、当前 UI 和演进顺序见
-[`git.md`](git.md)。
+[`git.md`](../git.md)。
 
 ### Directory 搜索
 
@@ -765,17 +765,17 @@ number、单行 preview 和 UTF-16 match ranges。
 `completed` 只有在执行结束且本页已读完全部结果时为真，客户端应继续推进 cursor 直到完成。
 未知 ID、跨 connection 访问和并发超限使用稳定的
 `SearchNotFound`、`SearchNotOwner` 与 `SearchBusy` error name。执行失败作为 terminal
-read result 的 `error` 返回。客户端的任务释放规则见[分页与取消](search.md#分页与取消)。
+read result 的 `error` 返回。客户端的任务释放规则见[分页与取消](../search.md#分页与取消)。
 
 #### 文件名查询的路径过滤
 
-`file/search/fuzzy` 可省略 `includePatterns` 和 `excludePatterns`。`file/search/glob` 必须传入这两个数组，允许空数组，还可指定 `requiredPattern`。过滤顺序与候选来源见[文件路径搜索](search.md#文件路径搜索)。客户端通过原连接和 `operationId` 调用对应的 `file/search/fuzzy/cancel` 或 `file/search/glob/cancel`。
+`file/search/fuzzy` 可省略 `includePatterns` 和 `excludePatterns`。`file/search/glob` 必须传入这两个数组，允许空数组，还可指定 `requiredPattern`。过滤顺序与候选来源见[文件路径搜索](../search.md#文件路径搜索)。客户端通过原连接和 `operationId` 调用对应的 `file/search/fuzzy/cancel` 或 `file/search/glob/cancel`。
 
 ### 设置项语义搜索
 
 `config/read` 的 `settingsSearchEnabled` 表示已选择模型。客户端仅在该值为真时调用 `settings/search`，传入 `query` 和 `documents` 数组。每项包含唯一的 `id` 和从注册设置元数据构造的 `text`。请求不依赖当前目录。查询上限为 2 KiB，文档最多 4096 项，单项正文最多 4 KiB，正文总量最多 2 MiB。
 
-App Server 按设备内模型身份和元数据文本缓存文档向量。向量召回最多 25 项，可选的重排序模型对候选评分，结果 `ids` 按相关性排序，最多五项。向量不可用时返回空数组，客户端保留本地匹配。详见[模型选择和过滤规则](preferences-and-settings.md#ai-设置搜索)。
+App Server 按设备内模型身份和元数据文本缓存文档向量。向量召回最多 25 项，可选的重排序模型对候选评分，结果 `ids` 按相关性排序，最多五项。向量不可用时返回空数组，客户端保留本地匹配。详见[模型选择和过滤规则](../preferences-and-settings.md#ai-设置搜索)。
 
 ### 集成终端
 
@@ -920,7 +920,7 @@ Before 保留消息之前的事件；After 还包含同一原子提交中的结�
 
 Git 文件和目标 commit 由私有引用保留；源分支工作目录清理后仍能在同一源目录重建。无 Git、消息记录时有写工具运行、捕获失败或旧记录缺少文件证据时，该消息不能用于完整恢复。TUI 的 Rewind 列表提供消息前后选项并显示不可用原因；没有新式消息记录的历史仍显示已有 Turn 级入口。
 
-恢复不能使用选定位置之后产生的压缩摘要。共享前缀和文件引用的生命周期见 [`protocol.md`](protocol.md#6-消息恢复点与共享历史)。
+恢复不能使用选定位置之后产生的压缩摘要。共享前缀和文件引用的生命周期见 [`protocol.md`](../protocol.md#6-消息恢复点与共享历史)。
 
 ### 替换 Thread
 
@@ -984,7 +984,7 @@ Turn、request ID 和当前 Thread sequence。该窗口只约束 Turn 数，单�
 
 ### Thread 正文条目与三端显示
 
-当前的分工是：后端确定一段内容属于什么、在哪个 Turn、按什么顺序出现；客户端决定宽度、换行、间距、折叠、滚动和交互。`session/thread/read` 与 `session/thread/subscribe` 均返回 `thread` 和 `transcript`。`transcript` 是 `ThreadTranscriptSnapshot`，含稳定 `entryId`、当前 `revision` 和按序排列的完整条目。定义以 [`ash-thread-transcript`](../crates/thread-transcript/src/model.rs) 与 [`ThreadItem`](../crates/protocol/src/item.rs) 为准。
+当前的分工是：后端确定一段内容属于什么、在哪个 Turn、按什么顺序出现；客户端决定宽度、换行、间距、折叠、滚动和交互。`session/thread/read` 与 `session/thread/subscribe` 均返回 `thread` 和 `transcript`。`transcript` 是 `ThreadTranscriptSnapshot`，含稳定 `entryId`、当前 `revision` 和按序排列的完整条目。定义以 [`ash-thread-transcript`](../../crates/thread-transcript/src/model.rs) 与 [`ThreadItem`](../../crates/protocol/src/item.rs) 为准。
 
 | 正文条目     | 后端给出的含义                                                                                                 |
 | ------------ | -------------------------------------------------------------------------------------------------------------- |
@@ -995,7 +995,7 @@ Turn、request ID 和当前 Thread sequence。该窗口只约束 Turn 数，单�
 
 已提交的用户消息和 Agent 回复可以带 `timestamp`，值为消息原始日志记录的 Unix 毫秒。历史快照和实时 `upsert` 使用同一时间；没有原始时间的旧条目、临时流和工具条目省略该字段。客户端按本地时区显示。
 
-[`LiveThreadTranscripts`](../crates/thread-transcript/src/live.rs) 按会话和线程汇集内部增量，App Server 向客户端发送完整条目的 `upsert`、按 ID `remove` 或 `clearTransient`，而不是让各端自行拼接零散文字。`session/thread/transcript/update` 带 `sessionId`、`threadId`、`durableSequence` 和递增的 `revision`；`streamCursor` 只用于临时流的连续性。客户端按条目身份应用更新；修订号不连续时重新读取正文快照，不从可见文字推断消息、工具或执行状态。`Thread` 仍是已提交事实的权威来源，正文快照负责显示顺序和临时内容。
+[`LiveThreadTranscripts`](../../crates/thread-transcript/src/live.rs) 按会话和线程汇集内部增量，App Server 向客户端发送完整条目的 `upsert`、按 ID `remove` 或 `clearTransient`，而不是让各端自行拼接零散文字。`session/thread/transcript/update` 带 `sessionId`、`threadId`、`durableSequence` 和递增的 `revision`；`streamCursor` 只用于临时流的连续性。客户端按条目身份应用更新；修订号不连续时重新读取正文快照，不从可见文字推断消息、工具或执行状态。`Thread` 仍是已提交事实的权威来源，正文快照负责显示顺序和临时内容。
 
 工具执行产生的 `ToolCall`、`ToolResult` 是后端条目；`/status` 等本地斜杠命令是客户端操作，TUI 可在自己的正文中显示操作与结果，但不把它们伪装成持久化的 Thread 条目。当前三端都接入了后端语义条目，具体显示能力仍有差异：TypeScript 聊天列表和 Rust 桌面时间线主要以文字显示工具结果；TypeScript 服务虽保留工具结果的富内容字段，列表尚未逐种呈现这些内容。这是客户端显示范围，不改变后端的内容归属。
 
@@ -1375,7 +1375,7 @@ ChatGPT 的两条登录入口分别为：
 | `{ type: "chatGptPlanBrowser", accountId: null }`                           | `chatgpt-plan`         | 发起 Ash 独立浏览器授权和新注册                                                                |
 | `{ type: "chatGptPlanBrowser", accountId: "<registration ID>" }`            | `chatgpt-plan`         | 使用该 Ash 注册已签发的 client ID 重新授权，核对原账号身份                                     |
 
-其他供应商的登录方法和所有 DTO 从 [Rust 协议定义](../crates/app-server-protocol/src/protocol/account.rs) 生成，不在文档中维护另一份枚举。两条 ChatGPT 连接的凭据、取消、登出和目录范围各自独立；自动选择顺序为有效本机登录、Ash 独立登录、Platform API key。详见[账户边界](models/chatgpt.md)。
+其他供应商的登录方法和所有 DTO 从 [Rust 协议定义](../../crates/app-server-protocol/src/protocol/account.rs) 生成，不在文档中维护另一份枚举。两条 ChatGPT 连接的凭据、取消、登出和目录范围各自独立；自动选择顺序为有效本机登录、Ash 独立登录、Platform API key。详见[账户边界](../models/chatgpt.md)。
 
 上述 RPC、带版本的 `accounts[]` 和 `account/login/completed` / `account/updated` 主动通知已实现，并通过注入的 multi-driver `LoginService` 工作；未安装服务时返回稳定 `AccountUnavailable`。`account/logout` 必须携带 provider，避免同时登录多个供应商时误删另一账户。
 
@@ -1383,7 +1383,7 @@ ChatGPT 的两条登录入口分别为：
 
 本地默认组合安装两条 `ash-chatgpt` 连接及 `ash-kimi`、`ash-supergrok` 等 driver。独立 ChatGPT 使用浏览器 OAuth；本机 ChatGPT 只读复用 Codex 登录；Kimi 和 Super Grok 请求 device code 并在后台轮询。API key 继续属于对应模型凭据领域，不进入 account/login payload。
 
-Provider 是否支持 interactive login、credential 的实际所有者和 refresh 语义由 [`ash-login`](login.md) 的 exact driver 决定。Ash 独立 ChatGPT、Kimi 与 Super Grok 的 driver 各自管理授权、SecretStore persistence 与 refresh；本机 ChatGPT 不接管 Codex 的凭据维护。Ash App Server 只编排和映射 redacted control plane：
+Provider 是否支持 interactive login、credential 的实际所有者和 refresh 语义由 [`ash-login`](../login.md) 的 exact driver 决定。Ash 独立 ChatGPT、Kimi 与 Super Grok 的 driver 各自管理授权、SecretStore persistence 与 refresh；本机 ChatGPT 不接管 Codex 的凭据维护。Ash App Server 只编排和映射 redacted control plane：
 
 ```text
 app-server-protocol/src/protocol/account.rs
@@ -1457,7 +1457,7 @@ Rust DTO 与 registry 是唯一协议来源。Schema、TypeScript 与 metadata �
 
 ## Issue 浏览与 Agent Session
 
-Issue 浏览接口由 [`issues.rs`](../crates/app-server-protocol/src/protocol/issues.rs) 定义。
+Issue 浏览接口由 [`issues.rs`](../../crates/app-server-protocol/src/protocol/issues.rs) 定义。
 
 | 方法              | 契约                                                                              |
 | ----------------- | --------------------------------------------------------------------------------- |
@@ -1475,12 +1475,12 @@ TUI 选择 Issue 后调用通用 `session/create`，指定内置 `issue`；随�
 
 Issue Workflow、plan、assignment、task、专属 PR 发布接口及对应存储已退出生产调用链；这些旧 method 返回 MethodNotFound。配置文件 schemaVersion 1 升级到 2 时移除 issues.repositories、recommendMerge 和 analysisModel，保留浏览刷新偏好；SQLite 配置文档版本为 10。已有用户数据库中的旧 Issue 表不会在后台被自动删除。
 
-指令组合和外部参考见 [Agent 指令系统](../crates/prompts/docs/agent-instructions.md)，模型和权限选择不能由 Issue 页面另建一套规则。
+指令组合和外部参考见 [Agent 指令系统](../../crates/prompts/docs/agent-instructions.md)，模型和权限选择不能由 Issue 页面另建一套规则。
 
 ## GitHub 仓库管理
 
 `initialize.capabilities.github` 与 `contracts.github.version = 2` 表示后端提供内置 GitHub 能力；版本 2 将托管设置刷新状态统一交给 Provider。
-[`github.rs`](../crates/app-server-protocol/src/protocol/github.rs) 定义 `github/*` 请求和结果。
+[`github.rs`](../../crates/app-server-protocol/src/protocol/github.rs) 定义 `github/*` 请求和结果。
 请求直接携带 host/owner/name，不要求本地工作目录；登录复用已有 GitHub 账号入口，凭据不进入协议。
 
 `github/account/managedSettings` 使用准确的 `accountId`、可取消的 `operationId` 和 `mode`（`automatic` / `retry`）。GitHub API 扩展按 host、account 和授权 grant 统一拥有托管设置快照、刷新时间与失败状态；自动读取共享一分钟内的成功结果，失败后共享原结果，显式重试才发起新的远端尝试。并发读取合并，同一窗口取消等待不取消其他窗口的读取；网络尝试取消不记为共享失败。结果包含最后一次成功的 `settings` 和当前 `refresh`，404 成功响应撤销旧设置。Workbench 的 `AccountPolicyService` 只将快照映射到已注册的界面配置并展示状态；模型与工具的执行授权仍由对应后端领域拥有。
@@ -1521,12 +1521,12 @@ PR 文件最多 3000 个，达到上限的结果设置 `limitReached`，不能�
 - `ModelInvocationRecord.timeContext` 可选记录完成的模型调用所用快照：`sampledAtUnixMs`、`utcOffsetSeconds`、`timeZone`、`origin`（`host` / `configured`）和 `mode`。关闭时间上下文时缺省。
 - Unix 毫秒受既有 `UnixMillis` 范围约束，日期与时区类型不进入传输契约。
 
-输入参照、跨日、重试、恢复与 Token 边界统一维护在 [Agent 时间与等待](../crates/docs/agent-wait.md)。
+输入参照、跨日、重试、恢复与 Token 边界统一维护在 [Agent 时间与等待](../../crates/docs/agent-wait.md)。
 
 ## Advisor
 
 此契约由生成协议指纹绑定，客户端与后端必须匹配。
-[顾问工具](../crates/ext/advisor/src/lib.rs)用于复杂规划、重大决策、反复失败或完成前仍有疑点的任务。
+[顾问工具](../../crates/ext/advisor/src/lib.rs)用于复杂规划、重大决策、反复失败或完成前仍有疑点的任务。
 工作模型按需发起咨询，收到建议后自行核实并继续执行。`question` 必须含非空白字符，UTF-8 编码后最多 8,000 字节。
 
 `session/request` 提供两种顾问操作：
@@ -1545,8 +1545,8 @@ Thread 保存普通 Coding Turn 的顾问选择策略；接受 Turn 时将解析
 `consultAdvisor` 创建 `kind:"advisor"` 的 Turn，经正常工具权限与取消流程直接执行一次顾问调用，不调用工作模型，也不触发目标自动续跑。普通 Coding Turn 在启用顾问时可以调用 `advisor({question})`。关闭时目录中不提供该工具。
 
 顾问没有工具，不能再发起咨询。工具只接受 `question`，模型由本轮冻结的 `AdvisorConfig.model` 确定。
-[`AdvisorModelInvoker`](../crates/core/src/advisor_model_invoker.rs) 固定一次读取的对话序列，带入有效历史、当前任务约束、
-[顾问角色指令](../crates/agent-roles/assets/advisor.md)和咨询问题。附件沿用通用处理流程。
+[`AdvisorModelInvoker`](../../crates/core/src/advisor_model_invoker.rs) 固定一次读取的对话序列，带入有效历史、当前任务约束、
+[顾问角色指令](../../crates/agent-roles/assets/advisor.md)和咨询问题。附件沿用通用处理流程。
 已完成的工具调用与结果成对保留，当前咨询和其他未完成调用被排除。已有摘要和工具结果长度限制继续生效。
 调用期间固定供应商配置。若仍超出顾问窗口，调用返回错误，不会自动改写主对话的压缩记录或切换模型。
 
@@ -1556,7 +1556,7 @@ Thread 保存普通 Coding Turn 的顾问选择策略；接受 Turn 时将解析
 
 桌面端和 TUI 的 `/advisor` 打开模型配置，`/advisor <provider/model>` 选择并启用模型，`/advisor off` 关闭顾问但保留选择，`/advisor clear` 清除选择；其他 `/advisor <question>` 参数直接提交一次咨询。`off`、`clear` 和不含空白的 `<provider/model>` 优先按配置命令解析。
 
-[桌面顾问设置](../src/ash/workbench/contrib/advisor/browser/advisor.contribution.ts)使用单个选择器，选择模型即启用，Off 关闭并保留模型和预算；命令面板的“配置顾问”（`workbench.action.chat.configureAdvisor`）打开同一功能的快捷选择。候选来自统一目录中的可见文本模型。选择器排除已公告退役的型号，并保留已保存的选择。设置页和聊天命令共用[切换规则](../src/ash/workbench/services/chat/common/advisor.ts)，保留调用和输出预算，推理档位按目标模型支持情况处理。
+[桌面顾问设置](../../src/ash/workbench/contrib/advisor/browser/advisor.contribution.ts)使用单个选择器，选择模型即启用，Off 关闭并保留模型和预算；命令面板的“配置顾问”（`workbench.action.chat.configureAdvisor`）打开同一功能的快捷选择。候选来自统一目录中的可见文本模型。选择器排除已公告退役的型号，并保留已保存的选择。设置页和聊天命令共用[切换规则](../../src/ash/workbench/services/chat/common/advisor.ts)，保留调用和输出预算，推理档位按目标模型支持情况处理。
 
 TUI 在“配置 → 通用 → 顾问”中分别设置启用开关和顾问模型；“提供商”只管理供应商。首次在配置页选择模型时保持关闭，须显式开启。
 
@@ -1621,7 +1621,7 @@ TUI 在“配置 → 通用 → 顾问”中分别设置启用开关和顾问模
 
 `debug/adapter/read` 返回有界的双向观察页；每项 `direction` 为 `incoming` 或 `outgoing`，`sequence` 是观察游标，独立于 DAP seq。`debug/adapter/send` 现在只提交已登记的反向请求应答，其输出 seq 由 Rust 分配。inline 桥通过 `debug/session/input` 提交输入页并转发观察页中的 outgoing 消息；此端口拒绝为 executable/TCP/pipe 注入消息。关闭会话或发起连接后，后端释放 client 与 transport；inline 实现的释放另由绑定该扩展实例的客户端桥等待确认。
 
-这些改变包含发送端口、接纳身份及输出快照的破坏性变化，protocol major 已升为 10，同时校验生成 schemaHash；旧后端包需要更新，不能回退到旧 TS DAP owner。领域所有权与剩余迁移范围见 [调试系统](debugging.md)。
+这些改变包含发送端口、接纳身份及输出快照的破坏性变化，protocol major 已升为 10，同时校验生成 schemaHash；旧后端包需要更新，不能回退到旧 TS DAP owner。领域所有权与剩余迁移范围见 [调试系统](../debugging.md)。
 
 ## 素材入库与确切版本读取
 
@@ -1666,9 +1666,9 @@ scan 的可选 `history` 报告 sessionsAvailable/sessionsScanned、commandsAvai
 factsAvailable/factsIncluded；客户端须显示覆盖量，读取量与事实预算截断不等于没有更多历史。
 三个扩展来源默认关闭，Sessions 的整理选项默认开启。历史观察不能确认
 目标归属；`target` 是用户确认的精确归属说明，仍不授予操作权限。条目含来源种类、版本、接受状态
-和当前状态；详细范围与信任规则见 [准备项目审核环境](guardian.md#准备项目审核环境)。
+和当前状态；详细范围与信任规则见 [准备项目审核环境](../guardian.md#准备项目审核环境)。
 
-`secrets/status` silently returns `available`, `unavailable`, `accessDenied`, `keyMissing`, `corrupted`, `migrationFailed` or `failure`, and the selected `mode` when configurable. `secrets/authorize` is the explicit authorization entry; `secrets/storageMode/set` selects persistence and migrates saved values. Credential operations use structured error kinds `SecretStorageUnavailable`, `SecretStorageAccessDenied`, `SecretStorageKeyMissing`, `SecretStorageCorrupted`, `SecretStorageMigrationFailed` or `SecretStorageOperationFailed`. A failed read never becomes `apiKeyConfigured: false`. See [secret storage](secrets.md#5-backend-策略) for migration and recovery.
+`secrets/status` silently returns `available`, `unavailable`, `accessDenied`, `keyMissing`, `corrupted`, `migrationFailed` or `failure`, and the selected `mode` when configurable. `secrets/authorize` is the explicit authorization entry; `secrets/storageMode/set` selects persistence and migrates saved values. Credential operations use structured error kinds `SecretStorageUnavailable`, `SecretStorageAccessDenied`, `SecretStorageKeyMissing`, `SecretStorageCorrupted`, `SecretStorageMigrationFailed` or `SecretStorageOperationFailed`. A failed read never becomes `apiKeyConfigured: false`. See [secret storage](../secrets.md#5-backend-策略) for migration and recovery.
 
 ## 语音对话输入控制
 

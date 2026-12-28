@@ -29,9 +29,9 @@ Core 提交 Thread 和 Turn 的状态变化并执行工具，App Server 负责�
 | `ext/connectors`              | [账号连接与认证](../../docs/connectors.md)，通过所属执行环境的文件接口读取声明                                      |
 | `ext/mcp`                     | [MCP 宿主接入](../../docs/mcp.md#宿主接入与调用校验)、会话、工具绑定与调用租约                                      |
 | `ext/skills`                  | [Skill 的选择、加载和目录刷新](../../docs/skills.md#5-运行时分工)                                                   |
-| `ext/memories`                | [记忆检索、引用读取和授权保存](../../docs/app-server-api.md#memory)                                                 |
+| `ext/memories`                | [记忆检索、引用读取和授权保存](../../docs/app-server/api.md#memory)                                                 |
 | `ext/web-search`              | 网络搜索与结构化来源                                                                                                |
-| `ext/advisor`                 | [顾问咨询](../../docs/app-server-api.md#advisor)的问题校验、调用次数限制和结果返回                                  |
+| `ext/advisor`                 | [顾问咨询](../../docs/app-server/api.md#advisor)的问题校验、调用次数限制和结果返回                                  |
 
 ## 注册与生命周期
 

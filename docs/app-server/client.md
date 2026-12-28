@@ -2,9 +2,9 @@
 
 > 物理位置：`crates/app-server-client/`
 > 主要消费者：`ash-exec` 非交互执行宿主、`ash-tui`、`app`
-> Wire contract：[`app-server-api.md`](app-server-api.md)
-> Canonical 产品模型：[`protocol.md`](protocol.md)
-> Headless 与远程调度：[`exec.md`](exec.md)
+> Wire contract：[`api.md`](api.md)
+> Canonical 产品模型：[`protocol.md`](../protocol.md)
+> Headless 与远程调度：[`exec.md`](../exec.md)
 
 ## 快速理解
 
@@ -50,7 +50,7 @@ ash-app-server-client ── JSONL/stdio ──► ash-app-server 程序
 `ash-exec` 是无交互界面的 Agent 执行宿主。它与交互式 TUI 均通过 stdio 连接独立 App Server，
 并把初始 `cwd` 作为执行位置交给服务端。
 后续远程调度系统以它作为 headless execution entry。Job/Attempt/lease/event cursor 属于
-[`exec.md`](exec.md) 定义的 scheduler adapter，不进入 App Server Client。
+[`exec.md`](../exec.md) 定义的 scheduler adapter，不进入 App Server Client。
 
 当前 `ash-cli` 的交互式和无界面提示词路径已经使用自有
 `AppServerSession`、可克隆请求句柄、独立 `AppServerEvents` 与显式关闭。
@@ -436,7 +436,7 @@ stdio 的 `shutdown` 与 `Drop` 都先停止并等待写线程退出，释放唯
 它不自行创建 App Server、初始化 connection 或实现 notification pump。
 
 后续 scheduler-facing protocol、worker registration、lease、heartbeat、Job/Attempt mapping 和
-event ack 属于 [`exec.md`](exec.md)。App Server Client 只提供 stdio App Server
+event ack 属于 [`exec.md`](../exec.md)。App Server Client 只提供 stdio App Server
 connection，不理解 scheduler Job。
 
 ### 9.2 `ash-tui`
@@ -451,7 +451,7 @@ TUI：
 
 TUI 不再接收一个同步 `&mut AppServerClient<T>`，也不调用 `drain_notifications()`。
 
-`export_session_trace` 把授权分页读取交给 [Trace 导出器](../crates/rollout-trace/docs/trace.md)，
+`export_session_trace` 把授权分页读取交给 [Trace 导出器](../../crates/rollout-trace/docs/trace.md)，
 由后者汇总历史、诊断正文和关系图，产品只负责文件输出。
 
 ## 10. 当前实现审计
@@ -570,5 +570,5 @@ just test ash-app-server-client-tests --lib
 ```
 
 修改 wire contract 时，还必须按
-[`app-server-api.md`](app-server-api.md#12-权威来源) 重新生成 schema 与
+[`api.md#12-权威来源`](api.md#12-权威来源) 重新生成 schema 与
 TypeScript，并验证所有 consumer。

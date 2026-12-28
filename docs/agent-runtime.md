@@ -104,7 +104,7 @@ cover conflicting signals, cancellation, message identity and replay.
 
 A retry repeats a model request before accepting its output. Each attempt
 uses a fresh stream identity. These limits apply in Core after the
-[provider's transport policy](model-provider.md#8-重试分工).
+[provider's transport policy](models/model-provider.md#8-重试分工).
 
 | Result                                                | Core behavior                                                                                                               |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -200,7 +200,7 @@ stop. Whether the work met the user's goal requires a separate assessment.
 
 Clients use the committed terminal event for completion notifications. Streamed
 text remains provisional. On reconnect or a change of stream identity, clients
-resynchronize from the snapshot and [committed updates](app-server-api.md#8-更新流).
+resynchronize from the snapshot and [committed updates](app-server/api.md#8-更新流).
 
 The [stream parser](../crates/utils/stream-parser/src/lib.rs) carries UTF-8 and
 tag state across chunks. Calling `finish` preserves a literal tag prefix while

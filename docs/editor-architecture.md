@@ -163,6 +163,9 @@ Rename、Code Action 和 WorkspaceEdit 使用同一 `IBulkEditService`。预览�
 
 ## 验证范围
 
+The [transaction kernel evaluation](research/editor-transaction-kernel.md)
+compares text buffer implementations and records profiling conditions.
+
 已有记录来自 2026-10-21 的 macOS 定向复核，以及 2026-10-22 的 Windows 与 WSLg Linux 本机复核。它们覆盖各批次检出的部分 Code 编辑、语言功能、Diff、保存与重启恢复；Windows／Linux 的 Code 场景还覆盖 300,001 行文件和中文重启。受控 LSP 进程不代表任意外部语言服务器兼容性，WSLg 结果不外推到所有 Linux 桌面。
 
 构建来源、精确命令、首败与复验保留在原产物中：macOS 的 `.build/local-editor-acceptance/`、`.build/local-widget-acceptance/`、`.build/local-acceptance-20261021/` 与 `/tmp/ash-stanza-*.log`；Windows 的 `.build/local-todo-windows-20261022/validation.json`；Linux 的 `.build/wsl-linux-code-20261022/validation.json`。这些是历史证据路径，部分产物不在本机。Windows 终端宿主启动修复及 Stanza 在真实 App Server 下的编辑、写盘、关闭重开与退出后恢复，另见本机 `.build/stanza-windows-host/validation.json`；受控 Chromium 中文组合输入验证见 `.build/stanza-ime-selection/validation.json`。Windows 真实微软拼音的候选窗、提交／取消、选区方向、撤销重做及保存重开，连同 Native／textarea 首败与复验，见 `.build/stanza-windows-ime/validation.json` 及同目录证据清单。

@@ -2,7 +2,7 @@
 
 > 负责人：Desktop 开发者
 > Rust 对接负责人：crates 开发者
-> 当前开发基线：[`app-server-api.md`](app-server-api.md)
+> 当前开发基线：[`app-server/api.md`](app-server/api.md)
 > Workbench 装配与文档贡献：[`workbench.md`](workbench.md)
 > Renderer 控件、Workbench Part 与 CSS 状态所有权：[`ui-styling-ownership.md`](ui-styling-ownership.md)
 > Pane-like Part 的标题槽位、CompositeBar、命名与生命周期：[`pane-composites.md`](pane-composites.md)
@@ -47,7 +47,7 @@ Renderer
 Desktop 禁止执行 `ash ask ...` 后解析终端输出，也禁止直接链接 `ash-core`。
 
 跨客户端的唯一外部门禁、进程内嵌规则和 Core 旁路禁止项以
-[`app-server-api.md#唯一外部门禁`](app-server-api.md#唯一外部门禁) 为准；本文件只补充
+[App Server API 的唯一外部门禁](app-server/api.md#唯一外部门禁) 为准；本文件只补充
 Electron 的 Renderer、Preload、Main 和可信 IPC 适配细节。
 
 ## 2. Desktop 所有权
@@ -221,7 +221,7 @@ Electron 自动化共用 `test/automation/playwrightElectron.ts` 的进程启动
 桌面锁定时直接报告环境错误，不把它当作窗口切换成功。进程退出后才停止测试 daemon，
 进程退出和 daemon 停止分别使用各自的期限。
 
-前端 adapter 和构建工具直接引用 `.build/protocol/typescript/` 的生成快照，不手写 wire DTO，也不生成消费副本。构建入口自动准备这份 Git 忽略的产物，输入和输出未变化时复用缓存；源码匹配的后端包也可恢复完整产物，无匹配缓存或包时需要 Rust 工具链，协议修改可通过 `pnpm protocol:generate` 更新；职责和验证见 [App Server 协议来源](app-server-api.md#12-权威来源)。
+前端 adapter 和构建工具直接引用 `.build/protocol/typescript/` 的生成快照，不手写 wire DTO，也不生成消费副本。构建入口自动准备这份 Git 忽略的产物，输入和输出未变化时复用缓存；源码匹配的后端包也可恢复完整产物，无匹配缓存或包时需要 Rust 工具链，协议修改可通过 `pnpm protocol:generate` 更新；职责和验证见 [App Server 协议来源](app-server/api.md#12-权威来源)。
 生成的 `APP_SERVER_SCHEMA_HASH` 是 bundled Desktop 的 exact-schema 基线；Electron Main
 必须比较 initialize response，hash 不一致时不得创建业务窗口或进入 Ready。
 
@@ -1092,7 +1092,7 @@ Vite 提供开发资源，发布资源由 Rust HTTP 入口读取可信配置中�
 Web 构建输出 `.build/desktop/web/ash`，仅包含浏览器入口；普通 `build:renderer` 保留 Desktop 入口与 disconnected 模式。`build:web:full` 显式启用后端连接。
 可信启动入口绑定工作区和允许的 Origin；一次性票据兑换后，浏览器通过会话凭证连接，
 不声明目录授权宿主，也不调用 `env/dirs/set` 扩大权限。具体契约和验证见
-[前端连接与浏览器能力](design/app-server-connection.md)。
+[前端连接与浏览器能力](app-server/frontend.md#连接与职责)。
 公网远程部署的认证、TLS 和访问策略不属于这个本地服务的能力。
 
 Renderer 与 Stanza 共用 `build/desktop/vite/rendererOutput.ts` 的分包规则，保留模块执行顺序，避免贡献注册
@@ -1492,7 +1492,7 @@ macOS 菜单闪烁验收使用 ScreenCaptureKit 逐帧采集测试窗口。自�
 
 后续基座继续补齐设备权限选择、证书信任和网页交互。Rust 保留工具注册、
 授权和 App Server 协议，用户页面默认私有，分享只授予指定 Thread 的当前连接。PDF、trace、network inspection、console 和高级 locator
-属于后续独立契约。当前连接、释放与恢复的细节见[前端连接与浏览器能力](design/app-server-connection.md)。
+属于后续独立契约。当前连接、释放与恢复的细节见[前端连接与浏览器能力](app-server/frontend.md#连接与职责)。
 
 ### 7.3 BrowserView 双语导航与对齐范围
 
@@ -1523,7 +1523,7 @@ window 的捕获阶段记录取消后，真实网页焦点往返通过，未修�
 ## 8. Desktop 提交 App Server 能力需求
 
 Desktop 开发者在实现前提交一份符合
-[`app-server-api-guidelines.md`](app-server-api-guidelines.md) 的产品接口需求。
+[`app-server/api-guidelines.md`](app-server/api-guidelines.md) 的产品接口需求。
 Desktop 是需求提出方；crates 是已接受 App Server 契约的 owner。接口必须同时评估 CLI、
 daemon 和远程客户端影响，不能定义为 Desktop 私有业务 API。
 
@@ -1541,7 +1541,7 @@ crates 开发者根据该文档实现 Rust DTO、dispatcher、typed client、han
 TypeScript 生成。进程内 CLI client 与 Desktop stdio client 必须经过同一个 dispatcher。
 
 当前已接受的方法、通知、错误码和前端可开发范围以
-[`app-server-api.md`](app-server-api.md) 为准。
+[`app-server/api.md`](app-server/api.md) 为准。
 
 ## 9. Rust 交付给 Desktop 的产物
 

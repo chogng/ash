@@ -2,7 +2,7 @@
 
 > 本 README 解释 provider runtime instantiation、adapter selection 与 immutable model invoker。
 > Declarative config 见 [`ash-model-provider-info`](../model-provider-info/README.md)，跨系统
-> credential/provider 设计见 [`docs/model-provider.md`](../../docs/model-provider.md)，模型目录实现见
+> credential/provider 设计见 [`docs/models/model-provider.md`](../../docs/models/model-provider.md)，模型目录实现见
 > [`ash-models-manager`](../models-manager/README.md)。
 
 `ash-model-provider` 把 validated declarative config 与 `ModelRef(provider, model)` 解析成
@@ -214,7 +214,7 @@ ChatGPT 的凭据刷新通过异步 HTTP 发起。并发刷新在等待跨进程
 
 `ProviderCredentialService` 从一次密钥读取分别生成调用和计数凭据。Google `countTokens` 使用 `x-goog-api-key`，不能复制生成接口的 Bearer 头；计数地址仍由明确配置决定。品牌和 OAuth 设备标识由所属 provider／登录能力提供，协议头统一由 `ash-api` 校验合并。
 
-WebSocket 工厂要求调用者传入共享网络策略的 connector，不另建代理/TLS 规则。语音采集、播放及把工具交给授权执行器属于 host；API 只提供配置、收发与状态。协议和验证边界见[端点实现](../../docs/model-api.md#46-端点归属与-websocket-实现)。
+WebSocket 工厂要求调用者传入共享网络策略的 connector，不另建代理/TLS 规则。语音采集、播放及把工具交给授权执行器属于 host；API 只提供配置、收发与状态。协议和验证边界见[端点实现](../../docs/models/model-api.md#46-端点归属与-websocket-实现)。
 
 模型输入的最终图片清晰度处理由 `src/image_request.rs` 拥有，仅修改发出的请求副本；不支持或
 尚未确认支持 Original 的模型使用 Auto，已确认支持的模型保留 Original。`ModelInvoker` 返回

@@ -1,6 +1,6 @@
 # Rust 共享后端与统一对外层
 
-> 当前基线：[领域模型](domain-model.md)、[Core](core.md)、[协议](protocol.md)与 [App Server API](app-server-api.md)。
+> 当前基线：[领域模型](domain-model.md)、[Core](core.md)、[协议](protocol.md)与 [App Server API](app-server/api.md)。
 > Agent 自定义对象与外部生态反腐化层见
 > [`agent-customizations.md`](agent-customizations.md)。
 > 各 crate 的当前 public/private interface、调用图与修改路径以对应 README 为准。
@@ -177,12 +177,12 @@ change、hover/completion/definition 和事件循环接到该层；PATH 中存�
 `ash-editor`、不发现 executable，也不绘制 UI。crate contract 见
 [`lsp-manager/README.md`](../crates/lsp-manager/README.md)。
 
-Direct-provider credential ownership 由 [`model-provider.md`](model-provider.md) 维护；通用 secret
+Direct-provider credential ownership 由 [`model-provider.md`](models/model-provider.md) 维护；通用 secret
 persistence 由 [`secrets.md`](secrets.md) 维护；interactive login control plane 由
 [`login.md`](login.md) 维护。目录模型不创建统一 credential/OAuth crate，也不让 Core、API 或
 network client 读取 secret store。
 
-The [subscription guide](subscriptions.md) lists supported quota queries.
+The [subscription guide](models/subscriptions.md) lists supported quota queries.
 [ChatGPT](models/chatgpt.md), Kimi, Super Grok and GLM adapters manage
 provider-specific authentication. `ash-model-provider` issues model requests
 and Ash Core's `TurnExecutor` owns the agent loop.
@@ -316,7 +316,7 @@ Desktop
 
 Rust `app-server-client` 是本地 App Server 的共享宿主层：负责启动、initialize、请求/事件
 channel wiring 和显式 shutdown，详细边界见
-[`app-server-client.md`](app-server-client.md)。进程内 typed channel 是性能优化，不是语义
+[`app-server/client.md`](app-server/client.md)。进程内 typed channel 是性能优化，不是语义
 捷径；Rust 本地路径与 Desktop JSONL 路径都必须经过 typed request/response、initialize、
 dispatcher 和 notification contract。对于 `Session`、`Thread`、`Turn`、`ThreadItem` 产品能力，
 App Server 是唯一外部进入/输出边界；外部程序与远程 Ash 使用同一份 App Server 契约，

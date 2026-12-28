@@ -79,7 +79,7 @@ App Server 负责目录授权、配置同步、连接和协议转换。`ash-sear
 
 实时扫描按路径顺序分批发布已确定的行。首批命中可以在扫描完成前读取，尚需排序的并行结果会等顺序确定后再发布。索引查询在完成时交付。客户端以末页的 `limitHit`、`freshness` 和 `error` 为准。
 
-[单目录客户端](../src/ash/platform/search/browser/searchService.ts) 收到非空页后立即读取下一页。连续收到未完成的空页时，等待时间从 2 毫秒逐步增加到 20 毫秒。客户端通过创建任务的连接执行以下操作。协议字段和错误码见 [Directory 搜索](app-server-api.md#directory-搜索)。
+[单目录客户端](../src/ash/platform/search/browser/searchService.ts) 收到非空页后立即读取下一页。连续收到未完成的空页时，等待时间从 2 毫秒逐步增加到 20 毫秒。客户端通过创建任务的连接执行以下操作。协议字段和错误码见 [Directory 搜索](app-server/api.md#directory-搜索)。
 
 1. `grep/search/start` 返回 `searchId`。创建期间取消时，客户端立即停止等待，收到迟到的 ID 后只释放一次，不再读取。
 2. `grep/search/read` 每页最多读取 200 条。`afterMatch` 从 0 开始，后续使用上页的 `nextMatch`。任务仍在执行时可能返回空页，客户端需检查 `error` 和 `completed`。`completed` 表示已读到末尾，`limitHit` 表示结果被截断，两者可以同时为真。

@@ -6,14 +6,14 @@
 > - 当前状态：OpenAI Responses、OpenAI-compatible Chat Completions 与 Anthropic Messages 已具备
 >   unary codec、原生 HTTP/SSE invocation、canonical delta 与 terminal response assembly；独立
 >   Responses WebSocket、公共 Realtime GA、OpenAI 与 xAI 听写均有协议会话和显式 runtime 入口
-> - Crate codec 与 decoder 实现：[`crates/ash-api/README.md`](../crates/ash-api/README.md)
+> - Crate codec 与 decoder 实现：[`crates/ash-api/README.md`](../../crates/ash-api/README.md)
 > - Canonical contract：[Canonical 契约](#7-canonical-契约)
 > - Provider runtime：[`model-provider.md`](model-provider.md)
 > - Operation client：[`model-client.md`](model-client.md)
-> - 底层网络：[`ash-http-client` README](../crates/http-client/README.md)
-> - WebSocket transport：[握手与消息传输](../crates/websocket-client/src/lib.rs)
+> - 底层网络：[`ash-http-client` README](../../crates/http-client/README.md)
+> - WebSocket transport：[握手与消息传输](../../crates/websocket-client/src/lib.rs)
 > - Provider credential：[`model-provider.md`](model-provider.md#6-供应商凭据边界)
-> - Secret persistence：[`secrets.md`](secrets.md)
+> - Secret persistence：[`secrets.md`](../secrets.md)
 > - Model catalog control plane：[`models-manager.md`](models-manager.md)
 > - Subscription runtime adapter：[`subscriptions.md`](subscriptions.md)
 
@@ -241,7 +241,7 @@ Ollama 的 [NDJSON 流](https://docs.ollama.com/api/streaming)不能交给 SSE d
 
 ### 4.5 OpenAI Platform 与 ChatGPT 订阅服务端点清单
 
-The [provider runtime](../crates/model-provider/src/provider.rs) selects a Responses
+The [provider runtime](../../crates/model-provider/src/provider.rs) selects a Responses
 endpoint for the bound connection. The shared message and SSE codec does not
 determine authorization or support for other operations.
 
@@ -251,7 +251,7 @@ determine authorization or support for other operations.
 | `chatgpt-subscription` | `ChatGptResponses`     | Existing Codex login     |
 | `chatgpt-plan`         | `ChatGptPlanResponses` | Ash browser registration |
 
-The [two subscription targets](models/chatgpt.md) accept only their own credentials.
+The [two subscription targets](chatgpt.md) accept only their own credentials.
 Custom base URLs cannot override either target. Check compact, images, memories,
 search and realtime support independently.
 
@@ -782,11 +782,11 @@ idle deadline、proxy/TLS、pool 和 HTTP diagnostics 的测试属于 `ash-http-
 
 ## 16. 协议能力的接入边界
 
-共享客户端分层、endpoint/request 拆分和首批 HTTP/SSE 端点已有实现，支持范围由前文的端点章节与 [crate README](../crates/ash-api/README.md) 维护。
+共享客户端分层、endpoint/request 拆分和首批 HTTP/SSE 端点已有实现，支持范围由前文的端点章节与 [crate README](../../crates/ash-api/README.md) 维护。
 
 NDJSON、Google native profiles、目录端点及其他兼容差异按各自真实协议和调用方逐项验证 error/cache/stream fixtures；不能从一种 Responses 或 OpenAI-compatible 实现推断其他端点已支持。目录 request/response codec 归本层，catalog source 归 model-provider，refresh/cache/merge 归 models manager。
 
-ChatGPT subscription 的设备码、凭据和固定请求目标归 [`ash-chatgpt`](models/chatgpt.md)；与 Platform API key、custom-compatible target 保持互斥 binding。新增端点复用经过验证的 codec，并验证 target、headers、refresh、streaming 及脱敏契约。
+ChatGPT subscription 的设备码、凭据和固定请求目标归 [`ash-chatgpt`](chatgpt.md)；与 Platform API key、custom-compatible target 保持互斥 binding。新增端点复用经过验证的 codec，并验证 target、headers、refresh、streaming 及脱敏契约。
 
 ## 17. 固定决策
 

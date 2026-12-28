@@ -14,7 +14,7 @@ use the same contract.
 | [Ash Code TUI](../crates/tui/README.md) | Ratatui owns input, layout, drawing and terminal mode restoration.                               |
 | [Rust backend](rust-architecture.md)    | Domain services handle authorization, execution, recovery and persistence.                       |
 
-The [desktop connection](frontend-app-server-boundary.md) crosses the preload
+The [desktop connection](app-server/frontend.md) crosses the preload
 bridge and Main process. Clients cannot use each other's in-memory state or
 call private Core and Store APIs. The CLI shares the Cargo workspace with
 the backend. [Packaging](build.md#共享包布局与发布) selects the executables
@@ -95,14 +95,14 @@ flowchart TD
 
 ### 3.2 能力、决策与执行
 
-| 系统           | 回答的核心问题                       | 应当拥有                                       | 重点审计边界                                       | 权威文档                                                                                                                                                                  |
-| -------------- | ------------------------------------ | ---------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 模型系统       | 最终使用哪个供应商、模型和调用配置？ | 模型目录、能力、配置解析和运行时选择           | 目录、配置、凭据、供应商适配、传输和重试是否分层   | [`models-manager.md`](models-manager.md)、[`model-provider.md`](model-provider.md)、[`model-provider-info.md`](../crates/model-provider-info/docs/model-provider-info.md) |
-| 工具系统       | Agent 能看到和调用哪些能力？         | 工具定义、发现、绑定、参数验证、调用和结果契约 | 工具定义、调度、授权、执行与结果持久化是否互相越界 | [工具系统](tools/tools.md)                                                                                                                                                |
-| 权限系统       | 某个具体动作能否执行？               | 授权规则、批准范围、批准有效期与最终授权决定   | 权限、Guardian、工具调度和沙箱是否都在做最终决定   | [`permissions.md`](permissions.md)、[`guardian.md`](guardian.md)                                                                                                          |
-| 沙箱系统       | 已获准动作实际能触及什么？           | 文件、网络、进程能力和平台强制执行             | 策略选择、用户批准与操作系统强制执行是否分开       | [`sandboxing.md`](sandboxing.md)                                                                                                                                          |
-| 配置系统       | 当前作用域下哪个值最终生效？         | 配置来源、优先级、作用域、合并和不可变领域快照 | 通用合并与各领域验证是否有清楚交接                 | [`config.md`](config.md)                                                                                                                                                  |
-| 身份与秘密系统 | 用户如何登录，敏感凭据保存在哪里？   | 登录流程、账户状态和秘密的安全存取             | 身份、账户展示、供应商凭据和网络调用是否解耦       | [`login.md`](login.md)、[`secrets.md`](secrets.md)、[`subscriptions.md`](subscriptions.md)                                                                                |
+| 系统           | 回答的核心问题                       | 应当拥有                                       | 重点审计边界                                       | 权威文档                                                                                                                                                                                |
+| -------------- | ------------------------------------ | ---------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 模型系统       | 最终使用哪个供应商、模型和调用配置？ | 模型目录、能力、配置解析和运行时选择           | 目录、配置、凭据、供应商适配、传输和重试是否分层   | [`models-manager.md`](models/models-manager.md)、[`model-provider.md`](models/model-provider.md)、[`model-provider-info.md`](../crates/model-provider-info/docs/model-provider-info.md) |
+| 工具系统       | Agent 能看到和调用哪些能力？         | 工具定义、发现、绑定、参数验证、调用和结果契约 | 工具定义、调度、授权、执行与结果持久化是否互相越界 | [工具系统](tools/tools.md)                                                                                                                                                              |
+| 权限系统       | 某个具体动作能否执行？               | 授权规则、批准范围、批准有效期与最终授权决定   | 权限、Guardian、工具调度和沙箱是否都在做最终决定   | [`permissions.md`](permissions.md)、[`guardian.md`](guardian.md)                                                                                                                        |
+| 沙箱系统       | 已获准动作实际能触及什么？           | 文件、网络、进程能力和平台强制执行             | 策略选择、用户批准与操作系统强制执行是否分开       | [`sandboxing.md`](sandboxing.md)                                                                                                                                                        |
+| 配置系统       | 当前作用域下哪个值最终生效？         | 配置来源、优先级、作用域、合并和不可变领域快照 | 通用合并与各领域验证是否有清楚交接                 | [`config.md`](config.md)                                                                                                                                                                |
+| 身份与秘密系统 | 用户如何登录，敏感凭据保存在哪里？   | 登录流程、账户状态和秘密的安全存取             | 身份、账户展示、供应商凭据和网络调用是否解耦       | [`login.md`](login.md)、[`secrets.md`](secrets.md)、[`subscriptions.md`](models/subscriptions.md)                                                                                       |
 
 ### 3.3 扩展、接口与产品入口
 
@@ -114,7 +114,7 @@ flowchart TD
 | ----------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 外部扩展系统      | TS/JS 与 Rust 能力如何被激活和撤销？ | `external-ext` 接入与监管、语言适配、统一 Host RPC、Ash TS 与 Rust 作者 SDK；各来源通过产品侧 adapter 接入     | 来源安装与运行授权是否分开，SDK 是否独立于产品实现           | [`editor-extensions.md`](editor-extensions.md)                                                                                                                  |
 | Plugin 与能力分发 | 集成 bundle 如何安装并交给各领域？   | Core Plugins 管理现有 Plugin package lifecycle；Plugin 定义 bundle，Connector 管账号，MCP 管协议，Skill 管指令 | 包状态是否唯一，来源是否侵入各领域运行实现                   | [`core-plugins.md`](../crates/docs/core-plugins.md)、[`plugins.md`](plugins.md)、[`connectors.md`](connectors.md)、[`skills.md`](skills.md)、[`mcp.md`](mcp.md) |
-| App Server 与协议 | 产品入口如何调用同一套权威能力？     | 唯一外部进入/输出边界、对外方法、DTO、事件、订阅、版本和客户端契约                                             | 客户端是否绕过门禁，或协议层是否偷偷拥有产品决定或持久化规则 | [`app-server-api.md`](app-server-api.md)、[`app-server-client.md`](app-server-client.md)、[`protocol.md`](protocol.md)                                          |
+| App Server 与协议 | 产品入口如何调用同一套权威能力？     | 唯一外部进入/输出边界、对外方法、DTO、事件、订阅、版本和客户端契约                                             | 客户端是否绕过门禁，或协议层是否偷偷拥有产品决定或持久化规则 | [`app-server/api.md`](app-server/api.md)、[`app-server/client.md`](app-server/client.md)、[`protocol.md`](protocol.md)                                          |
 | 产品界面          | 用户如何观察和控制这些系统？         | Desktop、CLI、TUI 的交互、呈现和平台适配                                                                       | 界面是否复制 Core 状态或在本地发明业务规则                   | [`desktop-architecture.md`](desktop-architecture.md)、[`ash-code`](../crates/tui/README.md)                                                                     |
 
 系统名称不是按照 crate 数量划分的。一个系统可以由多个 crate 实现，一个 crate 也可能只是某个

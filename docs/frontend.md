@@ -78,7 +78,7 @@ Renderer 中，`Part`、`ViewPane`、`Widget` 的普通方法和 getter/setter �
 
 `pnpm dev:subsecond` 在 Apple Silicon macOS 上使用 `dx 0.7.10`，从 PATH 读取，也可用 `ASH_SUBSECOND_DX` 指定绝对路径。官方 macOS 预编译包需要 OpenSSL 3；自备动态库时可用 `ASH_SUBSECOND_LIBRARY_PATH` 指定库目录。启动器用独立的 profile、窗口数据目录和 App Server 发布指针，首次编译会建立独立 Cargo 缓存。同一 checkout 同时运行一个 Subsecond driver，默认回环端口为 39139，可用 `ASH_SUBSECOND_PORT` 改端口。
 
-实验模式只热补丁 `crates/app-server-diff/src/lib.rs` 的单文件保存，并等待受管进程确认 diff 入口已切换。确认是该文件的 Rust 编译错误时，当前后端继续服务，修复后保存即可重试热补丁。其他 Rust 保存、补丁装载失败或超时会在本次会话改走普通构建发布，继续使用预检和可恢复重连。要重新启用补丁，重新运行 `pnpm dev:subsecond`。实验的支持边界和测量见 [Subsecond 实验](build.md#2026-11-02macos-app-server-subsecond-实验)。
+实验模式只热补丁 `crates/app-server-diff/src/lib.rs` 的单文件保存，并等待受管进程确认 diff 入口已切换。确认是该文件的 Rust 编译错误时，当前后端继续服务，修复后保存即可重试热补丁。其他 Rust 保存、补丁装载失败或超时会在本次会话改走普通构建发布，继续使用预检和可恢复重连。要重新启用补丁，重新运行 `pnpm dev:subsecond`。实验的支持边界和测量见 [Subsecond 实验](archive/build-measurements.md#2026-11-02macos-app-server-subsecond-实验)。
 
 需要重建 DOM 的组件可以继承 `platform/domWidget/browser/domWidget.ts` 的 `DomWidget`，提供稳定的 `element` 根节点，并由宿主通过 `createObservable(scope, ...args)` 创建。需要构造注入的组件通过 `instantiateObservable(instantiationService, scope, ...args)` 创建，每次替换都由原服务容器解析依赖。开发转换按模块路径和类名注册版本；修改构造器或实例字段后，宿主收到新组件，在旧根节点仍存在时替换 DOM、恢复组件内的焦点，随后释放旧实例。传入的 scope 拥有实例和热更新订阅，关闭组件时一起释放；业务状态和输入草稿继续由原 model/service 或宿主持有。静态状态、继承和模块注册副作用变化仍重载页面。
 
@@ -147,7 +147,7 @@ Electron 的 `open-file`、`open-url` 和第二实例参数统一进入 `platfor
 
 连接 App Server 后校验初始化结果、服务端身份、协议主版本、生成协议指纹及必需能力可用性。门禁通过后创建业务窗口，窗口在 `ready-to-show` 后显示。失败时对话框提供重试或退出；重试先恢复连接组件的 stopped 状态。启动测量方法见 [Desktop 启动测量](desktop-startup.md)。
 
-Electron 将当前可执行文件提供给后端的 JavaScript LSP 启动器，只有对应子进程使用 `ELECTRON_RUN_AS_NODE=1`；Renderer 和普通 App Server 不进入 Node mode。完整 Web 模式使用随包的独立 Node。进程与连接职责见 [前端连接边界](frontend-app-server-boundary.md)。
+Electron 将当前可执行文件提供给后端的 JavaScript LSP 启动器，只有对应子进程使用 `ELECTRON_RUN_AS_NODE=1`；Renderer 和普通 App Server 不进入 Node mode。完整 Web 模式使用随包的独立 Node。进程与连接职责见 [前端连接边界](app-server/frontend.md)。
 
 ## Browser Workbench
 
@@ -155,7 +155,7 @@ Browser 和 Electron 各使用一个 `workbench.html` 入口。`web.factory.ts` 
 
 完整 Web 模式通过认证 WebSocket 直接连接 App Server。一次性票据在当前页签兑换会话后从 URL 移除，刷新复用 `sessionStorage` 中的会话。启动器仍运行时，后端重启会重新认证和连接，不重发旧写请求。授权过期或被撤销后需打开新的认证链接；当前入口仅用于本机单用户，未提供公网认证和 TLS。
 
-嵌入方可在产品入口执行前设置 `globalThis.ashWebWorkbenchHost = { api, workspace }`，这是进程内能力契约，不接受不可信 JSON。未配置宿主的普通 Web 入口使用 disconnected API。认证和连接生命周期见 [前端连接与浏览器能力](design/app-server-connection.md)。
+嵌入方可在产品入口执行前设置 `globalThis.ashWebWorkbenchHost = { api, workspace }`，这是进程内能力契约，不接受不可信 JSON。未配置宿主的普通 Web 入口使用 disconnected API。认证和连接生命周期见 [前端连接与浏览器能力](app-server/frontend.md#连接与职责)。
 
 Ash 的 Web 构建根据生成的 HTML、JavaScript 和 CSS 计算内容标识，将其写入页面的 `ash-web-build` meta 和输出根目录的 `web-version.json`。发布时一起替换页面、版本清单和资源。普通 Workbench、连接 App Server 的宿主及 Sessions 都默认接入更新 provider：恢复后检查一次，也可运行“检查更新”；每次使用无缓存、同源、最长 10 秒的 HTTP 请求读取清单，并与页面加载时固定的标识比较。清单路径相对页面解析，支持部署到 URL 子目录。发现不同部署后，通知中的“重新加载以更新”操作经过现有关闭检查与未保存内容保护。开发服务器不生成部署标识，不自动检查更新。
 
@@ -234,15 +234,15 @@ pnpm run smoketest-no-compile test/smoke/areas/tasks/task-agent.spec.ts
 
 ## 继续阅读
 
-| 内容                                     | 文档                                            |
-| ---------------------------------------- | ----------------------------------------------- |
-| 前端领域 Service、协议客户端与 Main 分工 | [前端连接边界](frontend-app-server-boundary.md) |
-| Desktop 进程、窗口与 Renderer 架构       | [Desktop 架构](desktop-architecture.md)         |
-| Workbench 模式和 contribution 装配       | [Workbench 模式](workbench.md)                  |
-| DOM 与通用浏览器组件                     | [Browser foundation](browser-foundation.md)     |
-| 控件、Part 与 CSS 所有权                 | [UI 样式职责](ui-styling-ownership.md)          |
-| Pane、CompositeBar 与生命周期            | [Workbench 面板](pane-composites.md)            |
-| Command、MenuId、Context Key 与 Toolbar  | [菜单系统](menu-system.md)                      |
+| 内容                                     | 文档                                        |
+| ---------------------------------------- | ------------------------------------------- |
+| 前端领域 Service、协议客户端与 Main 分工 | [前端连接边界](app-server/frontend.md)      |
+| Desktop 进程、窗口与 Renderer 架构       | [Desktop 架构](desktop-architecture.md)     |
+| Workbench 模式和 contribution 装配       | [Workbench 模式](workbench.md)              |
+| DOM 与通用浏览器组件                     | [Browser foundation](browser-foundation.md) |
+| 控件、Part 与 CSS 所有权                 | [UI 样式职责](ui-styling-ownership.md)      |
+| Pane、CompositeBar 与生命周期            | [Workbench 面板](pane-composites.md)        |
+| Command、MenuId、Context Key 与 Toolbar  | [菜单系统](menu-system.md)                  |
 
 ## 第三方许可证
 

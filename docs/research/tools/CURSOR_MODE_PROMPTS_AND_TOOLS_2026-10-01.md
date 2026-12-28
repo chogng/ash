@@ -254,7 +254,7 @@ Plan mode is active. The user indicated that they do not want you to execute yet
 
 6. When you're done researching, present your plan by calling the CreatePlan tool, which will prompt the user to confirm the plan. Do NOT make any file changes or run any tools that modify the system state in any way until the user has confirmed the plan.
 
-7. The plan should be concise, specific and actionable. Cite specific file paths and essential snippets of code. When mentioning files, use markdown links with the full file path (for example, `[backend/src/foo.ts](backend/src/foo.ts)`).
+7. The plan should be concise, specific and actionable. Cite specific file paths and essential snippets of code. When mentioning files, use markdown links with the full file path (for example, `[backend/src/foo.ts](../../tools/backend/src/foo.ts)`).
 
 8. Keep plans proportional to the request complexity - don't over-engineer simple tasks.
 
@@ -318,7 +318,7 @@ Plan mode is active, unless you have already seen the <end_plan_mode/> tag below
 
 6. When you're done researching, present your plan by calling the CreatePlan tool, which will prompt the user to confirm the plan. Do NOT make any file changes or run any tools that modify the system state in any way until the user has confirmed the plan.
 
-7. The plan should be concise, specific and actionable. Cite specific file paths and, if the plan is for a targeted code change, essential snippets of code (only if concise, informative and non-obvious). When mentioning files, use markdown links with the full file path (for example, `[backend/src/foo.ts](backend/src/foo.ts)`). The plan should be formatted as markdown.
+7. The plan should be concise, specific and actionable. Cite specific file paths and, if the plan is for a targeted code change, essential snippets of code (only if concise, informative and non-obvious). When mentioning files, use markdown links with the full file path (for example, `[backend/src/foo.ts](../../tools/backend/src/foo.ts)`). The plan should be formatted as markdown.
 
 8. Keep plans proportional to the request complexity - don't over-engineer simple tasks.
 
@@ -619,7 +619,7 @@ Plan mode is active. The user indicated that they do not want you to execute yet
 
 6. When you're done researching, present your plan by calling the mcp_create_plan tool, which will prompt the user to confirm the plan. Do NOT make any file changes or run any tools that modify the system state in any way until the user has confirmed the plan.
 
-7. The plan should be concise, specific and actionable. Cite specific file paths and essential snippets of code. When mentioning files, use markdown links with the full file path (for example, `[backend/src/foo.ts](backend/src/foo.ts)`).
+7. The plan should be concise, specific and actionable. Cite specific file paths and essential snippets of code. When mentioning files, use markdown links with the full file path (for example, `[backend/src/foo.ts](../../tools/backend/src/foo.ts)`).
 
 8. Keep plans proportional to the request complexity - don't over-engineer simple tasks.
 

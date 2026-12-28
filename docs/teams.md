@@ -44,11 +44,16 @@ Team 的任务列表从 `TeamRunId` 关联和所属 Session 的事实构成。�
 
 ## 产品入口与已有命令
 
-在 Agents 窗口的「设置 → 智能体 → 团队」中展开「软件开发团队」，选择「开始任务」即可使用。项目经理负责协调，按任务需要选择产品经理、架构师、开发工程师、测试工程师和代码审查员参与。启动任务时，负责人收到本次成员名单和分工。通过 `team_run_id` 委派时，成员收到任务快照中的姓名、职责和具体指派。职责用于指导工作，工具权限仍由角色和运行时策略决定。
+The [team guide](https://chogng.github.io/ash-docs/docs/agents/workflows.html#让团队完成第一项任务)
+covers membership and starting a task. The first roster load seeds the profile
+with a six-member software team in the current locale. Each role initially
+uses the default Agent configuration. A stable team ID preserves edits and
+archive status across refreshes and language changes. Seeding neither starts
+a run nor assigns a default team to a Code or Symphony project.
 
-Agents 窗口首次加载团队列表时，按当前界面语言为该 profile 创建完整的六人团队。所有成员初始使用默认 Agent 配置，用户可以调整成员、角色和负责人。团队身份固定，后续刷新或切换语言保留已保存的名称、职责和归档状态。创建团队不会启动任务，也不会改变 Code 或 Symphony 项目的默认团队。
-
-长期产品入口分别提供 Team 的创建、成员管理、讨论、任务启动和历史查看。Agents Window 展示 Team 列表、成员、团队讨论和关联任务；进入某次任务后继续使用现有 Agent 树视图。直接与某个成员交谈时，明确选择 Team 和成员，建立归属于该成员的新 Thread，而不修改其旧 Thread。
+The coordinator receives the frozen roster. A delegated member receives the
+name, responsibility and assignment from that run. Roles and runtime policy
+still determine the available tools.
 
 [`/team`](workflows.md#team-workflow) 记录保留原 Session 和委托事实。当前 Agent 直接委托并行任务的行为见 [Swarm](slash-commands.md#swarm-的执行边界)。
 

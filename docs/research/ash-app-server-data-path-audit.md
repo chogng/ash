@@ -1,12 +1,12 @@
 # Ash app-server 到 Renderer 的大响应链路审计
 
-2026-10-17 对照 [Owl 运行时调查](../codex-owl-runtime-investigation.md)，检查 Ash 工作区的真实数据路径，重点是解析、复制、同步派发和背压。先完成源码审计与隔离算法实验，再实施第 7 节的第一批 P1；尚未运行真实 Desktop 场景 profile。
+2026-10-17 对照 [Owl 运行时调查](codex-owl-runtime-investigation.md)，检查 Ash 工作区的真实数据路径，重点是解析、复制、同步派发和背压。先完成源码审计与隔离算法实验，再实施第 7 节的第一批 P1；尚未运行真实 Desktop 场景 profile。
 
 审计基线的结论：Ash Main 已经透明转发字节，避免了 Owl 在 Browser UI 线程完整解析 JSON 的问题。但 Renderer 的 framing 存在可复现的复制放大，完整帧还会重新 UTF-8 编码、同步解析和递归 schema 校验。聊天消费者没有使用后端已有的有界历史能力，进一步放大输入。背压能够限制传输中的字节块，不能等同于限制完整响应处理成本、总内存或控制消息延迟。
 
 **实施状态：三批链路 P1 与流式 Markdown 优化已实现。** 第 1～4 节保留 manifest 对应的优化前审计快照；固定页 framing、接收端副本与重复编码见第 7 节；Code Chat 的有界历史、翻页、回放与审批保护见第 8 节；大帧解析与 schema 校验的 Worker、顺序队列及异步 ACK 见第 9 节。第 15 节记录流式 Markdown 尾部更新，第 16～17 节记录 Worker 回传、领域堆与正文复用，第 18～19 节记录围栏增量更新和取消载荷退休，第 20～22 节记录数学候选扫描与大尾部的帧消费、DOM 复用及预算验收。其余链路测量见[数据链路性能 TODO](../../TODO.md#数据链路性能--todo)。
 
-证据快照与文件 hash 见 [manifest.json](ash-app-server-data-path-2026-10-17/manifest.json)，实验脚本见 [probe.cjs](ash-app-server-data-path-2026-10-17/probe.cjs)。这是调查时的实现，不替代 [前端与 App Server 连接边界](../frontend-app-server-boundary.md)或产品契约。工作区有并发开发活动；后续修改前应重新核对文件 hash。
+证据快照与文件 hash 见 [manifest.json](ash-app-server-data-path-2026-10-17/manifest.json)，实验脚本见 [probe.cjs](ash-app-server-data-path-2026-10-17/probe.cjs)。这是调查时的实现，不替代 [前端与 App Server 连接边界](../app-server/frontend.md)或产品契约。工作区有并发开发活动；后续修改前应重新核对文件 hash。
 
 ## 1. 完整数据路径
 
@@ -1474,7 +1474,7 @@ signal 的用途是退休结果 payload，Promise 仍跟随原响应或原 deadl
 
 没有在本轮采集 Rust producer / writer 的运行数据，也没有跨进程单调时钟与 Renderer request identity 的配对实测；这些 TODO 保留。当前完成的取消切片也不覆盖所有 Thread/transcript refresh、通用 transport 中止或所有大内容按需资源读取。
 
-正文的分页／重连补充回归另有 12 项通过，覆盖有界分页、重叠尾部、旧页退休、较新 streaming revision，以及两个窗口／连接 Worker 注册入口；Renderer 类型检查通过。启动的四组真实场景、nonce 阶段和 CPU 证据见[启动复测](../desktop-startup.md#2026-10-18-入口与连接复测)。
+正文的分页／重连补充回归另有 12 项通过，覆盖有界分页、重叠尾部、旧页退休、较新 streaming revision，以及两个窗口／连接 Worker 注册入口；Renderer 类型检查通过。启动的四组真实场景、nonce 阶段和 CPU 证据见[启动复测](../archive/desktop-startup-measurements.md#2026-10-18-入口与连接复测)。
 
 ## 20. 已实施：巨大段落的数学候选扫描减量（2026-10-18）
 
@@ -1529,7 +1529,7 @@ ASH_MARKDOWN_BENCHMARK_LABEL=delivery-after pnpm test:browser:integration:prepar
 
 ## 21. 大尾部预算测量与未闭合公式扫描减量（2026-10-20）
 
-本节保留首轮测量；其留下的大尾部渲染与投递问题由[第 22 节](../#22-大尾部帧消费与已净化-dom-复用2026-10-20)继续处理。
+本节保留首轮测量；其留下的大尾部渲染与投递问题由[第 22 节](#22-大尾部帧消费与已净化-dom-复用2026-10-20)继续处理。
 
 本轮补测第 20 节留下的更大段落、候选密集公式、列表和表格。Markdown Language Features 与
 Markdown Math 均为预装 Rust 扩展；本次瓶颈位于宿主共享的 `MarkedKatexExtension.readMath`，

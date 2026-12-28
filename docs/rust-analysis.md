@@ -68,7 +68,7 @@ Cranelift 分析前同步适配器的全部 Rust 文件，依靠 RA 的函数身
 
 缺少类型／MIR、布局不符或桥接故障会回到完整模块构建。完整模块发布后废弃旧分析库；下一次函数尝试重新加载。依赖／协议保存由 watcher 先关闭会话，再走正常后端准备与重启。函数编译错误只拒绝本次请求，会话可继续处理下一次保存。桥接加载等待上限 60 秒、单次查询 30 秒，超时或错误后丢弃该进程，不接受旧结果。EOF 使当前构建结束后退出并释放 RA 子进程和两种 profile 的共享缓存租约；租约阻止缓存回收，不阻止其他 Cargo 构建。
 
-当前默认机器码路径是 **未修改 RA 公开语义 → 自有标量 MIR → Cranelift → 原子发布 → 运行中请求选择可执行镜像**。这不是直接导出上游 RA MIR：0.0.358 的 `Operand.kind` 没有公开读取接口，已核对的 0.0.300／320／340／350 也一样。没有解析调试文本、读取私有内存布局或维护 RA 分支。构建性能、首次加载成本及 ra-jit 对照范围见 [构建测量](build.md#历史测量与适用范围)。
+当前默认机器码路径是 **未修改 RA 公开语义 → 自有标量 MIR → Cranelift → 原子发布 → 运行中请求选择可执行镜像**。这不是直接导出上游 RA MIR：0.0.358 的 `Operand.kind` 没有公开读取接口，已核对的 0.0.300／320／340／350 也一样。没有解析调试文本、读取私有内存布局或维护 RA 分支。构建性能、首次加载成本及 ra-jit 对照范围见 [构建测量](archive/build-measurements.md#历史测量与适用范围)。
 
 ## 标量 MIR 与本机代码边界
 
@@ -161,7 +161,7 @@ ash-build --serve-functions <workspace> <image-directory> <analysis-executable>
 
 依赖内容读取上限为 16384 文件／512 MiB；工具链与依赖合计条目上限 16384。owner 文件集合、manifest、锁文件、profile、配置或父进程环境变化会使检查上下文失效。分析期间依赖变化使本次请求失败，旧发布指针不变；后续请求重新加载。现有 cfg／类型／ABI 限制继续生效，不能将命令复用视为通用 Rust JIT 的正确性证明。
 
-多入口 `build` 请求可带 `"check":"cargo"` 或默认的 `"check":"reuse"`。前者用于同链路强制 Cargo 对照，后者在守卫满足时复用命令；响应 `check_backend` 为实际执行的 `cargo` 或 `rustc`。两个策略均执行完整 crate 检查，不存在 unchecked 策略。`ash-utils-string` 和 App Server diff 的实际路径／Git 依赖图均可建立复用上下文。普通多入口业务配对数据见 [检查优化测量](build.md#2026-10-21复用-cargo-检查上下文的百毫秒业务热更新)，真实 App Server 保存至 RPC 的数据见 [路径依赖与真实热更新测量](build.md#2026-10-21路径依赖检查复用与-app-server-真实热更新)。
+多入口 `build` 请求可带 `"check":"cargo"` 或默认的 `"check":"reuse"`。前者用于同链路强制 Cargo 对照，后者在守卫满足时复用命令；响应 `check_backend` 为实际执行的 `cargo` 或 `rustc`。两个策略均执行完整 crate 检查，不存在 unchecked 策略。`ash-utils-string` 和 App Server diff 的实际路径／Git 依赖图均可建立复用上下文。普通多入口业务配对数据见 [检查优化测量](archive/build-measurements.md#2026-10-21复用-cargo-检查上下文的百毫秒业务热更新)，真实 App Server 保存至 RPC 的数据见 [路径依赖与真实热更新测量](archive/build-measurements.md#2026-10-21路径依赖检查复用与-app-server-真实热更新)。
 
 App Server watcher 在 Windows 上忽略只有访问时间变化的通知：比较文件身份、长度、修改及状态变更时间，源码写入即使保留长度和 mtime，ctime 变化仍触发构建；rename、删除和读取失败保守交给构建。此处只去除重复／访问通知，每次实际 JIT 请求仍执行上述完整内容守卫及 rustc 检查。消费已经排队的保存批次时同时清除其剩余 debounce，避免空批次升级成整后端构建。完整模块先验证可加载镜像并保存经源码复核的函数基线，最后原子切换发布指针；RPC 不会先看到新模块、随后才收到基线检查失败。
 

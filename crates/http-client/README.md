@@ -1,14 +1,14 @@
 # `ash-http-client`
 
 > 本 README 解释当前同步 HTTP transport 的真实实现与内部接口。Operation retry、SSE framing 和
-> deadline 设计见 [`docs/model-client.md`](../../docs/model-client.md)。
+> deadline 设计见 [`docs/models/model-client.md`](../../docs/models/model-client.md)。
 
 `ash-http-client` 是 provider-neutral outbound HTTP substrate。它拥有 reusable backend、
 proxy route、TLS trust/mTLS、redirect、transport timeout、connection pool、bounded unary/streaming
 body 和 safe telemetry。上层通过 `HttpClient` 执行一个已经完整构造的 request，且每次只执行一次。
 
 它还公开构造时冻结的 `OutboundNetworkSnapshot`，供独立
-[`ash-websocket-client`](../../docs/model-api.md#46-端点归属与-websocket-实现) 复用 proxy、TLS/mTLS、connect timeout 与 target filtering。
+[`ash-websocket-client`](../../docs/models/model-api.md#46-端点归属与-websocket-实现) 复用 proxy、TLS/mTLS、connect timeout 与 target filtering。
 `ReqwestHttpClient::sdk_client_builder` 为必须使用 reqwest 的 SDK 显式选择 AWS-LC，并保留 reqwest 原有的系统证书验证器；RMCP 使用此入口，SDK 继续拥有 HTTP framing 与其客户端设置。纯 HTTP 不提前创建系统证书验证器。普通 Ash 调用仍通过 `HttpClient`，不接触后端 TLS 类型。
 
 它不解释 provider JSON，不拥有 model operation retry，也不实现 SSE/NDJSON/WebSocket framing。

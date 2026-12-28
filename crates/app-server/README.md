@@ -117,7 +117,7 @@ Thread 订阅建立期间只缓冲该连接的更新，使用连接的通知字�
 交互投递按 Turn 保存版本游标，拒绝旧快照和迟到事件复活已结束的请求；动态工具原执行连接丢失后不重新分配。请求结束即清理投递归属，已提交响应的精确重试由 Core 的持久命令记录确认；未提交的响应仍要求当前连接拥有请求。过期请求不分配给新订阅者，Session 删除时清理投递游标。
 
 环境和目录授权语义见 [`docs/environment-access.md`](../../docs/environment-access.md)，wire contract 见
-[`docs/app-server-api.md`](../../docs/app-server-api.md)。
+[`../../docs/app-server/api.md`](../../docs/app-server/api.md)。
 
 ```text
 just test ash-app-server

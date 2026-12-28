@@ -1,7 +1,7 @@
 # Tool comparison, 2026-10-01
 
 This snapshot compares the revisions and installed bundles below. Paths under
-`app/` refer to the captured Cursor installation. The [Ash tool catalog](tool-catalog.md)
+`app/` refer to the captured Cursor installation. The [Ash tool catalog](../../tools/tool-catalog.md)
 tracks the current product.
 
 Cursor Agent、Ask、Plan、Debug、Multitask 的提示词原文与相关工具见 [模式专项文档](CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.md)（37 组生成结果，含 Ask 与 AskQuestion、工具与日志服务的区别）。
@@ -315,7 +315,7 @@ browser_lock
 - 鼠标坐标点击和按键有独立的 `browser_mouse_click_xy`、`browser_press_key`；锁定 / 解锁合为 `browser_lock` 的 action。
 - `browser_cpp_telemetry` 是 feature gate 名称，不是工具；扫描到 19 个带引号的 `browser_*` 名称不等于提供 19 个工具。
 
-历史 2.6.20 文档列出 33 个名称，只保留为历史参考，不再用于当前 Ash 浏览器差异判断。历史工具地图 (`docs/research/cursor/CURSOR_2_6_20_TOOLS_MAP.md`)
+The 2.6.20 inventory listed 33 names. This comparison uses the 3.23.12 capture linked above.
 
 #### computer-use：独立 MCP Provider 与平台条件
 
@@ -373,7 +373,7 @@ Ash 通过 App Server 组合 Environment、Dynamic、Extension、Host、Local、
 | 执行与补丁       | `shell-command` 执行器、`apply_patch`；同名 shell service 先标为 Hidden，再由执行器贡献替换，最终暴露以执行器为准 | [组合与暴露](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/local_tools.rs#L245)、[替换规则](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L365)       |
 | 长进程           | `shell-session`，action 包含 `start/read/wait/write/close_input/interrupt/resize/terminate`                       | [会话描述与 schema](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/local_tools/suite.rs#L92)                                                                                                                                   |
 | 计划与目标       | `update_plan`、`get_goal`、`create_goal`、`update_goal`                                                           | [计划工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server/update_plan_tool.rs#L35)、[Goal](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/goal/src/tool.rs#L27)                 |
-| 任务命令         | `/ask`、`/plan`、`/debug`、`/swarm` 随消息提交，在各自的 Turn 中执行                                              | [任务命令模板](../slash-commands.md#任务命令)                                                                                                                                                                                                                                     |
+| 任务命令         | `/ask`、`/plan`、`/debug`、`/swarm` 随消息提交，在各自的 Turn 中执行                                              | [任务命令模板](../../slash-commands.md#任务命令)                                                                                                                                                                                                                                  |
 | 咨询与指令       | `advisor`、`read_instruction`                                                                                     | [Advisor](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/advisor/src/lib.rs#L30)、[指令读取](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server/instruction_operations.rs#L169)     |
 | 多 Agent 与团队  | `spawn_agent`、`send_agent_message`、`wait_agent`、`team_post_message`、`team_read_messages`                      | [Agent 工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/agent/src/tool.rs#L54)、[接入本地工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server/environment_runtime.rs#L3042) |
 | 消息板           | `board_read`、`board_write`                                                                                       | [消息板工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/agent-message-board/src/tools.rs#L27)                                                                                                                                         |

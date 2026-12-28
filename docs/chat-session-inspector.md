@@ -2,7 +2,7 @@
 
 > 状态：已实现。本文描述 Chat 内 Session Inspector、Thread 目录绑定、Turn ChangeSet 和异步提交的当前契约。
 > Session、Thread、Turn 的基础语义见 [`protocol.md`](protocol.md)，接口见
-> [`app-server-api.md`](app-server-api.md)，Git 行为见 [`git.md`](git.md)。
+> [`app-server/api.md`](app-server/api.md)，Git 行为见 [`git.md`](git.md)。
 
 ## 快速理解
 
@@ -160,16 +160,27 @@ Chat 输入框上方的文件数与增删行数由后端返回。在 New Chat �
 归属不明明确标记，不根据文件名或共享目录差异猜测 Session。read 范围、早先 Turn 和来源 baseline
 依赖是审阅提示；实际应用由选中 delta 决定，不因同一文件被多轮编辑就强制整轮提交。
 
-`TurnChangeSet` 是捕获证据；提交是独立的 `TurnCommitRecord`。成功记录保存精确选择，
+[变更账本](../crates/git-turn-changes/src/lib.rs)中的 `TurnChangeSet` 是捕获证据；提交是独立的 `TurnCommitRecord`。成功记录保存精确选择，
 `committedPaths` 和 Turn 提交进度由回执计算。一轮可以部分提交，已提交项仍可读取但不可重复选择。
 
 ## 选择文件、预览和提交
 
-1. 在 Changes 中键盘或鼠标多选一轮或多轮的文件，固定当前 Session / Thread；每次仅选择一个仓库。
-2. 输入消息并准备预览。后端校验归属、revision、封存证据与选择占用，按实际捕获顺序重放所选文件变化。
-3. 查看最终目标分支 Diff。预览固定消息、选择和目标版本；确认按钮只发布该 prepared commit。
-4. 请求持久排队后可以继续执行 Turn。目标在预览期间移动时返回冲突，重新预览后才能再次提交。
-5. 成功回执原子标记选中的文件；未选文件保留，下一次可继续选择。切换 Session 清空界面选择。
+The [Changes workflow](https://chogng.github.io/ash-docs/docs/sourcecontrol/overview.html#按执行轮选择文件提交)
+maps to the [turn changes protocol](../crates/app-server-protocol/src/protocol/turn_changes.rs).
+The adapter translates generated DTOs to the shared Chat contract. Switching
+sessions clears the selection and invalidates late responses.
+
+The server rejects empty, duplicate, stale, reserved or already committed
+selections. It binds each selected path to the retained evidence and revision
+for that thread and repository. A path never selects arbitrary working files.
+The preview freezes the target revision, message and resulting object.
+Confirmation can only publish that object. A moved target requires a fresh
+preview. Reusing the command ID with different arguments is a conflict.
+
+The [Git transaction](git.md#turn-commits) can run after the client disconnects.
+A replay returns the recorded receipt. Migrating older whole-turn records
+expands the original selection to all captured files and preserves queued
+messages and transaction identities instead of reading a newer draft.
 
 文件变化整体选择，包括重命名两侧、删除、mode 与二进制；本次不提供行/块级 Turn 提交，也不提供
 跨 Session / Thread 合并或跨仓库原子提交。二进制和超限正文不会伪装成完整文本 Diff。
@@ -180,17 +191,18 @@ Chat 输入框上方的文件数与增删行数由后端返回。在 New Chat �
 读取 B 的正文或改写 B 的目录。准备时将选中 delta 应用到目标 HEAD；确认期间目标移动要求重新预览。
 同文件互不重叠的文本变化可以合并，实际重叠明确返回冲突。
 
-目标 checkout 原有 index、未暂存和未跟踪内容分别保持；ref 条件更新和安装前的 tree 比较检测外部修改。
-事务 journal 与对象保留引用支持中断恢复。先保存 Git 发布结果和精确选择回执，再确认事务；数据库结果
-未知时保持 Publishing，重启恢复同一 commit。进行中的提交阻止 Session 删除，避免丢失恢复记录。
+If publication succeeds but its receipt is uncertain, the operation remains
+in `Publishing`. Recovery resumes the same transaction. Session deletion
+waits for outstanding commits so that it cannot remove recovery evidence.
 
 封存记录保存对象库位置，Thread checkout 清理后仍能查看历史文件和提交预览。丢弃按 Thread 为单位，
 无运行中 Turn、用户明确确认后，重建“初始 baseline + 精确已提交文件 delta”，再丢弃剩余记录。
-部分提交不能使尚有未提交文件的 Thread 自动具备清理资格。内部快照引用的空间回收限制见
-[能力方案](git-capabilities.md)。
 
-[变更账本](../crates/git-turn-changes/src/lib.rs) 从成功的 `TurnCommitRecord` 推导 `committed_paths`，
-不改写已封存的 `TurnChangeSet`。预览冻结目标 HEAD、消息和最终对象，确认只发布该对象。
+Partial commits leave remaining changes protected from cleanup. Removing a
+session drops its ledger and commit records. Internal `refs/ash/changes` and
+`refs/ash/turn-commits` can still retain objects after removal. They are
+excluded from ordinary history traversal. Budget for their storage separately.
+
 [条件发布](../crates/git/README.md#条件提交与恢复)更新引用后，若工作目录或 index 安装失败，
 `Recovering` 保留路径、错误和占用。重试使用同一提交和事务日志。
 确认日志丢失后进入 `RecoveryUnavailable`，保留已发布选择的占用，但允许删除会话。

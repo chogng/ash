@@ -2,7 +2,7 @@
 
 本文保存 2026-10-17 对本机 Codex/Owl 安装包、运行进程、事件循环、任务分配及大响应传输的调查结果，供 Ash 后续性能设计、测量和代码审查使用。核心发现是：Owl 把 Electron 风格的 Node 主环境放在 Chromium Browser 的 UI 线程上；大 JSON 解析、对象遍历、图像处理及同步系统调用仍可能阻塞这条线程。IPC 分片和消息队列预算只能覆盖各自所在的阶段。
 
-本文是特定版本的外部实现研究，不定义 Ash 的产品契约，也不表示 Ash 已有相同问题。Ash 的职责边界仍以 [Desktop 架构](desktop-architecture.md)、[前端与 App Server 连接边界](frontend-app-server-boundary.md)和 [App Server API](app-server-api.md)为准。
+本文是特定版本的外部实现研究，不定义 Ash 的产品契约，也不表示 Ash 已有相同问题。Ash 的职责边界仍以 [Desktop 架构](../desktop-architecture.md)、[前端与 App Server 连接边界](../app-server/frontend.md)和 [App Server API](../app-server/api.md)为准。
 
 ## 1. 调查范围、版本与证据强度
 
@@ -26,7 +26,7 @@
 - **隔离小测**：独立 Node 进程中的合成输入实验，说明同步成本的可能量级；不是 Codex 现场 profile，也不是 Ash 的性能基线。
 - **优化候选**：由证据推导的 Ash 检查方向；没有测量的项目不能写成已确认瓶颈。
 
-采样过程中没有故意阻塞运行中的 Codex，没有修改安装包。原始文件哈希、提取文件哈希和证据清单见 [manifest.json](research/codex-owl-2026-10-17/manifest.json)。打包文件名中的 hash、混淆符号、PID、地址和格式化行号均只适用于本次快照。
+采样过程中没有故意阻塞运行中的 Codex，没有修改安装包。原始文件哈希、提取文件哈希和证据清单见 [manifest.json](codex-owl-2026-10-17/manifest.json)。打包文件名中的 hash、混淆符号、PID、地址和格式化行号均只适用于本次快照。
 
 ## 2. Owl 是什么，与 Electron 有什么关系
 
@@ -42,7 +42,7 @@ Codex requires the Owl app shell; stock Electron is no longer supported.
 
 本次公共 API 对照使用本地 Electron `44.4.5` 的 `electron.d.ts`。这里的“标准 Electron 中未找到”仅指该类型文件中未找到对应公共 API；不等于逐行审计过所有 Electron 内部实现。
 
-证据：[运行时与 API 对照](research/codex-owl-2026-10-17/runtime-api-evidence.txt)、[Owl 源路径](research/codex-owl-2026-10-17/owl-source-paths.txt)。
+证据：[运行时与 API 对照](codex-owl-2026-10-17/runtime-api-evidence.txt)、[Owl 源路径](codex-owl-2026-10-17/owl-source-paths.txt)。
 
 ### 2.1 安装包中可确认的扩展能力
 
@@ -112,7 +112,7 @@ flowchart TD
 
 Preload 同时存在启动配置、主题、初始快照和拖拽等 `sendSync` 调用。Renderer 遇到这些同步调用时需要等待 Browser 响应，Browser UI 线程的阻塞可以进一步传导到 Renderer。普通异步 IPC 的存在不能消除这类同步依赖。
 
-证据：[进程与宿主](research/codex-owl-2026-10-17/process-architecture-evidence.txt)、[嵌入 IPC JS](research/codex-owl-2026-10-17/ipc-js-evidence.txt)、[Preload 摘录](research/codex-owl-2026-10-17/preload-evidence.txt)。
+证据：[进程与宿主](codex-owl-2026-10-17/process-architecture-evidence.txt)、[嵌入 IPC JS](codex-owl-2026-10-17/ipc-js-evidence.txt)、[Preload 摘录](codex-owl-2026-10-17/preload-evidence.txt)。
 
 ## 4. Node 事件循环与 Chromium UI 循环
 
@@ -157,7 +157,7 @@ ChromeMain
 
 此时 Browser 的窗口管理、输入分发、应用 IPC handler 和后续 Node 回调可能延迟。独立 Renderer、GPU 和网络进程仍可能继续部分工作，所以不能把它写成“所有页面、网络和 GPU 必然同时停止”。Renderer 自己的 JS 长任务则首先影响该 Renderer 的内容交互；同步 IPC、宿主响应和资源依赖会扩大影响。
 
-证据：[事件循环采样、地址匹配与反汇编](research/codex-owl-2026-10-17/node-ui-loop-evidence.txt)。本次没有向真实 UI 注入忙循环，因此没有记录“阻塞 N 秒后各窗口的实际表现”。
+证据：[事件循环采样、地址匹配与反汇编](codex-owl-2026-10-17/node-ui-loop-evidence.txt)。本次没有向真实 UI 注入忙循环，因此没有记录“阻塞 N 秒后各窗口的实际表现”。
 
 ## 5. Worker、app-server 与 Main 的实际分工
 
@@ -212,7 +212,7 @@ Git Worker 的执行宿主代理
 | dictation 历史                         | 同步读取、逐行解析、同步写临时文件并 rename                       | 正常写入保留 20 条，但读取会先遍历文件，不能把 20 当成所有输入的硬上限 |
 | app-server 接收及 IPC                  | 下文的解析、遍历、路由和发送                                      | 这是大响应路径的主要关注范围                                           |
 
-表中列的是实现风险，未做各用户功能的现场耗时排序。证据：[完整任务分配摘录](research/codex-owl-2026-10-17/workload-placement-evidence.txt)。
+表中列的是实现风险，未做各用户功能的现场耗时排序。证据：[完整任务分配摘录](codex-owl-2026-10-17/workload-placement-evidence.txt)。
 
 ## 6. 大 app-server 响应如何解析
 
@@ -289,7 +289,7 @@ if (!flushAll && (count >= maxItems || Date.now() - startedAt >= maxMs)) {
 
 stdout 正常结束和退出收尾还会调用 `flushPendingStdoutLines → drain(flushAll: true)`，绕过平时的预算。IPC 发送器自身的 inline 队列也有不同的排空规则，见下一节。
 
-证据：[JSON 与 IPC 摘录](research/codex-owl-2026-10-17/json-ipc-evidence.txt)。
+证据：[JSON 与 IPC 摘录](codex-owl-2026-10-17/json-ipc-evidence.txt)。
 
 ## 7. IPC 分片、背压与接收端
 
@@ -400,7 +400,7 @@ Renderer ACK 迟到会让 Main 等待下一片，并不意味着 Main 在等待�
 node --expose-gc docs/research/codex-owl-2026-10-17/json-ipc-bench.cjs
 ```
 
-脚本还输出各合成输入的分片数、各次 `next()` 最大耗时与累计耗时，便于比较数据形状。它连续执行 generator，不模拟 ACK 和 UI 调度，累计值不能当成端到端传输时间。新增的验证输出保存在 [benchmark-validation.jsonl](research/codex-owl-2026-10-17/benchmark-validation.jsonl)，与上表首次记录可以不同。
+脚本还输出各合成输入的分片数、各次 `next()` 最大耗时与累计耗时，便于比较数据形状。它连续执行 generator，不模拟 ACK 和 UI 调度，累计值不能当成端到端传输时间。新增的验证输出保存在 [benchmark-validation.jsonl](codex-owl-2026-10-17/benchmark-validation.jsonl)，与上表首次记录可以不同。
 
 ### 8.2 parseDurationMs=0 不代表没花时间解析
 
@@ -410,7 +410,7 @@ stdio 在 parser 中已经完成解析，随后以下游“已解析消息”形
 
 ## 9. 对照 Ash：已知差异与优化候选
 
-后续完整链路核对、复制量实验及优化优先级见 [Ash app-server 到 Renderer 的大响应链路审计](research/ash-app-server-data-path-audit.md)。该审计区分当前实际问题与尚待真实 Desktop 测量的性能影响。
+后续完整链路核对、复制量实验及优化优先级见 [Ash app-server 到 Renderer 的大响应链路审计](ash-app-server-data-path-audit.md)。该审计区分当前实际问题与尚待真实 Desktop 测量的性能影响。
 
 ### 9.1 Ash 已经使用不同的数据路径
 
@@ -426,13 +426,13 @@ Rust app-server / daemon 连接程序
   → 前端领域 adapter / Service / UI
 ```
 
-| Ash 当前实现                                                                                            | 可确认的差异／待检查点                                                            |
-| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [Main relay](../src/ash/platform/agentHost/electron-main/appServerConnectionRelay.ts)                   | Desktop 选择 `stdoutMode: 'bytes'`，Main 透明转发，不在此解释 JSON-RPC 业务消息   |
-| [子进程传输](../src/ash/platform/agentHost/node/childProcessJsonlTransport.ts)                          | 同时支持 JSONL 和 bytes 模式；不能把非 Desktop 的 framing 分支成本套到 Desktop    |
-| [Renderer MessagePort](../src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts) | 收到字节后触发下游 listener，再 ACK；接收处存在 `new Uint8Array(value.data)` 复制 |
-| [Renderer socket transport](../src/ash/platform/agentHost/browser/appServerSocketTransport.ts)          | 在 Renderer 接收协议帧并 UTF-8 解码                                               |
-| [Renderer 协议客户端](../src/ash/platform/agentHost/browser/appServerProtocolClient.ts)                 | `JSON.parse(frame)` 在 Renderer 的协议处理路径；完整 JSON 的同步成本仍需测量      |
+| Ash 当前实现                                                                                               | 可确认的差异／待检查点                                                            |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [Main relay](../../src/ash/platform/agentHost/electron-main/appServerConnectionRelay.ts)                   | Desktop 选择 `stdoutMode: 'bytes'`，Main 透明转发，不在此解释 JSON-RPC 业务消息   |
+| [子进程传输](../../src/ash/platform/agentHost/node/childProcessJsonlTransport.ts)                          | 同时支持 JSONL 和 bytes 模式；不能把非 Desktop 的 framing 分支成本套到 Desktop    |
+| [Renderer MessagePort](../../src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts) | 收到字节后触发下游 listener，再 ACK；接收处存在 `new Uint8Array(value.data)` 复制 |
+| [Renderer socket transport](../../src/ash/platform/agentHost/browser/appServerSocketTransport.ts)          | 在 Renderer 接收协议帧并 UTF-8 解码                                               |
+| [Renderer 协议客户端](../../src/ash/platform/agentHost/browser/appServerProtocolClient.ts)                 | `JSON.parse(frame)` 在 Renderer 的协议处理路径；完整 JSON 的同步成本仍需测量      |
 
 Main relay 发送 `new Uint8Array(chunk)`，收到 ACK 后恢复 stdout；未确认使用 ArrayBuffer transfer-list 传递每个数据块，因此不能把 MessagePort 的存在直接写成零复制。当前代码在积压至少 4 块时暂停 stdout，降至 4 块以下恢复，并有 128 条和约 320MiB 的传输容量保护。容量、复制和解析位置各解决不同问题，容量不是低延迟保证。
 
@@ -470,22 +470,22 @@ Main relay 发送 `new Uint8Array(chunk)`，收到 ACK 后恢复 stdout；未确
 
 ## 10. 证据索引与复核方法
 
-正文对应的证据均保存在 [research/codex-owl-2026-10-17](research/codex-owl-2026-10-17/manifest.json)，不需要 `/tmp` 缓存：
+正文对应的证据均保存在 [research/codex-owl-2026-10-17](codex-owl-2026-10-17/manifest.json)，不需要 `/tmp` 缓存：
 
-| 文件                                                                                                 | 内容                                                          |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [manifest.json](research/codex-owl-2026-10-17/manifest.json)                                         | 安装包元数据、源文件／证据 SHA-256、格式化信息与限制          |
-| [runtime-api-evidence.txt](research/codex-owl-2026-10-17/runtime-api-evidence.txt)                   | Owl 身份、源码路径、API 对照和应用调用／CSS 摘录              |
-| [owl-source-paths.txt](research/codex-owl-2026-10-17/owl-source-paths.txt)                           | Framework 中 Owl 源路径快照                                   |
-| [process-architecture-evidence.txt](research/codex-owl-2026-10-17/process-architecture-evidence.txt) | 进程树、Browser／Worker 采样、模块和 IPC 字符串               |
-| [ipc-js-evidence.txt](research/codex-owl-2026-10-17/ipc-js-evidence.txt)                             | Framework 中 Electron bootstrap、bindings 和 IPC 分发 JS 摘录 |
-| [node-ui-loop-evidence.txt](research/codex-owl-2026-10-17/node-ui-loop-evidence.txt)                 | 1ms 采样、运行时地址匹配和关键反汇编                          |
-| [preload-evidence.txt](research/codex-owl-2026-10-17/preload-evidence.txt)                           | 应用桥接、同步 IPC、消息接收和 ACK 摘录                       |
-| [workload-placement-evidence.txt](research/codex-owl-2026-10-17/workload-placement-evidence.txt)     | Worker 注册、执行宿主、app-server 边界和 Main 同步工作        |
-| [json-ipc-evidence.txt](research/codex-owl-2026-10-17/json-ipc-evidence.txt)                         | JSONL parser、队列预算、分片生成器、路由和接收端组装摘录      |
-| [ash-comparison-evidence.txt](research/codex-owl-2026-10-17/ash-comparison-evidence.txt)             | 本次核对的 Ash 字节转发和 Renderer 解析路径，记录对应文件哈希 |
-| [json-ipc-bench.cjs](research/codex-owl-2026-10-17/json-ipc-bench.cjs)                               | 隔离小测，包含实际提取的 token 生成器                         |
-| [benchmark-validation.jsonl](research/codex-owl-2026-10-17/benchmark-validation.jsonl)               | 文档落盘后复跑脚本的输出                                      |
+| 文件                                                                                        | 内容                                                          |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [manifest.json](codex-owl-2026-10-17/manifest.json)                                         | 安装包元数据、源文件／证据 SHA-256、格式化信息与限制          |
+| [runtime-api-evidence.txt](codex-owl-2026-10-17/runtime-api-evidence.txt)                   | Owl 身份、源码路径、API 对照和应用调用／CSS 摘录              |
+| [owl-source-paths.txt](codex-owl-2026-10-17/owl-source-paths.txt)                           | Framework 中 Owl 源路径快照                                   |
+| [process-architecture-evidence.txt](codex-owl-2026-10-17/process-architecture-evidence.txt) | 进程树、Browser／Worker 采样、模块和 IPC 字符串               |
+| [ipc-js-evidence.txt](codex-owl-2026-10-17/ipc-js-evidence.txt)                             | Framework 中 Electron bootstrap、bindings 和 IPC 分发 JS 摘录 |
+| [node-ui-loop-evidence.txt](codex-owl-2026-10-17/node-ui-loop-evidence.txt)                 | 1ms 采样、运行时地址匹配和关键反汇编                          |
+| [preload-evidence.txt](codex-owl-2026-10-17/preload-evidence.txt)                           | 应用桥接、同步 IPC、消息接收和 ACK 摘录                       |
+| [workload-placement-evidence.txt](codex-owl-2026-10-17/workload-placement-evidence.txt)     | Worker 注册、执行宿主、app-server 边界和 Main 同步工作        |
+| [json-ipc-evidence.txt](codex-owl-2026-10-17/json-ipc-evidence.txt)                         | JSONL parser、队列预算、分片生成器、路由和接收端组装摘录      |
+| [ash-comparison-evidence.txt](codex-owl-2026-10-17/ash-comparison-evidence.txt)             | 本次核对的 Ash 字节转发和 Renderer 解析路径，记录对应文件哈希 |
+| [json-ipc-bench.cjs](codex-owl-2026-10-17/json-ipc-bench.cjs)                               | 隔离小测，包含实际提取的 token 生成器                         |
+| [benchmark-validation.jsonl](codex-owl-2026-10-17/benchmark-validation.jsonl)               | 文档落盘后复跑脚本的输出                                      |
 
 证据中的 `Source: *.pretty.js lines ...` 和数字前缀指向当时格式化后的 bundle 行号，不是 OpenAI 原始 TypeScript 行号。原始 bundle 标识为 `.vite/build/main-CLu1A25j.js`、`src-DsLVGakC.js`、`application-network-startup-DB1VeU3v.js`、`worker.js` 等；Renderer 片段来自 `webview/assets/app-shared-52443cbe9ac4.js`，以 manifest 中记录的真实 archive path 为准。
 
