@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { createServer } from 'node:http';
 import { expect, test } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
@@ -328,13 +328,13 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 					await expect(chat.locator('.ash-prompt-timeline-gutter, .ash-prompt-timeline-ruler')).toHaveCount(0);
 					await window.quickaccess.runCommand('workbench.action.openSettings2');
 					const settings = page.getByRole('region', { name: 'Settings', exact: true });
-					await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
+					await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true }).click();
 					const display = settings.getByRole('combobox', { name: 'Message timeline', exact: true });
 					await expect(display).toHaveText('Off');
 					await display.press('Enter');
 					await page.getByRole('option', { name: 'Compact', exact: true }).click();
 					await expect(display).toHaveText('Compact');
-					await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
+					await sessionsSettingsCloseButton(settings).click();
 					await expect(promptList).toBeVisible();
 				}
 				const openTurnChanges = async (answer: 1 | 2) => {

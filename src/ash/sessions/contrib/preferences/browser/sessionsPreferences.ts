@@ -54,6 +54,7 @@ import '../../../../workbench/services/extensions/browser/resourceEditorAccessib
 import '../../../../workbench/browser/media/settingsCard.css';
 import { createSettingRow, setSettingRowTitle } from '../../../../workbench/browser/settingRow.js';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
+import { observeElementSize } from '../../../../base/browser/observer.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { ContextView, type ContextViewOptions, type ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
@@ -65,7 +66,6 @@ import { environment, isMacintosh, isNative, isWindows } from '../../../../base/
 import { computerUseAccess } from '../../../../workbench/services/chat/common/computerUse.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
-import { autorun } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { onDidChangeLanguage, localize, localize2 } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -82,9 +82,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
-import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ThemeConfigurationSettings } from '../../../../workbench/services/themes/common/themeConfiguration.js';
 import { SystemColorThemePreference } from '../../../../workbench/common/theme.js';
@@ -93,11 +91,8 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { URI } from '../../../../base/common/uri.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPane, EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
-import { EditorInputCapabilities, type IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { ViewContainerLocation } from '../../../../workbench/common/views.js';
-import { SessionsViewRegistry } from '../../../common/views.js';
-import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
+import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegistry.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
 import type { ManagementFormField, ManagementFormModel, ManagementFormListRow } from '../../../../workbench/services/management/common/managementForms.js';
@@ -170,10 +165,7 @@ interface SettingsSection {
 }
 
 
-const settingsViewId = 'settings';
-const settingsNavigationContainer = 'sessions.settings.navigation';
 const settingsEditorId = 'sessions.editor.settings';
-const settingsResource = URI.from({ scheme: 'ash-sessions-settings', path: '/page' });
 const desktopAppSubpages = [
 	{ id: keyboardShortcutsCategory, title: keyboardShortcutsSettingsTitle, manageLabel: localize2('sessions.shortcuts.manage', 'Manage keyboard shortcuts') },
 	...isNative ? [{
@@ -183,6 +175,12 @@ const desktopAppSubpages = [
 	}] : [],
 ];
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
+const settingsInput: IResourceEditorInput = {
+	resource: URI.from({ scheme: 'ash-sessions-settings', path: '/page' }),
+	get label() { return settingsTitle(); },
+	showBreadcrumbs: false,
+	readOnly: true,
+};
 const settingsCategories = () => localize('sessions.settings.categories', 'Settings categories');
 const apiKeysTitle = localize2('sessions.settings.apiKeys', 'API Keys');
 const modelsTitle = () => localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models');
@@ -193,23 +191,17 @@ const supportsComputerUse = isWindows && environment.arch === 'x64';
 export const ISessionsPreferences = createServiceIdentifier<SessionsPreferences>('sessionsPreferences');
 
 interface SettingsPage extends IDisposable {
-	readonly element: HTMLElement;
-	readonly navigation: HTMLElement;
-	readonly inlineNavigation: HTMLElement;
-	setMounted(toolbar: HTMLElement | undefined): void;
 	focus(): void;
 	focusSearch(): void;
 	navigate(categoryId: string): void;
 	applyQuery(query: string, focus: boolean): void;
 	canClose(): boolean | Promise<boolean>;
 	hasUnsavedChanges(): boolean;
-	hidePopups(): void;
 }
 
 class SessionsSettingsEditor extends EditorPane {
 	public readonly id = settingsEditorId;
 	public readonly showEditorTab = false;
-	public readonly editorTitlePresentation = 'toolbar';
 	private readonly mount = this._register(new MutableDisposable());
 	private toolbar!: HTMLElement;
 
@@ -233,6 +225,10 @@ class SessionsSettingsEditor extends EditorPane {
 		this.mount.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar);
 	}
 
+	override getTitleControl(): HTMLElement { return this.toolbar; }
+
+	public confirmClose(): boolean | Promise<boolean> { return this.preferences.confirmClose(); }
+
 	clearInput(): void { this.mount.clear(); }
 
 	layout(_dimension: IDimension): void { }
@@ -240,24 +236,9 @@ class SessionsSettingsEditor extends EditorPane {
 	override focus(): void { this.preferences.focus(); }
 }
 
-class SessionsSettingsNavigationView extends ViewPane {
-	constructor(parent: HTMLElement, options: IViewPaneOptions, @ISessionsPreferences preferences: SessionsPreferences) {
-		super(parent, options);
-		this._register(preferences.mountNavigation(this.contentElement));
-	}
-}
-
-SessionsViewRegistry.registerViewContainer({
-	id: settingsNavigationContainer, get title() { return settingsCategories(); }, location: ViewContainerLocation.Sidebar, order: 9, hideIfEmpty: true,
-});
-SessionsViewRegistry.registerViews(settingsNavigationContainer, [{
-	id: settingsNavigationContainer + '.view', get title() { return settingsCategories(); },
-	ctorDescriptor: new SyncDescriptor(SessionsSettingsNavigationView), canToggleVisibility: false,
-	when: SessionsSettingsVisibleContext.isEqualTo(true),
-}]);
 registerEditorPane({
 	id: settingsEditorId, get name() { return settingsTitle(); },
-	canOpen: input => input.resource.toString() === settingsResource.toString() ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	canOpen: input => input.resource.toString() === settingsInput.resource.toString() ? EditorPaneMatch.Default : EditorPaneMatch.None,
 	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor),
 });
 
@@ -302,44 +283,20 @@ for (const [section, title] of sessionSettingsActions) {
 export class SessionsPreferences extends Disposable {
 	private readonly page = this._register(new MutableDisposable<SettingsPage>());
 	private readonly gitInstructions = this._register(new MutableDisposable<GitInstructionsSettings>());
-	private navigationHost: HTMLElement | undefined;
-
-	private get visible(): boolean {
-		return this.customViews.activeCustomView.get()?.id === settingsViewId;
-	}
+	private opening: Promise<void> | undefined;
+	private confirming: Promise<boolean> | undefined;
 
 	constructor(
 		private readonly container: HTMLElement,
 		private readonly showEditor: () => void | Promise<void>,
-		private readonly whenPresentationReady: () => Promise<void>,
 		private readonly adjustChatContentWidth: () => void,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@ILanguagePackService private readonly languagePackService: ILanguagePackService,
-		@ICustomViewService private readonly customViews: ICustomViewService,
-		@ISessionsService private readonly sessions: ISessionsService,
-		@ILayoutService private readonly layout: IAgentWorkbenchLayoutService,
 	) {
 		super();
-		this._register(this.customViews.registerCustomView({
-			id: settingsViewId,
-			editorInput: { resource: settingsResource, get label() { return settingsTitle(); }, showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose },
-			sidebarContainerId: settingsNavigationContainer,
-			hideWindowModeControl: true,
-			preserveCoveredWorkspace: true,
-			confirmLeave: () => this.page.value?.canClose() ?? true,
-		}, { restore: false }));
-
-		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
-		this._register(autorun(reader => {
-			settingsVisible.set(this.customViews.activeCustomView.read(reader)?.id === settingsViewId);
-		}));
-		this._register(toDisposable(() => settingsVisible.reset()));
-		this._register(layout.onDidChangePartVisibility(event => {
-			if (event.partId === 'sidebar') this.updateNavigationHost();
-		}));
 		this._register(AccessibleViewRegistry.register({
 			type: AccessibleViewType.Help,
 			priority: 100,
@@ -350,7 +307,7 @@ export class SessionsPreferences extends Disposable {
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
-					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
+					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Click outside Settings, press Escape or choose Close to return to the workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override. Failed saves keep the previous results.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Startup window chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
 						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
 						+ localize('sessions.profile.avatarMenuHelp', 'In Profile, press Enter on Change avatar to upload a photo, choose an avatar or restore the default.') + ' '
@@ -393,12 +350,16 @@ export class SessionsPreferences extends Disposable {
 		const categoryId = validated.section;
 		const query = validated.query ?? (validated.revealSetting ? `@id:${validated.revealSetting.key}` : undefined);
 		const focusSearch = !validated.preserveFocus && (validated.focusSearch ?? query !== undefined);
-		if (this.customViews.activeCustomView.get()?.id !== settingsViewId) {
-			this.customViews.showCustomView(settingsViewId);
+		const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
+		if (this.opening || !this.page.value || editors.activeEditor !== settingsInput) {
+			// Concurrent section and search requests share a single modal and its draft bindings.
+			this.opening ??= editors.openEditor(settingsInput, {
+				pinned: true, modal: { retainOnOpen: true, size: { width: 1024, height: 800 } },
+			}, 'modalGroup').finally(() => { this.opening = undefined; });
+			await this.opening;
 		}
-		await this.whenPresentationReady();
 		const page = this.page.value;
-		if (this.customViews.activeCustomView.get()?.id !== settingsViewId || !page) return;
+		if (!page) return;
 		if (categoryId) page.navigate(categoryId);
 		if (validated.sectionQuery !== undefined) {
 			const focus = !validated.preserveFocus && validated.focusSearch !== false;
@@ -412,53 +373,17 @@ export class SessionsPreferences extends Disposable {
 	}
 
 	mountEditor(container: HTMLElement, toolbar: HTMLElement): IDisposable {
-		const page = this.page.value ?? this.createPage(container.ownerDocument);
-		this.page.value = page;
 		const resources = new DisposableStore();
-		resources.add(this.contextKeys.createScoped(toolbar)).createKey('sessionsSettingsFocused', true);
-		resources.add(addDisposableListener(toolbar, 'keydown', event => this.closeOnEscape(event)));
-		container.append(page.element);
-		page.setMounted(toolbar);
-		this.updateNavigationHost();
-		return toDisposable(() => {
+		try {
+			const page = this.createPage(container, toolbar, resources);
+			this.page.value = page;
+			return toDisposable(() => {
+				if (this.page.value === page) this.page.clear();
+			});
+		} catch (error) {
 			resources.dispose();
-			if (page.element.parentElement !== container) return;
-			page.hidePopups();
-			page.element.remove();
-			page.navigation.remove();
-			// Navigation may temporarily hide Settings while a section still owns a draft.
-			if (this.page.value !== page) return;
-			page.setMounted(undefined);
-			if (!page.hasUnsavedChanges()) this.page.clear();
-		});
-	}
-
-	private closeOnEscape(event: KeyboardEvent): void {
-		if (event.key !== 'Escape' || event.defaultPrevented) return;
-		event.preventDefault();
-		event.stopPropagation();
-		void this.close();
-	}
-
-	mountNavigation(container: HTMLElement): IDisposable {
-		this.navigationHost = container;
-		this.updateNavigationHost();
-		return toDisposable(() => {
-			if (this.navigationHost !== container) return;
-			this.navigationHost = undefined;
-			this.updateNavigationHost();
-		});
-	}
-
-	private updateNavigationHost(): void {
-		const page = this.page.value;
-		if (!page || !page.element.isConnected || !this.visible) return;
-		const host = (this.layout.isPartVisible('sidebar') ? this.navigationHost : undefined) ?? page.inlineNavigation;
-		if (page.navigation.parentElement === host) return;
-		const active = page.navigation.ownerDocument.activeElement;
-		const focused = active instanceof HTMLElement && page.navigation.contains(active) ? active : undefined;
-		host.append(page.navigation);
-		focused?.focus({ preventScroll: true });
+			throw error;
+		}
 	}
 
 	focus(): void {
@@ -470,39 +395,24 @@ export class SessionsPreferences extends Disposable {
 	}
 
 	confirmClose(): boolean | Promise<boolean> {
-		const page = this.page.value;
-		return page?.hasUnsavedChanges() ? page.canClose() : true;
-	}
-
-	private async back(): Promise<void> {
-		if (!this.visible) return;
-		if (this.sessions.canNavigateBack) {
-			await this.sessions.openPreviousSession();
-		} else {
-			const page = this.page.value;
-			const canClose = page?.canClose() ?? true;
-			if ((typeof canClose === 'boolean' ? canClose : await canClose) && this.visible && page === this.page.value) {
-				this.customViews.hideCustomView();
-			}
-		}
-		await this.whenPresentationReady();
+		// The editor and window shutdown can ask about the same draft together.
+		if (this.confirming) return this.confirming;
+		const allowed = this.page.value?.canClose() ?? true;
+		if (typeof allowed === 'boolean') return allowed;
+		return this.confirming = allowed.finally(() => { this.confirming = undefined; });
 	}
 
 	public async close(): Promise<boolean> {
-		while (this.visible) {
-			const opening = this.customViews.activeCustomViewOpen.get();
-			await this.back();
-			const current = this.customViews.activeCustomViewOpen.get();
-			if (this.visible && (current === opening || current?.source !== 'history')) return false;
-		}
-		return true;
+		if (this.opening) await this.opening;
+		if (!this.page.value) return true;
+		const editor = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorPart));
+		return editor.closeEditor(settingsInput);
 	}
 
-	private createPage(ownerDocument: Document): SettingsPage {
+	private createPage(container: HTMLElement, editorToolbar: HTMLElement, resources: DisposableStore): SettingsPage {
+		const ownerDocument = container.ownerDocument;
 		const content = h(ownerDocument, 'section', { attributes: { 'aria-label': settingsTitle(), tabindex: '-1' } });
 		content.className = 'ash-sessions-settings';
-		const inlineNavigation = h(ownerDocument, 'div', { className: 'ash-sessions-settings-inline-navigation' });
-		const resources = new DisposableStore();
 		const sidebar = h(ownerDocument, 'aside');
 		sidebar.className = 'ash-sessions-settings-sidebar';
 		const search = h(ownerDocument, 'div');
@@ -513,14 +423,6 @@ export class SessionsPreferences extends Disposable {
 		navigation.setAttribute('aria-label', settingsCategories());
 		const navigationContent = h(ownerDocument, 'div');
 		navigationContent.className = 'ash-sessions-settings-navigation-content';
-		const back = resources.add(new Button(sidebar, {
-			...defaultButtonStyles,
-			label: localize('sessions.settings.returnToApp', 'Return to App'),
-			icon: Lxicon.arrowLeft,
-			presentation: 'secondary',
-			onClick: () => { void this.close(); },
-		}));
-		back.element.classList.add('ash-sessions-settings-back', 'ash-sessions-settings-navigation-item');
 		sidebar.append(search, navigation);
 		const page = h(ownerDocument, 'section');
 		page.id = 'ash-sessions-settings-content';
@@ -555,7 +457,12 @@ export class SessionsPreferences extends Disposable {
 		status.setAttribute('role', 'status');
 		status.hidden = true;
 		pageContent.append(heading, list, empty, status);
-		content.append(inlineNavigation, page);
+		content.append(sidebar, page);
+		container.append(content);
+		resources.add(toDisposable(() => content.remove()));
+		const settingsVisible = SessionsSettingsVisibleContext.bindTo(this.contextKeys);
+		settingsVisible.set(true);
+		resources.add(toDisposable(() => settingsVisible.reset()));
 		const navigationScrollable = resources.add(new ScrollableElement(navigation, {
 			direction: 'vertical',
 			vertical: 'auto',
@@ -564,6 +471,11 @@ export class SessionsPreferences extends Disposable {
 		}));
 		navigationScrollable.element.classList.add('ash-sessions-settings-navigation-scrollable');
 		navigationScrollable.append(navigationContent);
+		// The sidebar becomes a short list above the settings on narrow windows.
+		resources.add(observeElementSize(navigation, ({ height }) => {
+			const selected = navigationContent.querySelector('[aria-current="page"]');
+			if (height > 0 && selected) navigationScrollable.reveal(selected);
+		}));
 		const scrolledTitle = h(ownerDocument, 'div', {
 			className: 'ash-sessions-settings-scrolled-title',
 			attributes: { 'aria-hidden': 'true' },
@@ -677,16 +589,13 @@ export class SessionsPreferences extends Disposable {
 			const index = categories.findIndex(category => category.id === target);
 			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};
-		let activeCategory = categoryIndex('general');
-		let editorToolbar: HTMLElement | undefined;
+		let activeCategory = categoryIndex('profile');
 		const updateScrolledHeader = (): void => {
-			if (!editorToolbar) return;
 			const hasToolbarControls = [...editorToolbar.children].some(child => child !== scrolledTitle && !(child as HTMLElement).hidden);
 			const hasStickySearch = Boolean(pageContent.querySelector('.is-navigation-target .ash-settings-heading-search:not([hidden])'));
 			const show = pageScrollTop > 24 && !hasToolbarControls && !hasStickySearch && Boolean(scrolledTitleText.textContent);
 			if (show && scrolledTitle.parentElement !== editorToolbar) editorToolbar.prepend(scrolledTitle);
 			else if (!show && scrolledTitle.parentElement === editorToolbar) scrolledTitle.remove();
-			editorToolbar.classList.toggle('is-scrolled', show || breadcrumb.parentElement === editorToolbar);
 		};
 		const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		const treeModel = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>(id => {
@@ -704,7 +613,7 @@ export class SessionsPreferences extends Disposable {
 			groupDescriptionClassName: 'ash-sessions-settings-group-description',
 			itemsClassName: 'ash-configuration-settings-list ash-sessions-settings-list',
 		}));
-		const groupTitles = new Map<string, HTMLElement>();
+		const navigationGroups = new Map<string, HTMLElement>();
 		const buttons = new Map<string, Button>();
 		for (const section of sections) {
 			const group = h(ownerDocument, 'div');
@@ -712,10 +621,7 @@ export class SessionsPreferences extends Disposable {
 			if (section.title) {
 				group.setAttribute('role', 'group');
 				group.setAttribute('aria-label', section.title);
-				const title = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group-title' }, section.title);
-				title.setAttribute('aria-hidden', 'true');
-				groupTitles.set(section.categories[0].id, title);
-				group.append(title);
+				navigationGroups.set(section.categories[0].id, group);
 			}
 			navigationContent.append(group);
 			for (const category of section.categories) {
@@ -808,7 +714,7 @@ export class SessionsPreferences extends Disposable {
 				parentButton.label = parentTitle;
 				parentButton.element.setAttribute('aria-label', localize('sessions.settings.backTo', 'Back to {0}', parentTitle));
 				if (heading.parentElement !== breadcrumb) breadcrumb.append(heading);
-				if (editorToolbar && breadcrumb.parentElement !== editorToolbar) editorToolbar.prepend(breadcrumb);
+				if (breadcrumb.parentElement !== editorToolbar) editorToolbar.prepend(breadcrumb);
 			} else if (heading.parentElement !== pageContent) {
 				breadcrumb.remove();
 				pageContent.prepend(heading);
@@ -838,17 +744,12 @@ export class SessionsPreferences extends Disposable {
 		resources.add(onDidChangeLanguage(() => {
 			content.setAttribute('aria-label', settingsTitle());
 			navigation.setAttribute('aria-label', settingsCategories());
-			back.label = localize('sessions.settings.returnToApp', 'Return to App');
 			searchInput.placeholder = localize('sessions.settings.searchPlaceholder', 'Search');
 			searchInput.inputElement.setAttribute('aria-label', localize('sessions.settings.search', 'Search settings'));
 			empty.textContent = localize('sessions.settings.noResults', 'No settings found.');
 			// Keep the mounted pages, draft bindings, navigation and focused control.
 			for (const section of readSections()) {
-				const heading = groupTitles.get(section.categories[0].id);
-				if (heading && section.title) {
-					heading.textContent = section.title;
-					heading.parentElement!.setAttribute('aria-label', section.title);
-				}
+				if (section.title) navigationGroups.get(section.categories[0].id)?.setAttribute('aria-label', section.title);
 				for (const category of section.categories) {
 					const index = categories.findIndex(current => current.id === category.id);
 					if (index < 0) continue;
@@ -899,8 +800,6 @@ export class SessionsPreferences extends Disposable {
 				target.focus();
 			}
 		}));
-		resources.add(addDisposableListener(content, 'keydown', event => this.closeOnEscape(event)));
-		resources.add(addDisposableListener(sidebar, 'keydown', event => this.closeOnEscape(event)));
 		resources.add(searchInput.onDidChange(() => {
 			if (new SettingsSearchQuery(searchInput.value).languageFilter) {
 				const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
@@ -930,27 +829,13 @@ export class SessionsPreferences extends Disposable {
 			},
 		}));
 
-		for (const element of [content, sidebar]) resources.add(this.contextKeys.createScoped(element)).createKey('sessionsSettingsFocused', true);
-		return Object.assign(toDisposable(() => resources.dispose()), {
-			element: content,
-			navigation: sidebar,
-			inlineNavigation,
-			setMounted: (toolbar: HTMLElement | undefined) => {
-				// A window-wide :has() would recheck the entire workspace on every Chat/Code switch.
-				this.container.classList.toggle('settings-mounted', !!toolbar);
-				if (editorToolbar && editorToolbar !== toolbar) {
-					breadcrumb.remove();
-					scrolledTitle.remove();
-					editorToolbar.classList.remove('is-scrolled');
-				}
-				editorToolbar = toolbar;
-				if (toolbar) {
-					render();
-				} else {
-					for (const page of contributed) page.setEditorToolbarHost(undefined);
-					renderer.updatePageVisibility(treeModel, false);
-				}
-			},
+		for (const element of [content, editorToolbar]) resources.add(this.contextKeys.createScoped(element)).createKey('sessionsSettingsFocused', true);
+		return Object.assign(toDisposable(() => {
+			contextView.hide();
+			for (const page of contributed) page.setEditorToolbarHost(undefined);
+			renderer.updatePageVisibility(treeModel, false);
+			resources.dispose();
+		}), {
 			focus: () => {
 				(heading.hidden ? content : heading).focus({ preventScroll: true });
 			},
@@ -959,7 +844,6 @@ export class SessionsPreferences extends Disposable {
 			applyQuery,
 			canClose: () => renderer.confirmClose(),
 			hasUnsavedChanges: () => renderer.hasUnsavedChanges,
-			hidePopups: () => contextView.hide(),
 		});
 	}
 

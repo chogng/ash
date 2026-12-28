@@ -103,6 +103,8 @@ export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSour
 	readonly activeInput: IResourceEditorInput | undefined;
 	readonly activePane: IEditorPane | undefined;
 	readonly isModalEditorVisible: boolean;
+	/** The active modal editor first, followed by the pages it covers. */
+	readonly modalEditors: readonly IResourceEditorInput[];
 	readonly editorsMru: readonly EditorIdentifier[];
 
 	openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<IEditorPane>;
@@ -543,6 +545,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return this.modalEditor.isVisible;
 	}
 
+	get modalEditors(): readonly IResourceEditorInput[] {
+		return this.modalEditor.editors.map(entry => entry.input);
+	}
+
 	get editorsMru(): readonly EditorIdentifier[] {
 		return this.editorsObserver.editors;
 	}
@@ -583,15 +589,19 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const routedInput = prepared.input;
 		if (controller.signal.aborted) throw new EditorOpenSupersededError(input);
 		if (target === 'modalGroup') {
-			const modalInput = this.modalEditor.activeInput;
-			if (modalInput && !this.isSameEditor(modalInput, routedInput) && !await this.closeEditor(modalInput)) {
-				throw new CancellationError('Opening the modal editor was cancelled');
-			}
+			const modals = this.modalEditors;
+			const existing = modals.findIndex(item => this.isSameEditor(item, routedInput));
+			// Reveal a covered page, or replace just the current preview above it.
+			let closing: IResourceEditorInput | undefined;
+			if (existing > 0) closing = modals[existing - 1];
+			else if (existing < 0 && !this.modalEditor.retainOnOpen) closing = modals[0];
+			if (closing && !await this.closeEditor(closing)) throw new CancellationError('Opening the modal editor was cancelled');
+			if (controller.signal.aborted) throw new EditorOpenSupersededError(input);
 			const pane = await this.modalEditor.openEditor(input, options, prepared);
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'modalEditorChanged', visible: true }));
 			return pane;
 		}
-		if (!await this.closeActiveModalEditor()) throw new CancellationError('Opening the editor was cancelled');
+		if (!await this.closeModalEditors()) throw new CancellationError('Opening the editor was cancelled');
 		if ((target === undefined && options.revealIfOpened) || ((routedInput.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
 			const group = [this._activeGroup, ...this._groups.map(({ group }) => group)].find(group => group.inputs.some(candidate => this.isSameEditor(candidate, routedInput)));
 			if (group) {
@@ -762,15 +772,25 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	async closeEditor(input: IResourceEditorInput): Promise<boolean> {
-		if (this.modalEditor.activeInput && this.isSameEditor(this.modalEditor.activeInput, input)) {
-			const pane = this.modalEditor.activePane;
-			const discards = new EditorCloseDiscards();
-			if (pane && !await this.confirmEditorClose(undefined, input, pane, undefined, undefined, discards)) return false;
-			if (!this.modalEditor.closeEditor(input, true, discards)) return false;
-			this.editorChangeEmitter.fire(Object.freeze({ kind: 'modalEditorChanged', visible: false, closedEditor: pane ? { input, paneId: pane.id } : undefined }));
-			return true;
+		const modals = this.modalEditor.editors;
+		const index = modals.findIndex(entry => this.isSameEditor(entry.input, input));
+		if (index < 0) return this._activeGroup.closeEditor(input);
+		const entries = modals.slice(0, index + 1);
+		const closing = entries.map(entry => ({ editor: entry.input, groupId: -1 }));
+		const discards = new EditorCloseDiscards();
+		for (const { input, pane } of entries) {
+			if (!await this.confirmEditorClose(undefined, input, pane, undefined, closing, discards)) return false;
 		}
-		return await this._activeGroup.closeEditor(input);
+		return entries.every(({ input, pane }) => this.closeModalEditor(input, pane, discards, true));
+	}
+
+	private closeModalEditor(input: IResourceEditorInput, pane: IEditorPane, discards: EditorCloseDiscards, recordHistory: boolean): boolean {
+		if (this.modalEditor.activePane !== pane || !this.modalEditor.closeEditor(input, true, discards)) return false;
+		this.editorChangeEmitter.fire(Object.freeze({
+			kind: 'modalEditorChanged', visible: this.modalEditor.isVisible,
+			closedEditor: recordHistory && pane.showEditorTab !== false ? { input, paneId: pane.id } : undefined,
+		}));
+		return true;
 	}
 
 	async closeEditorIdentifier(identifier: EditorIdentifier): Promise<boolean> {
@@ -780,8 +800,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	async closeAllEditors(options: EditorCloseAllOptions = {}, closingEditors?: readonly IEditorIdentifier[]): Promise<boolean> {
-		const modalInput = this.modalEditor.activeInput;
-		const modalPane = this.modalEditor.activePane;
+		const modals = this.modalEditor.editors;
 		const inputsByGroup = this._groups.map(({ group }) => ({
 			group,
 			inputs: [...group.inputs].filter(input => closingEditors
@@ -789,14 +808,14 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				: !options.excludeSticky || !group.isSticky(input)),
 		}));
 		closingEditors ??= [
-			...(modalInput ? [{ editor: modalInput, groupId: -1 }] : []),
+			...modals.map(({ input }) => ({ editor: input, groupId: -1 })),
 			...inputsByGroup.flatMap(({ group, inputs }) => inputs.map(editor => ({ editor, groupId: group.id }))),
 		];
 		const discards = options.discards ?? new EditorCloseDiscards();
 		if (!options.skipConfirmation && !await this.confirmCloseAllEditors({ ...options, discards }, closingEditors)) return false;
-		if (modalInput && closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === modalInput)) {
-			this.modalEditor.closeEditor(modalInput, true, discards);
-			this.editorChangeEmitter.fire(Object.freeze({ kind: 'modalEditorChanged', visible: false, closedEditor: (options.reason ?? 'close') === 'close' && modalPane ? { input: modalInput, paneId: modalPane.id } : undefined }));
+		for (const { input, pane } of modals) {
+			if (closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === input)
+				&& !this.closeModalEditor(input, pane, discards, (options.reason ?? 'close') === 'close')) return false;
 		}
 		for (const { group, inputs } of inputsByGroup) {
 			for (const input of inputs) {
@@ -808,15 +827,17 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	async confirmCloseAllEditors(options: EditorCloseAllOptions = {}, closingEditors?: readonly IEditorIdentifier[]): Promise<boolean> {
-		const modalInput = this.modalEditor.activeInput;
-		const modalPane = this.modalEditor.activePane;
+		const modals = this.modalEditor.editors;
 		const inputsByGroup = this._groups.map(({ group }) => ({ group, inputs: [...group.inputs] }));
 		const closingGroups = inputsByGroup.map(({ group }) => group.id);
 		closingEditors ??= [
-			...(modalInput ? [{ editor: modalInput, groupId: -1 }] : []),
+			...modals.map(({ input }) => ({ editor: input, groupId: -1 })),
 			...inputsByGroup.flatMap(({ group, inputs }) => inputs.filter(input => !options.excludeSticky || !group.isSticky(input)).map(editor => ({ editor, groupId: group.id }))),
 		];
-		if (modalInput && modalPane && closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === modalInput) && !await this.confirmEditorClose(undefined, modalInput, modalPane, closingGroups, closingEditors, options.discards)) return false;
+		for (const { input, pane } of modals) {
+			if (closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === input)
+				&& !await this.confirmEditorClose(undefined, input, pane, closingGroups, closingEditors, options.discards)) return false;
+		}
 		for (const { group, inputs } of inputsByGroup) {
 			for (const input of inputs) {
 				if (!closingEditors.some(candidate => candidate.groupId === group.id && candidate.editor === input)) { continue; }
@@ -845,7 +866,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	public async moveModalEditorTo(target: IEditorGroupView, reveal: () => void): Promise<boolean> {
 		const input = this.modalEditor.activeInput;
 		const pane = this.modalEditor.activePane;
-		if (!input || !pane || this.movingModalEditor) return false;
+		if (!input || !pane || pane.showEditorTab === false || this.modalEditor.editors.length > 1 || this.movingModalEditor) return false;
 		const veto = input.canMove?.(-1, target.id);
 		if (typeof veto === 'string') throw new Error(veto);
 		this.movingModalEditor = true;
@@ -885,7 +906,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	async setContent(content: Element): Promise<void> {
 		this.openingIdentities.get(this._activeGroup.id)?.abort();
 		this.openingIdentities.get('modalGroup')?.abort();
-		if (!await this.closeActiveModalEditor() || !await this._activeGroup.setContent(content)) {
+		if (!await this.closeModalEditors() || !await this._activeGroup.setContent(content)) {
 			throw new CancellationError('Replacing editor content was cancelled');
 		}
 	}
@@ -1058,8 +1079,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this._activeGroup.focus();
 	}
 
-	private async closeActiveModalEditor(): Promise<boolean> {
-		const input = this.modalEditor.activeInput;
+	private async closeModalEditors(): Promise<boolean> {
+		if (!this.modalEditor.isVisible) return true;
+		const input = this.modalEditors.at(-1);
 		if (!input) return true;
 		return await this.closeEditor(input);
 	}
@@ -1071,7 +1093,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			// A custom resource remains live while any view is retained. Confirm once,
 			// at its final closing view, with the exact batch (including sticky exclusions).
 			if (this._groups.some(host => host.group.inputs.some(other => matches(other) && !closingEditors.some(candidate => candidate.groupId === host.group.id && candidate.editor === other)))) return true;
-			if (this.modalEditor.activeInput && matches(this.modalEditor.activeInput) && !closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === this.modalEditor.activeInput)) return true;
+			if (this.modalEditor.editors.some(({ input }) => matches(input) && !closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === input))) return true;
 			const last = [...closingEditors].reverse().find(candidate => matches(candidate.editor));
 			if (last && last.groupId !== (group?.id ?? -1)) return true;
 			return await input.closeHandler.confirm(closingEditors) !== ConfirmResult.CANCEL;
@@ -1087,9 +1109,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const retains = (other: IEditorPane | undefined, copy: IWorkingCopy) => other && getEditorWorkingCopies(other).some(candidate =>
 			// Independent snapshots may name the same file as an editable pane.
 			pane.discardWorkingCopyOnClose && pane.workingCopy === copy ? candidate === copy : this.uriIdentity.extUri.isEqual(candidate.resource, copy.resource));
-		const modal = this.modalEditor.activeInput;
+		const modals = this.modalEditor.editors;
 		const dirty = copies.filter(copy => copy.isDirty && !discards?.has(copy) &&
-			!(modal && !isClosing(-1, modal) && retains(this.modalEditor.activePane, copy)) &&
+			!modals.some(({ input, pane }) => !isClosing(-1, input) && retains(pane, copy)) &&
 			!this._groups.some(({ group }) => group.inputs.some(other => !isClosing(group.id, other) && retains(group.getEditorPane(other), copy))));
 		if (!dirty.length) return true;
 		if (!this.fileDialogService) return false;
@@ -1459,7 +1481,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			? projectLayout(target.layout, new Set(groups.map(group => group.id!)))
 			: target.layout;
 		const hadEditorFocus = this.domNode.contains(this.domNode.ownerDocument.activeElement);
-		if (!await this.closeActiveModalEditor()) throw new CancellationError('Applying the editor working set was cancelled');
+		if (!await this.closeModalEditors()) throw new CancellationError('Applying the editor working set was cancelled');
 		const preserved = new Set(options.preserveGroups);
 		const closing = this._groups.filter(({ group }) => !preserved.has(group.id));
 		// Keep editors that would require confirmation alive across a working-set switch.

@@ -15,7 +15,6 @@ import { registerWorktreeStorageSuggestion } from '../../../../workbench/contrib
 import { WorktreeCleanupAction } from '../../sessions/browser/worktreeCleanupAction.js';
 import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 export function registerPreferences(services: InstantiationService, lifetime: DisposableStore, container: HTMLElement, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openIdeExtensions: IWorkbenchOptions['openIdeExtensions']): SessionsPreferences {
 	const commandService = services.get(ICommandService);
@@ -24,7 +23,7 @@ export function registerPreferences(services: InstantiationService, lifetime: Di
 		if (services.get(IContextKeyService).getValue(AgentWindowModeContext.key) === 'code') await commandService.executeCommand('sessions.open.code');
 		// Code may start with only its tab strip. An explicit Preferences handoff needs visible editor content.
 		layout.showPart('editor');
-	}, () => services.get(IAgentWindowService).whenCustomViewReady(), adjustContentWidth));
+	}, adjustContentWidth));
 	services.registerInstance(ISessionsPreferences, preferences);
 	const lifecycle = services.get(ILifecycleService);
 	if (lifecycle.registerWindowReuseBlocker) {

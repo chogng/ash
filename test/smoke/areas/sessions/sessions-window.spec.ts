@@ -1,7 +1,7 @@
 import { expandChatModelList } from './chatModelPicker.js';
 import { openCodePermissionMenu } from './permissionMode.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { waitForElectronWindowState } from '../../../automation/electronDriver.js';
 import { Menus } from '../../../automation/menus.js';
 import { expect, test } from '../../../automation/test.js';
@@ -2372,7 +2372,7 @@ test(
 
 
 test(
-	'Electron Sessions account menu opens the Sessions settings page',
+	'Electron Sessions account menu opens the Sessions settings dialog',
 	{ tag: ['@electron-ui', '@electron-app-server'] },
 	async ({ application, target, workbench }, testInfo) => {
 		if (target.kind !== 'electron' || !('windows' in application)) return;
@@ -2392,8 +2392,8 @@ test(
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await expect(settings).toBeVisible();
-		await expect(settings.getByRole('heading', { name: 'Desktop app', exact: true, level: 1 })).toBeVisible();
-		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: 'Profile', exact: true, level: 1 })).toBeFocused();
+		await expect(sessionsSettingsCloseButton(settings)).toBeVisible();
 		const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 		await expect(navigation.locator('.ash-scrollbar-viewport')).toHaveCSS('scrollbar-width', 'none');
 		await expect(settings.locator('.ash-sessions-settings-page .ash-scrollbar-viewport')).toHaveCSS(
@@ -2409,15 +2409,20 @@ test(
 		expect(
 			Math.abs(sidebarBounds!.x + sidebarBounds!.width - scrollTrackBounds!.x - scrollTrackBounds!.width),
 		).toBeLessThanOrEqual(2);
-		await navigation.getByRole('button', { name: 'Account', exact: true }).click();
-		const accountNode = settings.locator('[data-settings-tree-item-id="sessions.account.github"]');
-		await expect(accountNode.getByRole('button', { name: 'Connect: GitHub', exact: true })).toBeVisible();
-		const accountSearch = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
-		await accountSearch.fill('@id:sessions.account.github');
-		await expect(settings.locator('[data-settings-tree-item-id^="sessions.account."]')).toHaveCount(1);
-		await expect(accountNode).toBeVisible();
-		await accountNode.screenshot({ path: testInfo.outputPath('github-settings-node.png') });
-		await accountSearch.clear();
+		await navigation.getByRole('button', { name: 'Connections', exact: true }).click();
+		await expect(settings.getByRole('heading', { name: 'Service accounts', exact: true })).toBeVisible();
+		if (target.appServerMode === 'required') {
+			const accountNode = settings.locator('[data-settings-tree-item-id="sessions.account.github"]');
+			await expect(accountNode.getByRole('button', { name: 'Connect: GitHub', exact: true })).toBeVisible();
+			const accountSearch = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
+			await accountSearch.fill('@id:sessions.account.github');
+			await expect(settings.locator('[data-settings-tree-item-id^="sessions.account."]')).toHaveCount(1);
+			await expect(accountNode).toBeVisible();
+			await accountNode.screenshot({ path: testInfo.outputPath('github-settings-node.png') });
+			await accountSearch.clear();
+		} else {
+			await expect(settings.getByText('Could not load accounts.', { exact: true })).toBeVisible();
+		}
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
 		await expect(settings.locator('[data-configuration-key="sessions.backgroundColor"]')).toBeVisible();
 		await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
@@ -2439,18 +2444,23 @@ test(
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 		await expect(settings.locator('.ash-chat-models-catalog')).toBeVisible();
 		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
-		await expect(settings.getByRole('heading', { name: /^API keys/u })).toBeVisible();
+		await expect(settings.getByRole('combobox', { name: 'Search models', exact: true })).toBeVisible();
 		if (target.appServerMode === 'required') {
-			await expect(
-				settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"])').first().locator('input[type="password"]'),
-			).toBeVisible();
-			await expect(
-				settings.getByRole('switch', { name: 'Show Sol 6.1 in model picker', exact: true }),
-			).toBeChecked();
+			// A fresh profile has no subscriptions or API keys.
+			await expect(settings.getByRole('region', { name: 'Chat models' }).getByRole('status')).toHaveText(
+				'No models to show. Check Subscriptions or API Keys, then refresh the list.',
+			);
+		}
+		await navigation.getByRole('button', { name: 'API Keys', exact: true }).click();
+		await expect(settings.getByRole('heading', { name: 'API Keys', level: 1 })).toBeVisible();
+		if (target.appServerMode === 'required') {
+			await settings.getByRole('button', { name: 'New provider', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'OpenAI', exact: true }).click();
+			await expect(settings.locator('[data-settings-tree-item-id="api-keys.key.openai"] input[type="password"]')).toBeFocused();
 		}
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
 		await expect(settings.locator('.ash-dialog-actions')).toHaveCount(0);
-		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(settings).click();
 		await expect(settings).toHaveCount(0);
 		await expect(accountButton).toBeFocused();
 	},

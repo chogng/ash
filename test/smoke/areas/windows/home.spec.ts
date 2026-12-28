@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { execFile } from 'node:child_process';
 import { access, link, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -67,7 +67,7 @@ test('Desktop development startup opens Agents with prepared runtime resources',
 		await new QuickAccess(agents).runCommand('sessions.action.manageAgentHosts');
 		const remotes = agents.getByRole('region', { name: 'Settings', exact: true });
 		await expect(remotes.getByRole('status')).toHaveText('No remote environments');
-		await sessionsSettingsNavigation(remotes).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(remotes).click();
 	} finally {
 		try {
 			await desktop?.close();
@@ -122,7 +122,7 @@ emptyWindowTest('Connections settings adds, edits and deletes one SSH node with 
 	await expect(original).toHaveCount(0);
 	const renamed = settings.locator('[data-settings-tree-item-id="sessions.connections.ssh.renamed-fixture"]');
 	await expect(renamed).toContainText('test-alias · /srv/renamed');
-	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+	await sessionsSettingsCloseButton(settings).click();
 	await quickAccess.runCommand('sessions.action.manageAgentHosts');
 	await expect(renamed).toBeVisible();
 

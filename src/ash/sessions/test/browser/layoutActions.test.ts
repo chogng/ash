@@ -224,7 +224,7 @@ test('Sessions layout commands resolve the current window and release its contex
 		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
 		const beforeSettings = state();
 		settingsVisible.set(true);
-		assert.deepEqual(state(), []);
+		assert.deepEqual(state(), beforeSettings);
 		settingsVisible.reset();
 		assert.deepEqual(state(), beforeSettings);
 		using goMenu = new MenuService(commands, contextKeys).createMenu(MenuId.MenubarGoMenu);

@@ -19,6 +19,7 @@ import { IChatAttachmentResolveService } from '../../../../workbench/contrib/cha
 import { registerWorkbenchContribution2, WorkbenchPhase, type IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { SessionsGridContent } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
@@ -61,7 +62,7 @@ export function registerSessionsModalEditorActions(editor: EditorParts, isDocume
 	const disposables = new DisposableStore();
 	const codeWhen = SessionsCodeEditorContext.isEqualTo(true);
 	const modalVisible = EditorPartModalVisibleContext.isEqualTo(true);
-	const modalToEditor = ContextKeyExpr.and(codeWhen, modalVisible);
+	const modalToEditor = ContextKeyExpr.and(codeWhen, modalVisible, ContextKeyExpr.not(SessionsSettingsVisibleContext.key));
 	disposables.add(registerAction2(class OpenModalEditorInEditorAction extends Action2 {
 		constructor() {
 			super({

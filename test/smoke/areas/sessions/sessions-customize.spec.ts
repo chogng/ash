@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { exportArchive, SignedExtensionRegistry, zip } from '../../../automation/extensionRegistry.js';
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { expect, test } from '../../../automation/test.js';
 import type { Locator, Page } from '@playwright/test';
@@ -120,7 +120,7 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Agent Hooks[\s\S]*Global and Code project tabs/u);
 	await page.keyboard.press('Escape');
 	await expect(global).toBeFocused();
-	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App' }).click();
+	await sessionsSettingsCloseButton(settings).click();
 	await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 	await expect(settings).toHaveCount(0);
 	await expect(page.getByRole('tabpanel', { name: 'Your skills', exact: true })).toBeVisible();
@@ -827,7 +827,7 @@ test('Sessions and Workbench Settings write to the same user settings JSON', asy
 	await tips.press('Space');
 	await expect(tips).not.toBeChecked();
 	await expect(tips).toBeEnabled();
-	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App' }).click();
+	await sessionsSettingsCloseButton(settings).click();
 	await expect(settings).toHaveCount(0);
 	await new QuickAccess(page).runCommand('workbench.action.openSettingsJson');
 	const settingsJson = page.getByRole('tabpanel', { name: 'User Settings (JSON)', exact: true });

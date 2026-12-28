@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -114,7 +114,7 @@ const test = base.extend<{ taskScenario: TaskScenario; taskKind: 'process' | 'sh
 			const enabled = provider.getByRole('switch', { name: `Enable ${taskModel.model}`, exact: true });
 			if (!await enabled.isChecked()) { await enabled.focus(); await enabled.press('Space'); }
 			await expect(enabled).toBeChecked();
-			await settingsNavigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+			await sessionsSettingsCloseButton(settings).click();
 			const active = page.locator('.ash-sessions-chat-slot.active:visible :is(.ash-chat,.ash-native-chat)');
 			await active.locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });

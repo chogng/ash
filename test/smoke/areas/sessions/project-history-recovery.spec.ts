@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton } from '../../../automation/sessionsSettings.js';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -225,7 +225,7 @@ test('Project archive and repair preserve a matching Session through SSH reconne
 		const hosts = page.getByRole('region', { name: 'Settings', exact: true });
 		await hosts.getByRole('button', { name: `Connect: ${name}`, exact: true }).click();
 		await expect(hosts.locator('[data-settings-tree-item-id^="sessions.connections."]').filter({ hasText: name })).toContainText('Connected', { timeout: 30_000 });
-		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(hosts).click();
 		const remoteRow = page.locator(`[data-item^="session:"]:not([data-item="session:${sessionId}"])`).filter({ hasText: title });
 		await expect(remoteRow).toBeVisible();
 		await expect(remoteRow).toContainText(title);
@@ -278,7 +278,7 @@ test('Project archive and repair preserve a matching Session through SSH reconne
 		await expect.poll(() => ssh.connectionCount, { timeout: 30_000 }).toBeGreaterThan(beforeDrop);
 		await new QuickAccess(page).runCommand('sessions.action.manageAgentHosts');
 		await expect(hosts.locator('[data-settings-tree-item-id^="sessions.connections."]').filter({ hasText: name })).toContainText('Connected', { timeout: 30_000 });
-		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(hosts).click();
 		await expect(remoteRow).toBeVisible();
 		expect(await status(remote.client)).toBe('active');
 		expect(desktop.diagnostics.errors).toEqual([]);

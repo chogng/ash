@@ -1147,7 +1147,8 @@ test('EditorPart retains tabs and switches loaded panes', async () => {
 	const tablist = titleControl?.querySelector('.ash-ordinary-editor-tabs-row .ash-action-bar');
 	const toolbar = titleControl?.querySelector('.ash-editor-title-actions > .ash-action-bar');
 	assert.equal(tablist?.getAttribute('role'), 'tablist');
-	assert.equal(toolbar?.getAttribute('role'), 'toolbar');
+	assert.equal(toolbar?.querySelector('button'), null);
+	assert.equal(toolbar?.getAttribute('role'), 'presentation', 'An empty action bar is omitted from toolbar navigation');
 	assert.equal(toolbar?.classList.contains('ash-toolbar'), true);
 	assert.equal(
 		titleControl
@@ -4376,6 +4377,96 @@ test('EditorPart tracks MRU editors and reopens with another pane', async () => 
 
 	editor.dispose();
 	dom.window.close();
+});
+
+test('a modal preview restores the retained page, title controls, size and focus without reopening the dialog', async () => {
+	const dom = new JSDOM('<!doctype html><body><button>Workspace</button></body>');
+	using browserOwner = toDisposable(() => dom.window.close());
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
+	const document = dom.window.document;
+	const workspace = document.querySelector('button')!;
+	using registry = new EditorPaneRegistry();
+	class Page extends TestEditorPane {
+		readonly showEditorTab = false;
+		readonly toolbar = h(document, 'button');
+		override getTitleControl(): HTMLElement { return this.toolbar; }
+	}
+	const page = new Page('test.page');
+	using pages = registry.registerEditorPane(descriptor(page.id, '.page', () => page));
+	using previews = registry.registerEditorPane(descriptor('test.preview', '.ts', () => new TestEditorPane('test.preview')));
+	using editor = createEditorPart(document.body, { registry });
+	const visibility: boolean[] = [];
+	const closed: string[] = [];
+	using listener = editor.onDidChangeModalVisibility(visible => visibility.push(visible));
+	using changes = editor.onDidChangeEditors(event => {
+		if (event.kind === 'modalEditorChanged' && event.closedEditor) closed.push(event.closedEditor.paneId);
+	});
+	const settings = input('/settings.page');
+	const preview = input('/preview.ts');
+	const edit = input('/edit.ts');
+	const options = { modal: { retainOnOpen: true, size: { width: 1024, height: 800 } } };
+	workspace.focus();
+	await editor.openEditor(settings, options, 'modalGroup');
+	const dialog = document.querySelector('dialog')!;
+	assert.equal(dialog.querySelector('.ash-modal-editor-close')?.getAttribute('role'), 'toolbar');
+	page.toolbar.focus();
+	page.toolbar.blur(); // A pending action disables its trigger before the preview opens.
+	const first = await editor.openEditor(preview, {}, 'modalGroup') as TestEditorPane;
+	assert.deepEqual(editor.modalEditors, [preview, settings]);
+	assert.equal(page.visibilities.at(-1), false);
+	assert.equal(page.disposed, false);
+	assert.equal(page.toolbar.isConnected, false);
+	assert.equal(dialog.style.getPropertyValue('--ash-modalEditor-width'), '');
+	await editor.openEditor(edit, {}, 'modalGroup');
+	assert.equal(first.disposed, true);
+	assert.deepEqual(editor.modalEditors, [edit, settings]);
+	assert.equal(await editor.closeEditor(edit), true);
+	assert.equal(editor.activePane, page);
+	assert.equal(page.visibilities.at(-1), true);
+	assert.equal(document.activeElement, page.toolbar);
+	assert.equal(dialog.style.getPropertyValue('--ash-modalEditor-width'), '1024px');
+	assert.deepEqual(visibility, [true]);
+	await editor.openEditor(preview, {}, 'modalGroup');
+	assert.equal(await editor.openEditor(settings, options, 'modalGroup'), page);
+	assert.equal(await editor.moveModalEditorTo(editor.activeGroup, () => assert.fail('A settings page cannot become a tab')), false);
+	assert.equal(await editor.closeEditor(settings), true);
+	assert.equal(document.activeElement, workspace);
+	assert.deepEqual(visibility, [true, false]);
+	assert.deepEqual(closed, ['test.preview', 'test.preview', 'test.preview']);
+	assert.equal(page.disposed, true);
+	assert.equal(dialog.querySelector('.ash-modal-editor-pane-host'), null);
+});
+
+test('closing a modal page with an open preview checks both panes before disposing either', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using browserOwner = toDisposable(() => dom.window.close());
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
+	using registry = new EditorPaneRegistry();
+	let canLeave = false;
+	let canClosePreview = false;
+	using pages = registry.registerEditorPane(descriptor('test.page', '.page', () => Object.assign(new TestEditorPane('test.page'), {
+		showEditorTab: false, confirmClose: () => canLeave,
+	})));
+	using previews = registry.registerEditorPane(descriptor('test.preview', '.ts', () => Object.assign(new TestEditorPane('test.preview'), {
+		confirmClose: () => canClosePreview,
+	})));
+	using editor = createEditorPart(dom.window.document.body, { registry });
+	const settings = input('/settings.page');
+	const preview = input('/preview.ts');
+	const page = await editor.openEditor(settings, { modal: { retainOnOpen: true } }, 'modalGroup') as TestEditorPane;
+	const child = await editor.openEditor(preview, {}, 'modalGroup') as TestEditorPane;
+	assert.equal(await editor.closeEditor(settings), false);
+	canClosePreview = true;
+	assert.equal(await editor.closeAllEditors(), false);
+	await assert.rejects(editor.openEditor(input('/document.ts')), CancellationError);
+	assert.equal(page.disposed, false);
+	assert.equal(child.disposed, false);
+	assert.equal(editor.activePane, child);
+	canLeave = true;
+	assert.equal(await editor.closeAllEditors(), true);
+	assert.equal(page.disposed, true);
+	assert.equal(child.disposed, true);
+	assert.equal(editor.isModalEditorVisible, false);
 });
 
 test('a modal pane that fails to create is disposed without hiding or clearing uninitialized controls', async () => {

@@ -74,6 +74,10 @@
 	flex: 1 1 auto;
 }
 
+.ash-modal-editor-pane-host[hidden] {
+	display: none;
+}
+
 .ash-modal-editor-pane-host {
 	display: flex;
 	width: 100%;

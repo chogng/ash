@@ -1,6 +1,9 @@
 import type { Locator } from '@playwright/test';
 
-/** The same settings navigation moves into the editor when the sidebar is hidden. */
 export function sessionsSettingsNavigation(settings: Locator): Locator {
-	return settings.page().locator('.ash-sessions-settings-sidebar');
+	return settings.locator('.ash-sessions-settings-sidebar');
+}
+
+export function sessionsSettingsCloseButton(settings: Locator): Locator {
+	return settings.page().locator('dialog.ash-modal-editor[open]').filter({ has: settings }).locator('.ash-modal-editor-close button');
 }

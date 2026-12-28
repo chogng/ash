@@ -411,11 +411,8 @@ test('Sessions titlebar initializes localized actions and closes the application
 		assert.equal(titlebar.domNode.querySelector('[role="toolbar"]')?.getAttribute('aria-label'), '标题栏左侧操作');
 		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
 		settingsVisible.set(true);
-		assert.equal(openMenus(), 0);
-		assert.equal(titlebar.domNode.querySelector('[data-action-id="ash.applicationMenu"]'), null);
-		settingsVisible.set(false);
 		assert.ok(titlebar.domNode.querySelector('[data-action-id="ash.applicationMenu"] button'));
-		menuButton().click();
+		settingsVisible.reset();
 		assert.equal(openMenus(), 1);
 		titlebar.dispose();
 		assert.equal(openMenus(), 0);

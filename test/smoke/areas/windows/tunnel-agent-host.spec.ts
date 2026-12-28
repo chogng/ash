@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton } from '../../../automation/sessionsSettings.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { connect, type Socket } from 'node:net';
@@ -89,7 +89,7 @@ test('Tunnel connects a real published Session through an HTTP forward, reconnec
 		for (const socket of sockets) socket.destroy();
 		await expect.poll(() => connections).toBeGreaterThan(before);
 		await expect(host).toContainText('Connected', { timeout: 30_000 });
-		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(hosts).click();
 		await expect(thread).toHaveAttribute('data-thread-id', threadId!);
 		await expect(row).toBeVisible();
 		await web.close(); web = undefined;
@@ -97,7 +97,7 @@ test('Tunnel connects a real published Session through an HTTP forward, reconnec
 		await expect(host).toContainText('Host offline', { timeout: 30_000 });
 		await host.getByRole('button', { name: /^Disconnect:/ }).click();
 		await expect(host.getByRole('button', { name: /^Connect:/ })).toBeVisible();
-		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(hosts).click();
 		await expect(row).toHaveCount(0);
 	} catch (error) {
 		console.error('Tunnel forward diagnostics:', { authenticationStatus, connections });

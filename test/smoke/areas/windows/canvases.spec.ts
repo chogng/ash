@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton } from '../../../automation/sessionsSettings.js';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -593,7 +593,7 @@ test('a secondary SSH host presents and pins its own registered Canvas and recon
 		await codeMode.click();
 		const hosts = agents.getByRole('region', { name: 'Settings', exact: true });
 		const host = hosts.locator('[data-settings-tree-item-id^="sessions.connections."]').filter({ hasText: 'canvas-ssh-host' });
-		const closeHosts = () => sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
+		const closeHosts = () => sessionsSettingsCloseButton(hosts).click();
 		const connectHost = async (trustWorkspace: boolean) => {
 			await host.getByRole('button', { name: 'Connect: canvas-ssh-host', exact: true }).click();
 			if (trustWorkspace) {

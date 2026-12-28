@@ -4,7 +4,7 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openArtifactExportMenu } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { Menus } from '../../../automation/menus.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
@@ -110,7 +110,7 @@ test('Session Activity Bar drags only while floating and restores its position a
 	if (await dismiss.isVisible()) await dismiss.click();
 	await page.mouse.move(0, 0);
 	await page.screenshot({ path: testInfo.outputPath('code-settings.png') });
-	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+	await sessionsSettingsCloseButton(settings).click();
 	const grip = page.locator('.ash-session-activity-grip');
 	const strip = page.locator('.ash-session-activity-strip');
 	await expect(grip).toBeVisible();

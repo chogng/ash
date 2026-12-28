@@ -25,7 +25,7 @@ import { Menus } from './menus.js';
 import type { Event } from '../../../../base/common/event.js';
 import { getSessionWindowMode } from '../../../services/sessions/common/session.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../services/sessions/common/chatWorkspace.js';
-import { AgentWindowModeContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsSettingsVisibleContext } from '../common/sessionContextKeys.js';
+import { AgentWindowModeContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext } from '../common/sessionContextKeys.js';
 
 /** Binds history commands and draft-dependent tool availability to the window selection. */
 export function registerSessionSelectionActions(
@@ -95,7 +95,7 @@ export function registerSessionSelectionActions(
 		const command = { id, title, icon, precondition };
 		disposables.add(
 			MenusRegistry.appendMenuItems([
-				{ id: Menus.TitleBarLeftLayout, item: { command, when: ContextKeyExpr.not(SessionsSettingsVisibleContext.key), group: 'navigation', order } },
+				{ id: Menus.TitleBarLeftLayout, item: { command, group: 'navigation', order } },
 				{ id: MenuId.MenubarGoMenu, item: { command, group: 'navigation', order } },
 			]),
 		);

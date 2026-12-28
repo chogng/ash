@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { containingDialog } from '../../../../base/browser/ui/contextview/overlay.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
@@ -124,7 +125,7 @@ export async function pickAvatar(
 	const title = mode === 'gallery' ? chooseAvatarLabel : changeAvatarLabel;
 	const dialog = lifetime.add(new Dialog(parent, title.value, [localize('sessions.avatar.save', 'Save'), localize('dialog.cancel', 'Cancel')], createWorkbenchDialogOptions({
 		form, cancelId: 1,
-		modal: mode !== 'gallery',
+		modal: mode !== 'gallery' || !!containingDialog(parent),
 		closeOnBackdropClick: mode === 'gallery',
 		extraClasses: ['ash-avatar-dialog'],
 		renderFooter: footer => {

@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -111,7 +111,7 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Keep this synthetic decision/);
 	await page.keyboard.press('Escape');
 	await page.locator('.ash-sessions-settings').screenshot({ path: testInfo.outputPath('agents-teams.png') });
-	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
+	await sessionsSettingsCloseButton(settings).click();
 	await expect(page.locator('.ash-sessions-settings')).toHaveCount(0);
 	page = await workbench.reopenAgentsWindow(application, page);
 	await new Editor(page.locator('.ash-sessions-chat-slot.active:visible')).waitForEditorContents(text => text === draft);

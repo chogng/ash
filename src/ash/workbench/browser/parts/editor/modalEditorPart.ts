@@ -1,3 +1,4 @@
+import { suspendWindowDrag } from '../../../../base/browser/window.js';
 import { closeModal, registerModalDismissal, showModal } from '../../../../base/browser/ui/dialog/modal.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
@@ -34,20 +35,16 @@ export interface ModalEditorPartOptions {
 	readonly paneCreationOptions: Omit<EditorPaneCreationOptions, 'input'>;
 }
 
-interface ModalEditorEntry {
-	readonly input: IResourceEditorInput;
-	readonly instance: ModalEditorPaneInstance;
-}
-
 let nextModalEditorId = 1;
 
-/** Owns the single Editor Pane presented above the Workbench. */
+/** Presents one editor at a time in a single native dialog. */
 export class ModalEditorPart extends Disposable {
 	public readonly domNode: HTMLDialogElement;
 	public readonly onDidRequestClose: Event<IResourceEditorInput>;
 	public readonly onDidChangeVisibility: Event<boolean>;
 
-	private readonly active = this._register(new MutableDisposable<ModalEditorPaneInstance>());
+	private readonly stack = this._register(new DisposableMap<number, ModalEditorPaneInstance>());
+	private readonly dragSuspension = this._register(new MutableDisposable<IDisposable>());
 	private readonly closeToolbar: WorkbenchToolBar;
 	private readonly contentDomNode: HTMLDivElement;
 	private readonly pending = this._register(new DisposableMap<number, ModalEditorPaneInstance>());
@@ -58,7 +55,6 @@ export class ModalEditorPart extends Disposable {
 	private readonly toolbar: WorkbenchToolBar | undefined;
 	private readonly titleListener = this._register(new MutableDisposable<IDisposable>());
 	private readonly titleHover = this._register(new MutableDisposable<IManagedHover>());
-	private currentEntry: ModalEditorEntry | undefined;
 	private dimension: IDimension = Dimension.Zero;
 	private focusToRestore: HTMLElement | undefined;
 	private openSequence = 0;
@@ -128,6 +124,11 @@ export class ModalEditorPart extends Disposable {
 		this.onDidChangeVisibility = this.visibilityEmitter.event;
 		this._register(observeElementSize(this.contentDomNode, size => this.layout(size)));
 		this._register(trapTabFocus(this.domNode));
+		// An action may disable its button while resolving a preview, before the new pane is ready.
+		this._register(addDisposableListener(this.domNode, 'focusin', event => {
+			const entry = this.currentEntry;
+			if (entry?.openOptions.modal?.retainOnOpen && isHTMLElement(event.target)) entry.focusToRestore = event.target;
+		}));
 		this._register(registerModalDismissal(this.domNode, () => this.requestClose(), true));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
 			if (event.defaultPrevented || event.isComposing || event.key !== 'Escape') return;
@@ -140,12 +141,25 @@ export class ModalEditorPart extends Disposable {
 		}));
 	}
 
+	private get currentEntry(): ModalEditorPaneInstance | undefined {
+		return this.stack.get(this.stack.size - 1);
+	}
+
+	/** The active editor first, followed by any pages it covers. */
+	public get editors(): readonly { readonly input: IResourceEditorInput; readonly pane: IEditorPane; }[] {
+		return Array.from(this.stack, ([, entry]) => entry).reverse();
+	}
+
+	public get retainOnOpen(): boolean {
+		return this.currentEntry?.openOptions.modal?.retainOnOpen === true;
+	}
+
 	public get activeInput(): IResourceEditorInput | undefined {
 		return this.currentEntry?.input;
 	}
 
 	public get activePane(): IEditorPane | undefined {
-		return this.active.value?.pane;
+		return this.currentEntry?.pane;
 	}
 
 	public get isVisible(): boolean {
@@ -183,15 +197,10 @@ export class ModalEditorPart extends Disposable {
 				() => this.openEditor(input, { ...openOptions, source: EditorOpenSource.USER }),
 				async () => this.closeEditor(input),
 			);
-			const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, this.uriIdentity.retainUri(input.resource));
+			const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, input, openOptions, this.uriIdentity.retainUri(input.resource));
 			const signal = instance.create();
 			void pane.setInput(input, signal);
-			this.active.value?.setVisible(false);
-			this.active.value = instance;
-			this.currentEntry = { input, instance };
-			this.contentDomNode.replaceChildren(instance.domNode);
-			this.updateTitle(input);
-			this.show(openOptions);
+			this.present(instance);
 			await this.options.onOpenError?.(displayError, input, openOptions);
 			const current = this.activePane;
 			if (!current) throw new CancellationError('The failed editor was closed');
@@ -200,12 +209,13 @@ export class ModalEditorPart extends Disposable {
 	}
 
 	private async doOpenEditor(input: IResourceEditorInput, descriptor: IEditorPaneDescriptor, openOptions: EditorOpenOptions, sequence: number): Promise<IEditorPane> {
-		if (this.currentEntry && this.isSameEditor(this.currentEntry.input, input) && this.currentEntry.instance.pane.id === descriptor.id) {
-			this.currentEntry = { input, instance: this.currentEntry.instance };
+		if (this.currentEntry && this.isSameEditor(this.currentEntry.input, input) && this.currentEntry.pane.id === descriptor.id) {
+			this.currentEntry.input = input;
+			this.currentEntry.openOptions = openOptions;
 			this.updateTitle(input);
 			this.show(openOptions);
-			applyEditorOpenOptions(this.currentEntry.instance.pane, openOptions);
-			return this.currentEntry.instance.pane;
+			applyEditorOpenOptions(this.currentEntry.pane, openOptions);
+			return this.currentEntry.pane;
 		}
 
 		const created = descriptor.create({ ...this.options.paneCreationOptions, input });
@@ -215,7 +225,7 @@ export class ModalEditorPart extends Disposable {
 			pane.dispose();
 			throw new TypeError(`Editor pane factory '${descriptor.id}' created '${pane.id}'`);
 		}
-		const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, this.uriIdentity.retainUri(input.resource));
+		const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, input, openOptions, this.uriIdentity.retainUri(input.resource));
 		this.pending.set(sequence, instance);
 		try {
 			const signal = instance.create();
@@ -232,14 +242,20 @@ export class ModalEditorPart extends Disposable {
 		}
 		const committed = this.pending.deleteAndLeak(sequence);
 		if (!committed) throw new EditorOpenSupersededError(input);
-		this.active.value?.setVisible(false);
-		this.active.value = committed;
-		this.currentEntry = { input, instance: committed };
-		this.contentDomNode.replaceChildren(committed.domNode);
-		this.updateTitle(input);
-		this.show(openOptions);
+		this.present(committed);
 		applyEditorOpenOptions(pane, openOptions);
 		return pane;
+	}
+
+	private present(entry: ModalEditorPaneInstance): void {
+		const current = this.currentEntry;
+		if (current) {
+			current.setVisible(false);
+			if (!this.retainOnOpen || this.isSameEditor(current.input, entry.input)) this.stack.deleteAndDispose(this.stack.size - 1);
+		}
+		this.stack.set(this.stack.size, entry);
+		this.updateTitle(entry.input);
+		this.show(entry.openOptions);
 	}
 
 	public closeEditor(input: IResourceEditorInput, restorePreviousFocus = true, discards?: EditorCloseDiscards): boolean {
@@ -247,15 +263,21 @@ export class ModalEditorPart extends Disposable {
 		this.openSequence += 1;
 		this.cancelPendingOpen();
 		if (this.activePane) discards?.apply(this.activePane);
-		this.hide(restorePreviousFocus);
+		if (this.stack.size === 1) this.hide(restorePreviousFocus);
+		else this.currentEntry.setVisible(false);
 		this.titleListener.clear();
 		this.titleHover.clear();
 		this.toolbar?.setActions([]);
 		this.titleControlDomNode.replaceChildren();
-		this.currentEntry = undefined;
-		this.active.clear();
-		this.contentDomNode.replaceChildren();
-		this.titleDomNode.textContent = '';
+		this.stack.deleteAndDispose(this.stack.size - 1);
+		const previous = this.currentEntry;
+		if (previous) {
+			this.updateTitle(previous.input);
+			this.show({ ...previous.openOptions, preserveFocus: true });
+			if (restorePreviousFocus && !restoreFocus(previous.focusToRestore)) this.focusEditorContent();
+		} else {
+			this.titleDomNode.textContent = '';
+		}
 		return true;
 	}
 
@@ -281,8 +303,9 @@ export class ModalEditorPart extends Disposable {
 	private hide(restorePreviousFocus = true): void {
 		if (!this.visible) return;
 		this.visible = false;
-		this.active.value?.setVisible(false);
+		this.currentEntry?.setVisible(false);
 		closeModal(this.domNode);
+		this.dragSuspension.clear();
 		this.domNode.hidden = true;
 		this.visibilityEmitter.fire(false);
 		const focusToRestore = this.focusToRestore;
@@ -317,9 +340,10 @@ export class ModalEditorPart extends Disposable {
 			this.visible = true;
 			this.domNode.hidden = false;
 			showModal(this.domNode);
+			this.dragSuspension.value = suspendWindowDrag(this.domNode.ownerDocument);
 			this.visibilityEmitter.fire(true);
 		}
-		const active = this.active.value;
+		const active = this.currentEntry;
 		if (active?.domNode.hidden) {
 			// A replacement starts hidden even when the modal itself is already open.
 			active.setVisible(true);
@@ -349,7 +373,9 @@ export class ModalEditorPart extends Disposable {
 class ModalEditorPaneInstance extends Disposable {
 	public readonly domNode: HTMLDivElement;
 
-	constructor(container: HTMLElement, public readonly pane: EditorPane, identityLifetime: IDisposable) {
+	public focusToRestore: HTMLElement | undefined;
+
+	constructor(container: HTMLElement, public readonly pane: EditorPane, public input: IResourceEditorInput, public openOptions: EditorOpenOptions, identityLifetime: IDisposable) {
 		super();
 		this._register(identityLifetime);
 		const ownerDocument = container.ownerDocument;

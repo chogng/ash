@@ -19,7 +19,7 @@ import { WindowModeControl } from './titlebar/windowModeControl.js';
 import { SidePaneLayoutActionViewItem } from './titlebar/sidePaneLayoutActionViewItem.js';
 import { MenuItemAction } from '../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext, SessionsEditorPageHasConversationContext, SessionsSettingsVisibleContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, SessionsEditorPageHasConversationContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { observableFromEvent } from '../../../base/common/observable.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
@@ -186,16 +186,10 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			updateModeVisibility();
 		};
 		const modeVisibilityKeys = new Set([SideBarVisibleContext.key]);
-		const settingsVisibilityKeys = new Set([SessionsSettingsVisibleContext.key]);
-		const updateApplicationMenuVisibility = (): void => {
-			menubar.setApplicationMenuHidden(contextKeys.getValue<boolean>(SessionsSettingsVisibleContext.key) === true);
-		};
 		this._register(contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(modeVisibilityKeys)) updateModeVisibility();
-			if (event.affectsSome(settingsVisibilityKeys)) updateApplicationMenuVisibility();
 		}));
 		updateModeVisibility();
-		updateApplicationMenuVisibility();
 		const updateSidebarMinimumWidth = (): void => {
 			// Keep the expanded constraint while the mode control is hidden.
 			if (modeHost.hidden) return;

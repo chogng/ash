@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../automation/sessionsSettings.js';
 import { customizeSidebar } from '../../automation/sidebar.js';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Editor } from '../../automation/editor.js';
@@ -1102,7 +1102,7 @@ test('saved Tunnel environments survive reload and ask for a fresh authenticated
 	await record.getByRole('button', { name: 'Delete: Ash Tunnel (47123)', exact: true }).click();
 	await page.getByRole('dialog').filter({ hasText: 'Delete saved connection Ash Tunnel (47123)?' }).getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(record).toHaveCount(0);
-	await sessionsSettingsNavigation(connections).getByRole('button', { name: 'Return to App' }).click();
+	await sessionsSettingsCloseButton(connections).click();
 	await page.getByRole('button', { name: 'Run on: This Computer' }).press('ArrowDown');
 	await expect(saved).toHaveCount(0);
 });
@@ -1767,12 +1767,13 @@ test.describe('Sessions settings components', () => {
 		await expect(settings).toBeVisible();
 		const viewport = page.viewportSize()!;
 		await page.setViewportSize({ width: 540, height: 500 });
-		await expect(settings.getByRole('heading', { name: 'Desktop app', exact: true, level: 1 })).toBeVisible();
-		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true })).toBeVisible();
-		await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
+		await expect(settings.getByRole('heading', { name: 'Profile', exact: true, level: 1 })).toBeVisible();
+		await expect(sessionsSettingsCloseButton(settings)).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
 		const desktopApp = sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true });
-		await desktopApp.focus();
-		await desktopApp.press('End');
+		const profile = sessionsSettingsNavigation(settings).getByRole('button', { name: 'Profile', exact: true });
+		await expect(profile).toHaveAttribute('aria-current', 'page');
+		await profile.press('End');
 		await expect(desktopApp).toBeFocused();
 		await expect(desktopApp).toBeInViewport();
 		await desktopApp.press('ArrowUp');
@@ -1784,7 +1785,7 @@ test.describe('Sessions settings components', () => {
 		await expect(desktopApp).toBeFocused();
 		await expect(desktopApp).toHaveAttribute('aria-current', 'page');
 		await desktopApp.press('ArrowDown');
-		await expect(sessionsSettingsNavigation(settings).locator('[data-settings-category-id="profile"]')).toBeFocused();
+		await expect(profile).toBeFocused();
 		await page.keyboard.press('ArrowDown');
 		const appearance = sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true });
 		await expect(appearance).toBeFocused();
@@ -1804,12 +1805,12 @@ test.describe('Sessions settings components', () => {
 		const shortcuts = page.getByRole('dialog', { name: 'Agent Window Keyboard Shortcuts', exact: true });
 		await expect(shortcuts).toBeVisible();
 		const chat = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true });
-		await expect(chat).not.toHaveAttribute('aria-current');
+		await expect(chat).toHaveAttribute('aria-current', 'page');
 		await expect(shortcuts.getByRole('searchbox')).toBeFocused();
 		await shortcuts.getByRole('searchbox').fill('Global Search');
 		const shortcut = shortcuts.getByRole('listitem').filter({ hasText: 'Global Search' });
 		await expect(shortcut).toBeVisible();
-		await expect(shortcut.locator('kbd')).toHaveCount(2);
+		await expect(shortcut.locator('kbd')).toHaveCount(3);
 		for (const cap of await shortcut.locator('kbd').all()) {
 			await expect(cap).toHaveCSS('height', '20px');
 			await expect(cap).toHaveCSS('border-radius', '4px');
@@ -1818,12 +1819,13 @@ test.describe('Sessions settings components', () => {
 		await shortcuts.getByRole('button', { name: 'Close', exact: true }).click();
 		await expect(shortcuts).toBeHidden();
 		await expect(accounts).toBeFocused();
-		await expect(chat).not.toHaveAttribute('aria-current');
+		await expect(chat).toHaveAttribute('aria-current', 'page');
 	});
 
 	test('Web settings omit the empty browser category and retain preferences across navigation', async ({ page }) => {
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: 'Desktop app', exact: true }).click();
 		const tips = settings.getByRole('switch', { name: 'Tips', exact: true });
 		await expect(tips).toBeChecked();
 		await expect(navigation.locator('[data-settings-category-id="browser"]')).toHaveCount(0);
@@ -1880,27 +1882,33 @@ test.describe('Sessions settings components', () => {
 		await expect(chat).toHaveAttribute('aria-current', 'page');
 	});
 
-	test('preferences JSON actions reveal ordinary Code editors with their shared configuration resources', async ({
-		page,
-	}) => {
-		const settings = page.getByRole('region', { name: 'Settings', exact: true });
-		await new QuickAccess(page).runCommand('workbench.action.openSettingsJson');
-		await expect(settings).toHaveCount(0);
-		for (const [title, contents] of [
-			['User Settings (JSON)', '{}'],
-			['Keyboard Shortcuts (JSON)', '[]'],
-		] as const) {
-			if (title === 'Keyboard Shortcuts (JSON)') {
-				await new QuickAccess(page).runCommand('workbench.action.openGlobalKeybindingsFile');
+	for (const mode of ['Chat', 'Code']) {
+		test(`preferences JSON actions reveal ordinary editors in ${mode}`, async ({ page }) => {
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const modeButton = page.locator('.ash-window-mode-control').getByRole('button', { name: mode === 'Chat' ? 'Ash' : 'Code', exact: true });
+			if (mode === 'Code') {
+				await sessionsSettingsCloseButton(settings).click();
+				await modeButton.click();
+				await page.keyboard.press('ControlOrMeta+,');
 			}
-			await expect(page.getByRole('tab', { name: title, exact: true })).toBeVisible();
-			const editor = new Editor(page.getByRole('tabpanel', { name: title, exact: true }));
-			await editor.waitForEditorContents(source => source.replace(/\s/gu, '') === contents);
-			await expect(
-				page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }),
-			).toHaveAttribute('aria-pressed', 'true');
-		}
-	});
+			await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
+			await expect(settings).toBeVisible();
+			await new QuickAccess(page).runCommand('workbench.action.openSettingsJson');
+			await expect(settings).toHaveCount(0);
+			for (const [title, contents] of [
+				['User Settings (JSON)', '{}'],
+				['Keyboard Shortcuts (JSON)', '[]'],
+			] as const) {
+				if (title === 'Keyboard Shortcuts (JSON)') {
+					await new QuickAccess(page).runCommand('workbench.action.openGlobalKeybindingsFile');
+				}
+				await expect(page.getByRole('tab', { name: title, exact: true })).toBeVisible();
+				const editor = new Editor(page.getByRole('tabpanel', { name: title, exact: true }));
+				await editor.waitForEditorContents(source => source.replace(/\s/gu, '') === contents);
+				await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
+			}
+		});
+	}
 
 	test('dictation settings switch between local models and API connections', async ({ page }) => {
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });

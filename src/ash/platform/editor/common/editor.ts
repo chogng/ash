@@ -30,6 +30,8 @@ export interface IEditorOptions {
 }
 
 export interface IModalEditorPartOptions {
+	/** Keep the current page mounted when it opens a modal editor and restore it on close. */
+	readonly retainOnOpen?: boolean;
 	/** Preferred outer size; the modal host constrains it to the available viewport. */
 	readonly size?: { readonly width: number; readonly height: number; };
 }

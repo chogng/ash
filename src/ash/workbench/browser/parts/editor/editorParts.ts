@@ -190,6 +190,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	get activeInput(): IResourceEditorInput | undefined { return this._activePart.activeInput; }
 	get activePane(): IEditorPane | undefined { return this._activePart.activePane; }
 	get isModalEditorVisible(): boolean { return this._activePart.isModalEditorVisible; }
+	get modalEditors(): readonly IResourceEditorInput[] { return this._activePart.modalEditors; }
 	get editorsMru(): readonly EditorIdentifier[] {
 		return uniqueEditors([this._activePart, ...this.parts.filter(part => part !== this._activePart)].flatMap(part => part.editorsMru));
 	}
@@ -487,7 +488,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 
 	private getClosingEditors(options: EditorCloseAllOptions): IEditorIdentifier[] {
 		return this.parts.flatMap(part => [
-			...(part.isModalEditorVisible && part.activeInput ? [{ editor: part.activeInput, groupId: -1 }] : []),
+			...part.modalEditors.map(editor => ({ editor, groupId: -1 })),
 			...part.groups.flatMap(group => group.inputs.filter(input => !options.excludeSticky || !group.isSticky(input)).map(editor => ({ editor, groupId: group.id }))),
 		]);
 	}

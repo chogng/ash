@@ -1133,10 +1133,11 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			}
 			this.revealPendingRecord();
 		});
+		// Unsubscribe before hiding the model, which can synchronously publish a final change.
+		this._register(toDisposable(() => { this.model.setVisible?.(false); this.editorToolbar?.remove(); this.domNode.remove(); }));
 		if (changes) this._register(changes);
 		this._register(registerSectionAccessibility(this.domNode, providerId, verbosity, configuration, contextKeys, accessibleView,
 			() => this.isVisible, () => model.help, () => this.accessibleContent(), this.editorToolbar));
-		this._register(toDisposable(() => { this.model.setVisible?.(false); this.editorToolbar?.remove(); this.domNode.remove(); }));
 	}
 
 	public override setEditorToolbarHost(host: HTMLElement | undefined): void {

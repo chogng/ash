@@ -1,4 +1,4 @@
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton } from '../../../automation/sessionsSettings.js';
 import { createServer } from 'node:http';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -223,7 +223,7 @@ test('Open Conversation in IDE hands off the selected SSH project and worktree t
 		await hosts.getByRole('button', { name: `Connect: ${definition.name}`, exact: true }).click();
 		await agents.getByRole('button', { name: 'Trust and Open', exact: true }).click();
 		await expect(hosts.locator('[data-settings-tree-item-id^="sessions.connections."]').filter({ hasText: definition.name })).toContainText('Connected', { timeout: 30_000 });
-		await sessionsSettingsNavigation(hosts).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(hosts).click();
 		const providerId = expectedSshProviderId(definition.host, definition.workspace);
 		const remoteId = sessionIdentity(providerId, session.sessionId, 'local-agent-host');
 		const row = agents.locator(`[data-item=${JSON.stringify(`session:${remoteId}`)}] > .ash-sessions-list-item`);

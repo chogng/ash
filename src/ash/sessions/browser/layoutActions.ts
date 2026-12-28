@@ -10,6 +10,7 @@ import { MenusRegistry, Action2, registerAction2 } from '../../platform/actions/
 import { ContextKeyExpr, IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import {
 	EditorAreaVisibleContext,
+	EditorPartModalVisibleContext,
 	SideBarVisibleContext,
 	SessionsCodeEditorContext,
 	IsSessionsWindowContext,
@@ -19,9 +20,10 @@ import { IAgentWorkbenchLayoutService } from './workbench.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { Menus } from '../../workbench/contrib/sessions/browser/menus.js';
-import { ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 const codeTools = SessionsCodeEditorContext.isEqualTo(true);
+const outsideModalEditor = EditorPartModalVisibleContext.isEqualTo(false);
 const conversationToggle = ContextKeyExpr.and(SessionsSidePaneAvailable, EditorAreaVisibleContext.isEqualTo(true));
 
 registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
@@ -32,7 +34,7 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 				primary: KeyMod.CtrlCmd | KeyCode.KeyB,
 				// Editor formatting shortcuts take precedence over window navigation.
 				weight: KeybindingWeight.WorkbenchContrib,
-				when: ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ContextKeyExpr.not(TerminalContextKeys.focus.key)),
+				when: ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), outsideModalEditor, ContextKeyExpr.not(TerminalContextKeys.focus.key)),
 			},
 			title: localize2({ bundle: 'ash', key: 'sessions.navigation.showSidebar' }, 'Show sidebar'),
 			icon: Lxicon.layoutSidebarLeftOff,
@@ -43,7 +45,7 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 				icon: Lxicon.layoutSidebarLeft,
 			},
 			menu: [
-				{ id: Menus.TitleBarLeftLayout, when: ContextKeyExpr.not(SessionsSettingsVisibleContext.key), group: 'navigation', order: 0 },
+				{ id: Menus.TitleBarLeftLayout, group: 'navigation', order: 0 },
 				{ id: Menus.TitleBarContext, group: 'navigation', order: 0 },
 			],
 		});
@@ -61,7 +63,7 @@ registerAction2(class ToggleSessionPartAction extends Action2 {
 			keybinding: {
 				primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Backslash,
 				weight: KeybindingWeight.WorkbenchContrib,
-				when: ContextKeyExpr.and(conversationToggle, SessionsEditorPageHasConversationContext.isEqualTo(false),
+				when: ContextKeyExpr.and(conversationToggle, outsideModalEditor, SessionsEditorPageHasConversationContext.isEqualTo(false),
 					ContextKeyExpr.not(IsAuxiliaryWindowContext.key), ContextKeyExpr.not(EditorContextKeys.editorTextFocus.key)),
 			},
 			title: localize2('sessions.layout.maximizeEditor', 'Maximize editor'),

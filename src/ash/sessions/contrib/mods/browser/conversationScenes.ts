@@ -22,7 +22,7 @@ import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/c
 import type { SlashCommandValues } from '../../../../workbench/contrib/chat/common/slashCommandParameters.js';
 import { IChatSlashCommandService } from '../../../../workbench/contrib/chat/common/participants/chatSlashCommands.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { AgentWindowModeContext, ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { modsExtensionPoint, type ExtensionModContribution, type ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
 import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';
 import type { IModSurfaceService, ModHomeEffect, ModPlacement, ModSlotMount } from '../../../../workbench/services/extensions/browser/modSurface.js';
@@ -42,7 +42,7 @@ import { parseThemeRecipe, validThemeName, type ThemeArtwork, type ThemeRecipe, 
 const prefix = 'sessions.scene.';
 const selectedEffect = 'sessions.homeEffect.selected';
 const defaults = SessionsConfiguration.conversationScene;
-const homeContexts = [ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext];
+const homeContexts = [ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext];
 
 function draftId(scene: ExtensionScene): string {
 	return recipeId({ version: 1, name: scene.label.trim(), scope: 'global', coverage: scene.coverage, ...scene.art! });
@@ -363,8 +363,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		const provider = this.selectedHomeEffect();
 		const home = provider && active?.draft && (scheme === ColorScheme.Light || scheme === ColorScheme.Dark)
 			&& (this.contexts.getValue(ChatConversationPageContext.key) || this.contexts.getValue(CodeConversationPageContext.key))
-			&& !this.contexts.getValue(ConversationCoveredContext.key) && !this.contexts.getValue(SessionsPartHiddenContext.key)
-			&& !this.contexts.getValue(SessionsSettingsVisibleContext.key) ? active.slot : undefined;
+			&& !this.contexts.getValue(ConversationCoveredContext.key) && !this.contexts.getValue(SessionsPartHiddenContext.key) ? active.slot : undefined;
 		const card = home?.querySelector<HTMLElement>('.ash-sessions-chat-input-card');
 		if (!provider || !home || !card || !root.contains(home)) this.homeEffect.clear();
 		else {

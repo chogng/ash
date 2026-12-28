@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import type { BaseWindow, OpenDialogOptions } from 'electron';
 import { QuickAccess } from '../../../automation/quickaccess.js';
-import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
+import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { createServer, type ServerResponse } from 'node:http';
 import { basename, join } from 'node:path';
 import { mkdir, readdir, realpath, writeFile } from 'node:fs/promises';
@@ -662,7 +662,7 @@ test.describe('Symphony project menu', () => {
 			await restore.click();
 			await expect(restore).toHaveCount(0);
 			await expect(settings.getByText('暂无已归档项目', { exact: true })).toBeVisible();
-			await navigation.getByRole('button', { name: '返回应用', exact: true }).click();
+			await sessionsSettingsCloseButton(settings).click();
 			await expect(renamed).toBeVisible();
 			await page.locator('.ash-symphony-monitor').getByRole('button', { name: 'Orchestration', exact: true }).click();
 			await expect(page.getByRole('heading', { name: 'Orchestration', exact: true })).toBeVisible();
@@ -1011,7 +1011,7 @@ test('Symphony settings apply issue rules before project creation and control ma
 	await expect(labels).not.toBeChecked();
 	await expect(sync).toHaveCount(0);
 	await search.clear();
-	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+	await sessionsSettingsCloseButton(settings).click();
 	const form = await openNewProject(page);
 	const name = form.getByRole('textbox', { name: 'Project name' });
 	await name.fill('Release tools');
@@ -1044,7 +1044,7 @@ test('Symphony settings apply issue rules before project creation and control ma
 	await expect(settings.getByText('Markdown workflows')).toHaveCount(0);
 	await expect(settings.getByRole('button', { name: /Add workflow file/ })).toHaveCount(0);
 	await settings.screenshot({ path: test.info().outputPath('symphony-settings.png') });
-	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+	await sessionsSettingsCloseButton(settings).click();
 	await monitor.getByRole('button', { name: 'New issue', exact: true }).click();
 	const issue = page.getByRole('dialog', { name: 'New issue', exact: true });
 	const status = issue.getByRole('combobox', { name: 'Status' });
@@ -1761,7 +1761,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 			await expect(settings.getByRole('button', { name: 'Revoke directory grant', exact: true })).toBeDisabled();
 			expect((await host.client.request(APP_SERVER_METHODS['config/directoryGrants/list'], {})).entries.some(entry => entry.path === canonicalExtra)).toBe(false);
 		}
-		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
+		await sessionsSettingsCloseButton(settings).click();
 		await expect(settings).toBeHidden();
 		const input = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first();
 		await expectCodePermission(input, 'Auto');

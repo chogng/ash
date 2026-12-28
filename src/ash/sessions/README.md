@@ -500,7 +500,8 @@ or voice session can start.
    Sessions panes meet edge to edge regardless of the IDE layout. Sessions sizes, sidebar visibility, and auxiliary visibility remain
    in Sessions-owned layout storage.
    The account menu opens [Settings](contrib/preferences/browser/sessionsPreferences.ts)
-   in the current window. Return to App closes the editor and restores the workspace.
+   on the Profile page in a [modal editor](../workbench/browser/parts/editor/modalEditorPart.ts) over the active workspace.
+   Close, Escape, and a click on the backdrop all check for unsaved changes before returning focus to the workspace.
    Sessions owns category metadata and search scope. The shared [settings tree](../workbench/contrib/preferences/browser/settingsTree.ts)
    renders the controls, and the configuration service persists changes.
    Workspace, folder and language targets open in the Workbench settings editor.
