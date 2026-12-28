@@ -2,6 +2,8 @@ import {
 	Separator,
 	type IAction,
 } from '../../../base/common/actions.js';
+import type { IStorageService } from '../../storage/common/storage.js';
+import { MenuHiddenStates } from './menuHiddenStates.js';
 import { onDidChangeLanguage } from '../../../nls.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
@@ -12,6 +14,7 @@ import {
 	compareMenuGroups,
 	type IMenuActionOptions,
 	type IMenu,
+	type IMenuItemHide,
 	type IMenuChangeEvent,
 	type IMenuRegistryChangeEvent,
 	type IMenuService,
@@ -26,22 +29,27 @@ import {
 
 /** Resolves registered menu contributions for one workbench context. */
 export class MenuService implements IMenuService {
+	private readonly hidden: MenuHiddenStates;
 	private readonly commandService: ICommandService;
 	private readonly contextKeyService: IContextKeyService;
 
 	constructor(
 		@ICommandService commandService: ICommandService,
 		@IContextKeyService contextKeyService: IContextKeyService,
+		storage?: IStorageService,
 	) {
+		this.hidden = new MenuHiddenStates(storage);
 		this.commandService = commandService;
 		this.contextKeyService = contextKeyService;
 	}
+
+	resetHiddenStates(menuIds?: readonly MenuId[]): void { this.hidden.reset(menuIds); }
 
 	createMenu(
 		id: MenuId,
 		contextKeyService: IContextKeyService = this.contextKeyService,
 	): IMenu {
-		return new Menu(id, this.commandService, contextKeyService);
+		return new Menu(id, this.commandService, contextKeyService, this.hidden);
 	}
 
 	getMenuActions(
@@ -54,6 +62,7 @@ export class MenuService implements IMenuService {
 			this.commandService,
 			contextKeyService,
 			options,
+			this.hidden,
 			new Set(),
 		);
 	}
@@ -71,12 +80,16 @@ class Menu extends Disposable implements IMenu {
 		id: MenuId,
 		commandService: ICommandService,
 		contextKeyService: IContextKeyService,
+		private readonly hidden: MenuHiddenStates,
 	) {
 		super();
 		this.id = id;
 		this.commandService = commandService;
 		this.contextKeyService = contextKeyService;
 		this.snapshot = new MenuInfoSnapshot(this.id);
+		this._register(hidden.onChange(this.snapshot.menuIds, () => this._onDidChange.fire({
+			isStructuralChange: true, isEnablementChange: false, isToggleChange: false,
+		})));
 		this._register(onDidChangeLanguage(() => this._onDidChange.fire({
 			isStructuralChange: true, isEnablementChange: false, isToggleChange: false,
 		})));
@@ -125,6 +138,7 @@ class Menu extends Disposable implements IMenu {
 			this.commandService,
 			this.contextKeyService,
 			options,
+			this.hidden,
 			new Set(),
 		);
 	}
@@ -182,6 +196,7 @@ function resolveMenu(
 	commandService: ICommandService,
 	contextKeyService: IContextKeyService,
 	options: IMenuActionOptions | undefined,
+	hidden: MenuHiddenStates,
 	ancestors: Set<MenuId>,
 ): readonly MenuActionGroup[] {
 	if (ancestors.has(id)) {
@@ -194,13 +209,16 @@ function resolveMenu(
 		.filter(item => contextKeyService.contextMatchesRules(item.when))
 		.sort(compareMenuItems);
 	const groups = new Map<string, IAction[]>();
+	const visibility = hidden.forMenu(id);
 
 	for (const item of sorted) {
 		const action = resolveItem(
 			item,
+			visibility(item),
 			commandService,
 			contextKeyService,
 			options,
+			hidden,
 			nextAncestors,
 		);
 		if (!action) continue;
@@ -215,9 +233,11 @@ function resolveMenu(
 
 function resolveItem(
 	item: MenuRegistryItem,
+	hideActions: IMenuItemHide,
 	commandService: ICommandService,
 	contextKeyService: IContextKeyService,
 	options: IMenuActionOptions | undefined,
+	hidden: MenuHiddenStates,
 	ancestors: Set<MenuId>,
 ): IAction | undefined {
 	if (isMenuItem(item)) {
@@ -237,6 +257,7 @@ function resolveItem(
 			contextKeyService,
 			commandService,
 			item.menuShortcut,
+			hideActions,
 		);
 	}
 
@@ -245,13 +266,14 @@ function resolveItem(
 		commandService,
 		contextKeyService,
 		options,
+		hidden,
 		ancestors,
 	);
 	const actions = Separator.join(
 		...groups.map(([, groupActions]) => [...groupActions]),
 	);
 	return actions.length > 0 || options?.preserveEmptySubmenus
-		? new SubmenuItemAction(item, actions)
+		? new SubmenuItemAction(item, actions, hideActions)
 		: undefined;
 }
 

@@ -6,7 +6,8 @@ import { DisposableMap, MutableDisposable, toDisposable } from '../../../base/co
 import { Part } from '../part.js';
 import type { IComposite } from '../../common/composite.js';
 import type { Composite } from '../composite.js';
-import { WorkbenchToolBar } from '../../../platform/actions/browser/toolbar.js';
+import type { ICommandService } from '../../../platform/commands/common/commands.js';
+import { HiddenItemStrategy, WorkbenchToolBar } from '../../../platform/actions/browser/toolbar.js';
 import { addDisposableListener, Dimension, type IDimension } from '../../../base/browser/dom.js';
 import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import { ProgressBar } from '../../../base/browser/ui/progressbar/progressbar.js';
@@ -98,11 +99,15 @@ export abstract class CompositePart<T extends Composite> extends Part {
 		return indicator;
 	}
 
-	protected createCompositeToolBar(container: HTMLElement, contextMenus: IContextMenuProvider, ariaLabel: string): void {
+	protected createCompositeToolBar(container: HTMLElement, contextMenus: IContextMenuProvider, ariaLabel: string, commandService?: ICommandService): void {
 		this.compositeToolBarContainer = container;
 		this.compositeToolBarAriaLabel = ariaLabel;
 		this.compositeToolBar = this._register(new WorkbenchToolBar(container, contextMenus, {
 			ariaLabel,
+			hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
+			configureKeybinding: true,
+			commandService,
+			getContextMenuActions: () => this.activeComposite?.getContextMenuActions() ?? [],
 			highlightToggledItems: true,
 			actionViewItemProvider: (action, options) => this.activeComposite?.getActionViewItem(action, options),
 		}));

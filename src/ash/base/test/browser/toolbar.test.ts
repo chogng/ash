@@ -13,7 +13,7 @@ import { DeferredPromise } from '../../common/async.js';
 import type { CancellationToken } from '../../common/cancellation.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import type { IAction } from '../../common/actions.js';
-import { ActionRunner, Separator } from '../../common/actions.js';
+import { ActionRunner, Separator, SubmenuAction } from '../../common/actions.js';
 import { AnchorPosition } from '../../common/layout.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
@@ -476,6 +476,184 @@ test('ToolBar reserves a menu trigger even without secondary actions and invokes
 	} finally { dom.window.close(); }
 });
 
+test('a plain submenu opens in ToolBar and keeps an overflow anchor until restored', () => {
+	const dom = new JSDOM('<body></body>');
+	try {
+		let width = 80;
+		const provider = new TestContextMenuProvider();
+		const child = action('child');
+		const submenu = new SubmenuAction('group', 'Group', [child]);
+		let anchor: (() => HTMLElement | undefined) | undefined;
+		dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 24 }) as DOMRect;
+		using toolbar = new ToolBar(dom.window.document.body, {
+			contextMenuProvider: provider,
+			responsiveBehavior: {
+				enabled: true, getAvailableWidth: () => width,
+				getOverflowAction(item, getAnchor) { anchor = getAnchor; return item; },
+			},
+		});
+		assert.ok(toolbar.isEmpty());
+		toolbar.setActions([action('first'), submenu]);
+		assert.equal(toolbar.getItemsWidth(), 48);
+		assert.equal(toolbar.getItemWidth(1), 24);
+		assert.equal(toolbar.getItemViewItem(1)?.action, submenu);
+		const trigger = toolbar.getItemElement(1)!.querySelector('button')!;
+		assert.equal(trigger.getAttribute('aria-haspopup'), 'menu');
+		trigger.click();
+		assert.deepEqual(provider.lastOptions!.getActions(), [child]);
+		provider.lastOptions!.onHide?.(true);
+		width = 24;
+		toolbar.relayout();
+		assert.ok(toolbar.hasOverflow());
+		assert.ok(toolbar.hasPrimaryAction('group'));
+		assert.ok(toolbar.hasPrimaryOrSubmenuAction('child'));
+		assert.equal(toolbar.hasPrimaryAction('child'), false);
+		assert.equal(anchor!(), toolbar.element.querySelector('.ash-toolbar-more-actions button'));
+		assert.equal(toolbar.getActionAnchor('group'), anchor!());
+		width = 80;
+		toolbar.relayout();
+		assert.equal(toolbar.hasOverflow(), false);
+		assert.equal(anchor!(), undefined);
+		assert.equal(toolbar.getActionAnchor('group'), toolbar.getItemElement(1)!.querySelector('button'));
+	} finally { dom.window.close(); }
+});
+
+test('refreshing overflowed actions keeps focus on More while the same controls still fit', () => {
+	const dom = new JSDOM('<body></body>');
+	try {
+		dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 24 }) as DOMRect;
+		using toolbar = new ToolBar(dom.window.document.body, {
+			contextMenuProvider: new TestContextMenuProvider(),
+			responsiveBehavior: { enabled: true, getAvailableWidth: () => 48 },
+		});
+		toolbar.setActions(['one', 'two', 'three'].map(action));
+		const more = toolbar.getOverflowAnchor()!;
+		more.focus();
+		assert.equal(dom.window.document.activeElement, more);
+		toolbar.setActions(['one', 'two', 'four'].map(action));
+		assert.equal(toolbar.getOverflowAnchor(), more);
+		assert.equal(dom.window.document.activeElement, more);
+	} finally { dom.window.close(); }
+});
+
+test('pressing More keeps its original menu snapshot when actions change before click', async () => {
+	const dom = new JSDOM('<body></body>');
+	try {
+		const provider = new TestContextMenuProvider();
+		using toolbar = new ToolBar(dom.window.document.body, { contextMenuProvider: provider });
+		toolbar.setActions([action('original')], [action('before')]);
+		const more = toolbar.getOverflowAnchor()!;
+		more.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0, isPrimary: true }));
+		toolbar.setActions([action('replacement')], [action('after')]);
+		more.click();
+		assert.equal(toolbar.getItemAction(0)?.id, 'original');
+		assert.equal(provider.lastOptions!.getActions()[0].id, 'before');
+		provider.lastOptions!.onHide?.(true);
+		await Promise.resolve();
+		assert.equal(toolbar.getItemAction(0)?.id, 'replacement');
+		toolbar.getOverflowAnchor()!.click();
+		assert.equal(provider.lastOptions!.getActions()[0].id, 'after');
+		provider.lastOptions!.onHide?.(true);
+	} finally { dom.window.close(); }
+});
+
+test('start overflow respects per-item minima, the compact gate and an unreserved minimum', () => {
+	const dom = new JSDOM('<body></body>');
+	try {
+		let width = 90;
+		let compact = false;
+		const provider = new TestContextMenuProvider();
+		dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+			return { width: this.dataset.actionId === 'ash.toolbar.moreActions' ? 20 : 65 } as DOMRect;
+		};
+		using toolbar = new ToolBar(dom.window.document.body, {
+			contextMenuProvider: provider,
+			responsiveBehavior: {
+				enabled: true, kind: 'all', overflowFrom: 'start', allowOverflow: () => compact,
+				minItems: 1, reserveMinWidth: false, getAvailableWidth: () => width,
+				getActionMinWidth: item => item.id === 'keep' ? 30 : 20,
+			},
+		});
+		const ids = () => Array.from({ length: toolbar.getItemsLength() }, (_, i) => toolbar.getItemAction(i)?.id);
+		toolbar.setActions(['one', 'two', 'three', 'keep'].map(action));
+		assert.equal(toolbar.hasOverflow(), false);
+		width = 70;
+		toolbar.relayout();
+		assert.equal(toolbar.hasOverflow(), false);
+		compact = true;
+		toolbar.relayout();
+		assert.deepEqual(ids(), ['three', 'keep', 'ash.toolbar.moreActions']);
+		toolbar.getOverflowAnchor()!.click();
+		assert.deepEqual(provider.lastOptions!.getActions().map(item => item.id), ['one', 'two']);
+		provider.lastOptions!.onHide?.(true);
+		width = 49;
+		toolbar.relayout();
+		assert.deepEqual(ids(), ['ash.toolbar.moreActions']);
+		width = 50;
+		toolbar.relayout();
+		assert.deepEqual(ids(), ['keep', 'ash.toolbar.moreActions']);
+		width = 90;
+		toolbar.relayout();
+		assert.deepEqual(ids(), ['one', 'two', 'three', 'keep']);
+	} finally { dom.window.close(); }
+});
+
+test('only the last primary shrinks and reserved width is released on disposal', () => {
+	const dom = new JSDOM('<body style="min-width: 9px"></body>');
+	try {
+		let width = 80;
+		const host = dom.window.document.body;
+		dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+			return { width: this.dataset.actionId === 'ash.toolbar.moreActions' ? 20 : 60 } as DOMRect;
+		};
+		using toolbar = new ToolBar(host, {
+			contextMenuProvider: new TestContextMenuProvider(),
+			responsiveBehavior: { enabled: true, kind: 'last', minItems: 1, getAvailableWidth: () => width },
+		});
+		toolbar.setActions([action('one'), action('two')]);
+		assert.equal(toolbar.hasOverflow(), false);
+		assert.equal(toolbar.getItemElement(0)!.classList.contains('ash-toolbar-shrinkable'), false);
+		assert.equal(toolbar.getItemElement(1)!.classList.contains('ash-toolbar-shrinkable'), true);
+		width = 15;
+		toolbar.relayout();
+		assert.equal(toolbar.hasOverflow(), true);
+		assert.equal(toolbar.getItemAction(0)?.id, 'one');
+		assert.equal(host.style.minWidth, '40px');
+		assert.equal(toolbar.getItemElement(0)!.classList.contains('ash-toolbar-shrinkable'), true);
+		toolbar.dispose();
+		assert.equal(host.style.minWidth, '9px');
+	} finally { dom.window.close(); }
+});
+
+test('style-hidden actions consume no gap and More replaces an adjacent separator at the exact boundary', () => {
+	const dom = new JSDOM('<body></body>');
+	try {
+		let width = 68;
+		const host = dom.window.document.body;
+		host.innerHTML = '<style>[data-action-id="invisible"] { display: none; }</style>';
+		dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+			return { width: this.dataset.actionId === 'invisible' ? 0 : 20 } as DOMRect;
+		};
+		using toolbar = new ToolBar(host, {
+			contextMenuProvider: new TestContextMenuProvider(),
+			getSecondaryActionsPosition: actions => actions.findIndex(item => item.id === 'ask'),
+			responsiveBehavior: { enabled: true, getAvailableWidth: () => width, overflowsLast: item => item.id === 'ask' },
+		});
+		toolbar.element.style.columnGap = '4px';
+		toolbar.setActions([action('edit'), action('invisible'), new Separator(), action('ask')], [action('other')]);
+		assert.deepEqual([...toolbar.element.children].map(item => item.getAttribute('data-action-id')),
+			['edit', 'invisible', 'ash.toolbar.moreActions', 'ask']);
+		width = 67;
+		toolbar.relayout();
+		assert.equal(toolbar.getItemAction(0)?.id, 'invisible');
+		assert.equal(toolbar.getItemAction(1)?.id, 'ash.toolbar.moreActions');
+		assert.equal(toolbar.getItemAction(2)?.id, 'ask');
+		width = 68;
+		toolbar.relayout();
+		assert.equal(toolbar.getItemAction(0)?.id, 'edit');
+	} finally { dom.window.close(); }
+});
+
 class TestContextMenuProvider implements IContextMenuProvider {
 	lastOptions: IContextMenuDelegate | undefined;
 
@@ -507,6 +685,39 @@ function managedHover(): IManagedHover {
 
 suite('ToolBar browser foundation', () => {
 	const browser = useBrowserTests();
+	test('compresses labels before overflow and supports keyboard customization from More', async () => {
+		const { page } = browser;
+		await page.goto('/button.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const host = page.locator('#customizable-toolbar');
+		const first = host.getByRole('button', { name: 'First command', exact: true });
+		const second = host.getByRole('button', { name: 'Second command', exact: true });
+		const more = host.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(first).toBeVisible();
+		await expect(second).toBeVisible();
+		const natural = await second.evaluate(button => button.getBoundingClientRect().width);
+		await host.evaluate(element => { element.style.width = '136px'; });
+		await expect(second).toBeVisible();
+		await expect.poll(() => second.evaluate(button => button.getBoundingClientRect().width)).toBeLessThan(natural);
+		await expect(more).toHaveCount(0);
+		await second.focus();
+		await host.evaluate(element => { element.style.width = '100px'; });
+		await expect(more).toBeFocused();
+		await expect(second).toHaveCount(0);
+		await host.evaluate(element => { element.style.width = '360px'; });
+		await expect(second).toBeVisible();
+		await first.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Hide First command', exact: true }).click();
+		await expect(first).toHaveCount(0);
+		await expect(more).toBeVisible();
+		await more.focus();
+		await page.keyboard.press('Shift+F10');
+		await expect(page.getByRole('menuitemcheckbox', { name: 'First command' })).not.toBeChecked();
+		await page.getByRole('menuitem', { name: 'Reset Menu', exact: true }).click();
+		await expect(first).toBeVisible();
+		await expect(more).toHaveCount(0);
+	});
+
 	test('standard action items mix a visible icon-and-text caption with icon-only actions in one toolbar', async () => {
 		const { page } = browser;
 		await page.goto('/button.html');

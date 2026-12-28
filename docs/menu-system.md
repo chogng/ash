@@ -355,10 +355,22 @@ revision, intentional differences and coverage of keyboard and pointer behavior.
 
 ### 当前限制
 
-1. `MenuId` 的 owner 目前主要依赖静态定义和命名，没有独立 catalog。新增槽位时必须由
-   实际消费它的 host/domain 拥有并导出。
-2. `WorkbenchToolBar` 当前只拥有 platform action representation 适配；VS Code 中的 action
-   隐藏、配置快捷键、遥测和复杂 overflow 策略尚未实现，不能描述为当前能力。
+`MenuId` 的 owner 目前主要依赖静态定义和命名，没有独立 catalog。新增槽位时必须由
+实际消费它的 host/domain 拥有并导出。
+
+### Toolbar customization
+
+Opt in with `hiddenItemStrategy` on a persistent toolbar. The default, `NoHide`, leaves transient controls alone. `RenderInSecondaryGroup` moves hidden commands to More Actions. `Ignore` removes them and protects the last route to customization. Use `alwaysShownItems` for mandatory controls. A submenu can also declare `isAlwaysShown`.
+
+The menu service records exceptions to `isHiddenByDefault` per profile, source menu and command or submenu ID. Reset Menu restores the source menus of inlined actions too. Temporary overflow never writes a preference.
+
+Use `overflowBehavior.maxItems` to cap the primary group before measuring available width. Exempt commands count toward the cap and stay in the group. Pinned trailing controls have their own slots. For width-based overflow, see the [toolbar layout guide](../src/ash/base/browser/ui/toolbar/toolbar.design.md).
+
+Set `configureKeybinding` to expose the keyboard shortcuts editor when available. Right-click, the Context Menu key and Shift+F10 use the same actions. Supply `contextMenu` for registered groups or `getContextMenuActions` for host-specific actions. Manual toolbars receive the corresponding services through options.
+
+Set `telemetrySource` to a static location name to record registered commands through the telemetry service. Instance action IDs can contain resource names and are excluded.
+
+Menu-backed toolbars publish `onDidChangeMenuItems` after applying the latest pending update. An open dropdown or an active pointer gesture retains its original controls and menu until dismissal or activation. Hosts can call `refresh()` to flush an optional debounce delay.
 
 ## 扩展原则
 

@@ -14,7 +14,7 @@ import type { ILanguageFeaturesService } from '../../../../editor/common/service
 import { OutlineModel } from '../../../../editor/contrib/documentSymbols/browser/outlineModel.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { HiddenItemStrategy, MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { type IMenuService, MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -144,6 +144,8 @@ export class EditorHeaderControl extends Disposable {
 				viewOptions.menuIds?.editorActions ?? MenuId.EditorTitle,
 				{
 					contextMenuProvider: actions.contextMenuProvider,
+					hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
+					configureKeybinding: true,
 					ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
 					highlightToggledItems: true,
 					hoverAnchorPosition: AnchorPosition.Below,

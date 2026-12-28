@@ -12,7 +12,7 @@ import { ITerminalProcessService, TerminalLocation, type IShellLaunchConfig } fr
 import { terminalProfileIcon } from './terminalIcon.js';
 import { type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { HiddenItemStrategy, MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { MenuItemAction } from '../../../../platform/actions/common/actions.js';
@@ -380,6 +380,8 @@ export class TerminalTitleActions extends Disposable {
 			container,
 			MenuId.TerminalTitle,
 			{
+				hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
+				configureKeybinding: true,
 				ariaLabel: localize('terminal.title.actions', 'Terminal actions'),
 				contextKeyService,
 				highlightToggledItems: true,

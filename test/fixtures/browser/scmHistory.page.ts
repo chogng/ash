@@ -42,7 +42,7 @@ import { IProgressService } from '../../../src/ash/platform/progress/common/prog
 import { SCMHistoryViewPane } from '../../../src/ash/workbench/contrib/scm/browser/scmHistoryViewPane.js';
 import { ViewPane, ViewPaneShowActions, type IViewPaneOptions } from '../../../src/ash/workbench/browser/parts/views/viewPane.js';
 import { ViewPaneContainer } from '../../../src/ash/workbench/browser/parts/views/viewPaneContainer.js';
-import { ViewContainerLocation, WorkbenchViewRegistry } from '../../../src/ash/workbench/common/views.js';
+import { IViewDescriptorService, ViewContainerLocation, WorkbenchViewRegistry } from '../../../src/ash/workbench/common/views.js';
 import { ViewDescriptorService } from '../../../src/ash/workbench/services/views/browser/viewDescriptorService.js';
 import { SCMViewService } from '../../../src/ash/workbench/contrib/scm/browser/scmViewService.js';
 import { SCMService } from '../../../src/ash/workbench/contrib/scm/common/scmService.js';
@@ -164,6 +164,7 @@ if (new URLSearchParams(location.search).has('headerActions')) {
 	resources.add(registry.registerViews(viewContainer.id, ['default', 'always'].map(id => ({ id, title: id, ctorDescriptor: new SyncDescriptor(HeaderActionsPane) }))));
 }
 const descriptors = resources.add(services.createInstance(ViewDescriptorService, { registry }));
+dependencies.registerInstance(IViewDescriptorService, descriptors);
 const panes = resources.add(services.createInstance(ViewPaneContainer, root, {
 	viewContainer, model: descriptors.getViewContainerModel(viewContainer.id)!,
 }));

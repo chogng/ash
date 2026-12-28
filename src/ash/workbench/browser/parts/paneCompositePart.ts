@@ -1,3 +1,4 @@
+import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IActivityService } from '../../services/activity/common/activity.js';
 import { Separator } from '../../../base/common/actions.js';
@@ -142,7 +143,7 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 		compositeActions.className = 'ash-pane-composite-title-view-actions';
 		this.titleActionsSlotDomNode.insertBefore(compositeActions, this.viewTitleActionsDomNode);
 		const contextMenus = options.titleActions?.contextMenuProvider ?? options.compositeBarContextMenuProvider;
-		if (contextMenus) this.createCompositeToolBar(compositeActions, contextMenus, ariaLabel);
+		if (contextMenus) this.createCompositeToolBar(compositeActions, contextMenus, ariaLabel, instantiationService.getOptional(ICommandService));
 
 		if (options.titleActions) {
 			const actions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar,

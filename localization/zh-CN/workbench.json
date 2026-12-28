@@ -576,6 +576,8 @@
     "clipboard.retry": "重试",
     "clipboard.learnMore": "了解详情",
     "views": "视图",
+    "toolbar.hide": "隐藏{0}",
+    "toolbar.resetMenu": "重置菜单",
     "toolbar.moreActions": "更多操作",
     "contextkey.unterminatedString": "字符串未结束。",
     "contextkey.unterminatedRegex": "正则表达式未结束。",

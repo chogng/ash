@@ -109,6 +109,7 @@ export class CanvasEditorWidget extends Disposable {
 			getActionsContext: () => this,
 		}));
 		const context: CanvasEditorContributionContext = {
+			getToolAnchor: id => this.toolbar.actions.getActionAnchor(id),
 			ownerDocument,
 			editorDomNode: this.domNode,
 			canvasDomNode: this.canvas.domNode,

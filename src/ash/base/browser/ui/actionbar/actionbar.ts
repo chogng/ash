@@ -93,7 +93,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private readonly pointerActivation = this._register(new MutableDisposable<DisposableStore>());
 	private readonly appliedPendingActions = this._register(new Emitter<void>());
 	readonly onDidApplyPendingActions = this.appliedPendingActions.event;
-	private pendingActions: { readonly actions: readonly IAction[]; readonly update: boolean; } | undefined;
+	private pendingActions: (() => void) | undefined;
 	private readonly actionViewItemProvider: ActionViewItemProvider | undefined;
 	private actionViewItemOptions: ActionViewItemOptions;
 	private readonly tabEachAction: boolean;
@@ -249,7 +249,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 	}
 
 	setActions(actions: readonly IAction[], options?: { readonly retainOpenDropdowns?: boolean; }): void {
-		if (this.isDisposed || this.deferActions(actions, false, options?.retainOpenDropdowns)) return;
+		if (this.deferActions(() => this.setActions(actions, options), options?.retainOpenDropdowns ? actions : undefined)) return;
 		if (this.draggingEntry && !actions.includes(this.draggingEntry.action)) this.endDrag();
 		const activeElement = getActiveElement(this.domNode.ownerDocument);
 		const focusedEntry = this.entries.find(({ container }) => container.contains(activeElement));
@@ -318,7 +318,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	/** Updates retained action slots when menu structure and ordering are stable. */
 	updateActions(actions: readonly IAction[]): void {
-		if (this.isDisposed || this.deferActions(actions, true)) return;
+		if (this.deferActions(() => this.updateActions(actions))) return;
 		if (!this.hasMatchingStructure(actions)) {
 			this.setActions(actions);
 			return;
@@ -540,9 +540,15 @@ export class ActionBar extends Disposable implements IActionRunner {
 	/** The mounted items still belong to an active pointer gesture or dropdown. */
 	get hasPendingActions(): boolean { return !!this.pendingActions; }
 
-	private deferActions(actions: readonly IAction[], update: boolean, retainOpenDropdowns = false): boolean {
+	/** Keep the entire toolbar snapshot together until the active gesture or menu has finished. */
+	runWhenIdle(update: () => void): void {
+		if (!this.deferActions(update)) update();
+	}
+
+	private deferActions(apply: () => void, actions?: readonly IAction[]): boolean {
+		if (this.isDisposed) return true;
 		// A caller can update siblings of an open dropdown whose action identity is retained.
-		const canRetainDropdowns = retainOpenDropdowns && [...this.visibleDropdowns].every(item => {
+		const canRetainDropdowns = actions && [...this.visibleDropdowns].every(item => {
 			const entry = this.entries.find(candidate => candidate.item === item);
 			return entry && actions.filter(action => action === entry.action).length === 1
 				&& this.entries.filter(candidate => candidate.action === entry.action).length === 1;
@@ -550,7 +556,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		if (this.pointerActivation.value || (this.visibleDropdowns.size > 0 && !canRetainDropdowns)) {
 			// Entry disposal cancels its popup, including a native OS menu. Keep the
 			// displayed action snapshot alive until dismissal and retain only the latest update.
-			this.pendingActions = { actions, update };
+			this.pendingActions = apply;
 			return true;
 		}
 		this.pendingActions = undefined;
@@ -577,8 +583,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 			const pending = this.pendingActions;
 			if (!pending) return;
 			this.pendingActions = undefined;
-			if (pending.update) this.updateActions(pending.actions);
-			else this.setActions(pending.actions);
+			pending();
 			this.appliedPendingActions.fire();
 		});
 	}

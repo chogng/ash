@@ -39,7 +39,17 @@ import {
 	type KeybindingSource,
 } from '../../keybinding/common/keybindingsRegistry.js';
 
+export interface IMenuItemHide {
+	readonly menuId: MenuId;
+	readonly id: string;
+	readonly isHidden: boolean;
+	readonly isModifiedFromDefault: boolean;
+	setHidden(hidden: boolean): void;
+	reset(): void;
+}
+
 export interface IMenuItem {
+	readonly isHiddenByDefault?: boolean;
 	readonly command: ICommandAction;
 	readonly alt?: ICommandAction;
 	/** Key for this menu placement, independent of the command's keybindings. */
@@ -50,6 +60,8 @@ export interface IMenuItem {
 }
 
 export interface ISubmenuItem {
+	readonly isHiddenByDefault?: boolean;
+	readonly isAlwaysShown?: boolean;
 	/** Render the first submenu action as the primary trigger beside its action menu. */
 	readonly isSplitButton?: boolean | {
 		readonly excludePrimaryActionFromDropdown: boolean;
@@ -274,6 +286,8 @@ export interface IMenu extends IDisposable {
 }
 
 export interface IMenuService {
+	resetHiddenStates?(menuIds?: readonly MenuId[]): void;
+
 	createMenu(
 		id: MenuId,
 		contextKeyService?: IContextKeyService,
@@ -308,6 +322,7 @@ export class MenuItemAction implements IAction {
 		contextKeyService: IContextKeyService,
 		commandService: ICommandService,
 		readonly menuShortcut?: string,
+		readonly hideActions?: IMenuItemHide,
 	) {
 		this.options = options;
 		this.commandService = commandService;
@@ -356,6 +371,7 @@ export class SubmenuItemAction extends SubmenuAction {
 	constructor(
 		readonly item: ISubmenuItem,
 		actions: readonly IAction[],
+		readonly hideActions?: IMenuItemHide,
 	) {
 		super(`submenu.${item.submenu.id}`, commandActionLabel(item.title), actions, item.icon);
 		this.tooltip = item.icon ? this.label : '';
@@ -448,6 +464,7 @@ export function registerAction2(
 				item: {
 					command: action.desc,
 					menuShortcut: placement.menuShortcut,
+					...(placement.isHiddenByDefault ? { isHiddenByDefault: true } : {}),
 					when: placement.when,
 					group: placement.group,
 					order: placement.order,

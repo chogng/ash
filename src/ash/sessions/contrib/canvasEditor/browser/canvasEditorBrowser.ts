@@ -120,6 +120,7 @@ export interface ICanvasEditorExtensions extends IDisposable {
 }
 
 export interface CanvasEditorContributionContext {
+	getToolAnchor(id: string): HTMLElement | undefined;
 	readonly ownerDocument: Document;
 	readonly editorDomNode: HTMLElement;
 	readonly canvasDomNode: HTMLElement;

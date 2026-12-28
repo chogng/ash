@@ -765,6 +765,7 @@
 		"--ash-toggle-active-border",
 		"--ash-toggle-active-foreground",
 		"--ash-toolbar-icon-font-size",
+		"--ash-toolbar-min-width",
 		"--ash-tree-sticky-background",
 		"--ash-z-index-context-view",
 		"--ash-z-index-quick-input",

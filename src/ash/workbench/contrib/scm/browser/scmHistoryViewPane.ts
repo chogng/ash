@@ -23,7 +23,7 @@ import { ResourceTree, type IResourceNode } from '../../../../base/common/resour
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { HiddenItemStrategy, MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { getActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
@@ -413,9 +413,13 @@ export class SCMHistoryViewPane extends ViewPane {
 			this.headerActionsElement,
 			MenuId.SCMHistoryTitle,
 			{
+				hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
+				configureKeybinding: true,
 				ariaLabel: localize('scm.history.actions', 'History actions'), menuOptions: { arg: this },
 				responsiveBehavior: {
 					enabled: true,
+					kind: 'all',
+					getActionMinWidth: action => action.id === 'workbench.scm.action.graph.pickHistoryItemRefs' ? 48 : 24,
 					observedElement: this.headerElement,
 					// Keep the collapse control and a readable title beside the operation strip.
 					getAvailableWidth: () => Math.max(0, this.headerElement.clientWidth - 64),

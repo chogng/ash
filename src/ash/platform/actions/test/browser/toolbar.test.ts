@@ -1,3 +1,13 @@
+import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
+import { ContextKeyService } from '../../../contextkey/browser/contextKeyService.js';
+import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
+import { CommandsRegistry } from '../../../commands/common/commands.js';
+import { CommandService } from '../../../../workbench/services/commands/common/commandService.js';
+import { NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
+import { BrowserStorageService } from '../../../../workbench/services/storage/browser/storageService.js';
+import { MenuId, MenusRegistry, type MenuItemAction } from '../../common/actions.js';
+import { MenuService } from '../../common/menuService.js';
+import { HiddenItemStrategy, MenuWorkbenchToolBar, WorkbenchToolBar } from '../../browser/toolbar.js';
 import { createTestMenuToolbarServices } from './testMenuToolbarServices.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { ContextKeyExpr } from '../../../contextkey/common/contextkey.js';
@@ -1021,3 +1031,233 @@ function testAction(id: string, run: () => unknown = () => undefined) {
 		run,
 	};
 }
+
+suite('Toolbar customization and refresh', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('notifies once after a deferred refresh has actually removed the final actions', async () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using contexts = new ContextKeyService();
+			using scope = new InstantiationService();
+			using commands = new CommandService(scope);
+			const menus = new MenuService(commands, contexts);
+			let popup: IContextMenuDelegate | undefined;
+			using services = createTestMenuToolbarServices(menus, { showContextMenu: menu => { popup = menu; } });
+			const id = MenuId.for('test.toolbar.pendingChange');
+			const when = ContextKeyExpr.has('fixture.visible');
+			contexts.setContext('fixture.visible', true);
+			using entries = MenusRegistry.appendMenuItems([
+				{ id, item: { command: { id: 'primary', title: 'Primary' }, group: 'navigation', when } },
+				{ id, item: { command: { id: 'secondary', title: 'Secondary' }, when } },
+			]);
+			using toolbar = services.createInstance(MenuWorkbenchToolBar, dom.window.document.body, id, undefined);
+			const seen: number[] = [];
+			using listener = toolbar.onDidChangeMenuItems(() => seen.push(toolbar.getItemsLength()));
+			toolbar.getOverflowAnchor()!.click();
+			assert.equal(toolbar.isDropdownVisible, true);
+			contexts.setContext('fixture.visible', false);
+			toolbar.refresh();
+			assert.equal(toolbar.element.hidden, false);
+			assert.equal(toolbar.getItemsLength(), 2);
+			assert.deepEqual(seen, []);
+			popup!.onHide?.(true);
+			await Promise.resolve();
+			assert.deepEqual(seen, [0]);
+			assert.equal(toolbar.element.hidden, true);
+			assert.equal(toolbar.isEmpty(), true);
+		} finally { dom.window.close(); }
+	});
+
+	test('keyboard and pointer menus configure shortcuts and persist visibility only for the source menu', async () => {
+		const dom = new JSDOM('<body></body>', { url: 'https://example.test/' });
+		try {
+			using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'toolbar', flushInterval: 0 });
+			using contexts = new ContextKeyService();
+			using scope = new InstantiationService();
+			using commands = new CommandService(scope);
+			const menus = new MenuService(commands, contexts, storage);
+			const queries: unknown[] = [];
+			using command = CommandsRegistry.register('workbench.action.openKeyboardShortcuts', (_accessor, query) => { queries.push(query); });
+			let popup: IContextMenuDelegate | undefined;
+			using services = createTestMenuToolbarServices(menus, { showContextMenu: menu => { popup = menu; } });
+			const id = MenuId.for('test.toolbar.personalize');
+			const child = MenuId.for('test.toolbar.personalize.child');
+			const extra = MenuId.for('test.toolbar.personalize.context');
+			const item = { command: { id: 'copy', title: 'Copy' }, group: 'navigation' };
+			using entries = MenusRegistry.appendMenuItems([
+				{ id, item: { ...item, order: 1 } },
+				{ id, item: { submenu: child, title: 'Tools', group: 'navigation', order: 2 } },
+				{ id: child, item: { command: { id: 'format', title: 'Format' }, isHiddenByDefault: true } },
+				{ id: extra, item: { ...item, group: 'navigation' } },
+			]);
+			using toolbar = services.createInstance(MenuWorkbenchToolBar, dom.window.document.body, id, {
+				commandService: commands, configureKeybinding: true, contextMenu: extra,
+				hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
+				toolbarOptions: { shouldInlineSubmenu: () => true },
+			});
+			const open = () => {
+				const button = toolbar.getItemElement(0)!.querySelector('button')!;
+				const event = new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 31 });
+				button.dispatchEvent(event);
+				assert.equal(event.defaultPrevented, true);
+				return popup!.getActions();
+			};
+			assert.equal(toolbar.hasPrimaryAction('copy'), true);
+			assert.equal(toolbar.hasPrimaryAction('format'), false);
+			const button = toolbar.getItemElement(0)!.querySelector('button')!;
+			button.focus();
+			button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+			assert.equal(popup!.getAnchor(), button);
+			assert.equal(popup!.autoSelectFirstItem, true);
+			assert.equal(popup!.getActions()[0].id, 'copy');
+			await popup!.getActions().find(item => item.id === 'configureKeybinding/copy')!.run();
+			assert.deepEqual(queries, ['@command:copy']);
+			assert.equal(open().some(action => action.id === 'resetThisMenu'), false);
+			open().find(action => action.label === 'Format')!.run();
+			assert.equal(toolbar.hasPrimaryAction('format'), true);
+			open().find(action => action.label === 'Hide Copy')!.run();
+			assert.equal(toolbar.hasPrimaryAction('copy'), false);
+			toolbar.getOverflowAnchor()!.click();
+			assert.deepEqual(popup!.getActions().map(action => action.id), ['copy']);
+			popup!.onHide?.(true);
+			const restored = new MenuService(commands, contexts, storage);
+			const hidden = (menu: MenuId) => (restored.getMenuActions(menu)[0][1][0] as MenuItemAction).hideActions!.isHidden;
+			assert.equal(hidden(id), true);
+			assert.equal(hidden(extra), false);
+			assert.equal(hidden(child), false);
+			open().find(action => action.id === 'resetThisMenu')!.run();
+			assert.equal(hidden(id), false);
+			assert.equal(hidden(child), true);
+			assert.equal(toolbar.hasPrimaryAction('copy'), true);
+			assert.equal(toolbar.hasPrimaryAction('format'), false);
+		} finally { dom.window.close(); }
+	});
+
+	test('Ignore protects the last optional item until an always-shown control is present', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using contexts = new ContextKeyService();
+			using scope = new InstantiationService();
+			using commands = new CommandService(scope);
+			const menus = new MenuService(commands, contexts);
+			let popup: IContextMenuDelegate | undefined;
+			using services = createTestMenuToolbarServices(menus, { showContextMenu: menu => { popup = menu; } });
+			const id = MenuId.for('test.toolbar.ignore');
+			using item = MenusRegistry.appendMenuItem(id, { command: { id: 'one', title: 'One' }, group: 'navigation', order: 1 });
+			using toolbar = services.createInstance(MenuWorkbenchToolBar, dom.window.document.body, id, {
+				alwaysShownItems: ['pinned'], hiddenItemStrategy: HiddenItemStrategy.Ignore,
+			});
+			const menu = () => {
+				toolbar.element.querySelector('button')!.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true }));
+				return popup!.getActions();
+			};
+			assert.equal(menu().find(item => item.label === 'One')!.enabled, false);
+			using pinned = MenusRegistry.appendMenuItem(id, { command: { id: 'pinned', title: 'Pinned' }, isHiddenByDefault: true, group: 'navigation', order: 2 });
+			assert.equal(menu().find(item => item.label === 'One')!.enabled, true);
+			menu().find(item => item.label === 'One')!.run();
+			assert.equal(toolbar.getItemsLength(), 1);
+			assert.equal(toolbar.getItemAction(0)?.id, 'pinned');
+			assert.equal(menu().some(item => item.label.includes('Pinned')), false);
+			menu().find(item => item.label === 'One')!.run();
+			assert.equal(toolbar.getItemsLength(), 2);
+		} finally { dom.window.close(); }
+	});
+
+	test('an explicit refresh flushes pending menu changes once, including structural edits', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using contexts = new ContextKeyService();
+			using scope = new InstantiationService();
+			using commands = new CommandService(scope);
+			const menus = new MenuService(commands, contexts);
+			using services = createTestMenuToolbarServices(menus, { showContextMenu() { } });
+			const id = MenuId.for('test.toolbar.debounce');
+			using toolbar = services.createInstance(MenuWorkbenchToolBar, dom.window.document.body, id, { eventDebounceDelay: 1000 });
+			const seen: number[] = [];
+			using listener = toolbar.onDidChangeMenuItems(() => seen.push(toolbar.getItemsLength()));
+			using first = MenusRegistry.appendMenuItem(id, { command: { id: 'a', title: 'A' }, group: 'navigation' });
+			using second = MenusRegistry.appendMenuItem(id, { command: { id: 'b', title: 'B' }, group: 'navigation' });
+			assert.equal(toolbar.isEmpty(), true);
+			assert.deepEqual(seen, []);
+			toolbar.refresh();
+			assert.equal(toolbar.isEmpty(), false);
+			toolbar.refresh();
+			assert.deepEqual(seen, [2]);
+		} finally { dom.window.close(); }
+	});
+
+	test('only reports registered commands when the host provides a telemetry source', async () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			const events: unknown[] = [];
+			const telemetryService = new NullTelemetryServiceShape();
+			telemetryService.publicLog2 = (name, data) => { events.push([name, data]); };
+			using command = CommandsRegistry.register('toolbar.test.run', () => undefined);
+			const actions = [testAction('toolbar.test.run'), testAction('instance/filename')];
+			const provider = { showContextMenu() { } };
+			using plain = new WorkbenchToolBar(dom.window.document.body, provider, { telemetryService });
+			using tracked = new WorkbenchToolBar(dom.window.document.body, provider, { telemetryService, telemetrySource: 'toolbarTest' });
+			plain.setActions(actions);
+			tracked.setActions(actions);
+			await plain.actionRunner.run(actions[0]);
+			await tracked.actionRunner.run(actions[1]);
+			assert.deepEqual(events, []);
+			await tracked.actionRunner.run(actions[0]);
+			assert.deepEqual(events, [['workbenchActionExecuted', { id: 'toolbar.test.run', from: 'toolbarTest' }]]);
+		} finally { dom.window.close(); }
+	});
+
+	test('manual toolbars reapply visibility and preserve the host menu, while NoHide ignores preferences', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using contexts = new ContextKeyService();
+			using scope = new InstantiationService();
+			using commands = new CommandService(scope);
+			const menus = new MenuService(commands, contexts);
+			const id = MenuId.for('test.toolbar.manual');
+			using item = MenusRegistry.appendMenuItem(id, { command: { id: 'run', title: 'Run' } });
+			const primary = menus.getMenuActions(id)[0][1];
+			let popup: IContextMenuDelegate | undefined;
+			const provider = { showContextMenu: (menu: IContextMenuDelegate) => { popup = menu; } };
+			using toolbar = new WorkbenchToolBar(dom.window.document.body, provider, {
+				hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
+				getContextMenuActions: () => [testAction('host')],
+			});
+			const open = () => {
+				toolbar.element.querySelector('button')!.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true }));
+				return popup!.getActions();
+			};
+			toolbar.setActions(primary);
+			assert.equal(toolbar.getItemAction(0)?.id, 'run');
+			assert.equal(open().at(-1)?.id, 'host');
+			open().find(action => action.label === 'Hide Run')!.run();
+			assert.equal(toolbar.hasPrimaryAction('run'), false);
+			assert.ok(toolbar.getOverflowAnchor());
+			assert.equal(toolbar.getActionAnchor('run'), toolbar.getOverflowAnchor());
+			using plain = new WorkbenchToolBar(dom.window.document.body, provider, { hiddenItemStrategy: HiddenItemStrategy.NoHide });
+			plain.setActions(primary);
+			assert.equal(plain.getItemAction(0)?.id, 'run');
+			open().find(action => action.id === 'resetThisMenu')!.run();
+			assert.equal(toolbar.getItemAction(0)?.id, 'run');
+			assert.equal(toolbar.hasOverflow(), false);
+		} finally { dom.window.close(); }
+	});
+
+	test('the item cap preserves exempt buttons, menu order and fixed trailing controls', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			let popup: IContextMenuDelegate | undefined;
+			using toolbar = new WorkbenchToolBar(dom.window.document.body, { showContextMenu: menu => { popup = menu; } }, {
+				overflowBehavior: { maxItems: 2, exempted: ['keep'] },
+			});
+			toolbar.setActions([testAction('a'), testAction('b'), new Separator(), testAction('c'), testAction('keep')],
+				[testAction('secondary')], [testAction('pinned')]);
+			assert.deepEqual(Array.from({ length: toolbar.getItemsLength() }, (_, index) => toolbar.getItemAction(index)?.id),
+				['a', Separator.ID, 'keep', 'ash.toolbar.moreActions', 'pinned']);
+			toolbar.getOverflowAnchor()!.click();
+			assert.deepEqual(popup!.getActions().map(item => item.id), ['b', Separator.ID, 'c', Separator.ID, 'secondary']);
+			popup!.onHide?.(true);
+		} finally { dom.window.close(); }
+	});
+});

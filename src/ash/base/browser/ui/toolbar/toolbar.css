@@ -10,6 +10,23 @@
 	flex-shrink: 0;
 }
 
+.ash-toolbar-responsive > .ash-action-view-item.ash-toolbar-shrinkable {
+	min-width: var(--ash-toolbar-min-width);
+	flex-shrink: 1;
+}
+
+.ash-toolbar-shrinkable > .ash-button {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.ash-toolbar-shrinkable .ash-icon-label-container {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .ash-toolbar + .ash-toolbar {
 	margin-left: var(--ash-toolbar-itemGap);
 }

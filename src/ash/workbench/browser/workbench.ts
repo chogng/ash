@@ -1087,7 +1087,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IKeybindingService, keybindings);
 		const keybindingsReady = keybindings.initialize().catch(error => { notificationService.warn(localize({ bundle: 'ash', key: 'keybindings.invalid' }, 'Could not load keybindings.json: {0}', getErrorMessage(error))); });
 		services.registerInstance(IKeyboardShortcutTroubleshootingService, keybindings);
-		const menus = new MenuService(commandService, contextKeys);
+		const menus = new MenuService(commandService, contextKeys, services.get(IStorageService));
 		services.registerInstance(IMenuService, menus);
 		const contextViews = this._register(new BrowserContextViewService(layoutService.activeContainer, layoutService));
 		services.registerInstance(IContextViewService, contextViews);

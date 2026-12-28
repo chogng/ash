@@ -11,7 +11,7 @@ import { localize, setNlsMessages } from '../../../../nls.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../platform/actions/common/menuService.js';
 import { ButtonActionViewItem } from '../../../browser/ui/actionbar/actionViewItems.js';
-import { WorkbenchToolBar, MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { HiddenItemStrategy, WorkbenchToolBar, MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
@@ -133,6 +133,16 @@ resources.add(MenusRegistry.appendMenuItem(newMenu, {
 }));
 const toolbarServices = resources.add(createTestMenuToolbarServices(menuService, menus, services));
 resources.add(toolbarServices.createInstance(MenuWorkbenchToolBar, document.querySelector('#default-toolbar')!, titleMenu, undefined));
+const customMenu = MenuId.for('test.button.customizable');
+resources.add(MenusRegistry.appendMenuItems([
+	{ id: customMenu, item: { command: { id: 'first', title: 'First command' }, group: 'navigation', order: 1 } },
+	{ id: customMenu, item: { command: { id: 'second', title: 'Second command' }, group: 'navigation', order: 2 } },
+]));
+resources.add(toolbarServices.createInstance(MenuWorkbenchToolBar, document.querySelector('#customizable-toolbar')!, customMenu, {
+	ariaLabel: 'Customizable actions',
+	hiddenItemStrategy: HiddenItemStrategy.RenderInSecondaryGroup,
+	responsiveBehavior: { enabled: true, kind: 'all', actionMinWidth: 60 },
+}));
 window.ashButtonIntegration = {
 	theme: id => theme.setColorTheme(themes[id as keyof typeof themes]),
 	disable: () => { button.enabled = false; },

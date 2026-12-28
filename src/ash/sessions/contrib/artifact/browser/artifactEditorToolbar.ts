@@ -109,7 +109,7 @@ export class ArtifactEditorToolbar extends Disposable {
 			responsiveBehavior: responsiveBehavior && {
 				...responsiveBehavior,
 				overflowsLast: isTitle,
-				getOverflowAction: action => isTitle(action) ? titleAction : responsiveBehavior.getOverflowAction?.(action) ?? action,
+				getOverflowAction: (action, getAnchor) => isTitle(action) ? titleAction : responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action,
 			},
 			actionContext: workspace, iconOnly: true,
 			contextMenuProvider: {
@@ -140,7 +140,7 @@ export class ArtifactEditorToolbar extends Disposable {
 	}
 
 	get commentsAnchor(): HTMLElement | undefined {
-		return this.commentsItem?.anchor ?? this.toolbar.element.querySelector<HTMLElement>('.ash-toolbar-more-actions button') ?? undefined;
+		return this.commentsItem?.anchor ?? this.toolbar.getOverflowAnchor();
 	}
 
 	/** Move the existing menu and its action context with a detached editor. */

@@ -103,9 +103,8 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 	}
 
 	public showPicker(): void {
-		const { editorDomNode, ownerDocument } = this.context;
-		const anchor = editorDomNode.querySelector<HTMLButtonElement>(`[data-action-id="${pickerId}"] button`)
-			?? editorDomNode.querySelector<HTMLButtonElement>('.ash-floating-toolbar .ash-toolbar-more-actions button');
+		const { ownerDocument } = this.context;
+		const anchor = this.context.getToolAnchor(pickerId);
 		if (!anchor || this.context.workingCopy.isBusy) { return; }
 		if (this.pickerOpen) { this.hidePicker(); return; }
 		const content = h(ownerDocument, 'div', { className: 'ash-whiteboard-shapes', attributes: { role: 'toolbar', 'aria-label': localize('sessions.design.shapeTools', 'Shape tools') } });

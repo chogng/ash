@@ -35,7 +35,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { JSDOM } from 'jsdom';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
-import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
+import { showContextMenuTarget, type IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { ITerminalInstance } from '../../browser/terminal.js';
 import { ActiveEditorContext, AppServerAvailableContext, IsAuxiliaryWindowContext, SessionsCodeEditorContext } from '../../../../common/contextkeys.js';
@@ -134,11 +134,19 @@ const contextMenuService: IContextMenuService = {
 	onDidShowContextMenu: Event.None,
 	onDidHideContextMenu: Event.None,
 	showContextMenu(options) {
-		shownProfileMenu = options;
+		this.hideContextMenu();
+		const target = options.menuTarget && showContextMenuTarget(options.menuTarget);
+		shownProfileMenu = {
+			onHide: cancelled => {
+				shownProfileMenu = undefined;
+				target?.dispose();
+				options.onHide?.(cancelled);
+			},
+		};
 		shownProfileActions = options.getActions?.() ?? [];
 		shownProfileAnchor = options.getAnchor();
 	},
-	hideContextMenu() { },
+	hideContextMenu() { shownProfileMenu?.onHide?.(true); },
 };
 
 test('Terminal profile menu launches the selected shell profile', async () => {
@@ -249,6 +257,8 @@ test('Terminal profile menu launches the selected shell profile', async () => {
 	assert.ok(shownProfileActions.find(action => action.id === TerminalCommandId.Split));
 	assert.equal(shownProfileActions.some(action => action.id === TerminalCommandId.Relaunch), true);
 	await shownProfileActions.find(action => action.id === TerminalCommandId.Focus)!.run();
+	shownProfileMenu?.onHide?.(false);
+	assert.equal(activeTerminal.getAttribute('aria-expanded'), 'false');
 	assert.equal(focusCount, 1);
 	activeTerminal.dispatchEvent(new browserEnvironment.window.MouseEvent('click', { bubbles: true, altKey: true }));
 	await Promise.resolve();
@@ -273,6 +283,7 @@ test('Terminal profile menu launches the selected shell profile', async () => {
 	toolbar.querySelector<HTMLButtonElement>('.ash-terminal-active-action .ash-action-label')!.click();
 	await Promise.resolve();
 	assert.equal(shownProfileActions.some(action => action.id === TerminalCommandId.Relaunch), false, 'Reattachment must preserve its existing process');
+	shownProfileMenu?.onHide?.(false);
 	titleActions.setActiveInstance(activeInstance, 'list');
 	assert.equal(toolbar.querySelector('.ash-terminal-active-action'), null);
 	assert.equal(toolbar.textContent?.includes('Kill Terminal'), false);
