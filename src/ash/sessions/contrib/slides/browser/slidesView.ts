@@ -345,13 +345,14 @@ class SlideThumbnailList extends Disposable {
 	}
 
 	private createDragPreview(button: HTMLElement): HTMLElement {
-		const svg = button.querySelector('svg')!;
-		const rect = svg.getBoundingClientRect();
+		const entry = button.closest<HTMLElement>('.ash-slide-entry')!;
+		const rect = entry.getBoundingClientRect();
 		const origin = this.host.getBoundingClientRect();
-		const preview = h(button.ownerDocument, 'div', { className: 'ash-slide-drag-preview' });
-		preview.append(svg.cloneNode(true));
-		const cover = button.querySelector('.ash-slide-cover');
-		if (cover) preview.append(cover.cloneNode(true));
+		// The source can scroll out of the virtual list while the preview stays on the canvas.
+		const preview = entry.cloneNode(true) as HTMLElement;
+		preview.inert = true;
+		preview.classList.add('ash-slide-drag-preview');
+		preview.querySelector('.ash-slide-append')?.remove();
 		preview.style.left = `${rect.left - origin.left}px`;
 		preview.style.top = `${rect.top - origin.top}px`;
 		preview.style.width = `${rect.width}px`;

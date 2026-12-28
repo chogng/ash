@@ -1142,9 +1142,9 @@ class ListViewDragAndDrop<T> extends Disposable {
 			preview.style.transform = `translate(${event.clientX - down.clientX}px, ${event.clientY - down.clientY}px)`;
 			refresh();
 		};
-		// A source can leave the viewport and remount as a different element.
+		// Both move and copy sources can remount as a different element while scrolling.
 		const markSource = () => {
-			if (!down.altKey) dnd.getDragHandle(source)?.classList.toggle(DndCssClasses.Dragging, true);
+			dnd.getDragHandle(source)?.classList.add(DndCssClasses.Dragging);
 		};
 		markSource();
 		feedback.add(this.view.onDidRenderRows(markSource));

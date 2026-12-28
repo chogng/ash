@@ -43,9 +43,7 @@ The composition stores the optional `coverFrameId` of a top-level slide. Reorder
 
 The add button follows the last visible row when the end of the deck is mounted. It sits outside the measured row height so the backdrop ends at the last thumbnail. With a fine pointer, hovering or focusing the list reveals the button. Adding a slide uses the same layout picker as the header.
 
-Dragging an inline thumbnail keeps the source in place at 40% opacity. The floating preview includes the cover badge. The blue insertion line follows the nearest thumbnail’s vertical midpoint in the sidebar and horizontal midpoint in the grid. At the viewport edges the list scrolls under the pointer. The list viewport owns pointer capture so the source can scroll out of the virtual list. Escape and releasing outside the rail cancel the drag.
-
-Moving preserves the active slide. Holding Alt or Option when starting a drag inserts a copy and activates it. Only a completed drop changes the document. A move or copy takes one undo step.
+The [drag preview](slides-indicator.md#drag-preview) floats above the backdrop and scrollable list. The source and preview share the hover outline, More button and page number contrast. The current slide keeps its selection ring. The list scrolls beneath the preview at the viewport edges. A completed move or copy takes one undo step.
 
 ### Key Classes & Interfaces
 

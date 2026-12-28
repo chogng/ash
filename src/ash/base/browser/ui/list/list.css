@@ -21,6 +21,10 @@
 	user-select: none;
 }
 
+.ash-list-copying .ash-dnd-dragging {
+	opacity: 1;
+}
+
 .ash-list-fit-content > .ash-scrollbar-viewport {
 	position: relative;
 	max-height: inherit;

@@ -95,6 +95,7 @@ suite('GridList', () => {
 			}));
 			pointer('pointerdown', 145, 32);
 			pointer('pointermove', 400, 30);
+			assert.equal(document.querySelector('.ash-list-copying .ash-dnd-dragging')?.textContent, 'b');
 			assert.equal(document.querySelector('.ash-dnd-drop-after')?.textContent, 'd');
 			pointer('pointermove', 15, 70);
 			assert.equal(document.querySelector('.ash-dnd-drop-before')?.textContent, 'e');
@@ -103,6 +104,7 @@ suite('GridList', () => {
 			assert.equal(document.querySelector('.ash-dnd-drop-after')?.textContent, 'f');
 			pointer('pointerup', 400, 70);
 			assert.deepEqual(drops, [[1, 5, 'after', true]]);
+			assert.equal(document.querySelector('.ash-dnd-dragging'), null);
 			assert.equal(document.querySelector('.ash-dnd-drop-after'), null);
 		} finally {
 			grid.dispose();
