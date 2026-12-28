@@ -431,7 +431,7 @@ suite('Sessions native titlebar layout', () => {
 	test('Chat reserves the editor side of the titlebar without moving conversation content across its divider', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto('/sessions.html?emptyEditorArea&multiHost&sidebarGroups&projectPicker');
+		await page.goto('/sessions.html?emptyEditorArea&multiHost&sessionMode=chat&sidebarGroups&projectPicker');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sessions = page.locator('[data-part="sessions"]');
 		const titlebar = page.locator('[data-part="titlebar"]');
@@ -476,7 +476,7 @@ suite('Sessions native titlebar layout', () => {
 				return [surface.y - bar.y, tools.y - bar.y - bar.height, surface.y + surface.height - tools.y - tools.height];
 			}).toEqual([0, 0, 0]);
 			await expect(conversation).toBeHidden();
-			await expect(editorRegion).toBeHidden();
+			await expect(editorRegion.getByRole('button', { name: locale === 'zh-CN' ? '添加标签页' : 'Add Tab', exact: true })).toBeVisible();
 			await expectEditorBelowTitlebar();
 			const accounts = page.getByRole('button', { name: locale === 'zh-CN' ? '账户' : 'Accounts', exact: true });
 			await accounts.press('Enter');
@@ -948,6 +948,7 @@ suite('Sessions native titlebar layout', () => {
 		await expectSplit(0.4);
 		await resetSplit();
 		await expectSplit(0.5);
+		await expect(page.locator('[data-part="sidebar"]')).toHaveCSS('width', `${defaultSidebarWidth}px`);
 
 		await mode.getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(editor).toBeHidden();
@@ -956,6 +957,7 @@ suite('Sessions native titlebar layout', () => {
 		await dragSplit(0.6);
 		await resetSplit();
 		await expectSplit(0.5);
+		await expect(page.locator('[data-part="sidebar"]')).toHaveCSS('width', `${defaultSidebarWidth}px`);
 		await dragSplit(0.4);
 		// Keep the sidebar and constrain both panes to their 300px minimum.
 		await page.setViewportSize({ width: defaultSidebarWidth + 600, height: 900 });
@@ -1514,7 +1516,7 @@ suite('Sessions native titlebar layout', () => {
 
 	test('mouse side buttons traverse the Sessions navigation history', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?multiHost');
+		await page.goto('/sessions.html?multiHost&sessionMode=chat');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(async () => {
 			const host = window.ashSessionsIntegration.multiHost!;
@@ -1666,7 +1668,7 @@ suite('Sessions native titlebar layout', () => {
 
 	test('the attention list opens the blocked session on its host and clears the visible item', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?multiHost&blockedTitlebar');
+		await page.goto('/sessions.html?multiHost&sessionMode=chat&blockedTitlebar');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.showAttentionDraft());
 		const widget = page.locator('.ash-sessions-titlebar-widget');

@@ -756,7 +756,7 @@ export class DesktopWorkbenchLayout
 		}
 		const editorWidth = this.getViewSize(this.view('editor')).width;
 		if (source === 'reset') {
-			// Grid has reset the pair, but a minimum width can still prevent an equal split.
+			// Grid distributes the entire row. Reapply the outer widths and split only the remaining space.
 			this.sidePaneShare = defaultSidePaneShare;
 		} else {
 			if (this.compactTools) return;
@@ -771,7 +771,7 @@ export class DesktopWorkbenchLayout
 		}
 		this.sidePaneWidth = editorWidth;
 		this.storageService.store(sidePaneShareKey, this.sidePaneShare, StorageScope.PROFILE, StorageTarget.MACHINE);
-		if (source === 'reset') this.saveState();
+		if (source === 'reset') this.layout(this.windowSize);
 	}
 
 	private restorePartVisibility(): void {
