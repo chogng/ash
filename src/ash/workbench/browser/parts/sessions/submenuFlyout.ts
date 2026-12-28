@@ -1,11 +1,13 @@
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { AnchorAxisAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Menu } from '../../../../base/browser/ui/menu/menu.js';
 import type { SubmenuAction } from '../../../../base/common/actions.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Emitter } from '../../../../base/common/event.js';
+import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
@@ -13,9 +15,11 @@ import { defaultButtonStyles, defaultKeybindingLabelStyles, defaultMenuStyles } 
 
 /** A toolbar button whose submenu opens beside it without taking focus on hover. */
 export class SubmenuFlyout extends ButtonActionViewItem {
-	private readonly presentation = this._register(new MutableDisposable<DisposableStore>());
+	private readonly visibility = this._register(new Emitter<boolean>());
+	override readonly onDidChangeDropdownVisibility = this.visibility.event;
+	private readonly presentation = this._register(new DisposableStore());
 	private readonly hoverOpen = this._register(new RunOnceScheduler(() => this.show(false), 250));
-	private readonly hoverClose = this._register(new RunOnceScheduler(() => this.close(), 300));
+	private readonly hoverClose = this._register(new RunOnceScheduler(() => this.hideDropdown(), 300));
 	private menu: Menu | undefined;
 	private activated = false;
 
@@ -39,7 +43,9 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 		anchor.append(indicator);
 		this._register(addDisposableListener(anchor, 'pointerenter', event => {
 			this.hoverClose.cancel();
-			if (event.pointerType === 'mouse' && !this.menu && !anchor.disabled) this.hoverOpen.schedule();
+			if (event.pointerType === 'mouse' && !this.menu && !anchor.disabled) {
+				this.hoverOpen.schedule(getHoverDelegate().submenuHoverDelay);
+			}
 		}));
 		this._register(addDisposableListener(anchor, 'pointerleave', () => this.leave()));
 		this._register(addDisposableListener(anchor, 'keydown', event => {
@@ -49,7 +55,7 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 		}));
 		if (this.action.onDidChange) {
 			this._register(this.action.onDidChange(() => {
-				if (!this.action.enabled) this.close();
+				if (!this.action.enabled) this.hideDropdown();
 			}));
 		}
 	}
@@ -59,7 +65,7 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 	}
 
 	protected override runAction(): void {
-		if (this.activated) this.close();
+		if (this.activated) this.hideDropdown();
 		else this.show(true);
 	}
 
@@ -68,19 +74,12 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 		this.hoverClose.cancel();
 		const anchor = this.button.element;
 		if (!anchor.isConnected || anchor.disabled || this.submenu.actions.length === 0) return;
-		// A hover preview leaves the other cards reachable until this one is activated.
-		if (activate && this.menu && !this.activated) this.close();
-		if (!this.menu) this.open(anchor, activate);
-		if (activate && this.menu) {
-			this.activated = true;
-			this.menu.focusFirst();
-		}
+		if (!this.menu || (activate && !this.activated)) this.open(anchor, activate);
+		if (activate) this.menu?.focusFirst();
 	}
 
-	private open(anchor: HTMLButtonElement, activate: boolean): void {
-		const lifetime = new DisposableStore();
-		this.presentation.value = lifetime;
-		const menu = lifetime.add(new Menu(h(anchor.ownerDocument, 'div'), this.submenu.actions, {
+	private createMenu(anchor: HTMLButtonElement): Menu {
+		const menu = this.presentation.add(new Menu(h(anchor.ownerDocument, 'div'), this.submenu.actions, {
 			ariaLabel: this.action.label,
 			actionRunner: this.actionRunner,
 			context: this.actionContext,
@@ -88,17 +87,23 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 			keybindingLabelStyles: defaultKeybindingLabelStyles,
 			iconPlacement: this.contextView.menuIconPlacement,
 			getKeyBinding: action => this.keybindings.lookupKeybinding(action.id),
-			onDidSelect: () => this.close(),
+			onDidSelect: () => this.hideDropdown(),
 		}, defaultMenuStyles));
-		this.menu = menu;
 		const content = menu.getContainer();
-		lifetime.add(addDisposableListener(content, 'pointerenter', () => this.hoverClose.cancel()));
-		lifetime.add(addDisposableListener(content, 'pointerleave', () => this.leave()));
-		lifetime.add(menu.onDidCancel(() => this.close()));
+		this.presentation.add(addDisposableListener(content, 'pointerenter', () => this.hoverClose.cancel()));
+		this.presentation.add(addDisposableListener(content, 'pointerleave', () => this.leave()));
+		this.presentation.add(menu.onDidCancel(() => this.hideDropdown()));
+		return menu;
+	}
+
+	private open(anchor: HTMLButtonElement, activate: boolean): void {
+		const opening = !this.menu;
+		this.menu ??= this.createMenu(anchor);
+		this.activated = activate;
 		try {
 			const shown = this.contextView.show({
 				anchor,
-				content,
+				content: this.menu.getContainer(),
 				anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 				gap: 2,
 				presentation: 'menu',
@@ -107,11 +112,19 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 				dropdownTrigger: anchor,
 				closeOnTab: true,
 				dismissOnFocusOut: true,
-				onHide: () => this.release(),
+				onHide: () => {
+					// Activation replaces the preview's view to block outside clicks. The same menu stays open.
+					if (this.activated === activate) this.release();
+				},
 			});
-			if (!shown) this.release();
+			if (!shown) {
+				this.release();
+			} else if (opening) {
+				this.presentation.add(toDisposable(() => this.visibility.fire(false)));
+				this.visibility.fire(true);
+			}
 		} catch (error) {
-			this.close();
+			this.hideDropdown();
 			this.release();
 			throw error;
 		}
@@ -122,7 +135,7 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 		if (this.menu && !this.activated) this.hoverClose.schedule();
 	}
 
-	private close(): void {
+	override hideDropdown(): void {
 		this.hoverOpen.cancel();
 		this.hoverClose.cancel();
 		if (!this.menu) return;
@@ -137,7 +150,7 @@ export class SubmenuFlyout extends ButtonActionViewItem {
 	}
 
 	protected override disposeCore(): void {
-		this.close();
+		this.hideDropdown();
 		super.disposeCore();
 	}
 }

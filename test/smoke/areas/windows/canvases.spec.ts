@@ -143,7 +143,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 							await canvas.locator('.ash-session-canvas-page').focus();
 							await page.keyboard.press('Alt+F1');
 							const help = page.getByRole('dialog');
-							await expect(help.getByRole('textbox')).toHaveValue(locale === 'en' ? /interactive page owned by its chat/ : /所属会话的交互页面/);
+							await expect(help.getByRole('textbox')).toHaveValue(locale === 'en' ? /interactive page owned by its chat/ : /所属聊天的交互页面/);
 							await help.press('Escape');
 							await canvas.locator('.ash-session-canvas-page').focus();
 							await page.keyboard.press('Alt+F2');
