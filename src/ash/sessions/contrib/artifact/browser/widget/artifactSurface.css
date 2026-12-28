@@ -21,7 +21,8 @@
 .ash-artifact-draft-pane:has(> .ash-asset-picker:not([hidden])) {
 	display: flex;
 }
-.ash-artifact-draft-pane:has(> .ash-asset-picker:not([hidden])) > :first-child {
+.ash-artifact-draft-pane:has(> .ash-asset-picker:not([hidden]))
+	> [data-artifact-mode] {
 	flex: 1;
 	min-width: 0;
 }

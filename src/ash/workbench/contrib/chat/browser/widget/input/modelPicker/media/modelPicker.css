@@ -31,7 +31,6 @@
 }
 
 .ash-chat-input-model-action > .ash-dropdown-indicator {
-	--ash-icon-font-size: var(--ash-lxiconFontSize-compact);
 	margin-inline-start: var(--ash-spacing-size40);
 	color: var(--ash-foreground);
 }

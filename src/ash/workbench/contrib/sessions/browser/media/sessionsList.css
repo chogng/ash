@@ -85,7 +85,8 @@
 }
 
 .ash-sessions-list-tree .ash-tree-row:has([data-parent-section]) {
-	margin-block-start: var(--ash-spacing-size20);
+	--sessions-row-gap: var(--ash-spacing-size20);
+	margin-block-start: var(--sessions-row-gap);
 }
 
 .ash-sessions-list-tree .ash-tree-row:has([data-parent-project-id]) {
@@ -96,7 +97,8 @@
 }
 
 .ash-sessions-list-section-row[data-tree-depth="1"]:not([data-index="0"]) {
-	margin-block-start: var(--ash-spacing-size80);
+	--sessions-row-gap: var(--ash-spacing-size80);
+	margin-block-start: var(--sessions-row-gap);
 }
 
 /* The virtual height includes each gap. Keep the painted control at its original height. */
@@ -106,6 +108,87 @@
 
 .ash-sessions-list-section-row {
 	--ash-list-style-list-hover-background: var(--ash-sidebar-hover-background);
+}
+
+.ash-sessions-list-tree
+	.ash-tree-row.ash-dnd-dragging.ash-sessions-list-drag-image {
+	opacity: 1;
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 12%,
+		var(--ash-sideBar-background)
+	);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	outline-offset: -1px;
+
+	.ash-sessions-list-row {
+		--sessions-row-background: transparent;
+	}
+}
+
+.ash-sessions-list-tree .ash-tree-row.ash-dnd-drop-target {
+	background: var(--ash-sidebar-selection-background);
+	outline-color: var(--ash-contrastBorder, transparent);
+}
+
+/* The source can scroll out of the virtual tree. Keep the insertion gap hittable there too. */
+.ash-sessions-list-tree:has(
+		> :is(.ash-dnd-dragging, .ash-dnd-drop-before, .ash-dnd-drop-after)
+	)
+	> .ash-tree-row {
+	overflow: visible;
+
+	&::before {
+		content: "";
+		position: absolute;
+		inset-inline: 0;
+		inset-block-end: 100%;
+		height: var(--sessions-row-gap, 0px);
+	}
+
+	&:is(.ash-dnd-drop-before, .ash-dnd-drop-after) {
+		box-shadow: none;
+	}
+
+	&:is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
+		border-block-start: calc(2 * var(--ash-strokeThickness)) solid
+			var(--ash-contrastBorder, var(--ash-focusBorder));
+		box-sizing: border-box;
+	}
+
+	&.ash-dnd-drop-before[data-index="0"]::before {
+		inset-block: 0 auto;
+	}
+
+	&.ash-dnd-drop-after::before {
+		inset-block: 100% auto;
+	}
+
+	&:not(.ash-sessions-list-drag-image) .ash-sessions-list-row {
+		--sessions-row-actions-visible: 0;
+	}
+
+	.ash-sessions-list-actions,
+	.ash-sessions-list-status {
+		transition: none;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		&:not(.ash-reduce-motion *) .ash-sessions-list-row {
+			transition: translate var(--ash-animation-durationFast) ease-out;
+		}
+	}
+
+	&.ash-dnd-drop-before .ash-sessions-list-row {
+		translate: 0 var(--ash-spacing-size20);
+	}
+
+	&:is(.ash-dnd-drop-after, :has(+ .ash-dnd-drop-before))
+		.ash-sessions-list-row {
+		translate: 0 calc(-1 * var(--ash-spacing-size20));
+	}
 }
 
 .ash-sessions-list-item {
@@ -170,6 +253,7 @@
 @media (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
 	:is(.ash-sessions-list-row, .ash-sessions-list-project-row):hover:not(
 			.ash-context-menu-target,
+			.ash-dnd-dragging *,
 			.ash-reduce-motion *,
 			.ash-high-contrast *
 		)

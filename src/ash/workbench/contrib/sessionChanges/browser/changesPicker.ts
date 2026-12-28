@@ -1,9 +1,8 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { DisposableStore, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
@@ -48,7 +47,7 @@ export class ChangesPickerActionItem extends ButtonActionViewItem {
 		const button = this.button.element;
 		button.classList.add('ash-changes-picker');
 		button.setAttribute('aria-haspopup', 'listbox');
-		const arrow = appendIcon(Lxicon.chevronDown, button);
+		const arrow = appendDropdownIndicator(button, { compactIndicator: true });
 		const stats = h(button.ownerDocument, 'span', { className: 'ash-changes-stats' });
 		button.append(stats);
 		const subscription = this._register(new MutableDisposable<IDisposable>());

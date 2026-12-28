@@ -1038,7 +1038,7 @@ let activeListDragSession: ActiveListDragSession | undefined;
 class ListViewDragAndDrop<T> extends Disposable {
 	private currentData: MutableDragAndDropData<T> | undefined;
 	private canDrop = false;
-	private feedbackIndexes: readonly number[] = [];
+	private feedbackRows: readonly HTMLElement[] = [];
 	private feedbackPosition: DragOverPosition = ListDragOverPosition.Over;
 	private sourceRow: HTMLElement | undefined;
 	private readonly dragLeave = this._register(new MutableDisposable<IDisposable>());
@@ -1138,9 +1138,12 @@ class ListViewDragAndDrop<T> extends Disposable {
 		event.preventDefault();
 		data.update(event.dataTransfer);
 		const index = this.view.getRowIndex(event);
-		this.dnd.drop(data, index === undefined ? undefined : this.view.items[index], index, this.targetSector(event, index), event);
+		const sector = this.targetSector(event, index);
+		// A synchronous reorder can recycle both rows before dragend reaches the list.
+		this.sourceRow?.classList.remove(DndCssClasses.Dragging);
 		this.resetDropTarget();
 		activeListDragSession = undefined;
+		this.dnd.drop(data, index === undefined ? undefined : this.view.items[index], index, sector, event);
 	}
 
 	private onDragEnd(event: DragEvent): void {
@@ -1186,33 +1189,32 @@ class ListViewDragAndDrop<T> extends Disposable {
 			normalized = [normalized[0]! + 1];
 			position = ListDragOverPosition.Before;
 		}
-		if (equals(this.feedbackIndexes, normalized) && this.feedbackPosition === position) {
+		const rows = normalized.map(index => index === -1 ? this.view.element : this.view.row(index)).filter(row => row !== undefined);
+		if (equals(this.feedbackRows, rows) && this.feedbackPosition === position) {
 			return;
 		}
 		this.clearFeedback();
-		this.feedbackIndexes = normalized;
+		this.feedbackRows = rows;
 		this.feedbackPosition = position;
 		const className = feedbackClass(position);
-		for (const index of normalized) {
-			const target = index === -1 ? this.view.element : this.view.row(index);
-			target?.classList.add(className);
-			if (position === ListDragOverPosition.Over) target?.classList.add('drag-over');
+		for (const target of rows) {
+			target.classList.add(className);
+			if (position === ListDragOverPosition.Over) target.classList.add('drag-over');
 		}
 	}
 
 	private clearFeedback(): void {
 		const className = feedbackClass(this.feedbackPosition);
-		for (const index of this.feedbackIndexes) {
-			const target = index === -1 ? this.view.element : this.view.row(index);
-			target?.classList.remove(className, 'drag-over');
+		for (const target of this.feedbackRows) {
+			target.classList.remove(className, 'drag-over');
 		}
-		this.feedbackIndexes = [];
+		this.feedbackRows = [];
 		this.feedbackPosition = ListDragOverPosition.Over;
 	}
 
 	private resetDropTarget(): void {
 		this.canDrop = false;
-		this.currentData = this.sourceRow ? this.currentData : undefined;
+		this.currentData = undefined;
 		this.clearFeedback();
 		this.stopAutoScroll();
 	}

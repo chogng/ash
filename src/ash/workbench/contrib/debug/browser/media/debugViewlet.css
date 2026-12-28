@@ -59,13 +59,6 @@
 	visibility: hidden;
 }
 
-.ash-debug-configuration > .ash-icon {
-	flex: 0 0 auto;
-	width: var(--ash-lxiconFontSize-compact);
-	height: var(--ash-lxiconFontSize-compact);
-	font-size: var(--ash-lxiconFontSize-compact);
-}
-
 .ash-debug {
 	display: flex;
 	flex-direction: column;

@@ -873,8 +873,14 @@ export abstract class Workbench extends Disposable {
 		}));
 		this._register(bindSashFeedbackPresentation(domNode, 'handle'));
 		domNode.setAttribute('aria-busy', 'true');
+		// Include sibling overlays in the desktop cursor rule without a root
+		// :has() selector that invalidates every role on a grid edit.
+		container.classList.add('ash-sessions-host');
 		container.append(domNode);
-		this._register(toDisposable(() => domNode.remove()));
+		this._register(toDisposable(() => {
+			domNode.remove();
+			container.classList.remove('ash-sessions-host');
+		}));
 		return domNode;
 	}
 

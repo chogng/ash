@@ -1,5 +1,5 @@
 import { mapDragAndDropData, type DragAndDropData } from '../dnd/dnd.js';
-import type { IListRenderer, ListDragOverPosition, ListDragTargetSector } from '../list/list.js';
+import type { IListRenderer, ListDragOverReaction, ListDragTargetSector } from '../list/list.js';
 import type { ContextMenuAnchor } from '../../contextmenu.js';
 
 export interface TreeContextMenuEvent<T> {
@@ -104,10 +104,7 @@ export type TreeDragOverBubble = typeof TreeDragOverBubble[keyof typeof TreeDrag
 
 export type TreeDragData<T> = DragAndDropData<T>;
 
-export interface TreeDragOverReaction {
-	readonly accept: boolean;
-	readonly effect?: 'copy' | 'move';
-	readonly position?: ListDragOverPosition;
+export interface TreeDragOverReaction extends ListDragOverReaction {
 	readonly bubble?: TreeDragOverBubble;
 	readonly autoExpand?: boolean;
 }

@@ -1050,6 +1050,32 @@ test('List DnD exposes target sectors and positional feedback', () => {
 	dom.window.close();
 });
 
+test('List DnD clears feedback before a drop replaces the rows and forgets the source on cancellation', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const kinds: string[] = [];
+	using list = createDndList(dom, {
+		onDragOver: data => {
+			kinds.push(data.kind);
+			return { accept: true, position: ListDragOverPosition.Before };
+		},
+		drop: () => {
+			assert.equal(list.element.querySelector('.ash-dnd-dragging, .ash-dnd-drop-before'), null);
+			list.items = ['Second', 'First'];
+		},
+	});
+	list.items = ['First', 'Second'];
+	const transfer = testDataTransfer();
+	list.row(0)!.dispatchEvent(dragEvent(dom, 'dragstart', 0, transfer));
+	list.row(1)!.dispatchEvent(dragEvent(dom, 'dragover', 0, transfer));
+	list.row(1)!.dispatchEvent(dragEvent(dom, 'drop', 0, transfer));
+	assert.deepEqual(list.items, ['Second', 'First']);
+	list.row(0)!.dispatchEvent(dragEvent(dom, 'dragstart', 0, transfer));
+	list.row(0)!.dispatchEvent(dragEvent(dom, 'dragend', 0, transfer));
+	list.row(1)!.dispatchEvent(dragEvent(dom, 'dragover', 0, testDataTransfer(['Files'])));
+	assert.deepEqual(kinds, [DragAndDropDataKind.Internal, DragAndDropDataKind.Native]);
+	dom.window.close();
+});
+
 test('List DnD distinguishes cross-list and native payloads', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const observed: string[] = [];

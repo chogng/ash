@@ -4,7 +4,9 @@ import { expect } from '@playwright/test';
 import { JSDOM } from 'jsdom';
 import { Action } from '../../common/actions.js';
 import { Lxicon } from '../../common/lxicons.js';
+import { AnchorPosition } from '../../browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { getHoverDelegate, setHoverDelegate, type HoverDelegateSetupOptions } from '../../browser/ui/hover/hoverDelegate.js';
 import { HistoryInputBox, InputBox } from '../../browser/ui/inputbox/inputbox.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 
@@ -168,12 +170,41 @@ test('InputBox hosts caller-owned actions on either side and preserves their ena
 	dom.window.close();
 });
 
+test('InputBox groups the text tooltip with its actions without sharing targets or other fields', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const delegate = getHoverDelegate();
+	const hovers: HoverDelegateSetupOptions[] = [];
+	using registration = setHoverDelegate({
+		...delegate,
+		setupHover(options) {
+			hovers.push(options);
+			return delegate.setupHover(options);
+		},
+	});
+	using more = new Action('more', 'More');
+	more.icon = Lxicon.chevronDownCompact;
+	more.tooltip = 'More options';
+	using box = new InputBox(dom.window.document.body, {
+		presentation: 'inline-action', tooltip: 'Edit value', hoverAnchorPosition: AnchorPosition.Below,
+	});
+	box.setActions([more]);
+	using other = new InputBox(dom.window.document.body, { tooltip: 'Edit value' });
+	assert.deepEqual(hovers.map(hover => hover.target), [box.inputElement, box.element.querySelector('button'), other.inputElement]);
+	assert.ok(hovers[0].groupId);
+	assert.equal(hovers[0].groupId, hovers[1].groupId);
+	assert.notEqual(hovers[0].groupId, hovers[2].groupId);
+	assert.equal(hovers[0].anchorPosition, AnchorPosition.Below);
+	assert.equal(hovers[1].anchorPosition, AnchorPosition.Below);
+	box.dispose();
+	assert.equal(box.inputElement.hasAttribute('title'), false);
+	dom.window.close();
+});
+
 test('InputBox supports custom dropdowns and default buttons in the same field', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using back = new Action('back', 'Back');
 	using more = new Action('more', 'More');
 	back.icon = Lxicon.chevronLeft;
-	more.icon = Lxicon.chevronDownCompact;
 	const supplied: string[] = [];
 	let cancelled = 0;
 	using box = new InputBox(dom.window.document.body, {
@@ -188,7 +219,7 @@ test('InputBox supports custom dropdowns and default buttons in the same field',
 						request.onHide?.(true);
 					});
 				},
-			}, options);
+			}, { ...options, compactIndicator: true });
 		},
 	});
 	assert.deepEqual(supplied, ['back', 'more']);
@@ -196,6 +227,11 @@ test('InputBox supports custom dropdowns and default buttons in the same field',
 	assert.equal(previous.getAttribute('aria-label'), 'Back');
 	assert.equal(previous.hasAttribute('aria-haspopup'), false);
 	assert.equal(dropdown.getAttribute('aria-haspopup'), 'menu');
+	assert.equal(dropdown.querySelectorAll('.ash-icon').length, 1);
+	assert.equal(dropdown.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'chevron-down-compact');
+	more.label = 'More options';
+	assert.equal(dropdown.getAttribute('aria-label'), 'More options');
+	assert.equal(dropdown.querySelector('.ash-button-content'), null);
 	dropdown.click();
 	assert.equal(dropdown.getAttribute('aria-expanded'), 'true');
 	box.enabled = false;

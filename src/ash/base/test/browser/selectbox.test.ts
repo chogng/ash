@@ -40,6 +40,16 @@ test('SelectBox respects initial availability across option changes and popup di
 	assert.equal(select.value, 'local');
 });
 
+test('SelectBox uses the compact dropdown indicator only when requested', async () => {
+	const { SelectBox } = await import('../../browser/ui/selectbox/selectbox.js');
+	for (const compactIndicator of [true, false]) {
+		using select = new SelectBox(dom.window.document.body, { options: [], compactIndicator });
+		const icon = select.element.querySelector('.ash-dropdown-indicator > .ash-icon')!;
+		assert.equal(icon.getAttribute('data-ash-icon-id'), compactIndicator ? 'chevron-down-compact' : 'chevron-down');
+		assert.equal(icon.classList.contains('ash-dropdown-indicator-compact'), compactIndicator);
+	}
+});
+
 test('SelectBox uses the default chevron trigger and trailing selected check inside a themed ContextView', async () => {
 	const [{ ContextView }, { appendIcon }, { SelectBox }, { Lxicon }] = await Promise.all([
 		import('../../browser/ui/contextview/contextview.js'),

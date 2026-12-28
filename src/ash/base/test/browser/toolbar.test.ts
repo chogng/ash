@@ -348,6 +348,39 @@ test('ToolBar waits for pointer activation to finish before measuring replacemen
 	}
 });
 
+test('Fixed-width actions reuse the measured split and refresh hidden commands until a resize', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const provider = new TestContextMenuProvider();
+		let width = 55, measures = 0;
+		using toolbar = new ToolBar(dom.window.document.body, {
+			contextMenuProvider: provider,
+			responsiveBehavior: { enabled: true, stableActionWidths: true, getAvailableWidth: () => width },
+		});
+		dom.window.HTMLElement.prototype.getBoundingClientRect = () => { measures++; return { width: 25 } as DOMRect; };
+		const actions = () => ['one', 'two', 'three'].map(action);
+		toolbar.setActions(actions());
+		assert.ok(measures > 0);
+		const updated = actions();
+		measures = 0;
+		toolbar.setActions(updated);
+		assert.equal(measures, 0);
+		assert.equal(toolbar.getItemAction(0), updated[0]);
+		toolbar.element.querySelector<HTMLButtonElement>('.ash-toolbar-more-actions button')!.click();
+		assert.equal(provider.lastOptions!.getActions()[0], updated[1]);
+		provider.lastOptions!.onHide?.(true);
+		width = 180;
+		toolbar.relayout();
+		assert.ok(measures > 0);
+		assert.equal(toolbar.getItemsLength(), 3);
+		measures = 0;
+		toolbar.setActions([...updated, action('new')]);
+		assert.ok(measures > 0);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('ToolBar folds measured action widths into More Actions and restores their order and focus', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

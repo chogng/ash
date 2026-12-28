@@ -1,6 +1,6 @@
 /* Use the desktop arrow on controls, including overlays beside the main window.
    Links, text fields and drag handles keep their own cursors. */
-:is(.ash-workbench:has(> .ash-sessions-window), .ash-sessions-window)
+:is(.ash-workbench.ash-sessions-host, .ash-sessions-window)
 	:is(
 		button,
 		summary,

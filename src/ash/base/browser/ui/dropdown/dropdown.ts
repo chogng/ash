@@ -10,6 +10,7 @@ import { addDisposableListener, stopEvent, h } from '../../dom.js';
 import { setAriaAttribute } from '../aria/aria.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
 import { appendIcon } from '../lxicons/lxicon.js';
+import './dropdown.css';
 
 export type DropdownContent = HTMLElement | (() => HTMLElement);
 
@@ -19,7 +20,19 @@ export interface IActionProvider {
 	getActions(): readonly IAction[];
 }
 
-export interface DropdownOptions {
+export interface DropdownIndicatorOptions {
+	/** Use the compact chevron and its smaller glyph size without shrinking the trigger. */
+	readonly compactIndicator?: boolean;
+}
+
+/** Custom triggers can render the same indicator without taking on popup behavior. */
+export function appendDropdownIndicator(container: HTMLElement, { compactIndicator, indicator }: Pick<DropdownOptions, 'compactIndicator' | 'indicator'>): HTMLSpanElement {
+	const icon = appendIcon(indicator ?? (compactIndicator ? Lxicon.chevronDownCompact : Lxicon.chevronDown), container);
+	if (compactIndicator) icon.classList.add('ash-dropdown-indicator-compact');
+	return icon;
+}
+
+export interface DropdownOptions extends DropdownIndicatorOptions {
 	readonly label: string;
 	readonly content: DropdownContent;
 	readonly ariaLabel?: string;
@@ -80,7 +93,7 @@ export class Dropdown extends Disposable {
 		label.textContent = options.label;
 		const indicator = h(ownerDocument, 'span');
 		indicator.className = 'ash-dropdown-indicator';
-		appendIcon(options.indicator ?? Lxicon.chevronDown, indicator);
+		appendDropdownIndicator(indicator, options);
 		setAriaAttribute(indicator, 'hidden', true);
 		button.append(label, indicator);
 		element.append(button);

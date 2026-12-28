@@ -115,10 +115,3 @@
 ):disabled {
 	opacity: 0.5;
 }
-
-.ash-sessions-environment-card-trigger:not(
-		.ash-sessions-environment-card-changes
-	)
-	> .ash-icon {
-	font-size: var(--ash-lxiconFontSize-compact);
-}

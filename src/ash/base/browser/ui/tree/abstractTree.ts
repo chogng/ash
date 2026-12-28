@@ -659,7 +659,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 					normalized = typeof reaction === 'boolean' ? { accept: reaction } : reaction;
 				}
 				this.scheduleAutoExpand(normalized.accept && normalized.autoExpand ? resolved : undefined, event);
-				const feedback = normalized.bubble === 'down' && resolved ? this.subtreeIndexes(resolved) : resolved ? [this.list.indexOfId(resolved.id)] : [];
+				const feedback = normalized.feedback ?? (normalized.bubble === 'down' && resolved ? this.subtreeIndexes(resolved) : resolved ? [this.list.indexOfId(resolved.id)] : []);
 				return { accept: normalized.accept, effect: normalized.effect, position: normalized.position, feedback };
 			},
 			onDragLeave: (data, target, index, event) => {

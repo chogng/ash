@@ -415,6 +415,7 @@
 	background: transparent;
 }
 
+.ash-tab-menu-trigger > .ash-button-content,
 .ash-tab-actions .ash-action-view-item.icon .ash-icon-label-container {
 	display: none;
 }

@@ -77,6 +77,7 @@ export class SheetToolbar extends Disposable {
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			moreActionsPlacement: { beforeActionId: 'sheet.ask' },
 			responsiveBehavior: {
+				stableActionWidths: true,
 				overflowsLast: item => item.id === 'sheet.ask',
 				getOverflowAction: item => item.id === 'sheet.underline' ? this.textMenu(item.icon) : item,
 			},

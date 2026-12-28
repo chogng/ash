@@ -1,6 +1,7 @@
 import { bindActionWidgetActivation } from '../../../../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import './media/modelPicker.css';
 import { addDisposableListener, h, stopEvent } from '../../../../../../../base/browser/dom.js';
+import { appendDropdownIndicator } from '../../../../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../../../base/common/uuid.js';
@@ -65,7 +66,7 @@ export class ModelPickerWidget extends Disposable {
 		}
 		if (this.delegate.menuOnly) {
 			const indicator = h(container.ownerDocument, 'span', { className: 'ash-dropdown-indicator' });
-			appendIcon(Lxicon.chevronDownCompact, indicator);
+			appendDropdownIndicator(indicator, { compactIndicator: true });
 			name.append(indicator);
 		}
 		options.classList.add('ash-chat-input-configuration-action');

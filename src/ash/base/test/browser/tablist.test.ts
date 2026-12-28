@@ -412,6 +412,26 @@ suite('TabList rendered layout', () => {
 		await expect(tab).toHaveCSS('cursor', 'pointer');
 	});
 
+	test('tabs center the compact menu indicator without resizing the trigger', async () => {
+		const { page } = browser;
+		await page.goto('/tablist.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => {
+			window.ashTabListIntegration.categoryActions(true, true);
+		});
+		const trigger = page.getByRole('button', { name: 'Preview action' });
+		await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+		const icon = trigger.locator('.ash-icon');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', 'chevron-down-compact');
+		await trigger.hover();
+		const button = (await trigger.boundingBox())!;
+		const glyph = (await icon.boundingBox())!;
+		expect([glyph.width, glyph.height]).toEqual([12, 12]);
+		expect(button.width).toBeGreaterThan(glyph.width);
+		expect(glyph.x + glyph.width / 2).toBeCloseTo(button.x + button.width / 2);
+		expect(glyph.y + glyph.height / 2).toBeCloseTo(button.y + button.height / 2);
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		test(`centers actionless labels at their content width across presentations (${locale})`, async () => {
 			const { page } = browser;

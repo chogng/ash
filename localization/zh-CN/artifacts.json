@@ -734,6 +734,7 @@
     "insertColumnLeft": "在左侧插入列",
     "insertColumnRight": "在右侧插入列",
     "address": "转到单元格",
+    "addressTooltip": "转到单元格或区域",
     "namedRanges": "命名区域",
     "sheetNavigation": "工作表导航",
     "filterViews": "筛选视图",

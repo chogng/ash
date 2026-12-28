@@ -6,7 +6,7 @@ import { focusPreservingScroll } from '../../focus.js';
 import { isModifierKey } from '../../keyboardEvent.js';
 import { setAriaAttribute, setRole } from '../aria/aria.js';
 import { AnchorAlignment, type IContextViewProvider } from '../contextview/contextview.js';
-import { Dropdown } from '../dropdown/dropdown.js';
+import { Dropdown, type DropdownIndicatorOptions } from '../dropdown/dropdown.js';
 import { getHoverDelegate, type IManagedHover } from '../hover/hoverDelegate.js';
 import { List } from '../list/listWidget.js';
 import { appendIcon } from '../lxicons/lxicon.js';
@@ -30,13 +30,12 @@ export interface ISelectBoxStyles {
 	readonly focusBorder: string | undefined;
 }
 
-export interface SelectBoxOptions {
+export interface SelectBoxOptions extends DropdownIndicatorOptions {
 	readonly options: readonly SelectOption[];
 	readonly enabled?: boolean;
 	readonly selectedValue?: string;
 	readonly ariaLabel?: string;
 	readonly presentation?: SelectBoxPresentation;
-	readonly compactIndicator?: boolean;
 	readonly contextViewProvider?: IContextViewProvider;
 }
 
@@ -72,7 +71,7 @@ export class SelectBox extends Disposable {
 			gap: 2,
 			anchorAlignment: AnchorAlignment.Right,
 			contentWidth: 'at-least-trigger',
-			indicator: options.compactIndicator ? Lxicon.chevronDownCompact : undefined,
+			compactIndicator: options.compactIndicator,
 			contextViewProvider: options.contextViewProvider,
 		}));
 		this.dropdown = dropdown;
@@ -80,7 +79,6 @@ export class SelectBox extends Disposable {
 		this.element = dropdown.element;
 		const presentation = options.presentation ?? 'default';
 		this.element.classList.add('ash-select-box', `ash-select-box-${presentation}`);
-		this.element.classList.toggle('ash-select-box-compact-indicator', !!options.compactIndicator);
 		if (styles) {
 			const colors = {
 				'--ash-select-style-select-background': styles.selectBackground,

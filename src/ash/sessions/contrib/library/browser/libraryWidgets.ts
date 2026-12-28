@@ -4,12 +4,11 @@ import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/bro
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Disposable, type DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -61,7 +60,7 @@ class LibraryFilterActionViewItem extends DropdownMenuActionViewItem {
 export function createLibraryMenuButton(parent: HTMLElement, label: string): Button {
 	const trigger = new Button(parent, { ...defaultButtonStyles, presentation: 'primary', label });
 	const indicator = h(parent.ownerDocument, 'span', { className: 'ash-dropdown-menu-indicator' });
-	appendIcon(Lxicon.chevronDownCompact, indicator);
+	appendDropdownIndicator(indicator, { compactIndicator: true });
 	trigger.element.append(indicator);
 	return trigger;
 }

@@ -75,25 +75,35 @@ const forms = defineThemedFixtureGroup({ path: 'forms/' }, {
 		source: ui + 'inputbox/inputbox.ts',
 		description: 'Collect a single line of text. Read-only fields remain selectable.',
 		keyboard: 'Tab focuses the field. A disabled field is skipped in the tab order.',
-		controls: { presentation: ['field', 'form', 'compact', 'inline', 'default'], state: ['Editable', 'Read only', 'Disabled'], content: ['Default', 'Long text', 'Empty'] },
+		controls: { presentation: ['field', 'form', 'compact', 'inline', 'inline-action', 'default'], state: ['Editable', 'Read only', 'Disabled'], content: ['Default', 'Long text', 'Empty'] },
 		create: ({ presentation, state, content }) => {
 			const value = content === 'Long text' ? 'Workspace for reviewing changes across multiple repositories and branches' : content === 'Empty' ? '' : 'Workspace';
 			const readOnly = state === 'Read only';
 			const enabled = state !== 'Disabled';
+			const withAction = presentation === 'inline-action';
+			const tooltip = withAction ? 'Project name' : undefined;
 			return {
 				example: `const input = store.add(new InputBox(container, {
 	inputBoxStyles: defaultInputBoxStyles,
-	ariaLabel: 'Project name',
+	ariaLabel: 'Project name',${tooltip ? `\n\ttooltip: '${tooltip}',` : ''}
 	presentation: '${presentation}',
 	readOnly: ${readOnly},
 	enabled: ${enabled},
 }));
-input.value = '${value}';`,
+input.value = '${value}';${withAction ? `
+input.setActions([{
+	id: 'clear', label: 'Clear name', tooltip: 'Clear name', icon: Lxicon.close,
+	enabled: ${enabled && !readOnly}, run: () => { input.value = ''; input.focus(); },
+}]);` : ''}`,
 				mount: ({ container, disposableStore }) => {
 					const input = disposableStore.add(new InputBox(container, {
-						inputBoxStyles: defaultInputBoxStyles, ariaLabel: 'Project name', presentation, readOnly, enabled,
+						inputBoxStyles: defaultInputBoxStyles, ariaLabel: 'Project name', tooltip, presentation, readOnly, enabled,
 					}));
 					input.value = value;
+					if (withAction) input.setActions([{
+						id: 'clear', label: 'Clear name', tooltip: 'Clear name', icon: Lxicon.close,
+						enabled: enabled && !readOnly, run: () => { input.value = ''; input.focus(); },
+					}]);
 				},
 			};
 		},

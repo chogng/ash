@@ -52,6 +52,10 @@
 	justify-content: center;
 }
 
+.ash-icon.ash-dropdown-indicator-compact {
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
 .ash-dropdown-content {
 	box-sizing: border-box;
 }
@@ -153,12 +157,6 @@
 
 .ash-split-action-dropdown .ash-button-content {
 	display: none;
-}
-
-.ash-split-action-dropdown .ash-dropdown-menu-indicator .ash-icon {
-	width: var(--ash-lxiconFontSize-compact);
-	height: var(--ash-lxiconFontSize-compact);
-	font-size: var(--ash-lxiconFontSize-compact);
 }
 
 .ash-split-action.separated {

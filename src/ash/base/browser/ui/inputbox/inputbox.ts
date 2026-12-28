@@ -1,5 +1,8 @@
 import './inputbox.css';
 import { ActionBar, type ActionViewItemProvider } from '../actionbar/actionbar.js';
+import type { ActionViewItemOptions } from '../actionbar/actionViewItems.js';
+import type { AnchorPosition } from '../contextview/contextview.js';
+import { getHoverDelegate } from '../hover/hoverDelegate.js';
 import type { IAction } from '../../../common/actions.js';
 import { addDisposableListener, h, scheduleAtNextAnimationFrame } from '../../dom.js';
 import { SmoothScrollableElement } from '../scrollbar/scrollableElement.js';
@@ -28,7 +31,7 @@ export interface IInputBoxStyles {
 	readonly inputBorder: string | undefined;
 }
 
-export type InputBoxPresentation = 'default' | 'field' | 'form' | 'search' | 'compact' | 'filter' | 'inline';
+export type InputBoxPresentation = 'default' | 'field' | 'form' | 'search' | 'compact' | 'filter' | 'inline' | 'inline-action';
 
 export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly inputBoxStyles?: IInputBoxStyles;
@@ -37,6 +40,9 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	/** Form textareas use native scrolling or grow with their content. Omit for the managed flexible scrollbar. */
 	readonly multiline?: Flexible extends true ? { readonly sizing: 'fixed' | 'auto'; readonly variant?: 'default' | 'instructions'; } : never;
 	readonly placeholder?: string;
+	/** Tooltip for the editable area. Actions retain their own tooltips. */
+	readonly tooltip?: string;
+	readonly hoverAnchorPosition?: AnchorPosition;
 	readonly type?: 'text' | 'number' | 'password' | 'search' | 'date' | 'time' | 'datetime-local';
 	/** Caller-owned icon actions following a single-line input. */
 	readonly actions?: Flexible extends true ? never : readonly IAction[];
@@ -46,8 +52,8 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly actionViewItemProvider?: Flexible extends true ? never : ActionViewItemProvider;
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
-	/** Inline edits inherit the surrounding text. Filters share the surface that contains the results. */
-	readonly presentation?: Flexible extends true ? Exclude<InputBoxPresentation, 'inline'> : InputBoxPresentation;
+	/** Inline actions share a hover background with the field while keeping separate targets. */
+	readonly presentation?: Flexible extends true ? Exclude<InputBoxPresentation, 'inline' | 'inline-action'> : InputBoxPresentation;
 	readonly readOnly?: boolean;
 	readonly enabled?: boolean;
 	/** Select the entire value when focus enters; subsequent clicks retain native caret placement. Defaults to false. */
@@ -82,6 +88,7 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 	readonly inputElement: InputElement<Flexible>;
 	private actionBars?: DisposableMap<'leading' | 'trailing', ActionBar>;
 	private actionViewItemProvider?: ActionViewItemProvider;
+	private readonly actionViewItemOptions: ActionViewItemOptions;
 	private readonly measureInput: HTMLTextAreaElement | undefined;
 	private readonly scrollable: Scrollable | undefined;
 	private readonly maxHeight: number;
@@ -116,8 +123,10 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 			}
 		}
 		const presentation = options.presentation ?? 'default';
-		this.element.classList.toggle('ash-input-box-field', presentation !== 'default' && presentation !== 'inline');
-		this.element.classList.toggle('ash-input-box-inline', presentation === 'inline');
+		const inline = presentation === 'inline' || presentation === 'inline-action';
+		this.element.classList.toggle('ash-input-box-field', presentation !== 'default' && !inline);
+		this.element.classList.toggle('ash-input-box-inline', inline);
+		this.element.classList.toggle('ash-input-box-inline-action', presentation === 'inline-action');
 		this.element.classList.toggle('ash-input-box-form', presentation === 'form');
 		this.element.classList.toggle('ash-input-box-search', presentation === 'search');
 		this.element.classList.toggle('ash-input-box-compact', presentation === 'compact' || presentation === 'filter');
@@ -160,9 +169,21 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 			);
 		}
 
+		const id = inputBoxSequence++;
+		const hoverGroupId = options.tooltip ? `ash-input-${id}` : undefined;
+		this.actionViewItemOptions = {
+			iconOnly: true, buttonPresentation: presentation === 'inline-action' ? 'quiet' : 'secondary',
+			hoverGroupId, hoverAnchorPosition: options.hoverAnchorPosition,
+		};
+		if (options.tooltip) {
+			this._register(getHoverDelegate().setupHover({
+				target: this.inputElement, content: options.tooltip, groupId: hoverGroupId, anchorPosition: options.hoverAnchorPosition,
+			}));
+		}
+
 		this._readOnly = options.readOnly ?? false;
 		this.message = h(ownerDocument, 'div');
-		this.message.id = `ash-input-message-${inputBoxSequence++}`;
+		this.message.id = `ash-input-message-${id}`;
 		this.message.className = 'ash-input-box-message';
 		setRole(this.message, 'alert');
 		this.message.hidden = true;
@@ -299,7 +320,7 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 			actions,
 			actionViewItemProvider: this.actionViewItemProvider,
 			ariaLabel: actions.map(action => action.label).join(', '),
-			actionViewItemOptions: { iconOnly: true, buttonPresentation: 'secondary' },
+			actionViewItemOptions: this.actionViewItemOptions,
 		}));
 		bar.domNode.classList.add('ash-input-box-' + side);
 		bar.domNode.inert = !this.enabled;

@@ -5,18 +5,15 @@ import type {
 import { h } from '../../dom.js';
 import type { IAction } from '../../../common/actions.js';
 import { Emitter } from '../../../common/event.js';
-import { Lxicon } from '../../../common/lxicons.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
 import type { Button } from '../button/button.js';
-import { appendIcon } from '../lxicons/lxicon.js';
-import { DropdownMenu, type DropdownMenuActions } from './dropdown.js';
+import { appendDropdownIndicator, DropdownMenu, type DropdownIndicatorOptions, type DropdownMenuActions } from './dropdown.js';
 
 export type { DropdownMenuActions } from './dropdown.js';
 
-export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions {
+export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions, DropdownIndicatorOptions {
 	/** Toolbars normally hide the indicator on icon-only actions. */
 	readonly indicator?: 'automatic' | 'visible';
-	readonly compactIndicator?: boolean;
 	readonly menuWidth?: IContextMenuDelegate['menuWidth'];
 }
 
@@ -90,7 +87,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		const indicator = h(container.ownerDocument, 'span');
 		indicator.className = 'ash-dropdown-menu-indicator';
 		indicator.setAttribute('aria-hidden', 'true');
-		appendIcon(this.compactIndicator ? Lxicon.chevronDownCompact : Lxicon.chevronDown, indicator);
+		appendDropdownIndicator(indicator, { compactIndicator: this.compactIndicator });
 		button.element.append(indicator);
 	}
 

@@ -282,7 +282,7 @@ export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeySer
 						}, delegate),
 						gap: 4,
 					}),
-				}, { ...options, iconOnly: false, indicator: 'visible' });
+				}, { ...options, iconOnly: false, indicator: 'visible', compactIndicator: true });
 			}
 			if (action instanceof MenuItemAction) {
 				if (action.id === 'sessions.artifacts.slides.add' || action.id === artifactAssetsAction) {

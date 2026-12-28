@@ -25,10 +25,11 @@
 	min-height: 0;
 }
 
-/* Keep installation feedback visible when the pointer leaves the row. */
+/* Match the installation spinner itself. Watching aria-busy here also
+   invalidates ancestor styles for every background update in a grid. */
 .ash-customize
 	.ash-customize-item
-	> .ash-customize-row-actions:has([aria-busy="true"]) {
+	> .ash-customize-row-actions:has(.ash-loading-spinner) {
 	opacity: 1;
 }
 

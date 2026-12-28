@@ -96,6 +96,10 @@
 }
 
 .ash-custom-tree-content:has(> .ash-inline-edit-input)
-	> :not(.ash-icon-label-icon, .ash-inline-edit-input) {
+	> :is(
+		.ash-icon-label-container,
+		.ash-icon-label-suffix,
+		.ash-icon-label-suffix-icon
+	) {
 	display: none;
 }

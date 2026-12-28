@@ -1,9 +1,8 @@
 import { h } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { Orientation, SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { findFirstIdxMonotonousOrArrLen } from '../../../../base/common/arraysFind.js';
 import { Color } from '../../../../base/common/color.js';
 import { Event } from '../../../../base/common/event.js';
@@ -796,7 +795,7 @@ export class SheetGrid extends Disposable {
 			if (match) chip.style.setProperty('--ash-sheet-option-color', match.color);
 			strip.append(chip);
 		}
-		appendIcon(Lxicon.chevronDownCompact, strip.lastElementChild as HTMLElement);
+		appendDropdownIndicator(strip.lastElementChild as HTMLElement, { compactIndicator: true });
 		input.before(strip);
 		return strip;
 	}

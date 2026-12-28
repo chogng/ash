@@ -7,10 +7,6 @@
 	width: 100%;
 }
 
-.ash-select-box-compact-indicator .ash-dropdown-indicator > .ash-icon {
-	font-size: var(--ash-lxiconFontSize-compact);
-}
-
 .ash-select-box-list {
 	display: flex;
 	flex-direction: column;

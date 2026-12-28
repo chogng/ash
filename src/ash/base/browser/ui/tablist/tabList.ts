@@ -6,6 +6,7 @@ import type { Icon } from '../../../common/icon.js';
 import type { IAction } from '../../../common/actions.js';
 import { Disposable, type DisposableStore, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import { ActionBar, type ActionBarDragAndDrop, type ActionBarDropPosition, type ActionBarOrientation } from '../actionbar/actionbar.js';
+import type { DropdownIndicatorOptions } from '../dropdown/dropdown.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import type { ScrollableElementUpdateOptions } from '../scrollbar/scrollableElementOptions.js';
 import { TabAction, TabActionViewItem } from './tabActionViewItem.js';
@@ -38,8 +39,8 @@ export interface TabListItem<T> {
 	readonly tabId: string;
 	readonly panelId?: string;
 	readonly actions?: TabListActions;
-	/** Replaces the default close button with an actual action; Delete still invokes onClose. */
-	readonly primaryAction?: IAction;
+	/** Replaces the close button. A compact indicator opens the action's menu. Delete still invokes onClose. */
+	readonly primaryAction?: IAction & DropdownIndicatorOptions;
 }
 
 /** Visual treatments; tab sizing and action layout are independent of presentation. */

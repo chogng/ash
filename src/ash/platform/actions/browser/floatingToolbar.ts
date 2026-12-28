@@ -17,7 +17,7 @@ export interface IFloatingToolbarOptions extends Omit<IMenuWorkbenchToolBarOptio
 	readonly compact?: boolean;
 	/** Space reserved on each side of the host's content box. */
 	readonly horizontalInset?: number;
-	readonly responsiveBehavior?: Pick<IToolBarResponsiveBehaviorOptions, 'getAvailableWidth' | 'overflowsLast' | 'getOverflowAction'>;
+	readonly responsiveBehavior?: Pick<IToolBarResponsiveBehaviorOptions, 'getAvailableWidth' | 'stableActionWidths' | 'overflowsLast' | 'getOverflowAction'>;
 }
 
 /** A horizontal toolbar sized to a viewport. Its owner mounts and positions the element. */
@@ -47,6 +47,7 @@ export class FloatingToolbar extends Disposable {
 			responsiveBehavior: {
 				enabled: true,
 				observedElement: host,
+				stableActionWidths: responsiveBehavior?.stableActionWidths,
 				getAvailableWidth: () => {
 					const width = Math.max(0, (responsiveBehavior?.getAvailableWidth?.() ?? contentWidth(host)) - 2 * horizontalInset);
 					// Overlay widgets need not be children of the viewport they fit inside.

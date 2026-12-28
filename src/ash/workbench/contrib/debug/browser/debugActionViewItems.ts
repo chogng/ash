@@ -2,8 +2,7 @@ import { addDisposableListener, h, stopEvent } from '../../../../base/browser/do
 import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
+import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
@@ -60,7 +59,7 @@ export class StartDebugActionViewItem extends ActionViewItem {
 			ariaLabel: localize('debug.configuration', 'Debug configuration'),
 			labelRenderer: (element: HTMLElement) => {
 				element.replaceChildren(label);
-				appendIcon(Lxicon.chevronDown, element);
+				appendDropdownIndicator(element, { compactIndicator: true });
 				return null;
 			},
 			actionProvider: { getActions: () => this.configurationActions() },

@@ -20,6 +20,7 @@ suite('CodeHighlightingService', () => {
 		const workers: IWebWorkerService = {
 			_serviceBrand: undefined,
 			getWorkerUrl() { throw new Error('The test worker has no URL'); },
+			createWorkerPort() { throw new Error('Unexpected binary port'); },
 			createWorkerClient<T extends object>(): IWebWorkerClient<T> {
 				return {
 					...Disposable.None,

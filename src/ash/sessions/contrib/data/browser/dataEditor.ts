@@ -25,7 +25,7 @@ export class DataEditor extends ArtifactDraftEditor<DataEditorWidget> {
 			const menu = picker ?? item;
 			return new DropdownMenuActionViewItem(menu, menu.actions, {
 				showContextMenu: delegate => this.instantiation.get(IContextMenuService).showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
-			}, { ...options, iconOnly: !picker, buttonClassName: picker?.options.buttonClassName, indicator: 'visible' });
+			}, { ...options, iconOnly: !picker, buttonClassName: picker?.options.buttonClassName, indicator: 'visible', compactIndicator: true });
 		},
 	};
 	protected override readonly kind = 'data' as const;

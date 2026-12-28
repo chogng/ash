@@ -31,13 +31,24 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		readonly sections: ISessionSectionOrderService;
 		readonly groups: ISessionGroupsService;
 		readonly mode: SessionsListMode;
-	}, dragOptions: SessionsListDragOptions) {
+	}, dragOptions: Pick<SessionsListDragOptions, 'resolve' | 'organization' | 'reference' | 'onError'>) {
 		const dnd = new SessionsListDragAndDrop(container.ownerDocument, {
 			...dragOptions,
 			canReorder: element => !!element.sectionOrderId,
 			showsChildren: element => {
 				const node = this.model.getNode(element.id);
 				return !!node && !node.collapsed && node.children.length > 0;
+			},
+			sessionTarget: (element, event) => {
+				// List paints "after" on the next row. The gap above a heading still belongs to the previous section.
+				const rows = this.viewNodes;
+				const inGap = element.section && isHTMLElement(event.target) && event.target.classList.contains('ash-tree-row') && event.offsetY < 0;
+				let node = inGap ? rows[this.indexOfId(element.id) - 1] : this.model.getNode(element.id);
+				while (node?.element.threadDepth !== undefined) node = node.parent;
+				if (!node?.element.rowOrderId) return;
+				let lastIndex = this.indexOfId(node.id);
+				while (rows[lastIndex + 1]?.depth > node.depth) lastIndex++;
+				return { row: node.element, lastIndex };
 			},
 			reorder: (source, target, position) => {
 				if (target.parentSection === attentionSection) return undefined;
@@ -53,17 +64,17 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 					return () => this.moveGroup(group.sectionId, parentId, placement);
 				}
 				const id = target.rowOrderId;
-				if (source.rowOrderId && id && this.parentOf(source) === this.parentOf(target)) {
-					return () => this.moveOrderedItem(source, 'rowOrderId', id);
+				if (position !== 'over' && source.rowOrderId && id && this.parentOf(source) === this.parentOf(target)) {
+					return () => this.moveOrderedItem(source, 'rowOrderId', id, position);
 				}
 			},
-			didMove: (source, target, from) => {
+			didMove: (source, target, from, position) => {
 				if (this.isDisposed) return;
 				if (source.data.item && target.data.header?.group && target.section) this.setSectionCollapsed(target.section, false);
 				const id = target.rowOrderId;
 				const moved = this.model.getElement(source.id);
-				if (moved && id && moved.rowOrderId && moved.parentSection !== from && this.parentOf(moved) === this.parentOf(target)) {
-					this.moveOrderedItem(moved, 'rowOrderId', id);
+				if (position !== 'over' && moved && id && moved.rowOrderId && moved.parentSection !== from && this.parentOf(moved) === this.parentOf(target)) {
+					this.moveOrderedItem(moved, 'rowOrderId', id, position);
 				}
 			},
 		});
@@ -271,14 +282,14 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		}
 	}
 
-	private moveOrderedItem(element: SessionListElement, attribute: 'rowOrderId' | 'sectionOrderId', targetId: string): void | Promise<void> {
+	private moveOrderedItem(element: SessionListElement, attribute: 'rowOrderId' | 'sectionOrderId', targetId: string, position?: 'before' | 'after'): void | Promise<void> {
 		const parent = this.parentOf(element);
 		const id = element[attribute];
 		if (!id || parent?.element.section === attentionSection) return;
 		const ids = this.orderedSiblingIds(parent, attribute);
 		if (attribute === 'rowOrderId') {
 			const section = parent?.element.section ?? '';
-			this.order.model.moveSession(this.order.mode, section, ids, id, targetId);
+			this.order.model.moveSession(this.order.mode, section, ids, id, targetId, position);
 		} else if (parent?.element.data.header?.group) {
 			const parentId = parent.element.data.header.group.sectionId;
 			return this.moveGroup(getSessionGroupIdOfSection(id)!, parentId, {

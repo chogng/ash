@@ -92,7 +92,7 @@ export interface ISessionsListModelService {
 	recordDiscussionRun(session: SessionListIdentity): void;
 	isSessionListed(session: SessionListIdentity, needsAttention?: boolean): boolean;
 	getSessionOrder(mode: SessionsListMode, section: string, visibleIds: readonly string[]): readonly string[];
-	moveSession(mode: SessionsListMode, section: string, visibleIds: readonly string[], id: string, targetId: string): void;
+	moveSession(mode: SessionsListMode, section: string, visibleIds: readonly string[], id: string, targetId: string, position?: 'before' | 'after'): void;
 	isSessionPinned(session: SessionListIdentity): boolean;
 	pinSession(session: SessionListIdentity): void;
 	unpinSession(session: SessionListIdentity): void;
@@ -306,8 +306,8 @@ export class SessionsListModelService implements ISessionsListModelService {
 		return resolveSessionOrder(readStoredOrder(this.storage, this.manualOrderKey(mode, section)), visibleIds);
 	}
 
-	moveSession(mode: SessionsListMode, section: string, visibleIds: readonly string[], id: string, targetId: string): void {
-		storeReorderedIds(this.storage, this.manualOrderKey(mode, section), visibleIds, id, targetId);
+	moveSession(mode: SessionsListMode, section: string, visibleIds: readonly string[], id: string, targetId: string, position?: 'before' | 'after'): void {
+		storeReorderedIds(this.storage, this.manualOrderKey(mode, section), visibleIds, id, targetId, position);
 	}
 
 	private manualOrderKey(mode: SessionsListMode, section: string): string {

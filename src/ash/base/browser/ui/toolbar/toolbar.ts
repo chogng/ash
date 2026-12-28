@@ -18,6 +18,9 @@ import { AnimationFrameScheduler } from '../../scheduler.js';
 export interface IToolBarResponsiveBehaviorOptions {
 	readonly enabled: boolean;
 	readonly observedElement?: HTMLElement;
+	/** Fixed-size controls can refresh their state without remeasuring the
+	 * same ordered actions. Resize and explicit relayout always measure. */
+	readonly stableActionWidths?: boolean;
 	readonly getAvailableWidth?: () => number;
 	/** Keep these actions inline longer without changing their order. */
 	readonly overflowsLast?: (action: IAction) => boolean;
@@ -66,6 +69,7 @@ export class ToolBar extends Disposable {
 	private trailingActions: readonly IAction[] = [];
 	private renderedActions: readonly IAction[] = [];
 	private readonly actionWidths = new Map<IAction, number>();
+	private fitted?: { primary: number[]; overflow: number[]; };
 	private readonly layoutScheduler: AnimationFrameScheduler | undefined;
 	private dropdownVisible = false;
 	readonly onDidChangeDropdownVisibility;
@@ -167,13 +171,7 @@ export class ToolBar extends Disposable {
 		secondaryActions: readonly IAction[] = [],
 		trailingActions: readonly IAction[] = [],
 	): void {
-		const primary = cleanSeparators(primaryActions);
-		this.primaryActions = primary;
-		this.menuActions = this.secondaryActions = cleanSeparators(secondaryActions);
-		this.trailingActions = cleanSeparators(trailingActions);
-		this.actionWidths.clear();
-		this.renderActions(this.withMoreActions(primary));
-		this.relayout();
+		this.replaceActions(primaryActions, secondaryActions, trailingActions, false);
 	}
 
 	/** Measure primary controls and reserve one More Actions trigger for everything that does not fit. */
@@ -204,12 +202,11 @@ export class ToolBar extends Disposable {
 				hasMenuActions: this.menuActions.length > 0,
 				trailingActions: this.trailingActions,
 			});
-			const getOverflowAction = this.options.responsiveBehavior?.getOverflowAction;
-			const menu = getOverflowAction
-				? overflow.map(action => action instanceof Separator ? action : getOverflowAction(action))
-				: overflow;
-			this.secondaryActions = Separator.join(menu, this.menuActions);
-			this.renderActions(this.withMoreActions(primary));
+			if (pass === 1 && this.options.responsiveBehavior?.stableActionWidths) {
+				const index = (action: IAction) => this.primaryActions.indexOf(action);
+				this.fitted = { primary: primary.map(index), overflow: overflow.map(index) };
+			}
+			this.showFitted(primary, overflow, false);
 		}
 		if (focusedAction && !this.renderedActions.includes(focusedAction)) {
 			// A shrinking toolbar must keep its focused operation reachable from the keyboard.
@@ -228,13 +225,37 @@ export class ToolBar extends Disposable {
 		secondaryActions: readonly IAction[] = [],
 		trailingActions: readonly IAction[] = [],
 	): void {
+		this.replaceActions(primaryActions, secondaryActions, trailingActions, true);
+	}
+
+	private replaceActions(primaryActions: readonly IAction[], secondaryActions: readonly IAction[], trailingActions: readonly IAction[], update: boolean): void {
 		const primary = cleanSeparators(primaryActions);
+		const menu = cleanSeparators(secondaryActions);
+		const trailing = cleanSeparators(trailingActions);
+		const same = (a: readonly IAction[], b: readonly IAction[]) => a.length === b.length
+			&& a.every((item, i) => item.id === b[i].id && item.label === b[i].label);
+		if (this.fitted && (!same(primary, this.primaryActions) || !same(trailing, this.trailingActions)
+			|| !!menu.length !== !!this.menuActions.length)) this.fitted = undefined;
 		this.primaryActions = primary;
-		this.menuActions = this.secondaryActions = cleanSeparators(secondaryActions);
-		this.trailingActions = cleanSeparators(trailingActions);
+		this.menuActions = this.secondaryActions = menu;
+		this.trailingActions = trailing;
 		this.actionWidths.clear();
-		this.renderActions(this.withMoreActions(primary), true);
+		if (this.fitted) {
+			const action = (index: number) => primary[index];
+			this.showFitted(this.fitted.primary.map(action), this.fitted.overflow.map(action), update);
+			return;
+		}
+		this.renderActions(this.withMoreActions(primary), update);
 		this.relayout();
+	}
+
+	private showFitted(primary: readonly IAction[], overflow: readonly IAction[], update: boolean): void {
+		const getOverflowAction = this.options.responsiveBehavior?.getOverflowAction;
+		const menu = getOverflowAction
+			? overflow.map(action => action instanceof Separator ? action : getOverflowAction(action))
+			: overflow;
+		this.secondaryActions = Separator.join(menu, this.menuActions);
+		this.renderActions(this.withMoreActions(primary), update);
 	}
 
 	private renderActions(actions: readonly IAction[], update = false): void {

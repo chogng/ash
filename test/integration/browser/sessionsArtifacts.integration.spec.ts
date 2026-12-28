@@ -1379,11 +1379,13 @@ test('Sheet cell context menu keeps ranges, edits through the toolbar actions an
 	const address = page.getByRole('textbox', { name: 'Go to cell' });
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	const rightClick = { button: 'right' } as const;
+	await expect(cell('A1')).toHaveCSS('cursor', 'cell');
 	await cell('A1').click();
 	await cell('B2').click({ modifiers: ['Shift'] });
 	await cell('B1').click(rightClick);
 	await expect(address).toHaveValue('A1:B2');
 	await expect(item('Ask Ash')).toBeVisible();
+	await expect(item('Ask Ash')).toHaveCSS('cursor', 'default');
 	await expect(sheet.getByRole('button', { name: /^(Undo|Redo)$/u })).toHaveCount(0);
 	await expect(page.locator('.ash-sheet-menu .ash-menu-keybinding')).toHaveCount(4);
 	await expect(item('Cut').locator('.ash-icon-cut')).toHaveCSS('font-size', '20px');
@@ -1425,6 +1427,7 @@ test('Sheet cell context menu keeps ranges, edits through the toolbar actions an
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await cell('C3').press('F2');
+	await expect(cell('C3')).toHaveCSS('cursor', 'text');
 	await cell('C3').click(rightClick);
 	await expect(page.locator('.ash-sheet-menu:visible')).toHaveCount(0);
 	await page.keyboard.press('Escape');
@@ -2261,14 +2264,43 @@ test('Sheet filter views handle empty results and switching sheets in Chinese', 
 test('Sheet address and formula fields stay borderless before, during and after editing', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
+	const address = page.getByRole('textbox', { name: 'Go to cell', exact: true });
+	const group = address.locator('..');
+	const names = page.getByRole('button', { name: 'Named ranges', exact: true });
+	const formula = page.getByRole('textbox', { name: 'Formula bar' });
+	const tooltip = page.getByRole('tooltip');
+	const transparent = 'rgba(0, 0, 0, 0)';
 	for (const theme of ['ash-light', 'ash-dark'] as const) {
 		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-		for (const name of ['Go to cell', 'Formula bar']) {
-			const input = page.getByRole('textbox', { name, exact: true });
-			await expectInlineInput(input);
-			await input.hover();
-			await expectInlineInput(input);
+		await expectInlineInput(address);
+		await expect(names).toHaveCSS('background-color', transparent);
+		await expect(names.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-down-compact');
+		await expect(names.locator('.ash-icon')).toHaveCSS('font-size', '12px');
+		const target = (await names.boundingBox())!;
+		expect(target.width).toBeGreaterThanOrEqual(24);
+		await address.hover();
+		await expect(tooltip).toHaveText('Go to cell or range');
+		await expect(group).not.toHaveCSS('background-color', transparent);
+		await expect(names).toHaveCSS('background-color', transparent);
+		await names.hover();
+		await expect(tooltip).toHaveText('Named ranges');
+		await expect(group).not.toHaveCSS('background-color', transparent);
+		await expect(names).not.toHaveCSS('background-color', transparent);
+		await names.click();
+		await page.getByRole('menuitem', { name: 'Name this range' }).hover();
+		await expect(tooltip).toHaveCount(0);
+		await expect(group).not.toHaveCSS('background-color', transparent);
+		await expect(names).not.toHaveCSS('background-color', transparent);
+		expect(await names.boundingBox()).toEqual(target);
+		await page.keyboard.press('Escape');
+		await expect(names).toBeFocused();
+		await expect(names).toHaveCSS('background-color', transparent);
+		await expectInlineInput(address);
+		await formula.hover();
+		await expectInlineInput(formula);
+		for (const input of [address, formula]) {
 			await input.click();
+			await page.mouse.move(0, 0);
 			await expect(input).toBeFocused();
 			await expectInlineInput(input);
 			await input.blur();

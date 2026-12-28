@@ -461,10 +461,6 @@
 	height: 1em;
 }
 
-.ash-sessions-window .ash-button > .ash-dropdown-menu-indicator > .ash-icon {
-	font-size: var(--ash-lxiconFontSize-compact);
-}
-
 .ash-sessions-window,
 .ash-sessions-directory-permission-dialog {
 	--ash-sessions-control-height: var(--ash-spacing-size280);
@@ -1188,7 +1184,6 @@
 	}
 
 	& .ash-changes-picker > .ash-icon {
-		--ash-icon-font-size: var(--ash-lxiconFontSize-compact);
 		color: var(--ash-description-foreground);
 	}
 

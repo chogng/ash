@@ -2,6 +2,7 @@ import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
@@ -49,11 +50,13 @@ export class SheetNamedRanges extends Disposable {
 		private readonly book: WorkbookModel, private readonly host: RangeHost) {
 		super();
 		const address = this.address = this._register(new InputBox(bar, {
-			presentation: 'inline', inputBoxStyles: defaultInputBoxStyles,
+			presentation: 'inline-action', inputBoxStyles: defaultInputBoxStyles,
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'address' }, 'Go to cell'),
+			tooltip: localize({ bundle: 'ash.artifacts', key: 'addressTooltip' }, 'Go to cell or range'),
+			hoverAnchorPosition: AnchorPosition.Below,
 			selectOnFocus: true,
 			actions: [{
-				id: 'sheet.namedRanges', label: title, tooltip: title, icon: Lxicon.chevronDownCompact,
+				id: 'sheet.namedRanges', label: title, tooltip: title,
 				enabled: true, run: () => this.menu?.show(true),
 			}],
 			actionViewItemProvider: (action, options) => {
@@ -62,7 +65,7 @@ export class SheetNamedRanges extends Disposable {
 						...request, ...artifactMenuPresentation({ menuClassName: 'ash-sheet-menu' }, request),
 						getAnchor: () => this.address.element, focusRestore: request.dropdownTrigger, iconPlacement: 'none', ariaLabel: title,
 					}),
-				}, options);
+				}, { ...options, compactIndicator: true });
 				return this.menu;
 			},
 		}));

@@ -542,8 +542,9 @@
 
 .ash-sheet-dropdown-chip > .ash-icon {
 	position: absolute;
-	top: 0;
-	right: 0;
+	inset-block: 0;
+	margin-block: auto;
+	inset-inline-end: var(--ash-spacing-size40);
 	color: var(--ash-description-foreground);
 }
 
@@ -753,7 +754,7 @@
 }
 
 .ash-sheet-menu:has(> .ash-sheet-border-position)
-	> :not(.ash-sheet-border-position) {
+	> .ash-action-view-item:not(.ash-sheet-border-position) {
 	grid-column: 1 / -1;
 }
 

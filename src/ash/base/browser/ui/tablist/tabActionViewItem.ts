@@ -7,12 +7,23 @@ import { MutableDisposable } from '../../../common/lifecycle.js';
 import type { IManagedHover } from '../hover/hoverDelegate.js';
 import { assertDefined } from '../../../common/types.js';
 import { ActionBar } from '../actionbar/actionbar.js';
-import { ActionViewItem, createActionViewItem } from '../actionbar/actionViewItems.js';
+import { ActionViewItem, ButtonActionViewItem, createActionViewItem } from '../actionbar/actionViewItems.js';
+import { appendDropdownIndicator } from '../dropdown/dropdown.js';
 import { IconLabel } from '../iconlabel/iconlabel.js';
 import type { TabListItem, TabListOptions } from './tabList.js';
 import { localize } from '../../../../nls.js';
 
 export const TAB_CLOSE_ACTION_ID = 'ash.tab.close';
+
+/** The tab's action owns the menu and can share it with the tab's context menu. */
+class TabMenuActionViewItem extends ButtonActionViewItem {
+	override render(container: HTMLElement): void {
+		super.render(container);
+		container.classList.add('icon');
+		this.button.element.setAttribute('aria-haspopup', 'menu');
+		appendDropdownIndicator(this.button.element, { compactIndicator: true });
+	}
+}
 
 /** Internal action representation of one selectable TabList item. */
 export class TabAction<T> implements IAction {
@@ -204,9 +215,13 @@ export class TabActionViewItem<T> extends ActionViewItem {
 			} else {
 				actionBar = new ActionBar(container, {
 					actions, ariaLabel,
-					actionViewItemProvider: (action, options) => action.icon
-						? createActionViewItem(action, { ...options, iconOnly: true })
-						: undefined,
+					actionViewItemProvider: (action, options) => {
+						const primary = this.tabAction.tab.primaryAction;
+						if (primary?.compactIndicator && action === primary) {
+							return new TabMenuActionViewItem(action, { ...options, iconOnly: true, buttonClassName: 'ash-tab-menu-trigger' });
+						}
+						return action.icon ? createActionViewItem(action, { ...options, iconOnly: true }) : undefined;
+					},
 				});
 				this.toolbar.value = actionBar;
 				actionBar.domNode.classList.add('ash-tab-actions', 'ash-fade-actions');

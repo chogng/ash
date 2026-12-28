@@ -73,7 +73,7 @@ declare global {
 			refresh(): void;
 			presentation(value: TabListPresentation): void;
 			sizing(value: TabListSizing): void;
-			categoryActions(enabled: boolean): void;
+			categoryActions(enabled: boolean, compactIndicator?: boolean): void;
 			documentTabs(count: number, presentation: TabListPresentation): void;
 		};
 	}
@@ -88,7 +88,7 @@ window.ashTabListIntegration = {
 		documents.setPresentation(presentation);
 		documents.setTabs(documentItems, documentItems[0]!.id);
 	},
-	categoryActions: enabled =>
+	categoryActions: (enabled, compactIndicator) =>
 		categories.setTabs(
 			categoryItems.map((item, index) => ({
 				...item,
@@ -98,6 +98,7 @@ window.ashTabListIntegration = {
 								id: 'preview-action',
 								label: 'Preview action',
 								tooltip: 'Preview action',
+								compactIndicator,
 								enabled: true,
 								run: () => {},
 							}

@@ -73,10 +73,79 @@ suite('sessions browser component', () => {
 		]);
 	});
 
+	test('Code session drops mark the edge of the entire branch and keep the open session', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&sideThreads&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const first = sidebar.getByRole('treeitem', { name: 'Task from Host A', exact: true });
+		const second = sidebar.getByRole('treeitem', { name: 'Task from Host B', exact: true });
+		const rows = sidebar.locator('.ash-sessions-list-item');
+		const feedback = sidebar.locator('.ash-dnd-drop-before, .ash-dnd-drop-after, .ash-dnd-drop-target');
+		await first.locator('.ash-sessions-list-item').click();
+		await expect(first).toHaveAttribute('aria-selected', 'true');
+		const a = (await first.boundingBox())!;
+		const b = (await second.boundingBox())!;
+		await page.mouse.move(a.x + 60, a.y + 12);
+		await page.mouse.down();
+		try {
+			// Chromium sends dragenter first when the pointer crosses a row boundary.
+			await page.mouse.move(b.x + 60, b.y + 10, { steps: 6 });
+			await page.mouse.move(b.x + 60, b.y + 10);
+			await expect(first).toHaveClass(/ash-dnd-dragging/);
+			await expect(second).toHaveClass(/ash-dnd-drop-before/);
+			await page.mouse.move(b.x + 60, b.y + b.height - 8);
+			await page.mouse.move(b.x + 60, b.y + b.height - 8);
+			await expect(feedback).toHaveAccessibleName('Follow-up chat');
+			await expect(feedback).toHaveClass(/ash-dnd-drop-after/);
+			await page.keyboard.press('Escape');
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(feedback).toHaveCount(0);
+		await expect(rows).toHaveText(['Task from Host A', 'Follow-up chat', 'Task from Host B', 'Follow-up chat']);
+		await first.dragTo(rows.last(), { targetPosition: { x: 60, y: 4 } });
+		await expect(rows).toHaveText(['Task from Host B', 'Follow-up chat', 'Task from Host A', 'Follow-up chat']);
+		await expect(first).toHaveAttribute('aria-selected', 'true');
+		await expect(sidebar.locator('.ash-dnd-dragging')).toHaveCount(0);
+		await expect(feedback).toHaveCount(0);
+	});
+
+	test('Chat honors the chosen side of a pinned session when dragging from Recents', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&sessionMode=chat&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const first = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const second = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		const pinned = sidebar.locator('[data-parent-section="pinned"] .ash-sessions-list-item');
+		await first.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+		await expect(pinned).toHaveText(['Task from Host A']);
+		await second.dragTo(first, { targetPosition: { x: 60, y: 6 } });
+		await expect(pinned).toHaveText(['Task from Host B', 'Task from Host A']);
+		// Release directly on the insertion line, in the gap above Recents.
+		const source = (await second.boundingBox())!;
+		const target = (await first.boundingBox())!;
+		await page.mouse.move(source.x + 60, source.y + 10);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(target.x + 60, target.y + target.height - 6, { steps: 6 });
+			await page.mouse.move(target.x + 60, target.y + target.height + 1);
+			await page.mouse.move(target.x + 60, target.y + target.height + 1);
+			await expect(sidebar.locator('.ash-dnd-drop-before')).toHaveAccessibleName('Recents');
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(pinned).toHaveText(['Task from Host A', 'Task from Host B']);
+	});
+
 	for (const locale of ['en', 'zh-CN']) test(`conversation drops stay on their owning host in ${locale}`, async () => {
 		const { page } = browserTests;
 		await page.goto(`/sessions.html?multiHost&sideThreads&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const sidebar = page.locator('.ash-sessions-list:visible');
 		const source = (name: string) => sidebar.getByRole('button', { name, exact: true });
 		await source('Task from Host A').click();
@@ -88,22 +157,24 @@ suite('sessions browser component', () => {
 			.locator('xpath=following-sibling::*[1]')
 			.getByRole('button', { name: 'Follow-up chat', exact: true });
 
+		// Opening a Code session reads its fork for request versions. Attaching it must not read it again.
+		const reads = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'read' && call.threadId === 'side').map(call => call.host));
+		await expect.poll(reads).toEqual(['Host A']);
 		await source('Task from Host A').dragTo(composer);
 		await source('Task from Host B').dragTo(composer);
 		await expect(references).toHaveCount(0);
-		const reads = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'read' && call.threadId === 'side').map(call => call.host));
-		expect(await reads()).toEqual([]);
+		expect(await reads()).toEqual(['Host A']);
 
 		await otherChat.dragTo(composer);
 		const reference = composer.getByRole('button', { name: `${locale === 'zh-CN' ? '打开' : 'Open'} Follow-up chat`, exact: true });
 		await expect(reference).toBeVisible();
 		await expect(input).toBeFocused();
-		expect(await reads()).toEqual([]);
+		expect(await reads()).toEqual(['Host A']);
 		await input.press('ControlOrMeta+z');
 		await expect(reference).toHaveCount(0);
 		await input.press('ControlOrMeta+Shift+z');
 		await expect(reference).toBeVisible();
-		expect(await reads()).toEqual([]);
+		expect(await reads()).toEqual(['Host A']);
 
 		await input.press('ControlOrMeta+z');
 		await input.pressSequentially('@Foll');
@@ -111,7 +182,7 @@ suite('sessions browser component', () => {
 		await expect(option).toHaveCount(1);
 		await input.press('Enter');
 		await expect(reference).toBeVisible();
-		expect(await reads()).toEqual([]);
+		expect(await reads()).toEqual(['Host A']);
 	});
 
 

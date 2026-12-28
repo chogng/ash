@@ -147,9 +147,7 @@ test('toolbar submenu items retain toolbar button semantics', async () => {
 	assert.equal(button.hasAttribute('role'), false);
 	assert.equal(button.getAttribute('aria-haspopup'), 'menu');
 	assert.ok(button.querySelector('[data-ash-icon-id="list-filter"]'));
-	assert.ok(button.querySelector(
-		'.ash-dropdown-menu-indicator > .ash-icon',
-	));
+	assert.equal(button.querySelector('.ash-dropdown-menu-indicator > .ash-icon')?.getAttribute('data-ash-icon-id'), 'chevron-down');
 	button.click();
 	assert.ok(shownOptions);
 	assert.equal(shownOptions.getAnchor(), button);
@@ -187,6 +185,8 @@ test('split toolbar representations propagate replaced runners and context to bo
 					: new DropdownWithDefaultActionViewItem(submenu, provider),
 			});
 			toolbar.setActions([split === 'primary' ? primary : submenu]);
+			const indicator = toolbar.element.querySelector('.ash-split-action-dropdown .ash-dropdown-menu-indicator > .ash-icon')!;
+			assert.equal(indicator.getAttribute('data-ash-icon-id'), 'chevron-down-compact');
 			toolbar.actionRunner = runner;
 			toolbar.context = 'shared';
 			toolbar.element.querySelector<HTMLButtonElement>('button')!.click();
@@ -210,13 +210,14 @@ test('WorkbenchToolBar shares dropdown actions with overflow and cancels only it
 		using toolbar = new WorkbenchToolBar(dom.window.document.body, provider, {
 			responsiveBehavior: { enabled: true, getAvailableWidth: () => width },
 		});
-		using other = new WorkbenchToolBar(dom.window.document.body, provider);
+		using other = new WorkbenchToolBar(dom.window.document.body, provider, { compactIndicator: true });
 		const primary = testAction('line');
 		const children = [primary, testAction('curve')];
 		const split = { ...primary, dropdown: { label: 'Draw', actions: children, separateButtons: true } };
 		const menu = new ToolBarMenu('view', 'View', [testAction('grid')], undefined, { checked: true });
 		toolbar.setActions([split, menu]);
 		other.setActions([menu]);
+		assert.equal(other.element.querySelector('.ash-dropdown-menu-indicator > .ash-icon')?.getAttribute('data-ash-icon-id'), 'chevron-down-compact');
 		other.element.querySelector<HTMLButtonElement>('button')!.click();
 		toolbar.element.querySelector<HTMLButtonElement>('.ash-split-action.separated .ash-split-action-dropdown button')!.click();
 		assert.deepEqual(requests[1].getActions(), children);

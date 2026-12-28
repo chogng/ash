@@ -1,4 +1,5 @@
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { DropdownIndicatorOptions } from '../../../base/browser/ui/dropdown/dropdown.js';
 import { DropdownMenuActionViewItem, type DropdownMenuActionViewItemOptions } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { DropdownWithPrimaryActionViewItem } from './dropdownWithPrimaryActionViewItem.js';
 import { defaultButtonStyles } from '../../theme/browser/defaultStyles.js';
@@ -51,10 +52,9 @@ function splitMenu(action: IToolBarAction, icon?: IAction['icon']): ToolBarMenu 
 	return new ToolBarMenu(action.id + '.menu', dropdown.label, dropdown.actions, icon, { enabled: action.enabled });
 }
 
-export interface IWorkbenchToolBarOptions {
+export interface IWorkbenchToolBarOptions extends DropdownIndicatorOptions {
 	/** Default presentation of instance actions. Contributed commands keep their registered views. */
 	readonly iconOnly?: boolean;
-	readonly compactIndicator?: boolean;
 	readonly actionRunner?: IActionRunner;
 	readonly responsiveBehavior?: IToolBarResponsiveBehaviorOptions;
 	readonly ariaLabel?: string;
@@ -95,12 +95,13 @@ export class WorkbenchToolBar extends ToolBar {
 			moreActionsPlacement: options.moreActionsPlacement,
 			hoverAnchorPosition: options.hoverAnchorPosition,
 			actionViewItemProvider: (action: IToolBarAction, itemOptions) => {
-				const custom = options.actionViewItemProvider?.(action, itemOptions) ?? createActionViewItem(action, contextMenuProvider, itemOptions);
+				const viewOptions = options.compactIndicator === undefined ? itemOptions : { ...itemOptions, compactIndicator: options.compactIndicator };
+				const custom = options.actionViewItemProvider?.(action, viewOptions) ?? createActionViewItem(action, contextMenuProvider, viewOptions);
 				if (custom || action instanceof Separator) return custom;
 				const iconOnly = action.iconOnly ?? options.iconOnly;
 				if (!action.dropdown && !(action instanceof SubmenuAction) && iconOnly === undefined && !action.presentation) return undefined;
 				const controls = {
-					...itemOptions,
+					...viewOptions,
 					iconOnly,
 					buttonPresentation: action.presentation ?? itemOptions.buttonPresentation,
 				};
@@ -115,7 +116,6 @@ export class WorkbenchToolBar extends ToolBar {
 					return new DropdownMenuActionViewItem(action, action.loadActions ?? action.actions, contextMenuProvider, {
 						...controls,
 						indicator: dropdown?.indicator ?? 'visible',
-						compactIndicator: options.compactIndicator,
 						buttonClassName: dropdown?.buttonClassName,
 					});
 				}

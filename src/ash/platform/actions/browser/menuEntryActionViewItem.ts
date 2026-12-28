@@ -5,6 +5,7 @@ import { observeElementSize } from '../../../base/browser/observer.js';
 import { setAriaAttribute } from '../../../base/browser/ui/aria/aria.js';
 import { ActionViewItem, ButtonActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
+import type { DropdownIndicatorOptions } from '../../../base/browser/ui/dropdown/dropdown.js';
 import { DropdownMenuActionViewItem } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { Separator, SubmenuAction, type IAction, type IActionRunner } from '../../../base/common/actions.js';
 import { isLinux, isWindows } from '../../../base/common/platform.js';
@@ -127,7 +128,7 @@ function fillInActions(
 	}
 }
 
-export interface IMenuEntryActionViewItemOptions extends ActionViewItemOptions {
+export interface IMenuEntryActionViewItemOptions extends ActionViewItemOptions, DropdownIndicatorOptions {
 	/** Supplies the command context for a menu anchored to this button. */
 	readonly menuTrigger?: (anchor: HTMLElement, fromKeyboard: boolean) => unknown;
 }
@@ -263,7 +264,7 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 			? new MenuEntryActionViewItem(defaultAction, options)
 			: new ButtonActionViewItem(defaultAction, { buttonStyles: defaultButtonStyles, ...options }));
 		const split = action.item.isSplitButton;
-		this.dropdownItem = this._register(new SubmenuEntryActionViewItem(action, contextMenuProvider, options,
+		this.dropdownItem = this._register(new SubmenuEntryActionViewItem(action, contextMenuProvider, { ...options, compactIndicator: true },
 			typeof split === 'object' && split.excludePrimaryActionFromDropdown
 				? () => action.actions.slice(action.actions.indexOf(defaultAction) + 1).filter((item, index) => index > 0 || !(item instanceof Separator))
 				: undefined));

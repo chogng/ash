@@ -7,7 +7,7 @@ export async function readUserSettings(page: Page): Promise<{ resource: string; 
 	return page.evaluate(async () => {
 		if (document.querySelector<HTMLElement>('#app')?.dataset.runtime !== 'electron') {
 			const database = await new Promise<IDBDatabase>((resolve, reject) => {
-				const request = indexedDB.open('ash-user-data-files', 1);
+				const request = indexedDB.open('ash-user-data-files');
 				request.onsuccess = () => resolve(request.result);
 				request.onerror = () => reject(request.error);
 			});
@@ -38,7 +38,7 @@ export async function writeUserSettings(page: Page, content: string, expectedRev
 	if (!await page.evaluate(() => document.querySelector<HTMLElement>('#app')?.dataset.runtime === 'electron')) {
 		await page.evaluate(async ({ content, expectedRevision, fileKind }) => {
 			const database = await new Promise<IDBDatabase>((resolve, reject) => {
-				const request = indexedDB.open('ash-user-data-files', 1);
+				const request = indexedDB.open('ash-user-data-files');
 				request.onsuccess = () => resolve(request.result);
 				request.onerror = () => reject(request.error);
 			});

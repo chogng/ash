@@ -5,10 +5,14 @@
 	font: inherit;
 }
 
+.ash-input-box-inline {
+	--ash-input-box-inline-height: var(--ash-toolbar-actionSize, 28px);
+}
+
 .ash-input-box-inline > input {
 	display: block;
 	min-width: 0;
-	height: var(--ash-toolbar-actionSize, 28px);
+	height: var(--ash-input-box-inline-height);
 	padding: 0 var(--ash-input-box-text-inset, 0px);
 	border: 0;
 	outline: none;
@@ -16,6 +20,26 @@
 	color: inherit;
 	user-select: text;
 	-webkit-app-region: no-drag;
+}
+
+.ash-input-box-inline-action {
+	--ash-input-box-action-inset: 0px;
+	--ash-input-box-action-height: var(--ash-input-box-inline-height);
+	--ash-popup-trigger-background: var(--ash-actionRow-actionHoverBackground);
+	border-radius: var(--ash-cornerRadius-large);
+
+	&:not(.is-disabled):is(
+			:hover,
+			:has(> .ash-action-bar [aria-expanded="true"])
+		) {
+		background-color: var(--ash-actionRow-hoverBackground);
+	}
+
+	&
+		> .ash-action-bar
+		.ash-button-quiet:enabled:is(:hover, [aria-expanded="true"]) {
+		background-color: var(--ash-popup-trigger-background);
+	}
 }
 
 :where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
@@ -261,7 +285,10 @@
 		& > .ash-button.icon-only {
 			width: var(--ash-button-icon-size);
 			min-width: var(--ash-button-icon-size);
-			height: var(--ash-button-icon-size);
+			height: var(
+				--ash-input-box-action-height,
+				var(--ash-button-icon-size)
+			);
 			min-height: var(--ash-button-icon-size);
 			padding: 0;
 		}

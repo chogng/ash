@@ -31,7 +31,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
-import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendDropdownIndicator } from '../../../../../base/browser/ui/dropdown/dropdown.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { AgentWindowModeContext } from '../../common/sessionContextKeys.js';
@@ -209,7 +209,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			className: 'ash-sessions-environment-card-trigger',
 			attributes: { type: 'button', 'aria-haspopup': 'dialog' },
 		}, localize('sessions.environment.choose', 'Choose environment'));
-		appendIcon(Lxicon.chevronDownCompact, trigger);
+		appendDropdownIndicator(trigger, { compactIndicator: true });
 		container.append(trigger);
 		lifetime.add(toDisposable(() => trigger.remove()));
 		lifetime.add(addDisposableListener(trigger, 'click', () => {
