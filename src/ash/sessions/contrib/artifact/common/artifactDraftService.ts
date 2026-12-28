@@ -61,6 +61,8 @@ export function artifactDraftProvider(kind: ChatCreationKind): ArtifactDraftProv
 export interface ArtifactDraftModels { }
 export type DraftKind = keyof ArtifactDraftModels;
 export type ArtifactDraft = ArtifactDraftModels[DraftKind];
+/** A completed action changes the model. Finishing typing only expedites an outstanding save. */
+export type DraftSaveReason = 'commit' | 'flush';
 
 export interface DraftCodec<K extends DraftKind = DraftKind> {
 	readonly editorId: string;
@@ -69,8 +71,10 @@ export interface DraftCodec<K extends DraftKind = DraftKind> {
 	readonly entryId: string;
 	readonly paneClass: string;
 	readonly exportFormat: { readonly name: string; readonly label: string; readonly extension: string; };
-	read(file: Record<string, unknown>): unknown;
-	create(id: string, content: unknown, revision: string | undefined, save: (draft: ArtifactDraft) => void, title?: string, createdAt?: number): ArtifactDraftModels[K];
+	read(file: Record<string, unknown>, snapshot?: unknown): unknown;
+	/** Omit the snapshot to reuse the last committed one. Returning undefined uses the inline format. */
+	prepare?(draft: ArtifactDraftModels[K]): { fields: object; snapshot?: string; committed?(): void; } | undefined;
+	create(id: string, content: unknown, revision: string | undefined, save: (draft: ArtifactDraft, reason?: DraftSaveReason) => void, title?: string, createdAt?: number): ArtifactDraftModels[K];
 }
 
 const codecs = new Map<string, DraftCodec>();
@@ -91,7 +95,10 @@ export const IArtifactDraftService = createServiceIdentifier<IArtifactDraftServi
 export interface DraftCatalog {
 	readonly drafts: IObservable<ReadonlyMap<string, ArtifactDraft>>;
 	readonly isRestoring: IObservable<boolean>;
+	/** Enumerate the entire library on demand. */
 	readonly ready: Promise<void>;
+	/** Open a known draft without loading unrelated workbooks. */
+	resolve(target: string | URI): Promise<ArtifactDraft | undefined>;
 }
 
 export interface IArtifactDraftService {

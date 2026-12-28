@@ -183,7 +183,7 @@ window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: tr
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
 let searchArtifactAssets: (text: string, scope?: 'pinnedSlides' | 'docs', selection?: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
-let readSavedData: () => Promise<string>;
+let readSavedDraft: (kind: 'data' | 'sheet') => Promise<string>;
 let chooseImportFile: (content: string | number[], extension: 'csv' | 'xls' | 'xlsx' | 'xlsm', expected: readonly string[]) => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
@@ -217,10 +217,10 @@ registerWorkbenchServiceContribution({
 			const page = await search(service, { ...target, turnId: 'new', artifact: { type: 'create', kind: 'docs', assetGrant } }, '', 0, signal);
 			return page.items;
 		};
-		readSavedData = async () => {
+		readSavedDraft = async kind => {
 			const service = context.container.get(IArtifactDraftService);
-			const data = [...service.forKind('data').drafts.get().values()].find(draft => draft.kind === 'data')!;
-			return (await context.container.get(IFileService).readFile(service.resource(data))).content;
+			const draft = [...service.forKind(kind).drafts.get().values()].find(item => item.kind === kind)!;
+			return (await context.container.get(IFileService).readFile(service.resource(draft))).content;
 		};
 		let sheetFolder: URI | undefined;
 		chooseImportFile = async (content, extension, expected) => {
@@ -1254,7 +1254,7 @@ declare global {
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
 			searchArtifactAssets: typeof searchArtifactAssets;
-			readSavedData(): Promise<string>;
+			readSavedDraft: typeof readSavedDraft;
 			chooseSheetCsv(content: string): Promise<void>;
 			chooseDataCsv(content: string): Promise<void>;
 			chooseSheetExcel(bytes: number[], extension?: 'xls' | 'xlsx' | 'xlsm'): Promise<void>;
@@ -1308,7 +1308,7 @@ window.ashSessionsIntegration = {
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
 	searchArtifactAssets: (text, scope, selection) => searchArtifactAssets(text, scope, selection),
-	readSavedData: () => readSavedData(),
+	readSavedDraft: kind => readSavedDraft(kind),
 	chooseSheetCsv: content => chooseImportFile(content, 'csv', ['csv']),
 	chooseDataCsv: content => chooseImportFile(content, 'csv', ['csv', 'tsv']),
 	chooseSheetExcel: (bytes, extension = 'xlsx') => chooseImportFile(bytes, extension, ['xlsx', 'xlsm', 'xls']),

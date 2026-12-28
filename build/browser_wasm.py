@@ -40,6 +40,7 @@ EDITOR_VIEW = BrowserModule("editor-view", "release")
 SYNTAX_VIEWPORT = BrowserModule("syntax-viewport", "release")
 TEXT = BrowserModule("text", "release")
 FOLDING = BrowserModule("folding", "release")
+SHEET_CALC = BrowserModule("sheet-calc", "release")
 
 
 def input_digest(root: Path, module: BrowserModule) -> str:
@@ -168,5 +169,13 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
 
 
 if __name__ == "__main__":
-    for module in (ARKDOWN, DIFF, EDITOR_VIEW, SYNTAX_VIEWPORT, TEXT, FOLDING):
+    for module in (
+        ARKDOWN,
+        DIFF,
+        EDITOR_VIEW,
+        SYNTAX_VIEWPORT,
+        TEXT,
+        FOLDING,
+        SHEET_CALC,
+    ):
         print(f"Prepared {module.name}: {prepare(module)}")

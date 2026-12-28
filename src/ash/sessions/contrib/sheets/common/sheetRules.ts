@@ -21,7 +21,7 @@ function mix(from: string, to: string, ratio: number): string {
 	}).join('');
 }
 
-/** The grid recreates this cache with the calculation on each sheet revision. */
+/** Rule summaries live for one grid revision and read the worksheet's cached results. */
 export class SheetRules {
 	private readonly summaries = new Map<SheetRange, RuleStats>();
 

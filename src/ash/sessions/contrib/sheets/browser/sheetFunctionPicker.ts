@@ -4,6 +4,7 @@ import { AnchorAxisAlignment, AnchorPosition, ContextViewFocusRestore } from '..
 import { getHoverDelegate, type IManagedHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { List } from '../../../../base/browser/ui/list/listWidget.js';
 import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { localize } from '../../../../nls.js';
 import { canCalculate } from '../common/sheetFunctionRuntime.js';
@@ -31,9 +32,8 @@ export class SheetFunctionPicker extends Disposable {
 	) {
 		super();
 		this.button = this._register(new Button(bar, {
-			label: 'ƒx', title: functionsLabel, ariaLabel: functionsLabel, size: 'small', onClick: () => this.toggle(),
+			label: functionsLabel, title: functionsLabel, icon: Lxicon.formula, iconOnly: true, onClick: () => this.toggle(),
 		}));
-		this.button.element.classList.add('ash-sheet-fx');
 		this.button.element.setAttribute('aria-haspopup', 'listbox');
 		this.button.element.setAttribute('aria-expanded', 'false');
 		this._register(addDisposableListener(this.button.element, 'mousedown', event => event.preventDefault()));

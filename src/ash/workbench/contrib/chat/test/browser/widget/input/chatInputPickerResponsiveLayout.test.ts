@@ -25,6 +25,9 @@ test('switching the responsive footer retires both observers in the previous win
 		layout.setFooter(first!, () => []);
 		layout.setFooter(second!, () => { layouts++; return []; });
 		assert.deepEqual([...targets], [second]);
+		layout.scheduleLayout();
+		layout.scheduleLayout();
+		assert.equal(layouts, 0);
 		mock.timers.tick(1);
 		assert.equal(layouts, 1);
 		first!.textContent = 'stale';

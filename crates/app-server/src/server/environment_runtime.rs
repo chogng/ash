@@ -2091,7 +2091,20 @@ impl AppServer {
                     .map_err(EnvironmentRuntimeError::Failed)?;
             }
             if let Some(extension_hosts) = &self.extension_hosts {
-                extension_hosts.unbind_dir().await;
+                // A workspace without DiscoverPlugins still counts as a directory
+                // transition. Only another empty window can keep its hosts.
+                let directory_changed = {
+                    let runtime = self
+                        .environment_runtime
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    !runtime.dirs.is_empty()
+                        || runtime.primary_dir_id.is_some()
+                        || runtime.selected_grant.is_some()
+                };
+                extension_hosts
+                    .reconcile_unbound_dir(directory_changed)
+                    .await;
             }
             let mut current = self
                 .environment_runtime

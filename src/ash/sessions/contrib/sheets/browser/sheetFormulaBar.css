@@ -10,8 +10,10 @@
 }
 
 .ash-sheet-address {
+	--ash-button-foreground: var(--ash-description-foreground);
 	min-inline-size: min(64px, 55%);
 	max-inline-size: min(188px, 60%);
+	color: var(--ash-description-foreground);
 }
 
 .ash-sheet-address > input {
@@ -23,6 +25,7 @@
 
 .ash-sheet-formula-bar > .ash-button.icon-only {
 	flex: none;
+	padding: 0;
 	color: var(--ash-description-foreground);
 }
 
@@ -121,20 +124,6 @@
 		align-self: end;
 		max-height: 60%;
 	}
-}
-
-.ash-sheet-fx {
-	color: var(--ash-description-foreground);
-}
-
-.ash-sheet-formula-bar > .ash-sheet-fx {
-	flex: none;
-	width: 28px;
-	min-width: 0;
-	padding: 0;
-	font-style: italic;
-	font-size: var(--ash-fontSize-body1);
-	user-select: none;
 }
 
 .ash-sheet-functions {

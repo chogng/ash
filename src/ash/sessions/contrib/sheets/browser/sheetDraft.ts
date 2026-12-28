@@ -4,6 +4,7 @@ import { sheetShareSource } from './sheetShare.js';
 import { shareDraft } from '../../artifact/browser/artifactDraftCatalog.js';
 import { resolveDraftForEdit } from '../../artifact/browser/artifactDraftService.js';
 import { localize } from '../../../../nls.js';
+import { WorkbookJournal } from '../common/workbookJournal.js';
 import { WorkbookModel } from '../common/workbookModel.js';
 import { isSheetRows, maxSheetCells, isWorkbook } from '../common/worksheet.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
@@ -19,9 +20,10 @@ registerDraftCodec('sheet', {
 	exportFormat: csvExport,
 	directory: 'sheets', restoreCommand: 'sessions.restore.artifactsSheets',
 	editorId: sheetEditorId, entryId: 'artifacts.sheets.sheet', paneClass: 'ash-sheets-editor-pane',
-	read: file => file.workbook ?? file.rows,
+	read: (file, snapshot) => snapshot === undefined ? file.workbook ?? file.rows : WorkbookJournal.read(file.layout, snapshot),
+	prepare: book => book.prepareSave(),
 	create(id, content = [['']], revision, save, title, createdAt) {
-		if (!isSheetRows(content) && !isWorkbook(content)) throw new TypeError('Invalid workbook');
+		if (!(content instanceof WorkbookJournal) && !isSheetRows(content) && !isWorkbook(content)) throw new TypeError('Invalid workbook');
 		return new WorkbookModel(id, 'sheet', content, revision, save, title, createdAt);
 	},
 });

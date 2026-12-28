@@ -256,3 +256,43 @@ test('Links preserve formulas, follow cells and round-trip with frozen panes', (
 	book.replaceSheet({ ...book.sheet, rows: [['', ''], ['', '']] });
 	assert.deepEqual(book.content, book.rows);
 });
+
+test('Paste history stores only overwritten cells and restores the old extent and formulas', () => {
+	const book = new WorkbookModel('paste', 'sheet', [['2', '=A1*2'], ['4', '=A2*2']], undefined, () => { });
+	const range = { top: 1, left: 1, bottom: 1024, right: 2 };
+	const before = book.captureCells(range);
+	assert.deepEqual(before.values, ['=A2*2']);
+	assert.equal(book.calculation.display(1, 1), '8');
+	const unchanged = book.rows[0];
+	book.setCells(1, 1, Array.from({ length: 1024 }, (_, r) => [String(r + 1), '=B' + (r + 2) + '*3']));
+	assert.equal(book.calculation.display(1024, 2), '3072');
+	const after = book.captureCells(before.range, before.sheet);
+	book.restoreCells(before);
+	assert.equal(book.rows[0], unchanged);
+	assert.deepEqual(book.rows, [['2', '=A1*2'], ['4', '=A2*2']]);
+	assert.equal(book.calculation.display(1, 1), '8');
+	assert.equal(book.calculation.display(1024, 2), '');
+	book.restoreCells(after);
+	assert.equal(book.rows.length, 1025);
+	assert.deepEqual(book.rows[0], ['2', '=A1*2', '']);
+	assert.equal(book.calculation.display(1024, 2), '3072');
+});
+
+test('Paste history keeps the edited sheet distinct from the active tab when undoing', () => {
+	const book = new WorkbookModel('paste', 'sheet', [['original']], undefined, () => { });
+	book.addSheet([['other']]);
+	book.selectSheet(0);
+	const before = book.captureCells({ top: 2, left: 3, bottom: 1025, right: 3 });
+	assert.equal(before.values.length, 0);
+	book.setCells(2, 3, Array.from({ length: 1024 }, () => ['data']));
+	book.selectSheet(1);
+	const after = book.captureCells(before.range, before.sheet);
+	book.restoreCells(before);
+	assert.equal(book.activeSheet, 0);
+	assert.deepEqual(book.rows, [['original']]);
+	book.restoreCells(after);
+	assert.equal(book.activeSheet, 1);
+	assert.deepEqual(book.rows, [['other']]);
+	assert.equal(book.sheets[0].rows[1025][3], 'data');
+	assert.equal(book.sheets[0].rows[1][3], '');
+});

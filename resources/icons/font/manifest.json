@@ -500,7 +500,8 @@
     "file-upload": "E1F6",
     "shape-comment": "E1F7",
     "retry": "E1F8",
-    "simple-edit": "E1F9"
+    "simple-edit": "E1F9",
+    "formula": "E1FA"
   },
   "sources": {
     "ide": {
@@ -862,6 +863,7 @@
       "font-size": "b75d1981599cafe7f2366f15789f7f3c74260441a2cc5456caf2d037f17ace56",
       "font": "aad8ff71c12e8d59eb16b9daf8db1f0d361f7317cc441062eb6f92bd94c1fc07",
       "fork": "332fc708acaf76a881c390e1113cbbce8becf99a44a9c72da1d2288b0c920a33",
+      "formula": "b70858f2615f20446fb206562a0b540188700c3d7870197ab93f80e5d70cf343",
       "frame": "a178cec8526dc99d188ce1d686111a3c42ca55f76b7d224120907108b0fb16c6",
       "gear": "bf4925c182855b2dfabb5ada8886e943f47306a995e5ba396ec52cf51ecf59a4",
       "gemini": "b0b3c49f453bb4c1557ee5d0e48174ad49ac887939df247fc3b8878709a64c9c",

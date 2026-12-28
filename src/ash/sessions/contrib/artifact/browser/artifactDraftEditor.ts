@@ -107,10 +107,8 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.clearInput();
-		const catalog = this.store.forKind(this.kind);
-		await catalog.ready;
+		const source = await this.store.forKind(this.kind).resolve(input.resource);
 		signal.throwIfAborted();
-		const source = [...catalog.drafts.get().values()].find(draft => extUri.isEqual(this.store.resource(draft), input.resource));
 		if (!source) throw new Error(localize({ bundle: 'ash.artifacts', key: 'draftMissing' }, 'The artifact could not be opened.'));
 		this.source = source;
 		this.body.classList.add(draftCodec(source.kind).paneClass);

@@ -46,23 +46,38 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 	}
 
 	public static async create(factory: IDBFactory, scheme: string): Promise<IndexedDBFileSystemProvider> {
-		const database = await IndexedDB.create('ash-user-data-files', 1, ['files'], factory);
+		const database = await IndexedDB.create('ash-user-data-files', 2, ['files'], factory, transaction => {
+			transaction.objectStore('files').createIndex('kind', 'kind');
+		});
 		return new IndexedDBFileSystemProvider(database, scheme);
 	}
 
 	public async stat(resource: URI): Promise<IFileStat> {
-		return this.access(false, entries => this.fileStat(resource, this.entry(entries, resource)));
+		return this.access(false, entries => this.fileStat(resource, this.entry(entries, resource)), resource);
 	}
 
 	public async readDirectory(resource: URI): Promise<readonly IFileEntry[]> {
-		return this.access(false, entries => {
-			if (this.entry(entries, resource).kind !== FileKind.Directory) {
-				throw createFileSystemProviderError('Expected a directory', FileSystemProviderErrorCode.FileNotADirectory);
-			}
-			const prefix = this.key(resource).replace(/\/$/u, '') + '/';
-			return [...entries].filter(([key]) => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
-				.map(([key, entry]) => ({ resource: URI.parse(key), name: key.slice(prefix.length), kind: entry.kind }));
-		});
+		this.assertNotDisposed();
+		const key = this.key(resource);
+		const prefix = key.replace(/\/$/u, '') + '/';
+		// Request only primary keys, in one consistent view. The index includes
+		// empty directories and is populated for existing files during upgrade.
+		const [target, children, folders] = await this.database.runInTransaction('files', 'readonly', store => [
+			store.getAllKeys(key, 1),
+			store.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')),
+			store.index('kind').getAllKeys(FileKind.Directory),
+		]);
+		if (!target.length) throw new FileNotFoundError(resource);
+		const directories = new Set(folders);
+		if (!directories.has(key)) {
+			throw createFileSystemProviderError('Expected a directory', FileSystemProviderErrorCode.FileNotADirectory);
+		}
+		const entries: IFileEntry[] = [];
+		for (const child of children) {
+			if (typeof child !== 'string' || child === key || child.includes('/', prefix.length)) continue;
+			entries.push({ resource: URI.parse(child), name: child.slice(prefix.length), kind: directories.has(child) ? FileKind.Directory : FileKind.File });
+		}
+		return entries;
 	}
 
 	public async readFile(resource: URI): Promise<IFileBytes> {
@@ -72,7 +87,7 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 				throw createFileSystemProviderError('Expected a file', FileSystemProviderErrorCode.FileIsADirectory);
 			}
 			return { resource, bytes: entry.bytes, revision: entry.revision };
-		});
+		}, resource);
 	}
 
 	public watch(resource: URI, _options: IWatchOptions): IDisposable {
@@ -110,7 +125,7 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 			}
 			entries.set(this.key(resource), entry);
 			return this.fileStat(resource, entry);
-		});
+		}, resource);
 	}
 
 	public async copy(source: URI, target: URI): Promise<void> {
@@ -154,7 +169,7 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 			const entry = this.newEntry(FileKind.File, bytes);
 			entries.set(key, entry);
 			return { stat: this.fileStat(resource, entry), revision: entry.revision };
-		});
+		}, resource);
 	}
 
 	public async deleteFileIfUnchanged(resource: URI, expectedRevision: string): Promise<void> {
@@ -168,7 +183,7 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 				throw new FileRevisionConflictError(resource);
 			}
 			entries.delete(key);
-		});
+		}, resource);
 	}
 
 	private async transfer(source: URI, target: URI, existing: FileExistingTargetBehavior, move: boolean): Promise<void> {
@@ -205,39 +220,60 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 		});
 	}
 
-	private async access<T>(write: boolean, operation: (entries: Map<string, Entry>) => T): Promise<T> {
+	private async access<T>(write: boolean, operation: (entries: Map<string, Entry>) => T, target?: URI): Promise<T> {
 		this.assertNotDisposed();
 		let result!: T;
+		let changed = false;
 		let failure: unknown;
 		try {
 			await this.database.runInTransaction('files', write ? 'readwrite' : 'readonly', store => {
-				const keys = store.getAllKeys();
-				const values = store.getAll();
-				values.onsuccess = () => {
+				const apply = (before: Map<string, Entry>) => {
 					try {
-						const before = new Map(keys.result.map((key, index) => [String(key), values.result[index] as Entry]));
 						const entries = new Map(before);
 						result = operation(entries);
 						if (write) {
 							for (const key of before.keys()) {
 								if (!entries.has(key)) {
+									changed = true;
 									store.delete(key);
 								}
 							}
 							for (const [key, entry] of entries) {
 								if (before.get(key) !== entry) {
+									changed = true;
 									store.put(entry, key);
 								}
 							}
 						}
 					} catch (error) { failure = error; store.transaction.abort(); }
 				};
+				// Updating one file or ensuring a directory only needs the target
+				// and its ancestors. Keep revision and parent checks in this same
+				// transaction without cloning every other draft into the renderer.
+				if (target) {
+					const entries = new Map<string, Entry>();
+					for (const key of this.parentKeys(target)) {
+						const read = store.get(key);
+						read.onsuccess = () => { if (read.result) entries.set(key, read.result); };
+					}
+					// The target is requested last, after all parent reads.
+					const key = this.key(target);
+					const last = store.get(key);
+					last.onsuccess = () => {
+						if (last.result) entries.set(key, last.result);
+						apply(entries);
+					};
+					return last;
+				}
+				const keys = store.getAllKeys();
+				const values = store.getAll();
+				values.onsuccess = () => apply(new Map(keys.result.map((key, index) => [String(key), values.result[index] as Entry])));
 				return values;
 			});
 		} catch (error) {
 			throw failure ?? error;
 		}
-		if (write && !this.isDisposed) { this.channel.postData(null); this.changes.fire({ resources: undefined }); }
+		if (changed && !this.isDisposed) { this.channel.postData(null); this.changes.fire({ resources: undefined }); }
 		return result;
 	}
 
@@ -256,10 +292,15 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 		return entry;
 	}
 
-	private parents(entries: Map<string, Entry>, resource: URI): void {
+	private *parentKeys(resource: URI): Iterable<string> {
 		const segments = resource.path.split('/').filter(Boolean);
 		for (let index = 1; index < segments.length; index++) {
-			const key = this.key(resource.with({ path: '/' + segments.slice(0, index).join('/') }));
+			yield this.key(resource.with({ path: '/' + segments.slice(0, index).join('/') }));
+		}
+	}
+
+	private parents(entries: Map<string, Entry>, resource: URI): void {
+		for (const key of this.parentKeys(resource)) {
 			const parent = entries.get(key);
 			if (parent && parent.kind !== FileKind.Directory) {
 				throw createFileSystemProviderError('Parent is not a directory', FileSystemProviderErrorCode.FileNotADirectory);

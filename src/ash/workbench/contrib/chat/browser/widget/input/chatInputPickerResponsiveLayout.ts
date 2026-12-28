@@ -20,22 +20,27 @@ export class ChatInputPickerResponsiveLayout extends Disposable {
 
 	constructor(private readonly toolbar: HTMLElement) {
 		super();
-		this.observers.add(observeResize(toolbar, () => this.relayout.schedule()));
+		this.observers.add(observeResize(toolbar, () => this.scheduleLayout()));
 	}
 
 	public setFooter(element: HTMLElement, getGroups: () => readonly (readonly IChatInputPickerResponsiveLayoutItem[])[]): void {
 		this.footer = { element, getGroups };
 		this.toolbar.querySelector('.ash-chat-input-agent-selector.compact')?.classList.remove('compact');
 		this.observers.clear();
-		this.observers.add(observeResize(element, () => this.relayout.schedule()));
+		this.observers.add(observeResize(element, () => this.scheduleLayout()));
 		// Labels and visibility can change while the footer retains the same width.
-		this.observers.add(observeMutations(element, () => this.relayout.schedule(), {
+		this.observers.add(observeMutations(element, () => this.scheduleLayout(), {
 			subtree: true, childList: true, characterData: true, attributeFilter: ['hidden'],
 		}));
-		this.relayout.schedule();
+		this.scheduleLayout();
 	}
 
-	public layout(): void {
+	/** Action changes often rebuild both toolbars before the next layout. */
+	public scheduleLayout(): void {
+		if (!this.isDisposed) this.relayout.schedule();
+	}
+
+	private layout(): void {
 		if (this.footer) {
 			this.layoutFooter(this.footer);
 			return;

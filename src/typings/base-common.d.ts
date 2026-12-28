@@ -53,6 +53,7 @@ declare var performance: { now(): number };
 
 declare class TextEncoder {
 	encode(input?: string): Uint8Array<ArrayBuffer>;
+	encodeInto(input: string, destination: Uint8Array): { read: number; written: number };
 }
 
 declare class TextDecoder {

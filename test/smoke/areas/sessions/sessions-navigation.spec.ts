@@ -556,7 +556,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 		const home = artifactFilesRoot(URI.from({ scheme: 'ash-userdata', path: '/user' }));
 		await page.evaluate(async ({ files, directoryKind, fileKind }) => {
 			const database = await new Promise<IDBDatabase>((resolve, reject) => {
-				const request = indexedDB.open('ash-user-data-files', 1);
+				const request = indexedDB.open('ash-user-data-files');
 				request.onsuccess = () => resolve(request.result);
 				request.onerror = () => reject(request.error);
 			});
@@ -588,7 +588,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 		// Browser reload cannot join a native shutdown. Wait for the background write.
 		await expect.poll(() => page.evaluate(async expected => {
 			const database = await new Promise<IDBDatabase>((resolve, reject) => {
-				const request = indexedDB.open('ash-user-data-files', 1);
+				const request = indexedDB.open('ash-user-data-files');
 				request.onsuccess = () => resolve(request.result);
 				request.onerror = () => reject(request.error);
 			});

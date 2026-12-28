@@ -24,6 +24,7 @@ import type { IChatSessionNavigationService } from '../../../workbench/services/
 import type { ISessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import type { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
+import { ASH_CHAT_SOURCE } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import { WELCOME_COMPLETE_KEY } from '../../../workbench/services/sessions/common/welcome.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
@@ -56,6 +57,57 @@ function createView(sessions: ISessionsManagementService, storage: IStorageServi
 	services.registerInstance(ICustomViewService, customViews);
 	services.registerInstance(ICommandService, storageResources.add(new CommandService(services)));
 	return services.createInstance(SessionsService, undefined);
+}
+
+function observePaneMounts(view: SessionsService, mounted: string[]) {
+	return view.attachPart({
+		onDidFocusPane: Event.None,
+		prepareChatSource() { },
+		updatePanes(panes, active) { if (panes.length) mounted.push(active?.chatSource ?? 'code'); },
+		getViewOfPane: () => undefined, getActiveSessionView: () => undefined, getFocusedSessionView: () => undefined,
+		getNeighborPane: () => undefined, focusPane() { }, toggleMaximizePane() { }, setContentVisible() { },
+	});
+}
+
+test('desktop restore mounts the chosen source once and keeps the Code draft for a later switch', async () => {
+	using sessions = new FakeSessionService([]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	const mounted: string[] = [];
+	using binding = observePaneMounts(view, mounted);
+	using pending = view.deferInitialPanes();
+	await view.initialize();
+	const draft = view.openNewSession('Restored', { source: 'restore' });
+	assert.deepEqual(mounted, []);
+	view.setChatSource(ASH_CHAT_SOURCE);
+	pending.dispose();
+	assert.deepEqual(mounted, [ASH_CHAT_SOURCE]);
+	view.setChatSource(undefined);
+	assert.deepEqual(mounted, [ASH_CHAT_SOURCE, 'code']);
+	assert.equal(selectionId(view.codeHost.selection.get()), `untitled:${draft.untitledSessionId}`);
+});
+
+for (const entry of ['code', 'custom', 'detached']) {
+	test(`desktop restore settles the pending grid for a ${entry} entry`, async () => {
+		using sessions = new FakeSessionService([]);
+		using storage = createTestStorage();
+		using view = createView(sessions, storage);
+		const mounted: string[] = [];
+		using binding = observePaneMounts(view, mounted);
+		{
+			using pending = view.deferInitialPanes();
+			await view.initialize();
+			view.openNewSession(undefined, { source: 'restore' });
+			assert.deepEqual(mounted, []);
+			if (entry === 'code') {
+				view.setChatSource(undefined);
+				assert.deepEqual(mounted, ['code']);
+			} else if (entry === 'detached') {
+				binding.dispose();
+			}
+		}
+		assert.deepEqual(mounted, entry === 'detached' ? [] : ['code']);
+	});
 }
 
 test('page entries share Back and Forward with Custom Views and await replay without recording a new visit', async () => {
@@ -119,7 +171,7 @@ test('a missing compact thread recovers its input and preferences once without t
 
 test('the compact Sessions slot restores a legacy Ash draft and persists its promoted Thread without moving Code', async () => {
 	const model = { provider: 'fixture', model: 'saved' };
-	const compact = session('compact', 'root');
+	const compact = session('compact', 'root', 'chat');
 	using sessions = new FakeSessionService([session('code', 'code-root')]);
 	using storage = createTestStorage();
 	storage.store('sessions.chat.ashSelection', JSON.stringify({ kind: 'draft', id: 'old-draft', model }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -490,7 +542,7 @@ test('deleting the last visible session opens a draft without uncovering a custo
 });
 
 test('active chat follows the visible mode and retains the session when switching threads', async () => {
-	const first = session('chat', 'first');
+	const first = session('chat', 'first', 'chat');
 	using sessions = new FakeSessionService([session('code', 'root'), copySession(first, { chats: [...first.chats.get(), ...session('chat', 'second').chats.get()] })]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
@@ -533,7 +585,7 @@ test('a late catalog miss cannot supersede another Chat selection', async () => 
 	const lookup = new DeferredPromise<void>();
 	using sessions = new class extends FakeSessionService {
 		async resolveSessions() { await lookup.complete(); await gate.p; }
-	}([session('old', 'first'), session('new', 'second')]);
+	}([session('old', 'first', 'chat'), session('new', 'second', 'chat')]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -1478,9 +1530,10 @@ class FakeSessionService implements ISessionsManagementService {
 	[Symbol.dispose](): void { this.dispose(); }
 }
 
-function session(sessionId: SessionId, threadId: ThreadId): ISession {
+function session(sessionId: SessionId, threadId: ThreadId, windowMode?: ISession['windowMode']): ISession {
 	return createSession({
 		sessionId,
+		windowMode,
 		title: sessionId,
 		status: 'active',
 		nextApprovalMode: 'manual',

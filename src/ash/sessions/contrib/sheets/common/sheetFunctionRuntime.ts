@@ -141,6 +141,15 @@ export function canCalculate(name: string, arity?: number): boolean {
 		&& (arity === undefined || arity >= entry.min && arity <= entry.max);
 }
 
+/** Snapshot the allowlist once per worker. A missing upper bound is variadic. */
+export function calculationSignatures(): string {
+	const rows: string[] = [];
+	for (const [name, { min, max }] of calculations) {
+		if (canCalculate(name)) rows.push([name, min, Number.isFinite(max) ? max : ''].join(','));
+	}
+	return rows.join('\n');
+}
+
 /** Bound arguments that determine iteration counts or output sizes before dispatching to the library. */
 function checkSize(name: string, args: Argument[]): void {
 	const limit = (value: Argument, maximum = maxSheetCells) => {

@@ -1752,6 +1752,172 @@ test('Sheet inserts beside the selection and deletes the active line from More A
 	await expect(cell('D4')).toHaveValue('84');
 });
 
+test('Sheet calculation worker keeps a large sheet current across edits and offscreen reads', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	const wasm = page.waitForResponse(response => /ash_sheet_calc_bg[^/]*\.wasm/.test(response.url()));
+	const worker = page.waitForEvent('worker', { predicate: worker => worker.url().includes('sheetCalculationWorkerMain') });
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const instance = await worker;
+	expect((await wasm).ok()).toBe(true);
+	const grid = page.locator('.ash-sheets-editor:visible').getByRole('grid');
+	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const input = cell('A1');
+	await input.click();
+	await input.evaluate(element => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', Array.from({ length: 1000 }, (_, row) => (row + 1) + '\t=A' + (row + 1) + '*2\t=B' + (row + 1) + '+A1').join('\n'));
+		element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+	});
+	await expect(cell('C1')).toHaveValue('3');
+	await input.click();
+	await input.press('7');
+	await page.keyboard.press('Enter');
+	await expect(cell('C1')).toHaveValue('21');
+	await expect(cell('C2')).toHaveValue('11');
+	await input.click();
+	await input.evaluate(element => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', Array.from({ length: 1000 }, (_, row) => String(row + 11)).join('\n'));
+		element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+	});
+	await expect(cell('C1')).toHaveValue('33');
+	await expect(cell('C2')).toHaveValue('35');
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
+	await address.fill('C1000');
+	await address.press('Enter');
+	await expect(cell('C1000')).toHaveValue('2031');
+
+	// A fill includes the unchanged first formula. Copy it to a different
+	// column, then verify that both last-row formulas still track their reads.
+	await address.fill('C1:C1000');
+	await address.press('Enter');
+	await page.keyboard.press('ControlOrMeta+d');
+	await expect(cell('C2')).toHaveValue('36');
+	const text = await cell('C1').evaluate(element => {
+		const clipboardData = new DataTransfer();
+		element.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+		return clipboardData.getData('text/plain');
+	});
+	expect(text.split('\n').at(-1)).toBe('=B1000+A1000');
+	await cell('D1').click();
+	await cell('D1').evaluate((element, value) => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', value);
+		element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+	}, text);
+	await expect(cell('D2')).toHaveValue('36');
+	await address.fill('A1000');
+	await address.press('Enter');
+	await expect(cell('D1000')).toHaveValue('3030');
+	await cell('A1000').fill('9');
+	await cell('A1000').press('Enter');
+	await expect(cell('C1000')).toHaveValue('27');
+	await expect(cell('D1000')).toHaveValue('27');
+	await expect(grid).not.toHaveAttribute('aria-busy', 'true');
+	expect(page.workers()).toContain(instance);
+});
+
+test('Sheet autosave keeps the same row snapshot for edits, undo and redo across reloads', { tag: '@artifact-examples' }, async ({ page }) => {
+	const grid = page.locator('.ash-sheets-editor:visible').getByRole('grid');
+	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const saved = async () => JSON.parse(await page.evaluate(() => window.ashSessionsIntegration.readSavedDraft('sheet')));
+	const open = async () => {
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		if (!await grid.isVisible()) {
+			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+			await page.locator('.ash-artifacts-card.sheet').click();
+		}
+		await cell('A1').click();
+	};
+	await open();
+	await cell('A1').evaluate(element => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', Array.from({ length: 4096 }, (_, i) =>
+			[i + 1, '=A' + (i + 1) + '*2', 'note', '=B' + (i + 1) + '+A1'].join('\t')).join('\n'));
+		element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+	});
+	await expect(cell('B1')).toHaveValue('2');
+	await expect.poll(async () => (await saved()).snapshot?.version).toBe(1);
+	const { snapshot } = await saved();
+	const changes = async () => (await saved()).layout.sheets[0].changes;
+	await cell('A1').click();
+	await cell('A1').fill('17');
+	await cell('A1').press('Enter');
+	await expect(cell('B1')).toHaveValue('34');
+	await expect.poll(changes).toEqual([0, '17']);
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect.poll(changes).toEqual([0, '1']);
+	await page.keyboard.press('ControlOrMeta+Shift+z');
+	await expect.poll(changes).toEqual([0, '17']);
+	expect((await saved()).snapshot).toEqual(snapshot);
+	await page.reload();
+	await open();
+	await expect(cell('B1')).toHaveValue('34');
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
+	await address.fill('A4096');
+	await address.press('Enter');
+	await expect(cell('D4096')).toHaveValue('8209');
+	await cell('A4096').fill('9');
+	await cell('A4096').press('Enter');
+	await expect.poll(changes).toEqual([0, '17', 16380, '9']);
+	expect((await saved()).snapshot).toEqual(snapshot);
+	await page.reload();
+	await open();
+	await address.fill('D4096');
+	await address.press('Enter');
+	await expect(cell('D4096')).toHaveValue('35');
+
+	// Replacing the seed changes only its own dependencies. A reopened
+	// template must still bind every other formula to its original row.
+	await address.fill('B1');
+	await address.press('Enter');
+	await cell('B1').fill('=A4096*3');
+	await cell('B1').press('Enter');
+	await expect(cell('D1')).toHaveValue('44');
+	await expect.poll(changes).toEqual([0, '17', 16380, '9', 1, '=A4096*3']);
+	expect((await saved()).snapshot).toEqual(snapshot);
+	await page.reload();
+	await open();
+	await expect(cell('B1')).toHaveValue('27');
+	await expect(cell('B2')).toHaveValue('4');
+	await address.fill('A4096');
+	await address.press('Enter');
+	await cell('A4096').fill('10');
+	await cell('A4096').press('Enter');
+	await expect(cell('D4096')).toHaveValue('37');
+	await address.fill('D1');
+	await address.press('Enter');
+	await expect(cell('D1')).toHaveValue('47');
+});
+
+test('Sheet bulk paste restores a partial rectangle, its extent and formulas through undo and redo', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const grid = page.locator('.ash-sheets-editor:visible').getByRole('grid');
+	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const original = await cell('B2').inputValue();
+	const rows = await grid.getAttribute('aria-rowcount');
+	await cell('B2').click();
+	await cell('B2').evaluate(element => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', Array.from({ length: 1200 }, (_, i) => (i + 1) + '\t=B' + (i + 2) + '*3').join('\n'));
+		element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+	});
+	await expect(cell('C2')).toHaveValue('3');
+	await expect(grid).toHaveAttribute('aria-rowcount', '1202');
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(cell('B2')).toHaveValue(original);
+	await expect(cell('C2')).toHaveValue('2400');
+	await expect(grid).toHaveAttribute('aria-rowcount', rows!);
+	await page.keyboard.press('ControlOrMeta+Shift+z');
+	await expect(cell('C2')).toHaveValue('3');
+	await expect(cell('D2')).toHaveValue('1800');
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
+	await address.fill('C1201');
+	await address.press('Enter');
+	await expect(cell('C1201')).toHaveValue('3600');
+});
+
 test('Sheet grid virtualizes both axes and preserves the offscreen editor', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
@@ -2312,6 +2478,11 @@ test('Sheet Functions browses groups, filters at the caret and inserts into the 
 	const list = page.getByRole('listbox', { name: 'Functions' });
 	const cell = (name: string) => page.getByRole('textbox', { name: 'Cell ' + name, exact: true });
 	await cell('C2').click();
+	const transparent = 'rgba(0, 0, 0, 0)';
+	await expect(fx).toHaveCSS('background-color', transparent);
+	await expect(fx.locator('.ash-icon-formula')).toBeInViewport({ ratio: 1 });
+	await fx.hover();
+	await expect(fx).not.toHaveCSS('background-color', transparent);
 	const previous = await formula.inputValue();
 	await fx.click();
 	await expect(formula).toBeFocused();
@@ -2321,6 +2492,7 @@ test('Sheet Functions browses groups, filters at the caret and inserts into the 
 	await expect(list.locator('.ash-sheet-function').first()).toHaveText('SUM');
 	expect(await list.getByRole('option').count()).toBeLessThan(50);
 	await list.getByText('CEILING', { exact: true }).hover();
+	await expect(fx).not.toHaveCSS('background-color', transparent);
 	await expect(page.getByText('CEILING(number, [step])', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('sheet-functions.png') });
 	await list.hover();
@@ -2328,6 +2500,7 @@ test('Sheet Functions browses groups, filters at the caret and inserts into the 
 	await expect(list.getByText('YIELDMAT', { exact: true })).toBeVisible();
 	await formula.press('Escape');
 	await expect(list).toHaveCount(0);
+	await expect(fx).toHaveCSS('background-color', transparent);
 	await expect(formula).toHaveValue(previous);
 	await cell('C5').click();
 	await fx.click();
@@ -4329,7 +4502,7 @@ test('Data dashboard filters all visuals, edits fields and persists the layout w
 	await expect(editor.getByRole('cell', { name: '142' })).toBeVisible();
 	await button('Dashboard').click();
 	await expect(metrics).toHaveText(['3', '540', '87', '180']);
-	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedData())).toContain('"average"');
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedDraft('data'))).toContain('"average"');
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	await open();
@@ -4479,7 +4652,7 @@ test('Data date ranges, Top N and dashboard notes persist across reopening', { t
 	await menu('Text').click();
 	await enter('Peak traffic in the first two days');
 	await expect(editor.locator('.ash-data-text')).toHaveText('Peak traffic in the first two days');
-	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedData())).toContain('Peak traffic');
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedDraft('data'))).toContain('Peak traffic');
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	await open();

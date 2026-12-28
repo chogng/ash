@@ -55,6 +55,13 @@ interface ResolvedRule {
 	readonly keybinding: ResolvedKeybinding;
 }
 
+interface KeybindingIndex {
+	readonly version: number;
+	readonly all: ResolvedRule[];
+	readonly byKey: Map<string, ResolvedRule[]>;
+	byCommand?: Map<CommandId, ResolvedRule[]>;
+}
+
 export interface KeybindingResolverOptions {
 	readonly registry?: KeybindingRegistry;
 	readonly resolveKeybinding?: (
@@ -66,7 +73,7 @@ export interface KeybindingResolverOptions {
  * Resolves command conflicts and multi-chord prefixes against one context.
  */
 export class KeybindingResolver {
-	private index?: { version: number; all: ResolvedRule[]; byKey: Map<string, ResolvedRule[]>; };
+	private index?: KeybindingIndex;
 	private readonly registry: KeybindingRegistry;
 	private readonly resolveKeybinding: (
 		keybinding: Keybinding,
@@ -131,20 +138,32 @@ export class KeybindingResolver {
 		command: CommandId,
 		context: Context,
 	): ResolvedKeybinding | undefined {
-		const bindings: ResolvedRule[] = [];
+		const index = this.getIndex();
+		const bindings = (index.byCommand ?? this.indexMenuBindings(context, index)).get(command);
+		// Menus display a command's shortcut even after focus leaves its scope.
+		// Dispatch still checks context and conflicts in resolve().
+		return (bindings?.find(({ rule }) => !rule.when || rule.when.evaluate(context)) ?? bindings?.[0])?.keybinding;
+	}
+
+	private indexMenuBindings(context: Context, index: KeybindingIndex): Map<CommandId, ResolvedRule[]> {
+		const byCommand = new Map<CommandId, ResolvedRule[]>();
 		const overriddenShortcuts = new Set<string>();
 		for (const candidate of this.resolvedRules(context).slice().sort(compareResolvedRules)) {
 			const identity = keybindingIdentity(candidate.keybinding);
 			if (overriddenShortcuts.has(identity)) continue;
 			// An unconditional override suppresses the older shortcut in every scope.
 			if (!candidate.rule.when) overriddenShortcuts.add(identity);
-			if ((candidate.rule.kind === KeybindingRuleKind.Command || candidate.rule.kind === KeybindingRuleKind.PassThrough) && candidate.rule.command === command) {
-				bindings.push(candidate);
+			if (candidate.rule.kind !== KeybindingRuleKind.Blocker && candidate.rule.command !== undefined) {
+				const command = candidate.rule.command;
+				const bindings = byCommand.get(command);
+				if (bindings) bindings.push(candidate);
+				else byCommand.set(command, [candidate]);
 			}
 		}
-		// Menus display a command's shortcut even after focus leaves its scope.
-		// Dispatch still checks context and conflicts in resolve().
-		return (bindings.find(({ rule }) => !rule.when || rule.when.evaluate(context)) ?? bindings[0])?.keybinding;
+		// Conditional removals change which defaults can override other shortcuts.
+		// Only reuse the order when it is independent of the current focus.
+		if (!index.all.some(({ rule }) => rule.when && removalTarget(rule) !== undefined)) index.byCommand = byCommand;
+		return byCommand;
 	}
 
 	lookupKeybindings(
@@ -180,7 +199,7 @@ export class KeybindingResolver {
 
 	// Index the layout-dependent chords only. Conditions and user removals
 	// are resolved against the current target even on consecutive key presses.
-	private candidates(first?: KeybindingEvent): readonly ResolvedRule[] {
+	private getIndex(): KeybindingIndex {
 		const version = this.registry.version;
 		if (this.index?.version !== version) {
 			const all: ResolvedRule[] = [];
@@ -199,26 +218,31 @@ export class KeybindingResolver {
 			}
 			this.index = { version, all, byKey };
 		}
-		if (!first) return this.index.all;
+		return this.index;
+	}
+
+	private candidates(first?: KeybindingEvent): readonly ResolvedRule[] {
+		const index = this.getIndex();
+		if (!first) return index.all;
 		const logical = normalizeLogicalKey(first.key);
-		const candidates = this.index.byKey.get(logical) ?? [];
-		const physical = logical === first.code ? undefined : this.index.byKey.get(first.code);
+		const candidates = index.byKey.get(logical) ?? [];
+		const physical = logical === first.code ? undefined : index.byKey.get(first.code);
 		return physical ? candidates.concat(physical) : candidates;
 	}
 
 	private resolvedRules(context: Context, first?: KeybindingEvent): readonly ResolvedRule[] {
 		const result: ResolvedRule[] = [];
 		const removals = new Map<string, Set<string>>();
-		for (const { rule, keybinding } of this.candidates(first)) {
-			const removal = rule.kind === KeybindingRuleKind.Command && rule.source === KeybindingSource.User && rule.command.startsWith('-');
-			if (removal) {
+		for (const candidate of this.candidates(first)) {
+			const { rule, keybinding } = candidate;
+			const command = removalTarget(rule);
+			if (command !== undefined) {
 				if (rule.when && !rule.when.evaluate(context)) continue;
-				const command = rule.command.slice(1);
 				const keys = removals.get(command) ?? new Set<string>();
 				keys.add(keybindingIdentity(keybinding));
 				removals.set(command, keys);
 			} else {
-				result.push({ rule, keybinding });
+				result.push(candidate);
 			}
 		}
 		// Negative commands remove defaults only. A user binding for the same
@@ -227,6 +251,11 @@ export class KeybindingResolver {
 		return result.filter(({ rule, keybinding }) => rule.kind !== KeybindingRuleKind.Command
 			|| rule.source === KeybindingSource.User || !removals.get(rule.command)?.has(keybindingIdentity(keybinding)));
 	}
+}
+
+function removalTarget(rule: IRegisteredKeybindingRule): CommandId | undefined {
+	return rule.kind === KeybindingRuleKind.Command && rule.source === KeybindingSource.User && rule.command.startsWith('-')
+		? rule.command.slice(1) : undefined;
 }
 
 function keybindingIdentity(keybinding: ResolvedKeybinding): string {

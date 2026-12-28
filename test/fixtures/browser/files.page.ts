@@ -543,6 +543,32 @@ const integration = {
 		try { await files.writeFile({ resource, content, expectedRevision }); return 'saved'; }
 		catch (error) { return error instanceof Error ? error.name : String(error); }
 	},
+	async listDrafts(path: string) {
+		return (await provider.readDirectory(resource.with({ path }))).map(entry => [entry.name, entry.kind]);
+	},
+	async writeNestedDraft() {
+		const folder = resource.with({ path: '/user/drafts/sheets' });
+		const file = folder.joinPathSegment('book.json');
+		const all = IDBObjectStore.prototype.getAll;
+		let scans = 0;
+		try {
+			IDBObjectStore.prototype.getAll = function (...args) {
+				scans++;
+				return all.apply(this, args);
+			};
+			await files.createDirectory(folder);
+			const first = await files.writeFile({ resource: file, content: 'one' });
+			await files.writeFile({ resource: file, content: 'two', expectedRevision: first.revision });
+			await files.readDirectory(folder);
+		} finally {
+			IDBObjectStore.prototype.getAll = all;
+		}
+		const blocked = await files.delete(folder, 'error', 'fileOrEmptyDirectory').then(() => false, () => true);
+		const actual = (await files.readFile(file)).content;
+		await files.delete(folder, 'error', 'recursive');
+		const removed = await files.readFile(file).then(() => false, () => true);
+		return { scans, blocked, actual, removed };
+	},
 	async copyAndRename(): Promise<string[]> {
 		const copy = URI.joinPath(resource, '../copy.jsonc');
 		const moved = resource.with({ path: '/user/moved.jsonc' });

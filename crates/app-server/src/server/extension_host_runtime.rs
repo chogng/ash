@@ -468,7 +468,23 @@ impl ExtensionHostRuntime {
     }
 
     pub(super) async fn unbind_dir(&self) {
+        self.reconcile_unbound_dir(true).await;
+    }
+
+    pub(super) async fn reconcile_unbound_dir(&self, directory_changed: bool) {
         let _gate = self.inner.reconcile_gate.lock().await;
+        // The host fleet is shared across windows. Refresh package admission on
+        // a repeated empty binding without cancelling other windows' active calls.
+        if !directory_changed
+            && self
+                .inner
+                .state
+                .lock()
+                .is_ok_and(|state| state.authorization.is_none())
+            && self.inner.reconcile_authority_locked(false).await.is_ok()
+        {
+            return;
+        }
         let _ = self
             .inner
             .retire_current(CancelReason::AuthorityRevoked)

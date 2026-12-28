@@ -141,13 +141,12 @@ for (const locale of ['en', 'zh-CN']) {
 			// This regression closes a settled Code layout after the initial Chat entry finishes loading.
 			await expect(page.locator('.ash-chat-navigation-list')).toHaveAttribute('aria-busy', 'false');
 			await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();
-			const files = () => page.locator('[data-editor-tool="files"]');
-			const groups = () => files().locator('.ash-editor-group:visible');
-			const details = () => files().locator('.ash-desktop-auxiliarybar');
+			const groups = () => page.locator('[data-part="editor"] .ash-editor-group:visible');
+			const details = () => page.locator('[data-part="editor"] .ash-desktop-auxiliarybar');
 			const filesTab = () => page.getByRole('tab', { name: locale === 'en' ? 'Files' : '文件', exact: true });
 			const documentTab = () => page.getByRole('tab', { name: 'main.ts', exact: true });
 			const projectPicker = page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker');
-			await expect(projectPicker).toHaveText(locale === 'en' ? 'Choose project' : '选择项目');
+			await expect(projectPicker).toHaveText(locale === 'en' ? 'No project' : '无项目');
 			await expect(filesTab()).toHaveCount(0);
 			await projectPicker.click();
 			await page.getByRole('menuitemradio', { name, exact: true }).click();
@@ -159,7 +158,7 @@ for (const locale of ['en', 'zh-CN']) {
 				page = await workbench.reopenAgentsWindow(application, page);
 				await expect(groups()).toHaveCount(1);
 				await expect(documentTab()).toHaveAttribute('aria-selected', 'true');
-				await expect(files().locator('.stanza-editor-document:visible')).toContainText('const value = 1;');
+				await new Editor(groups()).waitForEditorContents(text => text.includes('const value = 1;'));
 				await filesTab().click();
 				await expect(details().getByText('main.ts', { exact: true })).toBeVisible();
 				await documentTab().click();

@@ -29,22 +29,27 @@ test('first-chord lookup tracks layouts, registrations and conditional removals'
 	let disabled = false;
 	const context: Context = { getValue: <T extends ContextKeyValue>() => disabled as T };
 	const resolve = (key: string) => resolver.resolve(context, [keybindingEvent({ key })]).kind;
+	const hint = () => resolver.lookupKeybinding('test.edit', context)?.chords[0]?.key;
 	const keybinding = parseKeybinding('x')!;
 	registrations.add(registry.registerKeybindingRule({ command: 'test.edit', keybinding }));
 	const removal = registrations.add(registry.registerKeybindingRule({
 		command: '-test.edit', keybinding, source: KeybindingSource.User, when: ContextKeyExpr.has('disabled'),
 	}));
 	assert.equal(resolve('X'), KeybindingResolveKind.Command);
+	assert.equal(hint(), 'x');
 	disabled = true;
 	assert.equal(resolve('x'), KeybindingResolveKind.NoMatch);
+	assert.equal(hint(), undefined);
 	assert.equal(resolve('z'), KeybindingResolveKind.NoMatch);
 	assert.equal(mappings, 2);
 	removal.dispose();
 	assert.equal(resolve('x'), KeybindingResolveKind.Command);
+	assert.equal(hint(), 'x');
 	layout = 'z';
 	resolver.invalidateKeyboardLayout();
 	assert.equal(resolve('x'), KeybindingResolveKind.NoMatch);
 	assert.equal(resolve('z'), KeybindingResolveKind.Command);
+	assert.equal(hint(), 'z');
 	assert.equal(mappings, 4);
 });
 

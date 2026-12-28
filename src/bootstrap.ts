@@ -1,5 +1,6 @@
-import { app } from 'electron/main';
+import { app, protocol } from 'electron/main';
 import { onUnexpectedError, setUnexpectedErrorHandler } from './ash/base/common/errors.js';
+import { Schemas } from './ash/base/common/network.js';
 
 let didBootstrap = false;
 
@@ -14,6 +15,11 @@ export function bootstrapElectronMain(): void {
 
 	Error.stackTraceLimit = 100;
 	app.enableSandbox();
+	// The application module can finish loading after Electron is ready.
+	protocol.registerSchemesAsPrivileged([{
+		scheme: Schemas.vscodeWebview,
+		privileges: { standard: true, secure: true, supportFetchAPI: true, allowServiceWorkers: true },
+	}]);
 	if (process.platform === 'darwin') { configureMacGraphicsMemory(); }
 	registerProcessErrorHandlers();
 }

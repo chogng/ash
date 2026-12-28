@@ -14,7 +14,8 @@ export class IndexedDB {
 		database.onversionchange = () => this.close();
 	}
 
-	public static create(name: string, version: number | undefined, stores: string[], factory: IDBFactory = indexedDB): Promise<IndexedDB> {
+	public static create(name: string, version: number | undefined, stores: string[], factory: IDBFactory = indexedDB,
+		upgrade?: (transaction: IDBTransaction) => void): Promise<IndexedDB> {
 		return new Promise((resolve, reject) => {
 			const request = factory.open(name, version);
 			let blocked = false;
@@ -24,6 +25,7 @@ export class IndexedDB {
 						request.result.createObjectStore(store);
 					}
 				}
+				upgrade?.(request.transaction!);
 			};
 			request.onblocked = () => {
 				blocked = true;

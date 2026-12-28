@@ -68,6 +68,7 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		private readonly stateService: IStateService,
 		currentVersion: string,
 		private readonly getCloseReason: () => 'windowClose' | 'quit' = () => 'windowClose',
+		private readonly finishWindowClose: (window: TWindow) => void = window => window.close(),
 	) {
 		super();
 		this.wasRestarted = stateService.getItem(LifecycleMainService.updateRestartStateKey) === currentVersion;
@@ -207,7 +208,9 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		}
 		if (response.kind === 'complete') {
 			state.authorized = true;
-			window.close();
+			// Electron owns the window sequence during application quit.
+			if (this.getCloseReason() === 'quit') window.close();
+			else this.finishWindowClose(window);
 		} else if (response.kind === 'vetoed') {
 			this.reportCloseVeto(window);
 		} else {

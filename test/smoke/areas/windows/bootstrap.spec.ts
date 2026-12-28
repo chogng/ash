@@ -297,7 +297,9 @@ await startElectronApplication();
 
 test('Desktop starts when its application entry loads after Electron is ready', { tag: ['@electron-ui'] }, async ({ }, testInfo) => {
 	const userDataDirectory = testInfo.outputPath('user-data');
-	await mkdir(userDataDirectory, { recursive: true });
+	// The recent-project assertions below exercise the Welcome page in both windows.
+	await mkdir(join(userDataDirectory, 'profile'), { recursive: true });
+	await writeFile(join(userDataDirectory, 'profile', 'settings.json'), JSON.stringify({ 'workbench.startupEditor': 'welcomePage' }));
 	const configuration = resolveElectronConfiguration({ appServerMode: 'disabled', userDataDirectory });
 	const entry = await writeShellEntry(testInfo);
 	const application = await _electron.launch({
@@ -323,7 +325,7 @@ test('Desktop starts when its application entry loads after Electron is ready', 
 			expect(await application.evaluate(() => (globalThis as typeof globalThis & { __ashTrayTooltip?: string; }).__ashTrayTooltip)).toBe('Ash');
 			if (process.platform === 'darwin') {
 				expect(await application.evaluate(({ app }) => app.dock!.isVisible())).toBe(configuration.env.ASH_TEST_WINDOW_MODE === undefined);
-				const menuBarIconPaths = [18, 27, 36].map(size => resolve(desktop, `../resources/tray/ash-black-${size}.png`));
+				const menuBarIconPaths = [18, 27, 36].map(size => resolve(desktop, `resources/tray/ash-black-${size}.png`));
 				const menuBarIconSizes = await application.evaluate(({ nativeImage }, paths) => paths.map(path => nativeImage.createFromPath(path).getSize()), menuBarIconPaths);
 				expect(menuBarIconSizes).toEqual([{ width: 18, height: 18 }, { width: 27, height: 27 }, { width: 36, height: 36 }]);
 				const visibleMarkSize = await application.evaluate(({ nativeImage }, path) => {
@@ -455,7 +457,7 @@ test('tray Quit honors a window veto, keeps services usable, and restores drafts
 		const workbench = new Workbench(page);
 		await workbench.waitForReady();
 		await page.keyboard.press('ControlOrMeta+N');
-		const input = workbench.editors.groupAt(0).content.locator('.stanza-editor-input');
+		const input = workbench.editors.groupAt(0).editor.input;
 		await input.focus();
 		await input.type('unsaved tray draft');
 		await application.evaluate(({ BrowserWindow }) => {
@@ -464,7 +466,7 @@ test('tray Quit honors a window veto, keeps services usable, and restores drafts
 			const state = globalThis as typeof globalThis & ShellProbe;
 			state.__ashQuitVetoCount = 0;
 			contents.send = (channel, ...args) => {
-				if (channel !== 'ash:window:prepare-close') { original(channel, ...args); return; }
+				if (channel !== 'ash:window:prepare-quit') { original(channel, ...args); return; }
 				contents.send = original;
 				// Simulate a renderer veto at the real close-protocol boundary, before shutdown.
 				void contents.executeJavaScript(`globalThis.ash.ipcRenderer.invoke('ash:window:close-response', { kind: 'vetoed', token: ${Number(args[0])} })`).then(() => state.__ashQuitVetoCount++);
@@ -472,7 +474,7 @@ test('tray Quit honors a window veto, keeps services usable, and restores drafts
 		});
 		await application.evaluate(() => (globalThis as typeof globalThis & ShellProbe).__ashTrayMenu.items.find(item => item.label === '退出 Ash')!.click({ altKey: false }));
 		await expect.poll(() => application.evaluate(() => (globalThis as typeof globalThis & ShellProbe).__ashQuitVetoCount)).toBe(1);
-		await expect(workbench.editors.groupAt(0).content.locator('.stanza-editor-line-text').first()).toContainText('unsaved tray draft');
+		await expect(workbench.editors.groupAt(0).editor.lines.first()).toContainText('unsaved tray draft');
 		await expect.poll(() => application.evaluate(() => (globalThis as typeof globalThis & ShellProbe).__ashTrayMenu.items.map(item => item.label || item.type))).toEqual(['显示 Ash', '新建窗口', '打开 Agents 窗口', 'separator', '最近的文件夹和工作区', 'separator', '退出 Ash']);
 		await application.evaluate(() => (globalThis as typeof globalThis & ShellProbe).__ashTrayMenu.items.find(item => item.label === '新建窗口')!.click({ altKey: false }));
 		await expect.poll(() => application.windows().length).toBe(2);
@@ -483,8 +485,13 @@ test('tray Quit honors a window veto, keeps services usable, and restores drafts
 		expect(JSON.parse(await readFile(testInfo.outputPath('tray-cleanup.json'), 'utf8'))).toEqual({ destroyed: true });
 		application = await _electron.launch(options);
 		await expect.poll(() => application.windows().length).toBe(2);
-		for (const restoredPage of application.windows()) await new Workbench(restoredPage).waitForReady();
-		await expect(application.windows()[0]!.locator('.stanza-editor-line-text').first()).toContainText('unsaved tray draft');
+		const restored = application.windows().map(page => new Workbench(page));
+		await Promise.all(restored.map(window => window.waitForReady()));
+		// The two windows can finish opening in either order. Only one owns this draft.
+		await expect.poll(async () => {
+			const lines = await Promise.all(restored.map(window => window.editors.groupAt(0).editor.lines.allTextContents()));
+			return lines.filter(text => text.includes('unsaved tray draft')).length;
+		}).toBe(1);
 	} finally {
 		if (application.process().exitCode === null) await application.close();
 	}

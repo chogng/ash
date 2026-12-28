@@ -194,6 +194,9 @@ test('Sheet CSV and clipboard input preserve quotes, empty fields and embedded n
 		['地区', 'a,b', 'c'], ['line\n2', 'a"b', ''], ['last', '', ''],
 	]);
 	assert.deepEqual(parseTableText('A\tB\r\n"c\td"\t\r\n', '\t'), [['A', 'B'], ['c\td', '']]);
+	assert.deepEqual(parseTableText('x\t"y\nz"\n"a\tb"\t3\n4', '\t'), [['x', 'y\nz'], ['a\tb', '3'], ['4', '']]);
+	assert.deepEqual(parseTableText('1\r\n\r\n2\r3', '\t'), [['1'], [''], ['2'], ['3']]);
+	assert.deepEqual(parseTableText('a,"b,c",d\n,,\n1', 'auto', false), [['a', 'b,c', 'd'], ['', '', ''], ['1']]);
 	assert.equal(parseTableText('a,"unclosed', ','), undefined);
 	assert.equal(parseTableText(','.repeat(1024) + '\n'.repeat(256), ','), undefined);
 });

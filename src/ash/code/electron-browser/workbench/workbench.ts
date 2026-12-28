@@ -27,11 +27,7 @@ try {
 	const desktopMain = import('../../../workbench/electron-browser/desktop.main.js');
 	const loadContributions = async (): Promise<void> => {
 		performance.mark('ash.desktop.contributions-start');
-		await import('../../../workbench/workbench.desktop.main.js');
-		await import('../../../workbench/contrib/sessions/electron-browser/openAgentsWindow.contribution.js');
-		await import('../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js');
-		await import('../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js');
-		await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
+		await import('./workbench.contributions.js');
 		performance.mark('ash.desktop.contributions-ready');
 	};
 	const [{ main }] = await Promise.all([desktopMain, nativeLocalizationReady]);

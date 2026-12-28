@@ -1,16 +1,32 @@
 import { toCsv } from '../../../common/delimitedText.js';
+import type { DraftSaveReason } from '../../artifact/common/artifactDraftService.js';
 import { findFirst, findLast } from '../../../../base/common/arraysFind.js';
+import { structuralEquals } from '../../../../base/common/equals.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import type { ConditionalFormat } from './conditionalFormats.js';
 import type { SheetChart } from './sheetCharts.js';
 import type { NumberSettings } from './numberFormats.js';
 import { SheetMerges, subtractRange, validSheetRange, type MergeMode, type SheetRange } from './sheetRanges.js';
 import { asWorkbook, canDeleteLines, canInsertLine, cellProtected, fitsSheet, isProtected, validCellLink, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, parseAddress, cellName, rangeLabel, rowHeight, validNamedRanges, type CellAddress, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
-import { isNumeric, replaceFormulaNames } from './sheetFormula.js';
+import { isNumeric, replaceFormulaNames, SheetCalculation, type OrderedColumns } from './sheetFormula.js';
 import { isResult, updateDynamic } from './dynamicSheet.js';
-import { setTableCells } from './sheetCells.js';
+import { maxJournalEdits, WorkbookJournal } from './workbookJournal.js';
+import { SheetBlock, SheetTsv } from './sheetFill.js';
+import { growTable, setTableCells, type InputChanges } from './sheetCells.js';
 
 const defaults = Intl.DateTimeFormat().resolvedOptions();
+
+/** A paste only replaces cells in one rectangle and may extend its sheet.
+ * Keep immutable strings, never live row arrays, for undo and redo. */
+export interface SheetCellSnapshot {
+	readonly sheet: number;
+	readonly active: number;
+	readonly range: SheetRange;
+	readonly height: number;
+	readonly width: number;
+	readonly values: readonly string[];
+	readonly length: number;
+}
 
 export class WorkbookModel {
 	private readonly titleValue;
@@ -21,19 +37,52 @@ export class WorkbookModel {
 	constructor(
 		public readonly id: string,
 		public readonly kind: 'sheet',
-		content: WorkbookContent,
+		content: WorkbookContent | WorkbookJournal,
 		public revision: string | undefined,
-		private readonly onChange: (draft: WorkbookModel) => void,
+		private readonly onChange: (draft: WorkbookModel, reason?: DraftSaveReason) => void,
 		title?: string,
 		public readonly createdAt?: number,
 	) {
-		this.book = asWorkbook(content);
+		this.journal = content instanceof WorkbookJournal ? content : undefined;
+		this.book = content instanceof WorkbookJournal ? content.book : asWorkbook(content);
 		this.titleValue = observableValue(this, title);
 		this.title = this.titleValue;
 	}
 
 	private book: Workbook;
+	private journal?: WorkbookJournal;
+
+	/** Capture everything synchronously before the first file write. An edit
+	 * racing a new snapshot must not be acknowledged as part of that snapshot. */
+	prepareSave() {
+		if (!WorkbookJournal.enabled(this.book)) {
+			this.journal = undefined;
+			return undefined;
+		}
+		const layout = this.journal?.committed && this.journal.layout();
+		if (layout) return { fields: { layout } };
+		// Record edits made during I/O against the frozen rows. A failed write
+		// leaves the journal uncommitted, so retry captures a fresh snapshot.
+		const next = this.journal = new WorkbookJournal(this.book);
+		const snapshot = next.snapshot(sheet => this.calculations.get(sheet)?.openingColumns);
+		return {
+			fields: { layout: next.layout() },
+			snapshot,
+			committed: () => { next.committed = true; },
+		};
+	}
+
 	private mergeIndex?: SheetMerges;
+	private calculations = new WeakMap<Worksheet, SheetCalculation>();
+	public get calculation(): SheetCalculation {
+		const sheet = this.sheet;
+		let calculation = this.calculations.get(sheet);
+		if (!calculation) {
+			calculation = SheetCalculation.forSheet(sheet, undefined, this.journal?.takeOpening(sheet));
+			this.calculations.set(sheet, calculation);
+		}
+		return calculation;
+	}
 	public get sheets(): readonly Worksheet[] { return this.book.sheets; }
 	public get activeSheet(): number { return this.book.activeSheet; }
 	public get sheet(): Worksheet { return this.sheets[this.activeSheet]; }
@@ -77,12 +126,21 @@ export class WorkbookModel {
 	}
 
 	public restore(content: WorkbookContent): void {
+		this.journal = undefined;
 		this.book = asWorkbook(content);
-		this.changed();
+		this.calculations = new WeakMap();
+		this.changed('commit');
 	}
 
 	public replaceSheet(sheet: Worksheet): void {
 		if (this.sheet.protected) return;
+		const calculation = this.calculations.get(this.sheet);
+		if (calculation && sheet.rows.length === this.cells.length && sheet.rows[0].length === this.columnCount
+			&& structuralEquals(sheet.namedRanges, this.sheet.namedRanges) && structuralEquals(sheet.merges, this.sheet.merges)) {
+			calculation.updateRows(sheet.rows);
+			calculation.updateFormats(sheet.numberFormats);
+		} else this.calculations.delete(this.sheet);
+		this.journal = undefined;
 		this.sheet.rows = sheet.rows;
 		if (sheet.protectedRanges?.length) this.sheet.protectedRanges = sheet.protectedRanges;
 		else delete this.sheet.protectedRanges;
@@ -113,7 +171,8 @@ export class WorkbookModel {
 		else delete this.sheet.heights;
 		if (sheet.merges?.length) this.sheet.merges = sheet.merges;
 		else delete this.sheet.merges;
-		this.cellsChanged();
+		if (this.sheet.dynamic) updateDynamic(this.sheet);
+		this.changed();
 	}
 
 	public merge(range: SheetRange, mode: MergeMode): void {
@@ -121,9 +180,11 @@ export class WorkbookModel {
 		const merges = this.merges.withMerge(range, mode);
 		if (mode !== 'unmerge' && this.cells[range.bottom]?.[range.right] === undefined) {
 			setTableCells(this.cells, range.bottom, range.right, [['']]);
+			this.recordEdits([]);
 		}
 		if (merges.length) this.sheet.merges = merges;
 		else delete this.sheet.merges;
+		this.calculations.delete(this.sheet);
 		this.changed();
 	}
 
@@ -206,7 +267,9 @@ export class WorkbookModel {
 		else delete this.sheet.colors;
 		if (borders && Object.keys(borders).length) this.sheet.borderStyles = borders;
 		else delete this.sheet.borderStyles;
-		this.cellsChanged();
+		const inputsChanged = this.calculations.get(this.sheet)?.updateFormats(this.sheet.numberFormats);
+		if (this.sheet.dynamic && inputsChanged !== false) updateDynamic(this.sheet);
+		this.changed();
 	}
 
 	public selectSheet(index: number): void {
@@ -227,6 +290,7 @@ export class WorkbookModel {
 
 	public appendWorksheets(sheets: readonly Worksheet[]): void {
 		if (!sheets.length) return;
+		this.journal = undefined;
 		const first = this.sheets.length;
 		const names = new Set(this.sheets.map(sheet => sheet.name.toLowerCase()));
 		for (const sheet of sheets) {
@@ -261,6 +325,7 @@ export class WorkbookModel {
 	public duplicateSheet(sheet: Worksheet): void {
 		const index = this.sheets.indexOf(sheet);
 		if (index < 0) return;
+		this.journal = undefined;
 		const copy = structuredClone(sheet);
 		copy.name = this.uniqueName(sheet.name);
 		delete copy.hidden;
@@ -336,7 +401,10 @@ export class WorkbookModel {
 		// Keep the active worksheet when the menu was opened on a different tab.
 		const active = this.sheet !== sheet ? this.sheet
 			: findFirst(this.sheets, other => !other.hidden, index + 1) ?? findLast(this.sheets, other => !other.hidden, index - 1)!;
-		if (remove) this.book.sheets.splice(index, 1);
+		if (remove) {
+			this.journal = undefined;
+			this.book.sheets.splice(index, 1);
+		}
 		else sheet.hidden = true;
 		this.book.activeSheet = this.sheets.indexOf(active);
 		this.changed();
@@ -346,6 +414,8 @@ export class WorkbookModel {
 		this.titleValue.set(title, undefined);
 		this.changed();
 	}
+
+	public finishEdit(): void { this.onChange(this, 'flush'); }
 
 	public setCell(row: number, column: number, value: string): void {
 		if (cellProtected(this.sheet, { row, column })) return;
@@ -358,16 +428,74 @@ export class WorkbookModel {
 		this.cellsChanged([{ row, column }]);
 	}
 
+	captureCells(range: SheetRange, sheet = this.activeSheet): SheetCellSnapshot {
+		const { rows } = this.sheets[sheet];
+		const height = rows.length, width = rows[0].length;
+		const bottom = Math.min(height, range.bottom + 1), right = Math.min(width, range.right + 1);
+		const values = new Array<string>(Math.max(0, bottom - range.top) * Math.max(0, right - range.left));
+		// Include the retained references in the editor's history budget.
+		let length = 8 * values.length;
+		for (let r = range.top, i = 0; r < bottom; r++) {
+			const line = rows[r];
+			for (let c = range.left; c < right; c++) {
+				const value = line[c];
+				length += value.length;
+				values[i++] = value;
+			}
+		}
+		return { sheet, active: this.activeSheet, range: { ...range }, height, width, values, length };
+	}
+
+	restoreCells(snapshot: SheetCellSnapshot): void {
+		const { range, height, width, values } = snapshot;
+		const sheet = this.sheets[snapshot.sheet];
+		const rows = sheet.rows;
+		const area = (range.bottom - range.top + 1) * (range.right - range.left + 1);
+		const edits: CellAddress[] | undefined = area <= maxJournalEdits && height === rows.length && width === rows[0].length ? [] : undefined;
+		if (rows.length > height) rows.length = height;
+		if (rows[0].length > width) for (const row of rows) row.length = width;
+		growTable(rows, height, width);
+		const bottom = Math.min(height, range.bottom + 1), right = Math.min(width, range.right + 1);
+		for (let r = range.top, i = 0; r < bottom; r++) {
+			const line = rows[r];
+			for (let c = range.left; c < right; c++) {
+				const value = values[i++];
+				if (edits && value !== line[c]) edits.push({ row: r, column: c });
+				line[c] = value;
+			}
+		}
+		// A shrink can invalidate spill footprints outside the pasted region.
+		if (this.journal && (!edits || !this.journal.record(sheet, edits))) this.journal = undefined;
+		if (edits) this.calculations.get(sheet)?.invalidate(edits);
+		else this.calculations.delete(sheet);
+		this.book.activeSheet = snapshot.active;
+		this.changed('commit');
+	}
+
 	/** Applies a rectangular clipboard block as one model change and save request. */
-	public setCells(row: number, column: number, values: readonly (readonly string[])[]): void {
+	public setCells(row: number, column: number, input: readonly (readonly string[])[] | SheetBlock | SheetTsv): void {
+		const block = input instanceof SheetBlock || input instanceof SheetTsv ? input : undefined;
+		const values = input instanceof SheetBlock ? input.values : input;
+		const height = values instanceof SheetTsv ? values.height : values.length;
 		if (this.sheet.protected || this.sheet.protectedRanges?.length && isProtected(this.sheet, {
-			top: row, left: column, bottom: row + values.length - 1,
-			right: column + values.reduce((width, line) => Math.max(width, line.length), 0) - 1
+			top: row, left: column, bottom: row + height - 1,
+			right: column + (values instanceof SheetTsv ? values.width : values.reduce((width, line) => Math.max(width, line.length), 0)) - 1
 		})) return;
-		const changes: CellAddress[] = [];
-		const height = this.cells.length, width = this.columnCount;
-		setTableCells(this.cells, row, column, values, changes);
-		if (changes.length || height !== this.cells.length || width !== this.columnCount) this.cellsChanged(changes);
+		const oldHeight = this.cells.length, oldWidth = this.columnCount;
+		let changes: InputChanges;
+		if (values instanceof SheetTsv) changes = values.write(this.cells, row, column);
+		else {
+			const addresses: CellAddress[] = [];
+			setTableCells(this.cells, row, column, values, addresses);
+			changes = addresses;
+		}
+		if (!changes.length && oldHeight === this.cells.length && oldWidth === this.columnCount) return;
+		// Include an unchanged seed in a dense fill. Small changes to a large
+		// selection should still be sent as individual edits.
+		const prepared = block?.templates && changes.length >= 256
+			&& changes.length * 2 >= height * block.width && !this.sheet.dynamic
+			? { top: row, left: column, height, columns: block.width, templates: block.templates, units: 0 } : undefined;
+		this.cellsChanged(changes, prepared, block ? 'commit' : undefined);
 	}
 
 	public canInsertLine(axis: keyof CellAddress, index: number, active?: CellAddress): boolean {
@@ -395,7 +523,8 @@ export class WorkbookModel {
 	public setDynamicResult(at: CellAddress): void {
 		if (this.sheet.protected || !this.sheet.dynamic || !isResult(this.sheet, at)) return;
 		this.sheet.dynamic.result = cellName(at);
-		this.cellsChanged();
+		updateDynamic(this.sheet);
+		this.changed();
 	}
 
 	public setDynamicInput(key: string, value: string): void {
@@ -403,21 +532,28 @@ export class WorkbookModel {
 		const { row, column } = parseAddress(key)!;
 		if (cellProtected(this.sheet, { row, column }) || this.cells[row][column] === value) return;
 		this.cells[row][column] = value;
+		const changes = [{ row, column }];
+		this.recordEdits(changes);
+		this.calculations.get(this.sheet)?.invalidate(changes);
 		// A transient calculation error (e.g. a zero divisor) must not remove the other sliders.
 		this.changed();
 	}
 
 	public resetDynamic(): void {
 		if (this.sheet.protected || !this.sheet.dynamic) return;
+		const changes: CellAddress[] = [];
 		for (const [key, baseline] of Object.entries(this.sheet.dynamic.inputs)) {
 			const { row, column } = parseAddress(key)!;
 			if (cellProtected(this.sheet, { row, column }) || this.cells[row][column] === baseline) continue;
 			this.cells[row][column] = baseline;
+			changes.push({ row, column });
 		}
+		this.recordEdits(changes);
+		this.calculations.get(this.sheet)?.invalidate(changes);
 		this.changed();
 	}
 
-	private clearBlankLinks(changes: readonly CellAddress[]): void {
+	private clearBlankLinks(changes: InputChanges): void {
 		const { links } = this.sheet;
 		if (!links) return;
 		for (const at of changes) {
@@ -425,14 +561,22 @@ export class WorkbookModel {
 		}
 	}
 
-	private cellsChanged(changes?: CellAddress[]): void {
-		if (changes) this.clearBlankLinks(changes);
-		if (this.sheet.dynamic) updateDynamic(this.sheet);
-		this.changed();
+	private recordEdits(changes?: InputChanges): void {
+		if (this.journal && (!changes || !this.journal.record(this.sheet, changes))) this.journal = undefined;
 	}
 
-	private changed(): void {
+	private cellsChanged(changes?: InputChanges, prepared?: OrderedColumns, reason?: 'commit'): void {
+		this.recordEdits(changes);
+		if (changes) this.clearBlankLinks(changes);
+		// Structural edits can shift references, names and merge geometry together.
+		if (changes) (prepared ? this.calculation : this.calculations.get(this.sheet))?.invalidate(changes, prepared);
+		else this.calculations.delete(this.sheet);
+		if (this.sheet.dynamic) updateDynamic(this.sheet);
+		this.changed(reason);
+	}
+
+	private changed(reason?: 'commit'): void {
 		this.versionValue.set(this.versionValue.get() + 1, undefined);
-		this.onChange(this);
+		this.onChange(this, reason);
 	}
 }

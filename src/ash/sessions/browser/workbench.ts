@@ -1409,11 +1409,14 @@ export abstract class Workbench extends Disposable {
 	): Promise<void> {
 		const view = this.sessionsView;
 		if (this.isDisposed) return;
-		await view.initialize();
-		if (this.isDisposed) return;
-		if (!view.codeHost.selection.get()) view.openNewSession(undefined, { source: 'restore' });
-		publishWorkspaceReady();
-		await agentWindow.restore();
+		{
+			using pendingPanes = view.deferInitialPanes();
+			await view.initialize();
+			if (this.isDisposed) return;
+			if (!view.codeHost.selection.get()) view.openNewSession(undefined, { source: 'restore' });
+			publishWorkspaceReady();
+			await agentWindow.restore();
+		}
 		if (this.isDisposed) return;
 		this.lifecycleService.phase = LifecyclePhase.Restored;
 		const eventuallyPhaseScheduler = this._register(new RunOnceScheduler(() => {

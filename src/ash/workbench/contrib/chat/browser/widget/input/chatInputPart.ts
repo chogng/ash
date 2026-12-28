@@ -2372,7 +2372,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.inputToolbar?.setActions(this.inlineActionsToolbar ? inputActions : [...inputActions, ...trailingActions]);
 		if (inlineModelPicker) this.inputToolbar?.element.classList.toggle('empty', inputActions.length === 0);
 		this.modelPickerPresentationChanged.fire();
-		this.pickerResponsiveLayout?.layout();
+		this.pickerResponsiveLayout?.scheduleLayout();
 	}
 
 	public supportsImages(): boolean {

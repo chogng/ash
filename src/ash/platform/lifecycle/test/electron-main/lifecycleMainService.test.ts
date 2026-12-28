@@ -181,7 +181,9 @@ suite('LifecycleMainService', () => {
 	test('application quit reaches the renderer as quit and a vetoed quit returns to ordinary window closing', () => {
 		let quitting = true;
 		const window = new TestWindow();
-		using service = new LifecycleMainService<TestWindow>(() => { }, () => { quitting = false; }, createStateService(), '1.0.0', () => quitting ? 'quit' : 'windowClose');
+		let completed = 0;
+		using service = new LifecycleMainService<TestWindow>(() => { }, () => { quitting = false; }, createStateService(), '1.0.0', () => quitting ? 'quit' : 'windowClose',
+			approved => { completed++; approved.close(); });
 		using registration = service.registerWindow(window);
 		service.respondToClose(window, { kind: 'ready' });
 		window.close();
@@ -189,7 +191,22 @@ suite('LifecycleMainService', () => {
 		service.respondToClose(window, { kind: 'vetoed', token: 1 });
 		window.close();
 		assert.deepEqual(window.messages.at(-1), { channel: WINDOW_PREPARE_CLOSE_CHANNEL, token: 2 });
+		assert.equal(completed, 0);
 		service.respondToClose(window, { kind: 'complete', token: 2 });
+		assert.equal(completed, 1);
+		assert.equal(window.destroyed, true);
+	});
+
+	test('a quit requested during a pending window close keeps the native quit sequence', () => {
+		const window = new TestWindow();
+		let quitting = false;
+		using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), 'test', () => quitting ? 'quit' : 'windowClose',
+			() => assert.fail('Quit must close via Electron'));
+		using registration = service.registerWindow(window);
+		service.respondToClose(window, { kind: 'ready' });
+		window.close();
+		quitting = true;
+		service.respondToClose(window, { kind: 'complete', token: 1 });
 		assert.equal(window.destroyed, true);
 	});
 

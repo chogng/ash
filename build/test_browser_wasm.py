@@ -119,6 +119,10 @@ class DiffBuildTests(ArkdownBuildTests):
     module = wasm.DIFF
 
 
+class SheetCalcBuildTests(ArkdownBuildTests):
+    module = wasm.SHEET_CALC
+
+
 class EditorViewBuildTests(ArkdownBuildTests):
     module = wasm.EDITOR_VIEW
 

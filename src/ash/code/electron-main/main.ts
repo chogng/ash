@@ -1,8 +1,7 @@
 import type { AshApplication, AppServerStartupMode } from './app.js';
 import { isCancellationError } from '../../base/common/errors.js';
-import { app, protocol } from 'electron/main';
+import { app } from 'electron/main';
 import { configureWindowsFontSmoothing } from './fontSmoothing.js';
-import { Schemas } from '../../base/common/network.js';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import {
@@ -60,12 +59,6 @@ export async function startElectronApplication(): Promise<void> {
 	try {
 		// Capture GPU exit/recovery before profile I/O or window startup can yield.
 		mainServices.get(IGPUProcessMainService);
-		protocol.registerSchemesAsPrivileged([
-			{
-				scheme: Schemas.vscodeWebview,
-				privileges: { standard: true, secure: true, supportFetchAPI: true, allowServiceWorkers: true },
-			},
-		]);
 		if (!app.isPackaged) {
 			process.env.ASH_HOME ??= getDevelopmentDataPath('profile');
 		}

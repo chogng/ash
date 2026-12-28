@@ -78,6 +78,11 @@ export class CommandRegistry {
 		return new Map([...this.commands].map(([id, entry]) => [id, entry.definition]));
 	}
 
+	/** Visits the current definitions without allocating a snapshot for each registration. */
+	*getCommandDefinitions(): IterableIterator<CommandDefinition> {
+		for (const entry of this.commands.values()) yield entry.definition;
+	}
+
 	hasCommand(id: CommandId): boolean {
 		return this.commands.has(id);
 	}

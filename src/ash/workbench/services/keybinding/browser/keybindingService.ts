@@ -279,10 +279,15 @@ export class WorkbenchKeybindingService
 	}
 
 	private updateKeybindingsSchema(): void {
-		const definitions = [...this.commandRegistry.getCommands().values()];
-		const commandNames = definitions.filter(command => !command.id.startsWith('_'));
+		const commandNames: string[] = [];
+		const descriptions: string[] = [];
 		const commandSchemas: JsonSchema[] = [];
-		for (const command of definitions) {
+		for (const command of this.commandRegistry.getCommandDefinitions()) {
+			if (!command.id.startsWith('_')) {
+				commandNames.push(command.id);
+				const description = command.metadata?.description;
+				descriptions.push(typeof description === 'string' ? description : description?.value ?? '');
+			}
 			const args = command.metadata?.args;
 			if (args?.length !== 1) {
 				continue;
@@ -319,11 +324,8 @@ export class WorkbenchKeybindingService
 			definitions: {
 				commandNames: {
 					type: 'string',
-					enum: commandNames.map(command => command.id),
-					enumDescriptions: commandNames.map(command => {
-						const description = command.metadata?.description;
-						return typeof description === 'string' ? description : description?.value ?? '';
-					}),
+					enum: commandNames,
+					enumDescriptions: descriptions,
 				},
 				commandsSchemas: { allOf: commandSchemas },
 			},

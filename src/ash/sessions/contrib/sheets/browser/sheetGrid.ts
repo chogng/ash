@@ -22,10 +22,12 @@ import { SheetMerges, type SheetRange } from '../common/sheetRanges.js';
 import type { SheetDropdown } from '../common/sheetDropdowns.js';
 import { dropdownValues } from '../common/dropdownValues.js';
 import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, cellProtected, isProtected, columnWidth, defaultFontSize, getColumnName, rowHeight, type CellAddress, type CellBorders } from '../common/worksheet.js';
-import { isNumeric, SheetCalculation } from '../common/sheetFormula.js';
+import { isNumeric, type SheetCalculation } from '../common/sheetFormula.js';
 import { SheetNumbers } from '../common/sheetNumbers.js';
 import { SheetRules } from '../common/sheetRules.js';
 import { SheetRowLayout } from './sheetRowLayout.js';
+import { SheetCalculationScheduler } from './sheetCalculationScheduler.js';
+import { SheetResults, type SheetWorkerStartup } from './sheetWorkerClient.js';
 
 function renderBorders(cell: HTMLElement, flags: number, near?: CellBorders, far?: CellBorders): void {
 	for (const side of borderSides) cell.classList.toggle('border-' + side, !!(flags & borderFlags[side]));
@@ -59,6 +61,8 @@ const rowHeaderIds = new IdGenerator('ash-sheet-row-');
 const noMerges = new SheetMerges(undefined, 0);
 
 interface GridActions {
+	worker: SheetWorkerStartup;
+	calculated(): void;
 	resizeColumn(column: number, width: number): void;
 	resizeRow(row: number, height: number | undefined): void;
 	changeChart: ChartAction;
@@ -128,7 +132,11 @@ export class SheetGrid extends Disposable {
 	private previousMerges: readonly SheetRange[] | undefined;
 	private previousColumns = 0;
 	private previousRows = 0;
+	private renderedWidth = -1;
+	private renderedHeight = -1;
+	private opening = true;
 	private readonly scheduler: AnimationFrameScheduler;
+	private readonly background?: SheetCalculationScheduler;
 	private calculation: SheetCalculation;
 	private numbers: SheetNumbers;
 	private readonly order?: readonly number[];
@@ -138,6 +146,7 @@ export class SheetGrid extends Disposable {
 	private get merges(): SheetMerges { return this.order ? noMerges : this.source.merges; }
 
 	get values(): SheetCalculation { return this.calculation; }
+	prepareCalculation(): void { this.background?.prepare(); }
 
 	displayCell({ row, column }: CellAddress, calculation = this.calculation): string {
 		if (this.order && this.source.merges.covered(row, column)) return '';
@@ -153,12 +162,12 @@ export class SheetGrid extends Disposable {
 	}
 
 	numberSample(): string {
-		const active = this.activeValue();
+		const active = this.rendered.display(this.active.row, this.active.column);
 		if (isNumeric(active)) return active;
 		const { top, bottom, left, right } = this.range;
 		for (let row = top; row <= bottom && row < this.source.rows.length; row++) {
 			for (let column = left; column <= right && column < this.source.columnCount; column++) {
-				const value = this.calculation.display(row, column);
+				const value = this.rendered.display(row, column);
 				if (isNumeric(value)) return value;
 			}
 		}
@@ -183,7 +192,21 @@ export class SheetGrid extends Disposable {
 	) {
 		super();
 		const order = this.order = 'order' in options ? options.order : undefined;
-		this.calculation = 'order' in options ? options.calculation : SheetCalculation.forSheet(source.sheet);
+		this.calculation = 'order' in options ? options.calculation : source.calculation;
+		if (!('order' in options)) this.background = this._register(new SheetCalculationScheduler(document.defaultView!, () => this.calculation, {
+			worker: options.worker,
+			sheet: () => source.sheet,
+			updated: () => {
+				this.element.removeAttribute('aria-busy');
+				this.occupied.clear();
+				this.dropdowns.clear();
+				this.refreshSummaries();
+				options.calculated();
+				// The paste already laid out the viewport. A packed result can
+				// update its mounted labels without measuring the grid again.
+				if (!this.scheduler.scheduled && !this.refreshNumbers()) this.scheduler.schedule();
+			},
+		}));
 		this.numbers = new SheetNumbers(source);
 		this.handle = h(document, 'span', { className: 'ash-sheet-handle', attributes: { 'aria-hidden': 'true' } });
 		const corner = h(document, 'div', { className: 'ash-sheet-corner', attributes: { role: 'columnheader', 'aria-colindex': 1 } });
@@ -203,7 +226,10 @@ export class SheetGrid extends Disposable {
 		this.layout = new SheetRowLayout(this.list);
 		this.element.style.setProperty('--ash-sheet-row', rowHeight.default + 'px');
 		this.element.style.setProperty('--ash-sheet-gutter', gutter + 'px');
-		this.scheduler = this._register(new AnimationFrameScheduler(document.defaultView!, () => this.render()));
+		this.scheduler = this._register(new AnimationFrameScheduler(document.defaultView!, () => {
+			this.opening = false;
+			this.render();
+		}));
 		const { columnLayout, layout, list } = this;
 		this.columnHeaders = this._register(new SplitView<number>(header, {
 			orientation: Orientation.HORIZONTAL,
@@ -243,14 +269,17 @@ export class SheetGrid extends Disposable {
 			this._register(Event.any(rowHeaders.onDidSashChange, rowHeaders.onDidSashReset)(index => options.resizeRow(index, layout.manualHeight(index))));
 		}
 		this._register(this.list.onDidScroll(() => this.scheduler.schedule()));
-		this._register(observeElementSize(this.element, () => this.scheduler.schedule()));
+		this._register(observeElementSize(this.element, () => {
+			if (this.viewportChanged()) this.scheduler.schedule();
+		}));
 		this._register(toDisposable(() => {
 			for (const chart of this.charts.values()) chart.dispose();
 		}));
 	}
 
-	get rowCount(): number { return this.order?.length ?? Math.max(minRows, this.extraRows, this.calculation.rowCount, this.layout.minimumCount); }
-	get columnCount(): number { return this.order ? this.source.columnCount : Math.max(minColumns, this.extraColumns, this.calculation.columnCount); }
+	private get rendered() { return this.background?.view ?? this.calculation; }
+	get rowCount(): number { return this.order?.length ?? Math.max(minRows, this.extraRows, this.rendered.rowCount, this.layout.minimumCount); }
+	get columnCount(): number { return this.order ? this.source.columnCount : Math.max(minColumns, this.extraColumns, this.rendered.columnCount); }
 
 	readChart(range: SheetRange, type?: ChartType) {
 		return chartData(this.calculation, range, type, this.source.sheet.formats);
@@ -330,11 +359,24 @@ export class SheetGrid extends Disposable {
 			}
 			this.layout.setHeights(visible);
 		} else this.layout.setHeights(sheet.heights);
-		if (!this.order) this.calculation = SheetCalculation.forSheet(sheet);
+		if (!this.order) this.calculation = this.source.calculation;
+		this.background?.schedule();
+		if (this.background?.busy) this.element.setAttribute('aria-busy', 'true');
+		else this.element.removeAttribute('aria-busy');
 		this.columnLayout.setColumns(this.columnCount, columnWidth.default);
 		this.columnLayout.clearWidths();
 		for (const [key, width] of Object.entries(this.source.sheet.widths)) this.columnLayout.setColumnWidth(Number(key), width);
 		this.numbers = new SheetNumbers(this.source);
+		this.refreshSummaries();
+	}
+
+	private refreshSummaries(): void {
+		const { sheet, rows, columnCount } = this.source;
+		if (this.background?.busy) {
+			if ([...this.charts.keys()].some(chart => !sheet.charts?.includes(chart))) this.refreshCharts([]);
+			this.rules = undefined;
+			return;
+		}
 		if (sheet.charts?.length || this.charts.size) this.refreshCharts(sheet.charts);
 		this.rules = sheet.conditionalFormats?.length ? new SheetRules(sheet.conditionalFormats, this.calculation, rows.length, columnCount) : undefined;
 	}
@@ -455,18 +497,64 @@ export class SheetGrid extends Disposable {
 		return input;
 	}
 
+	private refreshNumbers(): boolean {
+		const result = this.rendered;
+		if (!(result instanceof SheetResults) || !result.numericRunOnly || this.editing
+			|| !Array.isArray(this.source.content)) return false;
+		// Blank neighbours can share text overflow. Leave those rows, spills
+		// and styled sheets to the regular layout and measurement pass.
+		for (const [r, columns] of this.visibleCells) {
+			const line = this.source.rows[r];
+			if (!line) continue;
+			for (const c of columns) {
+				if (!line[c]?.startsWith('=')) continue;
+				if ((c > 0 && !line[c - 1]) || (c + 1 < line.length && !line[c + 1])) return false;
+				const input = this.rows.get(r)?.inputs.get(c);
+				if (!input) return false;
+				const value = result.display(r, c);
+				if (value === input.value) continue;
+				if (!isNumeric(value)) return false;
+				input.value = value;
+				input.parentElement!.style.textAlign = 'right';
+				const text = this.renderText(input, value, 0, 'right')!;
+				text.style.maxWidth = (this.columnLayout.columnWidth(c) - 1) + 'px';
+			}
+		}
+		return true;
+	}
+
+	private viewportChanged(): boolean {
+		return this.element.clientWidth !== this.renderedWidth || this.element.clientHeight !== this.renderedHeight;
+	}
+
+	/** Pane restoration can lay out the same viewport several times. Content
+	 * edits, changes to selection and scrolling still render independently. */
+	layoutViewport(): void {
+		if (this.viewportChanged()) this.render();
+	}
+
 	render(): void {
 		this.size();
 		const readOnly = !!this.order || !!this.source.sheet.protected;
 		const selectionLocked = readOnly || isProtected(this.source.sheet, this.range);
 		const { scrollLeft, scrollTop, clientWidth, clientHeight } = this.element;
+		this.renderedWidth = clientWidth;
+		this.renderedHeight = clientHeight;
 		this.scrollX = scrollLeft;
 		this.scrollY = scrollTop;
 		const width = this.columnLayout.columnOffset(this.frozenColumns);
 		const height = this.layout.offset(this.frozenRows);
+		// Keep A1 focusable during the initial pane layout. Mount the rest of
+		// the viewport at frame time, once the surrounding panes have settled.
+		if (clientHeight && clientWidth && this.opening) {
+			if (this.background?.busy && this.source.rows.length >= 256 && !height && !scrollTop
+				&& !this.active.row && !this.range.bottom && !this.editing) this.scheduler.schedule();
+			else this.opening = false;
+		}
 		const viewport = this.grid.visible(this.list.geometry, {
-			left: scrollLeft + width, top: scrollTop + height, width: clientWidth - width, height: clientHeight - height,
-		}, { rows: 1, trailingWidth: columnWidth.default });
+			left: scrollLeft + width, top: scrollTop + height, width: clientWidth - width,
+			height: this.opening ? Math.min(clientHeight, rowHeight.default) : clientHeight - height,
+		}, { rows: this.opening ? 0 : 1, trailingWidth: columnWidth.default });
 		this.viewport = viewport;
 		const { columns } = viewport;
 		this.columnHeaders.layout(this.grid.width, rowHeight.default);
@@ -553,13 +641,13 @@ export class SheetGrid extends Disposable {
 				const dropdown = lists?.get(c);
 				const spec = this.source.sheet.numberFormats?.[key];
 				const base = this.order && this.source.merges.covered(sourceRow, c) ? ''
-					: editing || dropdown ? this.source.rows[sourceRow]?.[c] ?? '' : this.calculation.display(sourceRow, c, !spec && !!(flags & CellFormat.Percent));
+					: editing || dropdown ? this.source.rows[sourceRow]?.[c] ?? '' : this.rendered.display(sourceRow, c, !spec && !!(flags & CellFormat.Percent));
 				const formatted = !editing && !dropdown && spec ? this.numbers.display(base, spec) : undefined;
 				const value = formatted ?? base;
 				if (input.value !== value) input.value = value;
 				const locked = active ? selectionLocked : readOnly || cellProtected(this.source.sheet, { row: sourceRow, column: c });
 				if (input.readOnly !== locked) input.readOnly = locked;
-				input.tabIndex = active ? 0 : -1;
+				if (input.tabIndex !== (active ? 0 : -1)) input.tabIndex = active ? 0 : -1;
 				const merge = merges.at(r, c);
 				cell.classList.toggle('merged', !!merge);
 				cell.classList.toggle('fixed-height', this.layout.manualHeight(merge?.bottom ?? r) !== undefined);
@@ -584,7 +672,7 @@ export class SheetGrid extends Disposable {
 				const styles = this.source.sheet.borderStyles;
 				renderBorders(cell, borders, styles?.[key], styles?.[farKey]);
 				const selected = (selectedRow || this.selectedLine === 'column') && (this.selectedLine === 'row' || c >= left && c <= right);
-				cell.setAttribute('aria-selected', String(selected));
+				if (cell.getAttribute('aria-selected') !== String(selected)) cell.setAttribute('aria-selected', String(selected));
 				cell.classList.toggle('in-range', selected && !active);
 				cell.classList.toggle('active', active);
 				cell.classList.toggle('dynamic-input', !!this.source.sheet.dynamic?.inputs[key]);
@@ -676,7 +764,7 @@ export class SheetGrid extends Disposable {
 					if (values[column] || merges.at(row, column)) occupied.push(column);
 				}
 			}
-			const outputs = this.calculation.spilledColumns(row);
+			const outputs = this.rendered.spilledColumns(row);
 			if (outputs) for (const column of outputs) occupied.push(column);
 			// A blank dropdown also blocks text spilling from its neighbour.
 			for (const list of this.order ? [] : this.source.sheet.dropdowns ?? []) {
@@ -725,7 +813,11 @@ export class SheetGrid extends Disposable {
 			input.before(text);
 		}
 		const content = flags & CellFormat.Wrap ? value : value.replace(/\r?\n/gu, ' ');
-		if (text.textContent !== content) text.textContent = content;
+		// Preserve the child list when only the displayed number changes.
+		const label = text.firstChild;
+		if (label?.nodeType === 3 && content) {
+			if (label.nodeValue !== content) label.nodeValue = content;
+		} else if (text.textContent !== content) text.textContent = content;
 		text.style.justifySelf = align === 'right' ? 'end' : align === 'center' ? 'center' : 'start';
 		return text;
 	}

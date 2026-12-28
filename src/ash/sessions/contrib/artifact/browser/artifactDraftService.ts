@@ -2,10 +2,10 @@ import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../w
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { dirname, extUri } from '../../../../base/common/resources.js';
+import { basename, dirname, extUri } from '../../../../base/common/resources.js';
 import { ArtifactVersionHistory } from './artifactVersionHistory.js';
 import { getRegisteredDraftHome } from './artifactStorage.js';
-import { artifactUnavailable, revisionConflict, type ArtifactEditContext, draftCodec, IArtifactDraftService, type ArtifactDraft, type ArtifactDraftModels, type DraftKind } from '../common/artifactDraftService.js';
+import { artifactUnavailable, revisionConflict, type ArtifactEditContext, draftCodec, IArtifactDraftService, type ArtifactDraft, type ArtifactDraftModels, type DraftKind, type DraftSaveReason } from '../common/artifactDraftService.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -24,10 +24,9 @@ import { isArtifactName } from '../common/artifactWorkspace.js';
 
 export async function resolveDraftForEdit<K extends DraftKind>(store: IArtifactDraftService, kind: K, context: ArtifactEditContext) {
 	const catalog = store.forKind(kind);
-	await catalog.ready;
-	const book = [...catalog.drafts.get().values()].find((item): item is ArtifactDraftModels[K] =>
-		item.kind === kind && extUri.isEqual(store.resource(item), context.resource));
-	if (!book) throw artifactUnavailable();
+	const draft = await catalog.resolve(context.resource);
+	if (!draft || draft.kind !== kind) throw artifactUnavailable();
+	const book = draft as ArtifactDraftModels[K];
 	const version = book.version.get();
 	const check = () => {
 		context.signal.throwIfAborted();
@@ -74,24 +73,31 @@ export class ArtifactDraftService extends Disposable implements IArtifactDraftSe
 	public delete(draft: ArtifactDraft): Promise<void> { return this.forKind(draft.kind).delete(draft); }
 }
 
+interface SnapshotRef { readonly id: string; readonly revision: string; }
+
 /** Each kind restores and flushes independently, even when two files have the same UUID. */
 class DraftStore extends Disposable {
 	private readonly home: URI;
 	private readonly catalog = observableValue<ReadonlyMap<string, ArtifactDraft>>(this, new Map());
 	public readonly drafts: IObservable<ReadonlyMap<string, ArtifactDraft>> = this.catalog;
-	public readonly ready: Promise<void>;
-	private readonly restoring = observableValue(this, true);
+	private restoration?: Promise<void>;
+	private readonly loading = new Map<string, Promise<ArtifactDraft | undefined>>();
+	private readonly staged = new Map<string, ArtifactDraft>();
+	private readonly restoring = observableValue(this, false);
 	public readonly isRestoring: IObservable<boolean> = this.restoring;
+	private readonly snapshots = new WeakMap<ArtifactDraft, SnapshotRef>();
 	private readonly writing = new Set<ArtifactDraft>();
 	private readonly pending = new Set<ArtifactDraft>();
 	private readonly deleting = new Set<ArtifactDraft>();
 	private saving: Promise<void> | undefined;
-	private readonly saveSoon = this._register(new RunOnceScheduler(() => {
+	private readonly autoSave = () => {
 		void this.flush().catch(error => {
 			this.log.error('artifacts', 'Failed to save artifact drafts', error);
 			if (!this.isDisposed) this.notifications.error(localize({ bundle: 'ash.artifacts', key: 'draftSaveFailed' }, 'Could not save changes. Your edits are still open in Artifacts.'));
 		});
-	}, 150));
+	};
+	private readonly saveSoon = this._register(new RunOnceScheduler(this.autoSave, 150));
+	private readonly saveBy = this._register(new RunOnceScheduler(this.autoSave, 1000));
 
 	constructor(
 		private readonly kind: DraftKind,
@@ -104,8 +110,6 @@ class DraftStore extends Disposable {
 	) {
 		super();
 		this.home = getRegisteredDraftHome(profiles.currentProfile.location, kind);
-		this.ready = this.restore().catch(error => this.log.error('artifacts', 'Failed to load artifact drafts', error))
-			.finally(() => { if (!this.isDisposed) this.restoring.set(false); });
 		this._register(lifecycle.onWillShutdown(event => {
 			event.join(() => this.flush(), 'Save artifact drafts', () => !this.saving && this.pending.size === 0);
 		}));
@@ -117,44 +121,114 @@ class DraftStore extends Disposable {
 		}));
 	}
 
-	private readonly queueSave = (draft: ArtifactDraft): void => {
-		if (this.deleting.has(draft)) return;
+	private readonly queueSave = (draft: ArtifactDraft, reason?: DraftSaveReason): void => {
+		if (this.deleting.has(draft) || reason === 'flush' && !this.pending.has(draft)) return;
 		if (draft.revision === undefined && draft.isBlank && !this.writing.has(draft)) {
 			this.pending.delete(draft);
 			return;
 		}
 		this.pending.add(draft);
-		this.saveSoon.schedule();
+		// Yield to the current input handler and worker submission. A later
+		// keystroke cannot postpone a committed edit or starve a long typing run.
+		if (reason) this.saveBy.schedule(0);
+		else {
+			this.saveSoon.schedule();
+			if (this.kind === 'sheet' && !this.saveBy.isScheduled()) this.saveBy.schedule();
+		}
 	};
+
+	public get ready(): Promise<void> {
+		if (!this.restoration) {
+			this.restoration = this.restore().catch(error => this.log.error('artifacts', 'Failed to load artifact drafts', error))
+				.finally(() => { if (!this.isDisposed) this.restoring.set(false); });
+			this.restoring.set(true);
+		}
+		return this.restoration;
+	}
+
+	/** Direct opens and a simultaneous library restore must share one model
+	 * and revision. Only construct paths from validated, profile-local IDs. */
+	public async resolve(target: string | URI): Promise<ArtifactDraft | undefined> {
+		const id = typeof target === 'string' ? target : basename(target).replace(/\.json$/u, '');
+		if (!isUUID(id) || typeof target !== 'string' && !extUri.isEqual(target, this.home.joinPathSegment(id + '.json'))) return;
+		const current = this.catalog.get().get(id);
+		if (current || this.restoration && !this.restoring.get() && !this.loading.has(id)) return current;
+		const draft = await this.load(id);
+		if (!draft || this.isDisposed) return;
+		if (this.staged.delete(id)) this.catalog.set(new Map(this.catalog.get()).set(id, draft), undefined);
+		return this.catalog.get().get(id);
+	}
+
+	private async load(id: string): Promise<ArtifactDraft | undefined> {
+		const draft = this.catalog.get().get(id) ?? this.staged.get(id);
+		if (draft) return draft;
+		let loading = this.loading.get(id);
+		if (!loading) {
+			const resource = this.home.joinPathSegment(id + '.json');
+			loading = this.readDraft(id, resource).then(value => {
+				// Keep the identity available until either caller publishes it.
+				if (value && !this.isDisposed) this.staged.set(id, value);
+				return value;
+			}).catch(error => {
+				if (!(error instanceof FileNotFoundError)) this.log.warn('artifacts', 'Could not restore artifact draft', resource.toString(), error);
+				return undefined;
+			}).finally(() => this.loading.delete(id));
+			this.loading.set(id, loading);
+		}
+		return loading;
+	}
 
 	private async restore(): Promise<void> {
 		const entries = await this.files.readDirectory(this.home).catch(error => {
 			if (error instanceof FileNotFoundError) { return []; }
 			throw error;
 		});
-		const restored = new Map<string, ArtifactDraft>();
 		for (const entry of entries) {
 			if (this.isDisposed) { return; }
 			if (entry.kind !== FileKind.File || !entry.name.endsWith('.json')) { continue; }
 			const id = entry.name.slice(0, -'.json'.length);
 			if (!isUUID(id)) { continue; }
+			await this.load(id);
+		}
+		if (!this.isDisposed) this.catalog.set(new Map([...this.staged, ...this.catalog.get()]), undefined);
+		this.staged.clear();
+	}
+
+	private snapshotResource(id: string, snapshot: string): URI {
+		return this.home.joinPathSegment(`${id}.${snapshot}.snapshot`);
+	}
+
+	private async readDraft(id: string, resource: URI, retry = true): Promise<ArtifactDraft | undefined> {
+		const { content: raw, revision } = await this.files.readFile(resource);
+		const value: unknown = JSON.parse(raw);
+		if (!isRecord(value) || value.kind !== this.kind
+			|| value.title !== undefined && !isArtifactName(value.title)
+			|| value.createdAt !== undefined && (typeof value.createdAt !== 'number' || !Number.isFinite(value.createdAt) || value.createdAt < 0)) {
+			throw new TypeError('Invalid artifact draft');
+		}
+		const codec = draftCodec(this.kind);
+		let ref: SnapshotRef | undefined;
+		let snapshot: unknown;
+		if (value.snapshot !== undefined) {
+			const item = value.snapshot;
+			if (!codec.prepare || !isRecord(item) || item.version !== 1 || typeof item.id !== 'string' || !isUUID(item.id)
+				|| typeof item.revision !== 'string') throw new TypeError('Invalid draft snapshot reference');
+			ref = { id: item.id, revision: item.revision };
 			try {
-				const { content: raw, revision } = await this.files.readFile(entry.resource);
-				const value: unknown = JSON.parse(raw);
-				if (!isRecord(value) || value.kind !== this.kind
-					|| value.title !== undefined && !isArtifactName(value.title)
-					|| value.createdAt !== undefined && (typeof value.createdAt !== 'number' || !Number.isFinite(value.createdAt) || value.createdAt < 0)) {
-					throw new TypeError('Invalid artifact draft');
-				}
-				const codec = draftCodec(this.kind);
-				const content = codec.read(value);
-				if (content === undefined) continue;
-				restored.set(id, codec.create(id, content, revision, this.queueSave, value.title, value.createdAt));
+				const file = await this.files.readFile(this.snapshotResource(id, ref.id));
+				if (file.revision !== ref.revision) throw revisionConflict();
+				snapshot = JSON.parse(file.content);
 			} catch (error) {
-				this.log.warn('artifacts', 'Could not restore artifact draft', entry.resource.toString(), error);
+				// A concurrent save may have retired this snapshot between the two reads.
+				if (retry && error instanceof FileNotFoundError) return this.readDraft(id, resource, false);
+				throw error;
 			}
 		}
-		if (!this.isDisposed) this.catalog.set(restored, undefined);
+		const content = codec.read(value, snapshot);
+		if (content === undefined) return undefined;
+		const draft = codec.create(id, content, revision, this.queueSave, value.title, value.createdAt);
+		if (ref) this.snapshots.set(draft, ref);
+		return draft;
 	}
 
 	public resource(draft: ArtifactDraft): URI { return this.home.joinPathSegment(`${draft.id}.json`); }
@@ -170,7 +244,7 @@ class DraftStore extends Disposable {
 			});
 		} else {
 			await this.files.createDirectory(this.home);
-			draft.revision = (await this.files.writeFile({ resource: this.resource(draft), content: this.serialize(draft) }, { create: true, overwrite: false })).revision;
+			await this.writeDraft(draft);
 		}
 		this.catalog.set(new Map(this.catalog.get()).set(draft.id, draft), undefined);
 		return draft;
@@ -181,8 +255,50 @@ class DraftStore extends Disposable {
 		return this.flush();
 	}
 
-	private serialize(draft: ArtifactDraft): string {
-		return JSON.stringify({ kind: draft.kind, ...draft.serializeContent(), title: draft.title.get(), createdAt: draft.createdAt });
+	private serialize(draft: ArtifactDraft) {
+		const prepared = draftCodec(this.kind).prepare?.(draft);
+		const header = JSON.stringify({ kind: draft.kind, ...(prepared?.fields ?? draft.serializeContent()), title: draft.title.get(), createdAt: draft.createdAt });
+		return { header, prepared };
+	}
+
+	private async retire(id: string, ref: SnapshotRef): Promise<void> {
+		await this.files.deleteFileIfUnchanged(this.snapshotResource(id, ref.id), ref.revision)
+			.catch(error => this.log.warn('artifacts', 'Could not retire draft snapshot', error));
+	}
+
+	/** Publish immutable rows first. The revision-checked head is the only commit
+	 * point. No other writer can refer to this writer's unpublished UUID. */
+	private async writeDraft(draft: ArtifactDraft): Promise<void> {
+		const resource = this.resource(draft);
+		const previous = this.snapshots.get(draft);
+		const { header, prepared } = this.serialize(draft);
+		let next = prepared ? previous : undefined;
+		if (prepared?.snapshot !== undefined) {
+			const id = generateUuid();
+			const result = await this.files.writeFile({ resource: this.snapshotResource(draft.id, id), content: prepared.snapshot }, { create: true, overwrite: false });
+			next = { id, revision: result.revision };
+		}
+		if (prepared && !next) throw new Error('Draft snapshot is missing');
+		// The header was frozen before awaiting I/O. Add the acknowledged revision
+		// without serializing live model objects a second time.
+		const body = next ? header.slice(0, -1) + ',"snapshot":' + JSON.stringify({ version: 1, ...next }) + '}' : header;
+		try {
+			const result = draft.revision === undefined
+				? await this.files.writeFile({ resource, content: body }, { create: true, overwrite: false })
+				: await this.files.writeFile({ resource, content: body, expectedRevision: draft.revision });
+			draft.revision = result.revision;
+		} catch (error) {
+			if (next && next !== previous) {
+				// A lost acknowledgement must not delete rows already published.
+				const current = await this.files.readFile(resource).catch(e => e instanceof FileNotFoundError ? null : undefined);
+				if (current === null || current && !current.content.includes(next.id)) await this.retire(draft.id, next);
+			}
+			throw error;
+		}
+		if (next) this.snapshots.set(draft, next);
+		else this.snapshots.delete(draft);
+		prepared?.committed?.();
+		if (previous && previous !== next) await this.retire(draft.id, previous);
 	}
 
 	public async rename(draft: ArtifactDraft, title: string): Promise<void> {
@@ -193,6 +309,7 @@ class DraftStore extends Disposable {
 	}
 
 	private forget(draft: ArtifactDraft): void {
+		this.staged.delete(draft.id);
 		const remaining = new Map(this.catalog.get());
 		remaining.delete(draft.id);
 		this.catalog.set(remaining, undefined);
@@ -204,7 +321,15 @@ class DraftStore extends Disposable {
 		try {
 			await this.saving?.catch(() => undefined);
 			this.pending.delete(draft);
-			if (draft.revision !== undefined) await this.files.delete(this.resource(draft), 'ignore', 'fileOrEmptyDirectory');
+			if (draft.revision !== undefined) {
+				const ref = this.snapshots.get(draft);
+				if (draftCodec(this.kind).prepare) {
+					await this.files.deleteFileIfUnchanged(this.resource(draft), draft.revision).catch(error => {
+						if (!(error instanceof FileNotFoundError)) throw error;
+					});
+					if (ref) await this.retire(draft.id, ref);
+				} else await this.files.delete(this.resource(draft), 'ignore', 'fileOrEmptyDirectory');
+			}
 			this.forget(draft);
 			resolveUntitledArtifact(this.storage, this.resource(draft), false);
 			await new ArtifactVersionHistory(this.files, dirname(this.home), this.resource(draft)).remove().catch(error => this.log.warn(error));
@@ -219,6 +344,7 @@ class DraftStore extends Disposable {
 
 	private flush(): Promise<void> {
 		this.saveSoon.cancel();
+		this.saveBy.cancel();
 		if (this.saving) { return this.saving; }
 		if (this.pending.size === 0) { return Promise.resolve(); }
 		this.saving = this.writePending().finally(() => { this.writing.clear(); this.saving = undefined; });
@@ -226,20 +352,19 @@ class DraftStore extends Disposable {
 	}
 
 	private async writePending(): Promise<void> {
-		await this.files.createDirectory(this.home);
+		if ([...this.pending].some(draft => draft.revision === undefined)) await this.files.createDirectory(this.home);
 		while (this.pending.size > 0) {
+			// Edits made during a write are already drained by this loop.
+			this.saveSoon.cancel();
+			this.saveBy.cancel();
 			const batch = [...this.pending].filter(draft => !this.deleting.has(draft));
 			this.pending.clear();
 			for (const draft of batch) this.writing.add(draft);
 			const results = await Promise.allSettled(batch.map(async draft => {
-				const resource = this.home.joinPathSegment(`${draft.id}.json`);
-				const content = this.serialize(draft);
+				const resource = this.resource(draft);
 				try {
 					const first = draft.revision === undefined;
-					const result = first
-						? await this.files.writeFile({ resource, content }, { create: true, overwrite: false })
-						: await this.files.writeFile({ resource, content, expectedRevision: draft.revision });
-					draft.revision = result.revision;
+					await this.writeDraft(draft);
 					if (first) {
 						resolveUntitledArtifact(this.storage, resource, true);
 						this.catalog.set(new Map(this.catalog.get()), undefined);

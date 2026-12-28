@@ -23,9 +23,12 @@ export async function createSessionsWorkbench(options: IWorkbenchOptions): Promi
 	let storage: IStorageService & IDisposable | undefined;
 	let userDataFiles: IFileSystemProvider & IDisposable | undefined;
 	try {
-		await themes.start();
 		const ownerWindow = options.container.ownerDocument.defaultView;
 		if (!ownerWindow) { throw new Error('Sessions renderer requires an owner window'); }
+		// Theme enumeration does not consume profile storage. Observe early failures
+		// while opening the profile and join both before handing off ownership.
+		const themesReady = themes.start();
+		void themesReady.catch(() => undefined);
 		storage = await options.createStorageService({ ownerWindow, workspaceId: 'sessions', profileId: options.profile.id });
 		userDataFiles = await options.createUserDataFileSystemProvider();
 		{
@@ -35,17 +38,17 @@ export async function createSessionsWorkbench(options: IWorkbenchOptions): Promi
 			using startupServices = new InstantiationService(new ServiceCollection(...collection.entries()));
 			const environment = startupServices.get(IWorkbenchEnvironmentService);
 			collection.set(IWorkbenchEnvironmentService, environment);
-			const levels = await readDefaultLogLevels(startupFiles, environment, logger);
+			using settings = options.initialConfiguration ? undefined :
+				new UserSettings(URI.from({ scheme: Schemas.vscodeUserData, path: '/user/settings.json' }), {}, extUriBiasedIgnorePathCase, startupFiles, logger);
+			const [levels, configuration] = await Promise.all([
+				readDefaultLogLevels(startupFiles, environment, logger),
+				settings?.loadConfiguration(),
+			]);
 			logger.setLevel(levels.default);
 			collection.set(IDefaultLogLevelsService, new SyncDescriptor(DefaultLogLevelsService, [levels]));
-			options = { ...options, serviceCollection: collection };
+			options = { ...options, serviceCollection: collection, initialConfiguration: options.initialConfiguration ?? configuration?.toJSON() };
 		}
-		if (!options.initialConfiguration) {
-			using files = new FileService();
-			using registration = files.registerProvider(Schemas.vscodeUserData, userDataFiles);
-			using settings = new UserSettings(URI.from({ scheme: Schemas.vscodeUserData, path: '/user/settings.json' }), {}, extUriBiasedIgnorePathCase, files, logger);
-			options = { ...options, initialConfiguration: (await settings.loadConfiguration()).toJSON() };
-		}
+		await themesReady;
 		return DesktopWorkbench.create(options, themes, storage, logger, userDataFiles);
 	} catch (error) {
 		userDataFiles?.dispose();

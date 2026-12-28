@@ -903,6 +903,65 @@ impl ash_external_ext::ExtensionHostLauncher for CountingLauncher {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opening_another_empty_window_preserves_only_an_unbound_fleet() {
+    use ash_core::{InMemoryThreadStore, ThreadController};
+    use ash_file_access::{Dir, Grant, GrantSource, Permission, Permissions};
+    use std::sync::Arc;
+
+    let server = crate::AppServer::new(
+        Arc::new(ThreadController::with_store(Arc::new(
+            InMemoryThreadStore::default(),
+        ))),
+        Arc::new(crate::local::ProviderModelService::new(Arc::new(
+            ash_model_provider::EchoModel,
+        ))),
+        ash_app_server_diff::compute,
+    )
+    .await
+    .unwrap()
+    .with_ephemeral_environment_state()
+    .with_local_environment_host(
+        None,
+        super::super::DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
+    )
+    .await
+    .unwrap()
+    .with_built_in_editor_extensions()
+    .with_extension_host_runtime(
+        Arc::new(CountingLauncher(Default::default())),
+        ash_external_ext::ExtensionHostLimits::default(),
+        ash_external_ext::RestartPolicy::default(),
+    )
+    .await
+    .unwrap();
+    let runtime = server.extension_hosts.as_ref().unwrap();
+    let generation = || runtime.inner.state.lock().unwrap().authority_generation;
+    let directory = tempfile::tempdir().unwrap();
+    for permissions in [
+        Permissions::new([Permission::ReadFiles]),
+        Permissions::new([Permission::ReadFiles, Permission::DiscoverPlugins]),
+    ] {
+        let empty = generation();
+        server.activate_local_dirs(Vec::new()).await.unwrap();
+        assert_eq!(generation(), empty);
+        let grant = Grant::for_environment(
+            Dir::open_local(directory.path()).unwrap(),
+            GrantSource::HostConfiguration,
+            permissions,
+        );
+        server
+            .activate_local_dirs(vec![("project".into(), grant)])
+            .await
+            .unwrap();
+        let bound = generation();
+        server.activate_local_dirs(Vec::new()).await.unwrap();
+        assert!(generation() > bound);
+        assert!(runtime.inner.state.lock().unwrap().authorization.is_none());
+    }
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn changing_git_enablement_preserves_unrelated_runtime_and_window_instances() {
     use std::sync::Arc;
     use std::sync::atomic::AtomicU64;

@@ -142,6 +142,7 @@ members = [
     "crates/diff",
     "crates/editor-view",
     "crates/folding",
+    "crates/sheet-calc",
     "crates/text",
     "crates/debug-adapter",
     "crates/debug-client",
@@ -542,6 +543,7 @@ ash-grammars = { git = "https://github.com/chogng/ash-grammars", rev = "1b0906dd
 unicode-normalization = "0.1.25"
 unicode-segmentation = "1"
 yrs = "=0.26.0"
+js-sys = "=0.3.103"
 wasm-bindgen = "=0.2.126"
 unicode-width = "0.2"
 zbus = { version = "6", default-features = false }

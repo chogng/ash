@@ -85,6 +85,7 @@ export function registerArtifactDraftCatalog<K extends ArtifactDraft['kind']>(ki
 		const services = accessor.get(IInstantiationService);
 		const store = accessor.get(IArtifactDraftService);
 		const catalog = store.forKind(kind);
+		void catalog.ready;
 		return {
 			cards: catalog.drafts.map((drafts, reader) => [...drafts.values()].filter((draft): draft is Extract<ArtifactDraft, { kind: K; }> => draft.kind === kind && draft.revision !== undefined).map(draft => {
 				const resource = store.resource(draft);
@@ -127,15 +128,13 @@ function draftEntry(accessor: ServicesAccessor, source: ArtifactDraft): IAgentWi
 
 async function resolveDraft<K extends ArtifactDraft['kind']>(store: IArtifactDraftService, kind: K, value: string) {
 	const catalog = store.forKind(kind);
-	await catalog.ready;
-	const drafts = catalog.drafts.get();
 	const id = value.startsWith(kind + ':') ? value.slice(kind.length + 1) : value;
 	let draft: ArtifactDraft | undefined;
-	if (isUUID(id)) draft = drafts.get(id);
+	if (isUUID(id)) draft = await catalog.resolve(id);
 	else {
 		let resource: URI;
 		try { resource = URI.parse(value); } catch { return undefined; }
-		draft = [...drafts.values()].find(item => extUri.isEqual(store.resource(item), resource));
+		draft = await catalog.resolve(resource);
 	}
 	return draft?.kind === kind ? draft as Extract<ArtifactDraft, { kind: K; }> : undefined;
 }

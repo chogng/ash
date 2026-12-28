@@ -172,6 +172,47 @@ test('picked-folder watches receive real browser filesystem observation events',
 	} finally { await browser.close(); }
 });
 
+test('browser files upgrade version one directories and list children without reading file bodies', async ({ page }) => {
+	await page.route('**/empty-profile', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+	await page.goto('/empty-profile');
+	await page.evaluate(async () => {
+		await new Promise<void>((resolve, reject) => {
+			const request = indexedDB.open('ash-user-data-files', 1);
+			request.onupgradeneeded = () => {
+				const store = request.result.createObjectStore('files');
+				for (const [name, kind] of [['', 'directory'], ['/empty', 'directory'], ['/nested', 'directory'],
+				['/nested/item', 'file'], ['/rows.snapshot', 'file'], ['-other', 'directory']]) {
+					store.put({ kind, bytes: new Uint8Array(kind === 'file' ? 2048 : 0), revision: 'old', modifiedAtMillis: 1 }, 'ash-userdata:/user/drafts' + name);
+				}
+				store.put({ kind: 'file', bytes: new TextEncoder().encode('prior'), revision: 'old', modifiedAtMillis: 1 }, 'ash-userdata:/user/test.jsonc');
+			};
+			request.onsuccess = () => { request.result.close(); resolve(); };
+			request.onerror = () => reject(request.error);
+		});
+	});
+	await page.goto('/files.html');
+	const entries = await page.evaluate(async () => {
+		const prototype = IDBObjectStore.prototype;
+		const { get, getAll } = prototype;
+		try {
+			prototype.get = prototype.getAll = () => { throw new Error('Unexpected body read'); };
+			return await window.ashFilesIntegration.listDrafts('/user/drafts');
+		} finally { prototype.get = get; prototype.getAll = getAll; }
+	});
+	expect(entries).toEqual([['empty', 'directory'], ['nested', 'directory'], ['rows.snapshot', 'file']]);
+	expect(await page.evaluate(() => window.ashFilesIntegration.listDrafts('/user/drafts/empty'))).toEqual([]);
+	await expect(page.evaluate(() => window.ashFilesIntegration.listDrafts('/user/drafts/rows.snapshot'))).rejects.toThrow(/directory/i);
+	await expect(page.evaluate(() => window.ashFilesIntegration.listDrafts('/user/missing'))).rejects.toThrow();
+	expect(await page.evaluate(() => window.ashFilesIntegration.read())).toMatchObject({ content: 'prior', revision: 'old' });
+});
+
+test('browser files write only the target path and still check descendants before deleting', async ({ page }) => {
+	await page.goto('/files.html');
+	await expect.poll(() => page.evaluate(() => Boolean(window.ashFilesIntegration))).toBe(true);
+	const result = await page.evaluate(() => window.ashFilesIntegration.writeNestedDraft());
+	expect(result).toEqual({ scans: 0, blocked: true, actual: 'two', removed: true });
+});
+
 test('browser files persist through reload and reject competing saves from two windows', async ({ page, context }) => {
 	await page.goto('/files.html');
 	await expect.poll(() => page.evaluate(() => Boolean(window.ashFilesIntegration))).toBe(true);
@@ -218,7 +259,7 @@ test('binary comparison reloads both byte previews and resolves their file paths
 			await expect.poll(() => page.evaluate(() => Boolean(window.ashFilesIntegration))).toBe(true);
 		}
 		expect(await page.evaluate(restored => window.ashFilesIntegration.showBinaryComparison(restored), restored)).toEqual({ primary: '/binary/after.bin', secondary: '/binary/before.bin' });
-		const sides = page.locator('#binary-comparison .ash-side-by-side-editor > section');
+		const sides = page.locator('#binary-comparison').getByRole('region', { name: /^(Original|Modified)$/ });
 		await expect(sides).toHaveCount(2);
 		await expect(sides.first().locator('.ash-binary-editor-content')).toContainText('48 69');
 		await expect(sides.last().locator('.ash-binary-editor-content')).toContainText('48 69 00 ff');

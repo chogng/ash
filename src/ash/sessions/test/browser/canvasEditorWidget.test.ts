@@ -17,6 +17,7 @@ import { IArtifactCatalogService, type ArtifactResource } from '../../../workben
 import { DeferredPromise } from '../../../base/common/async.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../common/testArtifactCatalogService.js';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { createHash } from 'node:crypto';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { Separator, SubmenuAction } from '../../../base/common/actions.js';
@@ -3522,6 +3523,7 @@ class AutoSaveFixture extends Disposable {
 	}
 	readonly storage = this._register(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 }));
 	beforeWrite: ((resource: URI) => Promise<void>) | undefined;
+	beforeRead: ((resource: URI) => Promise<void>) | undefined;
 	readonly files: IFileService;
 	readonly child = this._register(services.createChild());
 	readonly copyResource = URI.file('/design-copy.ash-design');
@@ -3531,6 +3533,11 @@ class AutoSaveFixture extends Disposable {
 		super();
 		const fixture = this;
 		const provider = this._register(new class extends InMemoryFileSystemProvider {
+			override async readFile(resource: URI) {
+				await fixture.beforeRead?.(resource);
+				return super.readFile(resource);
+			}
+
 			override async writeFile(resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> {
 				await fixture.beforeWrite?.(resource);
 				return super.writeFile(resource, bytes, options);
@@ -4191,6 +4198,194 @@ test('Restoring Artifacts skips old Data files without rewriting them or affecti
 	assert.equal(restored.forKind('data').drafts.get().has(data.id), false);
 	assert.equal(restored.forKind('sheet').drafts.get().get(sheet.id)?.rows[0][0], 'Sheet content');
 	assert.equal((await fixture.files.readFile(resource)).content, content);
+});
+
+test('A direct Sheets open reads only its head and snapshot, preserving identity across concurrent library loads', async () => {
+	using fixture = new AutoSaveFixture();
+	using initial = fixture.child.createInstance(ArtifactDraftService);
+	const first = await initial.create('sheet', Array.from({ length: 4096 }, () => ['1', '=A1+1']));
+	const second = await initial.create('sheet', [['other']]);
+	const file = initial.resource(first);
+	const reads: URI[] = [];
+	fixture.beforeRead = async uri => { reads.push(uri); };
+	using direct = fixture.child.createInstance(ArtifactDraftService);
+	const catalog = direct.forKind('sheet');
+	assert.equal(await catalog.resolve(file.with({ path: '/outside/' + first.id + '.json' })), undefined);
+	assert.equal(await catalog.resolve(file.with({ query: 'unexpected' })), undefined);
+	assert.equal(await catalog.resolve('../' + first.id), undefined);
+	assert.equal(reads.length, 0);
+	const [book, same] = await Promise.all([catalog.resolve(file), catalog.resolve(first.id)]);
+	assert.ok(book && book.kind === 'sheet');
+	assert.strictEqual(book, same);
+	assert.equal(reads.length, 2);
+	assert.ok(reads.every(uri => uri.path.includes(first.id)));
+	book.setCell(0, 0, '9');
+	const entered = new DeferredPromise<void>();
+	const release = new DeferredPromise<void>();
+	fixture.beforeRead = async uri => {
+		reads.push(uri);
+		if (uri.path.includes(second.id)) { await entered.complete(); await release.p; }
+	};
+	const ready = catalog.ready;
+	await entered.p;
+	const pending = catalog.resolve(second.id);
+	try {
+		assert.strictEqual(await catalog.resolve(first.id), book);
+		await direct.save(book);
+		assert.equal(book.calculation.display(0, 1), '10');
+		await direct.delete(book);
+	} finally { await release.complete(); }
+	await ready;
+	assert.ok(!catalog.drafts.get().has(first.id));
+	assert.strictEqual(await pending, catalog.drafts.get().get(second.id));
+	assert.equal(reads.filter(uri => uri.path.includes(second.id)).length, 1);
+});
+
+test('Sheets expedite committed edits while coalescing typing without resaving a clean model', async () => {
+	using fixture = new AutoSaveFixture();
+	using store = fixture.child.createInstance(ArtifactDraftService);
+	const sheet = await store.create('sheet', [['1']]);
+	let writes = 0;
+	fixture.beforeWrite = async () => { writes++; };
+	sheet.setCell(0, 0, '2');
+	sheet.setCell(0, 0, '23');
+	assert.equal(writes, 0);
+	sheet.finishEdit();
+	sheet.setCell(0, 0, '234');
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.equal(writes, 1);
+	await store.save(sheet);
+	assert.equal(JSON.parse((await fixture.files.readFile(store.resource(sheet))).content).rows[0][0], '234');
+	sheet.finishEdit();
+	await store.save(sheet);
+	assert.equal(writes, 1);
+});
+
+test('Continuous typing in Sheets cannot starve persistence or leave a second scheduled save', async () => {
+	using fixture = new AutoSaveFixture();
+	using store = fixture.child.createInstance(ArtifactDraftService);
+	const sheet = await store.create('sheet', [['start']]);
+	mock.timers.enable({ apis: ['setTimeout'] });
+	using timers = toDisposable(() => mock.timers.reset());
+	let writes = 0;
+	fixture.beforeWrite = async () => { writes++; };
+	for (let i = 1; i <= 10; i++) {
+		sheet.setCell(0, 0, String(i));
+		assert.equal(writes, 0);
+		mock.timers.tick(100);
+	}
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(writes, 1);
+	await store.save(sheet);
+	assert.equal(JSON.parse((await fixture.files.readFile(store.resource(sheet))).content).rows[0][0], '10');
+	mock.timers.tick(2000);
+	assert.equal(writes, 1);
+	sheet.setCell(0, 0, '11');
+	mock.timers.tick(149);
+	assert.equal(writes, 1);
+	mock.timers.tick(1);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(writes, 2);
+	await store.save(sheet);
+});
+
+test('Large Sheets migrate once, persist only changed cells across reopen and remove their snapshots', async () => {
+	using fixture = new AutoSaveFixture();
+	const { files } = fixture;
+	const directory = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
+	await files.createDirectory(directory);
+	const id = generateUuid();
+	const resource = directory.joinPathSegment(id + '.json');
+	const rows = Array.from({ length: 5000 }, (_, i) => [String(i), '=A' + (i + 1) + '*2']);
+	await files.writeFile({ resource, content: JSON.stringify({ kind: 'sheet', rows }) });
+	using store = fixture.child.createInstance(ArtifactDraftService);
+	await store.forKind('sheet').ready;
+	const book = store.forKind('sheet').drafts.get().get(id)!;
+	assert.equal(book.kind, 'sheet');
+	book.setCell(0, 0, '10');
+	await store.save(book);
+	const head = async () => JSON.parse((await files.readFile(resource)).content);
+	const { snapshot } = await head();
+	const baseline = directory.joinPathSegment(id + '.' + snapshot.id + '.snapshot');
+	const writes: string[] = [];
+	fixture.beforeWrite = async uri => { writes.push(uri.toString()); };
+	book.setCell(4999, 0, '11');
+	book.setCell(4999, 0, '12');
+	await store.rename(book, 'Forecast');
+	assert.deepEqual(writes, [resource.toString()]);
+	assert.deepEqual((await head()).layout.sheets[0].changes, [9998, '12']);
+	assert.ok((await files.readFile(resource)).content.length < 1024);
+	assert.equal((await files.readFile(baseline)).revision, snapshot.revision);
+	using reopened = fixture.child.createInstance(ArtifactDraftService);
+	await reopened.forKind('sheet').ready;
+	const next = reopened.forKind('sheet').drafts.get().get(id)!;
+	assert.equal(next.kind, 'sheet');
+	assert.equal(next.title.get(), 'Forecast');
+	assert.equal(next.calculation.display(4999, 1), '24');
+	next.setCell(4, 0, 'changed');
+	await reopened.save(next);
+	assert.deepEqual((await head()).snapshot, snapshot);
+	next.insertLine('row', 4);
+	await reopened.save(next);
+	await assert.rejects(files.readFile(baseline), FileNotFoundError);
+	assert.equal((await files.readDirectory(directory)).length, 2);
+	await reopened.delete(next);
+	assert.deepEqual(await files.readDirectory(directory), []);
+});
+
+test('Failed checkpoint publication leaves a readable head and retry includes edits during the next write', async () => {
+	using fixture = new AutoSaveFixture();
+	using store = fixture.child.createInstance(ArtifactDraftService);
+	const sheet = await store.create('sheet', Array.from({ length: 8200 }, () => ['seed']));
+	const resource = store.resource(sheet);
+	const head = await fixture.files.readFile(resource);
+	const directory = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
+	sheet.insertLine('row', 1);
+	fixture.beforeWrite = async uri => { if (uri.path === resource.path) throw new Error('Disk full'); };
+	await assert.rejects(store.save(sheet), /Disk full/u);
+	assert.equal((await fixture.files.readFile(resource)).content, head.content);
+	assert.equal((await fixture.files.readDirectory(directory)).length, 2);
+	using previous = fixture.child.createInstance(ArtifactDraftService);
+	await previous.forKind('sheet').ready;
+	assert.equal(previous.forKind('sheet').drafts.get().get(sheet.id)?.rows.length, 8200);
+	let staged = 0;
+	fixture.beforeWrite = async uri => {
+		if (uri.path.endsWith('.snapshot')) {
+			staged++;
+			sheet.setCell(1, 0, 'during');
+		}
+	};
+	await store.save(sheet);
+	assert.equal(staged, 1);
+	assert.deepEqual(JSON.parse((await fixture.files.readFile(resource)).content).layout.sheets[0].changes, [1, 'during']);
+	assert.equal((await fixture.files.readDirectory(directory)).length, 2);
+	using reopened = fixture.child.createInstance(ArtifactDraftService);
+	await reopened.forKind('sheet').ready;
+	const saved = reopened.forKind('sheet').drafts.get().get(sheet.id)!;
+	assert.equal(saved.rows.length, 8201);
+	assert.equal(saved.rows[1][0], 'during');
+});
+
+test('Competing sheet writers cannot replace or delete a newer journal or leave a staged snapshot', async () => {
+	using fixture = new AutoSaveFixture();
+	using store = fixture.child.createInstance(ArtifactDraftService);
+	const sheet = await store.create('sheet', Array.from({ length: 8192 }, () => ['seed']));
+	using other = fixture.child.createInstance(ArtifactDraftService);
+	await other.forKind('sheet').ready;
+	const stale = other.forKind('sheet').drafts.get().get(sheet.id)!;
+	assert.equal(stale.kind, 'sheet');
+	sheet.setCell(0, 0, 'winner');
+	await store.save(sheet);
+	stale.setCell(1, 0, 'loser');
+	await assert.rejects(other.save(stale), FileRevisionConflictError);
+	stale.insertLine('row', 1);
+	await assert.rejects(other.save(stale), FileRevisionConflictError);
+	await assert.rejects(other.delete(stale), FileRevisionConflictError);
+	const directory = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
+	assert.equal((await fixture.files.readDirectory(directory)).length, 2);
+	using reopened = fixture.child.createInstance(ArtifactDraftService);
+	await reopened.forKind('sheet').ready;
+	assert.deepEqual(reopened.forKind('sheet').drafts.get().get(sheet.id)?.rows.slice(0, 2), [['winner'], ['seed']]);
 });
 
 test('Sheets and Data can save, reopen and delete different drafts with the same UUID', async () => {

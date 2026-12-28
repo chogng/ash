@@ -30,45 +30,96 @@ function clipboardSeparator(text: string): ',' | '\t' {
 	return ',';
 }
 
-/** Read quoted CSV/TSV fields and check rectangular size before padding ragged rows. */
-export function parseTableText(text: string, separator: ',' | '\t' | 'auto', padRows = true): string[][] | undefined {
-	if (text.length > maxImportSize) return undefined;
-	const rows: string[][] = [];
-	let row: string[] = [];
-	let width = 1;
-	const source = text.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n');
-	if (separator === 'auto') separator = clipboardSeparator(source);
+// Check the complete shape before exposing any model writes. A field's end
+// points at its delimiter (or the end of the source), even for quoted fields.
+function scanTable(source: string, separator: ',' | '\t', field: (start: number, end: number, last: boolean) => void) {
+	let width = 0, height = 0, columns = 0;
+	let nextSeparator = -1, nextLine = -1;
 	for (let i = 0; i <= source.length;) {
-		let value = '';
+		const start = i;
 		if (source[i] === '"') {
 			i++;
 			while (true) {
 				const end = source.indexOf('"', i);
 				if (end < 0) return undefined;
-				value += source.slice(i, end);
 				i = end + 1;
 				if (source[i] !== '"') break;
-				value += '"';
 				i++;
 			}
 			if (i < source.length && source[i] !== separator && source[i] !== '\n') return undefined;
 		} else {
-			const start = i;
-			while (i < source.length && source[i] !== separator && source[i] !== '\n') i++;
-			value = source.slice(start, i);
+			// Each search advances monotonically, including across quoted cells.
+			if (nextSeparator < i) {
+				nextSeparator = source.indexOf(separator, i);
+				if (nextSeparator < 0) nextSeparator = source.length;
+			}
+			if (nextLine < i) {
+				nextLine = source.indexOf('\n', i);
+				if (nextLine < 0) nextLine = source.length;
+			}
+			i = Math.min(nextSeparator, nextLine);
 		}
-		row.push(value);
-		width = Math.max(width, row.length);
-		if (width * (rows.length + 1) > maxTableCells) return undefined;
-		if (source[i++] !== separator) {
-			rows.push(row);
-			row = [];
+		width = Math.max(width, ++columns);
+		if (width * (height + 1) > maxTableCells) return undefined;
+		const last = source[i] !== separator;
+		field(start, i, last);
+		i++;
+		if (last) {
+			height++;
+			columns = 0;
 			if (i >= source.length) break;
 		}
 	}
+	return { height, width };
+}
+
+function normalized(text: string): string {
+	const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
+	return source.includes('\r') ? source.replace(/\r\n?/gu, '\n') : source;
+}
+
+export function tableField(source: string, start: number, end: number): string {
+	if (start === end) return '';
+	if (source.charCodeAt(start) !== 34) return source.slice(start, end);
+	const quoted = source.slice(start + 1, end - 1);
+	return quoted.includes('"') ? quoted.replaceAll('""', '"') : quoted;
+}
+
+/** A compact preflight for large pastes. No per-cell strings or rows are
+ * allocated until the destination rectangle passes the editor's checks. */
+export function indexTableText(text: string) {
+	if (text.length > maxImportSize) return;
+	const source = normalized(text);
+	let ends = new Uint32Array(Math.min(maxTableCells, Math.max(256, Math.ceil(source.length / 12))));
+	let count = 0;
+	const size = scanTable(source, '\t', (_, end) => {
+		if (count === ends.length) {
+			const next = new Uint32Array(Math.min(maxTableCells, count * 2));
+			next.set(ends);
+			ends = next;
+		}
+		ends[count++] = end;
+	});
+	if (size) return { ...size, source, ends: ends.subarray(0, count) };
+}
+
+/** Read quoted CSV/TSV fields and check rectangular size before padding ragged rows. */
+export function parseTableText(text: string, separator: ',' | '\t' | 'auto', padRows = true): string[][] | undefined {
+	if (text.length > maxImportSize) return undefined;
+	const source = normalized(text);
+	const rows: string[][] = [];
+	let row: string[] = [];
+	const size = scanTable(source, separator === 'auto' ? clipboardSeparator(source) : separator, (start, end, last) => {
+		row.push(tableField(source, start, end));
+		if (last) {
+			rows.push(row);
+			row = [];
+		}
+	});
+	if (!size) return;
 	// Pasting into existing cells must not clear values beyond the end of a short row.
 	if (padRows) {
-		for (const line of rows) while (line.length < width) line.push('');
+		for (const line of rows) while (line.length < size.width) line.push('');
 	}
 	return rows;
 }

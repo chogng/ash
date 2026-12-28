@@ -115,12 +115,13 @@ fn only_verified_updates_for_the_serving_generation_replace_the_program() {
     assert_eq!(product.directory, path.join("bin"));
     assert!(!product.refresh().unwrap());
     let previous = product.digest.clone();
+    let lease = Arc::downgrade(product.lease.as_ref().unwrap());
     let lock = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(path.join(".lease"))
         .unwrap();
-    assert!(lock.try_lock().is_err());
+    assert!(matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)));
     let next = publish(root, &"a".repeat(64), b"new");
     fs::write(
         next.join("bin")
@@ -130,7 +131,7 @@ fn only_verified_updates_for_the_serving_generation_replace_the_program() {
     .unwrap();
     assert!(product.refresh().is_err());
     assert_eq!(product.digest, previous);
-    assert!(lock.try_lock().is_err());
+    assert!(matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)));
     fs::write(
         root.join("ash-git-extension/current.json"),
         br#"{"version":3,"runtime":"generations/../other"}"#,
@@ -138,8 +139,22 @@ fn only_verified_updates_for_the_serving_generation_replace_the_program() {
     .unwrap();
     assert!(product.refresh().is_err());
     assert_eq!(product.directory, path.join("bin"));
+    assert!(lease.ptr_eq(&Arc::downgrade(product.lease.as_ref().unwrap())));
     drop(product);
-    lock.try_lock().unwrap();
+    assert!(lease.upgrade().is_none());
+
+    // A parallel test can fork while the lease is held. Its inherited file
+    // description can survive the last Rust owner until the child calls exec.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(error) => panic!("released product lease remained locked: {error}"),
+        }
+    }
 }
 
 #[test]

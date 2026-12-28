@@ -116,15 +116,17 @@ test('Chat input toolbar and help use the Chinese display language', async ({ ta
 
 test('Chat retains its draft and attachments when visiting Code and reopening', async ({ application, target, workbench }) => {
 	let page = await workbench.openAgentsWindow(target.kind, 'chat');
-	const conversation = page.locator('[data-part="sessions"]');
-	await expect(conversation.locator('.ash-native-chat')).toBeVisible();
-	await expect(conversation.locator('.ash-chat')).toHaveCount(0);
-	const editor = new Editor(conversation);
+	const surface = target.kind === 'browser' ? '.ash-native-chat' : '.ash-native-chat-widget .ash-chat';
+	const draftSelector = `[data-part="sessions"] ${surface}[data-untitled-session-id]`;
+	const draft = page.locator(draftSelector);
+	await expect(draft).toBeVisible();
+	const editor = new Editor(draft);
 	await editor.input.focus();
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText('Prepare a presentation');
-	const chatInput = await editor.input.elementHandle();
-	const composer = conversation.locator('.ash-sessions-native-chat-input');
+	// Desktop retains a separate pane. Web restores each mode in a shared grid.
+	const chatInput = target.kind === 'electron' ? await editor.input.elementHandle() : undefined;
+	const composer = draft.locator('.ash-chat-input-part');
 	await composer.getByRole('button', { name: 'Add context', exact: true }).click();
 	const [upload] = await Promise.all([
 		page.waitForEvent('filechooser'),
@@ -132,35 +134,38 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	]);
 	await upload.setFiles({ name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('Presentation brief') });
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
-	const identity = await conversation.locator('.ash-native-chat').getAttribute('data-untitled-session-id');
+	const identity = await draft.getAttribute('data-untitled-session-id');
+	expect(identity).toBeTruthy();
 	const codePage = await new Workbench(page).switchAgentWindowMode('code');
-	const code = codePage.locator('[data-part="sessions"] .ash-chat[data-untitled-session-id]');
+	const code = codePage.locator('[data-part="sessions"] .ash-chat[data-untitled-session-id]:visible');
 	await expect(code).toBeVisible();
-	await expect(code).toHaveAttribute('data-untitled-session-id', identity!);
-	await expect(code.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
+	// Chat and Code own independent drafts and attachments.
+	await expect(code).not.toHaveAttribute('data-untitled-session-id', identity!);
+	await expect(code.locator('.ash-chat-code-reference')).toHaveCount(0);
 	expect(await new Workbench(codePage).switchAgentWindowMode('chat')).toBe(page);
-	await expect(conversation.locator('.ash-native-chat')).toBeVisible();
+	await expect(draft).toBeVisible();
+	await expect(draft).toHaveAttribute('data-untitled-session-id', identity!);
 	await editor.input.focus();
 	await page.keyboard.press('End');
 	await page.keyboard.insertText(' with speaker notes');
-	await expect(editor.lines).toContainText('with speaker notes');
 	await expect(editor.lines).toContainText('Prepare a presentation');
 	await expect(editor.lines).toContainText('with speaker notes');
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
-	expect(await editor.input.evaluate((input, previous) => input === previous, chatInput)).toBe(true);
+	if (chatInput) expect(await editor.input.evaluate((input, previous) => input === previous, chatInput)).toBe(true);
 	await expect(page.locator('[data-part="sidebar"] [data-view-container-id="ash.collaboration"]')).toHaveCount(0);
 	await editor.input.focus();
 	await page.keyboard.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/attach files|attachments/i);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/attach files|attachments|attachment button/i);
 	await page.keyboard.press('Escape');
 	await editor.waitForEditorFocus();
 	await chatInput?.dispose();
 	page = await workbench.reopenAgentsWindow(application, page);
-	await expect(page.locator('[data-part="sessions"] .ash-native-chat')).toBeVisible();
-	const restored = new Editor(page.locator('[data-part="sessions"]'));
+	const restoredChat = page.locator(draftSelector);
+	await expect(restoredChat).toHaveAttribute('data-untitled-session-id', identity!);
+	const restored = new Editor(restoredChat);
 	await expect(restored.lines).toContainText('Prepare a presentation');
 	await expect(restored.lines).toContainText('with speaker notes');
-	await expect(page.locator('.ash-sessions-native-chat-input .ash-chat-code-reference')).toHaveText('brief.txt');
+	await expect(restoredChat.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
 });
 
 test('Chat stops a reply and opens in a new window without changing directories or creating a project', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {

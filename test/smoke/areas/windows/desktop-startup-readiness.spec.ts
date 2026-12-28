@@ -24,6 +24,8 @@ interface ReadinessSample {
 	readonly shellReadyMs?: number;
 	readonly restoredMs?: number;
 	readonly historyOpenMs?: number;
+	readonly historyReadyMs?: number;
+	readonly historyFrameMs?: number;
 	readonly error?: string;
 }
 
@@ -148,11 +150,31 @@ test('Desktop startup readiness on Git and saved history', { tag: '@electron-app
 				const row = historyRow(desktop);
 				// Measure opening saved history, not clicking a warm, already displayed conversation.
 				await expect(row).not.toHaveAttribute('aria-current', 'page');
+				// Separate the real click and the first frame with the goal from driver
+				// actionability checks, IPC and assertion polling.
+				await page.evaluate(goal => {
+					document.addEventListener('click', () => {
+						const start = window.performance.now();
+						const check = () => {
+							const banner = document.querySelector('.ash-native-chat-widget .ash-chat-goal-banner');
+							if (banner?.textContent?.includes(goal) && banner.getClientRects().length) {
+								window.performance.measure('ash.smoke.history-frame', { start });
+							} else {
+								requestAnimationFrame(check);
+							}
+						};
+						requestAnimationFrame(check);
+					}, { capture: true, once: true });
+				}, fixtureGoal);
 				const openStart = performance.now();
 				await row.click();
 				await expect(row).toHaveAttribute('aria-current', 'page');
 				await expect(page.locator('.ash-native-chat-widget .ash-chat-goal-banner')).toContainText(fixtureGoal);
-				result = { ...result, historyOpenMs: performance.now() - openStart };
+				// Keep the launch-to-content measurement independent of the click-only timer.
+				const goalVisible = performance.now();
+				const frame = await page.waitForFunction(() => window.performance.getEntriesByName('ash.smoke.history-frame')[0]?.duration);
+				const historyFrameMs = await frame.jsonValue();
+				result = { ...result, historyOpenMs: goalVisible - openStart, historyReadyMs: goalVisible - start, historyFrameMs };
 			}
 		} catch (error) {
 			result = { ...result, error: errorText(error) };

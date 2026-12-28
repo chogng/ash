@@ -61,6 +61,7 @@ export class EditorHeaderControl extends Disposable {
 	private readonly symbolRequest = this._register(new MutableDisposable<IDisposable>());
 	private readonly paneActionsListener = this._register(new MutableDisposable<IDisposable>());
 	readonly editorToolbarHost: HTMLElement | undefined;
+	private measuredRowHeight = 0;
 	private readonly toolbar: WorkbenchToolBar;
 	private editorTypes: readonly IEditorPaneDescriptor[] = [];
 	private selectEditorType: ((id: string) => Promise<unknown>) | undefined;
@@ -124,12 +125,13 @@ export class EditorHeaderControl extends Disposable {
 			const host = this.editorToolbarHost = h(titleContainer.ownerDocument, 'div', { className: 'ash-editor-pane-toolbar-host' });
 			row.append(host);
 			this._register(toDisposable(() => host.remove()));
-			// Deliver after ResizeObserver because the group may resize this header during layout.
+			// Measure the entire row after layout, including wrapping toolbars. Reading
+			// offsetHeight during menu updates would force layout for the whole window.
 			const notifyHeightChange = this._register(new RunOnceScheduler(() => this.heightEmitter.fire(), 0));
-			let height = 0;
-			this._register(observeElementSize(host, size => {
-				if (height === size.height) return;
-				height = size.height;
+			this._register(observeElementSize(row, size => {
+				const height = Math.round(size.height);
+				if (this.measuredRowHeight === height) return;
+				this.measuredRowHeight = height;
 				notifyHeightChange.schedule();
 			}));
 		}
@@ -222,10 +224,7 @@ export class EditorHeaderControl extends Disposable {
 	}
 
 	get toolbarRowHeight(): number {
-		// An empty host is hidden by CSS. Avoid flushing layout on every menu update.
-		const host = this.editorToolbarHost;
-		if (!host?.firstElementChild) return 0;
-		return host.offsetHeight ? this.headerRow?.offsetHeight ?? 0 : 0;
+		return this.editorToolbarHost?.firstElementChild ? this.measuredRowHeight : 0;
 	}
 
 	getActionsWidth(includeEditor: boolean): number {

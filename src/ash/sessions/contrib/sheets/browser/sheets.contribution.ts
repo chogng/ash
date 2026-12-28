@@ -4,6 +4,8 @@ import './sheetPreview.css';
 import { h } from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
@@ -12,17 +14,28 @@ import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerArtifactDraftCatalog } from '../../artifact/browser/artifactDraftCatalog.js';
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
+import { draftCodec } from '../../artifact/common/artifactDraftService.js';
+import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { formatItems, registerSheetActions } from './sheetActions.js';
 import { SheetEditorWidget } from './sheetEditorWidget.js';
 import { SheetPropertiesViewPane } from './sheetPropertiesView.js';
 import { registerSheetViewActions } from './sheetViewActions.js';
 import { SheetsEditor } from './sheetsEditor.js';
+import { ISheetWorkerStartup, SheetWorkerStartup } from './sheetWorkerClient.js';
 
+registerSingleton(ISheetWorkerStartup, SheetWorkerStartup, InstantiationType.Delayed);
 registerSheetActions();
 registerSheetViewActions();
 registerWorkbenchContribution('sessions.sheets.toolbar', WorkbenchPhase.BlockRestore, accessor => {
 	const views = accessor.get(IActionViewItemService);
 	const store = new DisposableStore();
+	// Start while the command is reading the catalog. Creating the pane can
+	// otherwise defer worker startup until window restoration finishes.
+	const startup = accessor.get(ISheetWorkerStartup);
+	const restore = draftCodec('sheet').restoreCommand;
+	store.add(accessor.get(ICommandService).onWillExecuteCommand(({ commandId }) => {
+		if (commandId === restore || commandId === openArtifactCommands.sheet) startup.prepare();
+	}));
 	for (const { name, submenu } of formatItems) {
 		store.add(views.register(Menus.ArtifactFloatingToolbar, submenu, (_action, options) => {
 			const editor = options.actionContext;

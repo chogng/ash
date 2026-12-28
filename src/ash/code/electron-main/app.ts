@@ -514,7 +514,17 @@ export class AshApplication extends Disposable {
 		}, window => {
 			this.cancelQuit();
 			this.windowsMainService.failManagedWindowClose(window, 'Window close was vetoed');
-		}, this.stateService, app.getVersion(), () => this.quitRequested ? 'quit' : 'windowClose'));
+		}, this.stateService, app.getVersion(), () => this.quitRequested ? 'quit' : 'windowClose', window => {
+			// On macOS a second BrowserWindow.close() repeats AppKit's performClose.
+			// After the renderer has saved and approved, continue at Electron's
+			// beforeunload step for an ordinary top-level window.
+			if (process.platform === 'darwin' && window.isClosable() && !window.isFullScreen() && !window.isSimpleFullScreen()
+				&& !window.getParentWindow() && !window.getChildWindows().length && !window.webContents.isDestroyed()) {
+				window.webContents.close({ waitForBeforeUnload: true });
+			} else {
+				window.close();
+			}
+		}));
 		this.windowServices.registerInstance(IDialogMainService, this.dialogs);
 		this.windowServices.registerInstance(ILifecycleMainService, this.lifecycleMainService);
 		this.windowSessionStateHandler = new WindowSessionStateHandler(this.stateService, () => this.getOpenWindowSessions(), isWindowSessionEntry);

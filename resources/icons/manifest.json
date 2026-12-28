@@ -2108,6 +2108,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "formula",
+      "files": {
+        "20": "agent-window/formula.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "github-alt",
       "files": {
         "20": "agent-window/github-alt.svg"

@@ -184,7 +184,19 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 	get navigationRevision(): number { return this._navigationRevision; }
 
-	private readonly presentation = observableValue<{ part: ISessionsPartService; source?: ISessionGridPane; } | undefined>(this, undefined);
+	private readonly presentation = observableValue<{ part: ISessionsPartService; source?: ISessionGridPane; deferred?: boolean; } | undefined>(this, undefined);
+
+	/** Restore Code selections without mounting their composers before the desktop entry chooses a source. */
+	deferInitialPanes(): IDisposable {
+		const initial = this.presentation.get();
+		if (isWeb || !initial || initial.source || initial.deferred || this.slots.hasSlots) return Disposable.None;
+		const pending = { part: initial.part, deferred: true };
+		this.presentation.set(pending);
+		return toDisposable(() => {
+			// A custom entry may not select a source. Never overwrite a later selection or reattach a disposed Part.
+			if (this.presentation.get() === pending) this.presentation.set(initial);
+		});
+	}
 
 	/** The Part is created after the model and can be released independently. */
 	attachPart(part: ISessionsPartService): IDisposable {
@@ -198,7 +210,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 				if (selection) this.activateSelection(selection);
 			}));
 			binding.add(autorun(reader => {
-				const source = this.presentation.read(reader)?.source;
+				const presentation = this.presentation.read(reader);
+				if (presentation?.deferred) return;
+				const source = presentation?.source;
 				if (source) {
 					source.selection.read(reader);
 					part.updatePanes([source], source);
@@ -234,7 +248,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	setChatSource(sourceId: string | undefined): void {
 		const presentation = this.presentation.get();
 		if (!presentation) throw new Error('Sessions Part is not attached');
-		if (presentation.source?.chatSource === sourceId) return;
+		if (!presentation.deferred && presentation.source?.chatSource === sourceId) return;
 		const { part } = presentation;
 		if (sourceId === undefined) {
 			this.presentation.set({ part });
