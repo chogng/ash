@@ -201,39 +201,6 @@
 	bottom: 0;
 }
 
-/* Keep the visual gap inside a Composite action's native drop hit area. */
-.ash-composite-bar
-	> .ash-action-bar.ash-action-bar-dnd.horizontal
-	> .ash-composite-bar-item:not(:last-child)::after {
-	position: absolute;
-	top: 0;
-	left: 100%;
-	width: var(--ash-actionBar-gap);
-	height: 100%;
-	content: "";
-	pointer-events: auto;
-}
-
-.ash-composite-bar-item.ash-dnd-drop-before::before,
-.ash-composite-bar-item.ash-dnd-drop-after::before {
-	position: absolute;
-	top: 0;
-	z-index: 1;
-	width: 2px;
-	height: 100%;
-	content: "";
-	pointer-events: none;
-	background: var(--ash-focusBorder);
-}
-
-.ash-composite-bar-item.ash-dnd-drop-before::before {
-	left: -2px;
-}
-
-.ash-composite-bar-item.ash-dnd-drop-after::before {
-	right: -2px;
-}
-
 .ash-composite-bar .ash-composite-bar-badge {
 	display: block;
 	box-sizing: border-box;

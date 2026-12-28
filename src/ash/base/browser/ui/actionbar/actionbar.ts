@@ -1,13 +1,13 @@
 import './actionbar.css';
-import { addDisposableListener, h, isElement, isHTMLElement, isNode, getActiveElement } from '../../dom.js';
+import { addDisposableListener, h, isElement, isHTMLElement, isNode, getActiveElement, stopEvent } from '../../dom.js';
 import { DataTransfers, DragAndDropObserver } from '../../dnd.js';
-import { ActionRunner, type IAction, type IActionRunner, type IRunEvent } from '../../../common/actions.js';
+import { ActionRunner, Separator, type IAction, type IActionRunner, type IRunEvent } from '../../../common/actions.js';
+import { KeyCode, keyCodeFromKeyboardEvent } from '../../../common/keyCodes.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { rot } from '../../../common/numbers.js';
 import { type ActionViewItem, type ActionViewItemOptions, createActionViewItem } from './actionViewItems.js';
 import { DndCssClasses } from '../dnd/dnd.js';
-import { Emitter, type Event } from '../../../common/event.js';
-import { DropdownMenuActionViewItem } from '../dropdown/dropdownMenuActionViewItem.js';
+import { Emitter } from '../../../common/event.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { generateUuid } from '../../../common/uuid.js';
 
@@ -34,12 +34,22 @@ export interface ActionBarDragAndDrop {
 	readonly onDragEnd: () => void;
 }
 
+export interface ActionTrigger {
+	readonly keys?: readonly KeyCode[];
+	readonly keyDown: boolean;
+}
+
 export interface ActionBarOptions {
+	readonly context?: unknown;
+	/** Keyboard activation for focusable action slots. Native controls handle their own activation. */
+	readonly triggerKeys?: ActionTrigger;
 	readonly actionRunner?: IActionRunner;
 	readonly actions?: readonly IAction[];
 	readonly ariaLabel?: string;
 	readonly ariaRole?: 'toolbar' | 'tablist' | 'menu';
 	readonly orientation?: ActionBarOrientation;
+	/** Leave boundary arrows unhandled so the host can navigate between adjacent bars. */
+	readonly preventLoopNavigation?: boolean;
 	/** Keep each enabled action in the page Tab order while retaining arrow navigation. */
 	readonly tabNavigation?: 'roving' | 'each-action';
 	readonly actionViewItemProvider?: ActionViewItemProvider;
@@ -52,14 +62,9 @@ export interface ActionBarOptions {
 interface ActionBarEntry {
 	action: IAction;
 	readonly container: HTMLElement;
-	item: DropdownActionViewItem;
+	item: ActionViewItem;
+	tabbable?: boolean;
 	store: DisposableStore;
-}
-
-/** Split actions expose this event without making base depend on their platform implementation. */
-interface DropdownActionViewItem extends ActionViewItem {
-	readonly onDidChangeDropdownVisibility?: Event<boolean>;
-	hideDropdown?(): void;
 }
 
 /**
@@ -80,22 +85,26 @@ export class ActionBar extends Disposable implements IActionRunner {
 	readonly onDidCancel = this.didCancel.event;
 	readonly onWillRun = this.willRun.event;
 	readonly onDidRun = this.didRun.event;
-	private actionContext: unknown;
 	private focusable = true;
 	private readonly dropdownVisibilityEmitter = this._register(new Emitter<boolean>());
 	readonly onDidChangeDropdownVisibility = this.dropdownVisibilityEmitter.event;
 	protected readonly entries: ActionBarEntry[] = [];
-	private readonly visibleDropdowns = new Set<DropdownActionViewItem>();
+	private readonly visibleDropdowns = new Set<ActionViewItem>();
 	private readonly pointerActivation = this._register(new MutableDisposable<DisposableStore>());
 	private readonly appliedPendingActions = this._register(new Emitter<void>());
 	readonly onDidApplyPendingActions = this.appliedPendingActions.event;
 	private pendingActions: { readonly actions: readonly IAction[]; readonly update: boolean; } | undefined;
 	private readonly actionViewItemProvider: ActionViewItemProvider | undefined;
-	private readonly actionViewItemOptions: ActionViewItemOptions;
+	private actionViewItemOptions: ActionViewItemOptions;
 	private readonly tabEachAction: boolean;
+	private readonly preventLoopNavigation: boolean;
+	private readonly triggerKeys: Required<ActionTrigger>;
+	private pendingTrigger: { readonly item: ActionViewItem; readonly key: KeyCode; } | undefined;
+	private readonly ariaRole: string;
 	private orientation: ActionBarOrientation;
 	private readonly dragAndDrop: ActionBarDragAndDrop | undefined;
-	private tabStop: ActionViewItem | undefined;
+	private tabStop: ActionBarEntry | undefined;
+	private clearedFocusIndex: number | undefined;
 	private dragging = false;
 	private draggingEntry: ActionBarEntry | undefined;
 	private dropTarget: HTMLElement | undefined;
@@ -111,9 +120,14 @@ export class ActionBar extends Disposable implements IActionRunner {
 		container.append(element);
 		this.orientation = options.orientation ?? 'horizontal';
 		this.tabEachAction = options.tabNavigation === 'each-action';
+		this.preventLoopNavigation = options.preventLoopNavigation === true;
+		this.triggerKeys = {
+			keyDown: options.triggerKeys?.keyDown ?? false,
+			keys: options.triggerKeys?.keys ?? [KeyCode.Enter, KeyCode.Space],
+		};
+		this.ariaRole = options.ariaRole ?? 'toolbar';
 		element.classList.add(this.orientation);
 		element.classList.toggle('highlight-toggled', options.highlightToggledItems === true);
-		element.setAttribute('role', options.ariaRole ?? 'toolbar');
 		element.setAttribute('aria-orientation', this.orientation);
 		if (options.ariaLabel) {
 			element.setAttribute('aria-label', options.ariaLabel);
@@ -122,6 +136,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		this.actionRunner = options.actionRunner ?? this._register(new ActionRunner());
 		this.actionViewItemOptions = {
 			...options.actionViewItemOptions,
+			actionContext: options.context === undefined ? options.actionViewItemOptions?.actionContext : options.context,
 			hoverGroupId: options.actionViewItemOptions?.hoverGroupId ?? generateUuid(),
 		};
 		this.dragAndDrop = options.dragAndDrop;
@@ -129,7 +144,11 @@ export class ActionBar extends Disposable implements IActionRunner {
 		this._register(addDisposableListener(element, 'keydown', (event) => {
 			this.handleNavigation(event);
 		}));
+		if (this.triggerKeys.keys.length) {
+			this._register(addDisposableListener(element, 'keyup', event => this.handleTrigger(event)));
+		}
 		this._register(addDisposableListener(element, 'focusout', event => {
+			this.pendingTrigger = undefined;
 			if (isNode(event.relatedTarget) && this.containsFocus(event.relatedTarget)) return;
 			// A retained collection can restore focus after replacing a control in this task.
 			queueMicrotask(() => {
@@ -143,7 +162,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 			const entry = this.entries.find(
 				({ container }) => container.contains(activeElement),
 			);
-			if (entry?.action.enabled) this._setTabStop(entry.item);
+			if (entry && this.isFocusable(entry)) this._setTabStop(entry);
 		}));
 		// Capture before popup dismissal listeners can queue replacement of a clicked trigger.
 		this._register(addDisposableListener(ownerDocument, 'pointerdown', event => this.beginPointerActivation(event), true));
@@ -177,7 +196,15 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	getContainer(): HTMLElement { return this.domNode; }
 
-	setAriaLabel(label: string): void { this.domNode.setAttribute('aria-label', label); }
+	private refreshRole(): void {
+		const role = this.isEmpty() ? 'presentation' : this.ariaRole;
+		if (this.domNode.getAttribute('role') !== role) this.domNode.setAttribute('role', role);
+	}
+
+	setAriaLabel(label: string): void {
+		if (label) this.domNode.setAttribute('aria-label', label);
+		else this.domNode.removeAttribute('aria-label');
+	}
 
 	push(actions: IAction | readonly IAction[], options: { readonly index?: number; } = {}): void {
 		const index = options.index ?? this.entries.length;
@@ -189,17 +216,37 @@ export class ActionBar extends Disposable implements IActionRunner {
 	}
 
 	pull(index: number): void {
+		if (!this.entries[index]) return;
+		const hadFocus = this.isFocused(index);
+		this.removeEntry(index);
+		this.refreshRole();
+		const tabStop = this.refreshTabStop();
+		if (hadFocus && getActiveElement(this.domNode.ownerDocument) === this.domNode.ownerDocument.body) {
+			if (this.isEmpty()) this.rememberClearedFocus(index);
+			else tabStop?.item.focus();
+		}
+	}
+
+	/** Batch updates reconcile focus and role once after all removals. */
+	protected removeEntry(index: number): void {
 		const entry = this.entries[index];
 		if (!entry) return;
 		if (this.draggingEntry === entry) this.endDrag();
 		if (this.dropTarget === entry.container) this.clearDropTarget();
 		this.entries.splice(index, 1);
-		if (entry.item === this.tabStop) this.tabStop = undefined;
+		if (this.pendingTrigger?.item === entry.item) this.pendingTrigger = undefined;
+		if (entry === this.tabStop) this.tabStop = undefined;
 		entry.store.dispose();
 		entry.container.remove();
 	}
 
 	clear(): void { this.setActions([]); }
+
+	private rememberClearedFocus(index: number): void {
+		// clear() followed by push() is a synchronous rebuild. A later update must not steal focus.
+		this.clearedFocusIndex = index;
+		queueMicrotask(() => { this.clearedFocusIndex = undefined; });
+	}
 
 	setActions(actions: readonly IAction[], options?: { readonly retainOpenDropdowns?: boolean; }): void {
 		if (this.isDisposed || this.deferActions(actions, false, options?.retainOpenDropdowns)) return;
@@ -207,6 +254,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		const activeElement = getActiveElement(this.domNode.ownerDocument);
 		const focusedEntry = this.entries.find(({ container }) => container.contains(activeElement));
 		const focusedActionId = focusedEntry?.action.id;
+		if (focusedEntry && actions.length === 0) this.rememberClearedFocus(this.entries.indexOf(focusedEntry));
 		const focusedControl = focusedEntry ? [...focusedEntry.container.querySelectorAll('button, [tabindex]')].indexOf(activeElement!) : -1;
 		// Retained action identities keep their view and DOM through selection and reordering.
 		const retained = new Map<IAction, ActionBarEntry[]>();
@@ -215,7 +263,6 @@ export class ActionBar extends Disposable implements IActionRunner {
 			slots.push(entry);
 			retained.set(entry.action, slots);
 		}
-		const created = new Set<ActionBarEntry>();
 		const next = actions.map(action => {
 			const slots = retained.get(action);
 			const entry = slots?.shift();
@@ -228,12 +275,10 @@ export class ActionBar extends Disposable implements IActionRunner {
 			container.classList.toggle('icon', action.icon !== undefined);
 			container.dataset.actionId = action.id;
 			container.setAttribute('role', 'presentation');
-			const createdEntry = this.createEntry(action, container);
-			created.add(createdEntry);
-			return createdEntry;
+			return this.createEntry(action, container);
 		});
 		for (const slots of retained.values()) {
-			for (const entry of slots) this.pull(this.entries.indexOf(entry));
+			for (const entry of slots) this.removeEntry(this.entries.indexOf(entry));
 		}
 		this.entries.splice(0, this.entries.length, ...next);
 		for (let index = 0; index < next.length; index += 1) {
@@ -242,20 +287,20 @@ export class ActionBar extends Disposable implements IActionRunner {
 				this.domNode.insertBefore(container, this.domNode.children[index] ?? null);
 			}
 		}
-		const tabStop = next.find(entry => entry.action.enabled && entry.item === this.tabStop)
-			?? next.find(entry => entry.action.enabled);
-		// Retained slots already project their Tab state; only new or changed slots need a DOM write.
-		for (const entry of next) {
-			if (created.has(entry) || !this.tabEachAction && (entry.item === this.tabStop) !== (entry === tabStop)) {
-				entry.item.setTabbable(this.isTabbable(entry.action, entry === tabStop));
-			}
-		}
-		this.tabStop = tabStop?.item;
-		if (focusedActionId && getActiveElement(this.domNode.ownerDocument) !== activeElement) {
-			const entry = next.find(({ action }) => action.id === focusedActionId && action.enabled)
-				?? next.find(({ action }) => action.enabled);
+		this.refreshRole();
+		const tabStop = this.refreshTabStop();
+		if (!next.length || (this.clearedFocusIndex === undefined && !focusedEntry)) return;
+		const clearedFocusIndex = this.clearedFocusIndex;
+		this.clearedFocusIndex = undefined;
+		const document = this.domNode.ownerDocument;
+		if (getActiveElement(document) !== document.body) return;
+		if (clearedFocusIndex !== undefined) {
+			this.focus(clearedFocusIndex);
+		} else if (focusedActionId !== undefined) {
+			const entry = focusedEntry && next.includes(focusedEntry) && this.isFocusable(focusedEntry) ? focusedEntry
+				: next.find(entry => entry.action.id === focusedActionId && this.isFocusable(entry)) ?? tabStop;
 			if (entry) {
-				this._setTabStop(entry.item);
+				this._setTabStop(entry);
 				// Moving a retained container can blur a nested control; restore that control, not the item's default target.
 				if (isHTMLElement(activeElement) && entry.container.contains(activeElement)) {
 					activeElement.focus();
@@ -268,10 +313,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	/** Cancel pending menu requests as well as visible menus owned by this bar. */
 	hideDropdown(): void {
-		for (const { item } of this.entries) {
-			if (item instanceof DropdownMenuActionViewItem) item.hide();
-			else item.hideDropdown?.();
-		}
+		for (const { item } of this.entries) item.hideDropdown?.();
 	}
 
 	/** Updates retained action slots when menu structure and ordering are stable. */
@@ -294,14 +336,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 			return;
 		}
 		// An updated action can become disabled without changing the collection's structure.
-		const tabStop = this.entries.find(entry => entry.item === this.tabStop && entry.action.enabled)
-			?? this.entries.find(entry => entry.action.enabled);
-		if (tabStop) {
-			this._setTabStop(tabStop.item);
-		} else {
-			if (!this.tabEachAction) this.tabStop?.setTabbable(false);
-			this.tabStop = undefined;
-		}
+		const tabStop = this.refreshTabStop();
 		if (hadFocus && getActiveElement(document) === document.body) {
 			tabStop?.item.focus();
 		}
@@ -310,12 +345,14 @@ export class ActionBar extends Disposable implements IActionRunner {
 	/** Selects the preferred focus target and, in roving mode, the page Tab stop. */
 	setTabStop(actionId: string): void {
 		const entry = this.entries.find(
-			({ action }) => action.id === actionId && action.enabled,
+			({ action, item }) => action.id === actionId && item.isEnabled(),
 		);
 		if (!entry) {
 			throw new RangeError(`Focusable ActionBar item not found: ${actionId}`);
 		}
-		this._setTabStop(entry.item);
+		// A newly selected overflow tab may remain hidden until its next layout.
+		if (this.isFocusable(entry)) this._setTabStop(entry);
+		else this.refreshTabStop();
 	}
 
 	/** Returns the rendered width of an action slot, excluding the bar's gap. */
@@ -335,20 +372,20 @@ export class ActionBar extends Disposable implements IActionRunner {
 		for (const entry of this.entries) entry.item.actionRunner = runner;
 	}
 
-	get context(): unknown { return this.actionContext; }
+	get context(): unknown { return this.actionViewItemOptions.actionContext; }
 
 	set context(context: unknown) {
-		this.actionContext = context;
+		this.actionViewItemOptions = { ...this.actionViewItemOptions, actionContext: context };
 		for (const entry of this.entries) entry.item.setActionContext(context);
 	}
 
-	hasAction(action: IAction): boolean { return this.entries.some(entry => entry.action === action); }
+	hasAction(action: IAction): boolean { return this.entries.some(entry => entry.action.id === action.id); }
 
 	isEmpty(): boolean { return this.entries.length === 0; }
 
 	getHeight(index: number): number { return this.entries[index]?.container.getBoundingClientRect().height ?? 0; }
 
-	getAction(indexOrElement: number | HTMLElement): IAction | undefined {
+	getAction(indexOrElement: number | Element): IAction | undefined {
 		return typeof indexOrElement === 'number' ? this.entries[indexOrElement]?.action
 			: this.entries.find(entry => entry.container.contains(indexOrElement))?.action;
 	}
@@ -363,11 +400,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	setFocusable(focusable: boolean): void {
 		this.focusable = focusable;
-		if (this.tabEachAction) {
-			for (const entry of this.entries) entry.item.setTabbable(this.isTabbable(entry.action, false));
-		} else {
-			this.tabStop?.setTabbable(focusable);
-		}
+		this.refreshTabStop();
 	}
 
 	focus(index?: number): void;
@@ -378,78 +411,129 @@ export class ActionBar extends Disposable implements IActionRunner {
 			this.domNode.focus();
 			return;
 		}
-		const index = typeof target === 'number' ? target : undefined;
-		const entry = (target === true ? this.entries.find(entry => entry.action.enabled) : index === undefined ? undefined : this.entries[index])
-			?? this.entries.find(({ item, action }) => item === this.tabStop && action.enabled)
-			?? this.entries.find(({ action }) => action.enabled);
-		if (!entry?.action.enabled) return;
-		this._setTabStop(entry.item);
-		entry.item.focus();
+		const preferred = typeof target === 'number' ? this.entries[target] : target === true ? undefined : this.tabStop;
+		if (preferred && this.isFocusable(preferred)) this.updateFocus(preferred);
+		else this.focusNext(true);
+	}
+
+	focusLast(): void {
+		this.focusPrevious(true);
 	}
 
 	protected handleNavigation(event: KeyboardEvent): void {
-		if (
-			event.defaultPrevented ||
-			event.isComposing ||
-			event.altKey ||
-			event.ctrlKey ||
-			event.metaKey ||
-			event.shiftKey
-		) {
-			return;
-		}
+		if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 		if (event.key === 'Escape') {
 			// A toolbar without a cancellation owner leaves Escape to its containing surface.
-			const activeElement = getActiveElement(this.domNode.ownerDocument);
-			if (!this.didCancel.hasListeners() || !activeElement || !this.containsFocus(activeElement)) return;
+			const active = getActiveElement(this.domNode.ownerDocument);
+			if (!this.didCancel.hasListeners() || !active || !this.containsFocus(active)) return;
 			this.cancel();
-			event.preventDefault();
-			event.stopPropagation();
+			stopEvent(event);
 			return;
 		}
 		const direction = this.navigationDirection(event.key);
-		if (direction === undefined) return;
-		const entries = this.entries.filter(({ action }) => action.enabled);
-		if (entries.length === 0) return;
-		const activeElement = getActiveElement(this.domNode.ownerDocument);
-		const currentIndex = entries.findIndex(
-			({ container }) => container.contains(activeElement),
-		);
-		let targetIndex: number;
-		if (direction === 'first') {
-			targetIndex = 0;
-		} else if (direction === 'last') {
-			targetIndex = entries.length - 1;
-		} else if (currentIndex === -1) {
-			targetIndex = direction === 'next' ? 0 : entries.length - 1;
-		} else {
-			const delta = direction === 'next' ? 1 : -1;
-			targetIndex = rot(currentIndex + delta, entries.length);
+		if (!direction) {
+			this.handleTrigger(event);
+			return;
 		}
-		const target = entries[targetIndex]!.item;
-		this._setTabStop(target);
-		target.focus();
-		event.preventDefault();
-		event.stopPropagation();
+		const handled = direction === 'first' || direction === 'next'
+			? this.focusNext(direction === 'first')
+			: this.focusPrevious(direction === 'last');
+		if (handled) stopEvent(event);
 	}
 
-	private _setTabStop(item: ActionViewItem): void {
-		if (item === this.tabStop) return;
+	protected focusNext(fromStart = false): boolean {
+		return this.moveFocus(1, fromStart);
+	}
+
+	protected focusPrevious(fromEnd = false): boolean {
+		return this.moveFocus(-1, fromEnd);
+	}
+
+	private moveFocus(step: 1 | -1, fromEdge: boolean): boolean {
+		const active = getActiveElement(this.domNode.ownerDocument);
+		const current = this.entries.findIndex(entry => entry.container.contains(active));
+		const count = this.entries.length;
+		let index = fromEdge || current < 0 ? (step === 1 ? -1 : count) : current;
+		for (let visited = 0; visited < count; visited++) {
+			index += step;
+			if (index < 0 || index >= count) {
+				if (this.preventLoopNavigation) return false;
+				index = rot(index, count);
+			}
+			if (!fromEdge && index === current) return false;
+			const entry = this.entries[index]!;
+			if (this.isFocusable(entry)) {
+				this.updateFocus(entry, step === -1, this.entries[current]);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private updateFocus(entry: ActionBarEntry, fromRight = false, previous = this.tabStop): void {
+		if (previous && previous !== entry && previous.container.contains(getActiveElement(this.domNode.ownerDocument))) {
+			previous.item.blur();
+		}
+		this._setTabStop(entry);
+		entry.item.focus(fromRight);
+	}
+
+	private handleTrigger(event: KeyboardEvent): void {
+		const down = event.type === 'keydown';
+		const pending = this.pendingTrigger;
+		if (!down) this.pendingTrigger = undefined;
+		if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		// A button, input or nested action bar owns its own key handling and native click.
+		const key = keyCodeFromKeyboardEvent(event.key, event.keyCode, event.code, event.location);
+		if (!this.triggerKeys.keys.includes(key)) return;
+		const entry = this.entries.find(entry => entry.container === event.target);
+		if (!entry || !this.isFocusable(entry) || event.target !== getActiveElement(this.domNode.ownerDocument)) return;
+		stopEvent(event);
+		if (down && !this.triggerKeys.keyDown) {
+			this.pendingTrigger = { item: entry.item, key };
+		} else if (down || (pending?.key === key && pending.item === entry.item)) {
+			void this.run(entry.item.action, this.context ?? event);
+		}
+	}
+
+	private _setTabStop(entry: ActionBarEntry): void {
+		const previous = this.tabStop;
+		if (entry === previous) return;
+		this.tabStop = entry;
 		if (!this.tabEachAction) {
-			this.tabStop?.setTabbable(false);
-			item.setTabbable(this.focusable);
+			if (previous) this.updateTabbable(previous);
+			this.updateTabbable(entry);
 		}
-		this.tabStop = item;
 	}
 
-	private isTabbable(action: IAction, isTabStop: boolean): boolean {
-		return this.focusable && (this.tabEachAction ? action.enabled : isTabStop);
+	protected isFocusable({ action, item, container }: Pick<ActionBarEntry, 'action' | 'item' | 'container'>): boolean {
+		return action.id !== Separator.ID && !container.hidden && !container.inert && item.isEnabled();
+	}
+
+	private updateTabbable(entry: ActionBarEntry): void {
+		const tabbable = this.focusable && (this.tabEachAction ? this.isFocusable(entry) : entry === this.tabStop);
+		if (entry.tabbable !== tabbable) {
+			entry.item.setTabbable(tabbable);
+			entry.tabbable = tabbable;
+		}
+	}
+
+	private refreshTabStop(changedItem?: ActionViewItem): ActionBarEntry | undefined {
+		if (!this.tabStop || !this.isFocusable(this.tabStop)) {
+			this.tabStop = this.entries.find(entry => this.isFocusable(entry));
+		}
+		for (const entry of this.entries) {
+			// The reachable half of a split action may change without moving the bar's Tab stop.
+			if (entry.item === changedItem) entry.tabbable = undefined;
+			this.updateTabbable(entry);
+		}
+		return this.tabStop;
 	}
 
 	private clearActions(): void {
 		this.endDrag();
 		this.pendingActions = undefined;
-		while (this.entries.length) this.pull(this.entries.length - 1);
+		while (this.entries.length) this.removeEntry(this.entries.length - 1);
 		this.visibleDropdowns.clear();
 	}
 
@@ -473,7 +557,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		return false;
 	}
 
-	private dropdownVisibilityChanged(item: DropdownActionViewItem, visible: boolean): void {
+	private dropdownVisibilityChanged(item: ActionViewItem, visible: boolean): void {
 		const wasVisible = this.visibleDropdowns.size > 0;
 		if (visible) {
 			this.visibleDropdowns.add(item);
@@ -551,27 +635,25 @@ export class ActionBar extends Disposable implements IActionRunner {
 		const store = new DisposableStore();
 		container.draggable = false;
 		container.classList.remove(DndCssClasses.Draggable);
-		const item: DropdownActionViewItem = store.add(
+		const item = store.add(
 			this.actionViewItemProvider?.(action, this.actionViewItemOptions) ??
 			this.createActionViewItem(action, this.actionViewItemOptions),
 		);
-		const visibility = item instanceof DropdownMenuActionViewItem ? item.onDidChangeVisibility : item.onDidChangeDropdownVisibility;
+		const visibility = item.onDidChangeDropdownVisibility;
 		if (visibility) {
 			store.add(visibility(visible => this.dropdownVisibilityChanged(item, visible)));
 			store.add(toDisposable(() => this.dropdownVisibilityChanged(item, false)));
 		}
 		item.actionRunner = this.actionRunner;
-		item.setActionContext(this.actionContext);
+		item.setActionContext(this.context);
 		item.setHoverGroupId(this.actionViewItemOptions.hoverGroupId);
 		item.render(container);
 		const entry = { action, container, item, store };
+		if (item.onDidChangeEnabled) store.add(item.onDidChangeEnabled(() => this.refreshTabStop(item)));
 		if (action.onDidChange) {
 			store.add(action.onDidChange(event => {
 				if (event && event.enabled === undefined) { return; }
-				const tabStop = this.entries.find(entry => entry.item === this.tabStop && entry.action.enabled)
-					?? this.entries.find(entry => entry.action.enabled);
-				for (const entry of this.entries) { entry.item.setTabbable(this.isTabbable(entry.action, entry === tabStop)); }
-				this.tabStop = tabStop?.item;
+				this.refreshTabStop(item.onDidChangeEnabled ? item : undefined);
 			}));
 		}
 		if (item.draggable) {
@@ -738,9 +820,9 @@ export class ActionBar extends Disposable implements IActionRunner {
 	}
 
 	private replaceEntry(entry: ActionBarEntry, action: IAction): void {
+		if (this.pendingTrigger?.item === entry.item) this.pendingTrigger = undefined;
 		if (this.draggingEntry === entry) this.endDrag();
 		if (this.dropTarget === entry.container) this.clearDropTarget();
-		const wasTabStop = entry.item === this.tabStop;
 		const activeElement = getActiveElement(entry.container.ownerDocument);
 		const hadFocus = entry.container.contains(activeElement);
 		const focusedControl = [...entry.container.querySelectorAll('button, [tabindex]')].indexOf(activeElement!);
@@ -751,9 +833,8 @@ export class ActionBar extends Disposable implements IActionRunner {
 		const replacement = this.createEntry(action, entry.container);
 		entry.item = replacement.item;
 		entry.store = replacement.store;
-		if (wasTabStop) this.tabStop = entry.item;
-		entry.item.setTabbable(this.isTabbable(action, wasTabStop));
-		if (hadFocus && action.enabled) this.focusEntry(entry, focusedControl);
+		entry.tabbable = undefined;
+		if (hadFocus && this.isFocusable(entry)) this.focusEntry(entry, focusedControl);
 	}
 
 	private focusEntry(entry: ActionBarEntry, controlIndex: number): void {
@@ -778,4 +859,15 @@ export class ActionBar extends Disposable implements IActionRunner {
 		if (key === 'ArrowUp') return 'previous';
 		return undefined;
 	}
+}
+
+/** Remove leading, trailing and repeated separators without changing the source actions. */
+export function prepareActions(actions: readonly IAction[]): IAction[] {
+	const result: IAction[] = [];
+	for (const action of actions) {
+		if (action.id === Separator.ID && (!result.length || result.at(-1)?.id === Separator.ID)) continue;
+		result.push(action);
+	}
+	if (result.at(-1)?.id === Separator.ID) result.pop();
+	return result;
 }

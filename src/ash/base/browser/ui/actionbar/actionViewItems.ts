@@ -1,4 +1,5 @@
 import { Separator, type IAction, type IActionRunner } from '../../../common/actions.js';
+import type { Event } from '../../../common/event.js';
 import type { Icon } from '../../../common/icon.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import { assertDefined } from '../../../common/types.js';
@@ -83,10 +84,22 @@ export abstract class ActionViewItem extends Disposable {
 
 	abstract render(container: HTMLElement): void;
 
+	/** Composite controls can remain available when only their secondary action is enabled. */
+	isEnabled(): boolean { return this.action.enabled; }
+
+	/** Availability changes originating outside the primary action. */
+	declare readonly onDidChangeEnabled?: Event<void>;
+
+	/** A popup that must survive action updates can defer replacement until it closes. */
+	declare readonly onDidChangeDropdownVisibility?: Event<boolean>;
+	hideDropdown?(): void;
+
 	/** Controls whether this item is the ActionBar's page-level Tab stop. */
 	abstract setTabbable(tabbable: boolean): void;
 
-	focus(): void { }
+	focus(_fromRight?: boolean): void { }
+
+	blur(): void { }
 
 	/** Creates a Button using the shared delay group for adjacent actions. */
 	protected createButton(container: HTMLElement, options: IButtonOptions): Button {

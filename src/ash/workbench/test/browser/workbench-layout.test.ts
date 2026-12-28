@@ -20,6 +20,8 @@ import { test, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { showContextMenuTarget, type IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import type { IAction } from '../../../base/common/actions.js';
+import { ActionBar } from '../../../base/browser/ui/actionbar/actionbar.js';
+import { CompositeActionViewItem, CompositeBarAction } from '../../browser/parts/compositeBarActions.js';
 import { Emitter, Event as BaseEvent } from '../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import type { IViewPaneOptions, PartTitleProjection } from '../../../workbench/browser/parts/views/viewPane.js';
@@ -634,7 +636,7 @@ test('Activity Bar badge setting applies on startup and preserves per-icon choic
 		});
 		disposables.add(activity.showViewContainerActivity('second', { badge: new NumberBadge(2, () => '2') }));
 		bar.toggleBadgeEnablement('second');
-		const globalBar = { domNode: dom.window.document.createElement('div'), getContextMenuActions: () => [] };
+		const globalBar = { domNode: dom.window.document.createElement('div'), focus() { }, getContextMenuActions: () => [] };
 		using activityServices = harness.services.createChild();
 		activityServices.registerInstance(IContextKeyService, contextKeys);
 		activityServices.registerInstance(IKeybindingService, {
@@ -1821,7 +1823,8 @@ test('Activity Bar hosts the primary sidebar selector independently of sidebar v
 	const compositeBar = sidebar.compositeBar;
 	const globalActions = dom.window.document.createElement('div');
 	const configuration = disposables.add(new InMemoryConfigurationService());
-	const globalBar = { domNode: globalActions, setOrientation() { }, getContextMenuActions: () => [] };
+	const manage = globalActions.appendChild(dom.window.document.createElement('button'));
+	const globalBar = { domNode: globalActions, focus: () => manage.focus(), getContextMenuActions: () => [] };
 	const localization = {
 		translate: (_bundle: string, _key: string, fallback: string) => fallback,
 	} as ILocalizationService;
@@ -1913,6 +1916,12 @@ test('Activity Bar hosts the primary sidebar selector independently of sidebar v
 		new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowDown' }),
 	);
 	assert.equal(dom.window.document.activeElement, searchTab);
+	const lastTab = compositeBar.domNode.querySelector<HTMLElement>('[data-action-id="ash.git"]')!;
+	lastTab.focus();
+	lastTab.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowDown' }));
+	assert.equal(dom.window.document.activeElement, manage);
+	manage.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowUp' }));
+	assert.equal(dom.window.document.activeElement, lastTab);
 	assert.deepEqual(selections, []);
 	explorerTab.click();
 	assert.deepEqual(selections, ['ash.explorer']);
@@ -2404,6 +2413,103 @@ test('Transient view navigation follows its active session and ignores stale res
 	}
 });
 
+test('CompositeBar reports keyboard and mouse activation through its ActionBar runner exactly once', () => {
+	const dom = new JSDOM('<body></body>');
+	try {
+		const opened: string[] = [];
+		const observed: string[] = [];
+		using action = new CompositeBarAction({
+			id: 'terminal', label: 'Terminal', tabId: 'tab-terminal', checked: false, badgeEnabled: false,
+			onActivate: id => opened.push(id),
+		});
+		using bar = new ActionBar(dom.window.document.body, {
+			ariaRole: 'tablist', triggerKeys: { keyDown: true }, actions: [action],
+			actionViewItemProvider: item => new CompositeActionViewItem(item, { hoverOptions: { position: () => HoverPosition.RIGHT } }),
+		});
+		using listener = bar.onWillRun(event => observed.push(event.action.id));
+		const tab = bar.getItemElement(0)!;
+		bar.focus();
+		for (const key of ['Enter', ' ']) {
+			tab.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+			tab.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
+		}
+		tab.click();
+		assert.deepEqual(opened, ['terminal', 'terminal', 'terminal']);
+		assert.deepEqual(observed, opened);
+	} finally { dom.window.close(); }
+});
+
+test('CompositeBar reserves a vertical slot, keeps the active view and shows current badges in the overflow menu', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using disposables = new DisposableStore();
+		const registry = new WorkbenchViewRegistry();
+		for (const id of ['first', 'second', 'third', 'last']) {
+			disposables.add(registry.registerViewContainer({ id, title: id, location: ViewContainerLocation.Sidebar }));
+		}
+		const contexts = disposables.add(new ContextKeyService());
+		const views = disposables.add(new TestViewDescriptorService({ registry }, contexts));
+		const activity = disposables.add(new ActivityService(views));
+		let actions: readonly IAction[] = [];
+		let hide: (() => void) | undefined;
+		const bar = disposables.add(new CompositeBar(dom.window.document.body, {
+			overflowActionSize: 22,
+			openComposite: async () => null,
+			activityHoverOptions: { position: () => HoverPosition.RIGHT },
+			viewDescriptorService: views,
+			location: ViewContainerLocation.Sidebar,
+			ariaLabel: 'Views',
+			orientation: 'vertical',
+			contextMenuProvider: {
+				showContextMenu: menu => {
+					actions = menu.getActions();
+					hide = () => menu.onHide?.(true);
+				},
+			},
+		}, activity));
+		bar.setActiveComposite('last');
+		const row = bar.domNode.querySelector<HTMLElement>('.ash-action-bar')!;
+		row.style.rowGap = '2px';
+		const visible = () => [...row.querySelectorAll<HTMLElement>('.ash-composite-bar-destination')].map(item => item.dataset.actionId);
+		const resize = (height: number) => {
+			Object.defineProperty(bar.domNode, 'clientHeight', { configurable: true, value: height });
+			row.firstElementChild!.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 32, 32);
+			bar.layout();
+		};
+		const menuItems = () => {
+			row.querySelector<HTMLElement>('.ash-composite-bar-overflow')!.click();
+			hide!();
+			return actions.map(action => [action.label, action.checked]);
+		};
+		resize(134);
+		assert.deepEqual(visible(), ['first', 'second', 'third', 'last']);
+		resize(133);
+		assert.deepEqual(visible(), ['first', 'last']);
+		const overflow = row.querySelector<HTMLElement>('.ash-composite-bar-overflow')!;
+		overflow.focus();
+		overflow.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+		assert.equal(dom.window.document.activeElement, row.querySelector('[data-action-id="last"]'));
+		assert.equal(actions.length, 0);
+		bar.focusLast();
+		assert.equal(dom.window.document.activeElement, overflow);
+		overflow.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		assert.deepEqual(actions.map(action => action.label), ['second', 'third']);
+		hide!();
+		assert.deepEqual(menuItems(), [['second', false], ['third', false]]);
+		disposables.add(activity.showViewContainerActivity('second', { badge: new NumberBadge(7, () => '7 changes') }));
+		assert.deepEqual(menuItems(), [['second (7)', false], ['third', false]]);
+		bar.toggleBadgeEnablement('second');
+		resize(100);
+		assert.deepEqual(menuItems(), [['second', false], ['third', false]]);
+		resize(65);
+		assert.deepEqual(visible(), []);
+		assert.deepEqual(menuItems(), [['first', false], ['second', false], ['third', false], ['last', true]]);
+		resize(134);
+		assert.deepEqual(visible(), ['first', 'second', 'third', 'last']);
+		assert.equal(row.querySelector('.ash-composite-bar-overflow'), null);
+	} finally { dom.window.close(); }
+});
+
 for (const [overflowActionSize, availableWidth] of [
 	[22, 110],
 	[60, 134],
@@ -2632,7 +2738,7 @@ test('Activity Bar context menu persists hidden views and keeps one pinned view'
 	const configuration = firstBar.add(new InMemoryConfigurationService());
 	const globalBar = {
 		domNode: dom.window.document.createElement('div'),
-		setOrientation() { },
+		focus() { },
 		getContextMenuActions: () => [],
 	};
 	const localization = {

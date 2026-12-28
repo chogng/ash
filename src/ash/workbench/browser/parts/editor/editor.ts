@@ -41,6 +41,8 @@ export interface IEditorGroupViewOptions {
 	readonly showHeader?: boolean;
 	/** Reveal the close action over the label without reserving a permanent action slot. */
 	readonly overlayTabClose?: boolean;
+	/** Keep whole tabs in view and offer the remaining tabs in a menu instead of scrolling. */
+	readonly tabOverflow?: 'scroll' | 'menu';
 	/** Whether to keep the group header below tabs hosted in the window title bar. */
 	readonly showHeaderFor?: (editor: IResourceEditorInput | undefined) => boolean;
 	/** Move the layout actions alongside the tabs when both fit in the window title bar. */

@@ -545,6 +545,83 @@ suite('Sessions native titlebar layout', () => {
 		return { page, mode, toggle, trigger, editor, expectSplit, dragSplit, resetSplit };
 	}
 
+	async function horizontalGap(first: Locator, second: Locator): Promise<number> {
+		const left = (await first.boundingBox())!;
+		return (await second.boundingBox())!.x - left.x - left.width;
+	}
+
+	test('Code keeps the active tab visible and lets the overflow menu switch or close hidden tabs', async () => {
+		const { page, mode, toggle, editor, dragSplit } = await openSidePaneFixture();
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await toggle.click();
+		await editor.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Files', exact: true }).click();
+		const strip = page.locator('.ash-editor-tab-strip:visible');
+		const tabs = strip.getByRole('tab');
+		const add = strip.getByRole('button', { name: 'Add Tab', exact: true });
+		const more = strip.getByRole('button', { name: 'More Tabs', exact: true });
+		await add.click();
+		await page.getByRole('menuitem', { name: 'Changes', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.openTerminalTab!('Terminal'));
+		await expect(tabs).toHaveText(['Files', 'Changes', 'Terminal']);
+		await expect(more).toBeHidden();
+		const overflowAction = strip.locator('[role="tablist"] > .ash-overflow-action:last-child');
+		await expect(overflowAction).toHaveCount(0);
+		const scrollbars = strip.locator('.ash-scrollable-element, .ash-scrollbar-viewport, .ash-scrollbar-track-horizontal');
+		await expect(scrollbars).toHaveCount(0);
+
+		await dragSplit(0.3);
+		await expect(tabs).toHaveText(['Terminal']);
+		await expect(tabs).toHaveAttribute('aria-selected', 'true');
+		await expect(overflowAction.getByRole('button', { name: 'More Tabs', exact: true })).toBeVisible();
+		await tabs.press('ArrowRight');
+		await expect(more).toBeFocused();
+		await expect(more).toHaveAttribute('tabindex', '0');
+		await more.press('ArrowLeft');
+		await expect(tabs).toBeFocused();
+		await expect(tabs).toHaveAttribute('tabindex', '0');
+		await expect(more.locator('[data-ash-icon-id="chevron-down"]:visible')).toHaveCount(1);
+		await expectCenteredTitlebarIcon(more);
+		await expect(add).toBeInViewport({ ratio: 1 });
+		const lastTab = strip.locator('.ash-tab:visible').last();
+		const gap = await strip.getByRole('tablist').evaluate(element => parseFloat(getComputedStyle(element).columnGap));
+		expect(await horizontalGap(lastTab, more)).toBe(gap);
+		expect(await horizontalGap(more, add)).toBe(gap);
+		await tabs.press('End');
+		await expect(more).toBeFocused();
+		await page.keyboard.press('Enter');
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem')).toHaveText(['Files', 'Changes']);
+		await expect(menu.getByRole('menuitem', { name: 'Files' })).toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(menu.getByRole('button', { name: 'Close Files' })).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await more.click();
+		await menu.getByRole('menuitem', { name: 'Changes' }).click();
+		await expect(tabs).toHaveText(['Changes']);
+		await expect(tabs).toHaveAttribute('aria-selected', 'true');
+		await more.click();
+		await expect(menu.getByRole('menuitem')).toHaveText(['Files', 'Terminal']);
+		await expect(strip.getByRole('button', { name: 'Close Changes' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Terminal' }).locator('[data-ash-icon-id="terminal"]')).toBeVisible();
+		await expect(menu.locator('.ash-menu-row-actions').first()).toHaveCSS('opacity', '1');
+		await expect(scrollbars).toHaveCount(0);
+		await expect(page.locator('.ash-sessions-titlebar-editor-region')).toHaveCSS('overflow-x', 'clip');
+		for (const theme of ['ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark', 'ash-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await expect(menu.getByRole('button', { name: 'Close Files' })).toBeInViewport({ ratio: 1 });
+			await page.screenshot({ path: browser.info.outputPath(theme + '-tab-overflow.png') });
+		}
+		await menu.getByRole('button', { name: 'Close Files' }).click();
+		await expect(menu).toBeHidden();
+		await expect(strip.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true');
+		await dragSplit(0.55);
+		await expect(tabs).toHaveText(['Changes', 'Terminal']);
+		await expect(more).toBeHidden();
+		await expect(overflowAction).toHaveCount(0);
+		expect(await horizontalGap(lastTab, add)).toBe(gap);
+	});
+
 	test('Adjacent titlebar actions use the action bar gap across toolbars', async () => {
 		const { page, mode, toggle, trigger } = await openSidePaneFixture();
 		await mode.getByRole('button', { name: 'Code', exact: true }).click();
@@ -559,14 +636,10 @@ suite('Sessions native titlebar layout', () => {
 		await expect(share).toBeVisible();
 		await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
-		const gap = async (first: Locator, second: Locator) => {
-			const left = (await first.boundingBox())!;
-			return (await second.boundingBox())!.x - left.x - left.width;
-		};
 		const expectGaps = async (expected: number) => {
-			expect(await gap(back, forward)).toBe(expected);
-			expect(await gap(info, share)).toBe(expected);
-			expect(await gap(share, toggle)).toBe(expected);
+			expect(await horizontalGap(back, forward)).toBe(expected);
+			expect(await horizontalGap(info, share)).toBe(expected);
+			expect(await horizontalGap(share, toggle)).toBe(expected);
 		};
 		await expectGaps(await titlebar.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--ash-actionBar-gap'))));
 		await titlebar.evaluate(element => element.style.setProperty('--ash-actionBar-gap', '6px'));
@@ -576,8 +649,8 @@ suite('Sessions native titlebar layout', () => {
 		await trigger.press('ArrowDown');
 		await page.getByRole('menu', { name: 'Side panel' }).getByRole('button', { name: 'Move to left' }).click();
 		await expect(titlebar).toHaveClass(/editor-leading/);
-		expect(await gap(share, trigger)).toBe(6);
-		expect(await gap(trigger, toggle)).toBe(6);
+		expect(await horizontalGap(share, trigger)).toBe(6);
+		expect(await horizontalGap(trigger, toggle)).toBe(6);
 	});
 
 	test('Opening the empty Code side panel leaves Files unfocused and its tooltip hidden', async () => {
@@ -1299,6 +1372,7 @@ suite('Sessions native titlebar layout', () => {
 
 	test('Code Add Tab keeps Search, Changes and the existing document in the same group', async () => {
 		const { page } = browser;
+		await page.setViewportSize({ width: 1680, height: 900 });
 		await page.goto('/sessions.html?multiHost&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
@@ -1368,6 +1442,16 @@ suite('Sessions native titlebar layout', () => {
 			await changes.locator('.ash-tab-close-action button').hover();
 			await expectCloseSurface(changes);
 		}
+		await page.setViewportSize({ width: 1280, height: 900 });
+		const more = strip.getByRole('button', { name: '更多标签页', exact: true });
+		await expect(more).toBeVisible();
+		await expect(changes).toBeInViewport({ ratio: 1 });
+		await more.press('ArrowDown');
+		await expect(page.getByRole('menu')).toBeVisible();
+		await page.setViewportSize({ width: 1680, height: 900 });
+		await expect(strip.getByRole('tab', { name: '更改', exact: true })).toBeFocused();
+		await expect(more).toBeHidden();
+		await expect(page.getByRole('menu')).toBeHidden();
 	});
 
 	test('Maximized Code tools open Side Chat from Add Tab and restore the conversation controls', async () => {

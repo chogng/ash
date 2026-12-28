@@ -1,14 +1,21 @@
 import './tablist.css';
-import { addDisposableListener, getActiveElement } from '../../dom.js';
+import { localize } from '../../../../nls.js';
+import type { IContextMenuProvider } from '../../contextmenu.js';
+import { addDisposableListener, getActiveElement, h, isElement } from '../../dom.js';
 import { observeResize } from '../../observer.js';
 import { AnimationFrameScheduler } from '../../scheduler.js';
 import type { Icon } from '../../../common/icon.js';
 import type { IAction } from '../../../common/actions.js';
+import { arraysEqual } from '../../../common/arrays.js';
+import { Lxicon } from '../../../common/lxicons.js';
+import type { URI } from '../../../common/uri.js';
 import { Disposable, type DisposableStore, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import { ActionBar, type ActionBarDragAndDrop, type ActionBarDropPosition, type ActionBarOrientation } from '../actionbar/actionbar.js';
 import type { DropdownIndicatorOptions } from '../dropdown/dropdown.js';
+import { getTabOverflow, OverflowAction, OverflowActionViewItem } from '../actionbar/overflow.js';
+import { AnchorAlignment } from '../contextview/contextview.js';
+import { MenuActionViewItem } from '../menu/menu.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
-import type { ScrollableElementUpdateOptions } from '../scrollbar/scrollableElementOptions.js';
 import { TabAction, TabActionViewItem } from './tabActionViewItem.js';
 
 export { TAB_CLOSE_ACTION_ID } from './tabActionViewItem.js';
@@ -61,6 +68,11 @@ export interface TabListDragAndDrop<T> {
 	readonly onDragEnd: () => void;
 }
 
+interface TabOverflowOptions<T> {
+	readonly provider: IContextMenuProvider;
+	readonly getIcon?: (value: T) => Icon | URI | undefined;
+}
+
 /** Construction inputs for a manually activated TabList. */
 export interface TabListOptions<T> {
 	readonly ariaLabel: string;
@@ -69,6 +81,8 @@ export interface TabListOptions<T> {
 	readonly renderTab?: (container: HTMLElement, button: HTMLButtonElement, action: IAction, store: DisposableStore) => () => void;
 	/** Keep the focused or selected tab in view when the strip changes size. */
 	readonly revealOnResize?: boolean;
+	/** Show excess horizontal tabs in a menu while retaining the active tab in the row. */
+	readonly overflowMenu?: TabOverflowOptions<T>;
 	readonly orientation?: ActionBarOrientation;
 	readonly onActivate: (value: T) => void;
 	/** Returns true when a modifier selection consumed the activation. */
@@ -88,22 +102,25 @@ export interface TabListOptions<T> {
  */
 export class TabList<T> extends Disposable {
 	readonly element: HTMLDivElement;
-	readonly scrollableElement: HTMLDivElement;
+	readonly scrollable?: ScrollableElement;
 	private readonly actionBar: ActionBar;
+	private readonly overflowAction?: OverflowAction;
+	private hiddenTabs: readonly TabActionViewItem<T>[] = [];
 	private readonly actions = new Map<string, TabAction<T>>();
 	private readonly views = new Map<string, TabActionViewItem<T>>();
-	private readonly scrollable: ScrollableElement;
 	private readonly activate: (value: T) => void;
 	private readonly select: ((value: T, event: MouseEvent | KeyboardEvent) => boolean) | undefined;
 	private presentation: TabListPresentation;
 	private readonly layoutScheduler: AnimationFrameScheduler;
-	private selectedTab: HTMLElement | undefined;
+	private selectedView: TabActionViewItem<T> | undefined;
 
 	constructor(container: HTMLElement, options: TabListOptions<T>) {
 		super();
 		this._register(toDisposable(() => {
 			this.actions.clear();
 			this.views.clear();
+			this.selectedView = undefined;
+			this.hiddenTabs = [];
 		}));
 		this.activate = options.onActivate;
 		this.select = options.onSelect;
@@ -115,6 +132,7 @@ export class TabList<T> extends Disposable {
 		const dragAndDrop = options.dragAndDrop;
 		const actionBarDragAndDrop: ActionBarDragAndDrop | undefined = dragAndDrop
 			? {
+				isDropTarget: action => action instanceof TabAction,
 				canDrop: (event, action, position) => dragAndDrop.canDrop(event, action instanceof TabAction ? action.tab.value : undefined, position),
 				onDragStart: (action, event) => {
 					if (action instanceof TabAction) dragAndDrop.onDragStart(action.tab.value, event);
@@ -132,16 +150,24 @@ export class TabList<T> extends Disposable {
 				onDragEnd: () => dragAndDrop.onDragEnd(),
 			}
 			: undefined;
-		const scrollableOptions = orientation === 'vertical'
-			? { direction: 'vertical' as const, vertical: 'auto' as const, tabIndex: -1, wheel: { consume: 'when-scrolling' as const } }
-			: { direction: 'horizontal' as const, horizontal: 'auto' as const, tabIndex: -1, wheel: { consume: 'when-scrolling' as const } };
-		this.scrollable = this._register(new ScrollableElement(container, scrollableOptions));
-		this.actionBar = this._register(new ActionBar(this.scrollable.contentElement, {
+		const overflowMenu = orientation === 'horizontal' ? options.overflowMenu : undefined;
+		if (overflowMenu) {
+			this.element = h(container.ownerDocument, 'div', { className: 'ash-tab-list-menu' });
+			container.append(this.element);
+			this._register(toDisposable(() => this.element.remove()));
+		} else {
+			this.scrollable = this._register(new ScrollableElement(container, { direction: orientation, tabIndex: -1 }));
+			this.element = this.scrollable.element;
+			this.scrollable.contentElement.classList.add('ash-tab-list-scroll-content');
+		}
+		this.element.classList.add('ash-tab-list', `ash-tab-list-${presentation}`);
+		this.actionBar = this._register(new ActionBar(this.scrollable?.contentElement ?? this.element, {
 			ariaLabel: options.ariaLabel,
 			ariaRole: 'tablist',
 			orientation,
 			dragAndDrop: actionBarDragAndDrop,
 			actionViewItemProvider: (action) => {
+				if (overflowMenu && action instanceof OverflowAction) return this.createOverflowViewItem(action, overflowMenu);
 				if (!(action instanceof TabAction)) {
 					throw new TypeError(`Unsupported TabList action: ${action.id}`);
 				}
@@ -150,27 +176,32 @@ export class TabList<T> extends Disposable {
 				return view;
 			},
 		}));
-		this.scrollable.element.classList.add('ash-tab-list');
-		this.scrollable.element.classList.add(`ash-tab-list-${presentation}`);
-		this.scrollable.contentElement.classList.add(
-			'ash-tab-list-scroll-content',
-		);
-		this.element = this.scrollable.element;
-		this.scrollableElement = this.scrollable.scrollableElement;
-		this.layoutScheduler = this._register(new AnimationFrameScheduler(container.ownerDocument.defaultView!, () => {
+		this.actionBar.domNode.classList.add('ash-tab-list-bar');
+		if (this.select) this.actionBar.domNode.setAttribute('aria-multiselectable', 'true');
+		const ownerWindow = container.ownerDocument.defaultView!;
+		if (overflowMenu) {
+			const overflow = this._register(new OverflowAction('ash.tabList.overflow', localize('tabList.moreTabs', 'More Tabs'), Lxicon.chevronDown));
+			this.overflowAction = overflow;
+			this.layoutScheduler = this._register(new AnimationFrameScheduler(ownerWindow, () => this.layoutOverflow(overflow)));
+			this._register(observeResize(container, () => this.layoutScheduler.schedule()));
+			this._register(this.actionBar.onDidApplyPendingActions(() => this.layoutScheduler.schedule()));
+			return;
+		}
+
+		const scrollable = this.scrollable!;
+		this.layoutScheduler = this._register(new AnimationFrameScheduler(ownerWindow, () => {
 			// Refreshes must keep a manually focused tab visible even when it is not selected.
 			const focusedTab = getActiveElement(this.element.ownerDocument)?.closest<HTMLElement>('.ash-tab');
-			const revealTab = focusedTab && this.actionBar.domNode.contains(focusedTab) ? focusedTab : this.selectedTab;
+			const revealTab = focusedTab && this.actionBar.domNode.contains(focusedTab) ? focusedTab : this.selectedTabElement;
 			if (revealTab?.isConnected) {
-				this.scrollable.reveal(revealTab);
+				scrollable.reveal(revealTab);
 			} else {
-				this.scrollable.layout();
+				scrollable.layout();
 			}
 		}));
 		if (options.revealOnResize) {
-			this._register(observeResize(this.scrollableElement, () => this.layoutScheduler.schedule()));
+			this._register(observeResize(scrollable.scrollableElement, () => this.layoutScheduler.schedule()));
 		}
-		if (this.select) this.actionBar.domNode.setAttribute('aria-multiselectable', 'true');
 		// Keyboard focus may move without changing the selected tab. Reveal the
 		// focused item through the shared scrollbar so both states stay accessible.
 		let pointerActivation = false;
@@ -184,19 +215,25 @@ export class TabList<T> extends Disposable {
 			const tab = target.closest<HTMLElement>('.ash-tab');
 			if (tab) {
 				this.layoutScheduler.cancel();
-				this.scrollable.reveal(tab);
+				scrollable.reveal(tab);
 			}
 		}));
 	}
 
-	public get onDidScroll(): ScrollableElement['onDidScroll'] { return this.scrollable.onDidScroll; }
+	/** Resolve the current tab even when its label or inline actions handled the event. */
+	getTabFromTarget(target: EventTarget | null): { value: T; element: HTMLElement; button: HTMLButtonElement; } | undefined {
+		if (!isElement(target)) return undefined;
+		const action = this.actionBar.getAction(target);
+		const view = action instanceof TabAction ? this.views.get(action.id) : undefined;
+		return view && { value: view.tabAction.tab.value, element: view.domNode, button: view.tab };
+	}
 
-	public updateScrollbarOptions(options: ScrollableElementUpdateOptions): void {
-		this.scrollable.updateOptions(options);
+	get selectedTabElement(): HTMLElement | undefined {
+		return this.selectedView?.domNode;
 	}
 
 	focusSelected(): void {
-		this.selectedTab?.querySelector<HTMLElement>('[role="tab"]')?.focus({ preventScroll: true });
+		this.selectedView?.tab.focus({ preventScroll: true });
 	}
 
 	setAriaLabel(label: string): void {
@@ -211,6 +248,7 @@ export class TabList<T> extends Disposable {
 	}
 
 	setSizing(sizing: TabListSizing): void {
+		if (!this.scrollable) this.layoutScheduler.schedule();
 		for (const mode of ['fit', 'shrink', 'fixed']) {
 			this.element.classList.toggle(`ash-tab-list-sizing-${mode}`, sizing.mode === mode);
 		}
@@ -226,7 +264,7 @@ export class TabList<T> extends Disposable {
 	/** State indicators have a reserved slot and do not change tab order or size. */
 	updateTabState(id: string, value: T, state: string | undefined, ariaLabel: string): void {
 		const action = this.actions.get(id);
-		if (!action) return;
+		if (!action || (action.tab.value === value && action.tab.state === state && action.tab.ariaLabel === ariaLabel)) return;
 		action.tab = { ...action.tab, value, state, ariaLabel };
 		this.views.get(id)!.update();
 	}
@@ -253,7 +291,7 @@ export class TabList<T> extends Disposable {
 		}
 		const document = this.element.ownerDocument;
 		const hadFocus = this.actionBar.domNode.contains(getActiveElement(document));
-		const actions = tabs.map(tab => {
+		const actions: IAction[] = tabs.map(tab => {
 			let action = this.actions.get(tab.id);
 			const checked = tab.id === selectedId;
 			const selected = selectedIds?.has(tab.id) ?? checked;
@@ -269,6 +307,9 @@ export class TabList<T> extends Disposable {
 			return action;
 		});
 		// TabAction identities are retained and always enabled; reconcile the DOM only when order or membership changes.
+		if (this.overflowAction && actions.length && this.actionBar.getAction(this.actionBar.length() - 1) === this.overflowAction) {
+			actions.push(this.overflowAction);
+		}
 		this.actionBar.updateActions(actions);
 		for (const id of this.actions.keys()) {
 			if (!ids.has(id)) {
@@ -286,7 +327,91 @@ export class TabList<T> extends Disposable {
 				this.actionBar.focus();
 			}
 		}
-		this.selectedTab = selectedId === undefined ? undefined : this.views.get(selectedId)!.domNode;
+		this.selectedView = selectedId === undefined ? undefined : this.views.get(selectedId);
 		this.layoutScheduler.schedule();
+	}
+
+	private createOverflowViewItem(overflow: OverflowAction, options: TabOverflowOptions<T>): OverflowActionViewItem {
+		return new OverflowActionViewItem(overflow, {
+			showContextMenu: delegate => options.provider.showContextMenu({
+				...delegate,
+				ariaLabel: overflow.label,
+				anchorAlignment: AnchorAlignment.Right,
+				iconPlacement: 'leading',
+				// The system menu cannot render independent buttons beside each tab.
+				getMenuClassName: () => 'ash-menu-show-inline-actions',
+				gap: 6,
+				getActionViewItem: (action, itemOptions) => {
+					const view = this.views.get(action.id);
+					if (!view) return undefined;
+					const { tab } = view.tabAction;
+					const primary = view.primaryAction;
+					return new MenuActionViewItem(action, {
+						...itemOptions,
+						enableMnemonics: false,
+						getIcon: () => options.getIcon?.(tab.value) ?? tab.icon,
+						inlineActions: primary ? [primary] : undefined,
+					});
+				},
+			}),
+		}, () => this.getOverflowActions());
+	}
+
+	private getOverflowActions(): IAction[] {
+		return this.hiddenTabs.map(({ tabAction: action }) => ({
+			id: action.id,
+			label: action.label,
+			labelDescription: action.tab.description,
+			tooltip: action.tooltip,
+			enabled: true,
+			run: () => action.run(),
+		}));
+	}
+
+	private layoutOverflow(overflow: OverflowAction): void {
+		if (this.actionBar.hasPendingActions) return;
+		const bar = this.actionBar.domNode;
+		const tabs = this.actionBar.viewItems.filter((view): view is TabActionViewItem<T> => view instanceof TabActionViewItem);
+		if (!tabs.length) {
+			this.hiddenTabs = [];
+			return;
+		}
+		const width = this.element.getBoundingClientRect().width;
+		if (!width) {
+			this.actionBar.hideDropdown();
+			return;
+		}
+		const focused = getActiveElement(bar.ownerDocument);
+		const active = tabs.find(view => view.tabAction.checked) ?? tabs[0]!;
+		// Measure the entire row together, including labels that changed in the menu.
+		for (const view of tabs) {
+			if (view.domNode.hidden) view.domNode.hidden = false;
+		}
+		const style = bar.ownerDocument.defaultView!.getComputedStyle(bar);
+		const { hidden } = getTabOverflow(tabs, {
+			active,
+			sizeOf: view => view.domNode.getBoundingClientRect().width,
+			available: width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0),
+			gap: parseFloat(style.columnGap) || 0,
+			overflowSize: active.domNode.getBoundingClientRect().height,
+			shrinkActive: true,
+		});
+		if (!arraysEqual(hidden, this.hiddenTabs)) {
+			this.actionBar.hideDropdown();
+			this.hiddenTabs = hidden;
+		}
+		const returnFocus = hidden.some(view => view.domNode.contains(focused));
+		for (const view of hidden) view.domNode.hidden = true;
+		const last = this.actionBar.length() - 1;
+		const hasOverflow = this.actionBar.getAction(last) === overflow;
+		if (hidden.length && !hasOverflow) {
+			this.actionBar.push(overflow);
+		} else if (!hidden.length && hasOverflow) {
+			// pull() restores focus directly to the preferred tab when the trigger disappears.
+			if (this.actionBar.isFocused(last)) this.actionBar.setTabStop(active.action.id);
+			this.actionBar.pull(last);
+		}
+		if (returnFocus || !bar.contains(focused)) this.actionBar.setTabStop(active.action.id);
+		if (returnFocus) this.actionBar.focus();
 	}
 }

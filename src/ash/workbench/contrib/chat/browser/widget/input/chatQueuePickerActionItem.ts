@@ -4,6 +4,7 @@ import { ActionViewItem, type ActionViewItemOptions } from '../../../../../../ba
 import type { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { AnchorPosition } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import type { IAction } from '../../../../../../base/common/actions.js';
+import { Emitter } from '../../../../../../base/common/event.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../../nls.js';
@@ -32,6 +33,8 @@ export interface ChatQueuePickerOptions extends ActionViewItemOptions {
 
 /** The composer owns submission and draft lifetime; this item only chooses how to submit. */
 export class ChatQueuePickerActionItem extends ActionViewItem {
+	private readonly enabledChanged = this._register(new Emitter<void>());
+	override readonly onDidChangeEnabled = this.enabledChanged.event;
 	private primary: Button | undefined;
 	private more: Button | undefined;
 	private alternate = false;
@@ -91,7 +94,7 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		trigger.element.setAttribute('aria-expanded', 'false');
 		this._register(addDisposableListener(container, 'keydown', event => {
 			if (event.isComposing) return;
-			if (this.more && event.key === 'ArrowRight' && event.target === this.primary?.element) {
+			if (this.more?.enabled && event.key === 'ArrowRight' && event.target === this.primary?.element) {
 				stopEvent(event);
 				this.more.focus();
 			} else if (this.more && event.key === 'ArrowLeft' && event.target === this.more.element) {
@@ -112,7 +115,12 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		this.refresh();
 	}
 
-	override focus(): void { this.primary?.focus(); }
+	override isEnabled(): boolean { return this.primary?.enabled ?? this.canSubmit(); }
+
+	override focus(fromRight = false): void {
+		if (fromRight && this.more?.enabled) this.more.focus();
+		else this.primary?.focus();
+	}
 
 	override setActionContext(context: unknown): void {
 		super.setActionContext(context ?? this.options.actionContext);
@@ -154,8 +162,11 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 			? localize('chat.queuePicker.contextHint', '{0}\nRight-click for send options.', this.primary.label)
 			: this.primary.label);
 		const context = this.actionContext as IChatExecuteActionContext | undefined;
+		const wasEnabled = this.primary.enabled;
+		const moreEnabled = this.more?.enabled;
 		this.primary.enabled = this.canSubmit();
 		if (this.more) this.more.enabled = this.primary.enabled && (!this.replyOnly || this.canAskInSideChat(context?.widget));
+		if (wasEnabled !== this.primary.enabled || moreEnabled !== this.more?.enabled) this.enabledChanged.fire();
 		if (!(this.more ?? this.primary).enabled) this.closeMenu();
 	}
 

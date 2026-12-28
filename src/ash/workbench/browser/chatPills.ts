@@ -106,7 +106,7 @@ export abstract class ChatPillActionViewItemBase extends ActionViewItem {
 		this.button?.focus();
 	}
 
-	blur(): void {
+	override blur(): void {
 		this.setFocusable(false);
 		this.button?.blur();
 	}

@@ -50,6 +50,7 @@ export interface PaneCompositePartOptions {
 	readonly viewsAriaLabelKey?: LocalizationKey;
 	readonly compositeBarPresentation?: CompositeBarPresentation;
 	readonly compositeBarOrientation?: 'horizontal' | 'vertical';
+	readonly compositeBarPreventLoopNavigation?: boolean;
 	readonly compositeBarContextMenuProvider?: IContextMenuProvider;
 	readonly compositeBarVisible?: boolean;
 	readonly titleActions?: PaneCompositeTitleActions;
@@ -124,6 +125,7 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 			ariaLabel: viewsAriaLabel,
 			presentation: options.compositeBarPresentation,
 			orientation: options.compositeBarOrientation,
+			preventLoopNavigation: options.compositeBarPreventLoopNavigation,
 			contextMenuProvider: options.compositeBarContextMenuProvider,
 			storageService,
 		}, activityService));

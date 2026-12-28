@@ -1,20 +1,23 @@
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h } from '../../../base/browser/dom.js';
-import { menuButtonTarget, type IContextMenuProvider } from '../../../base/browser/contextmenu.js';
+import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
+import { OverflowAction, OverflowActionViewItem } from '../../../base/browser/ui/actionbar/overflow.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { IconLabel } from '../../../base/browser/ui/iconlabel/iconlabel.js';
 import type { IAction } from '../../../base/common/actions.js';
 import type { Icon } from '../../../base/common/icon.js';
+import { Lxicon } from '../../../base/common/lxicons.js';
 import { assertDefined } from '../../../base/common/types.js';
 import type { IDelayedHoverOptions } from '../../../base/browser/ui/hover/hover.js';
 import { HoverPosition } from '../../../base/browser/ui/hover/hoverWidget.js';
-import { Lxicon } from '../../../base/common/lxicons.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { autorun, type IObservable } from '../../../base/common/observable.js';
-import { onUnexpectedError } from '../../../base/common/errors.js';
 import { ActivityBarPosition, type SideBarLocation } from '../../common/configuration.js';
+import type { ViewContainerLocation } from '../../common/views.js';
+import { localize, type ILocalizationService } from '../../services/localization/common/localizationService.js';
+import { localize as resolveNls } from '../../../nls.js';
 
 export interface IActivityHoverOptions {
 	readonly position: () => HoverPosition;
@@ -128,7 +131,7 @@ export class CompositeActionViewItem extends ActionViewItem {
 				label: this.action.label,
 				icon: this.action.icon,
 				iconOnly: true,
-				onClick: event => { void Promise.resolve(this.action.run(event)).catch(onUnexpectedError); },
+				onClick: event => this.runActionWithContext(this.action, event),
 			}));
 			if (this.options.navigationClassName) { button.element.classList.add(this.options.navigationClassName); }
 			const labels = this.options.showNavigationLabels;
@@ -203,13 +206,7 @@ export class CompositeActionViewItem extends ActionViewItem {
 		this._register(addDisposableListener(container, 'click', (event) => {
 			event.preventDefault();
 			event.stopPropagation();
-			this.compositeAction.run();
-		}));
-		this._register(addDisposableListener(container, 'keydown', (event) => {
-			if (event.key !== 'Enter' && event.key !== ' ') return;
-			event.preventDefault();
-			event.stopPropagation();
-			this.compositeAction.run();
+			this.runActionWithContext();
 		}));
 	}
 
@@ -228,88 +225,56 @@ export class CompositeActionViewItem extends ActionViewItem {
 	}
 }
 
-/** Overflow selector that remains a Composite tab while opening a menu of hidden destinations. */
-export class CompositeOverflowActivityActionViewItem extends ActionViewItem {
-	private renderedContainer: HTMLElement | undefined;
+export class CompositeOverflowActivityAction extends OverflowAction {
+	constructor(readonly location: ViewContainerLocation, localizationService: ILocalizationService | undefined) {
+		super('ash.compositeBar.overflow',
+			localize(localizationService, { bundle: 'ash.regions', key: 'additionalViews' }, 'Additional views'),
+			Lxicon.ellipsis);
+	}
+}
 
+/** Panel selectors use the same tab semantics and hover position as their siblings. */
+export class CompositeOverflowActivityActionViewItem extends OverflowActionViewItem {
 	constructor(
-		action: IAction,
-		private readonly getActions: () => readonly IAction[],
-		private readonly contextMenuProvider: IContextMenuProvider,
+		action: CompositeOverflowActivityAction,
+		provider: IContextMenuProvider,
 		private readonly hoverOptions: IActivityHoverOptions,
+		getOverflowingComposites: () => readonly CompositeBarAction[],
 	) {
-		super(action);
+		super(action, {
+			showContextMenu: delegate => provider.showContextMenu({
+				...delegate,
+				getCheckedActionsRepresentation: () => 'radio',
+			}),
+		}, () => getOverflowingComposites().map(composite => {
+			const { badge, badgeEnabled } = composite.options;
+			const label = badgeEnabled && badge
+				? resolveNls('workbench.compositeWithNumberBadge', '{0} ({1})', composite.label, badge.count)
+				: composite.label;
+			return {
+				id: `ash.compositeBar.open.${action.location}.${encodeURIComponent(composite.id)}`,
+				label,
+				tooltip: label,
+				enabled: composite.enabled,
+				checked: composite.checked,
+				run: () => composite.run(),
+			};
+		}));
 	}
 
 	protected override getHoverOptions(): Pick<IDelayedHoverOptions, 'position'> {
 		return { position: { hoverPosition: this.hoverOptions.position() } };
 	}
 
-	override render(container: HTMLElement): void {
-		if (this.renderedContainer) {
-			throw new Error(`CompositeBar overflow action is already rendered: ${this.action.id}`);
-		}
-		this.renderedContainer = container;
-		container.classList.add('ash-composite-bar-item');
-		container.classList.add('ash-composite-bar-overflow');
+	protected override createTrigger(container: HTMLElement): HTMLElement {
+		container.classList.add('ash-composite-bar-item', 'ash-composite-bar-overflow');
 		container.setAttribute('role', 'tab');
 		container.setAttribute('aria-selected', 'false');
 		container.setAttribute('aria-label', this.action.label);
-		container.setAttribute('aria-haspopup', 'menu');
-		container.setAttribute('aria-expanded', 'false');
 		this.setupDelayedHover(container, this.action.tooltip);
-		const action = h(container.ownerDocument, 'span');
-		action.className = 'ash-composite-bar-action';
-		const label = this._register(new IconLabel(action, {
-			label: this.action.label,
-			icon: this.action.icon,
-		}));
-		container.append(action);
-		this._register(addDisposableListener(container, 'click', (event) => {
-			event.preventDefault();
-			event.stopPropagation();
-			this.show();
-		}));
-		this._register(addDisposableListener(container, 'keydown', (event) => {
-			if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-			event.preventDefault();
-			event.stopPropagation();
-			this.show();
-		}));
+		const icon = h(container.ownerDocument, 'span', { className: 'ash-composite-bar-action' });
+		this._register(new IconLabel(icon, { label: this.action.label, icon: this.action.icon }));
+		container.append(icon);
+		return container;
 	}
-
-	override focus(): void {
-		this.container.focus();
-	}
-
-	override setTabbable(tabbable: boolean): void {
-		this.container.tabIndex = tabbable ? 0 : -1;
-	}
-
-	private show(): void {
-		const actions = this.getActions();
-		if (actions.length === 0 || this.container.getAttribute('aria-expanded') === 'true') return;
-		this.contextMenuProvider.showContextMenu({
-			...menuButtonTarget(this.container),
-			getActions: () => actions,
-		});
-	}
-
-	private get container(): HTMLElement {
-		assertDefined(this.renderedContainer, `CompositeBar overflow action is not rendered: ${this.action.id}`);
-		return this.renderedContainer;
-	}
-}
-
-export class CompositeOverflowActivityAction implements IAction {
-	readonly id = 'ash.compositeBar.overflow';
-	readonly icon = Lxicon.ellipsis;
-	readonly enabled = true;
-	readonly tooltip: string;
-
-	constructor(readonly label: string) {
-		this.tooltip = label;
-	}
-
-	run(): void { }
 }

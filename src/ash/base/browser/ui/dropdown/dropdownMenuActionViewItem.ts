@@ -28,6 +28,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	private readonly contextMenuProvider: IContextMenuProvider;
 	private readonly _onDidChangeVisibility = this._register(new Emitter<boolean>());
 	readonly onDidChangeVisibility = this._onDidChangeVisibility.event;
+	override readonly onDidChangeDropdownVisibility = this.onDidChangeVisibility;
 	private button: Button | undefined;
 	private dropdown: DropdownMenu | undefined;
 	private readonly indicator: 'automatic' | 'visible';
@@ -125,6 +126,8 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	hide(): void {
 		this.dropdown?.hide();
 	}
+
+	override hideDropdown(): void { this.hide(); }
 
 	protected override disposeCore(): void {
 		try {

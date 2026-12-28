@@ -219,6 +219,7 @@ export class DesktopMainEditorPart extends MainEditorPart {
 	protected override getGroupViewOptions(): IEditorGroupViewOptions {
 		return {
 			...desktopEditorGroupOptions,
+			tabOverflow: 'menu',
 			showHeaderFor: editor => !!editor && editor.editorId !== libraryAssetEditorId && (!(editor instanceof EmptyFileEditorInput)
 				|| this.services.get(IContextKeyService).getValue(SessionsCodeEditorContext.key) === true),
 			hostLayoutActionsWithTabs: true,

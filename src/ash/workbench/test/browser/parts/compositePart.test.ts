@@ -491,6 +491,8 @@ suite('composite browser component', () => {
 			const panel = page.locator('.ash-workbench-panel');
 			const overflow = panel.locator('.ash-composite-bar-overflow');
 			await expect(overflow).toBeVisible();
+			await expect(panel.locator('[role="tablist"] > .ash-overflow-action:last-child')).toHaveCount(1);
+			await expect(overflow.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
 			const original = await overflow.elementHandle();
 			await overflow.focus();
 			await overflow.press('Enter');
@@ -500,12 +502,17 @@ suite('composite browser component', () => {
 			await expect(overflow).toBeFocused();
 			await expect(overflow).toHaveAttribute('aria-expanded', 'false');
 			await overflow.press('Enter');
-			await page.getByRole('menu').getByText('second container', { exact: true }).click();
+			const second = page.getByRole('menuitemradio', { name: 'second container', exact: true });
+			await expect(second).toHaveAttribute('aria-checked', 'false');
+			await second.click();
 			await expect(panel.getByRole('tab', { name: 'second container', exact: true })).toHaveAttribute('aria-selected', 'true');
 			await expect(panel.getByRole('textbox', { name: 'First input', exact: true })).toBeFocused();
 			expect(await overflow.evaluate((element, previous) => element === previous, original)).toBe(true);
+			await overflow.press('ArrowDown');
+			await expect(page.getByRole('menu')).toBeVisible();
 			await page.evaluate(() => window.ashCompositeIntegration.resize(800, 280));
 			await expect(overflow).toHaveCount(0);
+			await expect(page.getByRole('menu')).toBeHidden();
 			await expect(panel.getByRole('tab', { name: 'first container', exact: true })).toBeVisible();
 		});
 	}

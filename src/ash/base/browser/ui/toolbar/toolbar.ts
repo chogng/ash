@@ -7,7 +7,7 @@ import type { IAction, IActionRunner } from '../../../common/actions.js';
 import { Separator } from '../../../common/actions.js';
 import { Disposable } from '../../../common/lifecycle.js';
 import { Lxicon } from '../../../common/lxicons.js';
-import { ActionBar, type ActionBarOptions, type ActionBarOrientation, type ActionViewItemProvider } from '../actionbar/actionbar.js';
+import { ActionBar, prepareActions, type ActionBarOptions, type ActionBarOrientation, type ActionViewItemProvider } from '../actionbar/actionbar.js';
 import type { ActionViewItemOptions } from '../actionbar/actionViewItems.js';
 import type { AnchorPosition } from '../contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../dropdown/dropdownMenuActionViewItem.js';
@@ -229,9 +229,9 @@ export class ToolBar extends Disposable {
 	}
 
 	private replaceActions(primaryActions: readonly IAction[], secondaryActions: readonly IAction[], trailingActions: readonly IAction[], update: boolean): void {
-		const primary = cleanSeparators(primaryActions);
-		const menu = cleanSeparators(secondaryActions);
-		const trailing = cleanSeparators(trailingActions);
+		const primary = prepareActions(primaryActions);
+		const menu = prepareActions(secondaryActions);
+		const trailing = prepareActions(trailingActions);
 		const same = (a: readonly IAction[], b: readonly IAction[]) => a.length === b.length
 			&& a.every((item, i) => item.id === b[i].id && item.label === b[i].label);
 		if (this.fitted && (!same(primary, this.primaryActions) || !same(trailing, this.trailingActions)
@@ -333,23 +333,8 @@ function fitActions(
 		const index = normal.pop() ?? last.pop();
 		if (index === undefined) break;
 		hidden.add(index);
-		primary = cleanSeparators(primaryActions.filter((_, i) => !hidden.has(i)));
+		primary = prepareActions(primaryActions.filter((_, i) => !hidden.has(i)));
 	}
-	const overflow = cleanSeparators(primaryActions.filter((action, index) => action instanceof Separator || hidden.has(index)));
+	const overflow = prepareActions(primaryActions.filter((action, index) => action instanceof Separator || hidden.has(index)));
 	return { primary, overflow };
-}
-
-function cleanSeparators(actions: readonly IAction[]): IAction[] {
-	const result: IAction[] = [];
-	for (const action of actions) {
-		if (
-			action instanceof Separator &&
-			(result.length === 0 || result[result.length - 1] instanceof Separator)
-		) {
-			continue;
-		}
-		result.push(action);
-	}
-	if (result[result.length - 1] instanceof Separator) result.pop();
-	return result;
 }

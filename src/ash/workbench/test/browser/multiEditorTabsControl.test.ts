@@ -215,6 +215,36 @@ test('Pinned editor action preserves its target and keyboard focus across state 
 	}
 });
 
+test('MultiEditorTabsControl routes pointer and keyboard menus to the current input of an inactive tab', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using services = createTestEditorServices();
+		const menus: IResourceEditorInput[] = [];
+		using control = services.createInstance(MultiEditorTabsControl, dom.window.document.body, {
+			...inertDelegate,
+			showContextMenu: (input, _event, anchor) => {
+				assert.equal(anchor, tab);
+				menus.push(input);
+			},
+		} satisfies EditorTabsDelegate, new EditorGroupModel());
+		const first = descriptor(input('first'));
+		const active = input('second');
+		control.setEditors([first, descriptor(active)], active);
+		const tab = control.domNode.querySelector<HTMLElement>('.ash-tab')!;
+		const label = tab.querySelector<HTMLButtonElement>('.ash-tab-label')!;
+		const renamed = input('renamed');
+		control.setEditors([{ ...first, input: renamed }, descriptor(active)], active);
+		const options = { bubbles: true, cancelable: true };
+		assert.equal(label.dispatchEvent(new dom.window.MouseEvent('contextmenu', options)), false);
+		assert.equal(label.dispatchEvent(new dom.window.KeyboardEvent('keydown', { ...options, key: 'F10', shiftKey: true })), false);
+		assert.equal(label.dispatchEvent(new dom.window.KeyboardEvent('keydown', { ...options, key: 'ContextMenu' })), false);
+		assert.deepEqual(menus, [renamed, renamed, renamed]);
+		assert.equal(label.getAttribute('aria-selected'), 'false');
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('MultiEditorTabsControl reports the tab edge used as a drag drop insertion point', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const drops: Array<{ target: IResourceEditorInput | undefined; position: 'before' | 'after'; }> = [];
@@ -268,6 +298,9 @@ test('MultiEditorTabsControl reports the tab edge used as a drag drop insertion 
 	assert.equal(firstTab.querySelector('[data-action-id="workbench.editor.toggleSticky"]'), null);
 	const firstLabel = firstTab.querySelector<HTMLButtonElement>('.ash-tab-label');
 	firstLabel?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+	firstLabel?.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true, ctrlKey: true }));
+	firstTab.querySelector('.ash-tab-close-action')!.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+	assert.deepEqual(keptEditors, []);
 	firstLabel?.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
 	assert.deepEqual(keptEditors, [first]);
 	assert.equal(firstTab.classList.contains(DndCssClasses.Dragging), false);
@@ -735,12 +768,15 @@ suite('Editor resource decorations', () => {
 		const file = input('file.ts');
 		let data: IDecorationData | undefined = { letter: 'M', color: 'description.foreground', tooltip: 'Modified' };
 		using provider = services.get(IDecorationsService).registerDecorationsProvider({ label: 'Test', onDidChange: changes.event, provideDecorations: () => data });
-		using control = services.createInstance(MultiEditorTabsControl, dom.window.document.body, inertDelegate, new EditorGroupModel());
+		const host = dom.window.document.createElement('div');
+		using control = services.createInstance(MultiEditorTabsControl, host, inertDelegate, new EditorGroupModel());
 		control.setEditors([descriptor(file)], file);
 		const tab = control.domNode.querySelector<HTMLButtonElement>('.ash-tab-label')!;
+		// A detached group must receive the decorated name before it is attached.
 		assert.equal(tab.getAttribute('aria-label'), 'file.ts, Modified');
 		assert.equal(tab.title, '/file.ts • Modified');
 		assert.equal(tab.querySelector('[title]'), null);
+		dom.window.document.body.append(host);
 		tab.focus();
 		control.setEditors([{ ...descriptor(file), isDirty: true }], file);
 		assert.equal(tab.getAttribute('aria-label'), 'file.ts, Modified, unsaved changes');
@@ -755,6 +791,9 @@ suite('Editor resource decorations', () => {
 		provider.dispose();
 		assert.equal(tab.getAttribute('aria-label'), 'file.ts, unsaved changes');
 		assert.equal(tab.title, '/file.ts');
+		control.updateWorkingCopy({ ...descriptor(file), hasExternalChange: true });
+		assert.equal(tab.getAttribute('aria-label'), 'file.ts, conflict with changes on disk');
+		assert.equal(dom.window.document.activeElement, tab);
 		dom.window.close();
 	});
 });

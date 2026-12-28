@@ -39,8 +39,27 @@
 	max-width: min(var(--ash-tab-list-item-max-width, 400px), 100cqi);
 }
 
+/* Fit the last few pixels into the visible tabs and keep a long active label inside the row. */
+.ash-multi-editor-tabs-control
+	> .ash-tab-list-menu.ash-tab-list-sizing-fit:has(
+		.ash-tab:only-child,
+		.ash-tab[hidden]
+	) {
+	> .ash-tab-list-bar {
+		width: 100%;
+	}
+
+	.ash-tab {
+		flex: 1 1 auto;
+	}
+
+	.ash-tab:only-child {
+		flex-grow: 0;
+	}
+}
+
 /* Leave focus outlines clear while navigating the tabs. */
-.ash-multi-editor-tabs-control > .ash-tab-list:not(:focus-within) {
+.ash-multi-editor-tabs-control > .ash-scrollable-element:not(:focus-within) {
 	--ash-scrollbar-fade-width: var(--ash-editor-tabs-edge-fade-width);
 }
 

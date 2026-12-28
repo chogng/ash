@@ -1,11 +1,10 @@
 import './media/multiEditorTabsControl.css';
 import { fillEditorsDragData } from '../../dnd.js';
 import { EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput } from '../../../common/editor.js';
-import { TAB_CLOSE_ACTION_ID, type TabListOptions } from '../../../../base/browser/ui/tablist/tabList.js';
-import { addDisposableListener, isElement } from '../../../../base/browser/dom.js';
+import { TAB_CLOSE_ACTION_ID } from '../../../../base/browser/ui/tablist/tabList.js';
+import { stopEvent } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { assertDefined } from '../../../../base/common/types.js';
 import { localize } from '../../../../nls.js';
 import { containsExternalEditorDrop } from './editorDropData.js';
 import { EditorTabsControl, editorInputKey, type EditorTabDescriptor, type EditorTabsDelegate } from './editorTabsControl.js';
@@ -26,7 +25,7 @@ import {
 	EditorTitleScrollbarPositionConfiguration,
 	type EditorLabelFormat,
 } from '../../../services/editor/common/editorConfiguration.js';
-import { WorkbenchTabsControl } from './workbenchTabsControl.js';
+import { WorkbenchTabsControl, type WorkbenchTabsOptions } from './workbenchTabsControl.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { isEditorTabCopyRequested } from './editorTabDragAndDrop.js';
 
@@ -61,10 +60,10 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		this.tabContext = this._register(contextKeyService.createScoped(this.domNode));
 		this.labels = this._register(resourceLabels.createGroup());
 		this.labels.setIconVisibility(configurationService.getValue<boolean>(EditorShowIconsConfiguration));
-		this.updateScrollbarPosition();
+		if (!delegate.overflowMenu) this.updateScrollbarPosition();
 		this._register(configurationService.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(EditorShowIconsConfiguration)) this.labels.setIconVisibility(configurationService.getValue<boolean>(EditorShowIconsConfiguration));
-			if (event.affectsConfiguration(EditorTitleScrollbarPositionConfiguration)) this.updateScrollbarPosition();
+			if (!delegate.overflowMenu && event.affectsConfiguration(EditorTitleScrollbarPositionConfiguration)) this.updateScrollbarPosition();
 			if (event.affectsConfiguration(EditorLabelFormatConfiguration)) {
 				this.setEditors(this.editors, this.activeInput, this.selectedIds);
 			}
@@ -73,6 +72,10 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		this._register(labelService.onDidChangeFormatters(() => this.setEditors(this.editors, this.activeInput, this.selectedIds)));
 		this.tabs = this._register(instantiationService.createInstance(WorkbenchTabsControl<EditorTabDescriptor>, this.domNode, {
 			ariaLabel: localize({ bundle: 'ash.regions', key: 'openEditors' }, 'Open editors'),
+			overflowMenu: delegate.overflowMenu && {
+				provider: delegate.overflowMenu,
+				getIcon: editor => editor.input.getIcon?.() ?? Lxicon.file,
+			},
 			draggable: true,
 			dragAndDrop: {
 				canDrop: (event) => delegate.isDragging() || containsExternalEditorDrop(event),
@@ -110,27 +113,13 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 			onActivate: (editor) => delegate.activate(editor.input),
 			onSelect: (editor, event) => delegate.select?.(editor.input, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey }) ?? false,
 			onClose: (editor) => delegate.close(editor.input),
-		} satisfies TabListOptions<EditorTabDescriptor>));
-		this._register(addDisposableListener(this.tabs.tabList.element, 'contextmenu', event => {
-			this.showTabContextMenu(event);
-		}));
-		this._register(addDisposableListener(this.tabs.tabList.element, 'keydown', event => {
-			if (!event.shiftKey || event.key !== 'F10') {
-				return;
-			}
-			this.showTabContextMenu(event);
-		}));
-		this._register(addDisposableListener(this.tabs.tabList.element, 'dblclick', event => {
-			const label = (event.target as Element).closest<HTMLButtonElement>('.ash-tab-label');
-			if (!label || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
-				return;
-			}
-			const editor = this.editors.find(candidate => candidate.tabId === label.id);
-			assertDefined(editor, `Editor tab is not available: ${label.id}`);
-			event.preventDefault();
-			event.stopPropagation();
-			this.delegate.pinEditor(editor.input);
-		}));
+			onTabDoubleClick: editor => delegate.pinEditor(editor.input),
+			onTabContextMenu: (editor, event, tab) => {
+				if (!delegate.showContextMenu) return;
+				stopEvent(event);
+				delegate.showContextMenu(editor.input, event, tab);
+			},
+		} satisfies WorkbenchTabsOptions<EditorTabDescriptor>));
 	}
 
 	private updateScrollbarPosition(): void {
@@ -139,24 +128,6 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 
 	private getDropEffect(event: DragEvent): 'move' | 'copy' {
 		return this.delegate.isDragging() ? this.delegate.getDragOperation?.(isEditorTabCopyRequested(event)) ?? 'move' : 'copy';
-	}
-
-	private showTabContextMenu(event: MouseEvent | KeyboardEvent): void {
-		const target = event.target;
-		if (!isElement(target)) {
-			return;
-		}
-		const tab = target.closest<HTMLElement>('.ash-tab');
-		if (!tab || !this.tabs.tabList.element.contains(tab)) {
-			return;
-		}
-		const editor = this.editors.find(candidate => candidate.instanceId === tab.dataset.actionId);
-		if (!editor || !this.delegate.showContextMenu) {
-			return;
-		}
-		event.preventDefault();
-		event.stopPropagation();
-		this.delegate.showContextMenu(editor.input, event, tab);
 	}
 
 	setEditors(editors: readonly EditorTabDescriptor[], activeInput: IResourceEditorInput | undefined, selectedIds?: ReadonlySet<string>): void {
@@ -210,7 +181,6 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 				// Retain the action across state updates so its focused button stays in place.
 				this.unpinActions.set(editor.instanceId, primaryAction);
 			}
-			const state = editor.hasExternalChange ? 'conflict' : editor.isDirty ? 'dirty' : undefined;
 			if (!editor.sticky && ((editor.input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.CannotClose)) {
 				let closeAction = this.protectedCloseActions.get(editor.instanceId);
 				if (!closeAction) {
@@ -226,7 +196,6 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 				}
 				primaryAction = closeAction;
 			}
-			const stateLabel = editor.hasExternalChange ? 'conflict with changes on disk' : editor.isDirty ? 'unsaved changes' : undefined;
 			let ariaDescription = localize('workbench.editorUnpinnedTabHint', 'Use Pin to pin this tab.');
 			if (editor.sticky) {
 				ariaDescription = localize('workbench.editorPinnedTabHint', 'Pinned tab. Use Unpin to unpin.');
@@ -243,7 +212,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 					const resourceLabel = store.add(this.labels.create(container, { hoverTargetOverride: container }));
 					store.add(resourceLabel.onDidRender(() => {
 						const current = this.editors.find(candidate => candidate.instanceId === editor.instanceId)!;
-						this.updateTabAriaLabel(current, resourceLabel);
+						this.updateTabState(current, resourceLabel);
 					}));
 					const context = store.add(this.tabContext.createScoped(container));
 					EditorTabsFocusContext.bindTo(context).set(true);
@@ -256,9 +225,9 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 				// The resource label owns one hover for the whole tab, including its padding.
 				tooltip: '',
 				closeActionTooltip: editor.closeActionTooltip,
-				ariaLabel: stateLabel ? `${label.name}, ${stateLabel}` : label.name,
+				ariaLabel: editorTabAriaLabel(editor, label.name),
 				ariaDescription,
-				...(state ? { state } : {}),
+				state: editorTabState(editor),
 				preview: editor.preview,
 				primaryAction,
 				tabId: editor.tabId,
@@ -283,7 +252,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 				const ariaLabel = label.description ? `${label.name}, ${label.description}` : label.name;
 				rendered.label.setResource({ resource, name: label.name, description: label.description }, { ariaLabel, title, forceLabel: true, icon, extraClasses, fileDecorations: { colors: true, badges: true } });
 			}
-			this.updateTabAriaLabel(editor, rendered.label);
+			this.updateTabState(editor, rendered.label);
 		}
 		this.tabs.layout();
 	}
@@ -292,25 +261,26 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		const rendered = this.renderedLabels.get(editor.instanceId);
 		if (!rendered) return;
 		this.editors = this.editors.map(item => item.instanceId === editor.instanceId ? editor : item);
-		const state = editor.hasExternalChange ? 'conflict' : editor.isDirty ? 'dirty' : undefined;
-		this.tabs.tabList.updateTabState(editor.instanceId, editor, state, this.tabAriaLabel(editor, rendered.label));
+		this.updateTabState(editor, rendered.label);
 	}
 
-	private updateTabAriaLabel(editor: EditorTabDescriptor, label: IResourceLabel): void {
-		const tabLabel = this.domNode.ownerDocument.getElementById(editor.tabId);
-		// A newly created label renders before TabList attaches its tab to the document.
-		if (tabLabel) tabLabel.setAttribute('aria-label', this.tabAriaLabel(editor, label));
-	}
-
-	private tabAriaLabel(editor: EditorTabDescriptor, label: IResourceLabel): string {
-		const state = editor.hasExternalChange ? localize('workbench.editor.externalChange', 'conflict with changes on disk') : editor.isDirty ? localize('workbench.editor.unsavedChanges', 'unsaved changes') : undefined;
+	private updateTabState(editor: EditorTabDescriptor, label: IResourceLabel): void {
 		const name = label.element.getAttribute('aria-label') ?? editorInputLabel(editor.input, this.labelService).name;
-		return state ? `${name}, ${state}` : name;
+		this.tabs.updateTabState(editor.instanceId, editor, editorTabState(editor), editorTabAriaLabel(editor, name));
 	}
 
 	setConnectedToContent(touchesContent: boolean): void {
 		this.tabs.setConnectedToContent(touchesContent);
 	}
+}
+
+function editorTabState(editor: EditorTabDescriptor): string | undefined {
+	return editor.hasExternalChange ? 'conflict' : editor.isDirty ? 'dirty' : undefined;
+}
+
+function editorTabAriaLabel(editor: EditorTabDescriptor, name: string): string {
+	const state = editor.hasExternalChange ? localize('workbench.editor.externalChange', 'conflict with changes on disk') : editor.isDirty ? localize('workbench.editor.unsavedChanges', 'unsaved changes') : undefined;
+	return state ? `${name}, ${state}` : name;
 }
 
 function editorInputLabel(input: IResourceEditorInput, labelService: ILabelService): { readonly input: IResourceEditorInput; readonly name: string; description: string | undefined; } {

@@ -163,6 +163,12 @@ test('Activity Bar global actions open account and management menus', async () =
 	assert.ok(manageButton);
 	assert.equal(positions.get(manageButton)?.(), HoverPosition.RIGHT);
 	assert.equal(positions.get(accountsButton)?.(), HoverPosition.RIGHT);
+	accountsButton.focus();
+	accountsButton.dispatchEvent(new ownerDocument.defaultView!.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+	assert.equal(ownerDocument.activeElement, manageButton);
+	manageButton.dispatchEvent(new ownerDocument.defaultView!.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+	assert.equal(ownerDocument.activeElement, accountsButton);
+	assert.equal(accountsButton.getAttribute('aria-expanded'), 'false');
 	accountsButton.click();
 	assert.deepEqual(placement, { anchorAlignment: AnchorAlignment.Right, anchorAxisAlignment: AnchorAxisAlignment.Horizontal });
 	assert.deepEqual(actions.map(action => action.label), ['lanxiang484@gmail.com (ChatGPT)', 'octocat (GitHub)', '', 'Manage Accounts']);

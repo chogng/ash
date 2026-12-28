@@ -1,4 +1,5 @@
 import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
+import { prepareActions } from '../../../base/browser/ui/actionbar/actionbar.js';
 import { Separator, type IAction } from '../../../base/common/actions.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
@@ -78,7 +79,7 @@ export function transformContextMenuDelegate(
 		getActions: () => {
 			const explicit = delegate.getActions?.() ?? [];
 			if (!('menuId' in delegate) || !(delegate.menuId instanceof MenuId)) {
-				return trimSeparators(explicit);
+				return prepareActions(explicit);
 			}
 			const contributed = getFlatContextMenuActions(
 				menuService.getMenuActions(
@@ -87,20 +88,7 @@ export function transformContextMenuDelegate(
 					delegate.contextKeyService ?? globalContextKeyService,
 				),
 			);
-			return trimSeparators(Separator.join([...explicit], [...contributed]));
+			return prepareActions(Separator.join([...explicit], [...contributed]));
 		},
 	};
-}
-
-function trimSeparators(actions: readonly IAction[]): readonly IAction[] {
-	const result: IAction[] = [];
-	for (const action of actions) {
-		if (
-			action instanceof Separator &&
-			(result.length === 0 || result[result.length - 1] instanceof Separator)
-		) continue;
-		result.push(action);
-	}
-	if (result[result.length - 1] instanceof Separator) result.pop();
-	return result;
 }

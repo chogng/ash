@@ -412,6 +412,14 @@
 	);
 }
 
+.ash-menu-show-inline-actions
+	> .has-inline-actions:not(.focused)
+	> .ash-menu-row-actions {
+	background: transparent;
+	color: var(--ash-description-foreground);
+}
+
+.ash-menu-show-inline-actions > .has-inline-actions > .ash-menu-row-actions,
 .ash-menu > .has-inline-actions:hover > .ash-menu-row-actions,
 .ash-menu:not(.pointer-navigation)
 	> .has-inline-actions:is(.focused, :focus-within)

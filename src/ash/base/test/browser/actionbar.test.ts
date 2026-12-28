@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../common/keybindings.js';
+import { KeyCode } from '../../common/keyCodes.js';
 import type { IAction } from '../../common/actions.js';
 import { Action, ActionRunner, Separator } from '../../common/actions.js';
 import { DeferredPromise } from '../../common/async.js';
 import { Lxicon } from '../../common/lxicons.js';
-import { ActionBar } from '../../browser/ui/actionbar/actionbar.js';
-import { ButtonActionViewItem, LabelActionViewItem } from '../../browser/ui/actionbar/actionViewItems.js';
+import { ActionBar, prepareActions } from '../../browser/ui/actionbar/actionbar.js';
+import { OverflowAction, OverflowActionViewItem } from '../../browser/ui/actionbar/overflow.js';
+import { ActionViewItem, ButtonActionViewItem, LabelActionViewItem } from '../../browser/ui/actionbar/actionViewItems.js';
 import { setHoverDelegate, type HoverDelegateSetupOptions, type IManagedHover } from '../../browser/ui/hover/hoverDelegate.js';
 import { AnchorPosition } from '../../common/layout.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
@@ -17,6 +19,34 @@ import { addDisposableListener } from '../../browser/dom.js';
 
 suite('ActionBar open dropdown updates', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('running an overflow action opens only its mounted menu and removing it cancels the popup', async () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			const menus: IContextMenuDelegate[] = [];
+			using action = new OverflowAction('more', 'More', Lxicon.ellipsis);
+			using entry = new Action('entry', 'Entry');
+			using bar = new ActionBar(dom.window.document.body, {
+				actionViewItemProvider: () => new OverflowActionViewItem(action, {
+					showContextMenu: menu => menus.push(menu),
+				}, () => [entry]),
+			});
+			bar.push(action);
+			await bar.run(action);
+			assert.equal(menus.length, 1);
+			assert.equal(menus[0]!.getAnchor(), bar.domNode.querySelector('button'));
+			assert.equal(menus[0]!.autoSelectFirstItem, true);
+			assert.deepEqual(menus[0]!.getActions(), [entry]);
+			bar.pull(0);
+			assert.equal(menus[0]!.cancellationToken?.isCancellationRequested, true);
+			await bar.run(action);
+			assert.equal(menus.length, 1);
+			bar.push(action);
+			bar.domNode.querySelector('button')!.dispatchEvent(new dom.window.MouseEvent('click', { detail: 1 }));
+			assert.equal(menus.length, 2);
+			assert.equal(menus[1]!.autoSelectFirstItem, false);
+		} finally { dom.window.close(); }
+	});
 
 	test('a busy action retains focus and blocks repeated activation until its runner settles', async () => {
 		const dom = new JSDOM('<body></body>');
@@ -820,8 +850,245 @@ test('ActionBar retains focus when an action view item is updated', () => {
 	dom.window.close();
 });
 
+suite('ActionBar view item contracts', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	class CustomItem extends ActionViewItem {
+		private element!: HTMLElement;
+		blurs = 0;
+		constructor(action: IAction) { super(action); }
+		override render(element: HTMLElement): void { this.element = element; }
+		override focus(): void { this.element.focus(); }
+		override blur(): void { this.blurs++; }
+		override setTabbable(tabbable: boolean): void { this.element.tabIndex = tabbable ? 0 : -1; }
+	}
+
+	test('initial context reaches existing, updated and newly created items through the runner', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			const contexts: unknown[] = [];
+			const initialContexts: unknown[] = [];
+			const first = { ...action('first'), run: (context: unknown) => contexts.push(context) };
+			using bar = new ActionBar(dom.window.document.body, {
+				context: 'initial', actions: [first], actionViewItemOptions: { actionContext: 'fallback' },
+				actionViewItemProvider: (_, options) => {
+					initialContexts.push(options.actionContext);
+					return undefined;
+				},
+			});
+			bar.domNode.querySelector('button')!.click();
+			bar.context = 'updated';
+			bar.push({ ...first, id: 'second' });
+			for (const button of bar.domNode.querySelectorAll('button')) button.click();
+			assert.deepEqual(contexts, ['initial', 'updated', 'updated']);
+			assert.deepEqual(initialContexts, ['initial', 'updated']);
+			using fallback = new ActionBar(dom.window.document.body, { actions: [first], actionViewItemOptions: { actionContext: 'fallback' } });
+			fallback.domNode.querySelector('button')!.click();
+			assert.equal(contexts.at(-1), 'fallback');
+		} finally { dom.window.close(); }
+	});
+
+	test('custom items activate on matching keyup and cancel pending activation on focus changes', () => {
+		const dom = new JSDOM('<body><input></body>');
+		try {
+			const calls: unknown[] = [];
+			const first = { ...action('first'), run: (context: unknown) => calls.push(context) };
+			using bar = new ActionBar(dom.window.document.body, {
+				actions: [first, { ...first, id: 'second' }], actionViewItemProvider: item => new CustomItem(item),
+			});
+			const press = (type: string, key: string) => {
+				const event = new dom.window.KeyboardEvent(type, { key, bubbles: true, cancelable: true });
+				dom.window.document.activeElement!.dispatchEvent(event);
+				return event;
+			};
+			bar.focus();
+			press('keyup', 'Enter');
+			press('keydown', 'Enter');
+			assert.equal(calls.length, 0);
+			const release = press('keyup', 'Enter');
+			assert.deepEqual(calls, [release]);
+			press('keydown', ' ');
+			press('keydown', 'ArrowRight');
+			assert.ok(bar.isFocused(1));
+			assert.ok(bar.viewItems[0] instanceof CustomItem);
+			assert.equal(bar.viewItems[0].blurs, 1);
+			press('keyup', ' ');
+			press('keydown', 'Enter');
+			dom.window.document.querySelector('input')!.focus();
+			bar.focus();
+			press('keyup', 'Enter');
+			assert.equal(calls.length, 1);
+		} finally { dom.window.close(); }
+	});
+
+	test('configured keydown triggers once and leaves native buttons, modifiers and composition alone', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			const calls: string[] = [];
+			using bar = new ActionBar(dom.window.document.body, {
+				actions: [action('custom'), action('native')], context: 'bar',
+				triggerKeys: { keyDown: true, keys: [KeyCode.Space] },
+				actionViewItemProvider: item => item.id === 'custom' ? new CustomItem(item) : undefined,
+			});
+			using listener = bar.onWillRun(event => calls.push(`${event.action.id}/${event.context}`));
+			const press = (type: string, init: KeyboardEventInit = {}) => dom.window.document.activeElement!.dispatchEvent(
+				new dom.window.KeyboardEvent(type, { key: ' ', bubbles: true, cancelable: true, ...init }));
+			bar.focus();
+			assert.equal(press('keydown', { key: 'Enter' }), true);
+			assert.equal(press('keydown', { isComposing: true }), true);
+			assert.equal(press('keydown', { ctrlKey: true }), true);
+			assert.equal(press('keydown'), false);
+			press('keyup');
+			assert.deepEqual(calls, ['custom/bar']);
+			bar.focus(1);
+			assert.equal(press('keydown'), true);
+			assert.equal(press('keyup'), true);
+			bar.domNode.querySelector('button')!.click();
+			assert.deepEqual(calls, ['custom/bar', 'native/bar']);
+		} finally { dom.window.close(); }
+	});
+});
+
 suite('ActionBar collection and runner contracts', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('prepareActions removes redundant separators and preserves action identities and input order', () => {
+		const first = action('first');
+		const second = action('second');
+		const separator = new Separator();
+		const actions = Object.freeze([new Separator(), first, separator, new Separator(), second, new Separator()]);
+		assert.deepEqual(prepareActions(actions), [first, separator, second]);
+		assert.deepEqual(prepareActions([separator, separator]), []);
+		assert.deepEqual(prepareActions([]), []);
+	});
+
+	test('only exposes its configured role while populated and finds actions by ID', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using bar = new ActionBar(dom.window.document.body, { ariaRole: 'tablist' });
+			assert.equal(bar.domNode.getAttribute('role'), 'presentation');
+			bar.push(action('first'));
+			assert.equal(bar.domNode.getAttribute('role'), 'tablist');
+			assert.equal(bar.hasAction(action('first')), true);
+			bar.pull(0);
+			assert.equal(bar.domNode.getAttribute('role'), 'presentation');
+			bar.setActions([action('second')]);
+			assert.equal(bar.domNode.getAttribute('role'), 'tablist');
+			bar.clear();
+			assert.equal(bar.domNode.getAttribute('role'), 'presentation');
+		} finally { dom.window.close(); }
+	});
+
+	test('hidden and inert items never own the tab stop or receive keyboard navigation', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using bar = new ActionBar(dom.window.document.body);
+			bar.push(action('first'));
+			bar.getItemElement(0)!.inert = true;
+			bar.push([action('second'), action('third'), action('last')]);
+			bar.getItemElement(2)!.hidden = true;
+			const stops = () => [...bar.domNode.querySelectorAll('button')].map(button => button.tabIndex);
+			assert.deepEqual(stops(), [-1, 0, -1, -1]);
+			bar.focus(true);
+			assert.ok(bar.isFocused(1));
+			const press = (key: string) => dom.window.document.activeElement!.dispatchEvent(keyboardEvent(dom.window, key));
+			press('ArrowRight');
+			assert.ok(bar.isFocused(3));
+			press('ArrowRight');
+			assert.ok(bar.isFocused(1));
+			press('ArrowLeft');
+			assert.ok(bar.isFocused(3));
+			press('Home');
+			assert.ok(bar.isFocused(1));
+			press('End');
+			assert.ok(bar.isFocused(3));
+			bar.getItemElement(3)!.hidden = true;
+			bar.setFocusable(false);
+			bar.setFocusable(true);
+			assert.deepEqual(stops(), [-1, 0, -1, -1]);
+			bar.setTabStop('third');
+			bar.focus();
+			assert.ok(bar.isFocused(1));
+		} finally { dom.window.close(); }
+	});
+
+	test('individual Tab stops exclude hidden, inert and disabled items after a refresh', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			const actions = [action('first'), action('hidden'), action('inert'), action('disabled', false), action('last')];
+			using bar = new ActionBar(dom.window.document.body, { tabNavigation: 'each-action', actions });
+			const stops = () => [...bar.domNode.querySelectorAll('button')].map(button => button.tabIndex);
+			assert.deepEqual(stops(), [0, 0, 0, -1, 0]);
+			bar.getItemElement(1)!.hidden = true;
+			bar.getItemElement(2)!.inert = true;
+			bar.setActions(actions);
+			assert.deepEqual(stops(), [0, -1, -1, -1, 0]);
+			bar.setFocusable(false);
+			assert.deepEqual(stops(), [-1, -1, -1, -1, -1]);
+			bar.setFocusable(true);
+			assert.deepEqual(stops(), [0, -1, -1, -1, 0]);
+		} finally { dom.window.close(); }
+	});
+
+	test('pull restores a usable focus target without taking focus from outside', () => {
+		const dom = new JSDOM('<body><input></body>');
+		try {
+			using bar = new ActionBar(dom.window.document.body, { actions: [action('first'), action('next'), action('last')] });
+			bar.focus(1);
+			bar.pull(1);
+			assert.ok(bar.isFocused());
+			assert.equal(bar.domNode.querySelectorAll('button[tabindex="0"]').length, 1);
+			const outside = dom.window.document.querySelector('input')!;
+			outside.focus();
+			bar.pull(0);
+			assert.equal(dom.window.document.activeElement, outside);
+			assert.equal(bar.domNode.querySelector('button')!.tabIndex, 0);
+		} finally { dom.window.close(); }
+	});
+
+	test('clear and immediate repopulation restore focus only while the bar owns it', async () => {
+		const dom = new JSDOM('<body><input></body>');
+		try {
+			using bar = new ActionBar(dom.window.document.body, { actions: [action('first'), action('second')] });
+			bar.focus(1);
+			bar.clear();
+			bar.push([action('left'), action('right')]);
+			assert.ok(bar.isFocused(1));
+			bar.clear();
+			const outside = dom.window.document.querySelector('input')!;
+			outside.focus();
+			bar.push(action('new'));
+			assert.equal(dom.window.document.activeElement, outside);
+			bar.focus();
+			bar.clear();
+			await Promise.resolve();
+			bar.push(action('later'));
+			assert.equal(bar.isFocused(), false);
+		} finally { dom.window.close(); }
+	});
+
+	test('non-looping bars leave boundary arrows to their host and still support Home and End', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using bar = new ActionBar(dom.window.document.body, {
+				preventLoopNavigation: true,
+				actions: [action('left'), action('disabled', false), action('right')],
+			});
+			const press = (key: string) => dom.window.document.activeElement!.dispatchEvent(keyboardEvent(dom.window, key));
+			bar.focus(0);
+			assert.equal(press('ArrowLeft'), true);
+			assert.equal(press('ArrowRight'), false);
+			assert.ok(bar.isFocused(2));
+			assert.equal(press('ArrowRight'), true);
+			assert.ok(bar.isFocused(2));
+			press('Home');
+			assert.ok(bar.isFocused(0));
+			press('End');
+			assert.ok(bar.isFocused(2));
+			bar.setActions([action('only')]);
+			assert.equal(press('ArrowRight'), true);
+		} finally { dom.window.close(); }
+	});
 
 	test('retains separate slots for repeated action identities and releases removed slots', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');

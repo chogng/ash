@@ -27,11 +27,13 @@ test('Menu constructs recursive action graphs one level at a time and releases o
 	children.push(action);
 	const menu = new Menu(dom.window.document.body, [action], {}, unthemedMenuStyles);
 	try {
-		assert.equal(dom.window.document.querySelectorAll('[role="menu"]').length, 1);
+		const menus = () => [...dom.window.document.querySelectorAll('.ash-menu')].map(element => element.getAttribute('role'));
+		assert.deepEqual(menus(), ['menu']);
 		const trigger = menu.getContainer().querySelector<HTMLButtonElement>('button')!;
 		trigger.click();
 		assert.equal(trigger.getAttribute('aria-expanded'), 'true');
-		assert.equal(dom.window.document.querySelectorAll('[role="menu"]').length, 2);
+		// The child exists, but filtering the recursive action leaves it empty.
+		assert.deepEqual(menus(), ['menu', 'presentation']);
 		menu.closeSubmenus();
 		assert.equal(dom.window.document.querySelectorAll('.ash-context-view-menu:not([hidden])').length, 0);
 	} finally {

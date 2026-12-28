@@ -1,4 +1,5 @@
 import './media/workbenchTabsControl.css';
+import { addDisposableListener, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { TabList, type TabListItem, type TabListOptions } from '../../../../base/browser/ui/tablist/tabList.js';
@@ -20,12 +21,17 @@ import {
 import { clearConnectedTabClipping, updateConnectedTabClipping } from './connectedTabClipping.js';
 import { CONNECTED_EDITOR_TABS_CLASS } from './editor.js';
 
+export interface WorkbenchTabsOptions<T> extends TabListOptions<T> {
+	readonly onTabContextMenu?: (value: T, event: MouseEvent | KeyboardEvent, tab: HTMLElement, button: HTMLButtonElement) => void;
+	readonly onTabDoubleClick?: (value: T) => void;
+}
+
 /**
  * One workbench tab row for document and conversation hosts. Domain delegates
- * own content and mutations; this controller owns settings, rendering and scroll geometry.
+ * own content and mutations; this controller owns settings, layout and shared gestures.
  */
 export class WorkbenchTabsControl<T> extends Disposable {
-	readonly tabList: TabList<T>;
+	private readonly tabList: TabList<T>;
 	private connectedTab: HTMLElement | undefined;
 	private connected = false;
 	private touchesContent = true;
@@ -33,7 +39,7 @@ export class WorkbenchTabsControl<T> extends Disposable {
 
 	constructor(
 		private readonly container: HTMLElement,
-		options: TabListOptions<T>,
+		options: WorkbenchTabsOptions<T>,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IContextKeyService contexts: IContextKeyService,
 	) {
@@ -41,14 +47,35 @@ export class WorkbenchTabsControl<T> extends Disposable {
 		container.classList.add('ash-workbench-tabs-control');
 		const sessions = contexts.getValue(IsSessionsWindowContext.key) === true;
 		this.tabList = this._register(new TabList(container, sessions ? { ...options, presentation: 'inset' } : options));
+		const { onTabContextMenu, onTabDoubleClick } = options;
+		if (onTabContextMenu) {
+			const showMenu = (event: MouseEvent | KeyboardEvent) => {
+				const tab = this.tabList.getTabFromTarget(event.target);
+				if (tab) onTabContextMenu(tab.value, event, tab.element, tab.button);
+			};
+			this._register(addDisposableListener(this.tabList.element, 'contextmenu', showMenu));
+			this._register(addDisposableListener(this.tabList.element, 'keydown', event => {
+				if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) showMenu(event);
+			}));
+		}
+		if (onTabDoubleClick) {
+			this._register(addDisposableListener(this.tabList.element, 'dblclick', event => {
+				if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+				const tab = this.tabList.getTabFromTarget(event.target);
+				if (!tab || !isNode(event.target) || !tab.button.contains(event.target)) return;
+				stopEvent(event);
+				onTabDoubleClick(tab.value);
+			}));
+		}
 		if (!sessions) {
 			this.layoutScheduler = this._register(new AnimationFrameScheduler(container.ownerDocument.defaultView!, () => this.updateClipping()));
-			this._register(this.tabList.onDidScroll(() => this.layout()));
-			this._register(observeResize(this.tabList.scrollableElement, () => this.layout()));
+			const { scrollable } = this.tabList;
+			if (scrollable) this._register(scrollable.onDidScroll(() => this.layout()));
+			this._register(observeResize(scrollable?.scrollableElement ?? this.tabList.element, () => this.layout()));
 			this.updatePresentation();
 		}
 		this.updateSizing();
-		this.updateScrollbar();
+		if (this.tabList.scrollable) this.updateScrollbar();
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (!sessions && (event.affectsConfiguration(WorkbenchConfiguration.modernUI) || event.affectsConfiguration(WorkbenchConfiguration.modernUIEditorTabStyle))) {
 				this.updatePresentation();
@@ -56,7 +83,7 @@ export class WorkbenchTabsControl<T> extends Disposable {
 			if (event.affectsConfiguration(EditorTabSizingConfiguration) || event.affectsConfiguration(EditorTabSizingFixedMinWidthConfiguration) || event.affectsConfiguration(EditorTabSizingFixedMaxWidthConfiguration)) {
 				this.updateSizing();
 			}
-			if (event.affectsConfiguration(EditorTitleScrollbarSizingConfiguration) || event.affectsConfiguration(EditorTitleScrollbarVisibilityConfiguration)) {
+			if (this.tabList.scrollable && (event.affectsConfiguration(EditorTitleScrollbarSizingConfiguration) || event.affectsConfiguration(EditorTitleScrollbarVisibilityConfiguration))) {
 				this.updateScrollbar();
 			}
 		}));
@@ -66,6 +93,14 @@ export class WorkbenchTabsControl<T> extends Disposable {
 		this.tabList.setTabs(tabs, activeId, selectedIds);
 		this.tabList.element.hidden = tabs.length === 0;
 		if (this.connected) this.refreshConnectedTab();
+	}
+
+	focusSelected(): void {
+		this.tabList.focusSelected();
+	}
+
+	updateTabState(id: string, value: T, state: string | undefined, ariaLabel: string): void {
+		this.tabList.updateTabState(id, value, state, ariaLabel);
 	}
 
 	/** Preserves a host action's input modality when an overlay returns focus to a tab. */
@@ -96,7 +131,7 @@ export class WorkbenchTabsControl<T> extends Disposable {
 
 	private refreshConnectedTab(): void {
 		clearConnectedTabClipping(this.connectedTab, this.tabList.element);
-		this.connectedTab = this.connected ? this.tabList.element.querySelector<HTMLElement>('.ash-tab.checked') ?? undefined : undefined;
+		this.connectedTab = this.connected ? this.tabList.selectedTabElement : undefined;
 		this.layout();
 	}
 
@@ -111,7 +146,7 @@ export class WorkbenchTabsControl<T> extends Disposable {
 	}
 
 	private updateScrollbar(): void {
-		this.tabList.updateScrollbarOptions({
+		this.tabList.scrollable?.updateOptions({
 			scrollbarSize: this.configuration.getValue<EditorTitleScrollbarSizing>(EditorTitleScrollbarSizingConfiguration) === 'large' ? 10 : 3,
 			horizontal: this.configuration.getValue<EditorTitleScrollbarVisibility>(EditorTitleScrollbarVisibilityConfiguration),
 		});
@@ -125,7 +160,7 @@ export class WorkbenchTabsControl<T> extends Disposable {
 	private updateClipping(): void {
 		const tab = this.connectedTab;
 		if (!tab) return;
-		const viewport = this.tabList.scrollableElement;
+		const viewport = this.tabList.scrollable?.scrollableElement ?? this.tabList.element;
 		const { scrollLeft, clientWidth } = viewport;
 		const bounds = tab.getBoundingClientRect();
 		const viewportBounds = viewport.getBoundingClientRect();

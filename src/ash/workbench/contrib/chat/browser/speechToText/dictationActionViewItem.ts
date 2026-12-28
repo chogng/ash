@@ -40,7 +40,7 @@ export class DictationToolbarAction implements IAction {
 
 class DictationButtonViewItem extends ButtonActionViewItem {
 	private readonly visibility = this._register(new Emitter<boolean>());
-	readonly onDidChangeDropdownVisibility = this.visibility.event;
+	override readonly onDidChangeDropdownVisibility = this.visibility.event;
 	private menu: DropdownMenu | undefined;
 
 	constructor(private readonly dictation: DictationToolbarAction, private readonly controls: DictationControls) {
@@ -73,7 +73,7 @@ class DictationButtonViewItem extends ButtonActionViewItem {
 		this.button.setTitle(`${this.action.tooltip}\n${hint}`, this.action.id);
 	}
 
-	hideDropdown(): void { this.menu?.hide(); }
+	override hideDropdown(): void { this.menu?.hide(); }
 }
 
 class DictationSplitButtonViewItem extends DropdownWithPrimaryActionViewItem {

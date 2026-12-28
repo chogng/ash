@@ -4,6 +4,7 @@ import { observeElementSize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import type { IAction } from '../../../../base/common/actions.js';
+import { Emitter } from '../../../../base/common/event.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -20,6 +21,8 @@ export class StartDebugActionViewItem extends ActionViewItem {
 	private dropdown: ActionWidgetDropdown | undefined;
 	private label: HTMLElement | undefined;
 	private tabbable = false;
+	private readonly enabledChanged = this._register(new Emitter<void>());
+	override readonly onDidChangeEnabled = this.enabledChanged.event;
 
 	constructor(
 		action: IAction,
@@ -77,12 +80,13 @@ export class StartDebugActionViewItem extends ActionViewItem {
 			const fontSize = parseFloat(container.ownerDocument.defaultView!.getComputedStyle(label).fontSize);
 			label.classList.toggle('collapsed', width < fontSize);
 		}));
+		this._register(addDisposableListener(container, 'focusin', () => this.setTabbable(this.tabbable)));
 		this._register(addDisposableListener(container, 'keydown', event => {
 			if (event.isComposing) return;
-			if (event.key === 'ArrowRight' && event.target === this.startButton) {
+			if (event.key === 'ArrowRight' && event.target === this.startButton && !dropdown.element.disabled) {
 				stopEvent(event);
 				dropdown.element.focus();
-			} else if (event.key === 'ArrowLeft' && event.target === dropdown.element) {
+			} else if (event.key === 'ArrowLeft' && event.target === dropdown.element && !this.startButton?.disabled) {
 				stopEvent(event);
 				this.startButton?.focus();
 			}
@@ -90,17 +94,23 @@ export class StartDebugActionViewItem extends ActionViewItem {
 		this.update();
 	}
 
-	override focus(): void {
-		if (this.startButton?.disabled) this.dropdown?.element.focus();
+	override isEnabled(): boolean {
+		return this.startButton?.disabled === false || this.dropdown?.element.disabled === false;
+	}
+
+	override focus(fromRight = false): void {
+		if ((fromRight || this.startButton?.disabled) && !this.dropdown?.element.disabled) this.dropdown?.element.focus();
 		else this.startButton?.focus();
 	}
 
-	blur(): void { this.dropdown?.hide(); }
+	override blur(): void { this.dropdown?.hide(); }
 
 	override setTabbable(tabbable: boolean): void {
 		this.tabbable = tabbable;
-		if (this.startButton) this.startButton.tabIndex = tabbable && !this.startButton.disabled ? 0 : -1;
-		if (this.dropdown) this.dropdown.element.tabIndex = tabbable && this.startButton?.disabled ? 0 : -1;
+		if (!this.startButton || !this.dropdown) return;
+		const useDropdown = this.startButton.disabled || this.dropdown.element.matches(':focus');
+		this.startButton.tabIndex = tabbable && !useDropdown ? 0 : -1;
+		this.dropdown.element.tabIndex = tabbable && useDropdown && !this.dropdown.element.disabled ? 0 : -1;
 	}
 
 	private configurationActions(): IAction[] {
@@ -130,8 +140,10 @@ export class StartDebugActionViewItem extends ActionViewItem {
 		const label = selected ? this.configurationLabel(selected) : localize('debug.noConfigurations', 'No debug configurations');
 		this.label.textContent = label;
 		this.dropdown.element.setAttribute('aria-label', localize('debug.configurationSelected', 'Debug configuration: {0}', label));
+		const wasEnabled = this.isEnabled();
 		this.dropdown.setEnabled(selected !== undefined);
 		this.startButton.disabled = !selected || this.debug.session?.state === 'starting';
 		this.setTabbable(this.tabbable);
+		if (wasEnabled !== this.isEnabled()) this.enabledChanged.fire();
 	}
 }

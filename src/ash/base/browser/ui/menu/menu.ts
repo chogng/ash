@@ -683,7 +683,12 @@ export class Menu extends ActionBar {
 	get scrollOffset(): number { return this.domNode.scrollTop; }
 
 	constructor(container: HTMLElement, actions: readonly IAction[], private readonly options: IMenuOptions, private readonly styles: IMenuStyles) {
-		super(container, { ariaRole: 'menu', orientation: 'vertical', actionRunner: options.actionRunner });
+		super(container, {
+			ariaRole: 'menu', ariaLabel: options.ariaLabel, orientation: 'vertical',
+			context: options.context, actionRunner: options.actionRunner,
+			// Menu rows handle activation together with submenus, shortcuts and inline actions.
+			triggerKeys: { keys: [], keyDown: true },
+		});
 		const element = this.domNode;
 		element.classList.add('ash-menu');
 		element.classList.toggle('ash-menu-content-width', options.width === 'content');
@@ -692,8 +697,6 @@ export class Menu extends ActionBar {
 		element.classList.toggle('ash-menu-no-icons', options.iconPlacement === 'none');
 		if (options.className) element.classList.add(...options.className.split(/\s+/).filter(Boolean));
 		element.tabIndex = -1;
-		if (options.ariaLabel) this.setAriaLabel(options.ariaLabel);
-		this.context = options.context;
 		const colors = {
 			'--ash-menu-style-foreground-color': styles.foregroundColor,
 			'--ash-menu-style-background-color': styles.backgroundColor,
@@ -736,7 +739,7 @@ export class Menu extends ActionBar {
 		this.push(actions.filter(action => !options.submenuIds?.has(action.id)));
 		this._register(addDisposableListener(element, 'focusin', (event) => {
 			const entry = this.findEntry(event.target);
-			if (entry?.action.enabled) this.setFocusedEntry(entry);
+			if (entry && this.isFocusable(entry)) this.setFocusedEntry(entry);
 		}));
 		this._register(addDisposableListener(element, 'focusout', (event) => {
 			if (isNode(event.relatedTarget) && this.contains(event.relatedTarget)) return;
@@ -772,10 +775,11 @@ export class Menu extends ActionBar {
 	private hoverEntry(entry: MenuEntry | undefined): void {
 		const active = getActiveElement(this.domNode.ownerDocument);
 		const changed = entry !== this.focusedEntry;
-		if (!changed && entry?.action.enabled && active === this.domNode) return;
+		const focusable = entry && this.isFocusable(entry);
+		if (!changed && focusable && active === this.domNode) return;
 		// Keep DOM focus on the menu during pointer navigation.
-		this.setFocusedEntry(entry?.action.enabled ? entry : undefined, active !== this.domNode);
-		if (!entry?.action.enabled) return;
+		this.setFocusedEntry(focusable ? entry : undefined, active !== this.domNode);
+		if (!focusable) return;
 		const expanded = this.submenus.find(item => item.isExpanded);
 		if (expanded && expanded !== entry.item && entry.item instanceof SubmenuMenuActionViewItem) {
 			entry.item.open(false);
@@ -837,7 +841,7 @@ export class Menu extends ActionBar {
 		if (event.isComposing || event.defaultPrevented || isModifierKey(event)) return;
 		// Resume keyboard navigation at the row under the pointer.
 		const entry = event.target === element ? this.focusedEntry : this.findEntry(event.target);
-		if (event.target === element && entry?.action.enabled) entry.item.focus();
+		if (event.target === element && entry && this.isFocusable(entry)) entry.item.focus();
 		element.classList.remove('pointer-navigation');
 		let handled = true;
 		switch (event.key) {
@@ -882,7 +886,7 @@ export class Menu extends ActionBar {
 				this.cancel();
 				break;
 			default: {
-				const matches = this.entries.filter(entry => entry.action.enabled && entry.item instanceof MenuButtonActionViewItem
+				const matches = this.entries.filter(entry => this.isFocusable(entry) && entry.item instanceof MenuButtonActionViewItem
 					&& entry.item.matchesShortcut(event));
 				if (event.ctrlKey || event.metaKey || matches.length === 0) { handled = false; break; }
 				if (matches.length === 1) {
@@ -906,7 +910,7 @@ export class Menu extends ActionBar {
 	public override focus(target: boolean | number = true, options?: FocusOptions): void {
 		if (typeof target === 'number') {
 			const entry = this.entries[target];
-			if (entry?.action.enabled) {
+			if (entry && this.isFocusable(entry)) {
 				// A host such as a searchable action list can return focus directly to a row.
 				this.domNode.classList.remove('pointer-navigation');
 				entry.item.focus();
@@ -922,7 +926,7 @@ export class Menu extends ActionBar {
 
 	focusFirst(): void {
 		this.domNode.classList.remove('pointer-navigation');
-		const first = this.entries.find(entry => entry.action.enabled);
+		const first = this.entries.find(entry => this.isFocusable(entry));
 		if (first) first.item.focus();
 		else this.domNode.focus();
 	}
@@ -931,8 +935,12 @@ export class Menu extends ActionBar {
 		this.activate(this.entries[index]);
 	}
 
-	override pull(index: number): void {
+	protected override removeEntry(index: number): void {
 		if (this.entries[index] === this.focusedEntry) this.setFocusedEntry(undefined);
+		super.removeEntry(index);
+	}
+
+	override pull(index: number): void {
 		super.pull(index);
 		this.updateIconColumn();
 	}
@@ -1010,7 +1018,7 @@ export class Menu extends ActionBar {
 	}
 
 	private activate(entry: MenuEntry | undefined, event?: KeyboardEvent): void {
-		if (!entry?.action.enabled) return;
+		if (!entry || !this.isFocusable(entry)) return;
 		if (entry.item instanceof MenuButtonActionViewItem) entry.item.runAction(event);
 		// A custom row of inline controls has no default action on its caption.
 		else if (entry.container.classList.contains('has-inline-actions')) entry.container.querySelector<HTMLButtonElement>('button:focus')?.click();

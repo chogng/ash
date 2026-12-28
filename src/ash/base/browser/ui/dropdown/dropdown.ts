@@ -219,6 +219,8 @@ export class DropdownMenu extends Disposable {
 		this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
 		this._register(addDisposableListener(button, 'keydown', event => {
 			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+			// Vertical toolbars use these keys to navigate between triggers.
+			if (button.closest('[role="toolbar"]')?.getAttribute('aria-orientation') === 'vertical') return;
 			stopEvent(event);
 			this.show(true);
 		}));

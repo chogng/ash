@@ -36,13 +36,16 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 	private readonly dropdownVisibilityListener = this._register(new MutableDisposable());
 	private readonly dropdownRenderStore = this._register(new MutableDisposable<DisposableStore>());
 	private readonly changeDropdownVisibilityEmitter = this._register(new Emitter<boolean>());
-	readonly onDidChangeDropdownVisibility = this.changeDropdownVisibilityEmitter.event;
+	override readonly onDidChangeDropdownVisibility = this.changeDropdownVisibilityEmitter.event;
+	private readonly enabledChanged = this._register(new Emitter<void>());
+	override readonly onDidChangeEnabled = this.enabledChanged.event;
 	private readonly contextMenuProvider: IContextMenuProvider;
 	private readonly viewItemOptions: IDropdownWithPrimaryActionViewItemOptions;
 	protected primaryButton: HTMLButtonElement | undefined;
 	private dropdownButton: HTMLButtonElement | undefined;
 	private dropdownContainer: HTMLElement | undefined;
 	private dropdownVisible = false;
+	private tabbable = true;
 
 	override get actionRunner(): IActionRunner | undefined {
 		return super.actionRunner;
@@ -112,11 +115,15 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 		this.renderDropdownItem();
 
 		container.append(primaryContainer, dropdownContainer);
+		if (!this.viewItemOptions.primaryButton) {
+			this._register(addDisposableListener(container, 'focusin', () => this.setTabbable(this.tabbable)));
+		}
 		this._register(this.onDidChangeDropdownVisibility((visible) => {
 			container.classList.toggle('active', visible);
 		}));
 
 		this._register(addDisposableListener(primaryButton, 'keydown', (event) => {
+			if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 			const dropdownButton = this.dropdownButton;
 			if (!dropdownButton || dropdownButton.disabled) return;
 			if (this.viewItemOptions.openMenuOnVerticalArrows && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -126,10 +133,13 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 			}
 			if (event.key !== 'ArrowRight' || this.viewItemOptions.primaryButton) return;
 			stopEvent(event);
-			primaryButton.tabIndex = -1;
-			dropdownButton.tabIndex = 0;
 			dropdownButton.focus();
 		}));
+	}
+
+	override isEnabled(): boolean {
+		const primaryEnabled = this.primaryButton ? !this.primaryButton.disabled : this.action.enabled;
+		return primaryEnabled || this.dropdownItem.value?.isEnabled() === true;
 	}
 
 	override focus(fromRight = false): void {
@@ -140,13 +150,14 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 		this.primaryButton?.focus();
 	}
 
-	blur(): void {
+	override blur(): void {
 		this.primaryButton?.blur();
 		this.dropdownButton?.blur();
 	}
 
 	override setTabbable(tabbable: boolean): void {
-		const useDropdown = this.primaryButton?.disabled === true || !!this.dropdownButton && this.dropdownButton === this.dropdownButton.ownerDocument.activeElement;
+		this.tabbable = tabbable;
+		const useDropdown = this.primaryButton?.disabled === true || (!this.dropdownButton?.disabled && this.dropdownButton?.matches(':focus') === true);
 		this.primaryItem?.setTabbable(tabbable && !useDropdown);
 		this.dropdownItem.value?.setTabbable(tabbable && useDropdown && !this.dropdownButton?.disabled);
 	}
@@ -158,13 +169,14 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 	update(dropdownAction: IAction, dropdownActions: DropdownMenuActions): void {
 		this.setDropdownItem(dropdownAction, dropdownActions);
 		if (this.dropdownContainer) this.renderDropdownItem();
+		this.enabledChanged.fire();
 	}
 
 	showDropdown(): void {
 		this.dropdownItem.value?.show();
 	}
 
-	hideDropdown(): void {
+	override hideDropdown(): void {
 		this.dropdownItem.value?.hide();
 	}
 
@@ -203,12 +215,16 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 		item.setTabbable(false);
 
 		const renderStore = new DisposableStore();
+		if (item.action.onDidChange) {
+			renderStore.add(item.action.onDidChange(event => {
+				if (!event || event.enabled !== undefined) this.enabledChanged.fire();
+			}));
+		}
 		renderStore.add(addDisposableListener(dropdownButton, 'keydown', (event) => {
+			if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 			const primaryButton = this.primaryButton;
 			if (event.key !== 'ArrowLeft' || !primaryButton || primaryButton.disabled) return;
 			stopEvent(event);
-			dropdownButton.tabIndex = -1;
-			if (!this.viewItemOptions.primaryButton) primaryButton.tabIndex = 0;
 			primaryButton.focus();
 		}));
 		if (this.viewItemOptions.buttonPresentation === 'primary') {

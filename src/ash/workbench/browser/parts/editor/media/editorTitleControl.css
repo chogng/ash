@@ -180,6 +180,20 @@
 	align-self: center;
 }
 
+/* The strip already provides the gap between the last action and Add Tab. */
+.ash-editor-tab-strip:has(> .ash-editor-add-tab:not(.empty))
+	.ash-tab-list-menu
+	> .ash-tab-list-bar {
+	padding-inline-end: 0;
+}
+
+/* Keep measuring the space available to the row after tabs leave the layout. */
+.ash-editor-tab-strip-hosted:has(.ash-tab-list-menu .ash-overflow-action),
+.ash-editor-tab-strip
+	> .ash-editor-tabs-control:has(.ash-tab-list-menu .ash-overflow-action) {
+	flex: 1 1 0;
+}
+
 .ash-editor-tab-strip
 	> .ash-editor-tabs-control
 	.ash-tab-list

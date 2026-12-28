@@ -166,8 +166,7 @@
 	flex: 0 0 auto;
 	min-width: 0;
 	align-self: stretch;
-	overflow: auto hidden;
-	scrollbar-width: none;
+	overflow: clip;
 	container-type: inline-size;
 }
 

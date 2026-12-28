@@ -4,6 +4,7 @@ import './media/activityBarPart.css';
 import { addDisposableListener, closestAcrossShadowRoots, getComposedEventTarget, h, isElement } from '../../../../base/browser/dom.js';
 import { parse } from '../../../../base/common/json.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { combinedDisposable, Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
@@ -124,6 +125,9 @@ export class ActivityBar extends Disposable {
 				},
 				onDragEnd: () => { this.draggedActionId = undefined; },
 			},
+		}));
+		this._register(this.navigation.onDidRun(({ error }) => {
+			if (error !== undefined) onUnexpectedError(error);
 		}));
 		this.navigation.domNode.classList.add('ash-sessions-navigation', 'ash-activity-bar-navigation');
 		const updateActions = (): void => {

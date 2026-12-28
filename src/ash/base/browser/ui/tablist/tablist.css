@@ -3,22 +3,47 @@
 	height: 100%;
 }
 
+.ash-tab-list-menu {
+	min-width: 0;
+	overflow: clip;
+}
+
+.ash-tab-list .ash-tab[hidden] {
+	display: none;
+}
+
+.ash-tab-list-menu .ash-overflow-action {
+	flex: none;
+	align-self: center;
+}
+
+.ash-tab-list-menu .ash-overflow-action > .ash-button {
+	--ash-button-icon-size: var(--ash-tab-height);
+	--ash-button-icon-font-size: var(--ash-toolbar-icon-font-size);
+	width: var(--ash-button-icon-size);
+	height: var(--ash-button-icon-size);
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+	border: 0;
+}
+
 .ash-tab-list-scroll-content,
-.ash-tab-list-scroll-content > .ash-action-bar {
+.ash-tab-list-bar {
 	height: 100%;
 }
 
-.ash-tab-list-scroll-content > .ash-action-bar {
+.ash-tab-list-bar {
 	width: max-content;
 }
 
 /* The trailing whitespace remains a native drop target after the last tab. */
-.ash-tab-list-scroll-content > .ash-action-bar.ash-action-bar-dnd.horizontal {
+.ash-tab-list-bar.ash-action-bar-dnd.horizontal {
 	box-sizing: border-box;
 	min-width: 100%;
 }
 
-.ash-tab-list-inset .ash-tab-list-scroll-content > .ash-action-bar {
+.ash-tab-list-inset .ash-tab-list-bar {
 	padding: 0 var(--ash-tabList-contentInset);
 	padding-inline-start: var(
 		--ash-tab-list-padding-start,
@@ -30,7 +55,7 @@
 	height: var(--ash-tab-height);
 }
 
-.ash-tab-list-scroll-content > .ash-action-bar.vertical {
+.ash-tab-list-bar.vertical {
 	width: 100%;
 	height: max-content;
 }
@@ -57,21 +82,7 @@
 	cursor: grabbing;
 }
 
-/* Keep the visual gap inside a tab's native drop hit area. */
-.ash-tab-list-scroll-content
-	> .ash-action-bar.ash-action-bar-dnd.horizontal
-	> .ash-tab:not(:last-child)::after {
-	position: absolute;
-	top: 0;
-	left: 100%;
-	width: var(--ash-actionBar-gap);
-	height: 100%;
-	content: "";
-	pointer-events: auto;
-}
-
-.ash-tab-list-scroll-content
-	> .ash-action-bar.ash-action-bar-dnd.vertical
+.ash-tab-list-bar.ash-action-bar-dnd.vertical
 	> .ash-tab:not(:last-child)::after {
 	position: absolute;
 	top: 100%;
@@ -80,26 +91,6 @@
 	height: var(--ash-actionBar-gap);
 	content: "";
 	pointer-events: auto;
-}
-
-.ash-tab.ash-dnd-drop-before::before,
-.ash-tab.ash-dnd-drop-after::before {
-	position: absolute;
-	top: 0;
-	z-index: 1;
-	width: 2px;
-	height: 100%;
-	content: "";
-	pointer-events: none;
-	background: var(--ash-focusBorder);
-}
-
-.ash-tab.ash-dnd-drop-before::before {
-	left: -2px;
-}
-
-.ash-tab.ash-dnd-drop-after::before {
-	right: -2px;
 }
 
 /* Keep boundary markers visible at both clipped scroll edges. */
@@ -199,8 +190,8 @@
 
 .ash-tab-list-sizing-shrink .ash-tab-list-scroll-content,
 .ash-tab-list-sizing-fixed .ash-tab-list-scroll-content,
-.ash-tab-list-sizing-shrink .ash-tab-list-scroll-content > .ash-action-bar,
-.ash-tab-list-sizing-fixed .ash-tab-list-scroll-content > .ash-action-bar {
+.ash-tab-list-sizing-shrink .ash-tab-list-bar,
+.ash-tab-list-sizing-fixed .ash-tab-list-bar {
 	box-sizing: border-box;
 	width: 100%;
 }
@@ -362,7 +353,17 @@
 		}
 	}
 
-	&:not(:hover, :focus-within, [data-state]) > .ash-tab-actions {
+	/* The open overflow menu exposes close actions for visible and hidden tabs together. */
+	&:not(
+			:hover,
+			:focus-within,
+			[data-state],
+			.ash-tab-list-sizing-fit:has(
+					.ash-overflow-action > [aria-expanded="true"]
+				)
+				.checked
+		)
+		> .ash-tab-actions {
 		visibility: hidden;
 
 		> .ash-tab-close-action {

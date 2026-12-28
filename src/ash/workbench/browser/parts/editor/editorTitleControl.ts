@@ -207,6 +207,8 @@ export class EditorTitleControl extends Disposable {
 			if (item === activeTab) {
 				// Shrink and fixed sizing modes already declare their minimum usable tab width.
 				width += parseFloat(ownerWindow.getComputedStyle(item).minWidth) || bounds.width;
+				// Reserve the square overflow action even while the wider local row fits all tabs.
+				if (this.viewOptions.tabOverflow === 'menu' && this.editors.length > 1) width += bounds.height + gap;
 			} else {
 				width += item === label ? Math.max(bounds.width, item.scrollWidth) : bounds.width;
 			}
@@ -304,7 +306,7 @@ export class EditorTitleControl extends Disposable {
 
 	private registerAddTabDropTarget(element: HTMLElement): void {
 		const clearFeedback = (): void => { element.classList.remove(DndCssClasses.DropBefore); };
-		// Add Tab sits outside the scrollable tab list but shares its end insertion point.
+		// Add Tab sits outside the tab list but shares its end insertion point.
 		this._register(new DragAndDropObserver(element, {
 			onDragOver: event => {
 				const local = this.delegate.isDragging();

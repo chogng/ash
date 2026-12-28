@@ -71,6 +71,7 @@ export class GlobalCompositeBar extends Disposable {
 			actionViewItemOptions: { buttonStyles: defaultButtonStyles },
 			ariaLabel: this.label('workbench.activityBarGlobalActions', 'Activity Bar global actions'),
 			orientation: 'vertical',
+			preventLoopNavigation: true,
 			actionViewItemProvider: (action, options) => this.createActionViewItem(action, options, {
 				position: () => getActivityHoverPosition(ActivityBarPosition.DEFAULT, this.configurationService.getValue<SideBarLocation>(WorkbenchConfiguration.sideBarLocation)),
 			}),
@@ -132,6 +133,10 @@ export class GlobalCompositeBar extends Disposable {
 		if (state.revision < this.accountRevision) return;
 		this.accountRevision = state.revision;
 		this.accounts = state.accounts;
+	}
+
+	focus(): void {
+		this.actionBar.focus(true);
 	}
 
 	private renderActions(): void {

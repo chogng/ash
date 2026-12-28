@@ -77,6 +77,7 @@ export class SidebarPart extends PaneCompositePart {
 			compositeBarVisible: options.compositeBarVisible,
 			compositeBarContextMenuProvider: options.compositeBarContextMenuProvider,
 			compositeBarOrientation: 'vertical',
+			compositeBarPreventLoopNavigation: true,
 			titleActions: options.titleActions,
 		}, themeService, storageService, activityService, instantiationService);
 		this.domNode.classList.add('ash-sidebar-part');

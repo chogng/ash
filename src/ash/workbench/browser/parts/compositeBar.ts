@@ -4,7 +4,9 @@ import { IActivityService, NumberBadge } from '../../services/activity/common/ac
 import type { IContextMenuDelegate, IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import type { ActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ActionBar, type ActionBarDropPosition, type ActionBarOrientation } from '../../../base/browser/ui/actionbar/actionbar.js';
+import { getTabOverflow, type TabOverflowSizes } from '../../../base/browser/ui/actionbar/overflow.js';
 import { Separator, type IAction } from '../../../base/common/actions.js';
+import { arraysEqual } from '../../../base/common/arrays.js';
 import { onUnexpectedError } from '../../../base/common/errors.js';
 import type { IComposite } from '../../common/composite.js';
 import { Disposable, DisposableMap, type IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
@@ -31,6 +33,7 @@ export interface ICompositeBarOptions {
 	readonly overflowActionSize: number;
 	readonly presentation?: CompositeBarPresentation;
 	readonly orientation?: ActionBarOrientation;
+	readonly preventLoopNavigation?: boolean;
 	/** Host-owned menu surface used to reveal label tabs that do not fit. */
 	readonly contextMenuProvider?: IContextMenuProvider;
 	readonly storageService?: IStorageService;
@@ -73,7 +76,7 @@ export class CompositeBar extends Disposable {
 	private actionBarInsetWidth = 0;
 	private actionBarItemGap = 0;
 	private renderedContainerIds: readonly string[] = [];
-	private overflowingContainerIds = new Set<string>();
+	private overflowingContainerIds: readonly string[] = [];
 	private draggedCompositeId: string | undefined;
 	private restoringOrder = false;
 	private _activeCompositeId: string | undefined;
@@ -90,8 +93,8 @@ export class CompositeBar extends Disposable {
 		this.activityHoverOptions = options.activityHoverOptions;
 		this.viewDescriptorService = options.viewDescriptorService;
 		this.localizationService = options.localizationService;
-		this.overflowAction = new CompositeOverflowActivityAction(localize(this.localizationService, { bundle: 'ash.regions', key: 'additionalViews' }, 'Additional views'));
 		this.location = options.location;
+		this.overflowAction = this._register(new CompositeOverflowActivityAction(this.location, this.localizationService));
 		this.orientation = options.orientation ?? 'horizontal';
 		this.contextMenuProvider = options.contextMenuProvider;
 		this.storageService = this.orientation === 'vertical' ? options.storageService : undefined;
@@ -111,18 +114,15 @@ export class CompositeBar extends Disposable {
 			actionViewItemOptions: { buttonStyles: defaultButtonStyles },
 			ariaLabel: options.ariaLabel,
 			ariaRole: 'tablist',
+			triggerKeys: { keyDown: true },
 			orientation: options.orientation,
+			preventLoopNavigation: options.preventLoopNavigation,
 			actionViewItemProvider: (action): ActionViewItem => {
 				if (action instanceof CompositeBarAction) {
 					return new CompositeActionViewItem(action, { hoverOptions: this.activityHoverOptions });
 				}
 				if (action instanceof CompositeOverflowActivityAction) {
-					return new CompositeOverflowActivityActionViewItem(
-						action,
-						() => this.createOverflowActions(),
-						this.contextMenuProvider!,
-						this.activityHoverOptions,
-					);
+					return new CompositeOverflowActivityActionViewItem(action, this.contextMenuProvider!, this.activityHoverOptions, () => this.getOverflowingComposites());
 				}
 				throw new TypeError(`Unsupported CompositeBar action: ${action.id}`);
 			},
@@ -186,6 +186,10 @@ export class CompositeBar extends Disposable {
 		return this._activeCompositeId;
 	}
 
+	focusLast(): void {
+		this.actionBar.focusLast();
+	}
+
 	setAriaLabel(label: string): void {
 		this.domNode.setAttribute('aria-label', label);
 		this.actionBar.domNode.setAttribute('aria-label', label);
@@ -239,7 +243,7 @@ export class CompositeBar extends Disposable {
 		if ((previousId && this.hiddenContainerIds.has(previousId)) || (compositeId && this.hiddenContainerIds.has(compositeId))) {
 			this.render();
 		} else {
-			if (this.overflowingContainerIds.size > 0) this.layout();
+			if (this.overflowingContainerIds.length > 0) this.layout();
 			if (compositeId && this.renderedContainerIds.includes(compositeId)) this.actionBar.setTabStop(compositeId);
 		}
 	}
@@ -282,46 +286,20 @@ export class CompositeBar extends Disposable {
 		});
 	}
 
-	/** Reconciles visible label tabs with the width assigned by the hosting Part. */
+	/** Reconcile the switcher with the space allocated by its host. */
 	layout(): void {
-		if (!this.overflowEnabled) return;
-		if (this.orientation === 'vertical') {
-			this.layoutVertical();
-			return;
-		}
-		if (!this.measureTabWidths()) return;
-		const availableWidth = this.domNode.clientWidth;
-		if (availableWidth <= 0) return;
-
-		const visibleContainers = this.visibleContainersForWidth(availableWidth, this.overflowActionSize + this.actionBarItemGap);
-		const visibleContainerIds = visibleContainers.map((container) => container.id);
-		const overflowingContainerIds = new Set(this.displayedContainers
-			.filter((container) => !visibleContainerIds.includes(container.id))
-			.map((container) => container.id));
-		const overflowChanged = !sameIds([...this.overflowingContainerIds], [...overflowingContainerIds]);
-		this.setOverflowingContainerIds(overflowingContainerIds);
-		if (!sameIds(this.renderedContainerIds, visibleContainerIds) || overflowChanged) {
-			this.renderTabs(visibleContainers);
-		}
+		if (!this.overflowEnabled || !this.displayedContainers.length) return;
+		const sizes = this.computeSizes();
+		if (sizes) this.updateCompositeSwitcher(sizes);
 	}
 
-	private layoutVertical(): void {
-		const availableHeight = this.domNode.clientHeight;
-		if (availableHeight <= 0 || this.displayedContainers.length === 0) return;
-		const firstItem = this.actionBar.domNode.querySelector<HTMLElement>(':scope > .ash-composite-bar-item');
-		if (!firstItem) return;
-		const itemHeight = firstItem.getBoundingClientRect().height;
-		if (itemHeight <= 0) return;
-		const gap = Number.parseFloat(getComputedStyle(this.actionBar.domNode).rowGap) || 0;
-		const fit = Math.floor((availableHeight + gap) / (itemHeight + gap));
-		const visibleCount = fit >= this.displayedContainers.length ? this.displayedContainers.length : Math.max(0, fit - 1);
-		const visible = this.displayedContainers.slice(0, visibleCount);
-		const active = this.displayedContainers.find(container => container.id === this._activeCompositeId);
-		if (active && visibleCount > 0 && !visible.includes(active)) visible[visible.length - 1] = active;
-		const visibleIds = new Set(visible.map(container => container.id));
-		const overflowingIds = new Set(this.displayedContainers.filter(container => !visibleIds.has(container.id)).map(container => container.id));
-		if (sameIds(this.renderedContainerIds, visible.map(container => container.id)) && sameIds([...this.overflowingContainerIds], [...overflowingIds])) return;
-		this.setOverflowingContainerIds(overflowingIds);
+	private updateCompositeSwitcher(sizes: TabOverflowSizes<IViewContainerDescriptor>): void {
+		const { visible, hidden } = getTabOverflow(this.displayedContainers, {
+			...sizes,
+			active: this.displayedContainers.find(container => container.id === this._activeCompositeId),
+		});
+		const overflowChanged = this.setOverflowingContainerIds(hidden.map(container => container.id));
+		if (!overflowChanged && arraysEqual(this.renderedContainerIds, visible.map(container => container.id))) return;
 		this.renderTabs(visible);
 	}
 
@@ -350,7 +328,7 @@ export class CompositeBar extends Disposable {
 			this._activeCompositeId = undefined;
 		}
 		this.tabWidths.clear();
-		this.setOverflowingContainerIds(new Set());
+		this.setOverflowingContainerIds([]);
 		this.renderTabs(this.displayedContainers);
 		this.layout();
 	}
@@ -370,7 +348,7 @@ export class CompositeBar extends Disposable {
 
 	private renderTabs(containers: readonly IViewContainerDescriptor[]): void {
 		this.renderedContainerIds = containers.map((container) => container.id);
-		const showOverflow = this.overflowEnabled && this.overflowingContainerIds.size > 0;
+		const showOverflow = this.overflowEnabled && this.overflowingContainerIds.length > 0;
 		this.actionBar.setActions([
 			...containers.map((container) => {
 				const label = localize(this.localizationService, container.localizationKey, container.title);
@@ -406,8 +384,21 @@ export class CompositeBar extends Disposable {
 		}
 	}
 
-	private measureTabWidths(): boolean {
+	private computeSizes(): TabOverflowSizes<IViewContainerDescriptor> | undefined {
 		const actionBar = this.actionBar.domNode;
+		if (this.orientation === 'vertical') {
+			const available = this.domNode.clientHeight;
+			if (available <= 0) return undefined;
+			// Activity icons and the overflow button occupy equally sized slots, including in compact mode.
+			const height = actionBar.firstElementChild?.getBoundingClientRect().height;
+			if (!height) return undefined;
+			const gap = Number.parseFloat(getWindow(actionBar).getComputedStyle(actionBar).rowGap) || 0;
+			return { available, gap, sizeOf: () => height, overflowSize: height };
+		}
+
+		const available = this.domNode.clientWidth;
+		if (available <= 0) return undefined;
+		// Keep widths for items removed from the bar, so a wider layout can restore them.
 		const tabs = [...actionBar.querySelectorAll<HTMLElement>(':scope > .ash-composite-bar-destination')];
 		const tabBounds: DOMRect[] = [];
 		let totalTabWidth = 0;
@@ -415,7 +406,7 @@ export class CompositeBar extends Disposable {
 			const id = tab.dataset.actionId;
 			const bounds = tab.getBoundingClientRect();
 			const width = bounds.width;
-			if (!id || width <= 0) return false;
+			if (!id || width <= 0) return undefined;
 			this.tabWidths.set(id, width);
 			tabBounds.push(bounds);
 			totalTabWidth += width;
@@ -430,55 +421,17 @@ export class CompositeBar extends Disposable {
 				this.actionBarItemGap = Math.max(0, (itemSpan - totalTabWidth) / (tabBounds.length - 1));
 			}
 		}
-		if (!this.displayedContainers.every((container) => this.tabWidths.has(container.id))) {
-			return false;
-		}
-		return true;
+		if (!this.displayedContainers.every(container => this.tabWidths.has(container.id))) return undefined;
+		return {
+			available: available - this.actionBarInsetWidth,
+			gap: this.actionBarItemGap,
+			sizeOf: container => this.tabWidths.get(container.id)!,
+			overflowSize: this.overflowActionSize,
+		};
 	}
 
-	private visibleContainersForWidth(availableWidth: number, overflowWidth: number): readonly IViewContainerDescriptor[] {
-		const totalWidth = this.containersWidth(this.displayedContainers);
-		if (totalWidth <= availableWidth) return this.displayedContainers;
-
-		const widthLimit = Math.max(0, availableWidth - overflowWidth);
-		const visible: IViewContainerDescriptor[] = [];
-		for (const container of this.displayedContainers) {
-			if (this.containersWidth([...visible, container]) > widthLimit) break;
-			visible.push(container);
-		}
-
-		const activeCompositeId = this._activeCompositeId;
-		if (activeCompositeId && !visible.some((container) => container.id === activeCompositeId)) {
-			const activeContainer = this.displayedContainers.find((container) => container.id === activeCompositeId);
-			if (activeContainer) {
-				while (visible.length > 0 && this.containersWidth([...visible, activeContainer]) > widthLimit) visible.pop();
-				if (this.containersWidth([...visible, activeContainer]) <= widthLimit) visible.push(activeContainer);
-			}
-		}
-		return visible;
-	}
-
-	private containersWidth(containers: readonly IViewContainerDescriptor[]): number {
-		return this.actionBarInsetWidth + containers.reduce(
-			(total, container, index) => total + this.tabWidths.get(container.id)! + (index > 0 ? this.actionBarItemGap : 0),
-			0,
-		);
-	}
-
-	private createOverflowActions(): readonly IAction[] {
-		return this.displayedContainers
-			.filter((container) => this.overflowingContainerIds.has(container.id))
-			.map((container) => {
-				const label = localize(this.localizationService, container.localizationKey, container.title);
-				return {
-					id: `ash.compositeBar.open.${this.location}.${encodeURIComponent(container.id)}`,
-					label,
-					tooltip: label,
-					enabled: true,
-					checked: container.id === this._activeCompositeId,
-					run: () => this.openComposite(container.id),
-				};
-			});
+	private getOverflowingComposites(): readonly CompositeBarAction[] {
+		return this.overflowingContainerIds.map(id => this.compositeActions.get(id)!);
 	}
 
 	private createContextMenuActions(containerId: string | undefined, transform?: (actions: readonly IAction[], compositeId: string) => readonly IAction[]): readonly IAction[] {
@@ -578,14 +531,12 @@ export class CompositeBar extends Disposable {
 		}
 	}
 
-	private setOverflowingContainerIds(ids: Set<string>): void {
-		if (sameIds([...this.overflowingContainerIds], [...ids])) return;
+	private setOverflowingContainerIds(ids: readonly string[]): boolean {
+		if (arraysEqual(this.overflowingContainerIds, ids)) return false;
+		this.actionBar.hideDropdown();
 		this.overflowingContainerIds = ids;
+		return true;
 	}
-}
-
-function sameIds(left: readonly string[], right: readonly string[]): boolean {
-	return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
 export function compositeTabId(

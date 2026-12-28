@@ -25,7 +25,8 @@ suite('TabList incremental updates', () => {
 				onActivate: () => { },
 			});
 			const items = [tab('first'), tab('second'), tab('third')];
-			const viewport = tabs.scrollableElement;
+			assert.ok(tabs.scrollable);
+			const viewport = tabs.scrollable.scrollableElement;
 			installMetrics(viewport, { width: 100, height: 24, scrollWidth: 300, scrollHeight: 24 });
 			viewport.getBoundingClientRect = () => rect(0, 0, 100, 24);
 			tabs.setTabs(items, 'first');
@@ -727,7 +728,8 @@ test('TabList coalesces geometry reads and reveals the latest selection in a fra
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		using tabs = new TabList(dom.window.document.body, { ariaLabel: 'Editors', onActivate: () => { } });
-		const viewport = tabs.scrollableElement;
+		assert.ok(tabs.scrollable);
+		const viewport = tabs.scrollable.scrollableElement;
 		installMetrics(viewport, { width: 100, height: 24, scrollWidth: 300, scrollHeight: 24 });
 		let reads = 0;
 		Object.defineProperty(viewport, 'clientWidth', {

@@ -6,13 +6,58 @@ import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { h } from '../../../../base/browser/dom.js';
 import { Event } from '../../../../base/common/event.js';
-import { ActionRunner, Separator } from '../../../../base/common/actions.js';
+import { Action, ActionRunner, Separator } from '../../../../base/common/actions.js';
 import type { INotificationService } from '../../../notification/common/notification.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { DropdownWithPrimaryActionViewItem } from '../../browser/dropdownWithPrimaryActionViewItem.js';
+import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 
 suite('Toolbar open menu refreshes', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('a split action accepts focus at either edge and keeps its enabled half reachable', () => {
+		const dom = new JSDOM('<body></body>');
+		try {
+			using primary = new Action('new', 'New');
+			using dropdown = new Action('profiles', 'Profiles');
+			using bar = new ActionBar(dom.window.document.body, {
+				actions: [testAction('before'), primary, testAction('after')],
+				actionViewItemProvider: item => item === primary ? new DropdownWithPrimaryActionViewItem(
+					primary, dropdown, [testAction('cmd')], { showContextMenu() { } }) : undefined,
+			});
+			const [before, main, more, after] = bar.domNode.querySelectorAll('button');
+			const press = (key: string, target: HTMLButtonElement) => {
+				dom.window.document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+				assert.equal(dom.window.document.activeElement, target);
+				assert.deepEqual([...bar.domNode.querySelectorAll('button[tabindex="0"]')], [target]);
+			};
+			bar.focus(2);
+			press('ArrowLeft', more!);
+			press('ArrowLeft', main!);
+			press('ArrowLeft', before!);
+			press('ArrowRight', main!);
+			press('ArrowRight', more!);
+			press('ArrowRight', after!);
+			primary.enabled = false;
+			press('ArrowLeft', more!);
+			press('ArrowLeft', before!);
+			press('ArrowRight', more!);
+			press('ArrowRight', after!);
+			dropdown.enabled = false;
+			press('ArrowLeft', before!);
+			primary.enabled = true;
+			press('ArrowRight', main!);
+			press('ArrowRight', after!);
+			bar.focus(1);
+			dropdown.enabled = true;
+			primary.enabled = false;
+			assert.equal(main!.tabIndex, -1);
+			assert.equal(more!.tabIndex, 0);
+			dropdown.enabled = false;
+			assert.equal(more!.tabIndex, -1);
+			assert.equal(before!.tabIndex, 0);
+		} finally { dom.window.close(); }
+	});
 
 	test('vertical arrows open a split menu from the primary button only when requested', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');

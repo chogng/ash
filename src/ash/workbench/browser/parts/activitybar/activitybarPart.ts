@@ -2,7 +2,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import './media/activitybarpart.css';
 import './media/activityaction.css';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, h, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { CompositeBar } from '../compositeBar.js';
@@ -29,7 +29,7 @@ export class ActivitybarPart extends Part {
 	constructor(
 		container: HTMLElement,
 		private readonly compositeBar: CompositeBar,
-		private readonly globalCompositeBar: Pick<GlobalCompositeBar, 'domNode' | 'getContextMenuActions'>,
+		private readonly globalCompositeBar: Pick<GlobalCompositeBar, 'domNode' | 'focus' | 'getContextMenuActions'>,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IMenuService private readonly menuService: IMenuService,
 		@IThemeService themeService: IThemeService,
@@ -59,7 +59,20 @@ export class ActivitybarPart extends Part {
 			if (!this.domNode.contains(globalCompositeBar.domNode)) this.showContextMenu(event);
 		}));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
-			if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) this.showContextMenu(event);
+			if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+				this.showContextMenu(event);
+				return;
+			}
+			// Only arrows that reached the edge of a hosted group bubble to the rail.
+			if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isNode(event.target)) return;
+			if (!this.domNode.contains(compositeBar.domNode) || !this.domNode.contains(globalCompositeBar.domNode)) return;
+			if ((event.key === 'ArrowDown' || event.key === 'ArrowRight') && compositeBar.domNode.contains(event.target)) {
+				globalCompositeBar.focus();
+				if (globalCompositeBar.domNode.contains(getActiveElement(this.domNode.ownerDocument))) stopEvent(event);
+			} else if ((event.key === 'ArrowUp' || event.key === 'ArrowLeft') && globalCompositeBar.domNode.contains(event.target)) {
+				compositeBar.focusLast();
+				if (compositeBar.domNode.contains(getActiveElement(this.domNode.ownerDocument))) stopEvent(event);
+			}
 		}));
 		for (const domNode of [compositeBar.domNode, globalCompositeBar.domNode]) {
 			this._register(addDisposableListener(domNode, 'keydown', event => {

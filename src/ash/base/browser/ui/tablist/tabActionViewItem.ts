@@ -55,7 +55,7 @@ export class TabAction<T> implements IAction {
 
 /** Browser representation responsible for one TabList item's DOM and actions. */
 export class TabActionViewItem<T> extends ActionViewItem {
-	private readonly tabAction: TabAction<T>;
+	readonly tabAction: TabAction<T>;
 	private readonly onClose: ((value: T) => void) | undefined;
 	private readonly closeActionIcon: Icon | undefined;
 	private tabElement: HTMLButtonElement | undefined;
@@ -80,6 +80,10 @@ export class TabActionViewItem<T> extends ActionViewItem {
 	get domNode(): HTMLElement {
 		assertDefined(this.container, `TabList item is not rendered: ${this.action.id}`);
 		return this.container;
+	}
+
+	get primaryAction(): IAction | undefined {
+		return this.tabAction.tab.primaryAction ?? this.closeAction;
 	}
 
 	override render(container: HTMLElement): void {
@@ -120,7 +124,7 @@ export class TabActionViewItem<T> extends ActionViewItem {
 			if (this.tabAction.select?.(this.tabAction.tab.value, event)) {
 				return;
 			}
-			this.tabAction.run();
+			this.runActionWithContext();
 		}));
 		if (this.onClose || this.tabAction.select) {
 			tab.setAttribute('aria-keyshortcuts', [this.onClose ? 'Delete' : '', this.tabAction.select ? 'Control+Space Shift+Space' : ''].filter(Boolean).join(' '));
@@ -198,7 +202,7 @@ export class TabActionViewItem<T> extends ActionViewItem {
 		if (this.onClose && !item.primaryAction && (!this.closeAction || previous?.primaryAction || previous?.label !== item.label || previous.closeActionTooltip !== item.closeActionTooltip)) {
 			this.closeAction = closeTabAction(this.tabAction, this.onClose, this.closeActionIcon);
 		}
-		const primaryAction = item.primaryAction ?? this.closeAction;
+		const primaryAction = this.primaryAction;
 		const actions = [...(item.actions?.items ?? []), ...(primaryAction ? [primaryAction] : [])];
 		container.classList.toggle('has-actions', actions.length > 0);
 		const hadActionFocus = this.toolbar.value?.domNode.contains(container.ownerDocument.activeElement);
@@ -249,7 +253,7 @@ export class TabActionViewItem<T> extends ActionViewItem {
 		}
 	}
 
-	private get tab(): HTMLButtonElement {
+	get tab(): HTMLButtonElement {
 		assertDefined(this.tabElement, `TabList item is not rendered: ${this.action.id}`);
 		return this.tabElement;
 	}

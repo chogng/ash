@@ -8,6 +8,7 @@ import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js'
 import type { DropdownIndicatorOptions } from '../../../base/browser/ui/dropdown/dropdown.js';
 import { DropdownMenuActionViewItem } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { Separator, SubmenuAction, type IAction, type IActionRunner } from '../../../base/common/actions.js';
+import { Event } from '../../../base/common/event.js';
 import { isLinux, isWindows } from '../../../base/common/platform.js';
 import { MenuItemAction, SubmenuItemAction } from '../common/actions.js';
 
@@ -231,7 +232,10 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 	private readonly defaultAction: IAction;
 	private readonly defaultItem: ActionViewItem;
 	private readonly dropdownItem: DropdownMenuActionViewItem;
-	public readonly onDidChangeDropdownVisibility;
+	public override readonly onDidChangeDropdownVisibility;
+	public override readonly onDidChangeEnabled;
+	private tabbable = true;
+	private dropdownContainer?: HTMLElement;
 
 	override get actionRunner(): IActionRunner | undefined {
 		return super.actionRunner;
@@ -260,6 +264,7 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 			throw new Error(`Split menu has no default action: ${action.id}`);
 		}
 		this.defaultAction = defaultAction;
+		this.onDidChangeEnabled = defaultAction.onDidChange && Event.map(defaultAction.onDidChange, () => undefined);
 		this.defaultItem = this._register(defaultAction instanceof MenuItemAction
 			? new MenuEntryActionViewItem(defaultAction, options)
 			: new ButtonActionViewItem(defaultAction, { buttonStyles: defaultButtonStyles, ...options }));
@@ -271,7 +276,7 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 		this.onDidChangeDropdownVisibility = this.dropdownItem.onDidChangeVisibility;
 	}
 
-	hideDropdown(): void {
+	override hideDropdown(): void {
 		this.dropdownItem.hide();
 	}
 
@@ -286,19 +291,18 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 		const primaryContainer = h(container.ownerDocument, 'div');
 		primaryContainer.className = 'ash-split-action-primary';
 		primaryContainer.classList.toggle('icon', this.defaultAction.icon !== undefined);
-		const dropdownContainer = h(container.ownerDocument, 'div');
+		const dropdownContainer = this.dropdownContainer = h(container.ownerDocument, 'div');
 		dropdownContainer.className = 'ash-split-action-dropdown';
 		container.append(primaryContainer, dropdownContainer);
 		this.defaultItem.render(primaryContainer);
 		this.dropdownItem.render(dropdownContainer);
+		this._register(addDisposableListener(container, 'focusin', () => this.setTabbable(this.tabbable)));
 		this._register(this.onDidChangeDropdownVisibility(visible => container.classList.toggle('active', visible)));
 		this._register(addDisposableListener(primaryContainer, 'keydown', event => {
-			if (event.key !== 'ArrowRight' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+			if (event.key !== 'ArrowRight' || !this.dropdownItem.isEnabled() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
 				return;
 			}
 			stopEvent(event);
-			this.defaultItem.setTabbable(false);
-			this.dropdownItem.setTabbable(true);
 			this.dropdownItem.focus();
 		}));
 		this._register(addDisposableListener(dropdownContainer, 'keydown', event => {
@@ -306,8 +310,6 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 				return;
 			}
 			stopEvent(event);
-			this.dropdownItem.setTabbable(false);
-			this.defaultItem.setTabbable(true);
 			this.defaultItem.focus();
 		}));
 		if (this.options.buttonPresentation === 'primary') {
@@ -319,8 +321,12 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 		}
 	}
 
+	public override isEnabled(): boolean {
+		return this.defaultItem.isEnabled() || this.dropdownItem.isEnabled();
+	}
+
 	public override focus(fromRight = false): void {
-		if (fromRight || !this.defaultAction.enabled) {
+		if ((fromRight || !this.defaultItem.isEnabled()) && this.dropdownItem.isEnabled()) {
 			this.dropdownItem.focus();
 		} else {
 			this.defaultItem.focus();
@@ -328,8 +334,10 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 	}
 
 	public override setTabbable(tabbable: boolean): void {
-		this.defaultItem.setTabbable(tabbable && this.defaultAction.enabled);
-		this.dropdownItem.setTabbable(tabbable && !this.defaultAction.enabled);
+		this.tabbable = tabbable;
+		const useDropdown = this.dropdownItem.isEnabled() && (!this.defaultItem.isEnabled() || this.dropdownContainer?.matches(':focus-within') === true);
+		this.defaultItem.setTabbable(tabbable && !useDropdown && this.defaultItem.isEnabled());
+		this.dropdownItem.setTabbable(tabbable && useDropdown);
 	}
 }
 
