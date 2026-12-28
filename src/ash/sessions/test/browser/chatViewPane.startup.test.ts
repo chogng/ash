@@ -174,6 +174,20 @@ test('opens a local Chat conversation before the backend session request settles
 	assert.equal(sessionService.untitledSessions.length, 1);
 	assert.equal(view.element.querySelectorAll('.ash-chat[data-untitled-session-id]').length, 1);
 	assert.equal(view.element.querySelector<HTMLElement>('.ash-chat-view-empty')?.hidden, true);
+
+	const sessions = () => view.element.querySelector('.ash-agent-sessions-control');
+	assert.equal(sessions(), null);
+	view.setVisible(false);
+	view.toggleSessionsSidebar({ visible: true });
+	assert.equal(sessions(), null);
+	view.setVisible(true);
+	const list = sessions();
+	assert.ok(list);
+	view.toggleSessionsSidebar({ visible: false });
+	view.toggleSessionsSidebar({ visible: true });
+	assert.equal(sessions(), list);
+	assert.equal(sessionService.untitledSessions.length, 1);
+	assert.deepEqual(escaped, []);
 });
 
 class PendingSessionService implements ISessionsManagementService {

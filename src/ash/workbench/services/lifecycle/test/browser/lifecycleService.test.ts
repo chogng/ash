@@ -480,6 +480,8 @@ test('Electron restores editing only when shutdown itself fails and permits a la
 test('a retained document stays editable and a later blocked close still saves once', async () => {
 	const fixture = await createElectronLifecycleFixture(undefined, () => true);
 	try {
+		let retentions = 0;
+		using retained = fixture.lifecycle.onDidRetainWindow(() => retentions++);
 		let saves = 0;
 		fixture.lifecycle.onWillShutdown(event => event.join(async () => { saves++; }, 'save'));
 		const removed = fixture.lifecycle.registerWindowReuseBlocker(() => true);
@@ -487,6 +489,7 @@ test('a retained document stays editable and a later blocked close still saves o
 		fixture.request('windowClose');
 		await new Promise(resolve => setImmediate(resolve));
 		assert.deepEqual(fixture.responses.map(response => response.kind), ['ready', 'hide']);
+		assert.equal(retentions, 1);
 		assert.equal(fixture.lifecycle.willShutdown, false);
 		assert.ok(!fixture.browser.window.document.body.inert);
 		assert.equal(fixture.window.isDestroyed(), false);
@@ -495,6 +498,7 @@ test('a retained document stays editable and a later blocked close still saves o
 		fixture.request('windowClose');
 		await fixture.firstCompletion.p;
 		assert.deepEqual(fixture.responses.map(response => response.kind), ['ready', 'hide', 'complete']);
+		assert.equal(retentions, 1);
 		assert.equal(fixture.committed, 1);
 		assert.equal(saves, 1);
 		assert.equal(fixture.window.isDestroyed(), true);
@@ -506,6 +510,8 @@ test('a retained document stays editable and a later blocked close still saves o
 test('a declined hide continues the original close through save and veto checks', async () => {
 	const fixture = await createElectronLifecycleFixture(undefined, () => false);
 	try {
+		let retentions = 0;
+		using retained = fixture.lifecycle.onDidRetainWindow(() => retentions++);
 		let veto = true;
 		fixture.lifecycle.onBeforeShutdown(event => event.veto(veto, 'pending edit'));
 		fixture.request('windowClose');
@@ -513,6 +519,7 @@ test('a declined hide continues the original close through save and veto checks'
 		assert.equal(fixture.window.isDestroyed(), false);
 		assert.equal(fixture.browser.window.document.body.inert, false);
 		assert.deepEqual(fixture.responses.map(response => response.kind), ['ready', 'hide', 'vetoed']);
+		assert.equal(retentions, 0);
 		veto = false;
 		fixture.request('windowClose');
 		await fixture.firstCompletion.p;

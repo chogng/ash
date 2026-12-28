@@ -13,6 +13,7 @@ import { createWorksheet, parseSheetRange } from '../../common/worksheet.js';
 
 test('Prewarming starts one empty worker, transfers ownership once and disposes an unused spare', () => {
 	let started = 0, closed = 0;
+	using retained = new Emitter<void>();
 	const startup = new SheetWorkerStartup({
 		_serviceBrand: undefined, getWorkerUrl: () => '',
 		createWorkerClient() { throw new Error('Unexpected RPC client'); },
@@ -23,17 +24,20 @@ test('Prewarming starts one empty worker, transfers ownership once and disposes 
 				dispose() { closed++; }, [Symbol.dispose]() { this.dispose(); },
 			};
 		},
-	});
+	}, { onDidRetainWindow: retained.event });
 	startup.prepare();
 	startup.prepare();
 	const client = startup.take();
 	assert.equal(started, 1);
 	startup.prepare();
-	startup.dispose();
+	retained.fire();
 	assert.deepEqual([started, closed], [2, 1]);
+	startup.prepare();
+	startup.dispose();
+	assert.deepEqual([started, closed], [3, 2]);
 	client.ensureAvailable();
 	client.dispose();
-	assert.equal(closed, 2);
+	assert.equal(closed, 3);
 });
 
 test('A full input sweep preserves conditional dependencies and only reports changed values', async () => {

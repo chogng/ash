@@ -37,7 +37,7 @@ export async function copyHostOutput(source: string, destination: string, option
 	if (options?.bundle) await bundleMainOutput(await realpath(source), await realpath(destination));
 }
 
-/** Main launches the utility process and watcher by filename, so each needs its own entrypoint. */
+/** Child processes and workers launched by filename need their own entrypoints. */
 async function bundleMainOutput(source: string, destination: string): Promise<void> {
 	const { build } = await import('esbuild');
 	const result = await build({
@@ -46,6 +46,8 @@ async function bundleMainOutput(source: string, destination: string): Promise<vo
 			'src/main.js',
 			'src/ash/code/electron-utility/sharedProcess/sharedProcessMain.js',
 			'src/ash/code/electron-utility/fileWatcher/fileWatcherMain.js',
+			// The bundled StorageMainService resolves this URL relative to its chunk in src.
+			{ in: 'src/ash/platform/storage/electron-main/storageDatabase.js', out: 'storageDatabase' },
 		],
 		outbase: join(source, 'src'),
 		outdir: join(destination, 'src'),

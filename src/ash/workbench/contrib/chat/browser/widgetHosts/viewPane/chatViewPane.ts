@@ -2,6 +2,7 @@ import './media/chatViewPane.css';
 import { addDisposableListener, h, isHTMLElement } from '../../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../../base/browser/observer.js';
 import { Orientation, Sash, SashState } from '../../../../../../base/browser/ui/sash/sash.js';
+import { Lazy } from '../../../../../../base/common/lazy.js';
 import { toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../../../base/common/observable.js';
 import { clamp } from '../../../../../../base/common/numbers.js';
@@ -76,7 +77,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	protected readonly paneHost: HTMLDivElement;
 	private readonly body: HTMLDivElement;
 	private readonly sessionsSidebar: HTMLElement;
-	private sessionsControl!: IChatViewSessionsListControl;
+	private sessionsControl!: Lazy<IChatViewSessionsListControl>;
 	private readonly sessionsSash: Sash;
 	protected sessionsSidebarWidth = defaultSessionsSidebarWidth;
 	private changingSessionsOrientation = false;
@@ -275,15 +276,18 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			this.hideSessionsAfterSelection();
 			this.activePane?.focus();
 		};
-		this.sessionsControl = this._register(createList(this.sessionsSidebar));
-		this._register(observeElementSize(this.sessionsControl.element, size => this.sessionsControl.layout(size.height, size.width)));
-		this.sessionsControl.setVisible(false);
-		this._register(this.sessionsControl.onDidRequestNewSession(createNewSession));
-		this._register(this.sessionsControl.onDidOpenSession(event => onDidOpenSession(event.preserveFocus)));
-		this._register(this.sessionsControl.onDidRequestToggleLayout(() => {
-			const command = this.sessionsSideBySide ? 'agentSessions.hideAgentSessionsSidebar' : 'agentSessions.showAgentSessionsSidebar';
-			void this.commandService.executeCommand(command).catch(onUnexpectedError);
-		}));
+		// Welcome borrows the composer without showing the sessions list.
+		this.sessionsControl = new Lazy(() => {
+			const control = this._register(createList(this.sessionsSidebar));
+			this._register(observeElementSize(control.element, size => control.layout(size.height, size.width)));
+			this._register(control.onDidRequestNewSession(createNewSession));
+			this._register(control.onDidOpenSession(event => onDidOpenSession(event.preserveFocus)));
+			this._register(control.onDidRequestToggleLayout(() => {
+				const command = this.sessionsSideBySide ? 'agentSessions.hideAgentSessionsSidebar' : 'agentSessions.showAgentSessionsSidebar';
+				void this.commandService.executeCommand(command).catch(onUnexpectedError);
+			}));
+			return control;
+		});
 		this._register(this.onDidChangeBodyVisibility(() => this.updateSessionsControlVisibility()));
 	}
 
@@ -510,7 +514,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		if (!this.sessionsSidebarVisible.get() || !(this.editorMount ? this.editorVisible : this.isBodyVisible())) {
 			return false;
 		}
-		this.sessionsControl.focus();
+		this.sessionsControl.value.focus();
 		return true;
 	}
 
@@ -556,7 +560,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		}
 		if (visible === this.sessionsSidebarVisible.get()) {
 			if (visible && focus) {
-				this.sessionsControl.focus();
+				this.focusSessions();
 			}
 			return;
 		}
@@ -575,7 +579,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			}
 			this.focusReturn = undefined;
 		} else if (focus) {
-			this.sessionsControl.focus();
+			this.focusSessions();
 		}
 		this.layoutSessionsSash();
 	}
@@ -589,7 +593,9 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	}
 
 	private updateSessionsControlVisibility(): void {
-		this.sessionsControl.setVisible(this.sessionsSidebarVisible.get() === true && (this.editorMount ? this.editorVisible : this.isBodyVisible()));
+		const visible = this.sessionsSidebarVisible.get() === true && (this.editorMount ? this.editorVisible : this.isBodyVisible());
+		const control = visible ? this.sessionsControl.value : this.sessionsControl.rawValue;
+		control?.setVisible(visible);
 	}
 
 	private updateSessionsSidebarLayout(width: number): void {

@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { editJsonObjectProperty, formatJson, JsonTokenKind, parseJsonDocument, scanJson } from '../../common/json.js';
 import { parse, parseJsonc, stripComments } from '../../common/jsonc.js';
+import { validateJsonSchema, type JsonSchema } from '../../common/jsonSchema.js';
+
+test('schema validation reads dynamic properties once per object and refreshes them on the next validation', () => {
+	const document = parseJsonDocument('{"a":1,"b":2}');
+	let reads = 0;
+	const schema: JsonSchema = {
+		additionalProperties: false,
+		get properties() {
+			reads++;
+			return { a: { type: 'number' }, b: { type: reads === 1 ? 'number' : 'string' } } as const;
+		},
+	};
+	assert.equal(validateJsonSchema(document, schema).length, 0);
+	assert.equal(reads, 1);
+	assert.equal(validateJsonSchema(document, schema).length, 1);
+	assert.equal(reads, 2);
+});
 
 test('JSON scanner retains JSONC structure and source ranges', () => {
 	const source = '{\n\t// note\n\t"enabled": true,\n}\n';

@@ -2,6 +2,24 @@ import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { URI } from '../../../base/common/uri.js';
 import { LanguagesRegistry } from '../../common/services/languagesRegistry.js';
+import { LanguageService } from '../../common/services/languageService.js';
+
+test('a language batch refreshes consumers once and keeps per-language events in order', () => {
+	using service = new LanguageService();
+	let refreshes = 0;
+	const ids: string[] = [];
+	using refresh = service.onDidChange(() => refreshes++);
+	using changes = service.languages.onDidChange(event => ids.push(event.languageId));
+	using registration = service.registerLanguages([{ description: { id: 'two' } }, { description: { id: 'one' } }]);
+	assert.equal(refreshes, 1);
+	assert.deepEqual(ids, ['one', 'two']);
+	registration.replace([{ description: { id: 'three' } }]);
+	assert.equal(refreshes, 2);
+	assert.deepEqual(ids.slice(2), ['one', 'three', 'two']);
+	registration.dispose();
+	assert.equal(refreshes, 3);
+	assert.deepEqual(ids.slice(5), ['three']);
+});
 
 test('language membership accepts arbitrary fence labels while registration still validates IDs', () => {
 	using registry = new LanguagesRegistry();

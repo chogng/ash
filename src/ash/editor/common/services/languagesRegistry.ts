@@ -48,10 +48,13 @@ interface RegisteredLanguageDescription {
 /** Resolves declarative language associations without owning extension resources. */
 export class LanguagesRegistry extends Disposable {
 	private readonly changeEmitter = this._register(new Emitter<LanguageDescriptionChangeEvent>());
+	private readonly languagesChanged = this._register(new Emitter<void>());
 	private readonly descriptions = new Map<string, RegisteredLanguageDescription[]>();
 	private nextOrder = 1;
 
 	readonly onDidChange: Event<LanguageDescriptionChangeEvent> = this.changeEmitter.event;
+	/** Consumers that refresh the whole language list only need one notification per registration batch. */
+	readonly onDidChangeLanguages = this.languagesChanged.event;
 
 	constructor() {
 		super();
@@ -159,13 +162,19 @@ export class LanguagesRegistry extends Disposable {
 			if (values) values.push(entry);
 			else this.descriptions.set(entry.description.id, [entry]);
 		}
-		for (const languageId of [...affected].sort()) this.changeEmitter.fire(Object.freeze({ languageId }));
+		this.notifyChanges(affected);
 	}
 
 	private removeOwner(owner: object): void {
 		const affected = this.ownerLanguageIds(owner);
 		this.deleteOwner(owner);
-		if (!this.isDisposed) for (const languageId of [...affected].sort()) this.changeEmitter.fire(Object.freeze({ languageId }));
+		this.notifyChanges(affected);
+	}
+
+	private notifyChanges(affected: Set<string>): void {
+		if (this.isDisposed || !affected.size) return;
+		for (const languageId of [...affected].sort()) this.changeEmitter.fire(Object.freeze({ languageId }));
+		this.languagesChanged.fire();
 	}
 
 	private deleteOwner(owner: object): void {

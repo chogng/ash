@@ -1,11 +1,12 @@
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { toError } from '../../../../base/common/errors.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IWebWorkerClient, WebWorkerClientPort } from '../../../../base/common/worker/webWorker.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
+import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import type { InputChanges } from '../common/sheetCells.js';
 import { cellAddress, cellKey } from '../common/sheetDependencies.js';
 import { displayScalar, isNumeric, type OrderedColumns, type SheetCalculation, type SheetValues } from '../common/sheetFormula.js';
@@ -113,8 +114,19 @@ export const ISheetWorkerStartup = createServiceIdentifier<SheetWorkerStartup>('
 export class SheetWorkerStartup extends Disposable {
 	private readonly spare = this._register(new MutableDisposable<SheetPort>());
 	private readonly expiry = this._register(new RunOnceScheduler(() => this.spare.clear(), 30_000));
+	readonly onWillReleaseWorkers: Event<void>;
 
-	constructor(@IWebWorkerService private readonly workers: IWebWorkerService) { super(); }
+	constructor(
+		@IWebWorkerService private readonly workers: IWebWorkerService,
+		@ILifecycleService lifecycle: Pick<ILifecycleService, 'onDidRetainWindow'>,
+	) {
+		super();
+		this.onWillReleaseWorkers = lifecycle.onDidRetainWindow ?? Event.None;
+		this._register(this.onWillReleaseWorkers(() => {
+			this.expiry.cancel();
+			this.spare.clear();
+		}));
+	}
 
 	private create(): SheetPort {
 		return PackedSheetPort.start(this.workers.createWorkerPort(new WebWorkerDescriptor({

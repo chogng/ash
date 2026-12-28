@@ -1,3 +1,4 @@
+import { Emitter } from '../../../../base/common/event.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { invoke, subscribe } from '../../../../platform/ipc/electron-browser/rendererIpc.js';
@@ -9,6 +10,8 @@ import { addDisposableListener } from '../../../../base/browser/dom.js';
 /** Coordinates Electron's close handshake with the renderer's shutdown join point. */
 export class ElectronLifecycleService extends BrowserLifecycleService {
 	private readonly reuseBlockers = new Set<() => boolean>();
+	private readonly retained = this._register(new Emitter<void>());
+	readonly onDidRetainWindow = this.retained.event;
 
 	registerWindowReuseBlocker(blocker: () => boolean): IDisposable {
 		this.reuseBlockers.add(blocker);
@@ -40,9 +43,11 @@ export class ElectronLifecycleService extends BrowserLifecycleService {
 			const focusSource = document.activeElement;
 			void (async () => {
 				if (reason === 'windowClose' && options?.allowWindowReuse && this.canReuseWindow()) {
-					// An accepted hide keeps the document, focus and all producers live.
 					// A blocked hide must still ask the ordinary save and veto participants.
-					if (await invoke<boolean>(WINDOW_CLOSE_RESPONSE_CHANNEL, { kind: 'hide', token })) return;
+					if (await invoke<boolean>(WINDOW_CLOSE_RESPONSE_CHANNEL, { kind: 'hide', token })) {
+						this.retained.fire();
+						return;
+					}
 				}
 				if (reason !== 'reload') document.body.inert = true;
 				try {

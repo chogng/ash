@@ -458,6 +458,21 @@ suite('Desktop startup shutdown', () => {
 		assert.deepEqual({ initialized, starting: service.isStarting }, { initialized: false, starting: false });
 	});
 
+	test('quit before readiness joins profile preparation without opening a window', async () => {
+		using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), '1.0.0');
+		const ready = new DeferredPromise<void>();
+		const writer = new DeferredPromise<void>();
+		const startup = service.startup(ready.p, async () => assert.fail('Unexpected window'), [writer.p]);
+		const cancelled = assert.rejects(startup, isCancellationError);
+		const stopping = service.stopStartup();
+		await new Promise(resolve => setImmediate(resolve));
+		assert.equal(service.isStarting, true);
+		await writer.complete();
+		await stopping;
+		await cancelled;
+		assert.equal(service.isStarting, false);
+	});
+
 	test('quit waits for in-flight initialization before allowing resource cleanup', async () => {
 		using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), '1.0.0');
 		const entered = new DeferredPromise<void>();
@@ -478,5 +493,19 @@ suite('Desktop startup shutdown', () => {
 		await stopped;
 		await cancelled;
 		assert.deepEqual(events, ['initialized', 'closed-services']);
+	});
+
+	test('a failed preparation waits for the other writers and prevents window creation', async () => {
+		using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), '1.0.0');
+		const writer = new DeferredPromise<void>();
+		const startup = service.startup(Promise.resolve(), async () => assert.fail('Unexpected window'), [
+			Promise.reject(new Error('Unable to open storage')), writer.p,
+		]);
+		const failure = assert.rejects(startup, /Unable to open storage/);
+		await new Promise(resolve => setImmediate(resolve));
+		assert.equal(service.isStarting, true);
+		await writer.complete();
+		await failure;
+		assert.equal(service.isStarting, false);
 	});
 });

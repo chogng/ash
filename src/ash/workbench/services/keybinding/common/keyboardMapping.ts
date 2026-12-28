@@ -217,7 +217,12 @@ export function findKeyboardMappingCandidates(
 
 	const target = usProducedValue(keyCode, key, modifiers.shiftKey);
 	const matches: IKeyboardMappingCandidate[] = [];
-	for (const [code, entry] of Object.entries(mapping)) {
+	for (const code in mapping) {
+		if (!Object.hasOwn(mapping, code)) continue;
+		const entry = mapping[code];
+		// Resolving the initial keybinding index visits the layout for every
+		// chord. Only materialize modifier states for keys producing this value.
+		if (entry.value !== target && entry.withShift !== target && entry.withAltGr !== target && entry.withShiftAltGr !== target) continue;
 		const states = [
 			{ value: entry.value, shiftKey: false, altGr: false, dead: Boolean(entry.valueIsDeadKey) },
 			{ value: entry.withShift, shiftKey: true, altGr: false, dead: Boolean(entry.withShiftIsDeadKey) },

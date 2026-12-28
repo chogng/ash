@@ -108,7 +108,7 @@ test('Unavailable workers fall back once and volatile formulas keep one local va
 	const calc = SheetCalculation.forSheet(sheet);
 	let attempts = 0;
 	using scheduler = new SheetCalculationScheduler(idle.window, () => calc, {
-		worker: { prepare() { }, take() { attempts++; throw new Error('worker unavailable'); } },
+		worker: { onWillReleaseWorkers: Event.None, prepare() { }, take() { attempts++; throw new Error('worker unavailable'); } },
 		sheet: () => sheet, updated: () => assert.fail('No worker was started'),
 	});
 	scheduler.schedule();
@@ -136,6 +136,7 @@ test('Small sheets send transferable inputs and recover locally if Wasm initiali
 	using scheduler = new SheetCalculationScheduler(idle.window, () => calculation, {
 		sheet: () => sheet, updated: () => updated++,
 		worker: {
+			onWillReleaseWorkers: Event.None,
 			prepare() { },
 			take() {
 				attempts++;
@@ -161,6 +162,55 @@ test('Small sheets send transferable inputs and recover locally if Wasm initiali
 	assert.equal(attempts, 1);
 });
 
+test('Retaining a sheet releases the worker after publication and sends a full snapshot on the next edit', async () => {
+	const sheet = createWorksheet([['2', '=A1+1']]);
+	const calculation = SheetCalculation.forSheet(sheet);
+	using release = new Emitter<void>();
+	using replies = new Emitter<unknown>();
+	const clients: WebWorkerClient<SheetCalculationWorker>[] = [];
+	const answer: (() => void)[] = [];
+	using scheduler = new SheetCalculationScheduler(idleWindow().window, () => calculation, {
+		sheet: () => sheet, updated() { },
+		worker: {
+			onWillReleaseWorkers: release.event,
+			prepare() { },
+			take() {
+				const client = new WebWorkerClient<SheetCalculationWorker>({
+					...Disposable.None, onFailure: Event.None, onMessage: replies.event,
+					send(message) {
+						const [request] = (message as { args: { kind: string; rows: string[][]; }[]; }).args;
+						assert.equal(request.kind, 'open');
+						const value = Number(request.rows[0][0]) + 1;
+						answer.push(() => replies.fire({ ...message as object, kind: 'result', result: new Float64Array([1, 2, 1, value]).buffer }));
+					},
+				});
+				clients.push(client);
+				return client;
+			},
+		},
+	});
+	scheduler.schedule();
+	await Promise.resolve();
+	release.fire();
+	assert.equal(clients[0].isDisposed, false);
+	answer[0]();
+	await Promise.resolve();
+	assert.equal(clients[0].isDisposed, true);
+	assert.equal(scheduler.view.display(0, 1), '3');
+	scheduler.schedule();
+	assert.equal(clients.length, 1);
+	sheet.rows[0][0] = '8';
+	calculation.invalidate([{ row: 0, column: 0 }]);
+	scheduler.schedule();
+	await Promise.resolve();
+	answer[1]();
+	await Promise.resolve();
+	assert.equal(clients[1].isDisposed, false);
+	release.fire();
+	assert.equal(clients[1].isDisposed, true);
+	assert.equal(scheduler.view.display(0, 1), '9');
+});
+
 test('Switching large sheets reuses an idle transport, but retires a busy one and ignores its reply', async () => {
 	const idle = idleWindow();
 	const sheet = createWorksheet(Array.from({ length: 512 }, () => ['=1']));
@@ -172,6 +222,7 @@ test('Switching large sheets reuses an idle transport, but retires a busy one an
 	using scheduler = new SheetCalculationScheduler(idle.window, () => calculation, {
 		sheet: () => sheet, updated: () => updates++,
 		worker: {
+			onWillReleaseWorkers: Event.None,
 			prepare() { preparations++; },
 			take() {
 				const client = new WebWorkerClient<SheetCalculationWorker>({

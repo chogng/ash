@@ -6,7 +6,7 @@ import { GLOBAL_KEYBINDING_TRIGGER_CHANNEL } from '../../platform/globalKeybindi
 import { TerminalWindowRecovery } from './terminalWindowRecovery.js';
 import { BrowserNetworkProxy } from '../../platform/browserView/electron-main/browserNetworkProxy.js';
 import { WSLRemoteAgentHostService } from '../../platform/agentHost/node/wslRemoteAgentHostService.js';
-import { TunnelAgentHostService } from '../../platform/agentHost/node/tunnelAgentHostService.js';
+import type { TunnelAgentHostService } from '../../platform/agentHost/node/tunnelAgentHostService.js';
 import { isSSHAgentHost, remoteAgentHostRoot, canonicalAgentHostConnection } from '../../platform/agentHost/common/remoteAgentHostService.js';
 import { REMOTE_AGENT_HOST_WSL_DISTROS_CHANNEL } from '../../platform/remote/common/remoteConnectionIpc.js';
 import { TerminalWindowLifetimeHost } from '../../platform/terminal/electron-main/terminalWindowLifetimeHost.js';
@@ -57,8 +57,8 @@ import { EncryptionMainService } from '../../platform/encryption/electron-main/e
 
 import { basename, dirname, isAbsolute, join, parse } from 'node:path';
 import { mkdir, readdir, stat } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-import { pathToFileURL, fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { CancellationToken, CancellationTokenSource, throwIfCancelled } from '../../base/common/cancellation.js';
 import { OPEN_IDE_EXTENSIONS_CHANNEL, validateExtensionsOpenOptions } from '../../platform/extensionManagement/common/extensionManagementService.js';
 import { CancellationError, isCancellationError } from '../../base/common/errors.js';
@@ -218,7 +218,7 @@ import { parseOpenSessionLinkUri } from '../../platform/agentHost/common/openSes
 // Packaged Main can be bundled independently of the native helpers and utility entries.
 const mainOutput = app.isPackaged
 	? join(app.getAppPath(), 'dist', 'main')
-	: fileURLToPath(new URL('../../../../', import.meta.url));
+	: developmentArtifactsPath(app.getAppPath(), 'main');
 const utilityOutput = join(mainOutput, 'src', 'ash', 'code', 'electron-utility');
 
 export type AppServerStartupMode = 'required' | 'disabled';
@@ -428,7 +428,7 @@ export class AshApplication extends Disposable {
 	private jumpListUpdates: Promise<void> = Promise.resolve();
 	private workspaces: WorkspacesManagementMainService | undefined;
 	private persistentServices: PersistentServices | undefined;
-	private storageMainService: StorageMainService | undefined;
+	private readonly storageMainService = this._register(new StorageMainService(join(app.getPath('userData'), 'User')));
 	private agentsWindowInvitations!: AgentsWindowInvitationState;
 	private invitationPersistence: Promise<void> = Promise.resolve();
 	private readonly loggerService = this._register(new LoggerService({
@@ -592,7 +592,11 @@ export class AshApplication extends Disposable {
 	}
 
 	startup(): Promise<void> {
-		return this.lifecycleMainService.startup(app.whenReady(), token => this.startupAfterReady(token));
+		// The instance lock and profile already belong to this process. The SQLite
+		// worker and log helper can start while Electron initializes the native UI.
+		return this.lifecycleMainService.startup(app.whenReady(), token => this.startupAfterReady(token), [
+			this.storageMainService.initialize(), this.loggerService.initialize(),
+		]);
 	}
 
 	private async startupAfterReady(token: CancellationToken): Promise<void> {
@@ -604,8 +608,6 @@ export class AshApplication extends Disposable {
 			clearElectronApplicationMenu();
 		}
 
-		await this.loggerService.initialize();
-		throwIfCancelled(token);
 		let savedLevels: unknown;
 		try {
 			const document = parseJsonc(await readFile(join(this.profileRoot, 'argv.json'), 'utf8'), 'argv.json');
@@ -756,8 +758,7 @@ export class AshApplication extends Disposable {
 		this.activeLanguagePack = catalog;
 		setNlsMessages(catalog.locale, catalog.bundles);
 		const workbenchStatePath = join(app.getPath('userData'), 'User', 'globalStorage', 'state.vscdb');
-		const storage = this.storageMainService = this._register(new StorageMainService(join(app.getPath('userData'), 'User')));
-		await storage.initialize();
+		const storage = this.storageMainService;
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		const invitationItems = (await storage.getItems(invitationStorage)).entries;
 		let invitationHistory: Pick<IAgentHostEditorState, 'editorSessionCount' | 'lastShown' | 'agentsWindowSessionCount' | 'lastAgentsWindowSessionCreated'> = {
@@ -879,8 +880,9 @@ export class AshApplication extends Disposable {
 			if (!this.quitRequested) app.quit();
 			return;
 		}
-		if (process.platform === 'darwin' && !app.isPackaged) {
-			// The development icon can decode once the first window is underway.
+		// The prepared development bundle already declares ash.icns. Replacing
+		// it synchronously blocks the renderer's startup IPC on the Main thread.
+		if (process.platform === 'darwin' && !app.isPackaged && !existsSync(join(process.resourcesPath, 'ash.icns'))) {
 			assertDefined(app.dock, 'macOS Dock API is unavailable');
 			app.dock.setIcon(join(app.getAppPath(), 'resources', 'darwin', 'ash.png'));
 		}
@@ -1501,7 +1503,7 @@ export class AshApplication extends Disposable {
 			if (!windowSessionId) {
 				const saved = this.windowSessionStateHandler.readSession()?.windows.find(entry => entry.kind === 'workbench' && entry.workspace.id === workspace.id && entry.windowSessionId && !occupied(entry.windowSessionId));
 				windowSessionId = saved?.kind === 'workbench' ? saved.windowSessionId : undefined;
-				if (!windowSessionId && this.storageMainService) {
+				if (!windowSessionId) {
 					const snapshot = await this.storageMainService.getItemsIfExists({ scope: StorageScope.WORKSPACE, id: workspace.id });
 					const key = Object.keys(snapshot?.entries ?? {}).find(key => /^terminal\.revive\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(key) && !occupied(key.slice('terminal.revive.'.length)));
 					windowSessionId = key?.slice('terminal.revive.'.length);
@@ -1645,6 +1647,8 @@ export class AshApplication extends Disposable {
 			try {
 				let tunnel: TunnelAgentHostService | undefined;
 				if (!isSSHAgentHost(connection) && connection.type === 'tunnel') {
+					// Only a tunnel needs the WebSocket client and Web session decoder.
+					const { TunnelAgentHostService } = await import('../../platform/agentHost/node/tunnelAgentHostService.js');
 					tunnel = resources.add(new TunnelAgentHostService(connection.endpoint, ticket));
 					connection = canonicalAgentHostConnection({ ...connection, workspace: await tunnel.acquire(signal) });
 				}
@@ -3120,7 +3124,7 @@ export class AshApplication extends Disposable {
 			close('extensionDevelopment', () => this.windowsMainService.closeExtensionDevelopmentWindows()),
 			close('remoteTunnel', () => this.remoteTunnel.value?.stopTunnel()),
 			close('invitations', () => this.invitationPersistence.catch(() => { }))
-				.then(() => close('storage', () => this.storageMainService?.close())),
+				.then(() => close('storage', () => this.storageMainService.close())),
 			close('state', () => this.stateService.close()),
 			...(services ? [
 				close('configuration', () => services.configuration.dispose()),

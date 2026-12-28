@@ -21,7 +21,7 @@ export class LanguageService extends Disposable implements IAshLanguageService {
 	readonly languageIdCodec: ILanguageIdCodec = new LanguageIdCodec();
 	readonly onDidRequestBasicLanguageFeatures = this.basicFeaturesEmitter.event;
 	readonly onDidRequestRichLanguageFeatures = this.richFeaturesEmitter.event;
-	readonly onDidChange: Event<void> = listener => this.languages.onDidChange(() => listener());
+	readonly onDidChange: Event<void> = this.languages.onDidChangeLanguages;
 
 	constructor(private readonly warnOnOverwrite = false) {
 		super();

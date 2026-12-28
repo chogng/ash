@@ -53,6 +53,8 @@ export interface ILifecycleService {
 	readonly willShutdown: boolean;
 	/** Hosts that can reuse a window consult these checks before offering to hide it. */
 	registerWindowReuseBlocker?(blocker: () => boolean): IDisposable;
+	/** Main accepted a reversible close. Release reconstructible resources only. */
+	readonly onDidRetainWindow?: Event<void>;
 	readonly onBeforeShutdown: Event<IBeforeShutdownEvent>;
 	readonly onBeforeShutdownError: Event<IBeforeShutdownErrorEvent>;
 	readonly onShutdownVeto: Event<void>;

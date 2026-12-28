@@ -231,15 +231,19 @@ function validateNode(node: JsonValueNode, schema: JsonSchema, issues: JsonSchem
 	if (node.type !== 'object') return;
 	if (schema.minProperties !== undefined && node.properties.length < schema.minProperties) issues.push(issue(`Object must contain at least ${schema.minProperties} properties`, node));
 	if (schema.maxProperties !== undefined && node.properties.length > schema.maxProperties) issues.push(issue(`Object must contain at most ${schema.maxProperties} properties`, node));
+	// Theme schemas derive properties from the live registry. Read one snapshot
+	// per object, so validating each color doesn't rebuild the entire schema.
+	const properties = node.properties.length ? schema.properties : undefined;
+	const patterns = Object.entries(schema.patternProperties ?? {});
 	const seen = new Set<string>();
 	for (const property of node.properties) {
 		if (seen.has(property.key)) issues.push(issue(`Duplicate property '${property.key}'`, property.keyNode));
 		seen.add(property.key);
 		if (!property.valueNode) continue;
-		const propertySchema = schema.properties?.[property.key];
+		const propertySchema = properties?.[property.key];
 		if (propertySchema) validateNode(property.valueNode, propertySchema, issues, rootSchema);
 		let matched = propertySchema !== undefined;
-		for (const [expression, patternSchema] of Object.entries(schema.patternProperties ?? {})) {
+		for (const [expression, patternSchema] of patterns) {
 			let pattern: RegExp;
 			try {
 				pattern = new RegExp(expression, 'u');

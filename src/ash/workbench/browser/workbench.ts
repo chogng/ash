@@ -1626,6 +1626,11 @@ export class Workbench extends Disposable {
 			if (!restoresMaximizedLayout) {
 				await editorRestoration.p;
 				if (this.isDisposed || !isStartupRestoration) return;
+				// Hidden panes only register deferred restoration. No construction
+				// competes with an editor open, so there is no idle work to wait for.
+				if (![...paneParts.keys()].some(location => layout.isPartVisible(panes.getPartId(location)))) {
+					return this.restoreActiveViewContainers!();
+				}
 				// A pane can do synchronous construction while a file read is in flight.
 				// Let queued opens finish, with a bound for slow or unavailable editors.
 				using idle = new DisposableStore();

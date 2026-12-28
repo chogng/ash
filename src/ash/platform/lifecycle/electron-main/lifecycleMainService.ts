@@ -39,7 +39,7 @@ interface ILifecycleWindow {
 export interface ILifecycleMainService<TWindow = Electron.BrowserWindow> {
 	readonly wasRestarted: boolean;
 	readonly isStarting: boolean;
-	startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>): Promise<void>;
+	startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>, preparations?: readonly Promise<void>[]): Promise<void>;
 	stopStartup(): Promise<void>;
 	prepareUpdateRestart(version: string): Promise<void>;
 	registerWindow(window: TWindow, tryHide?: () => boolean): IDisposable;
@@ -76,13 +76,16 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		if (this.wasRestarted) stateService.removeItem(LifecycleMainService.updateRestartStateKey);
 	}
 
-	public startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>): Promise<void> {
+	public startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>, preparations: readonly Promise<void>[] = []): Promise<void> {
 		this.assertNotDisposed();
 		if (this.startupTask) { throw new Error('Desktop startup has already started'); }
 		this.starting = true;
 		this.startupTask = (async () => {
 			try {
-				await raceCancellationError(ready, this.startupCancellation.token);
+				// Quit may bypass Electron readiness, but must join every writer we
+				// already started, even if another one failed to initialize.
+				const results = await Promise.allSettled([raceCancellationError(ready, this.startupCancellation.token), ...preparations]);
+				for (const result of results) if (result.status === 'rejected') throw result.reason;
 				throwIfCancelled(this.startupCancellation.token);
 				await initialize(this.startupCancellation.token);
 			} finally {

@@ -5,7 +5,7 @@ import type { Worksheet } from '../common/worksheet.js';
 import { SheetWorkerClient, type SheetWorkerStartup } from './sheetWorkerClient.js';
 
 interface WorkerHost {
-	worker: Pick<SheetWorkerStartup, 'prepare' | 'take'>;
+	worker: Pick<SheetWorkerStartup, 'prepare' | 'take' | 'onWillReleaseWorkers'>;
 	sheet(): Worksheet;
 	updated(): void;
 }
@@ -19,9 +19,16 @@ export class SheetCalculationScheduler extends Disposable {
 	private readonly pending = this._register(new MutableDisposable<IDisposable>());
 	private readonly worker = this._register(new MutableDisposable<SheetWorkerClient>());
 	private failed = false;
+	private releaseAfterUpdate = false;
 
 	constructor(private readonly window: Window, private readonly current: () => SheetCalculation, private readonly host?: WorkerHost) {
 		super();
+		if (host) this._register(host.worker.onWillReleaseWorkers(() => {
+			// SheetCalculation keeps the published values. The next edit sends a
+			// new snapshot, so a retained window needs no copy of the Wasm graph.
+			if (this.busy) this.releaseAfterUpdate = true;
+			else this.worker.clear();
+		}));
 	}
 
 	get busy(): boolean { return !!this.worker.value?.busy; }
@@ -43,15 +50,20 @@ export class SheetCalculationScheduler extends Disposable {
 		const calculation = this.current();
 		const current = this.worker.value;
 		if (current?.calculation !== calculation || !calculation.workerSafe) {
+			this.releaseAfterUpdate = false;
 			const host = this.host;
-			const useWorker = host && !this.failed && calculation.hasPendingFormulas
-				&& calculation.pendingCount > 0 && calculation.workerSafe;
+			// workerSafe scans a new sheet. Asking for an exact count after an
+			// edit would rebuild the entire local index before restarting Wasm.
+			const useWorker = host && !this.failed && calculation.workerSafe && calculation.hasPendingFormulas;
 			const reuse = useWorker ? current?.detach() : undefined;
 			this.worker.clear();
 			if (useWorker) {
 				try {
 					this.worker.value = new SheetWorkerClient(calculation, host.sheet(), reuse ?? host.worker.take(),
-						host.updated, () => this.fallback());
+						() => {
+							if (this.releaseAfterUpdate) this.worker.clear();
+							host.updated();
+						}, () => this.fallback());
 				} catch {
 					this.failed = true;
 				}

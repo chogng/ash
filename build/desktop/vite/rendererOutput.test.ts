@@ -5,7 +5,38 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { buildMetricsPlugin } from './buildMetricsPlugin.ts';
-import { rendererOutput } from './rendererOutput.ts';
+import { desktopStartupChunks, rendererOutput } from './rendererOutput.ts';
+
+test('Desktop startup groups shared modules without pulling registrations or lazy features into the splash', async () => {
+	const desktop = 'fixture/workbench/electron-browser/desktop.main.ts';
+	const modules = new Map([
+		['splash', `globalThis.open = () => import('${desktop}'); globalThis.later = () => import('lazy');`],
+		[desktop, "import { a } from 'a'; import { b } from 'b'; globalThis.register(a, b);"],
+		['lazy', "import { a } from 'a'; globalThis.feature(a);"],
+		['a', 'export const a = globalThis.a();'],
+		['b', 'export const b = globalThis.b();'],
+	]);
+	const result = await build({
+		configFile: false, logLevel: 'silent',
+		plugins: [desktopStartupChunks(), {
+			name: 'fixture',
+			resolveId(id) { return modules.has(id) ? '\0/' + id : undefined; },
+			load(id) { return modules.get(id.slice(2)); },
+		}],
+		build: { write: false, rolldownOptions: { input: 'splash', output: rendererOutput } },
+	});
+	assert.ok(!Array.isArray(result) && 'output' in result);
+	const chunks = result.output.filter(output => output.type === 'chunk');
+	const containing = (id: string) => {
+		const chunk = chunks.find(chunk => chunk.moduleIds.includes('\0/' + id));
+		assert.ok(chunk, id);
+		return chunk;
+	};
+	assert.equal(containing('a'), containing('b'));
+	assert.notEqual(containing('splash'), containing(desktop));
+	assert.notEqual(containing('lazy'), containing(desktop));
+	assert.ok(!containing('splash').imports.includes(containing('a').fileName));
+});
 
 test('keeps generated App Server schema modules separate from the decoder and shared renderer code', async () => {
 	const decoder = 'fixture/.build/protocol/typescript/AppServerProtocolDecoder.ts';
@@ -15,7 +46,7 @@ test('keeps generated App Server schema modules separate from the decoder and sh
 	const result = await build({
 		configFile: false,
 		logLevel: 'silent',
-		plugins: [{
+		plugins: [desktopStartupChunks(), {
 			name: 'fixture',
 			resolveId(id) { return id === 'browser-entry' || id === 'desktop-entry' || id === decoder || id === sharedService || schemas.includes(id) ? `\0/${id}` : undefined; },
 			load(id) {

@@ -6,7 +6,7 @@ import { codeSessionsProfile } from '../../../src/ash/code/common/codeSessionsPr
 import { desktopBuildPath } from '../paths.ts';
 import { buildMetricsPlugin } from './buildMetricsPlugin.ts';
 import { desktopStartupTracePlugin } from './desktopStartupTracePlugin.ts';
-import { rendererOutput } from './rendererOutput.ts';
+import { desktopStartupChunks, rendererOutput } from './rendererOutput.ts';
 import { rendererDependencyAliases } from './rendererDependencies.ts';
 import { hotReloadPlugin } from './hotReloadPlugin.ts';
 import { productIconsPlugin } from './productIconsPlugin.ts';
@@ -108,7 +108,7 @@ export default defineConfig(({ mode, command }): UserConfig => {
 		},
 		plugins: [
 			{ name: 'ash-browser-wasm', async buildStart() { const { prepareBrowserWasm } = await import('../../browserWasm.ts'); await prepareBrowserWasm(); } },
-			...(webOnly ? [webUpdatePlugin()] : []),
+			...(webOnly ? [webUpdatePlugin()] : [desktopStartupChunks()]),
 			buildMetricsPlugin(),
 			{
 				name: 'ash-type-license',
@@ -154,7 +154,13 @@ export default defineConfig(({ mode, command }): UserConfig => {
 						const file = context.filename.replaceAll('\\', '/');
 						if (!file.includes('/electron-browser/') && !file.includes('/browser/theme-preview/')) return;
 						// File-URL module preloads can prevent Linux Electron from loading its stylesheets.
-						return html.replace(/<link rel="modulepreload"[^>]*>\s*/g, '');
+						const page = html.replace(/<link rel="modulepreload"[^>]*>\s*/g, '');
+						if (process.platform !== 'darwin' || !file.endsWith('/electron-browser/workbench/workbench.html')) return page;
+						// Fetch the desktop entry during the splash and locale IPC. Its
+						// registrations still run only after the catalog has been set.
+						const desktop = Object.values(context.bundle ?? {}).find(chunk => chunk.type === 'chunk'
+							&& chunk.facadeModuleId?.endsWith('/workbench/electron-browser/desktop.main.ts'));
+						return desktop ? page.replace('</head>', `<link rel="modulepreload" href="../../${desktop.fileName}"></head>`) : page;
 					},
 				},
 			},
@@ -192,6 +198,12 @@ export default defineConfig(({ mode, command }): UserConfig => {
 		build: {
 			outDir: desktopBuildPath(repositoryRoot, webOnly ? 'web' : 'renderer', AshRendererDirectory),
 			emptyOutDir: true,
+			// Vite retains CSS dependencies separately. For local Workbench imports
+			// let Chromium follow the module graph without creating a link per file.
+			modulePreload: webOnly ? undefined : {
+				resolveDependencies: (file, dependencies, host) => host.hostType === 'js'
+					&& /\/(?:desktop\.main|workbench\.contributions|workbench|webRendererApi|startupCommandPalette)-[^/]+\.js$/u.test(file) ? [] : dependencies,
+			},
 			rolldownOptions: {
 				output: rendererOutput,
 				input: inputs,

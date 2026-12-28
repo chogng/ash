@@ -55,7 +55,7 @@ export class CommandRegistry {
 
 	registerMany(commands: readonly CommandDefinition[]): CommandRegistration {
 		const owner = Object.freeze({});
-		this.replace(owner, commands);
+		this.replace(owner, commands, true);
 		let disposed = false;
 		const registration = toDisposable(() => {
 			if (disposed) return;
@@ -91,7 +91,7 @@ export class CommandRegistry {
 		return Object.freeze([...this.commands.keys()].sort());
 	}
 
-	private replace(owner: object, commands: readonly CommandDefinition[]): void {
+	private replace(owner: object, commands: readonly CommandDefinition[], initial = false): void {
 		if (!Array.isArray(commands)) throw new TypeError('Commands must be an array');
 		const normalized = commands.map(normalizeCommandDefinition);
 		const ids = new Set<CommandId>();
@@ -100,7 +100,9 @@ export class CommandRegistry {
 			if (ids.has(command.id) || existing && existing.owner !== owner) throw new Error(`Command is already registered: ${command.id}`);
 			ids.add(command.id);
 		}
-		this.deleteOwner(owner);
+		// A fresh registration cannot own any existing command. Scanning the
+		// registry for each static contribution makes startup quadratic.
+		if (!initial) this.deleteOwner(owner);
 		for (const command of normalized) this.commands.set(command.id, { owner, definition: command });
 		this.changed.fire();
 	}

@@ -9,7 +9,7 @@ import test from 'node:test';
 import { copyHostOutput, copyPreloadOutput, writeApplicationChecksums } from './host.ts';
 import { createHash } from 'node:crypto';
 
-test('Windows packaging publishes only bundled Main and child entrypoints and keeps optional modules lazy', async t => {
+test('Desktop packaging publishes only bundled Main and child entrypoints and keeps optional modules lazy', async t => {
 	const root = await mkdtemp(join(tmpdir(), 'ash-main-bundle-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const source = join(root, 'main');
@@ -28,6 +28,7 @@ test('Windows packaging publishes only bundled Main and child entrypoints and ke
 		'src/main.js': 'import { message } from "./startup.js"; console.log(message); if (process.argv[2]) await import("./optional.js");',
 		[sharedProcess]: 'import { message } from "../../../../startup.js"; console.log(`shared ${message}`);',
 		[fileWatcher]: 'import { message } from "../../../../startup.js"; console.log(`watcher ${message}`);',
+		'src/ash/platform/storage/electron-main/storageDatabase.js': 'import { message } from "../../../../startup.js"; console.log(`storage ${message}`);',
 	};
 	await writeFile(join(root, 'package.json'), '{"type":"module"}');
 	for (const [path, content] of Object.entries(files)) {
@@ -46,6 +47,7 @@ test('Windows packaging publishes only bundled Main and child entrypoints and ke
 		['src/main.js', ['open'], 'ready\noptional'],
 		[sharedProcess, [], 'shared ready'],
 		[fileWatcher, [], 'watcher ready'],
+		['src/storageDatabase.js', [], 'storage ready'],
 	] as const) {
 		const result = spawnSync(process.execPath, [join(destination, path), ...args], { encoding: 'utf8', windowsHide: true });
 		assert.equal(result.status, 0, result.stderr);
