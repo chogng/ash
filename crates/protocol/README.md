@@ -87,20 +87,31 @@ Core 的状态归并执行，精确费用累计由 `model-accounting` 计算，C
 桌面选择保留在当前聊天的草稿中，发送后继续使用，移除“工具选择”附件恢复全部可用工具。
 剩余工具仍执行原有的沙箱、权限与审批检查。
 
-## 消息阶段与循环决策
+## Message phases and loop decisions
 
-`AssistantMessage` 保存一次调用内的消息 ID、正文与可选 `MessagePhase`；`Message` 的阶段用于
-回传已保存的助手消息。`commentary`、`partial_answer`、`final_answer` 表示消息用途，不表示
-调用或 Turn 的执行状态。缺失保持 `None`；未知值保存为 `Other(String)`，供应商编码仍使用原字符串。
-持久化 `ThreadItem::AgentMessage.phase` 可省略，旧历史保持可读。
+[`AssistantMessage`](src/model/invocation.rs) has an invocation-local ID, text
+and an optional [`MessagePhase`](src/model/message.rs). A single response can
+contain several messages with different purposes, in any order. `commentary`
+reports progress, `partial_answer` gives part of an answer and `final_answer`
+expresses the model's intent to finish. A partial answer can be fully delivered.
+Adapters keep reasoning separate and never infer a phase from the text.
 
-`MessageStarted`、`MessageDelta`、`MessageCompleted` 保留流式消息边界；`AgentMessagePhase`
-只补齐同一 Item 的元数据，不替换正文。`TextDelta` 与 `ResponseItem::Text` 继续供未提供消息边界的端点使用。
+`MessageStarted`, `MessageDelta` and `MessageCompleted` preserve message
+boundaries. A late `AgentMessagePhase` updates the same Item without replacing
+its text. The final response supplies the phase for each saved
+`ThreadItem::AgentMessage`, which replay uses unchanged. Missing
+values, including those in older histories, remain `None`. Unknown values retain
+their spelling as `Other(String)`. Adapters send the original `Message.phase`
+when the endpoint supports it. Endpoints without message boundaries can use
+`TextDelta` and `ResponseItem::Text`.
 
-`ModelResponseEvaluated` 保存 Core 作出的 `TurnLoopDecision`：动作、理由、原停止原因、有序
-消息阶段和工具数。输入快照的 `sourceThreadSequence` 用于检查新输入；决策与消息、完成或失败
-事件一起提交。继续次数由这些持久事件归并，诊断记录不开启也不影响恢复。具体规则见
-[Agent loop](../../AGENT-LOOP.md)。
+`ModelResponse.stop_reason` describes why one invocation stopped. Adapters
+preserve it even when the output also contains tool calls. The durable
+[`ModelResponseEvaluated`](src/thread/event.rs) event pairs the input snapshot's
+`sourceThreadSequence` with a [`TurnLoopDecision`](src/turn.rs) containing the
+action, reason, stop reason, ordered message phases and tool count.
+The [Turn loop](../../docs/agent-runtime.md#turn-loop) selects the action.
+The [runtime](../../docs/agent-runtime.md#model-response-commit) commits the Turn outcome.
 
 ## Guardian 在哪里
 

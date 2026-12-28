@@ -308,7 +308,7 @@ The [canvas workspace contract](README.md#画布工作区) describes the availab
 | Motion      | [motion.ts](../motion/common/motion.ts) 与文档关键帧支持位置、旋转和透明度动画                                                                         | 片段、音轨、统一成片时间线与视频导出                                             |
 | Code        | [designCodeGenerator.ts](../design/browser/code/designCodeGenerator.ts) 从设计对象生成 HTML/CSS/SVG                                                    | 组件映射、应用行为与运行预览；当前导出不支持代码反向修改设计                     |
 | 图片生成    | [图片服务](../../../../../crates/docs/extensions.md#图片服务与署名策略) 支持生成、图片编辑和产物保存                                                   | 设计素材版本、选区和引用生命周期                                                 |
-| workflows   | [Team 工作流](../../../../../docs/core-multi-agent.md#32-team-工作流) 服务于 `/team`                                                                   | 媒体节点定义、类型校验、依赖执行与局部重跑                                       |
+| workflows   | [Team 工作流](../../../../../docs/workflows.md#team-workflow) 服务于 `/team`                                                                           | 媒体节点定义、类型校验、依赖执行与局部重跑                                       |
 
 现有对象关键帧不是视频剪辑，现有 Agent 阶段流程也不是媒体工作流。新增能力按自身内容、执行和生命周期定义，不能仅扩展同名模块就视为完成。
 

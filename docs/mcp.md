@@ -84,9 +84,9 @@ server 启动，Connector connected 也不等于自动批准每次 Tool call。
 
 当前仓库已有低层 client、tools-only product runtime、配置面与启动时 tools vertical slice：
 
-- [`core.md`](core.md) 与
-  [`agent-runtime.md`](agent-runtime.md) 已将 MCP adapter
-  放在 Core tool port 之外，并要求 HTTP/MCP cancellation 贯穿工具执行；
+- The host connects MCP through [Core's tool interface](core.md#host-contracts).
+  [Turn cancellation](agent-runtime.md#steering-and-cancellation) must reach
+  the underlying MCP and HTTP operations.
 - `ash-rmcp-client` 已用官方 RMCP SDK 实现单连接 initialize、tools list/call、
   progress/list-changed/elicitation host callback、caller cancellation、request deadline、有界
   shutdown，以及 local stdio 与 reqwest Streamable HTTP connector；其实现契约见

@@ -131,7 +131,17 @@ App Server 停止时以明确 deadline 排空已接纳记录；不能无限等�
 [`capture_session_trace`](../src/lib.rs) 按根事件中的 `session_id` 组合 Thread，导出所有被引用的历史前缀。
 源 Thread 删除后仍可读保留的前缀，文件对象不嵌入捕获。`overview` 以捕获游标和事件数为界去重，
 界面筛选不改变统计。`performance` 的时长以十进制微秒字符串保存，后端把正文速率舍入到 0.1 token/s。
-未开启详细录制时，持久事件 `ModelResponseEvaluated` 仍保留循环决定、停止原因、消息阶段和工具数。
+
+In Agent Debug Logs, the `ModelResponseEvaluated` event shows the [loop action](../../../docs/agent-runtime.md#turn-loop),
+reason, stop reason and ordered message phases even when detailed recording is
+off. The event details include `sourceThreadSequence` and `decision.toolCallCount`.
+The error filter includes `Fail` decisions. Older captures can lack decisions
+or phases. The viewer leaves missing information unknown.
+
+With detailed recording enabled, failed or cancelled attempts can also retain
+partial messages with their IDs, text and phases. The `truncated` flag marks
+omissions when the recorder reaches its limits. These payloads are diagnostic
+evidence only. Turn recovery reads committed Thread events.
 
 证据关联由下列 owner 提供，具体字段以所属契约为准：
 

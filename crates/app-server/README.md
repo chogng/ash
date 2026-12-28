@@ -31,8 +31,9 @@
 绑定窗口关闭后，工具失败；提交回复丢失时报告不确定结果。没有文档能力或
 产品连接的执行明确使用磁盘工具，现有磁盘格式和版本校验继续生效。
 
-连接建立、鉴权和消息队列由 `ash-app-server-transport` 负责。Core 契约和装配边界见
-[`Core 架构`](../../docs/core.md#7-依赖边界)。
+`ash-app-server-transport` handles connections, authentication and message queues.
+[Core integration](../../docs/rust-architecture.md#4-core-integration) describes how
+the server wires the execution backend to the [host contracts](../../docs/core.md#host-contracts).
 
 `env/dir/read` 只读取已激活目录 ID 对应的有效权限；返回同一 Environment owner
 持有的目录身份、路径与授权，不打开调用方指定的路径，不枚举 profile 中的其他授权。

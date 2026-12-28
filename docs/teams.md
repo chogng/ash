@@ -1,6 +1,6 @@
 # Agent Team 与跨任务协作
 
-持久 Team 的创建、成员管理、任务快照、成员身份复用、团队讨论和 Team 记忆作用域已接入 App Server 与 Agents Window。现有 `/team` 命令仍是一次 Session 内的协作工作流。现有 Agent 树的执行事实见 [Agent 委托与运行树](core-multi-agent.md)，Agent 定义见 [Agent](agents.md)。
+持久 Team 的创建、成员管理、任务快照、成员身份复用、团队讨论和 Team 记忆作用域已接入 App Server 与 Agents Window。现有 Agent 树的执行事实见 [Agent 委托与运行树](core-multi-agent.md)，Agent 定义见 [Agent](agents.md)。
 
 Team 回答“哪些 Agent 长期作为一组成员协作”；Team 任务记录回答“哪一组成员参与了哪次工作”；Session 的 Agent 树回答“这次工作如何执行”；并行调度回答“哪些互不依赖的工作同时运行”。这些问题分别建模。同一个 Team 可以顺序或并行执行任务；没有 Team 的 Agent 树也可以并行运行。
 
@@ -50,7 +50,7 @@ Agents 窗口首次加载团队列表时，按当前界面语言为该 profile �
 
 长期产品入口分别提供 Team 的创建、成员管理、讨论、任务启动和历史查看。Agents Window 展示 Team 列表、成员、团队讨论和关联任务；进入某次任务后继续使用现有 Agent 树视图。直接与某个成员交谈时，明确选择 Team 和成员，建立归属于该成员的新 Thread，而不修改其旧 Thread。
 
-`/team <任务>`、`/team status|resume|cancel` 管理一次有协调、实施和审查角色的协作工作流。历史 `/team` 记录保留原 Session 和委托事实。当前 Agent 直接委托并行任务的行为见 [Swarm](slash-commands.md#swarm-的执行边界)。
+[`/team`](workflows.md#team-workflow) 记录保留原 Session 和委托事实。当前 Agent 直接委托并行任务的行为见 [Swarm](slash-commands.md#swarm-的执行边界)。
 
 ## 所有权与接口
 

@@ -96,7 +96,7 @@ just rust-warnings ash-instructions
 - 用户可通过 `instructions/list` 获取当前会话授权范围内的 metadata 与 diagnostics，并在 Turn input 使用 `{ "type": "instruction", "path": "列表返回的绝对路径" }` 显式附加。服务器重新匹配当前 catalog，拒绝已删除、格式错误或范围外的文件；正文作为本轮上下文附件保存。
 - 列表响应不包含正文，也不等同于“本轮已使用”。Desktop 的 Your Ash 设置可在编辑器中打开或创建个人与工作区的 Instructions 和根目录 `AGENTS.md`。当前没有独立的 TUI 指令管理面板、逐轮使用记录、启停配置或 Plugin 指令来源。
 
-指令权威、请求位置与预算保留的独立契约见 [指令优先级](../../docs/core-context.md#62-指令优先级)。
+指令权威、请求位置与预算保留的独立契约见 [指令优先级](../../docs/core-context.md#input-sources-and-instruction-precedence)。
 目录匹配及来源测试不等同于真实模型遵守率评测。
 
 ## 创建入口

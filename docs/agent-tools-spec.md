@@ -183,7 +183,7 @@ GitHub 工具的 `owner` 和 `repository` 分别是仓库所有者与仓库名�
   otherwise pick the reasonable default and note the assumption.
 ```
 
-修改模型可见说明、参数或错误文案时，同步原生定义和测试，按[行为评测](agent-harness.md#14-评测)复核组装快照和受影响的调用。基础指令确实引用了变更时才更新对应资产和版本。只有启用版本化基准时才补充 T1/T2 对比。
+修改模型可见说明、参数或错误文案时，同步原生定义和测试，按[行为评测](../test/agent-eval/README.md#tool-and-model-comparisons)复核组装快照和受影响的调用。基础指令确实引用了变更时才更新对应资产和版本。只有启用版本化基准时才补充 T1/T2 对比。
 
 ## 4. 逐工具定义
 

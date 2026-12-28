@@ -226,6 +226,25 @@ holdout 若用于下一轮修改或选择候选，应转为 development 并补�
 多项同时变化时需要进一步隔离实验。资源减少仍须结合成果验收判断，不能把更快的失败算作优化。
 旧 V1 报告可以参与结果对照，但未声明新分析完整度的 Trace 指标不参与过程差值。
 
+## Tool and model comparisons
+
+A change to tool descriptions or schemas needs deterministic checks of the
+assembled request and affected calls. A claim about model quality needs a
+versioned task suite, an independent verifier and the same baseline conditions.
+Multi-agent comparisons include a single-agent baseline. Live runs require
+an explicit budget and controlled credentials.
+
+The proposed benchmark groups are T1 (10 single-file fixes), T2 (5 small
+cross-file features), T3 (2 sessions exceeding 30 tool calls) and T4 (2 forced
+compactions). These are coverage targets. The suite manifest defines the cases
+available for each run. T4 checks that constraints survive and completed work
+stays complete.
+
+Compare verified outcomes, elapsed time, token usage including cache reads,
+tool calls, edit method, preparation and commit failures, and fallbacks.
+Aggregates exclude prompts, paths, file contents, tool arguments, logs and
+diffs. User-level aggregation requires explicit opt-in.
+
 ## 用例如何扩充
 
 1. 从实际失败的 Trace 或人工验收失败中选取一个清楚的问题，记录来源、失败类型和复现条件。

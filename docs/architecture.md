@@ -84,14 +84,14 @@ flowchart TD
 
 ### 3.1 对话、上下文与运行时
 
-| 系统                   | 回答的核心问题                                           | 应当拥有                                                             | 重点审计边界                                                                      | 权威文档                                                                                                                     |
-| ---------------------- | -------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Project 与工作组织系统 | 哪些本地/远程根和 Session 需要长期组织在一起？           | Project metadata、长期根目录表以及对 Session 的弱关联                | Project、Workspace、Environment 和 Grant 是否被误建成同一对象                     | [`domain-model.md`](domain-model.md)                                                                                         |
-| Agent Team 系统        | 哪些 Agent 身份作为成员跨任务协作？                      | Team 成员关系、协调者、讨论及任务关联                                | Team 是否复制 Session 执行状态或把角色定义当成成员身份                            | [Agent Team](teams.md)                                                                                                       |
-| 会话系统               | 一次工作如何被识别、恢复和持续保存？                     | Session、Thread、Turn、事件顺序与持久化事务                          | Session、Thread、Store 与 rollout 是否存在重复权威                                | [`core.md`](core.md)、[`protocol.md`](protocol.md)                                                                           |
-| 上下文系统             | 当前模型究竟能看到什么？                                 | 上下文选择、预算、压缩、恢复和每个 Thread 的上下文状态               | 持久事实、模型输入和 UI 展示状态是否混为一体                                      | [`core-context.md`](core-context.md)                                                                                         |
-| Agent 运行时           | 模型输出如何推进一次 Turn？                              | Agent 生命周期、模型回合、工具回合、取消与同 Session Agent tree 协调 | 单 Agent 执行、子 Agent tree 和持久化是否混为一个协调器                           | [`agent-harness.md`](agent-harness.md)、[`core-multi-agent.md`](core-multi-agent.md)、[`agent-runtime.md`](agent-runtime.md) |
-| Agent 自定义系统       | Agent 长期遵循什么、如何复用工作方法、使用哪种执行配置？ | Instructions、Skills、Agents、`.ash` 原生命名空间与外部导入边界      | Prompt/Task/Slash Command 是否被误建模为 artifact，外部格式是否污染原生 authority | [`agent-customizations.md`](agent-customizations.md)                                                                         |
+| 系统                   | 回答的核心问题                                           | 应当拥有                                                             | 重点审计边界                                                                      | 权威文档                                                                             |
+| ---------------------- | -------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Project 与工作组织系统 | 哪些本地/远程根和 Session 需要长期组织在一起？           | Project metadata、长期根目录表以及对 Session 的弱关联                | Project、Workspace、Environment 和 Grant 是否被误建成同一对象                     | [`domain-model.md`](domain-model.md)                                                 |
+| Agent Team 系统        | 哪些 Agent 身份作为成员跨任务协作？                      | Team 成员关系、协调者、讨论及任务关联                                | Team 是否复制 Session 执行状态或把角色定义当成成员身份                            | [Agent Team](teams.md)                                                               |
+| 会话系统               | 一次工作如何被识别、恢复和持续保存？                     | Session、Thread、Turn、事件顺序与持久化事务                          | Session、Thread、Store 与 rollout 是否存在重复权威                                | [`core.md`](core.md)、[`protocol.md`](protocol.md)                                   |
+| 上下文系统             | 当前模型究竟能看到什么？                                 | 上下文选择、预算、压缩、恢复和每个 Thread 的上下文状态               | 持久事实、模型输入和 UI 展示状态是否混为一体                                      | [`core-context.md`](core-context.md)                                                 |
+| Agent 运行时           | 模型输出如何推进一次 Turn？                              | Agent 生命周期、模型回合、工具回合、取消与同 Session Agent tree 协调 | 单 Agent 执行、子 Agent tree 和持久化是否混为一个协调器                           | [`core-multi-agent.md`](core-multi-agent.md)、[`agent-runtime.md`](agent-runtime.md) |
+| Agent 自定义系统       | Agent 长期遵循什么、如何复用工作方法、使用哪种执行配置？ | Instructions、Skills、Agents、`.ash` 原生命名空间与外部导入边界      | Prompt/Task/Slash Command 是否被误建模为 artifact，外部格式是否污染原生 authority | [`agent-customizations.md`](agent-customizations.md)                                 |
 
 ### 3.2 能力、决策与执行
 
@@ -182,12 +182,11 @@ flowchart TD
 
 ## 6. 当前实现基础
 
-当前已经具备用于继续审计和演进的基础，但“存在实现”不等于“边界已经验证清楚”。Agent 执行
-面的组件边界、已实现行为与未完成设计由
-[`agent-runtime.md`](agent-runtime.md#2-组件边界)
-权威维护：
+[Core](core.md#components) defines component responsibilities.
+[Agent Runtime](agent-runtime.md#execution-lifecycle) follows a Turn from
+acceptance through its terminal outcome.
 
-- **对话与持久化**：Session/Thread 归约器、Store、逻辑序列、写入租约、恢复事务和 rollout；
+- **Conversation history** uses a Thread reducer, ordered events, writer leases and transactional storage.
 - **协议与接口**：Rust 权威类型、JSON Schema、TypeScript、模式哈希、App Server 分发与订阅；
 - **工具与 MCP**：外部工具客户端、MCP Server、批准和持久化结果的纵向切片；
 - **产品入口**：CLI/TUI 进程内客户端、Desktop JSONL 客户端和 Electron 可信 IPC；

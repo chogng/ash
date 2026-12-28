@@ -112,7 +112,7 @@ Codex 的 ASCII 白名单由其 `otel/src/metrics/validation.rs` 明确执行，
 - 模型调用只把请求副本中的引用转换为音频 data URL，上下文按时长估算，不按 base64 字符数计费或裁剪。
 - Chat Completions 接受用户消息中的 WAV/MP3；ChatGPT Responses 使用 `input_audio.audio_url`。其他端点或角色不支持时明确报错。
 - 客户端能够读取并展示音频记录。TUI 队列恢复和重新提交保留附件引用；这次没有新增录音或播放器界面。
-- [附件协议](../app-server-protocol/README.md#图片与音频附件)负责上传参数和结果；[附件服务与存储](../../docs/core-context.md#图片和音频附件)负责媒体、引用和摘要校验。
+- [附件协议](../app-server-protocol/README.md#图片与音频附件)负责上传参数和结果；[附件服务与存储](../../docs/core-context.md#image-and-audio-attachments)负责媒体、引用和摘要校验。
 
 ## 实现差异与验证边界
 

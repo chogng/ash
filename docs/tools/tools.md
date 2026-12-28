@@ -377,6 +377,18 @@ JavaScript 使用 `tools` 调用已投影的目标。[嵌套调用](../../crates
 
 [共享层错误](../../crates/tools/src/error.rs)描述身份、定义、Schema、适配、注册和检索失败。外部服务与执行器报告操作是否已经开始、是否有可信结果。Core 负责恢复和轮次决策，App Server 负责 RPC 映射。对外错误保留可操作的原因，避免泄露凭据、完整调用参数、资源内容或原始协议帧。
 
+A model may request multiple calls in one response when its profile enables
+`parallel_tool_calls`. The ordinary scheduler executes them in committed order.
+
+An ordinary tool failure returns an error result to the model. The
+[scheduler](../../crates/core/src/turn/tool_scheduler.rs) checks for repeated
+failures before taking more work. Core [rebuilds the streak](../../crates/core/src/tool_failure_streak.rs)
+from committed calls and results in result order within the Turn. A success,
+a different tool or a different digest of canonical arguments resets the count.
+The third consecutive failure adds a reminder to change approach. The fifth
+fails the Turn with `toolRepetition` at the next scheduling check, even after
+a restart. Policy denials have a separate interruption rule.
+
 ### 17.3 工具缺失或调用被拒绝
 
 | 现象                 | 先核对什么                                                         |

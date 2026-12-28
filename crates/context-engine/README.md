@@ -88,7 +88,7 @@ ContextBudget + ContextTokenMeasurement
 
 ## 4. 接入与失败语义
 
-Core 负责[增量估算和预检时机](../../docs/core-context.md#72-预算顺序)。同一份候选请求的远程计量结果
+Core 负责[增量估算和预检时机](../../docs/core-context.md#token-budget-and-measurement)。同一份候选请求的远程计量结果
 进入 `ContextBudgetPlanner`。上层将实际 usage 和调用前估算分开保存，按模型和估算版本隔离校准值。
 
 本 crate 的错误都是调用前、无副作用错误。它不重试、不访问网络，也不修改 Thread。调用方收到

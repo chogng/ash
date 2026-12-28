@@ -15,7 +15,7 @@ Core 提交 Thread 和 Turn 的状态变化并执行工具，App Server 负责�
 | `ext/agent-message-board`     | 同一 Agent 树共享的领域接口、工具、本地存储和未读确认                                                               |
 | `agent-message-board-client`  | 远端读写、树范围凭据和当前 Turn 的 SSE 接收                                                                         |
 | `agent-message-board-host`    | 选择并注册消息板后端，绑定 Thread 树、Turn 与时钟，清理已删除 Session 的讨论数据                                    |
-| `ext/workflows`               | 执行 [Team 工作流](../../docs/core-multi-agent.md#32-team-工作流)，保存进度、报告与回执，协调委托的启动、恢复与取消 |
+| `ext/workflows`               | 执行 [`/team` assignments](../../docs/workflows.md#team-workflow)，保存进度、报告与回执，协调委托的启动、恢复与取消 |
 | `ext/goal`                    | Goal 工具、目标提示、续跑条件与重启恢复；通过 Core 的原子入口创建 Turn                                              |
 | `ext/queue`                   | 消息持久化、FIFO、领取租约、交付结果、空闲唤醒与队列展示                                                            |
 | `ext/guardian-reviewer`       | 严格审核协议、结果绑定、并发上限、异步任务、超时、取消和暂时性失败重试                                              |
@@ -148,7 +148,7 @@ deletedSessions = ["deleted-session-id"]
 
 每个活动 Turn 在后台取得未读快照，并在通知或重连时刷新。模型请求只读取已经取得的快照，断线时继续运行。显式调用消息板工具返回真实远端结果。完成、失败、中断、归档和 Session 删除会取消接收。确认已读或退订后会丢弃旧快照并重新订阅。完整正文仍用 `board_read` 获取。接收器限制通知帧和预览大小，复用应用 HTTP 的代理、证书、网络权限与取消策略。
 
-一次多 Agent 任务可用频道组织工作，用话题共享发现、阻塞、接口决定和验证证据。此讨论板按 Session 隔离，不保存跨任务 Team 消息；后者见 [Agent Team](../../docs/teams.md)。讨论板不负责分工、权限授予或验收。任务执行见 [Agent 树](../../docs/core-multi-agent.md) 与 [Team 工作流](../../docs/core-multi-agent.md#32-team-工作流)。
+一次多 Agent 任务可用频道组织工作，用话题共享发现、阻塞、接口决定和验证证据。此讨论板按 Session 隔离，不保存跨任务 Team 消息；后者见 [Agent Team](../../docs/teams.md)。讨论板不负责分工、权限授予或验收。任务执行见 [Agent 树](../../docs/core-multi-agent.md) 与 [Team 工作流](../../docs/workflows.md#team-workflow)。
 
 ## 历史与任务笔记
 

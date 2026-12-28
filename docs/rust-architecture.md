@@ -12,24 +12,18 @@
 
 | 想知道什么                                        | 直接答案                                                | 从哪里继续                                                        |
 | ------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------- |
-| 哪些状态由 Rust 权威拥有？                        | Session、Thread、Turn、工具生命周期、配置与持久化事实   | [核心](#4-核心)                                                   |
-| Desktop、`ash-code` 和其他 Agent 客户端如何调用？ | 统一经过 App Server API，不链接 Core、Store 或 Provider | [对外接口](#8-app-server)                                         |
+| Where does Core run?                              | The host assembles Core behind `AgentRuntime`.          | [Core integration](#4-core-integration)                           |
+| Desktop、`ash-code` 和其他 Agent 客户端如何调用？ | 统一经过 App Server API，不链接 Core、Store 或 Provider | [对外接口](#6-app-server)                                         |
 | protocol、history、Core 和 storage 有什么区别？   | 分别拥有共享事实、持久化记录形状、状态协调和物理读写    | [Protocol 边界](#3-protocol-边界)、[存储](#5-存储端口与物理存储)  |
 | 为什么有这么多 crate？                            | 按可独立验证的责任拆分，不按功能名称堆成通用 service    | [crate 边界](#2-crate-边界)                                       |
 | 具体函数和修改路径在哪里？                        | 进入对应 crate README，系统文档不复制私有实现           | [文档规范](../.github/instructions/documentation.instructions.md) |
 
 ## 1. 共享后端职责
 
-`crates/` 是共享 Rust 后端，`crates/core/` 是领域运行时。它负责：
-
-- Session、Thread、Turn、ThreadItem 的 reducer、命令与恢复；
-- Agent/model/tool 执行编排；
-- persisted Thread history contract、typed SessionStore/ThreadStore 与 SQLite adapter；
-- Config、Credential、sandbox 与 resource；
-- App Server、client、transport；
-- Rust、TypeScript 与 JSON Schema contract tests。
-
-Desktop UI、Electron IPC、`ash-code` 的 TUI 宿主和第三方网页 UI 不属于共享后端。
+The Rust backend in `crates/` provides the domain model, execution, storage,
+configuration, credentials, sandboxing and App Server transport. Clients own
+their UI, navigation and platform integration. Rust, TypeScript and JSON Schema
+contract tests check the shared interface.
 
 共享后端需要区分核心机制与可选 Rust 能力。核心拥有 Agent 状态、执行契约、最终授权和通用存储/秘密/资源机制；GitHub OAuth 与 Enterprise 认证已由根目录独立 Rust 扩展提供；托管平台 API 的拆分仍是后续工作。Rust 扩展通过公开的版本化能力契约注册 Provider，不链接进共享核心，不依赖 Node/V8；App Server 负责发现、授权和路由，App 与 TUI 按需消费。App 预装登录扩展不使 TUI 默认加载它；模型认证等实际共享需求仍保留其独立契约。
 
@@ -204,38 +198,34 @@ Canonical 产品模型、command/event/update/request 的分类、ID/cursor 语�
 Plugin discovery、code mode 与图片精度由 [工具系统](tools/tools.md) 维护。`ash-tools` 复用 protocol
 identity/content，不拥有 Core 调度、MCP session、Plugin authority 或 provider wire。
 
-## 4. 核心
+## 4. Core integration
 
-Core 的完整 ownership、执行组件、ports、并发与恢复规则统一由
-[`core.md`](core.md) 维护。本节只保留共享运行时约束。
-
-ThreadController 通过纯 reducer 维护可重建 Thread 状态：
-
-```text
-stored event + previous snapshot → next snapshot
-```
-
-live commit 与 recovery 必须调用同一 reducer。副作用顺序固定为：
+App Server selects the execution environment and assembles the concrete
+services. Request handlers use [`ash-core-api`](../crates/core-api/src/lib.rs)
+for Agent operations, read views, interaction expiry and errors. Host adapters
+implement its model, policy, Hook, worktree, checkpoint and update interfaces.
 
 ```text
-validate command
-→ build typed events
-→ append atomic batch
-→ update in-memory projection
-→ publish update
+App Server request handlers ──► ash-core-api
+App Server composition      ──► ash-core, ash-hooks, host adapters
+ash-core, ash-hooks          ──► ash-core-api
+ash-core, ash-core-api       ──► ash-protocol, ash-thread-store
+ash-core                     ──► ash-usage-store
+ash-state                    ──► ash-thread-store, ash-usage-store
 ```
 
-append 失败时不能暴露未提交状态。
-
-ThreadController 只序列化一个 Thread 的执行历史。membership、lineage 与 lifecycle 都由 Thread
-事实表达；不同 Thread 可并行，不存在 Session sequence。
+Arrows show direct dependencies. [Core](core.md#host-contracts) stays independent
+of the App Server transport, concrete providers, SQLite and product clients.
+App Server injects services into the existing process and shares the same
+controller across runtime handles. `just dependencies` checks indirect crate
+dependencies and use of Core implementation types in request-handling code.
 
 ## 5. 存储端口与物理存储
 
 ### 事件、追加与恢复
 
 [`ash-history`](../crates/history/src/lib.rs) 定义带事件 ID、时间、版本和命令回执的持久记录。
-Session 按 Thread 根事件的 `session_id` 聚合。嵌套历史保存带摘要的不可变前缀，沿用原 Thread、序号和事件 ID。
+嵌套历史保存带摘要的不可变前缀，沿用原 Thread、序号和事件 ID。
 Schema 39 引入 `instructions.taskCommand` 与冻结的任务指令。自 schema 42 起，轮次、启动命令与接受事件的
 `kind` 必须匹配，缺失或不一致时拒绝重放。手动标题优先于迟到的自动命名。
 输入时间和调用时间分别冻结，恢复规则见[时间参照](../crates/docs/agent-wait.md)。
@@ -251,10 +241,12 @@ Schema 39 引入 `instructions.taskCommand` 与冻结的任务指令。自 schem
 保留来源坐标，总计不超过 20,000 条和 8 MiB，供 [Guardian](guardian.md#准备项目审核环境) 提取事实。
 可见 Turn 的分页索引仅在序号与事件尾一致时可读，缺失或损坏时由 Core 用原事件重建。
 
-[`LocalStateRepository`](../crates/rollout/src/lib.rs) 在一个 Profile 下组合写租约、附件和共用 `state.sqlite3` 的
-Thread 与[用量存储](../crates/docs/model-accounting.md#用量写入与清除)。`recover_threads` 从事件流恢复
-`ThreadController`。Core 按需启动工作线程，串行处理工具登记与结果提交、Agent 协调、Goal 和 Advisor 记账。
-队列容量为 32，停止等待不影响已开始事务的提交或回滚。
+[`LocalStateRepository`](../crates/rollout/src/repository.rs) opens Thread
+history and [Profile usage](../crates/docs/model-accounting.md#用量写入与清除)
+in the same `state.sqlite3` file. It supplies per-Thread writer leases and a
+separate attachment store. Startup backfills missing catalog entries and selects
+Threads that need [recovery](agent-runtime.md#failure-and-recovery). Other
+Threads load on demand through [Core](core.md#atomic-commits-and-replay).
 
 ### SQLite 与诊断导出
 
@@ -274,32 +266,10 @@ revision/generation/receipt contract；desired document 的唯一 authority 是 
 `config.toml`，SQLite 只保存 digest 与事务元数据。目录中的 `.ash/config.toml` 是严格、
 只读的 scoped intent，不是用户级数据库的替代 writer。
 
-## 6. Sequence 与并发
+[Configuration](config.md) defines how the host combines Config, Plugin,
+MCP and Skill snapshots. Configuration receipts belong to that authority.
 
-Sequence、cursor、ID 和 optimistic concurrency 的领域语义统一见
-[`protocol.md`](protocol.md#1-唯一事实源)。存储实现必须为每个 aggregate
-提供独立 writer lease，使不同 Thread 可以并发且不会占用 Session revision。
-
-Fork 在 Session lineage 中保存 `parentThreadId + parentSequence`。该 parent sequence 是一个
-不可变历史锚点，不是另一套物理日志计数。
-
-创建/fork Thread 使用可恢复 saga：
-
-```text
-Session plan(creating)
-→ Thread create
-→ Session attach(active)
-```
-
-## 7. 类型化命令重放
-
-Command identity、receipt 和 replay 规则统一见
-[`protocol.md`](protocol.md#3-commandevent-与-update)。store adapter 负责把
-typed receipt 与首个业务 event 原子提交，reducer recovery 恢复稳定结果；Config authority
-沿用相同模式。Config、Plugin、MCP 与 Skill 的 authority 分布、snapshot reconcile 和 safe-point
-组合由 [`config.md`](config.md) 统一规定。
-
-## 8. App Server
+## 6. App Server
 
 `ash-app-server-protocol` 直接引用语义完全一致的 canonical Session/Thread/Turn/ThreadItem、
 events 和 updates，只为真正 wire-specific 的 params/result/error 定义 DTO。
@@ -330,7 +300,7 @@ Linux 保留 logind 的 `idle` 抑制文件描述符。系统拒绝时返回错�
 `just test ash-utils-sleep-inhibitor` 在 macOS 用 `pmset -g assertions` 检查资源。
 Linux 集成测试需要 `dbus-daemon`，通过私有总线检查描述符传递、共享和释放，不触发真实休眠。
 
-## 9. 客户端与传输
+## 7. 客户端与传输
 
 ```text
 ash-exec / TUI
@@ -355,7 +325,7 @@ App Server 是唯一外部进入/输出边界；外部程序与远程 Ash 使用
 产品 Session、App Server connection session 与 terminal session 是三种不同生命周期，命名
 时必须带领域限定。
 
-## 10. 无界面 exec 与远程执行
+## 8. 无界面 exec 与远程执行
 
 `ash-exec` 是无交互 Agent runner，负责 run-once、机器输出、terminal outcome 和未来 scheduler
 worker adapter。它只通过 App Server Client 工作，不依赖 Core、store、provider、sandbox 或
@@ -366,7 +336,7 @@ process executor。完整架构见 [`exec.md`](exec.md)。
 `session/request`。Remote Agent scheduling 与 remote process execution 使用不同 protocol、
 identity、lease 和 disconnect 语义。
 
-## 11. 验证
+## 9. 验证
 
 ```bash
 cargo fmt --check

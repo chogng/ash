@@ -294,6 +294,37 @@ ASH_WORKFLOW_GITHUB_PR='chogng/ash#64' ASH_WORKFLOW_EXPECT_HEAD="$(gh pr view 64
 3. 请求前写入提交和时间。同一提交轮询、重启或回执丢失时不重复通知。回执不明、请求被移除却缺少批准、收件人异常或等待满 24 小时时，主对话提示用户介入。重新检查只读取已有结果。再次要求修改时仍受原修复预算限制。
 4. 合并前要求本轮待复审者已批准当前提交，且没有待评审人、有效的未解决讨论或修改请求。仅在用户授权自动合并、上游结果已验收、CI 和复测均通过、当前提交获人工批准且 GitHub 允许压缩合并时，宿主才提交合并请求。选择逐次确认时，主对话提示用户核对提交。草稿、冲突未解决、基线改写、权限变化或合并结果不明时不自动放行。
 
+## Team workflow
+
+`/team <task>` starts one assignment in the current Session's root Thread.
+The built-in [coordinator](agents.md#5-内置-agent-清单) can delegate to
+`team/implementer` and `team/reviewer`. They use the same
+[Agent tree](core-multi-agent.md) and [discussion board](../crates/docs/extensions.md#agent-共享讨论板).
+The assignment requires no [persistent Team](teams.md).
+
+- `/team` resumes the current assignment. With no recorded assignment it
+  uses the latest user message that does not start with a slash.
+- `/team status` reads progress or the final report without invoking a model.
+- `/team resume [instructions]` reuses the active attempt. If the coordinator
+  failed or returned no report, it starts another attempt with the optional
+  instructions.
+- `/team cancel` cancels the active assignment and its descendants.
+
+Only one assignment can be active on a Thread. Completed or cancelled work
+requires a new task. The [workflow extension](../crates/ext/workflows/src/lib.rs)
+stores progress, reports and command receipts in the profile database for
+persistent Sessions and in memory for temporary Sessions. Deleting a Session
+clears its workflow records. An interrupted submission can resume with the
+same command ID. [Workflow tests](../crates/ext/workflows/src/workflow_tests.rs)
+cover retries, cancellation and command admission.
+
+`/team develop` remains unavailable. The [parallel workflow store](../crates/ext/workflows/src/parallel.rs)
+records scopes, dependencies, attempts, snapshot references and review,
+check and acceptance results with version checks and receipts.
+[Worktree provisioning](../crates/app-server/src/server/thread_dir_binding.rs)
+requires a recorded delegation intent bound to a frozen Git tree.
+Dedicated scheduling, check execution and integration are still pending.
+
 ## 交响曲、团队和多智能体怎样分工
 
 以「发布桌面版」为例。主对话跟进整体目标，文档项目提供发布说明，桌面项目提供代码。打包失败只需要一个 Issue。交响曲负责它的排队、重试和验收，工作流显示进展。需要并行排查时，这个 Issue 可以按现有规则使用一次 TeamRun。重复使用的角色与职责保存在 Team 中，临时查日志可以交给子智能体。用户只需要在原 Issue 审批一次。
@@ -378,7 +409,7 @@ flowchart LR
 - 一个执行目标在同一工作流只出现一次。一个任务最多有一个负责派工的工作流，其他工作流可以只读关注。收录既有工作默认只读，显式接续普通任务才取得追加入口。Symphony 始终保留 Issue 的控制权。关联按稳定身份校验，标题相似只用于推荐。
 - 决定、验收和后续条件引用具体结果版本。任务重开后旧结果留在历史里。关联失效时显示原因，不根据同名目录、团队、会话或 Issue 号自动改绑。
 
-[Symphony 的 Workflow](../crates/symphony/src/workflow.rs) 表示调度来源。[发布本地 Issue](../crates/symphony/src/store.rs) 会改变来源和 Issue 标识，保留 Job 身份。产品工作流的 ID 与 `SymphonyWorkflow.id` 分开。[`/team`](core-multi-agent.md#32-team-工作流) 仍表示一次会话内协作，已有 `launch: workflow` 的角色限制继续生效。创建长期目标不会取得私有角色的启动权限。
+[Symphony 的 Workflow](../crates/symphony/src/workflow.rs) 表示调度来源。[发布本地 Issue](../crates/symphony/src/store.rs) 会改变来源和 Issue 标识，保留 Job 身份。产品工作流的 ID 与 `SymphonyWorkflow.id` 分开。[`/team`](#team-workflow) 仍表示一次会话内协作，已有 `launch: workflow` 的角色限制继续生效。创建长期目标不会取得私有角色的启动权限。
 
 ## 从主对话到执行
 

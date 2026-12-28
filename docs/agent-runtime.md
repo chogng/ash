@@ -1,351 +1,214 @@
-# Agent 运行时
+# Agent Runtime
 
-> 状态：Accepted（2026-08-03 整体重审修订，替代此前 Proposed 版本）
-> 审查基线：`0df46ca9ff870489b58ebe6a3cbd0b1b8192928a` 加当前工作树改动
-> 最后状态核对：2026-08-23
-> 适用范围：Session、Thread 执行控制、Agent loop、工具执行、上下文、流式、Provider
-> 切换和多 Agent 演进
->
-> Cancellation tree 的当前实现与 race semantics 见
-> [`ash-async-utils` README](../crates/async-utils/README.md)。
+## Execution lifecycle
 
-本文是 Agent 执行架构的总入口和跨层演进的权威文档。Core 的 ownership 与 crate 内部分层以
-[`core.md`](core.md) 为准；Context 以 [`core-context.md`](core-context.md) 为准；多 Agent 以
-[`core-multi-agent.md`](core-multi-agent.md) 为准；canonical 产品契约以
-[`protocol.md`](protocol.md) 为准；**harness 产品策略**（提示词组织、工具面选择与注册时机、
-上下文裁剪/压缩策略、prompt cache）以
-[`agent-harness.md`](agent-harness.md) 为准；Agent 定义与启动策略以
-[`agents.md`](agents.md) 为准；provider 无关的模型目录与候选选择以
-[`models-manager.md`](models-manager.md) 为准。本文拥有三件事：**跨层分层与依赖规则、重审后的
-关键决策、能力边界与验证要求**。
+A Turn occupies its Thread from acceptance until completion, failure or
+interruption. Waiting for a reply keeps the Turn active. The diagram follows
+a local model-driven Turn. Interruption can occur at any active step.
+[Core](core.md#atomic-commits-and-replay) defines how state changes become visible.
 
-组件状态使用四个显式标记，本文和四篇领域文档共用同一词表：
-
-- `已实现`：有代码与测试证据；
-- `部分`：纵向切片存在，声明的完整语义未达成；
-- `仅设计`：文档中有设计，代码中零引用；
-- `推迟`：明确不做，直到写明的前置条件出现。
-
-## 快速理解
-
-| 审计问题                         | 当前结论                                                                                                          | 深入阅读                                                                                                |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 哪些已经落地，哪些还是纸面设计？ | 单 Agent、durable policy binding、上下文、主力 Provider 流式和多 Agent 纵向切片已实现；完整运行时快照仍为部分设计 | [组件边界](#2-组件边界)                                                                                 |
-| Session 和 Thread 谁是执行边界？ | Session 聚合任务；每个 Thread 独立排序、执行、恢复和持久化                                                        | [分层与执行链](#3-分层与执行链)                                                                         |
-| 执行内核会异步化（tokio）吗？    | 不承诺；保留同步端口 + per-Thread OS 线程，流式经 sink 达成                                                       | [R2](#42-r2同步执行内核流式经-sink)                                                                     |
-| Turn 中途策略会漂移吗？          | 模型选择与 policy revision 都在 `TurnAccepted` 冻结；恢复遇到 revision 变化会 fail closed                         | [R1](#41-r1策略冻结-durable-化)                                                                         |
-| Agent 请求的模型不可用时怎么办？ | 目标设计是在运行创建前按策略选择同 scope、同 provider 或其他允许 provider 的兼容模型并警告；运行开始后不再换模型  | [`agents.md`](agents.md#41-模型选择与替换)、[`models-manager.md`](models-manager.md#103-模型选择与替换) |
-| 上下文溢出怎么办？               | 已由纯 planner 返回显式 overflow/compaction outcome；checkpoint durable commit 后才重规划                         | [R3](#43-r3上下文系统裁剪落地)                                                                          |
-| 多 Agent 什么时候做？            | 上下文模式、委托、消息、等待、取消树、恢复和 UI 投影已落地；会话入口与委托运行共用的 Agent 定义仍按统一契约推进   | [R4](#44-r4多-agent-契约冻结先行)、[`agents.md`](agents.md)                                             |
-
-## 1. 重审结论
-
-### 1.1 经验证保留的决策
-
-以下决策经代码与测试证据验证，不再重开：
-
-- protocol → core → store 分层；App Server 是产品能力唯一外部门禁；Core 不依赖 provider
-  wire 类型、storage 实现或 transport；
-- Session（membership / lineage / defaults）与 Thread（history / 上下文 / 执行 / 恢复边界）
-  的聚合拆分；同 Session 下 Thread 可并行；
-- 每 Thread 逻辑单写者 + typed event log + 纯 reducer + command receipt 幂等回放；
-- 副作用前 durable（`ToolExecutionStarted`）、unknown outcome 不自动重放、escalation marker
-  防止恢复后静默重试；
-- explicit incarnation 拒绝迟到/重复/旧实例 completion；空闲回收后从 durable store 重建；
-- 模型和工具 I/O 不占用状态提交临界区；通知不早于 durable append；
-- 拒绝的抽象继续拒绝：与 rollout 并列的 `CanonicalHistory` store、常驻
-  `ProviderLaneRegistry`、把 summary 固化为 `ProviderHandoff` 协议、未定义授权/删除/隔离/
-  评测契约的跨 Thread 长期记忆。
-
-### 1.2 修订的决策
-
-本次重审修订四项设计决策，编号 R1–R4；文档形态修订为 R5。详细设计见
-[第 4 节](#4-修订决策详细设计)。
-
-| #   | 原设计                                                         | 修订立场                                                                                                                                                      | 核心理由                                                                                                                                                                |
-| --- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | `TurnPolicySnapshot` 为进程内不可变结构                        | policy 冻结改为 **durable fact**：Turn 接受时持久化 policy revision，恢复时据此重建                                                                           | 进程内快照不能跨 crash-resume 存活；恢复后的 Turn 会从当前配置重建 policy，违反"不得静默放宽"的验收标准。模型选择已经这样做（`TurnAccepted` 携带 model），policy 应对齐 |
-| R2  | 端口演进为 async streaming（隐含运行时异步化）                 | **不承诺 tokio 迁移**：保留同步端口 + per-Thread OS 线程邮箱；真实流式经 wire-level SSE decoder → `ModelStreamSink`；App Server 使用独立 outbound writer 线程 | 桌面级并发上限是几十个 Thread；同步代码对 durability 不变量更易验证；cancellation 已闭环；sink 契约已为流式预留。异步化收益不成比例                                     |
-| R3  | ContextManager 完整形态（cache / baseline / estimate）一步到位 | **裁剪落地**：纯函数 planner + `ContextPlan` 先行；ContextManager 只做薄协调（无 cache）；compaction checkpoint 的 durable schema 提前进 protocol             | 纯函数可独立验证 precedence / budget / 配对 / 确定性；cache 失效是最难验对的部分，推迟到有真实性能证据                                                                  |
-| R4  | 多 Agent 按十步顺序整体落地                                    | **契约冻结与运行时分离**：先冻结身份语义进 protocol；coordinator 依赖上下文系统与契约测试                                                                     | context isolation 与 seed 依赖 `ContextPlan`；先冻结契约避免后续 protocol 破坏性变更                                                                                    |
-| R5  | 文档以现在时描述未实现组件，差异只在"当前状态"小节标注         | 每个组件在其权威文档中挂**显式状态标记**（已实现/部分/仅设计/推迟），本文区分执行面与未完成设计                                                               | 重审当时 `ContextManager`、`MultiAgentCoordinator`、两级快照在代码中零引用，但组件章节读起来像现状；后续在所属领域明确实现边界                                          |
-
-### 1.3 明确推迟的决策
-
-| 决策                                      | 重新评审的触发条件                                                                         |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 执行内核 tokio / async 化                 | 出现需要数百以上并发 Thread 的真实宿主，或仅支持 async 的必需 transport                    |
-| 提取独立 `ash-agent` crate                | 至少两个真实执行宿主，且 Agent loop 不依赖 Thread projection、store、receipt 或 App Server |
-| `ProviderHandoff` 协议                    | [第 6 节](#6-history上下文与供应商切换)的 continuity 评测持续失败                          |
-| 跨 Thread 长期记忆                        | 单独 RFC 接受 consent、scope、删除、保留期与评测契约                                       |
-| ContextManager cache / reference baseline | 有真实性能证据表明上下文重复组装是瓶颈                                                     |
-| 与 Thread 一一对应的 `AgentId` aggregate  | 出现一个 Agent 身份跨多个 Thread 延续的真实需求                                            |
-
-## 2. 组件边界
-
-执行面保留跨层阅读入口；具体契约和验证由对应领域文档维护。
-
-### 2.1 执行面（已验证部分）
-
-| 组件                                                                                                     | 状态                                                                                              | 代码证据                                                             |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| ThreadController create/fork/rewind、单写者 / receipt / replay / conflict                                | 已实现                                                                                            | `core/src/thread_controller.rs`                                      |
-| per-Thread loaded projection + FIFO mutation gate + incarnation + idle eviction                          | 已实现                                                                                            | `core/src/thread_controller/loaded_thread.rs`                        |
-| 有界执行邮箱（OS 线程 lane，容量 8，30s 空闲回收）                                                       | 已实现                                                                                            | `core/src/thread_controller/mailbox.rs`                              |
-| TurnExecutor 顺序 model → tool → model 循环                                                              | 已实现                                                                                            | `core/src/turn/executor.rs`                                          |
-| same-Turn steering + delivery marker                                                                     | 已实现                                                                                            | `core/src/runtime.rs`、`core/src/thread_controller/steering.rs`      |
-| ToolScheduler：durable one-time approval、sandbox escalation、rejection/repeated-failure circuit breaker | 已实现                                                                                            | `core/src/turn/tool_scheduler.rs`、`core/src/tool_failure_streak.rs` |
-| Tool unknown-outcome 基线（start marker / escalation marker，不自动重放）                                | 已实现                                                                                            | `core/src/turn/tool_scheduler.rs`、`thread_reducer.rs`               |
-| 模型选择冻结（`TurnAccepted` 携带 model）                                                                | 已实现                                                                                            | `core/src/thread_controller.rs`                                      |
-| `ContextAssembler`（`ContextPlan` → `ModelRequest`）                                                     | 已实现                                                                                            | `core/src/context/assembler.rs`                                      |
-| `ModelService` / `ModelStreamSink` 契约                                                                  | 已实现；声明真实流式的主力 Provider 逐 chunk 产出，显式 unary Provider 使用 final-response bridge | `core-api/src/model.rs`、`model-provider/src/providers/`             |
-| 取消链路 session/request InterruptTurn → mailbox cancel → token → model/tool                             | 已实现                                                                                            | [`core.md`](core.md) §7.3                                            |
-| App Server 可唤醒 outbound 通知源与独立 writer                                                           | 已实现                                                                                            | `app-server/src/server.rs`                                           |
-
-### 2.2 未完成设计与触发条件
-
-| 能力                                                                           | 状态与边界                                                                                                  | 权威文档                                                                                                |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `ModelInvocationSnapshot`                                                      | 部分具备；selected model、`ContextPlan` 与 tools 已冻结，独立 provider/config/catalog revision 集合尚未建模 | 本文 §4.3                                                                                               |
-| Agent 创建前的模型继承、覆盖与兼容替换                                         | 仅设计；不得由准确 `ModelRef` 校验推断已具备候选选择                                                        | [`agents.md`](agents.md#41-模型选择与替换)、[`models-manager.md`](models-manager.md#103-模型选择与替换) |
-| `ContextCompactionService` / `Clock` / `IdGenerator` / `CapabilityBroker` 端口 | 部分具备；model-backed compaction 已实现，其余按实际需求设计                                                | [`core-context.md`](core-context.md)                                                                    |
-| 并行工具计划、通用 deadline、声明式 retry、reconciliation                      | 仅设计，按具体消费者评审                                                                                    | [`core.md`](core.md) §11                                                                                |
-| 跨 Thread 长期记忆                                                             | 推迟，须有独立 consent、scope、删除、保留期与评测契约                                                       | 本文 §1.3                                                                                               |
-
-## 3. 分层与执行链
-
-```text
-CLI / Desktop / future daemon
-             │
-             ▼
-Versioned App Server
-  connection gate / dispatcher / subscriptions / outbound queue
-             │
-             ▼
-core-api::AgentRuntime → Core Runtime
-  retry / execution handoff / interaction resume / failure recording
-             │
-             ▼
-ThreadController (ash-core, one logical writer per loaded Thread)
-  session_id grouping / lineage / durable commit / recovery / execution mailbox
-             │
-             ▼
-TurnExecutor (ash-core private module)
-  context → model → tool calls → tool results → next model request
-       │                              │
-       ▼                              ▼
-  ModelService                   ToolService + ActionPolicyService
-       │                              │
-model-provider              shell-command / file-system / apply-patch / MCP adapters
-
-ThreadController  ─── append ──► ThreadStore ──► rollout
-      │ committed events and transient deltas
-      └─────────────────────────► ThreadUpdateSink ──► subscription hub
+```mermaid
+flowchart TD
+    Submit[Submit command] --> Replay{Known command?}
+    Replay -->|Yes| Prior[Check recorded result]
+    Replay -->|No| Admit[Commit acceptance, input and start]
+    Admit --> Dispatch[Publish updates and dispatch]
+    Dispatch -->|Rejected| Fail[Failed]
+    Dispatch -->|Accepted| Work{Next step}
+    Work -->|Pending calls| Tool[Check policy and run tools]
+    Work -->|No pending calls| Model[Build request and call model]
+    Work -.->|Interrupt| Stop[Interrupted]
+    Model --> Decision{Commit response decision}
+    Decision -->|Continue or Superseded| Work
+    Decision -->|ExecuteTools| Tool
+    Decision -->|Complete| Done[Completed]
+    Decision -->|Fail| Fail
+    Tool -->|Interaction required| Wait[Wait for interaction]
+    Wait -->|Resolved| Work
+    Tool -->|Results committed| Work
 ```
 
-依赖规则（详见 [`core.md`](core.md#7-依赖边界)）：
+[Runtime](../crates/core/src/runtime.rs) checks a submitted command against its
+receipt before dispatch. A matching retry reuses the original Turn. A conflicting
+payload fails. A retry after failure or interruption reports the unsuccessful
+outcome without starting another execution. A receipt identifies accepted work.
+The terminal event reports its outcome.
 
-- `ash-core` 不依赖 JSON-RPC DTO、provider HTTP wire 类型、concrete adapter、storage 或
-  rollout；
-- App Server 请求通过 `core-api::AgentRuntime` 调用完整操作；装配代码构造 Core 和 adapter，
-  请求层不读取命令日志或单独接续执行；
-- `app-server-protocol` 只复用经过审核的 canonical public view；Core-private aggregate、
-  loaded state、mailbox、incarnation 永不进入 wire；
-- Tool adapter 不直接修改 Thread projection。
+[Turn kind](../crates/protocol/src/turn/execution_kind.rs) determines the path.
+`Coding` and `Review` use the model loop. `Shell` and `Tool` drain their bound
+calls and can complete without an assistant message. `Advisor` runs a consultation.
+`ContextCompaction` follows the [manual compaction path](core-context.md#manual-compaction).
 
-Session 的不同语义必须区分（详见 [`protocol.md`](protocol.md)）：产品 `Session` 是按
-`session_id` 聚合的 Thread tree 视图；`AppServerConnection` 是一条 RPC 连接的资源 owner；
-`BrowserSession` / `TerminalSession` 是具体服务连接。
-（capability 生命周期）。三者不得混用命名或状态。
+## Scheduling and concurrency
 
-提交顺序与恢复由 [`core.md`](core.md#4-提交与恢复) 维护。工具执行生命周期与授权由
-[工具系统](tools/tools.md) 维护。
+The local executor binds the model and policy services for the admitted
+[Turn inputs](core.md#turn-inputs). Wakeups reuse those services while the
+Turn remains loaded. Each active Thread has a bounded [mailbox](../crates/core/src/thread_controller/mailbox.rs).
+A Tokio task processes the queue in order. Different
+Threads can make progress concurrently. Model and tool I/O run outside the
+Thread mutation permit, so steering and interruption can still commit.
 
-## 4. 修订决策详细设计
+Each queued operation identifies the loaded Thread instance and the Turn.
+A newer wakeup can replace pending work for the same Turn while preserving the
+running operation and its cancellation token. A full or closed queue rejects
+the new submission and preserves the previous registration. Idle eviction
+retires the queue and its loaded instance. Stale work cannot acquire resources
+for a replacement instance. [Mailbox tests](../crates/core/src/thread_controller/mailbox_tests.rs)
+cover admission, ordering, wakeups and eviction.
 
-### 4.1 R1：策略冻结 durable 化
+## Turn loop
 
-**原问题。** 原设计的 `TurnPolicySnapshot` 是进程内不可变结构，"整个 Turn 生命周期有效"。但
-Turn 可以跨进程重启恢复（waiting approval、resumable tool continuation），进程内快照在恢复
-后不存在；当前实现在每次 pending call 审查时从 live `ActionPolicyService` 读取最新策略。结果是：
-配置在 Turn 中途放宽后，恢复的 Turn 会在更宽的策略下继续——这违反"安全策略不能在 Turn
-中途静默放宽"的固定决策。已有的缓解只覆盖局部：one-time approval 与 escalation 绑定了
-`action_digest + policy_revision`，但未绑定 Turn 级策略环境。
+[TurnExecutor](../crates/core/src/turn/executor.rs) first checks cancellation
+and drains outstanding tool calls. Each model step reads the latest committed
+snapshot, prepares a [bounded request](core-context.md#token-budget-and-measurement) and streams
+provisional updates. Core records the returned invocation's usage before checking
+cancellation, empty output or newer input. Discarding a reply preserves that record.
 
-**当前实现。** 下列 durable revision binding 已接入 protocol、reducer、projection、scheduler
-和 recovery；更宽的 execution limits/agent role snapshot 仍不是当前公共结构。
+After any [request retries](#model-retries-and-continuation-limits), the first
+matching row determines the proposed action. The executor checks the tools
+offered for this invocation and the [stop reason and message phases](../crates/protocol/README.md#message-phases-and-loop-decisions).
+The last nonblank text or refusal supplies the phase. An unlabeled message
+never inherits an earlier phase.
 
-- `TurnAccepted` 事件携带 `policy_revision` 字段，Rust 类型、schema、生成类型和 fixtures 保持一致；
-- `ThreadSnapshot` 的 Turn 投影暴露冻结 revision；`ToolScheduler` 构造
-  `ActionReviewRequest` 时同时携带冻结 revision 与当前 revision；
-- `ActionPolicyService` 端口新增 host obligation（doc comment 契约）：当当前 revision 不等于冻结
-  revision 时，实现只允许返回**不宽于**冻结 revision 的决定；无法判定时必须返回 `AskUser`
-  或 `Block`，不得静默采用更宽策略；
-- 恢复路径（`resume_recovered_tool_continuations` 与 approval resume）从 durable 冻结
-  revision 重建策略环境，而不是从当前配置；
-- 显式收紧仍然即时生效（当前 revision 更严时按当前执行），与原设计的"单调收紧"一致。
+| Response                                                                                 | Action               | Reason                                      |
+| ---------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------- |
+| A tool outside the request's tool set, `ToolUse` without a call, or `Refusal` with calls | `Fail`               | `InvalidToolRequest`                        |
+| `MaxOutputTokens`, even with calls                                                       | `Fail`               | `TruncatedOutput`                           |
+| Unknown stop reason                                                                      | `Fail`               | `UnknownStopReason`                         |
+| `Refusal` with a reply                                                                   | `Complete`           | `Refusal`                                   |
+| `Completed` or `ToolUse` with valid calls, even alongside `final_answer`                 | `ExecuteTools`       | `ToolRequests`                              |
+| `Completed` without calls, ending in `commentary` or `partial_answer`                    | `Continue` or `Fail` | `NonterminalMessage` or `ContinuationLimit` |
+| `Completed` without calls, ending in `final_answer`                                      | `Complete`           | `FinalAnswer`                               |
+| `Completed` without calls, phase missing or unknown                                      | `Complete`           | `CompatibleCompletion`                      |
 
-进程内的 `TurnPolicySnapshot` 结构仍可作为实现细节存在，但它是冻结 fact 的派生视图，不是
-authority。
+### Model response commit
 
-### 4.2 R2：同步执行内核，流式经 sink
+[ThreadController](../crates/core/src/thread_controller/execution.rs) checks the
+proposal against the current Turn under the Thread writer lock.
 
-**立场。** 执行内核保持同步：per-Thread OS 线程邮箱（`ThreadExecutionMailboxes`）、同步
-`ModelService` / `ToolService` / `ActionPolicyService` 端口、`CancellationToken` 协作取消。不进行
-tokio / async 迁移；重新评审触发条件见 [§1.3](#13-明确推迟的决策)。
+1. Only a running Turn can accept the response. An accepted cancellation
+   prevents a late response from completing or failing the Turn.
+2. A steer committed after the request's `sourceThreadSequence` replaces the
+   proposal with `Superseded` and reason `NewInput`. Core discards the stale
+   reasoning, text and calls, then replans from the latest snapshot.
+3. Completion requires a nonblank assistant message, no pending interaction
+   and no outstanding tool call.
 
-**真实流式不需要异步运行时。** `ModelService::stream` 保留 unary 默认桥接；声明
-`NativeStreaming` 的 OpenAI Responses、OpenAI-compatible Chat、Google 和 Anthropic adapter 已在
-同步读循环中逐 chunk 解码并调用 `sink.emit(...)`。当前实现满足：
+One batch contains `ModelResponseEvaluated`, any accepted items and the
+applicable `TurnCompleted` or `TurnFailed` event. A rejected response can
+retain useful text without admitting its calls. If the write fails, the
+executor cannot act on the proposal or announce completion. [Loop tests](../crates/core/src/turn/loop_decision_tests.rs)
+cover conflicting signals, cancellation, message identity and replay.
 
-- provider adapter 在每个 chunk 边界观察 cancellation；socket 层仍由 `ash-http-client` 的
-  bounded transport timeout 收束；
-- `InvocationStream`（Core 侧 sink 实现）已具备 stream incarnation + cursor 发布路径，无需
-  改动契约；
-- transient delta 经有界 channel 发布，饱和时允许合并或丢弃；durable completion 不依赖
-  transient stream。
+## Model retries and continuation limits
 
-**App Server outbound topology。** `serve_jsonl` 已把 request dispatch 与唯一 outbound writer
-分离；response 和 notification 进入同一有界队列，由 writer 串行写出：
+A retry repeats a model request before accepting its output. Each attempt
+uses a fresh stream identity. These limits apply in Core after the
+[provider's transport policy](model-provider.md#8-重试分工).
 
-```text
-per-connection reader thread        per-connection writer thread
-  read_message                        wait on ConnectionNotifications
-  → dispatch                          → drain
-  → enqueue response                  → write_message*
-      （response 与 notification 进入同一有界 outbound 队列，
-        由唯一 writer 线程串行写出，保序且互不阻塞）
-```
+| Result                                                | Core behavior                                                                                                               |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Transient failure, including rate limits and overload | Retry up to three times. Honor `Retry-After` up to 60 seconds. Otherwise double the delay from one second with ±25% jitter. |
+| Invalid response                                      | Retry once.                                                                                                                 |
+| No nonblank text, tool call or refusal item           | Retry the same request once. A second empty response fails the Turn.                                                        |
+| Context overflow                                      | After [overflow recovery](core-context.md#provider-overflow), replan once. A second overflow fails the Turn.                |
+| Authentication failure or invalid request             | Fail without retrying.                                                                                                      |
 
-需要区分的四种终止语义保持原设计：`$/cancelRequest`（取消一个 RPC handler 等待）、
-`session/request` 的 `InterruptTurn`（durable Turn 推向 Interrupted）、connection close（清理 connection-owned
-资源并唤醒 writer 退出）、server shutdown（带 deadline 的全局 graceful stop）。
+A `Continue` decision saves the nonterminal reply and starts a new model step.
+If that reply is still the latest item, the next request asks for a tool call
+or final answer. Each Turn allows one such continuation. A repeat saves the text
+and fails with `ContinuationLimit`. The count survives tool execution, waits,
+context recovery and replay. The loop has no fixed overall step limit.
 
-Desktop Renderer 不持有 raw peer；由单一 projection service 消费 notification。相同
-incarnation 的 sequence gap 会清空 transient projection 并刷新 canonical Thread；新 incarnation
-会淘汰旧 incarnation，迟到的旧 delta 被拒绝。
+A Thread goal can limit tokens across Turns. Only reported uncached input and
+output tokens count. At the limit, `BudgetLimited` prevents the next automatic
+Turn. The current Turn can still commit its final answer.
 
-### 4.3 R3：上下文系统裁剪落地
+## Tool execution and interactions
 
-领域权威是 [`core-context.md`](core-context.md)；本节只固定裁剪范围与顺序。
+A streamed call can inform a preliminary review. Only committed calls can
+enter the [tool scheduler](../crates/core/src/turn/tool_scheduler.rs). In Auto
+mode, review can overlap publication of the committed updates. Execution and
+requests for interaction wait for publication.
 
-**当前上下文链路：**
+[Turn policy](../crates/core/src/turn_policy.rs) checks the frozen policy
+revision and approval mode before authorizing an action. A revision mismatch
+blocks continuation. An approval must still match the prepared action when
+execution resumes. Core records `ToolExecutionStarted` before side effects.
+The [tool contract](tools/tools.md#91-执行是否有可信终态) defines when a sandbox
+denial permits an approved retry and how to represent an uncertain outcome.
 
-1. `ContextInput` / `ContextPlan` 不可变类型 + 纯 `ContextPlanner`（precedence、完整语义单元选择、
-   Tool Call/Result 原子配对、checkpoint selection、显式 overflow outcome），模型无关预算和计量
-   判定由 `ash-context-engine` 提供；
-2. `ContextAssembler` 从 `ThreadSnapshot → ModelRequest` 过渡 API 改为
-   `ContextPlan → ModelRequest` 纯组装；
-3. 薄 `ContextManager`：per-loaded-Thread、由 `LoadedThreadState` 持有、只做 sequence 校验
-   与 prepare 协调，**无 cache / baseline / token estimate**；
-4. compaction checkpoint durable schema 进入 protocol 与 store envelope，保持两端版本一致；
-5. compaction 流程：`NeedsCompaction` → `ContextCompactionService` 端口 → 验证 provenance/digest →
-   durable commit checkpoint → 失效重建。Summary model I/O 不持有 Thread writer。
+A Turn can wait for approval, user input or a capability. Core validates the
+reply against the pending request, commits the resolution and wakes the
+[live waiter](../crates/core/src/thread_controller/live_interaction.rs) if one
+exists. Otherwise the runtime dispatches a resume. Replaying a resolution
+does not wake the Turn twice. A failed resume leaves the answer in history.
 
-**明确未做（推迟）：** `cached_plan`、`reference_baseline`、`TokenEstimate` 缓存。触发条件
-见 §1.3。
+## Steering and cancellation
 
-`ModelInvocationSnapshot` 当前随 `ContextPlan` 一起冻结 selected model、上下文计划与工具；
-输出/推理设置和独立 provider/config/catalog revision 集合尚未建模。它是可从 durable fact 与
-安全点快照重建的进程内值，无需自身持久化——这与 R1 的 policy 冻结不同。
+[Steering](../crates/core/src/thread_controller/steering.rs) adds input to
+Coding and Review Turns while running or waiting for approval or user input.
+The Turn keeps its original tool and Skill selection. A steer leaves in-flight
+I/O running. A running tool finishes before the next model step reads the
+input. The [response commit](#model-response-commit) handles a concurrent model reply.
 
-Agent 级模型策略是另一层尚未实现的创建契约：App Server 在 Agent 运行创建前组合 Session 或
-工作流基线、Agent 定义和本次启动参数，再让 `ash-models-manager` 选择一个准确模型。请求模型、
-实际模型、替换原因、目录 generation、推理等级和服务等级随运行冻结；后续 Turn 只使用这个已选
-模型。目录刷新、上级 Agent 的临时覆盖或一次 provider 调用失败都不能触发运行中换模型或重放。
-当前 `TurnAccepted` 携带 model 的行为继续作为 Turn 级事实，不能被误写成上述 Agent 级选择已经
-落地。
+Core saves the input, `TurnSteered` and command receipt together. After the
+backend accepts delivery, Core records `TurnSteerDelivered`. A retry needs that
+marker to report success. It cannot append the input again.
 
-### 4.4 R4：多 Agent 契约冻结先行
+`InterruptTurn` targets one Turn. Core cancels a pending interaction and commits
+`TurnCancelling` and `TurnInterrupted` together for a new interrupt. It releases
+the live wait and signals [cooperative cancellation](../crates/async-utils/README.md)
+to the mailbox, model, backoff timer and tools. The runtime also cancels that
+Turn's descendants. A retried interrupt cannot cancel a later Turn's children.
+Cancelling an RPC wait or closing a connection has a separate lifetime.
 
-领域权威是 [`core-multi-agent.md`](core-multi-agent.md)；本节只固定门槛。
+## Failure and recovery
 
-**已实现的契约：** `DelegationId`、`AgentMessageId`、
-`ThreadOrigin::AgentSpawn`、`AgentContextSeed` schema、delegation requested/started/terminal
-facts、`DelegationResult` Item 进入 canonical protocol，同步 Rust types / JSON Schema /
-generated TS / fixtures。目的：后续运行时开发不再产生破坏性 protocol 变更。
+A [tool error](tools/tools.md#172-错误归属) can return to the model as a result.
+A policy circuit breaker interrupts the Turn with a non-retryable reason.
+If start, steer or resume dispatch fails while the Turn is active, the runtime
+records a failure and publishes it. If the terminal write itself fails, the
+error propagates. The executor checks for a failure already committed with a
+response decision before recording another one.
 
-**运行时必须持续满足的前置条件：**
+After [history replay](core.md#atomic-commits-and-replay),
+[`recover_thread`](../crates/core/src/thread_controller.rs) commits any required
+terminal events before exposing the recovered Thread. The runtime can then
+schedule remaining work. The first applicable rule wins.
 
-- seed 的 `Fresh / Selected / ForkedPrefix` 语义使用 `ContextPlan` 与 checkpoint；
-- Rust types、JSON Schema、generated TS 与 fixtures 的契约测试通过；
-- spawn saga 的 fault injection 框架就绪（复用 Session create/fork saga 的既有测试基建）。
+| Durable state                                              | Recovery                                                                                             |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Cancellation in progress                                   | Finish interruption even if calls remain.                                                            |
+| History requires a restart after a retired policy or event | Cancel any pending interaction and interrupt the Turn.                                               |
+| Repeated tool failures reached the limit                   | Fail with `toolRepetition` before another attempt.                                                   |
+| Waiting for an interaction                                 | Keep the wait and its request identity.                                                              |
+| Running with a call lacking a terminal result              | Resume scheduling in the owning Session. Check start and escalation markers before execution.        |
+| Other unfinished Turn                                      | Interrupt it. A previous model request or compaction checkpoint alone cannot authorize another call. |
 
-## 5. 工具执行与恢复（保留设计，状态标注）
+An unfinished Hook run is recorded as cancelled. A started tool with an unknown
+outcome must not run again automatically. [Agent recovery](core-multi-agent.md#recovery-and-reconciliation)
+handles outstanding delegations separately. [Runtime tests](../crates/core/src/runtime_tests.rs)
+cover command retries, dispatch failures and interruption across Turns.
 
-工具生命周期、取消、unknown outcome 语义由 [`core.md`](core.md) §11 权威定义，均为已实现。
-以下仍为仅设计，按实际需求评审：
+## Completion and notifications
 
-- 并行 Tool 计划（policy、Tool definition、resource conflict 三重检查后启用；完成顺序不
-  决定 transcript 顺序）；
-- 声明式 retry policy（`Never` / `SafeRead` / `IdempotentWrite(operation key)` /
-  `ReconcileBeforeRetry`；参数错误、permission denial、unknown outcome 默认不自动 retry）；
-- 通用 deadline 与 tool-specific reconciliation。
+[Turn status](../crates/protocol/src/turn/status.rs) has three terminal outcomes.
+`Completed` means execution ended normally, including a valid refusal. `Failed`
+records an execution failure. `Interrupted` records cancellation or a policy
+stop. Whether the work met the user's goal requires a separate assessment.
 
-## 6. History、上下文与供应商切换
+Clients use the committed terminal event for completion notifications. Streamed
+text remains provisional. On reconnect or a change of stream identity, clients
+resynchronize from the snapshot and [committed updates](app-server-api.md#8-更新流).
 
-Context authority 见 [`core-context.md`](core-context.md)。Provider 切换保持原设计：它是
-"未来调用配置变更"，不是新的事实存储层——排入 ThreadController，在 model safe point 从
-durable history 重新构造 context 并创建新的 invocation snapshot；运行中的请求默认沿用旧
-快照或由用户显式 interrupt。Provider-specific response ID / cache key 可作为 adapter 优化
-暂存，不能成为恢复正确性的前提。
+The [stream parser](../crates/utils/stream-parser/src/lib.rs) carries UTF-8 and
+tag state across chunks. Calling `finish` preserves a literal tag prefix while
+keeping open hidden spans hidden. Core strips `<oai-mem-citation>` from ordinary
+deltas and final text. A standalone `<proposed_plan>` marks plan text.
+Only `update_plan` changes the recorded plan.
 
-只有以下 continuity 评测持续失败时，才重新评审 `ProviderHandoff`：约束保留、已完成工作
-识别、决策一致性、Tool Result 引用准确性、切换后继续执行成功率。
-
-供应商配置两层边界（`model-provider-info` 声明层 / `model-provider` 运行时层）保持原
-设计，权威见 [`model-provider-info.md`](../crates/model-provider-info/docs/model-provider-info.md) 与
-[`model-provider.md`](model-provider.md)。
-
-## 7. 演进与变更约束
-
-policy revision、上下文、流式与多 Agent 的实现和限制由第 2、4 节及领域文档维护。完整运行时快照、Agent 模型选择和工具扩展按各自消费者与触发条件评审，不沿用已完成阶段的排期。
-
-每个新增 durable boundary 在同次变更中补 fault injection；protocol、reducer、projection、scheduler、recovery 和生成契约须同批核对。模块拆分按职责与调用关系决定，不按历史文件行数建立任务。
-
-多 Agent 变更须覆盖 [`core-multi-agent.md`](core-multi-agent.md) §17 的相关矩阵，尤其是 spawn 的 durable boundary crash、duplicate delegation 拒绝和 parent/child/sibling 隔离。文档更新对应契约与实际验证范围，不追加另一份阶段完成记录。
-
-## 8. 验证门
-
-按[构建与开发](build.md)、[Core 契约](core.md)和对应宿主的现有入口选择检查，避免在本文复制构建命令。
-
-变更必须持续覆盖已实现行为与新增能力：
-
-- 同 Thread FIFO 与不同 Thread 并发；Session 结构提交不阻塞子 Thread 执行；
-- acceptance response 与 notification 顺序；
-- provider/tool cancellation race；completion 迟到、重复和旧 incarnation；
-- mailbox、stream 和 outbound queue saturation；
-- partial durable batch、crash recovery 和 idempotency replay；
-- Tool unknown outcome 不自动重放；
-- 冻结 policy revision 下的恢复语义；
-- Context determinism、overflow、checkpoint crash；
-- Renderer gap/resync；
-- 相同 `ContextInput` 生成等价 `ContextPlan`，Tool Call/Result 与 delegation group 原子保留；
-- corrupt checkpoint 恢复 fail closed，保留可供显式修复的原始 history，不静默删除当前输入、权限或未完成 continuation。
-
-## 9. 验收标准
-
-- rollout 是唯一权威历史，任何投影都能重建；
-- Session 是 Thread membership/lineage 的权威边界，Thread 是独立执行与恢复边界；
-- 长模型或工具调用期间仍可 interrupt 并服务其他 Thread；
-- 同 Thread 只有一个逻辑状态提交者；
-- 所有用户可见 final Item 在通知前 durable；
-- Turn 级策略环境冻结为 durable fact，恢复不产生静默放宽；
-- 上下文溢出只压缩 terminal 旧历史并以 durable 新快照重试一次；无可压缩前缀或再次溢出产生显式 outcome，当前输入与安全约束永不被静默删除；
-- provider/tool/execution 失败都有明确 terminal path；断连、取消、超时和 shutdown 不留下
-  永久 pending；
-- Provider 切换不依赖旧 provider cache；Tool 副作用在 unknown outcome 下不被静默重放；
-- connection/capability Session 不得与产品 Session 混用；
-- 每个组件的文档状态标记与代码证据一致；
-- 长期 Memory 不在没有独立 consent、scope、删除和评测契约时进入核心模型。
-
-## 10. 参考
-
-- [Ash 架构索引](architecture.md)
-- [会话与执行系统（Core）](core.md)
-- [上下文系统](core-context.md)
-- [多 Agent 协作系统](core-multi-agent.md)
-- [产品协议](protocol.md)
-- [crates 产品内核与统一对外层](rust-architecture.md)
-- [Ash App Server API](app-server-api.md)
-- [Pi session format snapshot](https://github.com/earendil-works/pi/blob/5bc1c2c0a6f07e00e8c240304182f213ab8d311f/packages/coding-agent/docs/session-format.md)
+[Turn resources](../crates/core/src/thread_controller/turn_resources.rs) stay
+available while execution waits. Terminal cleanup removes the Turn's scope,
+closes Code Mode cells and releases tool resources. A later extension
+continuation starts a separate Turn.

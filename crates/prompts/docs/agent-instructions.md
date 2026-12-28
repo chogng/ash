@@ -35,7 +35,7 @@ Core 根据运行状态选择模板，`PromptArtifact` 和 `RenderedPrompt` 保�
 [IDE](../templates/surfaces/ide.md) 与 [Agents Window](../templates/surfaces/agents-window.md) 的窗口说明随 Turn 冻结。
 `permissions_instructions` 读取已保存的 `approval_mode`，按 Ash 的逐次动作授权生成，不注入其他产品的沙箱参数。
 
-[上下文压缩](../../../docs/core-context.md#两种自动压缩方式)分别使用 `COMPACTION_PROMPT`、`checkpoint_prompt`
+[上下文压缩](../../../docs/core-context.md#automatic-compaction)分别使用 `COMPACTION_PROMPT`、`checkpoint_prompt`
 和 `HANDOFF_PROMPT`。摘要正文与 ID 做标记转义，预算包含编码正文、续接说明和包装开销。
 审查目标和退出模板只说明目标与实际状态，职责归[审查角色](../../agent-roles/assets/code-review.md)，结果保留在原消息中。
 设计理由与未采用的正文分别见[提示词设计依据](prompt-design.md)和[草案](../drafts/)。

@@ -1,142 +1,93 @@
 # Ash Core
 
-> 本文说明 `ash-core` 的长期职责。领域身份见 [`domain-model.md`](domain-model.md)，事件契约见 [`protocol.md`](protocol.md)。
+`ash-core` owns Thread state and coordinates work that changes it. The
+[Agent Runtime](agent-runtime.md) describes how a Turn runs. The
+[Rust architecture](rust-architecture.md#4-core-integration) describes how the
+host connects Core to the rest of the backend.
 
-## 1. 结论
+## State ownership
 
-`ash-core` 以 Thread 为恢复、顺序和执行边界。它没有 SessionCoordinator，也不维护独立 Session 状态：同一 `session_id` 下的 Thread 组成一棵会话树，需要树级操作时由 `ThreadController` 枚举和协调这些 Thread。
+A Thread is the unit of ordering, mutation and recovery. Each Thread has its
+own event stream, sequence and logical writer. A Session groups Threads by
+their explicit `session_id`. Core builds the Session view and Agent tree from
+the same Thread reads. Membership and lineage need no separate Session log.
 
-```text
-App Server 请求处理
-          │ core-api::AgentRuntime
-          ▼
-Core Runtime
-  ├── 命令重试与执行投递
-  ├── 交互恢复、取消与失败终态
-  ├── ThreadController：校验、提交、归约 Thread 事件
-  ├── MultiAgentCoordinator：协调子 Agent
-  └── TurnExecutor：模型与工具执行
-          │ core-api 宿主契约
-          ▼
-模型、工具、工作树与更新通知实现
-```
+A branch can share history with a Thread in another Session. Core reads
+`parent_thread_id` for tree topology and `forked_from_id` for history origin.
+The [identity contract](protocol.md#2-身份) defines these relationships.
+[Delegation](core-multi-agent.md) gives each child its own Thread. Messages,
+waits and results enter the histories of the affected Threads.
 
-## 2. 主要职责
+## Components
 
-| 组件                    | 负责                                                              | 不负责                           |
-| ----------------------- | ----------------------------------------------------------------- | -------------------------------- |
-| `Runtime`               | 对外完整操作、重试判断、执行投递、交互接续、失败终态              | 环境装配、连接授权、产品排队策略 |
-| `ThreadController`      | Thread 创建、fork、rewind、Turn、Item、交互、目标、事件提交与恢复 | JSON-RPC、SQLite、产品导航状态   |
-| Thread reducer          | 从有序 `ThreadEvent` 重建确定状态                                 | I/O、副作用、订阅发送            |
-| `MultiAgentCoordinator` | 基于 Thread 拓扑 spawn、message、wait、cancel descendants         | Session event saga               |
-| `TurnExecutor`          | 模型循环、工具调度、取消、失败收口                                | 持久层实现                       |
-| Context 组件            | 输入选择、预算、压缩与 checkpoint                                 | Session 级共享可变历史           |
+| Component                                                                | Responsibility                                                                                                                      |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| [`Runtime`](../crates/core/src/runtime.rs)                               | Serves operations over the shared controller and the host's selected execution backend. Owns dispatch and command replay decisions. |
+| [`ThreadController`](../crates/core/src/thread_controller.rs)            | Validates mutations, commits events and supplies current or restored snapshots.                                                     |
+| [Thread reducer](../crates/core/src/thread_reducer.rs)                   | Applies one stored event to a projection, checking sequence and state transitions without I/O.                                      |
+| [`TurnExecutor`](../crates/core/src/turn/executor.rs)                    | Drives model and tool work. Submits proposed changes through the controller.                                                        |
+| [`MultiAgentCoordinator`](../crates/core/src/multi_agent/coordinator.rs) | Coordinates delegation, delivery, joins and cancellation across Threads.                                                            |
+| [Context components](core-context.md)                                    | Select history, budget model input and prepare compaction checkpoints.                                                              |
 
-crate 的重点是能力与依赖隔离：Core 依赖 `ash-core-api` 中的宿主契约，不依赖 App Server、SQLite、TUI 或具体产品宿主。
+## Atomic commits and replay
 
-## 3. Thread 与 Session tree
+A [loaded Thread](../crates/core/src/thread_controller/loaded_thread.rs) holds
+a replaceable projection. Readers can continue using its last committed
+snapshot while a write is in progress.
 
-每个 Thread 快照至少包含：
+1. The controller enters the Thread's mutation gate, acquires the configured
+   writer lease and loads the snapshot if needed.
+2. For a command, it checks the [command identity](protocol.md#3-commandevent-与-update),
+   sequence expectation and current state. A matching receipt allows replay
+   without another mutation.
+3. The controller builds a batch and runs the reducer against a private
+   candidate snapshot. A command receipt travels with its designated event
+   in that batch.
+4. The store appends the whole batch atomically at the expected sequence.
+   A rejected append leaves the candidate invisible.
+5. The controller installs the committed projection and wakes readers.
+   Subscribers can now consume the committed updates.
 
-```text
-thread_id
-session_id
-parent_thread_id?
-forked_from_id?
-sequence
-status
-turns
-```
+Recovery applies the same reducer to stored events, including any bound
+[history prefix](protocol.md#6-消息恢复点与共享历史). Restoring the projection
+reconstructs receipts and pending work without executing side effects.
+[Startup recovery](agent-runtime.md#failure-and-recovery) then resolves
+unfinished work before publishing the restored Thread.
 
-`session_id` 只回答归属。树级 create、list、archive、stop 或 Agent descendant 操作由 Thread 数据计算，不建立第二份 membership log。
+Changes to a durable transition need tests for rejected writes, replay and
+restart at the commit boundary. The [controller tests](../crates/core/src/thread_controller_tests.rs)
+and [reducer tests](../crates/core/src/thread_reducer_tests.rs) exercise these
+paths. Shared event changes also follow the [protocol checks](protocol.md#7-修改检查).
 
-根 Thread 通常同时提供新的 `session_id`；创建同树分支时保留该 ID。需要开启新树的派生可以得到新的 `session_id`，因此 Core 永远读取显式字段。
+## Turn inputs
 
-## 4. 提交与恢复
+A Thread supplies the execution target and defaults. The host resolves the
+[environment, working directory and grants](environment-access.md). Listing a
+directory tells the model where it can look. Access still depends on the grant
+for the requested operation.
 
-一次状态改变遵循同一顺序：
+`TurnAccepted` records the choices needed to interpret that Turn, including its
+kind, model selection, instructions, approval mode, policy revision, tool
+profile and selected Skills where applicable. A later preference change cannot
+rewrite those facts. The [context assembler](core-context.md#request-assembly)
+combines them with the inputs available for each invocation.
 
-1. 读取并恢复 Thread 快照；
-2. 校验 `command_id`、`expected_sequence` 和当前状态；
-3. 生成完整 `ThreadEventBatch`；
-4. 由 `ThreadStore` complete-or-none 提交；
-5. 只用已提交事件推进内存状态；
-6. 发布已提交更新，再投递模型或工具执行；
-7. 投递失败时写入失败终态并通知订阅者。
+## Host contracts
 
-`Runtime` 返回操作回执，调用方不再单独启动或恢复执行器。重复请求读取已有受理结果，
-不会再次投递；追加输入只有完成投递才返回成功回执。队列与自动化查询的是持久受理记录，
-受理不代表执行成功。命令匹配、投递标记与失败判断都在 Core 内完成。
+[AgentRuntime](../crates/core-api/src/runtime.rs) exposes complete operations.
+Callers use [read views](../crates/core-api/src/view.rs) and receipts. The
+controller retains private snapshots, command history and delivery markers.
+Product navigation, editor workspaces and queue policy belong to the host.
 
-恢复只枚举 Thread 流并重放 reducer。Session tree 读取等价于按 `session_id` 分组恢复后的 Thread，不需要先恢复 Session。
+Core keeps [`ToolService`](../crates/core/src/services.rs), execution facts
+and restricted authorization constructors together. [TurnActionPolicy](../crates/core/src/turn_policy.rs)
+combines host policy, isolated Code Mode controls and optional automatic
+review. [Approval binding](../crates/core/src/approval_request.rs) connects
+a decision to the action reviewed. A [user Hook](../crates/hooks/src/policy.rs)
+uses the revision for its action source. An ordinary Turn checks the combined
+revision at [authorization](agent-runtime.md#tool-execution-and-interactions).
 
-## 5. Turn 执行上下文
-
-Thread 可以保存默认执行参数，Turn 可以提供明确覆盖：
-
-```text
-effective context
-├── EnvironmentRef
-├── cwd
-├── dirs
-├── effective grants
-├── model
-├── approval mode
-└── tool mode / tool profile
-```
-
-Environment 是执行位置；`cwd`、dirs 与 grants 是该位置内的有效工作范围。Core 不把它们包装成持久 Workspace 实体，也不把目录授权压成 trusted/untrusted。
-
-创建 Turn 时，影响重放语义的选择必须冻结到 Turn 事实中。后续配置变化只能影响新的 Turn。
-
-### 助手文本流
-
-[流式解析器](../crates/utils/stream-parser/src/lib.rs) 跨分块保留 UTF-8 字符和标签状态。
-结束时须调用 `finish`。已打开的隐藏段落保持隐藏，只有标签前缀的普通文本恢复显示。
-普通消息在 `ThreadUpdate` 和最终正文中都去除 `<oai-mem-citation>`。
-计划解析只识别独占一行的 `<proposed_plan>`，正式计划状态由 `update_plan` 更新。
-改动后运行 `cargo test -p ash-utils-stream-parser` 及 Core 的流式测试。
-
-## 6. 多 Agent
-
-子 Agent 是新的 Thread，不是 Session 内的轻量消息对象。持久子 Thread 通常继承父 Thread 的 `session_id`，并分别记录 `parent_thread_id` 与 `forked_from_id`。
-
-多 Agent 协调只通过 `ThreadController` 创建和操作 Thread。父子消息、等待状态和取消结果都落入相关 Thread 的事件流；不得引入 Session 级 planned/attached 事件补偿链。
-
-## 7. 依赖边界
-
-```text
-App Server 请求处理 ──► core-api::AgentRuntime ◄── Core Runtime 实现
-App Server 装配     ──► Core / Hooks / 其他能力实现
-ash-core / ash-hooks ──► ash-core-api
-
-ash-core / ash-core-api ──► ash-protocol / ash-thread-store
-ash-core ─────────────────► ash-usage-store
-ash-state ── implements ──► ash-thread-store / ash-usage-store
-```
-
-`ash-core-api` 定义 `AgentRuntime` 完整操作、`InteractionLifecycle` 超时处理和 `ThreadView`
-只读结果。`SessionView` 从同一批 Thread 读数生成列表和 Agent 树。请求处理不读取 `ThreadSnapshot`、命令日志或投递标记，不单独调用执行器。
-App Server 装配仍直接依赖 Core，选择环境并注入执行器；每次取得的 `Runtime` 使用同一份
-Thread owner 和当前执行器，不创建第二份状态，也不增加进程或 RPC。
-
-`ash-core-api` 还定义模型调用、Hooks、策略评估、浏览器操作、执行观察、写租约、工作树绑定、
-消息 checkpoint 和 Thread 更新契约，以及跨接口使用的 `CoreError`。能力实现直接导入
-`core_api`，Core 不提供旧路径转发。策略接口仅提供版本、权威决策与可选自动审查能力。Core 的 `decide_turn_action`
-统一检查 Turn 冻结版本并应用批准模式。准备用户 Hook 时，`ActionPolicyService::revision_for`
-取得动作来源的策略版本，普通 Turn 检查完整组合版本。准备与裁决之间若发生重载，版本不符时拒绝执行。能力实现不能覆盖这些执行规则。
-
-详细诊断通过 `core-api::ExecutionDiagnostics` 可选观察模型和 Hook 边界，调用账目提交后提供真实回执。Core 不持有具体 Recorder，也不计算 Trace 关系图。App Server 组合 rollout-trace 的采集器和只读 `TraceReader`，后者经 `ThreadHistoryReader` 读取同一权威历史；观察失败不改变业务结果，Changes 的 fail-closed 观察边界继续独立。详见 [Trace 架构](../crates/rollout-trace/docs/trace.md)。
-`turn_policy.rs` 中的 `TurnActionPolicy` 组合宿主策略、Code Mode 隔离控制策略和自动审查能力；
-`approval_request.rs` 负责批准请求转换与绑定校验。`ActionPolicyEngine` 的调用和适配由使用它的实现方负责。
-
-`ThreadController`、`TurnExecutor`、归约与恢复仍在 Core。`ToolService`、工具授权凭据及
-执行事实继续留在 Core，避免为了拆 crate 而公开原本受限的授权构造方法。
-`protocol` 定义领域值，`thread-store` 和 `usage-store` 分别定义会话历史和 Profile 用量的存储接口。
-会话回放恢复上下文估算基数。Profile 用量按真实调用独立入账，归档和删除会话保留记录，清除用量也不会改动会话。
-产品客户端通过 App Server 接入。接口定义见 [`ash-core-api`](../crates/core-api/src/lib.rs)。
-
-`just dependencies` 检查契约 crate 的间接依赖，并检查 Agent 请求、会话、队列、自动化、
-角色选择与交互计时模块的 Core 实现访问。装配和工具适配代码遵循各自职责。
-
-新增能力时先判断它属于 Thread 行为、Turn 执行、环境访问还是产品组织。只有 Thread 行为进入 Core；Project 归类、窗口导航和编辑器 Workspace 由产品层拥有。
+Optional [diagnostics](../crates/rollout-trace/docs/trace.md) can observe
+model attempts, Hook runs and committed usage receipts. A recording failure
+leaves the business outcome unchanged. A required execution observer, such as
+Changes capture, can block execution when it cannot prepare.

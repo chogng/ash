@@ -131,7 +131,7 @@ Ash 当前由 `models-manager` 为准确 provider/model 选择完整基础正文
 
 因此，`core.md` 首先是共同规则的写作与评测基线，不能直接再叠到所有已有完整基础正文上。首轮接入应按这份基线修订适用模型的完整正文和默认正文，保留有证据的模型表达差异；界面与任务说明的选择、归属和预算需进入真实组装链路的验证。若以后改为共同核心加精简模型指导，需要单独修改组合契约并评测，不通过文本草案暗中完成迁移。
 
-发送窗口在连接时声明自己的类型。App Server 为每个新 Turn 选取 `templates/surfaces/` 中对应的正文。排队消息保留发送窗口，已开始的 Turn 使用接受时保存的正文。其余设计草案保存在 `drafts/`。共享资产与插值见[模板契约](agent-instructions.md#共享提示词与插值)，现有架构事实继续由 [Agent Harness](../../../docs/agent-harness.md) 和 [Agent 指令组合](agent-instructions.md) 维护。
+发送窗口在连接时声明自己的类型。App Server 为每个新 Turn 选取 `templates/surfaces/` 中对应的正文。排队消息保留发送窗口，已开始的 Turn 使用接受时保存的正文。其余设计草案保存在 `drafts/`。共享资产与插值见[模板契约](agent-instructions.md#共享提示词与插值)，现有架构事实继续由 [Turn loop](../../../docs/agent-runtime.md#turn-loop) 和 [Agent 指令组合](agent-instructions.md) 维护。
 
 ## 参考与采用理由
 

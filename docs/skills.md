@@ -361,7 +361,7 @@ App Server 持有 [`SkillWatcher`](../crates/ext/skills/src/watcher.rs)，释放
 
 ## 10. 上下文分层
 
-[Agent 运行时](agent-runtime.md)通过 `ContextAssembler` 按以下层级组织上下文。
+[ContextAssembler](core-context.md#request-assembly) orders the instruction layers for each model request.
 
 ```text
 1. system safety / platform policy

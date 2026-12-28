@@ -287,7 +287,7 @@ stateTokens = 8192
 模型输出预留用于一次输出，安全余量用于计数误差；交接缓冲用于保存进度，三者不会变成“到 90% 后
 还能继续到 95%”的弹性开关。实际阈值以 `/usage` 的“上下文”页显示的 token 数及百分比为准。
 
-策略取舍、边界和失败语义见[上下文系统](core-context.md#两种自动压缩方式)。
+策略取舍、边界和失败语义见[上下文系统](core-context.md#automatic-compaction)。
 
 `[agent.context]` 可设置 `contextWindowAsToolOutput = true`，默认关闭。启用后，Core 在当前 Turn
 输入前以 `agent_thread_hint` 工具调用与结果对提供 Agent、Thread 和上下文窗口身份。该提示只用于
