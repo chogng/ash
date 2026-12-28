@@ -61,7 +61,9 @@ def load_v8_lock(path: Path = DEFAULT_LOCK) -> dict[str, V8ArtifactPair]:
         or parsed_repository.fragment
     ):
         raise RuntimeError("rusty_v8 repository must be a credential-free HTTPS URL")
-    if release != f"rusty-v8-v{version}":
+    # A recipe change keeps the upstream crate but gets its own immutable tag.
+    base_tag = re.escape(f"rusty-v8-v{version}")
+    if not re.fullmatch(rf"{base_tag}(?:-r(?:[2-9]|[1-9][0-9]+))?", release):
         raise RuntimeError("rusty_v8 release tag does not match the locked version")
 
     artifacts = document.get("artifacts")

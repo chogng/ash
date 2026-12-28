@@ -117,6 +117,32 @@ class V8ArtifactTests(unittest.TestCase):
             cargo_config["env"]["RUSTY_V8_MIRROR"],
         )
 
+    def test_recipe_revisions_keep_the_exact_crate_and_pair(self) -> None:
+        document = json.loads(DEFAULT_LOCK.read_text())
+        base = f"rusty-v8-v{document['version']}"
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "runtime-lock.json"
+            for tag in (base, f"{base}-r2", f"{base}-r10"):
+                document["source"]["release"] = tag
+                path.write_text(json.dumps(document))
+                for pair in load_v8_lock(path).values():
+                    self.assertEqual(pair.version, document["version"])
+                    for artifact in (pair.archive, pair.binding):
+                        self.assertTrue(
+                            artifact.url.endswith(f"/{tag}/{artifact.name}")
+                        )
+            for tag in (
+                f"{base}-r1",
+                f"{base}-r0",
+                f"{base}-r02",
+                f"{base}-r2/x",
+                "rusty-v8-v0.0.0-r2",
+            ):
+                document["source"]["release"] = tag
+                path.write_text(json.dumps(document))
+                with self.assertRaisesRegex(RuntimeError, "release tag"):
+                    load_v8_lock(path)
+
     def test_consumer_metadata_rejects_version_or_artifact_drift(self) -> None:
         self.assertEqual(validate_consumer_inputs()["targets"], len(TARGETS))
         with tempfile.TemporaryDirectory() as temporary:
