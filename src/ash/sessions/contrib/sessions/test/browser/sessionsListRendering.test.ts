@@ -15,10 +15,10 @@ suite('Sessions list rendering', () => {
 			const tree = page.locator('.ash-sessions-list-tree:visible');
 			const parent = tree.getByRole('treeitem', { name: 'Task from Host A', exact: true });
 			const title = parent.locator('.ash-sessions-list-item');
-			const toggle = parent.locator('.ash-tree-twistie');
+			const toggle = parent.locator('.ash-sessions-list-branch-toggle');
 			const children = tree.locator('.ash-tree-row:has([data-thread-depth])');
 			await expect(children).toHaveCount(2);
-			await expect(children.locator('.ash-tree-indent-guide:visible, .ash-tree-twistie:visible')).toHaveCount(0);
+			await expect(children.locator('.ash-tree-indent-guide:visible, .ash-tree-twistie:visible, .ash-sessions-list-branch-toggle:visible')).toHaveCount(0);
 			await expect(toggle.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
 			const parentTitle = parent.locator('.ash-sessions-list-label');
 			const childTitle = children.first().locator('.ash-sessions-list-label');

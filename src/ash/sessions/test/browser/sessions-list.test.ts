@@ -637,11 +637,11 @@ test('Code sidebar groups and counts project conversations without reading proje
 	const member = (section: string) => list.domNode.querySelector(`[data-parent-section="${section}"][data-row-order-id="member"]`);
 	const circle = `[data-ash-icon-id="${Lxicon.circle.id}"]`;
 	assert.equal(member('recent'), null);
-	const projectRow = list.domNode.querySelector('[data-parent-project-id="release"][data-row-order-id="member"]')!;
-	assert.equal(projectRow.querySelector(circle), null);
+	const projectRow = () => list.domNode.querySelector('[data-parent-project-id="release"][data-row-order-id="member"]')!;
+	assert.equal(projectRow().querySelector(circle), null);
 	currentSession = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 10 } });
 	sessionsChanged.fire();
-	assert.ok(projectRow.querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.question.id}"]`));
+	assert.ok(projectRow().querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.question.id}"]`));
 	projectButton.click();
 	assert.equal(member('recent'), null);
 	assert.equal(projectStatus(projectButton), 'Needs input');
@@ -657,6 +657,14 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.equal(projectStatus(projectButton), '');
 	assert.equal(projectButton.querySelector('.ash-sessions-list-project-status'), null);
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
+	assert.ok(projectRow().querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.sync.id}"]`));
+	currentSession = copySession(session, { management: { status: 'readyForReview', statusChangedAtUnixMs: 13 } });
+	sessionsChanged.fire();
+	assert.match(projectRow().querySelector('.ash-sessions-list-item')!.getAttribute('aria-label')!, /Ready for review/);
+	assert.equal(projectRow().querySelector('.ash-sessions-list-status [data-ash-icon-id]'), null);
+	projectButton.click();
+	assert.equal(projectStatus(projectButton), '');
+	projectButton.click();
 	pendingArchives.set(new Set(['member']), undefined);
 	assert.equal(member('recent'), null);
 	assertProjectConversations(0, '0 sessions');
@@ -867,8 +875,6 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 		return { ...row, ...getSessionListStatus(management, 'chat') };
 	};
 	const review = withStatus('readyForReview');
-	const code = getSessionListStatus({ status: 'readyForReview', statusChangedAtUnixMs: 1 }, 'code').status;
-	assert.ok(code && 'icon' in code && code.icon.id === Lxicon.codeReview.id);
 	const snapshot = observableValue('artifactIcons', catalog(review));
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/first.csv') });
 	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
