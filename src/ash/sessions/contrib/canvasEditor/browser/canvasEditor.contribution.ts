@@ -74,7 +74,7 @@ AccessibleViewRegistry.register({
 			AccessibleViewProviderId.DesignCanvas,
 			{ type: AccessibleViewType.Help },
 			() => [
-				canvasSelectionHelp(), ...(editor?.sectionHelp ?? []), canvasLayoutHelp(),
+				...(editor?.workingCopy.isPageBased ? [] : [canvasSelectionHelp(), ...(editor?.sectionHelp ?? []), canvasLayoutHelp()]),
 				ArtifactWorkspaceHost.getFocused(focused)?.getAccessibleContent(),
 				(editor && getCanvasDocumentOptions(editor.workingCopy.kind)?.toolsHelp?.()) ?? [
 					localize('sessions.design.mediaHelp', 'Press F or choose Add frame to create a fixed-size artboard. Resizing a free-layout frame applies child constraints; the default keeps child geometry. Import image (I) places a PNG, JPEG or WebP image in the selected frame or at the viewport center. Drawn objects inside a frame use frame-local coordinates. Select frame contents in Layers, or click them on the canvas. Change Crop left, top, width and height percentages in Shape properties; the original image stays intact. Clip contents controls the frame boundary. Duplicate creates independent objects and reuses saved image versions. Design automatically saves a package with manifest.json and original images, including untitled drafts. Ctrl or Command+S saves pending changes immediately. Save a copy, Export and Publish library remain manual. Open design accepts a package or a version 1 JSON file. Export embeds images so SVG and HTML work outside Ash.'),
@@ -199,19 +199,20 @@ registerAction2(class SaveCanvas extends Action2 {
 });
 
 // These chords also exist in text editors; resolve them in the owning design context first.
-for (const [id, key, title, chord, run] of [
+const designTools = ContextKeyExpr.not('sessionsCanvasPageBased');
+for (const [id, key, title, chord, run, precondition] of [
 	['duplicate', 'sessions.design.duplicate', 'Duplicate', logicalKey('d', { primaryKey: true }), (editor: CanvasEditorWidget) => editor.duplicateSelected()],
 	['bringForward', 'sessions.design.bringForward', 'Bring forward', physicalKey('BracketRight', { primaryKey: true }), (editor: CanvasEditorWidget) => editor.reorderSelected('forward')],
 	['sendBackward', 'sessions.design.sendBackward', 'Send backward', physicalKey('BracketLeft', { primaryKey: true }), (editor: CanvasEditorWidget) => editor.reorderSelected('backward')],
 	['bringToFront', 'sessions.design.bringToFront', 'Bring to front', physicalKey('BracketRight', { primaryKey: true, shiftKey: true }), (editor: CanvasEditorWidget) => editor.reorderSelected('front')],
 	['sendToBack', 'sessions.design.sendToBack', 'Send to back', physicalKey('BracketLeft', { primaryKey: true, shiftKey: true }), (editor: CanvasEditorWidget) => editor.reorderSelected('back')],
-	['addAutoLayout', 'sessions.design.addAutoLayout', 'Add auto layout', logicalKey('a', { shiftKey: true }), (editor: CanvasEditorWidget) => editor.addAutoLayout()],
-	['createComponent', 'sessions.design.createComponent', 'Create component', physicalKey('KeyK', { primaryKey: true, altKey: true }), (editor: CanvasEditorWidget) => editor.createComponent()],
-	['detachInstance', 'sessions.design.detachInstance', 'Detach instance', physicalKey('KeyB', { primaryKey: true, altKey: true }), (editor: CanvasEditorWidget) => editor.detachInstance()],
+	['addAutoLayout', 'sessions.design.addAutoLayout', 'Add auto layout', logicalKey('a', { shiftKey: true }), (editor: CanvasEditorWidget) => editor.addAutoLayout(), designTools],
+	['createComponent', 'sessions.design.createComponent', 'Create component', physicalKey('KeyK', { primaryKey: true, altKey: true }), (editor: CanvasEditorWidget) => editor.createComponent(), designTools],
+	['detachInstance', 'sessions.design.detachInstance', 'Detach instance', physicalKey('KeyB', { primaryKey: true, altKey: true }), (editor: CanvasEditorWidget) => editor.detachInstance(), designTools],
 ] as const) {
 	registerAction2(class EditCanvasLayout extends Action2 {
 		constructor() {
-			super({ id: `sessions.design.${id}`, title: localize2({ bundle: 'ash', key }, title), keybinding: { primary: Keybinding.single(chord), when: ContextKeyExpr.or(ContextKeyExpr.has('sessionsDesignCanvasActive'), ContextKeyExpr.has('sessionsDesignLayersFocused')), priority: 1000 } });
+			super({ id: `sessions.design.${id}`, title: localize2({ bundle: 'ash', key }, title), precondition, keybinding: { primary: Keybinding.single(chord), when: ContextKeyExpr.or(ContextKeyExpr.has('sessionsDesignCanvasActive'), ContextKeyExpr.has('sessionsDesignLayersFocused')), priority: 1000 } });
 		}
 		public override run(accessor: ServicesAccessor): void {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;

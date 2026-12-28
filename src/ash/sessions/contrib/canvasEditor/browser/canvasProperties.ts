@@ -26,15 +26,17 @@ function createPropertiesPane(options: CanvasPropertiesPreset): CanvasProperties
 		static readonly properties = options;
 
 		protected override renderProperties({ properties }: CanvasEditorWidget): void {
-			const { domNode, page, components, resources, shapeSections, layoutGuide } = properties;
+			const { domNode, page, shapeSections } = properties;
 			domNode.append(page);
-			if (options.preset === 'layout') domNode.append(components, resources);
+			if (options.preset === 'layout') domNode.append(properties.components, properties.resources);
 			domNode.append(...shapeSections);
-			if (options.preset === 'layout') domNode.append(layoutGuide);
+			if (options.preset === 'layout') domNode.append(properties.layoutGuide);
 			domNode.append(properties.getExportSection());
 		}
 
-		protected override getSectionHelp(): string[] {
+		protected override getSectionHelp(editor?: CanvasEditorWidget): string[] {
+			const pageView = editor?.workingCopy.pageViewOptions;
+			if (pageView) return [pageView.propertiesHelp()];
 			const help = super.getSectionHelp();
 			if (options.preset === 'layout') help.push(canvasLayoutHelp());
 			return help;

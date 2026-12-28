@@ -9,24 +9,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { type SlidesView, SlidesActive, SlidesViewContext } from './slidesView.js';
-import { SlidesWorkspace, HasActiveSlide, SlidesEditable } from './slidesWorkspace.js';
-
-const showPages = ContextKeyExpr.and(HasActiveSlide, SlidesViewContext.ShowThumbnails.isEqualTo(false));
-
-// The overflow menu opens the grid when the inline page picker cannot fit.
-registerAction2(class ShowSlidesPagesAction extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.artifacts.slides.pages', title: localize2('sessions.artifacts.pages', 'Pages'),
-			precondition: ContextKeyExpr.and(SlidesEditable, showPages),
-			menu: { id: Menus.ArtifactEditorToolbar, group: 'navigation', when: showPages, order: -2 },
-		});
-	}
-
-	override run(_accessor: ServicesAccessor, target: unknown): void {
-		CanvasWorkspace.resolveActionTarget(SlidesWorkspace, target, this.desc.precondition)?.view.setGrid(true);
-	}
-});
+import { SlidesWorkspace, HasActiveSlide } from './slidesWorkspace.js';
 
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	submenu: Menus.SlidesView, title: localize2('sessions.artifacts.slides.view', 'View'),

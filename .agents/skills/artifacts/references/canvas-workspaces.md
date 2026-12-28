@@ -57,10 +57,10 @@ Use `workingCopy.kind` to select document-specific contributions. `document.mode
 
 | Capability | Slides | Whiteboard | Design |
 | --- | --- | --- | --- |
-| Editor toolbar | View, slide creation, pages and presentation | Shared title actions | Shared title actions |
+| Editor toolbar | View, Add slide and Present | Shared title actions | Shared title actions |
 | View | Frame navigator, one-page editing, grid and presentation | Continuous board, fit content | Continuous design surface and HTML preview |
 | Shape picker | Four columns, direct insertion | Five columns, select a drawing tool | Standard canvas tools |
-| Properties | `basic` | `basic` | Custom pane |
+| Properties | `basic` with the current slide background and SVG export | `basic` | Custom pane |
 | Feature edits | Layouts, notes and ordering | Notes and connected shapes | Frame presets, interactions and code |
 | Public output | One page per visible slide in document order | One page including loose shapes and connectors | Pages with frame navigation and safe HTTP(S) links |
 
@@ -68,6 +68,7 @@ Use `workingCopy.kind` to select document-specific contributions. `document.mode
 
 ## Trace a command
 
+- Register `pageView` in [canvas document options](../../../../src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentOptions.ts) before creating a page editor. It supplies the background labels and properties help. The editor omits Design modes, their export formats and layout and vector commands. `usePageView` supplies the current frame and delegates image import to the workspace.
 - [Slides actions](../../../../src/ash/sessions/contrib/slides/browser/slidesActions.ts) register content operations. `SlidesWorkspace` wires the navigator, page view, layouts and presentation events. `SlidesTools` implements insertion. `SlidesView` owns the rail, grid, rulers, zoom and notes UI. Its callback commits notes to the current frame. `slidesViewActions.ts` addresses the view directly.
 - [Whiteboard actions](../../../../src/ash/sessions/contrib/whiteboard/browser/whiteboardActions.ts) select shared tool commands and dispatch board operations. `WhiteboardTools` owns the active shape and popup. [renderCanvasShapePicker](../../../../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasShapePicker.ts) creates buttons and handles keyboard focus. Each caller supplies geometry, navigation policy, selection behavior and dismissal.
 - `CanvasWorkspace.resolveActionTarget` accepts the originating workspace or widget and checks the scoped precondition. Only a shortcut with an omitted target may use the focused widget. A stale explicit target must fail. `appendArtifactToChatDraft` checks both source and conversation around the asynchronous reveal.

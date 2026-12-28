@@ -46,6 +46,8 @@ function createCanvasEditorContributions(context: CanvasEditorContributionContex
 			['svg', () => context.runFileOperation(() => workingCopy.exportDocument())],
 		]);
 		for (const [id, descriptor] of contributions) {
+			// Modes also contribute commands and export formats even when their toolbar is hidden.
+			if (workingCopy.isPageBased && descriptor.mode) continue;
 			const contribution = descriptor.create(context, instantiationService);
 			if (!contribution) continue;
 			byId.set(id, resources.add(contribution));

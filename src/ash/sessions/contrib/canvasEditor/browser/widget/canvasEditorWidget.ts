@@ -50,7 +50,7 @@ type CanvasInsert = { readonly kind: 'text'; readonly text: string; } | (CanvasI
 interface PageView {
 	readonly pages: CanvasFrameNavigator;
 	reveal(id: string): void;
-	add(): void;
+	importImage(): Promise<void>;
 	scroll(wheel: IMouseWheelEvent): void;
 }
 
@@ -163,6 +163,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.messageDomNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-message', attributes: { role: 'status', 'aria-live': 'polite' } });
 		this.domNode.append(stage, this.messageDomNode, this.contentDomNode);
 		scopedContext.createKey('sessionsDesignCanvasFocused', true);
+		scopedContext.createKey('sessionsCanvasPageBased', workingCopy.isPageBased);
 		const active = scopedContext.createKey<boolean>('sessionsDesignCanvasActive', false);
 		const textEditing = scopedContext.createKey<boolean>('sessionsDesignTextEditing', false);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => textEditing.set(!!(event.target as Element).closest('[contenteditable][data-artifact-canvas-text]'))));
@@ -478,7 +479,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public setTool(tool: CanvasTool): void {
-		if (this.pageView && tool === CanvasTool.Hand) { return; }
+		if (this.workingCopy.isPageBased && (tool === CanvasTool.Hand || tool === CanvasTool.Pen)) { return; }
 		if (this.workingCopy.isBusy || this.interaction === 'none') { return; }
 		this.text.finish();
 		this.cancelGesture();
@@ -488,6 +489,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public setMode(mode: CanvasEditorMode): void {
+		if (this.workingCopy.isPageBased && mode !== CanvasEditorMode.Design) return;
 		if (mode !== CanvasEditorMode.Design && mode !== CanvasEditorMode.Draw && !this.contributions.byMode.has(mode)) return;
 		this.cancelGesture();
 		const previous = this.activeContribution;
@@ -505,7 +507,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public addFrame(): void {
-		if (this.pageView && !this.workingCopy.isBusy) { this.pageView.add(); return; }
+		if (this.workingCopy.isPageBased) return;
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
 		this.cancelGesture();
 		this.select([this.commands.addFrame(this.viewportCenter())]);
@@ -582,7 +584,10 @@ export class CanvasEditorWidget extends Disposable {
 		this.focus();
 	}
 
-	public importImage(): Promise<void> { return this.importMedia('image'); }
+	public async importImage(): Promise<void> {
+		if (this.workingCopy.isPageBased) return this.pageView?.importImage();
+		return this.importMedia('image');
+	}
 
 	private async importMedia(kind: 'image' | 'video'): Promise<void> {
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
@@ -617,7 +622,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public addAutoLayout(): void {
-		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
+		if (this.workingCopy.isPageBased || this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
 		this.cancelGesture();
 		const id = this.commands.addAutoLayout(this.selection.ids);
 		if (id) { this.select([id]); this.render(); }
@@ -625,7 +630,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public createComponent(): void {
-		if (this.workingCopy.isBusy || this.interaction !== 'edit' || this.selectedShapes.some(shape => shape.locked)) { return; }
+		if (this.workingCopy.isPageBased || this.workingCopy.isBusy || this.interaction !== 'edit' || this.selectedShapes.some(shape => shape.locked)) { return; }
 		this.cancelGesture();
 		const id = this.commands.components.create(this.selection.ids);
 		if (id) { this.select([id]); this.render(); }
@@ -633,7 +638,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public detachInstance(): void {
-		if (this.workingCopy.isBusy || this.interaction !== 'edit' || !this.selectedShape || this.selectedShape.locked) { return; }
+		if (this.workingCopy.isPageBased || this.workingCopy.isBusy || this.interaction !== 'edit' || !this.selectedShape || this.selectedShape.locked) { return; }
 		this.cancelGesture();
 		this.commands.components.detach(this.selectedShape.id);
 		this.focus();
@@ -648,6 +653,16 @@ export class CanvasEditorWidget extends Disposable {
 	/** Layers and canvas share editing shortcuts while retaining their own navigation keys. */
 	public handleLayerKeyDown(event: KeyboardEvent): boolean {
 		if (event.defaultPrevented || this.workingCopy.isBusy || this.interaction !== 'edit' || this.input.isGesturing) { return false; }
+		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') { this.duplicateSelected(); }
+		else if ((event.ctrlKey || event.metaKey) && (event.code === 'BracketLeft' || event.code === 'BracketRight' || event.key === '[' || event.key === ']')) {
+			this.reorderSelected(event.code === 'BracketRight' || event.key === ']' ? event.shiftKey ? 'front' : 'forward' : event.shiftKey ? 'back' : 'backward');
+		} else if (this.workingCopy.isPageBased || !this.handleDesignShortcut(event)) {
+			return false;
+		}
+		event.preventDefault(); event.stopPropagation(); return true;
+	}
+
+	private handleDesignShortcut(event: KeyboardEvent): boolean {
 		const vectorKey = event.code.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
 		const vectorAction = event.altKey && event.shiftKey ? ({
 			[canvasVectorShortcutKeys.flatten]: 'vectorFlatten',
@@ -658,15 +673,12 @@ export class CanvasEditorWidget extends Disposable {
 		} as Record<string, string>)[vectorKey] : (event.ctrlKey || event.metaKey) && event.altKey && vectorKey === canvasVectorShortcutKeys.outline
 			? 'vectorOutline' : (event.ctrlKey || event.metaKey) && vectorKey === canvasVectorShortcutKeys.transform
 				? event.shiftKey ? 'vectorOutline' : 'vectorFlatten' : undefined;
-		if (vectorAction) { const action = this.properties.getActions().find(action => action.id === `sessions.design.${vectorAction}`); if (action?.enabled) { void action.run(); } event.preventDefault(); event.stopPropagation(); return true; }
+		if (vectorAction) { const action = this.properties.getActions().find(action => action.id === `sessions.design.${vectorAction}`); if (action?.enabled) { void action.run(); } return true; }
 		if ((event.ctrlKey || event.metaKey) && event.altKey && (event.code === 'KeyK' || event.key.toLowerCase() === 'k')) { this.createComponent(); }
 		else if ((event.ctrlKey || event.metaKey) && event.altKey && (event.code === 'KeyB' || event.key.toLowerCase() === 'b')) { this.detachInstance(); }
-		else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') { this.duplicateSelected(); }
-		else if ((event.ctrlKey || event.metaKey) && (event.code === 'BracketLeft' || event.code === 'BracketRight' || event.key === '[' || event.key === ']')) {
-			this.reorderSelected(event.code === 'BracketRight' || event.key === ']' ? event.shiftKey ? 'front' : 'forward' : event.shiftKey ? 'back' : 'backward');
-		} else if (event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'a') { this.addAutoLayout(); }
+		else if (event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'a') { this.addAutoLayout(); }
 		else { return false; }
-		event.preventDefault(); event.stopPropagation(); return true;
+		return true;
 	}
 
 	private renderShapes(): void {
@@ -703,7 +715,7 @@ export class CanvasEditorWidget extends Disposable {
 		const showProperties = this.hasProperties;
 		this.properties.domNode.inert = selected.some(entry => entry.shape.locked);
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
-		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties);
+		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties, this.pageView?.pages.selectedFrame);
 		const canComment = this.visible && this.interaction !== 'none' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
 		this.comments.update(canComment && this.tool === CanvasTool.Select ? entries : [], canComment);
 		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes, entries);
@@ -734,18 +746,34 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	private getContextMenuActions(): readonly IAction[] {
-		// Page workspaces contribute their own object commands through ArtifactContext.
-		if (this.pageView && this.selection.ids.size) return [];
-		const shapes = this.workingCopy.model.value.shapes;
+		const page = this.workingCopy.isPageBased;
 		const selected = this.selectedShape;
-		return [
+		const selectionActions = selected ? [...this.contributions.byId.values()].flatMap(feature => feature.getSelectionActions?.(selected) ?? []) : [];
+		// Pages own object commands through ArtifactContext and share the image library action.
+		if (page && this.selection.ids.size) return selected?.kind === 'image' ? selectionActions : [];
+		const shapes = this.workingCopy.model.value.shapes;
+		const history = [
 			this.action('undo', localize('sessions.design.undo', 'Undo'), () => this.undo(), !this.workingCopy.isBusy && this.workingCopy.model.canUndo),
 			this.action('redo', localize('sessions.design.redo', 'Redo'), () => this.redo(), !this.workingCopy.isBusy && this.workingCopy.model.canRedo),
+		];
+		const selectAll = this.action('selectAll', localize('sessions.design.selectAll', 'Select all'), () => this.selectAll(), !this.workingCopy.isBusy && this.editableShapes.length > 0);
+		const files = [
+			this.action('importImage', localize('sessions.design.importImage', 'Import image'), () => this.importImage(), !this.workingCopy.isBusy && this.interaction === 'edit'),
+			...(this.contributions.tools?.getDocumentActions?.() ?? []),
+			this.action('export', localize('sessions.design.export', 'Export SVG'), () => this.runFileOperation(() => this.workingCopy.exportDocument()), !this.workingCopy.isBusy && shapes.length > 0),
+			...(!page && !this.workingCopy.artifactKind ? [this.action('open', localize('sessions.design.open', 'Open design'), () => this.runFileOperation(() => this.workingCopy.openDocument()), !this.workingCopy.isBusy)] : []),
+			...(this.workingCopy.needsSaveRetry ? [this.action('retrySave', localize('sessions.design.retrySave', 'Retry saving'), () => this.workingCopy.flushAutoSave(), !this.workingCopy.isRestoring)] : []),
+			...(this.workingCopy.automaticallySaves ? [this.action('saveCopy', this.workingCopy.copyTitle.value, () => this.runFileOperation(() => this.workingCopy.saveCopy()), !this.workingCopy.isBusy)] : []),
+		];
+		if (page) return [...history, new Separator(), selectAll, new Separator(), ...files];
+
+		return [
+			...history,
 			new Separator(),
 			this.action('delete', localize('sessions.design.delete', 'Delete'), () => this.deleteSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
-			this.action('selectAll', localize('sessions.design.selectAll', 'Select all'), () => this.selectAll(), !this.workingCopy.isBusy && shapes.length > 0),
+			selectAll,
 			this.action('duplicate', localize('sessions.design.duplicate', 'Duplicate'), () => this.duplicateSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
-			...(selected ? [...this.contributions.byId.values()].flatMap(feature => feature.getSelectionActions?.(selected) ?? []) : []),
+			...selectionActions,
 			this.action('bringToFront', localize('sessions.design.bringToFront', 'Bring to front'), () => this.reorderSelected('front'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('sendToBack', localize('sessions.design.sendToBack', 'Send to back'), () => this.reorderSelected('back'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
 			this.action('addAutoLayout', localize('sessions.design.addAutoLayout', 'Add auto layout'), () => this.addAutoLayout(), !this.workingCopy.isBusy && this.commands.canAddAutoLayout(this.selection.ids)),
@@ -756,12 +784,7 @@ export class CanvasEditorWidget extends Disposable {
 			...this.properties.getActions(),
 			new Separator(),
 			this.action('addFrame', localize('sessions.design.addFrame', 'Add frame (F)'), () => this.addFrame(), !this.workingCopy.isBusy && this.interaction === 'edit'),
-			this.action('importImage', localize('sessions.design.importImage', 'Import image'), () => this.importImage(), !this.workingCopy.isBusy && this.interaction === 'edit'),
-			...(this.contributions.tools?.getDocumentActions?.() ?? []),
-			this.action('export', localize('sessions.design.export', 'Export SVG'), () => this.runFileOperation(() => this.workingCopy.exportDocument()), !this.workingCopy.isBusy && shapes.length > 0),
-			...(!this.workingCopy.artifactKind ? [this.action('open', localize('sessions.design.open', 'Open design'), () => this.runFileOperation(() => this.workingCopy.openDocument()), !this.workingCopy.isBusy)] : []),
-			...(this.workingCopy.needsSaveRetry ? [this.action('retrySave', localize('sessions.design.retrySave', 'Retry saving'), () => this.workingCopy.flushAutoSave(), !this.workingCopy.isRestoring)] : []),
-			...(this.workingCopy.automaticallySaves ? [this.action('saveCopy', this.workingCopy.copyTitle.value, () => this.runFileOperation(() => this.workingCopy.saveCopy()), !this.workingCopy.isBusy)] : []),
+			...files,
 		];
 	}
 
@@ -905,11 +928,12 @@ export class CanvasEditorWidget extends Disposable {
 		}
 		if (event.key === 'Escape' && this.selection.editingGradient) { this.selection.editingGradient = false; this.render(); event.preventDefault(); return; }
 		if (event.key === 'Escape' && this.selection.editingVector) { this.selection.editingVector = false; this.selection.paintingVector = false; this.selection.editingWidth = false; this.announceSelection(); this.render(); event.preventDefault(); return; }
-		if (event.key === 'Enter' && this.selectedShape?.kind === 'path' && !this.selectedShape.connector && !this.commands.components.isInstanceChild(this.selectedShape.id)) { this.selection.editingVector = !this.selection.editingVector; this.announceSelection(); this.render(); event.preventDefault(); return; }
+		if (!this.workingCopy.isPageBased && event.key === 'Enter' && this.selectedShape?.kind === 'path' && !this.selectedShape.connector && !this.commands.components.isInstanceChild(this.selectedShape.id)) { this.selection.editingVector = !this.selection.editingVector; this.announceSelection(); this.render(); event.preventDefault(); return; }
 		if (event.key === 'Escape') { this.cancelGesture(); this.select([]); this.render(); event.preventDefault(); return; }
 		if (this.input.isGesturing) { return; }
 
 		if (this.handleLayerKeyDown(event)) { return; }
+		if (this.workingCopy.isPageBased && event.altKey) return;
 		if (event.ctrlKey || event.metaKey) {
 			if (event.key.toLowerCase() === 'a') { this.selectAll(); event.preventDefault(); }
 			return;
@@ -942,17 +966,10 @@ export class CanvasEditorWidget extends Disposable {
 		} else {
 			// Leave registered shortcuts to the workbench resolver, including user overrides.
 			if (this.contributions.tools?.registeredToolKeys?.has(event.key.toLowerCase())) { return; }
-			switch (event.key.toLowerCase()) {
-				case canvasShortcutKeys.addFrame: this.addFrame(); break;
+			const key = event.key.toLowerCase();
+			switch (key) {
 				case canvasShortcutKeys.importImage: void this.importImage(); break;
 				case canvasShortcutKeys.selectTool: this.setTool(CanvasTool.Select); break;
-				case canvasShortcutKeys.handTool: this.setTool(CanvasTool.Hand); break;
-				case canvasShortcutKeys.addRectangle: this.addShape('rectangle'); break;
-				case canvasShortcutKeys.addEllipse: this.addShape('ellipse'); break;
-				case canvasShortcutKeys.textTool: this.setTool(CanvasTool.Text); break;
-				case canvasShortcutKeys.penTool: this.setTool(CanvasTool.Pen); break;
-				case canvasShortcutKeys.group: this.groupSelected(); break;
-				case canvasShortcutKeys.ungroup: this.ungroupSelected(); break;
 				case canvasShortcutKeys.addToSelection: {
 					const shapes = getCanvasShapeEntries(this.editableShapes).map(entry => entry.shape);
 					const next = shapes.find(shape => !this.selection.ids.has(shape.id));
@@ -969,13 +986,29 @@ export class CanvasEditorWidget extends Disposable {
 					this.render();
 					break;
 				}
-				case canvasShortcutKeys.zoomIn: case canvasShortcutKeys.zoomInAlternate: this.zoomAtCenter(KEYBOARD_ZOOM_FACTOR); break;
-				case canvasShortcutKeys.zoomOut: case canvasShortcutKeys.zoomOutAlternate: this.zoomAtCenter(1 / KEYBOARD_ZOOM_FACTOR); break;
-				case canvasShortcutKeys.resetZoom: if (!this.pageView) { this.camera.reset(); this.applyTransform(); } break;
-				default: return;
+				default:
+					if (this.workingCopy.isPageBased || !this.handleDesignToolKey(key)) return;
 			}
 		}
 		event.preventDefault();
+	}
+
+	private handleDesignToolKey(key: string): boolean {
+		switch (key) {
+			case canvasShortcutKeys.addFrame: this.addFrame(); break;
+			case canvasShortcutKeys.handTool: this.setTool(CanvasTool.Hand); break;
+			case canvasShortcutKeys.addRectangle: this.addShape('rectangle'); break;
+			case canvasShortcutKeys.addEllipse: this.addShape('ellipse'); break;
+			case canvasShortcutKeys.textTool: this.setTool(CanvasTool.Text); break;
+			case canvasShortcutKeys.penTool: this.setTool(CanvasTool.Pen); break;
+			case canvasShortcutKeys.group: this.groupSelected(); break;
+			case canvasShortcutKeys.ungroup: this.ungroupSelected(); break;
+			case canvasShortcutKeys.zoomIn: case canvasShortcutKeys.zoomInAlternate: this.zoomAtCenter(KEYBOARD_ZOOM_FACTOR); break;
+			case canvasShortcutKeys.zoomOut: case canvasShortcutKeys.zoomOutAlternate: this.zoomAtCenter(1 / KEYBOARD_ZOOM_FACTOR); break;
+			case canvasShortcutKeys.resetZoom: this.camera.reset(); this.applyTransform(); break;
+			default: return false;
+		}
+		return true;
 	}
 
 	private zoomAtCenter(factor: number): void {

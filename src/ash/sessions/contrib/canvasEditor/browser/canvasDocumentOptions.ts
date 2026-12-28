@@ -9,6 +9,11 @@ import type { CanvasDocument } from '../common/model/canvasDocument.js';
 export type CanvasShareLayout = 'pages' | 'presentation' | 'board' | 'motion';
 
 interface CanvasDocumentOptions {
+	/** A page workspace owns its tools and edits one frame at a time. */
+	readonly pageView?: {
+		backgroundLabels(): { color: string; value: string; opacity: string; };
+		propertiesHelp(): string;
+	};
 	readonly standaloneFileAction?: 'open' | 'saveCopy';
 	readonly openTitle?: ILocalizedString;
 	readonly saveTitle?: ILocalizedString;

@@ -5951,16 +5951,16 @@ suite('sessions browser component', () => {
 		const strip = canvas.getByRole('group', { name: 'Slide layout' });
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const rail = canvas.getByRole('navigation', { name: 'Slide thumbnails' });
-		const activeMark = canvas.locator('.ash-index-rail-marks > .active');
-		const pages = header.getByRole('combobox', { name: 'Pages' });
+		const marks = canvas.locator('.ash-index-rail-marks > span');
 		await canvas.getByRole('button', { name: 'Title', exact: true }).click();
 		await expect(rail).toBeVisible();
 		await page.keyboard.type('Roadmap');
 		await chooseSlidesView(page, 'Slide thumbnails');
 		await add.click();
 		await expect(rail).toBeHidden();
-		await expect(pages.locator('option')).toHaveCount(2);
-		await expect(pages.locator('option:checked')).toHaveText('Page 2');
+		await expect(header.getByRole('combobox', { name: 'Pages' })).toHaveCount(0);
+		await expect(marks).toHaveCount(2);
+		await expect(marks.last()).toHaveClass('active');
 		await expect(strip.locator('.ash-button-label')).toHaveText(['Title', 'Title + body', 'Bullets', 'Two columns', 'Image + caption', 'Blank']);
 		await expect(strip).toBeInViewport({ ratio: 1 });
 		const bounds = (await slide.boundingBox())!;
@@ -5990,15 +5990,15 @@ suite('sessions browser component', () => {
 		await expect(strip.getByRole('button')).toHaveCount(6);
 		await canvas.locator('.ash-canvas-viewport').dispatchEvent('wheel', { deltaMode: 1, deltaY: -1 });
 		await expect(strip).toBeHidden();
-		await expect(pages.locator('option:checked')).toHaveText('Page 2');
+		await expect(marks.nth(1)).toHaveClass('active');
 		await expect(slide).toContainText('Milestones');
-		await pages.selectOption({ index: 0 });
+		await canvas.getByRole('button', { name: 'Previous page' }).click();
 		await expect(slide).toContainText('Roadmap');
-		await pages.selectOption({ index: 1 });
+		await canvas.getByRole('button', { name: 'Next page' }).click();
 		await expect(slide).toContainText('Milestones');
 		await page.setViewportSize({ width: 1080, height: 600 });
 		await add.click();
-		await expect(activeMark).toBeVisible();
+		await expect(marks.last()).toBeVisible();
 		await expect(strip.getByRole('button')).toHaveCount(6);
 		await strip.getByRole('button', { name: 'Image + caption' }).click();
 		await expect(strip.getByRole('button', { name: 'Image + caption', pressed: true })).toBeInViewport({ ratio: 1 });
@@ -6006,10 +6006,10 @@ suite('sessions browser component', () => {
 		await strip.getByRole('button', { name: 'Blank', exact: true }).click();
 		await expect(strip).toBeHidden();
 		await page.setViewportSize({ width: 1540, height: 900 });
-		await expect(pages.locator('option')).toHaveCount(4);
-		await expect(pages.locator('option:checked')).toHaveText('Page 4');
+		await expect(marks).toHaveCount(4);
+		await expect(marks.last()).toHaveClass('active');
 		await expect(rail).toBeHidden();
-		await expect(activeMark).toBeVisible();
+		await expect(marks.last()).toBeVisible();
 	});
 
 	test('Slides header switches views, notes, rulers and zoom without changing the active page', async () => {
@@ -6060,26 +6060,30 @@ suite('sessions browser component', () => {
 		await items.nth(1).click();
 		await expect(slide).toBeVisible();
 		await expect(items.nth(1)).toHaveAttribute('aria-current', 'page');
+		const secondId = (await slide.getAttribute('data-shape-id'))!;
 		await choose('Slide thumbnails');
 		await expect(handle).toBeVisible();
 		await expect(marks.nth(1)).toHaveClass('active');
 		await expect(rail).toBeHidden();
 		const pages = header.getByRole('combobox', { name: 'Pages' });
+		await expect(pages).toHaveCount(0);
 		await canvas.getByRole('button', { name: 'Previous page' }).click();
-		await expect(pages.locator('option:checked')).toHaveText('Page 1');
+		await expect(slide).not.toHaveAttribute('data-shape-id', secondId);
 		await expect(marks.first()).toHaveClass('active');
-		const [selectedId] = await pages.selectOption({ index: 1 });
-		await expect(slide).toHaveAttribute('data-shape-id', selectedId);
+		await handle.click();
+		await items.nth(1).click();
+		await expect(slide).toHaveAttribute('data-shape-id', secondId);
 		await expect(marks.nth(1)).toHaveClass('active');
 		await choose('Grid');
 		await expect(handle).toBeHidden();
+		await expect(pages).toHaveCount(0);
 		await expect(items.nth(1)).toHaveAttribute('aria-current', 'page');
 		await items.first().click();
 		await expect(handle).toBeVisible();
 		await expect(marks.first()).toHaveClass('active');
-		await expect(pages.locator('option:checked')).toHaveText('Page 1');
 		await canvas.getByRole('button', { name: 'Next page' }).click();
-		await expect(pages.locator('option:checked')).toHaveText('Page 2');
+		await expect(slide).toHaveAttribute('data-shape-id', secondId);
+		await expect(marks.nth(1)).toHaveClass('active');
 		await choose('Slide thumbnails');
 		await expect(pages).toHaveCount(0);
 		await expect(handle).toBeHidden();
@@ -7263,6 +7267,91 @@ suite('sessions browser component', () => {
 		await page.mouse.up();
 	}
 
+	test('Slides background follows the active slide through undo, navigation and presentation', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1680, height: 940 });
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const background = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id] > rect').first();
+		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
+		await page.getByRole('button', { name: 'Show Canvas Properties' }).click();
+		await page.getByRole('button', { name: 'Slide background', exact: true }).click();
+		const area = page.getByRole('slider', { name: 'Saturation and brightness' });
+		await expect(area).toBeFocused();
+		const bounds = (await area.boundingBox())!;
+		await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		await page.mouse.down();
+		await expect(background).not.toHaveAttribute('fill', '#ffffff');
+		await page.keyboard.press('Escape');
+		await page.mouse.up();
+		await expect(background).toHaveAttribute('fill', '#ffffff');
+		const color = page.getByRole('textbox', { name: 'Slide background color', exact: true });
+		await color.fill('aadaff');
+		await color.press('Enter');
+		await color.press('Tab');
+		await expect(background).toHaveAttribute('fill', '#aadaff');
+		await canvas.press('ControlOrMeta+z');
+		await expect(background).toHaveAttribute('fill', '#ffffff');
+		await canvas.press('ControlOrMeta+Shift+z');
+		await expect(background).toHaveAttribute('fill', '#aadaff');
+		await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+		await expect(background).toHaveAttribute('fill', '#ffffff');
+		await page.getByRole('button', { name: 'Hide Canvas Properties' }).click();
+		await canvas.locator('.ash-slide-thumbnail').first().click();
+		await expect(background).toHaveAttribute('fill', '#aadaff');
+		await page.getByRole('button', { name: 'Present', exact: true }).click();
+		await expect(background).toHaveAttribute('fill', '#aadaff');
+		await page.keyboard.press('ArrowRight');
+		await expect(background).toHaveAttribute('fill', '#ffffff');
+		await page.keyboard.press('Escape');
+	});
+
+	test('Slides excludes Design tools from keyboard, canvas help and empty page actions', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
+		await canvas.press('Alt+F1');
+		const help = page.locator('.ash-accessible-view-content');
+		await expect(help).toHaveValue(/Add slide/u);
+		await expect(help).not.toHaveValue(/Vector editing|Components reuse|Design resources|Publish library|Shift\+A/u);
+		await page.keyboard.press('Escape');
+		await canvas.press('Shift+F10');
+		const menu = page.locator('.ash-artifact-menu:visible');
+		await expect(menu.getByRole('menuitem', { name: 'Move slide earlier' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Import image' })).toBeVisible();
+		await expect(menu).not.toContainText(/Add frame|Create component|Detach instance|Add auto layout|Open design/u);
+		await page.keyboard.press('Escape');
+		const viewport = canvas.locator('.ash-canvas-viewport');
+		const pageShape = viewport.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
+		const objects = pageShape.locator(':scope > [data-shape-id]');
+		const id = await pageShape.getAttribute('data-shape-id');
+		await canvas.press('f');
+		await canvas.press('p');
+		await viewport.click();
+		await canvas.press('Enter');
+		await expect(pageShape).toHaveAttribute('data-shape-id', id!);
+		await expect(objects).toHaveCount(0);
+		await canvas.press('r');
+		await viewport.click();
+		await expect(objects).toHaveJSProperty('nodeName', 'rect');
+		await canvas.press('ControlOrMeta+Shift+l');
+		await canvas.press('ControlOrMeta+e');
+		await expect(objects).toHaveJSProperty('nodeName', 'rect');
+		await canvas.press('Shift+F10');
+		await expect(menu.getByRole('menuitem', { name: 'Unlock' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Delete' })).toBeDisabled();
+		await menu.getByRole('menuitem', { name: 'Unlock' }).click();
+		await canvas.press('ControlOrMeta+Alt+k');
+		await canvas.press('Shift+a');
+		await canvas.press('ControlOrMeta+e');
+		await expect(objects).toHaveJSProperty('nodeName', 'rect');
+	});
+
 	test('Slides object menu separates page actions and supports clipboard, locking, scaling and shortcuts', async () => {
 		const { page, info, context } = browserTests;
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -7723,16 +7812,23 @@ suite('sessions browser component', () => {
 		await expect(actions.getByRole('button', { name: '演示', exact: true })).toBeInViewport({ ratio: 1 });
 		const thumbnails = canvas.locator('.ash-slide-thumbnails');
 		await expect(thumbnails).toBeHidden();
-		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: '视图' }).click();
-		await page.locator('.ash-slides-view-menu').getByText('幻灯片缩略图', { exact: true }).click();
-		await expect(actions.getByRole('combobox')).toBeInViewport({ ratio: 1 });
-		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: '视图' }).click();
-		await page.locator('.ash-slides-view-menu').getByText('幻灯片缩略图', { exact: true }).click();
+		const view = actions.getByRole('button', { name: '视图' });
+		const toggle = page.getByRole('menuitemcheckbox', { name: '幻灯片缩略图' });
+		const handle = canvas.locator('.ash-index-rail summary');
+		await view.click();
+		await expect(toggle).toHaveAttribute('aria-checked', 'true');
+		await toggle.click();
 		await expect(actions.getByRole('combobox')).toHaveCount(0);
+		await expect(handle).toBeInViewport({ ratio: 1 });
 		await actions.getByRole('button', { name: '更多操作', exact: true }).click();
 		await expect(page.getByRole('menuitem', { name: '打开文档', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: '页面', exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
-		await canvas.locator('.ash-index-rail summary').hover();
+		await view.click();
+		await expect(toggle).toHaveAttribute('aria-checked', 'false');
+		await toggle.click();
+		await expect(actions.getByRole('combobox')).toHaveCount(0);
+		await handle.hover();
 		await expect(thumbnails).toBeVisible();
 		await expect(thumbnails.locator('button')).toHaveCount(1);
 		await expect(tools).toBeInViewport({ ratio: 1 });
@@ -8737,7 +8833,7 @@ suite('sessions browser component', () => {
 			const menu = page.getByRole('menu');
 			for (const [icons, size] of [
 				[menu.locator('.ash-icon:not(.ash-submenu-indicator > .ash-icon)'), '20px'],
-				[menu.locator('.ash-submenu-indicator > .ash-icon'), '16px'],
+				[menu.locator('.ash-submenu-indicator > .ash-icon'), '12px'],
 			] as const) {
 				await expect(icons.first()).toBeVisible();
 				for (const icon of await icons.all()) {

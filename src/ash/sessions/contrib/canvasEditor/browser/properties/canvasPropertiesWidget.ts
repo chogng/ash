@@ -33,7 +33,7 @@ type GeometryField = 'x' | 'y' | 'width' | 'height' | 'rotation';
 export class CanvasPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly headingDomNode: HTMLElement;
-	private readonly vectorProperties: VectorPropertiesWidget;
+	private readonly vectorProperties?: VectorPropertiesWidget;
 	private componentProperties?: ComponentPropertiesWidget;
 	private resourceProperties?: ResourcePropertiesWidget;
 	private readonly nameInput: HTMLInputElement;
@@ -51,6 +51,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	public readonly shapeSections: HTMLElement[] = [];
 	private readonly pageColor: ColorPicker;
 	private pageColorPreview: string | undefined;
+	private currentPage?: CanvasShape;
 	private readonly positionSection: HTMLDetailsElement;
 	private readonly layoutSection: HTMLDetailsElement;
 	private readonly geometryInputs = new Map<GeometryField, HTMLInputElement>();
@@ -91,12 +92,25 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.domNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-properties', attributes: { role: 'group' } });
 		this.headingDomNode = h(ownerDocument, 'h2', { className: 'ash-design-properties-heading', attributes: { tabindex: '-1' } });
 		this.domNode.append(this.headingDomNode);
-		this.pageColor = this._register(createCanvasColorPicker(instantiation, ownerDocument, { color: localize('sessions.design.pageBackground', 'Page background'), value: localize('sessions.design.pageBackgroundColor', 'Page background color'), opacity: localize('sessions.design.pageBackgroundOpacity', 'Page background opacity (%)') }));
-		this._register(this.pageColor.onDidChangeColor(color => { this.pageColorPreview = Color.Format.CSS.formatHexA(color, true); this.refresh(); }));
-		this._register(this.pageColor.onDidClose(() => { this.pageColorPreview = undefined; this.refresh(); }));
+		this.pageColor = this._register(createCanvasColorPicker(instantiation, ownerDocument, workingCopy.pageViewOptions?.backgroundLabels() ?? {
+			color: localize('sessions.design.pageBackground', 'Page background'),
+			value: localize('sessions.design.pageBackgroundColor', 'Page background color'),
+			opacity: localize('sessions.design.pageBackgroundOpacity', 'Page background opacity (%)'),
+		}));
+		this._register(this.pageColor.onDidChangeColor(color => {
+			const fill = Color.Format.CSS.formatHexA(color, true);
+			if (this.currentPage) this.colorPreview = withCanvasPaintColor(this.currentPage, undefined, undefined, fill);
+			else this.pageColorPreview = fill;
+			this.refresh();
+		}));
+		this._register(this.pageColor.onDidClose(() => {
+			this.pageColorPreview = undefined;
+			if (workingCopy.isPageBased) this.colorPreview = undefined;
+			this.refresh();
+		}));
 		this._register(this.pageColor.onDidCommitColor(color => this.commitColor(color, this.pageColor)));
 		this.page = h(ownerDocument, 'div', { className: 'ash-design-page-properties' }, this.pageColor.domNode);
-		this.vectorProperties = this._register(instantiation.createInstance(VectorPropertiesWidget, workingCopy, commands, selection, ownerDocument, refresh, focusCanvas));
+		if (!workingCopy.isPageBased) this.vectorProperties = this._register(instantiation.createInstance(VectorPropertiesWidget, workingCopy, commands, selection, ownerDocument, refresh, focusCanvas));
 		const layer = this.createSection(localize('sessions.design.layer', 'Layer'));
 		this.nameInput = h(ownerDocument, 'input', { properties: { type: 'text', maxLength: 1024 }, attributes: { 'aria-label': localize('sessions.design.layerName', 'Layer name') } });
 		layer.append(h(ownerDocument, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.layerName', 'Layer name'), this.nameInput));
@@ -122,7 +136,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		for (const [axis, label] of [['horizontal', localize('sessions.design.distributeHorizontal', 'Distribute horizontal spacing')], ['vertical', localize('sessions.design.distributeVertical', 'Distribute vertical spacing')]] as const) {
 			arrangeButton(label, () => this.commands.distribute(this.selection.ids, axis), () => this.commands.canArrange(this.selection.ids, 3));
 		}
-		arrangeButton(localize('sessions.design.addAutoLayout', 'Add auto layout'), () => {
+		if (!workingCopy.isPageBased) arrangeButton(localize('sessions.design.addAutoLayout', 'Add auto layout'), () => {
 			const id = this.commands.addAutoLayout(this.selection.ids);
 			if (id) { this.selection.set([id]); this.refresh(); }
 		}, () => this.commands.canAddAutoLayout(this.selection.ids));
@@ -165,9 +179,9 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.textProperties = this.createSection(localize('sessions.design.typography', 'Typography'));
 		this.typography = this._register(new TextPropertiesWidget(ownerDocument, workingCopy, commands, text));
 		this.textProperties.append(this.typography.domNode);
-		this.pathProperties = this.createSection(localize('sessions.design.path', 'Bézier path'));
+		this.pathProperties = this.createSection(localize('sessions.design.path', 'Bézier path'), 'design');
 		this.strokeWidthInput = h(ownerDocument, 'input', { properties: { type: 'number', min: '0', step: 'any' }, attributes: { 'aria-label': localize('sessions.design.strokeWidth', 'Stroke width') } });
-		this.pathProperties.append(h(ownerDocument, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.strokeWidth', 'Stroke width'), this.strokeWidthInput));
+		(workingCopy.isPageBased ? this.appearanceProperties : this.pathProperties).append(h(ownerDocument, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.strokeWidth', 'Stroke width'), this.strokeWidthInput));
 		this._register(addDisposableListener(this.strokeWidthInput, 'change', () => {
 			const shape = this.selectedShape;
 			if (shape?.kind === 'path' && this.strokeWidthInput.checkValidity() && Number.isFinite(this.strokeWidthInput.valueAsNumber)) {
@@ -204,7 +218,7 @@ export class CanvasPropertiesWidget extends Disposable {
 				}));
 			}));
 		}
-		this.shapeSections.push(this.vectorProperties.domNode);
+		if (this.vectorProperties) this.shapeSections.push(this.vectorProperties.domNode);
 		this.imageProperties = this.createSection(localize('sessions.design.imageCrop', 'Image crop'));
 		for (const [field, label] of [
 			['x', localize('sessions.design.cropX', 'Crop left (%)')],
@@ -234,8 +248,8 @@ export class CanvasPropertiesWidget extends Disposable {
 			const shape = this.selectedShape;
 			if (shape?.kind === 'frame') { this.commands.updateShape({ ...shape, clip: this.clipInput.checked }); }
 		}));
-		layout.append(this.frameProperties);
-		this.autoLayoutProperties = this.createSection(localize('sessions.design.autoLayout', 'Auto layout'));
+		if (!workingCopy.isPageBased) layout.append(this.frameProperties);
+		this.autoLayoutProperties = this.createSection(localize('sessions.design.autoLayout', 'Auto layout'), 'design');
 		this.autoLayoutFields = h(ownerDocument, 'div', { className: 'ash-design-layout-fields ash-design-property-wide' });
 		this.autoLayoutProperties.append(this.autoLayoutFields);
 		this.addSelect(this.autoLayoutProperties, localize('sessions.design.layoutFlow', 'Layout flow'), [
@@ -302,7 +316,7 @@ export class CanvasPropertiesWidget extends Disposable {
 				input.disabled = this.workingCopy.isBusy;
 			});
 		}
-		this.sizingProperties = this.createSection(localize('sessions.design.childSizing', 'Child sizing'));
+		this.sizingProperties = this.createSection(localize('sessions.design.childSizing', 'Child sizing'), 'design');
 		for (const [axis, label] of [['width', localize('sessions.design.widthSizing', 'Width sizing')], ['height', localize('sessions.design.heightSizing', 'Height sizing')]] as const) {
 			this.addSelect(this.sizingProperties, label, [['fixed', localize('sessions.design.fixed', 'Fixed')], ['fill', localize('sessions.design.fillContainer', 'Fill container')]], () => this.selectedShape?.sizing?.[axis] ?? 'fixed', value => {
 				const shape = this.selectedShape;
@@ -314,13 +328,13 @@ export class CanvasPropertiesWidget extends Disposable {
 				this.commands.updateShapes(updates);
 			});
 		}
-		this.gridProperties = this.createSection(localize('sessions.design.gridTracks', 'Grid tracks'));
+		this.gridProperties = this.createSection(localize('sessions.design.gridTracks', 'Grid tracks'), 'design');
 		this.createGridControls();
-		this.gridCellProperties = this.createSection(localize('sessions.design.gridCell', 'Grid cell'));
+		this.gridCellProperties = this.createSection(localize('sessions.design.gridCell', 'Grid cell'), 'design');
 		this.createGridCellControls(alignmentOptions);
-		this.limitsProperties = this.createSection(localize('sessions.design.sizeLimits', 'Size limits'));
+		this.limitsProperties = this.createSection(localize('sessions.design.sizeLimits', 'Size limits'), 'design');
 		this.createSizeLimitControls();
-		this.constraintsProperties = this.createSection(localize('sessions.design.constraints', 'Constraints'));
+		this.constraintsProperties = this.createSection(localize('sessions.design.constraints', 'Constraints'), 'design');
 		for (const [axis, label, start, end, stretch] of [
 			['horizontal', localize('sessions.design.horizontalConstraint', 'Horizontal constraint'), localize('sessions.design.left', 'Left'), localize('sessions.design.right', 'Right'), localize('sessions.design.leftRight', 'Left and right')],
 			['vertical', localize('sessions.design.verticalConstraint', 'Vertical constraint'), localize('sessions.design.top', 'Top'), localize('sessions.design.bottom', 'Bottom'), localize('sessions.design.topBottom', 'Top and bottom')],
@@ -384,10 +398,10 @@ export class CanvasPropertiesWidget extends Disposable {
 
 	public get background(): string | undefined { return this.pageColorPreview ?? this.workingCopy.model.value.background; }
 
-	public get preview(): CanvasShape | undefined { return this.vectorProperties.preview ?? this.colorPreview; }
+	public get preview(): CanvasShape | undefined { return this.vectorProperties?.preview ?? this.colorPreview; }
 
 	public cancel(): void {
-		this.vectorProperties.cancel();
+		this.vectorProperties?.cancel();
 		ColorPicker.cancelPickers(this.domNode);
 		for (const picker of this.fillColors) { picker.cancel(); }
 	}
@@ -406,26 +420,36 @@ export class CanvasPropertiesWidget extends Disposable {
 		return picker.domNode;
 	}
 
+	private get pageBackground(): string {
+		if (!this.currentPage) return this.workingCopy.model.value.background ?? '#ffffff';
+		const paint = this.currentPage.fills?.[0];
+		return paint?.type === 'solid' ? paint.color : paint?.stops[0]?.color ?? this.currentPage.fill;
+	}
+
 	private commitColor(color: Color, target: ColorPicker): void {
 		const shape = this.selectedShape;
 		const isPage = target === this.pageColor;
+		if (isPage && this.workingCopy.isPageBased && (!this.currentPage || this.currentPage.locked)) return;
 		if (this.workingCopy.isBusy || (isPage ? this.selection.ids.size > 0 : !shape)) { return; }
 		const fill = Color.Format.CSS.formatHexA(color, true);
 		this.colorPreview = undefined;
 		this.pageColorPreview = undefined;
-		if (fill.toLowerCase() === (isPage ? this.workingCopy.model.value.background ?? '#ffffff' : this.paints.color).toLowerCase()) { this.refresh(); return; }
+		if (fill.toLowerCase() === (isPage ? this.pageBackground : this.paints.color).toLowerCase()) { this.refresh(); return; }
 		this.isCommittingColor = true;
-		try { if (isPage) { this.commands.setBackground(fill); } else { this.commands.updateShape(withCanvasPaintColor(shape!, this.selection.paintId, this.selection.gradientStopId, fill)); } }
-		finally { this.isCommittingColor = false; }
+		try {
+			if (!isPage) this.commands.updateShape(withCanvasPaintColor(shape!, this.selection.paintId, this.selection.gradientStopId, fill));
+			else if (this.currentPage) this.commands.updateShape(withCanvasPaintColor(this.currentPage, undefined, undefined, fill));
+			else this.commands.setBackground(fill);
+		} finally { this.isCommittingColor = false; }
 	}
 
-	private createSection(title: string): HTMLElement {
+	private createSection(title: string, scope: 'shared' | 'design' = 'shared'): HTMLElement {
 		const ownerDocument = this.domNode.ownerDocument;
 		const section = h(ownerDocument, 'details', { className: 'ash-design-property-section', properties: { open: true } });
 		const summary = h(ownerDocument, 'summary', {}, title, h(ownerDocument, 'span', { className: 'ash-design-property-disclosure', attributes: { 'aria-hidden': 'true' } }));
 		const body = h(ownerDocument, 'div', { className: 'ash-design-property-fields', attributes: { role: 'group', 'aria-label': title } });
 		section.append(summary, body);
-		this.shapeSections.push(section);
+		if (scope === 'shared' || !this.workingCopy.isPageBased) this.shapeSections.push(section);
 		return body;
 	}
 
@@ -621,6 +645,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	}
 
 	public getActions(): readonly IAction[] {
+		if (!this.vectorProperties) return [];
 		const shape = this.selectedShape;
 		if (shape?.kind !== 'path' || this.commands.components.isInstanceChild(shape.id)) { return this.vectorProperties.getActions().filter(action => action.enabled); }
 		return [
@@ -637,15 +662,16 @@ export class CanvasPropertiesWidget extends Disposable {
 		else { this.geometryInputs.get('x')!.focus(); }
 	}
 
-	public update(shape: CanvasShape | undefined, isVisible: boolean): void {
+	public update(shape: CanvasShape | undefined, isVisible: boolean, page?: CanvasShape): void {
+		this.currentPage = page;
 		this.componentProperties?.update();
 		this.resourceProperties?.update();
-		this.vectorProperties.update(); this.paints.update(); this.effects.update();
+		this.vectorProperties?.update(); this.paints.update(); this.effects.update();
 		if (!isVisible || this.workingCopy.isBusy) { this.cancel(); }
 		this.domNode.classList.toggle('visible', isVisible);
-		this.page.hidden = this.selection.ids.size > 0;
-		this.pageColor.setColor(Color.Format.CSS.parseHex(this.workingCopy.model.value.background ?? '#ffffff')!, this.workingCopy.model.value.documentId);
-		this.pageColor.enabled = !this.workingCopy.isBusy && this.selection.ids.size === 0;
+		this.page.hidden = this.selection.ids.size > 0 || this.workingCopy.isPageBased && !page;
+		this.pageColor.setColor(Color.Format.CSS.parseHex(this.pageBackground)!, page?.id ?? this.workingCopy.model.value.documentId);
+		this.pageColor.enabled = !this.workingCopy.isBusy && !this.page.hidden && !page?.locked;
 		if (!shape) { for (const picker of this.fillColors) { picker.enabled = false; } }
 		this.nameInput.closest('details')!.hidden = !shape;
 		this.nameInput.value = shape?.name ?? '';
@@ -670,6 +696,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.textProperties.parentElement!.hidden = shape?.kind !== 'text';
 		if (shape?.kind !== 'text') { this.typography.update(undefined); }
 		this.pathProperties.parentElement!.hidden = shape?.kind !== 'path';
+		this.strokeWidthInput.parentElement!.hidden = shape?.kind !== 'path';
 		this.imageProperties.parentElement!.hidden = shape?.kind !== 'image';
 		this.frameProperties.hidden = shape?.kind !== 'frame';
 		if (!shape) {
@@ -708,6 +735,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		if (shape.kind === 'path') {
 			this.strokeWidthInput.value = `${shape.strokeWidth}`;
 			this.strokeWidthInput.disabled = this.workingCopy.isBusy;
+			if (!this.vectorProperties) return;
 			const contour = canvasPathEditingContours(shape)[this.selection.contourIndex];
 			if (this.selection.nodeIndex >= contour.nodes.length) { this.selection.nodeIndex = contour.nodes.length - 1; }
 			if (this.nodeInput.options.length !== contour.nodes.length) {

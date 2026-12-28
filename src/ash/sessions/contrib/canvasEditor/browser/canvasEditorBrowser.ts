@@ -88,7 +88,7 @@ export interface ICanvasPropertiesContribution {
 	cancel(): void;
 	focus(): void;
 	readonly domNode: HTMLElement;
-	update(shape: CanvasShape | undefined, isVisible: boolean): void;
+	update(shape: CanvasShape | undefined, isVisible: boolean, page?: CanvasShape): void;
 	getActions(): readonly IAction[];
 }
 

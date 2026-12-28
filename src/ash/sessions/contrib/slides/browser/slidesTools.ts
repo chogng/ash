@@ -183,7 +183,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	}
 
 	private get imagePlaceholder() {
-		return this.frame?.children.find(item => item.kind === 'rectangle' && item.imagePlaceholder && item.visible !== false);
+		return this.frame?.children.find(item => item.kind === 'rectangle' && item.imagePlaceholder && !item.locked && item.visible !== false);
 	}
 
 	private insert(width: number, height: number, create: (bounds: CanvasBounds, index: number) => CanvasShape): void {
@@ -225,6 +225,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	}
 
 	async insertMedia(kind: 'image' | 'video'): Promise<void> {
+		if (!this.enabled) return;
 		const position = this.mediaPosition;
 		if (!position) return;
 		this.context.setTool(CanvasTool.Select);

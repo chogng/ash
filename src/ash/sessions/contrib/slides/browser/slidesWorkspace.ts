@@ -62,7 +62,7 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		}, (notes, group) => this.updateNotes(notes, group)));
 		this.objects = instantiation.createInstance(SlideObjectActions, this.editor, tools, pages);
 		this.editor.usePageView({
-			pages, add: () => this.addSlide(), scroll: wheel => this.view.scroll(wheel),
+			pages, importImage: () => tools.insertMedia('image'), scroll: wheel => this.view.scroll(wheel),
 			reveal: id => { this.view.setGrid(false); pages.select(id); },
 		});
 		const overlay = this._register(instantiation.createInstance(SlideShapeSelectionOverlay, tools.context, this.editor));

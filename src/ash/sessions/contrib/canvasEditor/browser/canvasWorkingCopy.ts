@@ -73,6 +73,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get artifactKind(): CanvasKind | undefined { return this.artifact?.kind; }
 	/** A Motion document retains its kind when opened in the Design workspace. */
 	public get kind(): CanvasKind | ArtifactWorkspaceId { return this.artifactKind ?? this.mode; }
+	public get pageViewOptions() { return getCanvasDocumentOptions(this.kind)?.pageView; }
+	public get isPageBased(): boolean { return !!this.pageViewOptions; }
 	public readonly resource: URI;
 	public readonly typeId = 'artifactCanvas';
 	public readonly backupKind = 'structuredDocument' as const;
@@ -171,7 +173,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	private get workspaceOptions() { return getCanvasDocumentOptions(this.mode); }
 	private get artifactOptions() { return this.artifact && getCanvasDocumentOptions(this.artifact.kind); }
-	public get copyTitle(): ILocalizedString { return this.artifactOptions?.copy?.title ?? localize2('sessions.design.saveCopy', 'Save a copy'); }
+	private get copyOptions() { return getCanvasDocumentOptions(this.kind)?.copy; }
+	public get copyTitle(): ILocalizedString { return this.copyOptions?.title ?? localize2('sessions.design.saveCopy', 'Save a copy'); }
 	public get name(): string {
 		if (this.model.value.title) return this.model.value.title;
 		const suggestion = this.artifactOptions?.suggestTitle?.(this.model.value);
@@ -547,7 +550,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.isBusy) { return; }
 		const resource = await this.fileDialogs.showSaveDialog({
 			title: this.copyTitle.value,
-			defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(this.artifactOptions?.copy?.filename ?? 'design.ash-design'),
+			defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(this.copyOptions?.filename ?? 'design.ash-design'),
 			filters: [{ name: localize('sessions.design.fileType', 'Ash design'), extensions: ['ash-design'] }],
 		});
 		if (resource && !this.isDisposed) {
@@ -598,7 +601,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			if (this.isDisposed) { return false; }
 			if (copyOnly) {
 				const name = basename(resource);
-				const message = this.artifactOptions?.copy?.message(name) ?? localize('sessions.design.saved', 'Saved {0}', name);
+				const message = this.copyOptions?.message(name) ?? localize('sessions.design.saved', 'Saved {0}', name);
 				this.changeEmitter.fire({ message });
 				return true;
 			}

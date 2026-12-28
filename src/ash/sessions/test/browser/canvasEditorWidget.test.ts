@@ -1184,7 +1184,11 @@ test('Registered properties panes only borrow their own active canvas and releas
 	first.setVisible(true);
 	const firstControls = editors.activeEditor.get()!.properties.domNode;
 	const format = firstControls.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
-	format.value = 'html';
+	assert.deepEqual(Array.from(format.options, option => option.value), ['svg']);
+	assert.equal(first.domNode.querySelector('.ash-design-code-widget'), null);
+	editors.activeEditor.get()!.setMode(CanvasEditorMode.Code);
+	assert.equal(editors.activeEditor.get()!.currentMode, CanvasEditorMode.Design);
+	assert.doesNotMatch(slides.getPropertiesHelp(), /Vector editing|Publish library/u);
 	assert.equal(slides.element.contains(firstControls), true);
 	assert.equal(design.element.contains(firstControls), false);
 	second.setVisible(true);
@@ -1198,7 +1202,7 @@ test('Registered properties panes only borrow their own active canvas and releas
 	slides.setVisible(true);
 	assert.equal(slides.element.contains(firstControls), true);
 	assert.equal(slides.element.querySelector('[aria-label="Export format"]'), format);
-	assert.equal(format.value, 'html');
+	assert.equal(format.value, 'svg');
 	assert.equal(slides.element.querySelectorAll('.ash-design-page-properties').length, 1);
 	assert.equal(slides.element.querySelectorAll('.ash-design-resources, .ash-interaction-properties, .ash-design-guide-row').length, 0);
 });
@@ -1914,6 +1918,8 @@ test('Slides paginate visible frames without notes, and Whiteboard keeps loose o
 		frame(440, 200, 180, '#ffffff', 'Last', [label('Closing')]),
 		{ ...label('Invisible note'), opacity: 0 },
 	]);
+	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
+	assert.doesNotMatch(exportCanvasSvg(snapshot), /Speaker only/u);
 	const slides = generateCanvasShareFiles(snapshot, new Map(), 'presentation');
 	assert.deepEqual(slides.map(file => file.path), ['index.html', 'slide-2/index.html']);
 	const pages = slides.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
@@ -3664,6 +3670,59 @@ test('A blank Design artifact saves only the chosen frame and reopens without th
 	assert.equal(reopened.page.domNode.querySelector<HTMLElement>('.ash-design-start')!.hidden, true);
 });
 
+test('Slides imports target the active placeholder and stop following it after a page change', async () => {
+	using view = new ArtifactFixture();
+	const [first, second] = createSlides();
+	assert.ok(first.kind === 'frame');
+	const slot: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 10, y: 20, width: 400, height: 200, rotation: 0, fill: '#cccccc', imagePlaceholder: true };
+	const deck = view.copies.createArtifactDocument('slides', [{ ...first, children: [slot] }, second]);
+	const open = (id: string) => view.runCommand('sessions.artifacts.openCanvasArtifact', deck.model.value.documentId, undefined, id);
+	await open(first.id);
+	const editor = view.editors.activeEditor.get()!;
+	const targets: Parameters<typeof deck.importMedia>[0][] = [];
+	deck.importMedia = async (target, kind) => {
+		assert.equal(kind, 'image');
+		targets.push(target);
+		return undefined;
+	};
+	pressCanvas(editor, 'i');
+	await clickCanvasMenu(editor, 'Import image');
+	assert.equal(targets.length, 2);
+	for (const target of targets) {
+		assert.ok('placeholderId' in target && target.placeholderId === slot.id);
+		assert.equal(target.isCurrent?.(), true);
+	}
+	await open(second.id);
+	assert.equal(targets[0].isCurrent?.(), false);
+	pressCanvas(editor, 'i');
+	assert.ok('frameId' in targets[2] && targets[2].frameId === second.id);
+});
+
+test('Slides keep locked and unlocked shapes intact under Design shortcuts', async () => {
+	using view = new ArtifactFixture();
+	const [first] = createSlides();
+	assert.ok(first.kind === 'frame');
+	const shape: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 10, y: 20, width: 400, height: 200, rotation: 0, fill: '#cccccc' };
+	const locked = { ...shape, id: generateUuid(), locked: true };
+	const deck = view.copies.createArtifactDocument('slides', [{ ...first, children: [shape, locked] }]);
+	await view.runCommand('sessions.artifacts.openCanvasArtifact', deck.model.value.documentId);
+	const editor = view.editors.activeEditor.get()!;
+	const original = deck.model.value;
+	pressCanvas(editor, 'p');
+	assert.equal(editor.currentTool, CanvasTool.Select);
+	for (const target of [locked, shape]) {
+		editor.selectShape(target.id);
+		pressCanvas(editor, 'e', { metaKey: true });
+		pressCanvas(editor, 'f', { altKey: true, shiftKey: true });
+		pressCanvas(editor, 'a', { shiftKey: true });
+		pressCanvas(editor, 'k', { ctrlKey: true, altKey: true });
+		pressCanvas(editor, 'b', { ctrlKey: true, altKey: true });
+		assert.strictEqual(deck.model.value, original);
+		assert.deepEqual(editor.selectedShapes, [target]);
+		assert.equal(editor.properties.getActions().length, 0);
+	}
+});
+
 test('Opening a slide link follows the same page after reordering the deck', async () => {
 	using view = new ArtifactFixture();
 	const deck = view.copies.createArtifactDocument('slides', createSlides());
@@ -3764,6 +3823,7 @@ test('Slides opens packages and rejects standalone JSON', async () => {
 		error: async (_message, detail) => { errorDetail = detail; },
 	});
 	using source = child.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Slides);
+	assert.equal(source.copyTitle.value, 'Export editable copy');
 	new DocumentCommands(source.model).addFrame({ x: 0, y: 0 });
 	await fixture.files.createDirectory(URI.file('/'));
 	await fixture.files.writeFile({ resource: loose, content: serializeCanvasDocument(source.model.value) });

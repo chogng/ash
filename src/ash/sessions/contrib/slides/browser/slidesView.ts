@@ -26,7 +26,7 @@ import { artifactAssetsAction } from '../../artifact/browser/artifactAssets.js';
 import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
-import { type CanvasFrameNavigator, CanvasPageActionViewItem } from '../../canvasEditor/browser/canvasFrameNavigator.js';
+import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { ActiveArtifactWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { type CanvasImageSource, CanvasMediaPreview } from '../../canvasEditor/browser/rendering/canvasMedia.js';
@@ -69,7 +69,7 @@ export class SlidesView extends Disposable {
 	private scrollDistance = 0;
 	private lastGuides = '';
 
-	constructor(private readonly editor: CanvasEditorWidget, readonly pages: CanvasFrameNavigator,
+	constructor(private readonly editor: CanvasEditorWidget, private readonly pages: CanvasFrameNavigator,
 		private readonly contexts: IContextKeyService, actions: SlideThumbnailActions, updateNotes: (notes: string, group: object) => void) {
 		super();
 		this.grid = SlidesViewContext.GridView.bindTo(contexts);
@@ -389,13 +389,8 @@ export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeySer
 					}),
 				}, { ...options, iconOnly: false, indicator: 'visible', compactIndicator: true });
 			}
-			if (action instanceof MenuItemAction) {
-				if (action.id === 'sessions.artifacts.slides.add' || action.id === artifactAssetsAction) {
-					return new MenuEntryActionViewItem(action, { ...options, iconOnly: false });
-				}
-				if (action.id === 'sessions.artifacts.slides.pages') {
-					return new CanvasPageActionViewItem(action, view.pages);
-				}
+			if (action instanceof MenuItemAction && (action.id === 'sessions.artifacts.slides.add' || action.id === artifactAssetsAction)) {
+				return new MenuEntryActionViewItem(action, { ...options, iconOnly: false });
 			}
 			return undefined;
 		},
