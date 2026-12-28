@@ -465,13 +465,13 @@ export const editorWorkerWireCodec: WorkerTextModelCodec<EditorWorkerLane, Edito
 				return Object.freeze({});
 			case EDITOR_WORKER_MINIMAL_EDITS_LANE:
 				if (!Array.isArray(value.edits)) throw new TypeError('Editor worker minimal edits must be an array');
-				return Object.freeze({ edits: Object.freeze(value.edits.map(edit => decodeEdit(edit, snapshot))) });
+				return Object.freeze({ edits: Object.freeze(decodeBatch(value.edits, snapshot, decodeEdit)) });
 			case EDITOR_WORKER_NAVIGATE_VALUE_LANE: {
 				if (typeof value.up !== 'boolean') throw new TypeError('Editor worker navigation direction must be boolean');
 				assertRecord(value.wordDefinition, 'Editor worker word definition');
 				const source = decodeString(value.wordDefinition.source, 'Editor worker word definition source');
 				const flags = decodeString(value.wordDefinition.flags, 'Editor worker word definition flags');
-				return Object.freeze({ range: decodeRange(value.range, snapshot), up: value.up, wordDefinition: new RegExp(source, flags) });
+				return Object.freeze({ range: decodeRange(value.range, snapshot.getText().split('\n')), up: value.up, wordDefinition: new RegExp(source, flags) });
 			}
 		}
 	},
@@ -499,14 +499,14 @@ export const editorWorkerWireCodec: WorkerTextModelCodec<EditorWorkerLane, Edito
 				return languageCompletionWireCodec.decodeResult('completion', value, snapshot, undefined);
 			case EDITOR_WORKER_UNICODE_HIGHLIGHTS_LANE:
 				if (!Array.isArray(value)) throw new TypeError('Editor worker Unicode result must be an array');
-				return Object.freeze(value.map(item => decodeUnicodeHighlight(item, snapshot)));
+				return Object.freeze(decodeBatch(value, snapshot, decodeUnicodeHighlight));
 			case EDITOR_WORKER_MINIMAL_EDITS_LANE:
 				if (!Array.isArray(value)) throw new TypeError('Editor worker minimal edit result must be an array');
-				return Object.freeze(value.map(edit => decodeEdit(edit, snapshot)));
+				return Object.freeze(decodeBatch(value, snapshot, decodeEdit));
 			case EDITOR_WORKER_NAVIGATE_VALUE_LANE:
 				if (value === null) return undefined;
 				assertRecord(value, 'Editor worker navigation result');
-				return Object.freeze({ range: decodeRange(value.range, snapshot), value: decodeString(value.value, 'Editor worker navigation value') });
+				return Object.freeze({ range: decodeRange(value.range, snapshot.getText().split('\n')), value: decodeString(value.value, 'Editor worker navigation value') });
 		}
 	},
 });
@@ -515,12 +515,19 @@ function encodeEdit(edit: languages.TextEdit): unknown {
 	return Object.freeze({ range: encodeRange(edit.range), text: edit.text, ...(edit.eol === undefined ? {} : { eol: edit.eol }) });
 }
 
-function decodeEdit(value: unknown, snapshot: TextSnapshot): languages.TextEdit {
+// Index a snapshot once per batch. The common empty result needs no text at all.
+function decodeBatch<T>(values: unknown[], snapshot: TextSnapshot, decode: (value: unknown, lines: readonly string[]) => T): T[] {
+	if (!values.length) return [];
+	const lines = snapshot.getText().split('\n');
+	return values.map(value => decode(value, lines));
+}
+
+function decodeEdit(value: unknown, lines: readonly string[]): languages.TextEdit {
 	assertRecord(value, 'Editor worker edit');
 	if (value.eol !== undefined && value.eol !== 0 && value.eol !== 1) {
 		throw new TypeError('Editor worker edit EOL must be LF or CRLF');
 	}
-	return Object.freeze({ range: decodeRange(value.range, snapshot), text: decodeString(value.text, 'Editor worker edit text'), ...(value.eol === undefined ? {} : { eol: value.eol }) });
+	return Object.freeze({ range: decodeRange(value.range, lines), text: decodeString(value.text, 'Editor worker edit text'), ...(value.eol === undefined ? {} : { eol: value.eol }) });
 }
 
 function encodeRange(range: IRange): unknown {
@@ -530,12 +537,11 @@ function encodeRange(range: IRange): unknown {
 	});
 }
 
-function decodeRange(value: unknown, snapshot: TextSnapshot): Range {
+function decodeRange(value: unknown, lines: readonly string[]): Range {
 	assertRecord(value, 'Editor worker range');
 	const start = decodePosition(value.start, 'Editor worker range start');
 	const end = decodePosition(value.end, 'Editor worker range end');
 	const range = Range.fromPositions(start, end);
-	const lines = snapshot.getText().split('\n');
 	for (const position of [range.getStartPosition(), range.getEndPosition()]) {
 		if (position.lineNumber < 1 || position.lineNumber > lines.length || position.column < 1 || position.column > lines[position.lineNumber - 1]!.length + 1) {
 			throw new RangeError('Editor worker range is outside its snapshot');
@@ -549,13 +555,13 @@ function decodePosition(value: unknown, owner: string): Position {
 	return new Position((decodebase(value.lineIndex, `${owner} line index`)) + 1, (decodebase(value.columnIndex, `${owner} column index`)) + 1);
 }
 
-function decodeUnicodeHighlight(value: unknown, snapshot: TextSnapshot): UnicodeHighlight {
+function decodeUnicodeHighlight(value: unknown, lines: readonly string[]): UnicodeHighlight {
 	assertRecord(value, 'Editor worker Unicode highlight');
 	const kind = decodeString(value.kind, 'Editor worker Unicode highlight kind');
 	if (!isUnicodeHighlightKind(kind)) throw new TypeError(`Unknown Unicode highlight kind '${kind}'`);
 	const character = decodeString(value.character, 'Editor worker Unicode highlight character');
 	if ([...character].length !== 1) throw new TypeError('Editor worker Unicode highlight must contain one character');
-	return Object.freeze({ range: decodeRange(value.range, snapshot), kind, character });
+	return Object.freeze({ range: decodeRange(value.range, lines), kind, character });
 }
 
 function isUnicodeHighlightKind(value: string): value is UnicodeHighlightKind {

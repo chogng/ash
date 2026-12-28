@@ -125,6 +125,25 @@ test('word completion shares the general editor worker and retains dynamic provi
 	assert.ok(clientPort.sentMessages.some(message => message.kind === 'sync'));
 });
 
+test('editor worker validates a batch against one snapshot index and skips empty results', () => {
+	using model = new TextModel('😀\n\u200b');
+	const source = model.createVersionedSnapshot();
+	let reads = 0;
+	const snapshot = { ...source, getText() { reads++; return source.getText(); } };
+	const range = { start: { lineIndex: 1, columnIndex: 0 }, end: { lineIndex: 1, columnIndex: 1 } };
+	const edits = Array(50).fill({ range, text: 'x' });
+	const highlights = Array(50).fill({ range, character: '\u200b', kind: 'invisible' });
+	editorWorkerWireCodec.decodeResult('unicodeHighlights', [], snapshot, undefined);
+	assert.equal(reads, 0);
+	editorWorkerWireCodec.decodeResult('unicodeHighlights', highlights, snapshot, undefined);
+	editorWorkerWireCodec.decodeResult('minimalEdits', edits, snapshot, undefined);
+	editorWorkerWireCodec.decodePayload('minimalEdits', { edits }, snapshot);
+	assert.equal(reads, 3);
+	assert.throws(() => editorWorkerWireCodec.decodeResult('minimalEdits', [...edits, {
+		range: { ...range, end: { lineIndex: 1, columnIndex: 2 } }, text: 'x',
+	}], snapshot, undefined), /outside its snapshot/);
+});
+
 test('editor worker transport rejects invalid edit coordinates and EOL before execution', () => {
 	using model = new TextModel('text');
 	const snapshot = model.createVersionedSnapshot();

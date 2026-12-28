@@ -9,7 +9,7 @@ import { DefaultLinesDiffComputer, type Span } from './defaultLinesDiffComputer/
 import { LinesDiff, MovedText } from './linesDiffComputer.js';
 import { DetailedLineRangeMapping, LineRangeMapping, RangeMapping } from './rangeMapping.js';
 
-export const diffWorkerChannel = { protocol: 'ash.editor.diff', version: 1 };
+export const diffWorkerChannel = { protocol: 'ash.editor.diff', version: 2 };
 
 export type LineMatcher = (before: string, after: string, ignoreTrimWhitespace: boolean) => Uint32Array | undefined;
 
@@ -25,8 +25,17 @@ export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebW
 			signal.throwIfAborted();
 			const computer = new DefaultLinesDiffComputer();
 			const stats = message.statisticsOnly === true;
-			if (stats && request.original.text === request.modified.text) return { additions: 0, deletions: 0 };
-			const [before, after] = stats ? changedText(request.original.text, request.modified.text) : [request.original.text, request.modified.text];
+			const left = request.original.text;
+			let right = request.modified.text;
+			if (message.sharedEdges !== undefined) {
+				const edges = message.sharedEdges;
+				if (!Array.isArray(edges) || edges.length !== 2 || !edges.every(isIndex) || edges[0] + edges[1] > left.length) {
+					throw new TypeError('Invalid editor diff shared edges');
+				}
+				right = left.slice(0, edges[0]) + right + left.slice(left.length - edges[1]);
+			}
+			if (stats && left === right) return { additions: 0, deletions: 0 };
+			const [before, after] = stats ? changedText(left, right) : [left, right];
 			const original = before.split('\n');
 			const modified = after.split('\n');
 			const started = performance.now();
@@ -45,8 +54,8 @@ export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebW
 					? original.length - spans.reduce((count, [a, b]) => count + b - a, 0)
 					: await computer.countMatchingLines(original, modified, request.options, signal, started);
 				return matches === undefined ? null : {
-					additions: request.modified.text ? modified.length - matches : 0,
-					deletions: request.original.text ? original.length - matches : 0,
+					additions: right ? modified.length - matches : 0,
+					deletions: left ? original.length - matches : 0,
 				};
 			}
 			const result = await computer.computeDiffAsync(original, modified, request.options, signal, spans, started);
@@ -264,10 +273,33 @@ function unpackSpans(packed: Uint32Array, start: number, originalLength: number,
 	return originalLength === left && modifiedLength === right ? spans : undefined;
 }
 
-/** Compare blocks before splitting so a small edit in a large file only allocates lines near the edit. */
+/** Each comparison can be decoded independently, even if a prior request was cancelled. */
+export function compactDiffRequest(request: DiffComputationRequest, statisticsOnly = false) {
+	const original = request.original.text;
+	const modified = request.modified.text;
+	if (Math.min(original.length, modified.length) < 64 * 1024) return { request };
+	const [start, suffix] = sharedLineOffsets(original, modified);
+	if (!start && !suffix) return { request };
+	// Keep the first shared newline in both statistics windows. This keeps
+	// CRLF intact and distinguishes an empty changed line from an empty file.
+	const end = statisticsOnly && suffix ? suffix - 1 : suffix;
+	const modifiedWindow = { ...request.modified, text: modified.slice(start, modified.length - end) };
+	if (statisticsOnly && modifiedWindow.text && start + end < original.length) {
+		const originalWindow = { ...request.original, text: original.slice(start, original.length - end) };
+		return { request: { ...request, original: originalWindow, modified: modifiedWindow } };
+	}
+	return { request: { ...request, modified: modifiedWindow }, sharedEdges: [start, end] };
+}
+
 function changedText(before: string, after: string): [string, string] {
 	const original = before.includes('\r') ? before.replace(/\r\n?/g, '\n') : before;
 	const modified = after.includes('\r') ? after.replace(/\r\n?/g, '\n') : after;
+	const [start, suffix] = sharedLineOffsets(original, modified);
+	return [original.slice(start, original.length - suffix), modified.slice(start, modified.length - suffix)];
+}
+
+/** Compare blocks before splitting so a local edit only allocates lines near the edit. */
+function sharedLineOffsets(original: string, modified: string): [number, number] {
 	const limit = Math.min(original.length, modified.length);
 	const block = 4096;
 	let start = 0;
@@ -283,7 +315,7 @@ function changedText(before: string, after: string): [string, string] {
 		const newline = original.indexOf('\n', original.length - suffix);
 		suffix = newline < 0 ? 0 : original.length - newline;
 	}
-	return [original.slice(start, original.length - suffix), modified.slice(start, modified.length - suffix)];
+	return [start, suffix];
 }
 
 export function readDiffStatistics(value: unknown): DiffLineStatistics | undefined {

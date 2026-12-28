@@ -1,5 +1,5 @@
 import { withAbortSignal } from '../../../../base/common/cancellation.js';
-import { RunOnceScheduler } from '../../../../base/common/async.js';
+import { raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
 import { IdleWebWorkerClient, type IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { LRUCache } from '../../../../base/common/map.js';
@@ -11,7 +11,7 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
-import { chatHighlightChannel, chatHighlightTokenTypes, maximumChatHighlightLength } from './chatHighlightProtocol.js';
+import { chatHighlightChannel, chatHighlightTokenTypes, type HighlightCheckpoint, maximumChatHighlightLength } from './chatHighlightProtocol.js';
 
 const editorLanguageAliases = new Map([
 	['dockercompose', 'yaml'], ['dtd', 'xml'], ['gitignore', 'ignore'], ['gitignore_global', 'ignore'],
@@ -53,11 +53,13 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 	private readonly worker = this._register(new IdleWebWorkerClient(() => this.createWorker(), highlightIdleTimeout));
 	// Diff previews recreate both models even when their contents are unchanged.
 	private readonly results = new LRUCache<string, LanguageTokenResult>(8);
-	private readonly forgetResults = this._register(new RunOnceScheduler(() => this.results.clear(), highlightIdleTimeout));
+	private readonly pending = new Map<string, { users: number; controller: AbortController; result: Promise<LanguageTokenResult>; }>();
+	private prefix: { id: string; key: string; text: string; checkpoint: HighlightCheckpoint; } | undefined;
+	private readonly forgetResults = this._register(new RunOnceScheduler(() => this.clearResults(), highlightIdleTimeout));
 
 	constructor(@IWebWorkerService private readonly workers: IWebWorkerService, @IThemeService private readonly themes: IThemeService) {
 		super();
-		this._register(themes.onDidColorThemeChange(() => this.results.clear()));
+		this._register(themes.onDidColorThemeChange(() => this.clearResults()));
 	}
 
 	async highlight(language: string, text: string, signal: AbortSignal): Promise<LanguageTokenResult> {
@@ -71,12 +73,49 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 			this.forgetResults.schedule();
 			return cached;
 		}
-		const result = await this.worker.request({ language: editorLanguageAliases.get(id) ?? id, text }, signal);
+		let pending = this.pending.get(key);
+		if (!pending) {
+			const controller = new AbortController();
+			pending = { users: 0, controller, result: this.compute(key, id, text, controller.signal) };
+			this.pending.set(key, pending);
+		}
+		pending.users++;
+		try {
+			return await raceCancellationError(pending.result, signal);
+		} finally {
+			if (--pending.users === 0) {
+				this.pending.delete(key);
+				if (signal.aborted) pending.controller.abort();
+			}
+			signal.throwIfAborted();
+		}
+	}
+
+	private async compute(key: string, id: string, text: string, signal: AbortSignal): Promise<LanguageTokenResult> {
+		const language = editorLanguageAliases.get(id) ?? id;
+		const base = this.prefix;
+		let result: unknown = null;
+		let tokens: LanguageToken[] = [];
+		if (base?.id === id && text.startsWith(base.text)) {
+			const cached = this.results.peek(base.key);
+			if (cached) {
+				result = await this.worker.request({ language, base: base.checkpoint.requestId, text: text.slice(base.checkpoint.offset) }, signal);
+				// A Worker restart, another request, or a theme change can invalidate
+				// either half of the checkpoint while the suffix is in flight.
+				if (result !== null && this.results.peek(base.key) === cached) tokens = cached.tokens.slice(0, base.checkpoint.tokenCount);
+				else result = null;
+			}
+		}
+		if (result === null) result = await this.worker.request({ language, text }, signal);
 		signal.throwIfAborted();
 		this.assertNotDisposed();
 		const theme = this.themes.getColorTheme();
+		let checkpoint: HighlightCheckpoint | undefined;
+		if (result && typeof result === 'object' && 'checkpoint' in result && 'tokens' in result) {
+			checkpoint = readCheckpoint(result.checkpoint, text);
+			result = result.tokens;
+		}
 		if (!Array.isArray(result)) throw new TypeError('Invalid chat highlight result');
-		const tokens: LanguageToken[] = [];
 		const presentations = new Map<string, LanguageTokenPresentation>();
 		const modifiers: readonly string[] = [];
 		for (const value of result) {
@@ -96,9 +135,12 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 				range: new Range(line, start, line, end), tokenType, modifiers, presentation,
 			});
 		}
+		if (checkpoint && checkpoint.tokenCount > tokens.length) throw new TypeError('Invalid chat highlight token count');
 		const highlighted = { tokens };
+		this.prefix = undefined;
 		if (tokens.length <= maximumCachedTokens) {
 			this.results.set(key, highlighted);
+			if (checkpoint) this.prefix = { id, key, text: text.slice(0, checkpoint.offset), checkpoint };
 			const oldest = this.results.entries();
 			let remaining = 0;
 			for (const entry of this.results.values()) remaining += entry.tokens.length;
@@ -112,8 +154,14 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 		return highlighted;
 	}
 
-	protected override disposeCore(): void {
+	private clearResults(): void {
+		this.prefix = undefined;
 		this.results.clear();
+	}
+
+	protected override disposeCore(): void {
+		this.clearResults();
+		for (const entry of this.pending.values()) entry.controller.abort();
 		super.disposeCore();
 	}
 
@@ -124,4 +172,14 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 			createWorker: () => new Worker(new URL('./chatHighlightWorker.ts', import.meta.url), { type: 'module', name: 'ash-chat-highlighting' }),
 		}));
 	}
+}
+
+function readCheckpoint(value: unknown, text: string): HighlightCheckpoint {
+	const checkpoint = value as HighlightCheckpoint;
+	if (!checkpoint || !Number.isSafeInteger(checkpoint.requestId) || checkpoint.requestId < 1
+		|| !Number.isSafeInteger(checkpoint.tokenCount) || checkpoint.tokenCount < 0
+		|| checkpoint.offset <= 0 || checkpoint.offset !== text.lastIndexOf('\n') + 1) {
+		throw new TypeError('Invalid chat highlight checkpoint');
+	}
+	return checkpoint;
 }

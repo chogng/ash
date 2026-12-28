@@ -1,10 +1,10 @@
 import { createHighlighterCore, type HighlighterCore } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 import { bundledLanguages, type BundledLanguage } from 'shiki/langs';
-import type { LanguageInput, LanguageRegistration, RegexEngine } from 'shiki/types';
+import type { Grammar, LanguageInput, LanguageRegistration, RegexEngine } from 'shiki/types';
 import { WebWorkerServer, type WebWorkerRequestHandler } from '../../../../base/common/worker/webWorker.js';
 import { start } from '../../../../editor/editor.worker.start.js';
-import { chatHighlightChannel, maximumChatHighlightLength } from './chatHighlightProtocol.js';
+import { chatHighlightChannel, type HighlightCheckpoint, maximumChatHighlightLength } from './chatHighlightProtocol.js';
 
 const theme = { name: 'ash-token-scopes', type: 'dark' as const, settings: [] };
 type HighlightToken = [line: number, start: number, end: number, type: string];
@@ -35,13 +35,21 @@ const fileGrammars = new Map<string, LanguageRegistration>([
 	}],
 ]);
 
+type RuleStack = ReturnType<Grammar['tokenizeLine']>['ruleStack'];
+interface SavedPrefix extends HighlightCheckpoint {
+	readonly grammar: Grammar;
+	readonly lineCount: number;
+	readonly state: RuleStack | null;
+}
+
 class GrammarHighlighter {
+	private prefix: SavedPrefix | undefined;
 	private highlighter: Promise<HighlighterCore> | undefined;
 	private readonly loading = new Map<LanguageInput, Promise<void>>();
 
 	constructor(private readonly createEngine: () => RegexEngine | Promise<RegexEngine>) { }
 
-	async tokenize(load: LanguageInput, language: string, text: string, signal: AbortSignal): Promise<HighlightToken[]> {
+	async tokenize(load: LanguageInput, language: string, text: string, signal: AbortSignal, requestId: number, base?: number) {
 		const highlighter = await (this.highlighter ??= createHighlighterCore({ themes: [theme], langs: [], engine: this.createEngine() }));
 		let grammar = this.loading.get(load);
 		let coldStart = !grammar;
@@ -55,9 +63,27 @@ class GrammarHighlighter {
 		// The renderer applies theme styles. An encoded color-token pass would
 		// tokenize the same text again just to recover the scopes below.
 		const languageGrammar = highlighter.getLanguage(language);
-		let state: ReturnType<typeof languageGrammar.tokenizeLine>['ruleStack'] | null = null;
+		const prefix = base === undefined ? undefined : this.prefix;
+		if (base !== undefined && (!prefix || prefix.requestId !== base || prefix.grammar !== languageGrammar)) return null;
+		const offset = prefix?.offset ?? 0;
+		if (offset + text.length > maximumChatHighlightLength) throw new TypeError('Invalid chat highlight length');
+		const firstRow = prefix?.lineCount ?? 0;
+		let state = prefix?.state ?? null;
 		const output: HighlightToken[] = [];
-		for (const [row, line] of text.split(/\r?\n/u).entries()) {
+		// Grammar scopes repeat across lines. Bound their lifetime to this pass.
+		const types = new Map<string, string | null>();
+		const lines = text.split(/\r?\n/u);
+		let complete = true;
+		for (const [row, line] of lines.entries()) {
+			// A later append can change the last line's token boundaries, including
+			// a trailing CR that becomes part of CRLF. Save the stack before it.
+			if (row === lines.length - 1) {
+				const end = offset + text.lastIndexOf('\n') + 1;
+				this.prefix = complete && end >= 4096 ? {
+					requestId, grammar: languageGrammar, state, lineCount: firstRow + row,
+					offset: end, tokenCount: (prefix?.tokenCount ?? 0) + output.length,
+				} : undefined;
+			}
 			if (!line.length || line.length >= 2048) continue;
 			let result = languageGrammar.tokenizeLine(line, state, 50);
 			// Lazy regex compilation can consume the first line's time budget. Retry
@@ -67,19 +93,26 @@ class GrammarHighlighter {
 				result = languageGrammar.tokenizeLine(line, state, 50);
 			}
 			coldStart = false;
+			if (result.stoppedEarly) complete = false;
 			state = result.ruleStack;
 			for (const token of result.tokens) {
 				const end = Math.min(token.endIndex, line.length);
 				if (end <= token.startIndex) continue;
 				for (let index = token.scopes.length - 1; index >= 0; index--) {
-					const type = tokenType(token.scopes[index]!);
+					const scope = token.scopes[index]!;
+					let type = types.get(scope);
+					if (type === undefined) {
+						type = tokenType(scope) ?? null;
+						types.set(scope, type);
+					}
 					if (!type) continue;
-					output.push([row + 1, token.startIndex + 1, end + 1, type]);
+					output.push([firstRow + row + 1, token.startIndex + 1, end + 1, type]);
 					break;
 				}
 			}
 		}
-		return output;
+		if (!this.prefix) return output;
+		return { tokens: output, checkpoint: { requestId, offset: this.prefix.offset, tokenCount: this.prefix.tokenCount } };
 	}
 }
 
@@ -92,19 +125,21 @@ class ChatHighlightWorker implements WebWorkerRequestHandler {
 	private readonly requiresOniguruma = new Set<LanguageInput>();
 
 	async handleRequest(message: Record<string, unknown>, signal: AbortSignal) {
-		const { language, text } = message;
+		const { language, text, requestId, base } = message;
+		if (typeof requestId !== 'number' || (base !== undefined && typeof base !== 'number')) throw new TypeError('Invalid chat highlight revision');
 		if (typeof language !== 'string' || typeof text !== 'string' || text.length > maximumChatHighlightLength) throw new TypeError('Invalid chat highlight request');
 		const load = Object.hasOwn(bundledLanguages, language) ? bundledLanguages[language as BundledLanguage] : fileGrammars.get(language);
 		if (!load) return [];
 		if (!this.requiresOniguruma.has(load)) {
 			try {
-				return await this.javascript.tokenize(load, language, text, signal);
+				return await this.javascript.tokenize(load, language, text, signal, requestId, base);
 			} catch {
 				signal.throwIfAborted();
 				this.requiresOniguruma.add(load);
+				if (base !== undefined) return null;
 			}
 		}
-		return this.oniguruma.tokenize(load, language, text, signal);
+		return this.oniguruma.tokenize(load, language, text, signal, requestId, base);
 	}
 
 	handleNotification(): never { throw new TypeError('Unexpected chat highlight notification'); }

@@ -7,7 +7,7 @@ import { Range } from '../../common/core/range.js';
 import { StringText } from '../../common/core/text/abstractText.js';
 import { type DiffComputationRequest } from '../../common/diff/diffComputationService.js';
 import { nullDocumentDiff, type DiffLineStatistics, type DiffSnapshot, type DiffSnapshotAlignment, type IDocumentDiff, type IDocumentDiffProvider, type IDocumentDiffProviderOptions } from '../../common/diff/documentDiffProvider.js';
-import { type DiffLineIndex, diffWorkerChannel, readDiffResult, readDiffStatistics } from '../../common/diff/diffWorker.js';
+import { type DiffLineIndex, compactDiffRequest, diffWorkerChannel, readDiffResult, readDiffStatistics } from '../../common/diff/diffWorker.js';
 import { type ITextModel } from '../../common/model.js';
 
 /** Owns one lazy frontend Worker and independent, cancellable document comparisons. */
@@ -48,10 +48,10 @@ export class WorkerDiffComputationService extends Disposable implements IDocumen
 				return await this.computeSnapshotDiff(request.original.text, request.modified.text, request.options, controller.signal, alignment);
 			}
 			const client = this.client.value ?? this.createClient();
-			const result = await client.request(++this.requestId, { request }, controller.signal);
+			const result = await client.request(++this.requestId, compactDiffRequest(request), controller.signal);
 			this.assertNotDisposed();
 			throwIfCancelled(cancellationToken);
-			const diff = readDiffResult(result, request);
+			const diff = readDiffResult(result, request, modelIndex(original, request.original.version), modelIndex(modified, request.modified.version));
 			return {
 				identical: false,
 				quitEarly: diff.hitTimeout,
@@ -89,7 +89,7 @@ export class WorkerDiffComputationService extends Disposable implements IDocumen
 		signal.throwIfAborted();
 		const request: DiffComputationRequest = { original: { text: original, version: 1 }, modified: { text: modified, version: 1 }, options };
 		const client = this.client.value ?? this.createClient();
-		const result = await client.request(++this.requestId, { request, statisticsOnly: true }, signal);
+		const result = await client.request(++this.requestId, { ...compactDiffRequest(request, true), statisticsOnly: true }, signal);
 		return readDiffStatistics(result);
 	}
 
@@ -111,7 +111,7 @@ function snapshotRequest(request: DiffComputationRequest, original: StringText, 
 	// insertions/deletions and move detection require the complete snapshots.
 	if (!spans?.length || request.options.computeMoves || original.value.length + modified.value.length < 64 * 1024
 		|| spans.some(([a, b, c, d]) => a === b || c === d)) {
-		return { request, compactSnapshot: true, spans };
+		return { ...compactDiffRequest(request), compactSnapshot: true, spans };
 	}
 	const block = (text: StringText, start: number, end: number) =>
 		text.getValueOfRange(new Range(start + 1, 1, end, text.getTransformer().getLineLength(end) + 1));
@@ -124,6 +124,12 @@ function snapshotRequest(request: DiffComputationRequest, original: StringText, 
 			options: request.options,
 		},
 	};
+}
+
+// Validate against the original snapshot if the model changed while the Worker ran.
+function modelIndex(model: ITextModel, version: number): DiffLineIndex | undefined {
+	if (model.isDisposed() || model.getVersionId() !== version) return undefined;
+	return { lineCount: model.getLineCount(), getLineLength: line => model.getLineLength(line) };
 }
 
 function snapshotIndex(text: StringText): DiffLineIndex {

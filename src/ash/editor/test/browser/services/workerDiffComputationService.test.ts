@@ -9,7 +9,7 @@ import { WorkerBasedDiffProviderFactoryService } from '../../../browser/widget/d
 import { DiffModel } from '../../../common/diff/diffModel.js';
 import { type DiffComputationRequest } from '../../../common/diff/diffComputationService.js';
 import { type IDocumentDiff, type IDocumentDiffProviderOptions } from '../../../common/diff/documentDiffProvider.js';
-import { diffWorkerHandler, readDiffResult } from '../../../common/diff/diffWorker.js';
+import { compactDiffRequest, diffWorkerHandler, readDiffResult } from '../../../common/diff/diffWorker.js';
 import { DetailedLineRangeMapping } from '../../../common/diff/rangeMapping.js';
 import { TextModel } from '../../../common/model/textModel.js';
 import { DiffTestPort } from './diffTestPort.js';
@@ -77,6 +77,45 @@ suite('Frontend diff Worker', () => {
 		assert.deepEqual(await count(prefix, prefix + 'tail'), { additions: 1, deletions: 1 });
 		assert.deepEqual(await count(prefix + suffix, prefix.replaceAll('\r', '') + suffix), { additions: 0, deletions: 0 });
 	});
+	test('large independent comparisons transmit one copy of shared lines and preserve change coordinates', async () => {
+		const signal = new AbortController().signal;
+		const padding = 'const value = "😀";\n'.repeat(2000);
+		for (const [before, after] of [['old', 'new'], ['', 'insert\n'], ['delete\n', ''], [' ', ''], ['😀', '🚀']] as const) {
+			const full = request(padding + before + padding, padding + after + padding);
+			const compact = compactDiffRequest(full);
+			assert.ok(compact.request.modified.text.length < 8192 + 80);
+			assert.deepEqual(await diffWorkerHandler.handleRequest(compact, signal),
+				await diffWorkerHandler.handleRequest({ request: full }, signal));
+			const stats = compactDiffRequest(full, true);
+			assert.ok(stats.request.original.text.length < 8192 + 80);
+			assert.deepEqual(await diffWorkerHandler.handleRequest({ ...stats, statisticsOnly: true }, signal),
+				await diffWorkerHandler.handleRequest({ request: full, statisticsOnly: true }, signal));
+		}
+		for (const sharedEdges of [[-1, 0], [2, 2], [0.5, 0], [0]]) {
+			await assert.rejects(async () => diffWorkerHandler.handleRequest({ request: request('abc', 'z'), sharedEdges }, signal), /shared edges/);
+		}
+	});
+
+	test('large statistics distinguish empty lines from empty files and normalize mixed EOLs', async () => {
+		using service = new WorkerDiffComputationService(() => new DiffTestPort());
+		const padding = 'x\n'.repeat(40960);
+		for (const eol of ['\n', '\r\n']) {
+			const before = padding + eol + padding;
+			const after = padding + 'x' + eol + padding;
+			assert.deepEqual(await service.computeLineStatistics(before, after, options, new AbortController().signal), { additions: 1, deletions: 1 });
+		}
+	});
+
+	test('late live results use the requested line lengths after model edits and disposal', async () => {
+		using service = new WorkerDiffComputationService(() => new DiffTestPort());
+		using original = new TextModel('unchanged\nconst value = 10;');
+		using modified = new TextModel('unchanged\nconst value = 20;');
+		const pending = service.computeDiff(original, modified, options, CancellationToken.None);
+		original.setValue('x');
+		modified.dispose();
+		assert.equal((await pending).changes[0]!.modified.startLineNumber, 2);
+	});
+
 	test('an explicit comparison prewarms the shared Worker after a dormant provider', () => {
 		const ports: DiffTestPort[] = [];
 		using factory = new WorkerBasedDiffProviderFactoryService(new TestWebWorkerService(() => {
