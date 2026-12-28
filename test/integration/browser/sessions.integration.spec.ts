@@ -651,6 +651,48 @@ for (const locale of ['en', 'zh-CN'])
 		await page.screenshot({ path: test.info().outputPath('scheduled-chat.png') });
 	});
 
+test('Code adds a second group on Split Down and restores it after Chat', async ({ page }) => {
+	await page.goto('/sessions.html?emptyEditorArea');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const code = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
+	await code.click();
+	await page.getByRole('button', { name: 'Toggle Side Panel', pressed: false }).click();
+	const groups = page.locator('.ash-desktop-editor .ash-editor-group');
+	await expect(groups).toHaveCount(1);
+	await page.getByRole('toolbar', { name: 'Add Tab' }).getByRole('button', { name: 'Files', exact: true }).click();
+	const files = page.getByRole('tab', { name: 'Files', exact: true });
+	await expect(files).toHaveCount(1);
+	await expect(groups).toHaveCount(1);
+	await new QuickAccess(page).runCommand('workbench.action.splitEditorDown');
+	await expect(groups).toHaveCount(2);
+	await expect(files).toHaveCount(2);
+	await page.evaluate(() => window.ashSessionsIntegration.openTerminalTab!());
+	const terminal = page.getByRole('tab', { name: 'Fixture Terminal' });
+	const verifySplit = async () => {
+		await expect(groups).toHaveCount(2);
+		await expect(terminal).toHaveAttribute('aria-selected', 'true');
+		await expect(files.first()).toHaveAttribute('aria-selected', 'true');
+		await expect(files.last()).toHaveAttribute('aria-selected', 'false');
+		const [upper, lower] = await groups.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+		expect(upper.bottom).toBeLessThanOrEqual(lower.top);
+		expect(upper.width).toBe(lower.width);
+	};
+	await verifySplit();
+	await files.last().click();
+	await expect(terminal).toHaveAttribute('aria-selected', 'false');
+	await expect(files.first()).toHaveAttribute('aria-selected', 'true');
+	await terminal.click();
+	await page.evaluate(() => window.ashSessionsIntegration.openChat());
+	await expect(groups).toHaveCount(1);
+	await expect(terminal).toHaveCount(0);
+	await code.click();
+	await verifySplit();
+	await files.first().press('Delete');
+	await expect(groups).toHaveCount(1);
+	await expect(terminal).toHaveAttribute('aria-selected', 'true');
+	await expect(files).toHaveCount(1);
+});
+
 test('Code defaults stay in document groups after opening the Trace editor', async ({ page }) => {
 	await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanel');
 	await expect(page.locator('.ash-chat-debug')).toBeVisible();

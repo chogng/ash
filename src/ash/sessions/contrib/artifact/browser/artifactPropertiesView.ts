@@ -5,10 +5,9 @@ import { autorunWithStore, observableFromEvent, observableSignalFromEvent } from
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
 import type { IEditorPane } from '../../../../workbench/common/editor.js';
-import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { ArtifactPropertiesOptions } from './artifactProperties.js';
 
-/** Follow the Artifacts group even when focus moves into the conversation or the properties pane. */
+/** Follow the active editor even when focus moves into the conversation or the properties pane. */
 export abstract class ArtifactPropertiesViewPane extends ViewPane {
 	constructor(
 		protected readonly contribution: ArtifactPropertiesOptions,
@@ -19,9 +18,8 @@ export abstract class ArtifactPropertiesViewPane extends ViewPane {
 		super(container, options);
 		this.contentElement.classList.add('ash-artifact-editor-properties');
 		this.contentElement.tabIndex = 0;
-		const group = (editors as EditorParts).artifactsGroup;
 		const visible = observableFromEvent(this, this.onDidChangeBodyVisibility, () => this.isBodyVisible());
-		const active = observableSignalFromEvent(this, group.onDidChangeEditors).map(() => group.activePane);
+		const active = observableSignalFromEvent(this, editors.onDidChangeEditors).map(() => editors.activeGroup.activePane);
 		this._register(autorunWithStore((reader, store) => {
 			const pane = visible.read(reader) && active.read(reader);
 			if (!pane) return;

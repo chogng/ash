@@ -2930,22 +2930,22 @@ suite('sessions browser component', () => {
 	test('Product pages show the shared editor area background', async function () {
 		const { page } = browserTests;
 		const navigation = page.locator('.ash-sessions-activity-content');
-		const editorArea = page.locator('.ash-desktop-editor-area');
+		const editorHost = page.locator('.ash-desktop-editor');
 		const modes = page.locator('.ash-window-mode-control');
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const assertSurface = async (selector: string, theme: string) => {
-			const pageSurface = editorArea.locator(selector);
+			const pageSurface = editorHost.locator(selector);
 			await expect(pageSurface).toBeVisible();
 			const backgroundOwner = await pageSurface.evaluate(element => {
 				for (let current: Element | null = element; current; current = current.parentElement) {
 					if (getComputedStyle(current).backgroundColor !== 'rgba(0, 0, 0, 0)') {
-						return current.classList.contains('ash-desktop-editor-area');
+						return current.classList.contains('ash-desktop-editor');
 					}
 				}
 				return false;
 			});
 			expect(backgroundOwner, `${selector} uses the editor area background in ${theme}`).toBe(true);
-			await expect(pageSurface).not.toHaveCSS('color', await editorArea.evaluate(element => getComputedStyle(element).backgroundColor));
+			await expect(pageSurface).not.toHaveCSS('color', await editorHost.evaluate(element => getComputedStyle(element).backgroundColor));
 		};
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
@@ -2955,7 +2955,7 @@ suite('sessions browser component', () => {
 			}
 			await modes.getByRole('button', { name: 'Code', exact: true }).click();
 			await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
-			await expect(editorArea.locator('.ash-contacts-editor')).toBeVisible();
+			await expect(editorHost.locator('.ash-contacts-editor')).toBeVisible();
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await expect(titlebar).toHaveCSS('background-image', 'none');
 			await titlebar.getByRole('button', { name: 'Back', exact: true }).click();
@@ -7531,7 +7531,7 @@ suite('sessions browser component', () => {
 		await expect(search).toBeFocused();
 		await expect(search).toHaveValue('');
 		await expect(searchIcon).toBeVisible();
-		const group = editor.locator('.ash-editor-group:not(.ash-code-page-group):visible');
+		const group = editor.locator('.ash-editor-group:visible');
 		const owner = await group.elementHandle();
 		const editorBounds = await editor.boundingBox();
 		await strip.getByRole('button', { name: 'Add Tab', exact: true }).press('Enter');
@@ -7587,6 +7587,7 @@ suite('sessions browser component', () => {
 		await titlebar.locator('[data-action-id="ash.sessions.toggleSidebar"] button').click();
 		await page.evaluate(() => window.ashSessionsIntegration.showEmptyEditorArea!());
 		await expect(editor).toBeVisible();
+		await expect(editor.locator('.ash-editor-group:visible')).toHaveCount(1);
 		await expect(editor.locator('[data-editor-tool]:visible')).toHaveCount(0);
 		await expect(titlebar.locator('[data-editor-tool]')).toHaveCount(0);
 		await expect(tools.getByRole('button', { name: 'Toggle session information', exact: true })).toBeVisible();
@@ -7965,7 +7966,7 @@ suite('sessions browser component', () => {
 		await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 		const editor = page.locator('[data-part="editor"]');
-		const retained = await editor.locator('[data-editor-tool="files"] [data-part="tool-editor"]').elementHandle();
+		const retained = await editor.locator('[data-editor-tool="files"] > .ash-editor-group').elementHandle();
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			for (const part of [page.locator('[data-part="sessions"]'), editor]) {
@@ -7977,16 +7978,16 @@ suite('sessions browser component', () => {
 				await expect(part).toHaveCSS('overflow', 'clip');
 			}
 			const workspace = editor.locator('[data-editor-tool="files"]');
-			const part = workspace.locator(':scope > .ash-workbench-part-frame > [data-part="tool-editor"]');
+			const part = workspace.locator(':scope > .ash-editor-group');
 			await expect(workspace).toBeVisible();
 			await expect.poll(() => part.evaluate(element => {
 				const bounds = element.getBoundingClientRect();
-				const outer = element.parentElement!.parentElement!.getBoundingClientRect();
+				const outer = element.parentElement!.getBoundingClientRect();
 				return [bounds.x - outer.x, bounds.y - outer.y, outer.right - bounds.right, outer.bottom - bounds.bottom].map(Math.round);
 			})).toEqual([0, 0, 0, 0]);
 			await expect(part).toHaveCSS('border-radius', '0px');
 			await expect(part).toHaveCSS('box-shadow', 'none');
-			await expect(editor.locator('[data-editor-tool="files"] .ash-editor-group:not(.ash-code-page-group):visible')).toHaveCSS('border-radius', '0px');
+			await expect(editor.locator('[data-editor-tool="files"] .ash-editor-group:visible')).toHaveCSS('border-radius', '0px');
 			const header = editor.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
 			const firstTab = page.locator('[data-part="titlebar"] .ash-tab').first();
 			const scope = header.getByRole('button', { name: /^All Changes/ });
@@ -8032,7 +8033,7 @@ suite('sessions browser component', () => {
 		await expect(files).toHaveCSS('background-color', 'rgb(253, 252, 251)');
 		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 		await titlebar.locator('[data-action-id="ash.sessions.toggleInfo"] button').click();
-		const changes = page.locator('[data-editor-tool="files"] [data-part="tool-editor"]');
+		const changes = page.locator('[data-part="editor"]:has([data-editor-tool="files"])');
 		const details = page.locator('.ash-desktop-auxiliarybar');
 		await expect(details).toBeHidden();
 		const info = conversation.locator('.ash-session-info:visible');
@@ -8071,7 +8072,7 @@ suite('sessions browser component', () => {
 			}
 			const readColors = () => page.evaluate(() => ({
 				conversation: getComputedStyle(document.querySelector('[data-part="sessions"]')!).backgroundColor,
-				changes: getComputedStyle(document.querySelector('[data-editor-tool="files"] [data-part="tool-editor"]')!).backgroundColor,
+				changes: getComputedStyle(document.querySelector('[data-part="editor"]:has([data-editor-tool="files"])')!).backgroundColor,
 				info: getComputedStyle(document.querySelector('.ash-session-info')!).backgroundColor,
 				titlebar: getComputedStyle(document.querySelector('.ash-sessions-titlebar')!).backgroundColor,
 			}));

@@ -13,6 +13,7 @@ import { ImagePreviewPopup } from '../../workbench/contrib/mediaPreview/browser/
 import { getImageResourceMime, IMAGE_PREVIEW_EDITOR_ID, isGitLfsPointer } from '../../workbench/contrib/mediaPreview/common/mediaPreview.js';
 import { EditorService } from '../../workbench/services/editor/browser/editorService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../workbench/services/editor/common/editorService.js';
+import { isArtifactEditorInput } from '../common/artifactEditors.js';
 import type { EditorParts } from './parts/editorParts.js';
 
 /** Agent Window resource navigation uses the shared popup for ordinary images. */
@@ -20,7 +21,7 @@ export class SessionsEditorService extends EditorService {
 	private readonly preview = this._register(new MutableDisposable<DisposableStore>());
 
 	constructor(
-		private readonly parts: EditorParts,
+		parts: EditorParts,
 		@IFileService private readonly files: IFileService,
 		@IContextViewService private readonly contextViews: IContextViewService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -31,8 +32,7 @@ export class SessionsEditorService extends EditorService {
 
 	override async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<void> {
 		if (options?.onlyWhenEmpty && (this.preview.value || this.visibleEditors.length > 0)) return;
-		const pageEditor = typeof target === 'object' && this.parts.isProductGroup(target.groupId);
-		if (!pageEditor && !options?.inactive && !isResourceDiffEditorInput(input)
+		if (!isArtifactEditorInput(input) && !options?.inactive && !isResourceDiffEditorInput(input)
 			&& input.resource.scheme !== Schemas.untitled && input.initialText === undefined
 			&& (!input.editorId || input.editorId === IMAGE_PREVIEW_EDITOR_ID)
 			&& (!options?.preferredEditorId || options.preferredEditorId === IMAGE_PREVIEW_EDITOR_ID)) {

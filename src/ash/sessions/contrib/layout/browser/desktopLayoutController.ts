@@ -32,8 +32,8 @@ export class DesktopLayoutController extends BaseLayoutController {
 		this.editor.activateDocumentGroup();
 		await host.onRestored(signal);
 		if (!signal.aborted && !this.isDisposed && host.isDocumentEntry() && this.editor.filesDetailsOpen && this.layout.isPartVisible('editor')
-			&& this.editor.filesPart.fileGroups.some(group => this.editor.isGroupVisible(group.id))) {
-			this.editor.filesPart.showDetails();
+			&& this.editor.mainPart.fileGroups.some(group => this.editor.isGroupVisible(group.id))) {
+			this.editor.mainPart.showDetails();
 		}
 	}
 }

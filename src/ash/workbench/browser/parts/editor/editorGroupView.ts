@@ -144,7 +144,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	private readonly resolverContext: EditorResolverContext<IEditorPaneDescriptor>;
 	private readonly configurationService: IConfigurationService | undefined;
 	private readonly contextKeyService: IContextKeyService | undefined;
-	private readonly scopedContextKeyService: IScopedContextKeyService | undefined;
+	readonly scopedContextKeyService: IScopedContextKeyService | undefined;
 	private readonly keybindingService: IKeybindingService | undefined;
 	private readonly keyboardLayoutService: IKeyboardLayoutService | undefined;
 	private readonly fileService: IFileService | undefined;
@@ -826,6 +826,32 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return current;
 	}
 
+	private editorFilter?: (input: IResourceEditorInput) => boolean;
+
+	/** Keep retained panes alive without presenting them in the current working set. */
+	public setEditorFilter(filter: (input: IResourceEditorInput) => boolean, preferred?: IResourceEditorInput): void {
+		this.editorFilter = filter;
+		const selected = preferred && this.entry(preferred);
+		const current = this.activeEntry;
+		const next = selected && filter(selected.input) ? selected : current && filter(current.input) ? current : this.entries.find(entry => filter(entry.input));
+		if (next && next !== current) {
+			this.activateEntry(next, { preserveFocus: true });
+			return;
+		}
+		if (current && !next) {
+			this.model.clearActive();
+			this.panes.deactivate();
+			this.editorChangeEmitter.fire(Object.freeze({ kind: 'activeEditorChanged', editor: undefined }));
+		}
+		this.renderContent();
+		this.renderChrome();
+	}
+
+	private get visibleEntries(): readonly EditorGroupEntry[] {
+		const filter = this.editorFilter;
+		return filter ? this.entries.filter(entry => filter(entry.input)) : this.entries;
+	}
+
 	activateEditor(input: IResourceEditorInput): IEditorPane {
 		const entry = this.requireEntry(input);
 		this.activateEntry(entry);
@@ -887,7 +913,13 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.panes.disposePane(entry.paneInstance);
 		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorClosed', editor: closedState, reason }));
 		if (wasActive) {
-			const next = nextInput ? this.entry(nextInput) : undefined;
+			let next = nextInput ? this.entry(nextInput) : undefined;
+			// A retained page can be more recent than the other tabs. Stay in the strip while tabs remain.
+			if (next && this.editorFilter && !this.editorFilter(next.input)) next = this.visibleEntries[0];
+			if (next?.paneInstance.pane.showEditorTab === false && entry.paneInstance.pane.showEditorTab !== false) {
+				const tabbed = this.visibleEntries.filter(candidate => candidate.paneInstance.pane.showEditorTab !== false);
+				next = tabbed.find(candidate => this.model.indexOf(candidate.input) >= index) ?? tabbed.at(-1) ?? next;
+			}
 			if (next) this.activateEntry(next, { focus: restoreFocus });
 			else {
 				this.editorChangeEmitter.fire(Object.freeze({ kind: 'activeEditorChanged', editor: undefined }));
@@ -980,11 +1012,15 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		const veto = input.canMove?.(this.id, target.id);
 		if (typeof veto === 'string') throw new Error(veto);
 		const viewState = this.saveEditorViewState(input);
-		const destination = await target.openEditor(input, { index: targetIndex, pinned: true, preferredEditorId: entry.paneInstance.pane.id }, entry.instanceId);
+		const hidden = this.editorFilter && !this.editorFilter(input);
+		const destination = await target.openEditor(input, {
+			index: targetIndex, pinned: true, preferredEditorId: entry.paneInstance.pane.id,
+			...(hidden && { inactive: true, preserveFocus: true, restoring: true, ignoreError: true }),
+		}, entry.instanceId);
 		if (this.entry(input) !== entry || target.getEditorPane(input) !== destination) throw new EditorOpenSupersededError(input);
 		if (entry.sticky) target.stickEditor(input);
 		await this.closeEditor(input, { skipConfirmation: true, reason: 'move' });
-		target.activateEditor(input);
+		if (!hidden) target.activateEditor(input);
 		// Removing the source can resize the target; restore after its final layout and activation.
 		target.restoreEditorViewState(input, viewState);
 	}
@@ -1070,7 +1106,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.contentDomNode.hidden = !visible;
 		// Empty groups can outlive their workspace. Only subscribe their launcher
 		// to menu changes while the group can actually display it.
-		if (this.createEmptyState && !this.ordinaryContent && !this.entries.length) {
+		if (this.createEmptyState && !this.ordinaryContent && !this.visibleEntries.length) {
 			this.renderContent();
 			this.updateTabIndex();
 		}
@@ -1123,7 +1159,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 
 	private renderContent(): void {
 		const children: Element[] = [];
-		if (this.contentVisible && this.createEmptyState && this.titleActions && !this.ordinaryContent && this.entries.length === 0) {
+		if (this.contentVisible && this.createEmptyState && this.titleActions && !this.ordinaryContent && this.visibleEntries.length === 0) {
 			this.emptyState.value ??= this.createEmptyState({
 				document: this.domNode.ownerDocument,
 				groupId: this.id,
@@ -1138,7 +1174,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			children.push(this.ordinaryContent);
 		} else {
 			if (this.watermark) {
-				this.watermark.domNode.hidden = this.entries.length > 0;
+				this.watermark.domNode.hidden = this.visibleEntries.length > 0;
 				children.push(this.watermark.domNode);
 			}
 			children.push(...this.entries.map(entry => entry.paneInstance.domNode));
@@ -1169,7 +1205,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		const closeActionTooltip = closeKeybinding
 			? localize('workbench.closeEditorWithKeybinding', 'Close ({0})', getKeybindingLabel(closeKeybinding))
 			: localize('workbench.closeEditor', 'Close');
-		const tabbedEntries = this.entries.filter(entry => entry.paneInstance.pane.showEditorTab !== false);
+		const tabbedEntries = this.visibleEntries.filter(entry => entry.paneInstance.pane.showEditorTab !== false);
 		this.titleControl.setEditors(tabbedEntries.map(entry => ({
 			instanceId: entry.instanceId,
 			input: entry.input,
@@ -1233,6 +1269,11 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			);
 		}
 		return entry;
+	}
+
+	public cancelPendingEditor(): void {
+		this.openSequence++;
+		this.cancelPendingOpen();
 	}
 
 	private cancelPendingOpen(): void {

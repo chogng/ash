@@ -62,6 +62,11 @@ export class EditorPanes extends Disposable {
 		this.instances.deleteAndDispose(instance);
 	}
 
+	deactivate(): void {
+		this.activeInstance?.setVisible(false);
+		this.activeInstance = undefined;
+	}
+
 	activate(instance: EditorPaneInstance, dimension: IDimension): void {
 		if (this.activeInstance !== instance) {
 			this.activeInstance?.setVisible(false);

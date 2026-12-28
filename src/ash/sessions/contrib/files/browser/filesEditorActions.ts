@@ -39,7 +39,7 @@ export function registerFilesEditorActions(
 	const updateContext = (): void =>
 		contextKeys.bufferChangeEvents(() => {
 			editorVisible.set(documentContent.get() && layout.isPartVisible('editor') &&
-				(!editor.filesDetailsVisible || editor.filesPart.isEditorVisible));
+				(!editor.filesDetailsVisible || editor.mainPart.isEditorVisible));
 			detailsVisible.set(documentContent.get() && layout.isPartVisible('editor') && editor.filesDetailsVisible);
 			fileEditorsVisible.set(documentContent.get() && layout.isPartVisible('editor') && editor.fileEditorsVisible);
 			supportedDetails.set(documentContent.get());
@@ -53,7 +53,7 @@ export function registerFilesEditorActions(
 	);
 	disposables.add(layout.onDidLayoutMainContainer(updateContext));
 	disposables.add(editor.onDidChangeEditors(updateContext));
-	disposables.add(editor.filesPart.onDidChangeDetailsVisibility(updateContext));
+	disposables.add(editor.mainPart.onDidChangeDetailsVisibility(updateContext));
 	disposables.add(
 		autorun(reader => {
 			documentContent.read(reader);
@@ -66,7 +66,7 @@ export function registerFilesEditorActions(
 	};
 	const toggleDetails = async (): Promise<void> => {
 		if (!editor.fileEditorsVisible) return openFilesTab(editor, layout);
-		editor.filesPart.toggleDetails();
+		editor.mainPart.toggleDetails();
 		if (editor.filesDetailsOpen) layout.showPart('editor');
 		focus();
 	};
@@ -88,9 +88,9 @@ export function registerFilesEditorActions(
 			if (editor.filesDetailsOpen) await toggleDetails();
 		}],
 		['ash.sessions.hideEditor', async () => {
-			editor.filesPart.showDetails();
+			editor.mainPart.showDetails();
 			layout.showPart('editor');
-			editor.filesPart.setEditorVisible(false);
+			editor.mainPart.setEditorVisible(false);
 			focus();
 		}],
 		['ash.sessions.showEditor', showDocumentEditor],

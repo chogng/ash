@@ -69,7 +69,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				return accessor.get(IAgentWindowService).runForCurrentEntry(async () => {
 					if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
 					const visible = await layout.toggleSidePane();
-					if (visible && (contextKeys.getValue(SessionsCodeEditorContext.key) || contextKeys.getValue(ChatConversationPageContext.key)) && !editor.area.hasContent) {
+					if (visible && (contextKeys.getValue(SessionsCodeEditorContext.key) || contextKeys.getValue(ChatConversationPageContext.key)) && !editor.mainPart.hasContent) {
 						editor.showEmptyGroup();
 					}
 					status(visible
@@ -245,7 +245,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				// Capture it under that session before the draft replaces the pending request.
 				if (selection?.kind === 'untitled' && !this.activeWorkingSet && this.requestedWorkingSet
 					&& !this.workingSets.has(this.requestedWorkingSet) && this.requestedWorkingSet !== key
-					&& this.editor.documentGroups.some(group => group.inputs.some(host.isSessionScopedEditor))) {
+					&& this.editor.documentInputs.some(host.isSessionScopedEditor)) {
 					this.activeWorkingSet = this.requestedWorkingSet;
 				}
 				if (key !== this.requestedWorkingSet || owner !== this.requestedOwner) this.captureEditors();
@@ -397,7 +397,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		}
 		this.captureEditors();
 		let from = this.activeWorkingSet;
-		if (isConversationWorkingSet(key) && !from && this.editor.documentGroups.some(group => group.inputs.length > 0)) {
+		if (isConversationWorkingSet(key) && !from && this.editor.documentInputs.length > 0) {
 			// A window can have live documents before its first Code selection.
 			from = this.activeWorkingSet = emptyWindowKey;
 			this.workingSets.set(from, this.editor.saveWorkingSet(from));

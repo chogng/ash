@@ -2,6 +2,8 @@ import type { IResourceEditorInput } from '../../workbench/common/editor.js';
 import type { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import type { IAgentWindowEntry } from '../../workbench/services/sessions/common/agentWindowService.js';
 
+export const libraryAssetEditorId = 'sessions.editor.libraryAsset';
+
 type RestoreArtifact = (services: IInstantiationService, input: IResourceEditorInput) => Promise<IAgentWindowEntry | undefined>;
 const restorers = new Map<string, RestoreArtifact>();
 

@@ -24,7 +24,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, SessionsEditorToolContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -189,7 +189,7 @@ registerAction2(class NewDocumentAction extends Action2 {
 			id: 'workbench.action.document.new', title: localize2('document.new', 'New Document'), icon: Lxicon.fileText, f1: true, precondition: chatWorkspace,
 			menu: [
 				{ id: MenuId.MenubarFileMenu, when: chatWorkspace, group: '1_file', order: -0.5 },
-				{ id: Menus.EditorAddTab, when: chatWorkspace, group: 'navigation', order: 1 },
+				{ id: Menus.EditorAddTab, when: ContextKeyExpr.and(chatWorkspace, ContextKeyExpr.notEquals(SessionsEditorToolContext.key, 'artifacts')), group: 'navigation', order: 1 },
 			],
 		});
 	}

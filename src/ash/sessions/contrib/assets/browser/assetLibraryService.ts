@@ -87,6 +87,7 @@ export const IAssetLibraryService = createServiceIdentifier<IAssetLibraryService
 export interface IAssetLibraryService {
 	readonly onDidChange: Event<void>;
 	snapshot(): Promise<AssetLibrarySnapshot>;
+	getAsset(id: string): Promise<SavedAsset | undefined>;
 	getChatDefaultCollectionId(documentId: string): Promise<string | undefined>;
 	addText(text: string, title?: string, origin?: AssetOrigin, collectionId?: string): Promise<void>;
 	addFile(file: File, collectionId?: string): Promise<void>;
@@ -158,6 +159,12 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 		const assets = entries.filter(entry => entry.kind !== 'collections');
 		assets.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.addedAt - a.addedAt);
 		return { assets, collections: index?.collections ?? [], pins: index?.pins ?? new Map() };
+	}
+
+	async getAsset(id: string): Promise<SavedAsset | undefined> {
+		if (id === indexKey) return undefined;
+		const db = await this.open();
+		return db.runInTransaction<SavedAsset | undefined>(store, 'readonly', data => data.get(id));
 	}
 
 	async getChatDefaultCollectionId(documentId: string): Promise<string | undefined> {

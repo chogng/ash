@@ -59,7 +59,7 @@ test('Sessions shared layout preserves user geometry across views, resize and re
 	const failures: string[] = [];
 	page.on('pageerror', error => failures.push(error.message));
 	const sidebar = page.locator('[data-part="sidebar"]');
-	const sidePane = page.locator('[data-part="editor"].ash-desktop-editor-area');
+	const sidePane = page.locator('[data-part="editor"].ash-desktop-editor');
 	const titlebar = page.locator('[data-part="titlebar"]');
 	const navigation = page.locator('.ash-sessions-activity-content');
 	await expect(sidebar).toBeVisible();

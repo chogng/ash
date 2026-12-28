@@ -8,13 +8,13 @@
 
 ## 资源库
 
-资源库提供标签、搜索框和工具栏的挂载位置、内容区和事件范围。素材分区管理搜索、筛选、导入、编辑和无障碍说明。离开标签页时释放预览并暂停处理粘贴与拖放，返回时保留搜索和筛选条件。
+The Library keeps search, filters and scroll position when its editor is inactive. Switching sections suspends paste and drag handling. Opening an existing card hides the catalog and adds an [asset editor](browser/assetEditor.ts) to the same group as Sheets, Docs and canvas tabs. File and text tabs use the [asset form](browser/assetForm.ts). Pasting a new text item still opens the form in the catalog.
 
 素材分区收纳可反复使用的内容，例如演示稿用到的照片、数据文件和文案。导入、拖入或粘贴文件时，PNG、JPEG 和 WebP 图片按图片保存，其他文件按原文件保存。直接添加或粘贴的文字按文本保存。在“筛选素材”菜单中打开“类型”，可按图片、文件或文本筛选。打开文件卡片可另存原文件。
 
 在聊天中选中文字或加载图片后，选择“存到资源库”即可收藏。在画布编辑器中，右键点击文本框或图片，选择“存到资源库”即可保存文字或原图。[画布扩展](../canvasEditor/browser/canvasAssetActions.ts)和[素材操作](browser/assetsActions.ts)分别提取选区内容，共用保存流程。素材保存在当前设备的用户配置中。打开文本可编辑名称和内容。悬停或聚焦素材时会显示复选框和“更多操作”按钮。点击按钮、右键点击素材或按 Shift+F10 可置顶、移除素材或重命名图片。
 
-打开图片后，[图片预览对话框](browser/assetImagePreviewDialog.ts)显示原图、格式、尺寸和文件大小。左右方向键在当前结果的图片间切换。共享的 [ImageViewer](../../../workbench/contrib/mediaPreview/browser/imageViewer.ts) 处理缩放和平移。滚轮或加减键缩放，按 1 查看原尺寸，按 0 适应窗口。放大后可拖动图片或按 Shift 和方向键平移。支持复制图片和另存原文件。按 Escape 返回原来的卡片，保留筛选条件和滚动位置。
+Each [image preview](browser/assetImagePreview.ts) uses the shared [ImageViewer](../../../workbench/contrib/mediaPreview/browser/imageViewer.ts). Left and Right open the previous or next matching image. Use the wheel or Plus and Minus to zoom, 1 for actual size, 0 to fit, and drag or Shift with arrow keys to pan. Copy and Save use the original image. Escape closes the active preview. The last tab returns focus to the catalog. The editor working set records asset IDs and tab metadata. Image bytes stay in the local asset library.
 
 素材分区将素材集显示为文件夹，未加入素材集的素材直接显示在旁边。可将素材拖入文件夹，或勾选多张卡片加入已有素材集或新建素材集。在文件夹内导入文件或新建文本会直接加入该集。同一素材可加入多个素材集，编辑内容会在各集同步。从最后一个素材集移除素材或删除该集时，原素材会重新出现在素材分区。
 

@@ -1,6 +1,4 @@
 import { createDesktopEditorTestServices, registerDesktopDetailsTestServices } from './desktopEditorTestServices.js';
-import { Orientation } from '../../../base/browser/ui/sash/sash.js';
-import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { createTestComponentServices, createTestEditorServices, registerTestComponentServices } from '../../../workbench/test/common/testEditorServices.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
@@ -157,7 +155,7 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 	editor.setGroupVisible(group.id, false);
 	editor.setGroupVisible(group.id, true);
 	assert.equal(auxiliary.domNode.hidden, false);
-	const saved = editor.saveWorkingSet('legacy-files', [editor.pageGroupId]);
+	const saved = editor.saveWorkingSet('legacy-files');
 	await editor.applyWorkingSet({
 		...saved, groups: saved.groups.map(group => ({
 			...group, activeEditorIndex: 1,
@@ -166,7 +164,7 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 				{ input: { typeId: 'sessions.editorInput.newTab', value: {} }, paneId: 'ash.sessions.editorStart', preview: false },
 			],
 		}))
-	}, { preserveGroups: [editor.pageGroupId] });
+	});
 	assert.deepEqual(editor.activeGroup.inputs.map(input => input.resource.scheme), ['ash-sessions-files']);
 	assert.ok(editor.activeGroup.activePane instanceof EmptyFileEditor);
 	editor.hideDetails();
@@ -267,7 +265,7 @@ test('Sessions Grid follows viewport resize synchronously and retains fractional
 	}
 });
 
-test('Code tools own independent EditorParts and tool movement and hiding retain every pane', async () => {
+test('Code tools share the active group until an explicit split and retain their panes on resize', async () => {
 	const { URI } = await import('../../../base/common/uri.js');
 	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
 	const { EditorPane, EditorPaneMatch } = await import('../../../workbench/browser/parts/editor/editorPane.js');
@@ -289,110 +287,30 @@ test('Code tools own independent EditorParts and tool movement and hiding retain
 		}
 	});
 	using hosts = createDesktopEditorTestServices(services, { registry });
-	const { editor, area } = hosts;
+	const { editor, mainPart } = hosts;
 	editor.layout(new Dimension(1200, 900));
 	const file = { resource: URI.file('/fixture/sample.txt') };
 	const terminal = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
+
 	await editor.openEditor(file, { pinned: true });
 	const fileGroup = editor.activeGroup;
-	await editor.openEditor(terminal, { pinned: true });
-	const terminalGroup = editor.activeGroup;
+	const terminalGroup = editor.addGroup(fileGroup, GroupDirection.DOWN);
+	await editor.openEditor(terminal, { pinned: true }, { groupId: terminalGroup.id });
 	const terminalPane = terminalGroup.activePane;
-	await editor.openEditor({ resource: URI.parse('ash-browser:/fixture') }, { pinned: true });
-	const browserGroup = editor.activeGroup;
-
-	assert.equal(editor.groups.filter(group => editor.isGroupVisible(group.id)).length, 3);
+	await editor.openEditor({ resource: URI.parse('ash-browser:/fixture') }, { pinned: true }, { groupId: fileGroup.id });
+	assert.equal(editor.groups.length, 2);
 	assert.equal(created, 3);
-	area.moveTool('terminal', 'files', Direction.Right);
+	const browserPane = fileGroup.activePane;
+	assert.equal(mainPart.findGroup({ direction: GroupDirection.UP }, terminalGroup), fileGroup);
+	mainPart.setSize(fileGroup, { width: 1200, height: 560 });
+	const before = mainPart.getSize(fileGroup).height;
+	editor.layout(new Dimension(460, 900));
+	assert.equal(mainPart.getSize(fileGroup).height, before);
+	editor.layout(new Dimension(1200, 900));
+	assert.equal(mainPart.getSize(fileGroup).height, before);
+	assert.equal(fileGroup.activePane, browserPane);
 	assert.equal(terminalGroup.activePane, terminalPane);
-	assert.equal(terminalGroup.domNode.closest('[data-editor-tool]')?.getAttribute('data-editor-tool'), 'terminal');
-	await editor.toggleToolEditors(input => input instanceof TerminalEditorInput);
-	assert.equal(editor.isGroupVisible(terminalGroup.id), false);
-	await editor.toggleToolEditors(input => input instanceof TerminalEditorInput);
-	assert.equal(editor.isGroupVisible(terminalGroup.id), true);
-	assert.equal(terminalGroup.activePane, terminalPane);
 	assert.equal(created, 3);
-	const filePane = fileGroup.activePane;
-	const otherGroups = editor.groups.filter(group => group !== fileGroup && editor.isGroupVisible(group.id));
-	await editor.toggleFileEditors();
-	assert.equal(editor.isGroupVisible(fileGroup.id), false);
-	assert.ok(otherGroups.every(group => editor.isGroupVisible(group.id)));
-	assert.equal(fileGroup.activePane, filePane);
-	await editor.toggleFileEditors();
-	assert.equal(editor.isGroupVisible(fileGroup.id), true);
-	assert.equal(fileGroup.activePane, filePane);
-	assert.equal(created, 3);
-	const mixed = { resource: URI.file('/fixture/mixed.txt') };
-	await editor.openEditor(mixed, { pinned: true }, { groupId: terminalGroup.id });
-	await editor.toggleFileEditors();
-	assert.equal(editor.isGroupVisible(fileGroup.id), true);
-	assert.equal(editor.isGroupVisible(terminalGroup.id), true);
-	assert.equal(terminalGroup.activeInput, terminal);
-	assert.ok(!fileGroup.inputs.includes(mixed));
-	assert.ok(terminalGroup.inputs.includes(mixed));
-	assert.ok(otherGroups.every(group => editor.isGroupVisible(group.id)));
-	await editor.toggleFileEditors();
-	assert.equal(terminalGroup.activeInput, mixed);
-	editor.activateGroup(fileGroup.id);
-	await editor.toggleFileEditors();
-	assert.equal(editor.isGroupVisible(fileGroup.id), false);
-
-	// The editor region respects the minimum width of the arranged tools.
-	const parts = createParts(browserEnvironment.window.document);
-	const oldEditor = parts.get('editor')!;
-	parts.set('editor', area);
-	try {
-		using layout = createLayout(browserEnvironment.window.document.body, parts, { initialDimension: new Dimension(1_245, 890) });
-		layout.showPart('editor');
-		layout.resizePart('editor', new Dimension(300, 800));
-		area.moveTool('terminal', 'browser', Direction.Right);
-		assert.ok(layout.getPartSize('editor').width >= area.minimumWidth);
-		const wide = new Dimension(1_600, 890);
-		editor.activateGroup(browserGroup.id);
-		layout.layout(wide);
-		const arranged = area.saveLayout();
-		const terminalEditors = terminalGroup.inputs.slice();
-		layout.layout(new Dimension(980, 890));
-		assert.equal(area.isToolVisible('terminal'), true);
-		assert.equal(area.isToolVisible('browser'), true);
-		assert.deepEqual(area.saveLayout(), arranged);
-		const narrow = new Dimension(980, 200);
-		layout.layout(narrow);
-		assert.equal(layout.isPartVisible('sessions'), true);
-		assert.equal(area.isToolVisible('terminal'), false);
-		assert.equal(area.isToolVisible('browser'), true);
-		assert.deepEqual(area.saveLayout(), arranged);
-		await editor.toggleToolEditors(input => input instanceof TerminalEditorInput);
-		assert.equal(area.isToolVisible('terminal'), true);
-		assert.equal(area.isToolVisible('browser'), false);
-		assert.deepEqual(terminalGroup.inputs, terminalEditors);
-		assert.equal(terminalGroup.activePane, terminalPane);
-
-		layout.layout(new Dimension(760, 200));
-		assert.equal(layout.isPartVisible('sidebar'), false);
-		assert.equal(layout.isPartRequested('sidebar'), true);
-		assert.equal(layout.isPartVisible('sessions'), true);
-		assert.equal(area.isToolVisible('terminal'), true);
-
-		layout.layout(new Dimension(600, 890));
-		assert.equal(layout.isPartVisible('sessions'), false);
-		assert.equal(layout.isPartVisible('editor'), true);
-		layout.showPart('sessions');
-		assert.equal(layout.isPartVisible('sessions'), true);
-		assert.equal(layout.isPartVisible('editor'), false);
-		assert.equal(layout.isPartRequested('editor'), true);
-		layout.layout(wide);
-		assert.equal(layout.isPartVisible('editor'), true);
-		assert.equal(area.isToolVisible('browser'), true);
-		assert.equal(area.isToolVisible('terminal'), true);
-		assert.deepEqual(area.saveLayout(), arranged);
-
-		editor.hideTool(terminalGroup.id);
-		assert.equal(area.minimumWidth, 300);
-	} finally {
-		oldEditor.dispose();
-		for (const part of parts.values()) if (part !== area) part.dispose();
-	}
 });
 
 test('Opening a launcher or tool in a visible empty editor area preserves the resized split', async () => {
@@ -427,10 +345,10 @@ test('Opening a launcher or tool in a visible empty editor area preserves the re
 			}(paneId, services.get(IThemeService), services.get(IStorageService)),
 		});
 		using hosts = createDesktopEditorTestServices(services, { registry }, document);
-		const { editor, area } = hosts;
+		const { editor, mainPart } = hosts;
 		const parts = createParts(document);
 		parts.get('editor')!.dispose();
-		parts.set('editor', area);
+		parts.set('editor', mainPart);
 		try {
 			using layoutServices = new InstantiationService();
 			using contextKeys = new ContextKeyService();
@@ -446,23 +364,24 @@ test('Opening a launcher or tool in a visible empty editor area preserves the re
 			assert.equal(editorWidth, 510);
 			if (!('skipLauncher' in entry)) {
 				editor.showEmptyGroup();
-				assert.equal(area.isToolVisible('files'), true, tool);
+				assert.equal(editor.isGroupVisible(editor.activeGroup.id), true, tool);
+				assert.equal(editor.activeGroup.inputs.length, 0, tool);
 				assert.equal(layout.getPartSize('editor').width, editorWidth, tool);
 			}
 
 			await editor.openEditor(input, { pinned: true });
 			assert.equal(editor.activeGroup.activeInput, input, tool);
-			assert.equal(area.isToolVisible(tool), true, tool);
-			assert.equal(area.isToolVisible('files'), false, tool);
+			assert.equal(mainPart.isToolVisible(tool), true, tool);
+			assert.equal(mainPart.isToolVisible('files'), false, tool);
 			assert.equal(layout.getPartSize('editor').width, editorWidth, tool);
 			assert.equal(layout.getPartSize('sessions').width, conversationWidth, tool);
 		} finally {
-			for (const part of parts.values()) if (part !== area) part.dispose();
+			for (const part of parts.values()) if (part !== mainPart) part.dispose();
 		}
 	}
 });
 
-test('Browser and the empty group share the window split and inherit the previous launcher preference', async () => {
+test('Browser and an explicit split share the window split and inherit the previous launcher preference', async () => {
 	const { StorageTarget } = await import('../../../platform/storage/common/storage.js');
 	const { URI } = await import('../../../base/common/uri.js');
 	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
@@ -482,10 +401,10 @@ test('Browser and the empty group share the window split and inherit the previou
 		}('test.retained-browser', services.get(IThemeService), services.get(IStorageService)),
 	});
 	using hosts = createDesktopEditorTestServices(services, { registry }, document);
-	const { editor, area } = hosts;
+	const { editor, mainPart } = hosts;
 	const parts = createParts(document);
 	parts.get('editor')!.dispose();
-	parts.set('editor', area);
+	parts.set('editor', mainPart);
 	const wide = new Dimension(1_600, 890);
 	try {
 		const storageService = services.get(IStorageService);
@@ -496,7 +415,9 @@ test('Browser and the empty group share the window split and inherit the previou
 		const resource = URI.parse('ash-browser:/fixture');
 		const browserPane = await editor.openEditor({ resource }, { pinned: true });
 		const browserGroup = editor.activeGroup;
-		const emptyGroup = editor.filesPart.createHiddenGroup();
+
+		const { GroupDirection } = await import('../../../workbench/services/editor/common/editorGroupsService.js');
+		const emptyGroup = editor.addGroup(browserGroup, GroupDirection.DOWN);
 		layout.showPart('editor');
 		const workspaceWidth = wide.width - layout.getPartSize('sidebar').width;
 		assert.equal(layout.getPartSize('editor').width, Math.round(workspaceWidth * 0.35));
@@ -507,13 +428,13 @@ test('Browser and the empty group share the window split and inherit the previou
 		assert.equal(storageService.getNumber('sessions.layout.toolShare.browser', StorageScope.PROFILE), 0.7);
 
 		layout.updateParts(() => editor.showEmptyGroup(emptyGroup.id));
-		assert.equal(area.isToolVisible('browser'), true);
-		assert.equal(area.isToolVisible('files'), false);
+		assert.equal(mainPart.isToolVisible('browser'), true);
+		assert.equal(mainPart.isToolVisible('files'), false);
 		assert.equal(layout.getPartSize('editor').width, browserWidth);
 
 		layout.updateParts(() => editor.hideTool(browserGroup.id));
-		assert.equal(area.isToolVisible('browser'), false);
-		assert.equal(area.isToolVisible('files'), true);
+		assert.equal(mainPart.isToolVisible('browser'), false);
+		assert.equal(mainPart.isToolVisible('files'), false);
 		assert.equal(layout.isPartVisible('editor'), true);
 		assert.equal(layout.getPartSize('editor').width, browserWidth);
 		assert.equal(layout.getPartSize('sessions').width + layout.getPartSize('editor').width, workspaceWidth);
@@ -531,17 +452,17 @@ test('Browser and the empty group share the window split and inherit the previou
 			layout.showPart('editor');
 		});
 		assert.equal(layout.isPartVisible('editor'), true);
-		assert.equal(area.isToolVisible('browser'), true);
-		assert.equal(area.isToolVisible('files'), false);
+		assert.equal(mainPart.isToolVisible('browser'), true);
+		assert.equal(mainPart.isToolVisible('files'), false);
 		assert.equal(layout.getPartSize('editor').width, browserWidth);
 		assert.equal(layout.getPartSize('sessions').width, conversationWidth);
 		assert.equal(browserGroup.activePane, browserPane);
 	} finally {
-		for (const part of parts.values()) if (part !== area) part.dispose();
+		for (const part of parts.values()) if (part !== mainPart) part.dispose();
 	}
 });
 
-test('opening a Code tool keeps the hidden active tool hidden', async () => {
+test('opening a Code tool reveals the same group and leaves the previous tab inactive', async () => {
 	const { URI } = await import('../../../base/common/uri.js');
 	const { BrowserViewUri } = await import('../../../platform/browserView/common/browserViewUri.js');
 	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
@@ -563,7 +484,7 @@ test('opening a Code tool keeps the hidden active tool hidden', async () => {
 		}
 	});
 	using hosts = createDesktopEditorTestServices(services, { registry });
-	const { editor, area } = hosts;
+	const { editor, mainPart } = hosts;
 	editor.layout(new Dimension(1200, 900));
 	const terminal = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
 	const browser = { resource: URI.from({ scheme: BrowserViewUri.scheme, path: '/fixture' }) };
@@ -575,11 +496,10 @@ test('opening a Code tool keeps the hidden active tool hidden', async () => {
 	await editor.openEditor(browser, { pinned: true });
 	const browserGroup = editor.activeGroup;
 	assert.deepEqual(editor.groups.filter(group => editor.isGroupVisible(group.id)).map(group => group.id), [browserGroup.id]);
-	assert.equal(editor.isGroupVisible(terminalGroup.id), false);
-	assert.equal(terminalGroup.activePane, terminalPane);
+	assert.equal(browserGroup, terminalGroup);
+	assert.equal(browserGroup.activeInput, browser);
+	assert.deepEqual(browserGroup.inputs, [terminal, browser]);
 	await editor.toggleToolEditors(input => input.resource.scheme === BrowserViewUri.scheme);
-	await editor.openEditor(terminal, { pinned: true });
-	assert.equal(editor.isGroupVisible(browserGroup.id), false);
 	assert.equal(editor.isGroupVisible(terminalGroup.id), true);
 	assert.equal(terminalGroup.activePane, terminalPane);
 	assert.equal(created, 2);
@@ -925,7 +845,7 @@ test('Document splits preserve the conversation minimum before docking navigatio
 	using services = registerTestComponentServices(createTestEditorServices(undefined, undefined, dom.window.document), dom.window.document);
 	using hosts = createDesktopEditorTestServices(services, {}, dom.window.document);
 	parts.get('editor')!.dispose();
-	parts.set('editor', hosts.area);
+	parts.set('editor', hosts.mainPart);
 	class DocumentTitlebar extends TestSessionsPart {
 		readonly minimumSidebarWidth = 330;
 	}
@@ -1268,60 +1188,21 @@ test('Design keeps the editor primary beside Agent and preserves conversation wi
 	} finally { restored.dispose(); for (const part of restoredParts.values()) part.dispose(); dom.window.close(); }
 });
 
-test('Sessions product page group survives legacy document group restoration', async () => {
+test('Sessions starts with one group and restores legacy string identities as numeric splits', async () => {
 	const { MainEditorPart } = await import('../../browser/parts/editorPart.js');
 	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
 	using services = createTestEditorServices();
 	using editor = registerTestComponentServices(services).createInstance(MainEditorPart, browserEnvironment.window.document.body, {});
-	const pages = editor.groups.find(group => group.id === editor.pageGroupId)!;
-	await editor.applyWorkingSet({ id: 'legacy', activeGroupIndex: 1, groups: [1, 2].map(id => ({ id: 'editor-group-' + id, editors: [], activeEditorIndex: -1, size: 0.5 })) } as unknown as import('../../../workbench/services/editor/common/editorWorkingSet.js').EditorWorkingSet, { preserveGroups: [pages.id] });
-	assert.equal(editor.groups.find(group => group.id === pages.id), pages);
-	assert.equal(editor.isGroupVisible(pages.id), false);
-	assert.equal(typeof editor.activeGroup.id, 'number');
-	assert.notEqual(editor.activeGroup.id, pages.id);
-	const documents = editor.saveWorkingSet('numeric-documents', [pages.id]);
-	const firstId = documents.groups[0]!.id;
-	const collision = JSON.parse(JSON.stringify(documents, (key, value) =>
-		(key === 'id' || key === 'groupId') && value === firstId ? pages.id : value)) as typeof documents;
-	await editor.applyWorkingSet(collision, { preserveGroups: [pages.id] });
-	assert.equal(editor.groups.find(group => group.id === pages.id), pages);
-	assert.equal(new Set(editor.groups.map(group => group.id)).size, editor.groups.length);
-	assert.notEqual(editor.activeGroup.id, pages.id);
 
-	assert.equal(editor.groups.length, 3);
-});
+	assert.equal(editor.groups.length, 1);
+	await editor.applyWorkingSet({ id: 'legacy', activeGroupIndex: 1, groups: [1, 2].map(id => ({ id: 'editor-group-' + id, editors: [], activeEditorIndex: -1, size: 0.5 })) } as unknown as import('../../../workbench/services/editor/common/editorWorkingSet.js').EditorWorkingSet);
 
-test('Sessions recreates its document host when the last document group closes', async () => {
-	const { MainEditorPart } = await import('../../browser/parts/editorPart.js');
-	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
-	using services = createTestEditorServices();
-	using editor = registerTestComponentServices(services).createInstance(MainEditorPart, browserEnvironment.window.document.body, {});
-	const pages = editor.groups.find(group => group.id === editor.pageGroupId)!;
-	const documents = editor.activeGroup;
-	await editor.removeGroup(documents);
-	const remainingDocuments = editor.groups.filter(group => group.id !== pages.id);
-	assert.equal(remainingDocuments.length, 1);
-	assert.equal(editor.groups.find(group => group.id === pages.id), pages);
-	assert.notEqual(remainingDocuments[0]!.id, documents.id);
-	assert.equal(editor.activeGroup, remainingDocuments[0]);
-	assert.equal(editor.isGroupVisible(remainingDocuments[0]!.id), true);
-});
-
-test('Sessions recreates a hidden document host without activating it over a product page', async () => {
-	const { MainEditorPart } = await import('../../browser/parts/editorPart.js');
-	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
-	using services = createTestEditorServices();
-	using editor = registerTestComponentServices(services).createInstance(MainEditorPart, browserEnvironment.window.document.body, {});
-	const documents = editor.activeGroup;
-	const pages = editor.groups.find(group => group.id === editor.pageGroupId)!;
-	editor.setGroupVisible(pages.id, true);
-	editor.setGroupVisible(documents.id, false);
-	editor.activateGroup(pages.id);
-	await editor.removeGroup(documents);
-	const remainingDocuments = editor.groups.filter(group => group.id !== pages.id);
-	assert.equal(remainingDocuments.length, 1);
-	assert.equal(editor.activeGroup, pages);
-	assert.equal(editor.isGroupVisible(remainingDocuments[0]!.id), false);
+	assert.equal(editor.groups.length, 2);
+	assert.ok(editor.groups.every(group => typeof group.id === 'number'));
+	assert.equal(new Set(editor.groups.map(group => group.id)).size, 2);
+	await editor.applyWorkingSet('empty');
+	assert.equal(editor.groups.length, 1);
+	assert.equal(editor.activeGroup, editor.groups[0]);
 });
 
 test('Sessions layout creation requires window storage and context services', () => {
@@ -1441,9 +1322,8 @@ test('session working sets rebuild clean files and preserve live browser geometr
 		}
 	});
 	using hosts = createDesktopEditorTestServices(services, { registry });
-	const { editor, area } = hosts;
+	const { editor, mainPart } = hosts;
 	editor.layout(new Dimension(1200, 900));
-	using scope = editor.setGroupScope(id => editor.documentGroups.some(group => group.id === id));
 	const file = { resource: URI.file('/fixture/a.txt') };
 	await editor.openEditor(file, { pinned: true });
 	const first = editor.activeGroup;
@@ -1453,27 +1333,28 @@ test('session working sets rebuild clean files and preserve live browser geometr
 	const second = editor.activeGroup, secondPane = second.activePane;
 	const savedB = editor.saveWorkingSet('session:b');
 	await editor.applyWorkingSet(savedA, { preserveFocus: true });
-	assert.ok(!editor.groups.includes(first));
+
+	assert.equal(editor.activeGroup, first);
+	assert.equal(editor.activeGroup, second);
 	assert.equal(editor.activeGroup.activeInput?.resource.path, file.resource.path);
-	assert.ok(!editor.groups.includes(second));
-	editor.setDocumentGroupsVisible(false);
 	await editor.applyWorkingSet(savedB, { preserveFocus: true });
-	assert.equal(editor.groups.some(group => editor.isGroupVisible(group.id)), false);
+	editor.setDocumentGroupsVisible(false);
+	assert.equal(editor.groups[0]!.activeInput, undefined);
 	const hiddenSnapshot = editor.saveWorkingSet('session:b');
-	assert.deepEqual(hiddenSnapshot.toolParts?.layout, savedB.toolParts?.layout);
-	assert.equal(hiddenSnapshot.toolParts?.parts.browser.layout?.root.type, savedB.toolParts?.parts.browser.layout?.root.type);
+	assert.deepEqual(hiddenSnapshot.layout, savedB.layout);
 	assert.deepEqual(hiddenSnapshot.groups.map(group => group.size), savedB.groups.map(group => group.size));
 	editor.setDocumentGroupsVisible(true);
 	assert.equal(editor.activeGroup.activeInput?.resource.path, '/fixture/b');
 	assert.notEqual(editor.activeGroup.activePane, secondPane);
 	const restoredBrowser = editor.activeGroup;
-	assert.ok(!editor.groups.includes(first));
-	const before = area.saveLayout();
+	const before = mainPart.serializeLayout();
 	editor.setDocumentGroupsVisible(false);
 	editor.setDocumentGroupsVisible(true);
-	assert.deepEqual(area.saveLayout(), before);
+	assert.deepEqual(mainPart.serializeLayout(), before);
 	await editor.openEditor(file, { pinned: true });
-	assert.notEqual(editor.activeGroup, first, "opening a resource must not activate another session's cached group");
-	assert.notEqual(editor.activeGroup, restoredBrowser, 'Files uses its own group beside the restored Browser');
+
+	assert.equal(editor.activeGroup, restoredBrowser);
+	assert.equal(editor.groups.length, 1);
+	assert.deepEqual(editor.activeGroup.inputs.map(input => input.resource.path), ['/fixture/b', '/fixture/a.txt']);
 	assert.equal(created, 5);
 });

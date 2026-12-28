@@ -292,6 +292,24 @@ test('inactive editor opens keep the selected tab and its content visible', asyn
 	dom.window.close();
 });
 
+test('closing a tab prefers remaining tabs over a more recent retained page', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using browserOwner = toDisposable(() => dom.window.close());
+	using registry = new EditorPaneRegistry();
+	using tabs = registry.registerEditorPane(descriptor('test.tab', '.ts', () => new TestEditorPane('test.tab')));
+	using pages = registry.registerEditorPane(descriptor('test.page', '.page', () => Object.assign(new TestEditorPane('test.page'), { showEditorTab: false })));
+	using editor = createEditorPart(dom.window.document.body, { registry });
+	const first = input('C:/project/first.ts');
+	const page = input('C:/project/home.page');
+	const second = input('C:/project/second.ts');
+	for (const item of [first, page, second]) await editor.openEditor(item, { pinned: true });
+	assert.equal(editor.activeInput, second);
+	await editor.activeGroup.closeEditor(second);
+	assert.equal(editor.activeInput, first);
+	await editor.activeGroup.closeEditor(first);
+	assert.equal(editor.activeInput, page);
+});
+
 test('EditorPart keeps toolbar and content in one focus boundary when the title changes', async () => {
 	const dom = new JSDOM('<!doctype html><body><button>Outside</button></body>');
 	using browserOwner = toDisposable(() => dom.window.close());

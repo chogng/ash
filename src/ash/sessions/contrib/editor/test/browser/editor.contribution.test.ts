@@ -155,7 +155,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		onDidLayoutMainContainer: layoutChanged.event,
 	} as unknown as IAgentWorkbenchLayoutService;
 	const editor = {
-		onDidChangeEditors: editorChanged.event, filesPart: filesDetails,
+		onDidChangeEditors: editorChanged.event, mainPart: filesDetails,
 		groups: [{ id: 2, activeInput: { resource: URI.parse('ash-session-changes:/test') } }],
 		resolveAddTabTarget(argument?: unknown) { return argument; },
 		isGroupVisible() { return changesVisible; },

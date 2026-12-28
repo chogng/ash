@@ -5,12 +5,14 @@ import { AssetLibraryService, IAssetLibraryService } from './assetLibraryService
 import { registerAssetsActions, registerChatAssetActions } from './assetsActions.js';
 import { registerAssetsViewActions } from './assetsViewActions.js';
 import { AssetsWidget } from './assetsWidget.js';
+import { registerAssetEditor } from './assetEditor.js';
 
 librarySectionRegistry.register({
 	id: AssetsWidget.id, order: 10, get title() { return AssetsWidget.title; },
 	create: (instantiation, host) => instantiation.createInstance(AssetsWidget, host),
 });
 
+registerAssetEditor();
 registerAssetsViewActions();
 registerAssetsActions();
 registerChatAssetActions();

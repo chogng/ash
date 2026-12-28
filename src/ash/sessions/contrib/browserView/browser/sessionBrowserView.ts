@@ -16,7 +16,8 @@ import { IAgentWindowService, type IConversationWorkingSet } from '../../../../w
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { AgentWindowModeContext, SessionBrowserTabsAvailableContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
+import { parseEditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
+import { EditorInputSerializers, UnknownEditorInputSerializerError } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 
 type SessionReference = { readonly kind: 'session' | 'untitled'; readonly id: string; };
@@ -25,7 +26,25 @@ type BrowserOwner = SessionReference | ({ readonly kind: 'conversation'; } & ICo
 export async function restoreLegacyCodeBrowserEditors(editor: EditorParts, storage: IStorageService): Promise<void> {
 	const saved = storage.get(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE);
 	if (!saved || editor.groups.some(group => group.inputs.some(input => input.resource.scheme === BrowserViewUri.scheme))) return;
-	await editor.applyWorkingSet(JSON.parse(saved) as EditorWorkingSet, { preserveFocus: true, preserveGroups: editor.groups.map(group => group.id) });
+	const state = parseEditorWorkingSet(JSON.parse(saved), Math.max(...editor.groups.map(group => group.id)));
+	const group = editor.activeDocumentGroup;
+	const selected = state.groups[state.activeGroupIndex]!;
+	const active = group.activeInput ? undefined : selected.editors[selected.activeEditorIndex];
+	// Import the old browser tabs without appending the old browser-only Grid.
+	for (const tab of state.groups.flatMap(item => item.editors)) {
+		let input;
+		try {
+			input = EditorInputSerializers.deserialize(tab.input);
+		} catch (error) {
+			if (error instanceof UnknownEditorInputSerializerError) continue;
+			throw error;
+		}
+		if (input.resource.scheme !== BrowserViewUri.scheme) continue;
+		const options = { pinned: true, preserveFocus: true, inactive: tab !== active && !!group.activeInput, restoring: true };
+		await editor.openEditor(input, options, { groupId: group.id });
+		group.restoreEditorViewState(input, tab.viewState);
+		if (tab.sticky) group.stickEditor(input);
+	}
 }
 
 // SessionsManagementService replaces the snapshot when membership or agent trees change.

@@ -824,7 +824,7 @@ test('Sessions pages keep Code tabs separate and retain dirty files and Design s
 	const transform = await world.evaluate(element => (element as HTMLElement).style.transform);
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(1);
 	await expect(page.getByRole('tab', { name: 'Untitled design', exact: true, includeHidden: true })).toHaveCount(0);
-	await expect(codeEditor.locator('.ash-code-page-group').getByRole('tab', { name: /^Untitled-1/u, includeHidden: true })).toHaveCount(0);
+	await expect(codeEditor.getByRole('tab', { name: /^Untitled-1/u, includeHidden: true })).toHaveCount(0);
 	await projects.click();
 	await expect(projects).toHaveAttribute('aria-current', 'page');
 	await expect(canvas).toBeHidden();

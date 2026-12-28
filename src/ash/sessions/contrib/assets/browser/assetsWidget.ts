@@ -1,13 +1,11 @@
 import { addDisposableListener, getWindow, h, isElement, isHTMLElement, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -15,15 +13,14 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ByteSize } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/download.js';
+import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { createLibraryMenuButton, LibraryItemWidget, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import { AssetCollectionToolbar } from './assetCollectionToolbar.js';
-import { AssetImagePreviewDialog } from './assetImagePreviewDialog.js';
+import { openLibraryAsset } from './assetEditor.js';
+import { renderAssetForm } from './assetForm.js';
 import { IAssetLibraryService, matchesAssetQuery, type AssetCollection, type SavedAsset } from './assetLibraryService.js';
 import { bindAssetActions } from './assetsActions.js';
 import { assetFilterId, createAssetFilterActions, type AssetFilter } from './assetsViewActions.js';
@@ -37,7 +34,8 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	private readonly tiles = this._register(new DisposableStore());
 	private readonly cards = new Map<string, LibraryItemWidget>();
 	private readonly editing = this._register(new DisposableStore());
-	private readonly preview = this._register(new MutableDisposable<AssetImagePreviewDialog>());
+	private returnToAsset: string | undefined;
+	private pendingFocus: string | undefined;
 	private readonly results: HTMLElement;
 	private readonly tools: HTMLElement;
 	private readonly importActions: HTMLElement;
@@ -62,7 +60,6 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		@IAssetLibraryService private readonly library: IAssetLibraryService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
-		@ISessionsService private readonly sessions: ISessionsService,
 	) {
 		super();
 		const doc = content.ownerDocument;
@@ -122,9 +119,9 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			return;
 		}
 		this.toolbar.hide();
-		this.preview.clear();
 		this.addMenu?.hide();
 		this.revision++;
+		this.pendingFocus = undefined;
 		this.dragged = undefined;
 		this.results.classList.remove('accept-drop');
 		this.cards.clear();
@@ -135,7 +132,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	}
 
 	getAccessibilityHelp(): string {
-		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open an image to preview it. Use Left and Right Arrow to browse matching images, and Escape to return. Press Shift+F10 on an image card to rename it. Open other cards to edit text or save a copy of a file. Choose Grid view or List view. Hover or focus an asset to select its checkbox, or press Shift+F10 for pin and removal actions. Select multiple assets to add them to a collection. Open a folder to browse a collection. An asset can belong to several collections. Removing it from the last one returns it to the Assets tab alongside the folders.');
+		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open an image in a preview tab. Use Left and Right Arrow to browse matching images and Escape to close the current preview. Press Shift+F10 on an image card to rename it. Open other cards to edit text or save a copy of a file. Choose Grid view or List view. Hover or focus an asset to select its checkbox, or press Shift+F10 for pin and removal actions. Select multiple assets to add them to a collection. Open a folder to browse a collection. An asset can belong to several collections. Removing it from the last one returns it to the Assets tab alongside the folders.');
 	}
 
 	getAccessibleContent(): string {
@@ -150,6 +147,9 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			this.assets = snapshot.assets;
 			this.collections.update(snapshot);
 			this.render();
+			const pending = this.pendingFocus;
+			this.pendingFocus = undefined;
+			if (pending && this.search.hasFocus()) this.cards.get(pending)?.focus();
 		} catch (error) {
 			if (!this.isDisposed && revision === this.revision) this.notifications.error(String(error));
 		}
@@ -215,7 +215,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			}
 		}));
 		this._register(addDisposableListener(doc, 'paste', event => {
-			if (!this.visible || !this.form.hidden || this.preview.value || event.defaultPrevented || !event.clipboardData) return;
+			if (!this.visible || !this.form.hidden || event.defaultPrevented || !event.clipboardData) return;
 			const element = event.target;
 			if (!isElement(element) || element.closest('input, textarea, [contenteditable=true]')) return;
 			if (element !== doc.body && !target.contains(element)) return;
@@ -226,7 +226,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			} else if (data.getData('text/plain').trim()) {
 				stopEvent(event);
 				const active = doc.activeElement;
-				this.edit(undefined, isHTMLElement(active) && target.contains(active) ? active : target, data.getData('text/plain'));
+				this.pasteText(isHTMLElement(active) && target.contains(active) ? active : target, data.getData('text/plain'));
 			}
 		}));
 	}
@@ -245,16 +245,12 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		return h(this.results.ownerDocument, 'img', { properties: { loading: 'lazy', alt: '', draggable: false, src: url.href } });
 	}
 
-	private async previewImage(asset: Extract<SavedAsset, { kind: 'image'; }>, matches: readonly SavedAsset[]): Promise<void> {
-		const images = matches.filter(item => item.kind === 'image');
-		const dialog = this.preview.value = this.instantiation.createInstance(AssetImagePreviewDialog, this.results, images, images.indexOf(asset));
-		try {
-			await dialog.show();
-		} catch (error) {
-			this.notifications.error(String(error));
-		} finally {
-			if (this.preview.value === dialog) this.preview.clear();
-		}
+	public focus(): void {
+		const card = this.returnToAsset && this.cards.get(this.returnToAsset);
+		if (!card && this.returnToAsset) this.pendingFocus = this.returnToAsset;
+		this.returnToAsset = undefined;
+		if (card) card.focus();
+		else this.search.focus();
 	}
 
 	private async renameImage(asset: SavedAsset): Promise<void> {
@@ -282,73 +278,21 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		}
 	}
 
-	private edit(asset: Exclude<SavedAsset, { kind: 'image'; }> | undefined, trigger: HTMLElement, initial = ''): void {
-		const scope = this.editing;
+	private pasteText(trigger: HTMLElement, initial: string): void {
 		if (!this.form.hidden) return;
 		this.form.hidden = false;
 		this.tools.hidden = true;
-		const collectionId = this.collections.current?.id;
-		const doc = this.results.ownerDocument;
-		const title = localize('sessions.assets.name', 'Asset name');
-		const name = scope.add(new InputBox(this.form, { inputBoxStyles: defaultInputBoxStyles, placeholder: title, ariaLabel: title }));
-		name.inputElement.maxLength = 200;
-		name.value = asset?.title ?? '';
-		const label = localize('sessions.assets.content', 'Text content');
-		const text = asset && asset.kind !== 'text' ? undefined : scope.add(new InputBox(this.form, {
-			inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, ariaLabel: label, placeholder: label,
-		}));
-		if (text) text.value = asset?.kind === 'text' ? asset.text : initial;
-		const actions = h(doc, 'div', { className: 'ash-asset-actions' });
-		this.form.append(actions);
-		if (asset?.kind === 'file') {
-			scope.add(new Button(actions, {
-				...defaultButtonStyles, icon: Lxicon.download, label: localize('sessions.assets.saveAs', 'Save as…'),
-				onClick: () => void this.instantiation.invokeFunction(saveResourceAs, asset.blob, resourceFileName(asset.fileName, ''), doc)
-					.catch(error => this.notifications.error(String(error))),
-			}));
-		}
-		const origin = asset?.origin;
-		if (origin) {
-			scope.add(new Button(actions, {
-				...defaultButtonStyles, presentation: 'quiet', icon: Lxicon.chatSession, label: localize('sessions.assets.source', 'Open source chat'),
-				onClick: () => void this.sessions.openSession(origin.sessionId, origin.threadId).catch(error => this.notifications.error(String(error))),
-			}));
-		}
-		const close = () => {
-			scope.clear();
+		const close = (saved: boolean) => {
+			this.editing.clear();
 			this.form.replaceChildren();
 			this.form.hidden = true;
 			this.tools.hidden = !this.visible;
+			if (saved) this.resetFilters();
 			if (trigger.isConnected) trigger.focus();
 			else this.search.focus();
 		};
-		const cancel = scope.add(new Button(actions, { ...defaultButtonStyles, label: localize('sessions.assets.cancel', 'Cancel'), onClick: close }));
-		const save = scope.add(new Button(actions, {
-			...defaultButtonStyles, presentation: 'primary', label: localize('sessions.assets.save', 'Save'),
-			onClick: async () => {
-				const nextTitle = name.value.trim();
-				const content = text?.value.trim() ?? '';
-				save.busy = true;
-				cancel.enabled = false;
-				try {
-					if (!asset) await this.library.addText(content, nextTitle, undefined, collectionId);
-					else await this.library.update(asset.kind === 'text' ? { ...asset, title: nextTitle, text: content } : { ...asset, title: nextTitle });
-					if (!this.isDisposed) { close(); this.resetFilters(); }
-				} catch (error) {
-					this.notifications.error(String(error));
-					save.busy = false;
-					cancel.enabled = true;
-				}
-			},
-		}));
-		const validate = () => { save.enabled = (!asset || !!name.value.trim()) && (!text || !!text.value.trim()); };
-		scope.add(name.onDidChange(validate));
-		if (text) scope.add(text.onDidChange(validate));
-		validate();
-		scope.add(addDisposableListener(this.form, 'keydown', event => {
-			if (event.key === 'Escape' && cancel.enabled) { stopEvent(event); close(); }
-		}));
-		(asset ? name : text)?.focus();
+		const text = this.instantiation.invokeFunction(renderAssetForm, this.editing, this.form, undefined, close, initial, this.collections.current?.id);
+		text.focus();
 		this.form.scrollIntoView({ block: 'nearest' });
 	}
 
@@ -424,9 +368,10 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 				: localize('sessions.assets.edit', 'Edit {0}', asset.title),
 			detail: asset.pinned ? localize('sessions.assets.pinnedDetail', 'Pinned · {0}', source) : source,
 			onOpen: () => {
-				if (this.collections.selecting) checkbox.input.click();
-				else if (asset.kind === 'image') void this.previewImage(asset, matches);
-				else this.edit(asset, card.button);
+				if (this.collections.selecting) { checkbox.input.click(); return; }
+				this.returnToAsset = asset.id;
+				const imageIds = asset.kind === 'image' ? matches.filter(item => item.kind === 'image').map(item => item.id) : [];
+				void this.instantiation.invokeFunction(openLibraryAsset, asset, imageIds).catch(error => this.notifications.error(String(error)));
 			},
 			menu: {
 				toolbar: Menus.AssetCardToolbar,

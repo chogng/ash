@@ -1,5 +1,6 @@
 .ash-sessions-window .ash-code-editor-groups {
-	background: var(--ash-sideBar-background);
+	overflow: clip;
+	background: var(--ash-editor-background);
 }
 
 .ash-sessions-tool-editor .ash-editor-docked-auxiliarybar {
@@ -44,43 +45,16 @@
 	--ash-sash-feedback-cross-offset: calc(var(--ash-strokeThickness) / -2);
 }
 
-.ash-sessions-window
-	.ash-code-editor-groups
-	.ash-editor-group:not(.ash-code-page-group) {
-	overflow: hidden;
-	border-radius: var(--ash-cornerRadius-xLarge);
-	background: var(--ash-editor-background);
-	box-shadow:
-		0 0 0 var(--ash-strokeThickness) var(--ash-editorGroup-border),
-		0 2px 4px color-mix(in srgb, var(--ash-widget-shadow) 30%, transparent);
-}
-
-:is(.hc-black, .hc-light)
-	.ash-sessions-window
-	.ash-code-editor-groups
-	.ash-editor-group:not(.ash-code-page-group) {
-	box-shadow: none;
-	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
-	outline-offset: calc(-1 * var(--ash-strokeThickness));
-}
-
-.ash-sessions-window
-	.ash-code-editor-groups
-	.ash-editor-group:not(.ash-code-page-group):focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: calc(-1 * var(--ash-strokeThickness));
-}
-
-.ash-desktop-editor-area > .ash-workbench-part-content {
+.ash-desktop-editor > .ash-workbench-part-content {
 	position: relative;
 	flex-basis: 0;
 }
 
-.ash-desktop-editor-area .ash-tool-editor-workspace {
+.ash-desktop-editor .ash-tool-editor-workspace {
 	box-sizing: border-box;
 }
 
-.ash-desktop-editor-area .ash-editor-tabs-and-actions.ash-editor-group-header {
+.ash-desktop-editor .ash-editor-tabs-and-actions.ash-editor-group-header {
 	background: var(
 		--ash-editor-group-header-surface,
 		var(--ash-editor-background)
@@ -97,10 +71,8 @@
 }
 
 .ash-sessions-window
-	.ash-tool-editor-workspace:not(
-		.ash-product-page-host,
-		[data-editor-tool="files"]
-	)
+	.ash-desktop-editor:not(.ash-product-page-host)
+	.ash-tool-editor-workspace:not([data-editor-tool="files"])
 	.ash-editor-title-with-group-header::after {
 	content: "";
 	height: var(--ash-strokeThickness);
@@ -108,17 +80,15 @@
 	pointer-events: none;
 }
 
-.ash-desktop-editor-area.ash-editor-group-header-host::after {
+.ash-desktop-editor.ash-editor-group-header-host::after {
 	box-sizing: border-box;
 	inset-block: 0 auto;
 	height: var(--ash-sessions-titlebar-height);
 }
 
-.ash-desktop-editor-area.ash-editor-group-header-host::after,
+.ash-desktop-editor.ash-editor-group-header-host::after,
 .ash-tool-editor-workspace[data-editor-tool="artifacts"],
-.ash-tool-editor-workspace[data-editor-tool="files"]:not(
-		.ash-product-page-host
-	) {
+.ash-desktop-editor:not(.ash-product-page-host) [data-editor-tool="files"] {
 	--ash-editor-group-header-separator: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, var(--ash-editorGroup-border));
 }
@@ -192,46 +162,18 @@
 	);
 }
 
-.ash-sessions-tool-editor[data-editor-tool="browser"] {
+.ash-desktop-editor [data-editor-tool="browser"] {
 	--ash-tab-list-item-max-width: 240px;
 }
 
-.ash-desktop-editor-area [data-editor-tool="terminal"] {
+.ash-desktop-editor [data-editor-tool="terminal"] {
 	--ash-editor-group-header-surface: var(
 		--ash-terminal-background,
 		var(--ash-editor-background)
 	);
 }
 
-.ash-desktop-editor-area
-	.ash-tool-editor-workspace
-	> .ash-workbench-part-frame {
-	width: 100%;
-	height: 100%;
-}
-
-.ash-desktop-editor-area
-	.ash-tool-editor-workspace
-	.ash-workbench-part-frame
-	> .ash-workbench-part {
-	position: relative;
-	/* Tool content owns scrolling; focus reveal must not scroll its host. */
-	overflow: clip;
+.ash-sessions-window .ash-desktop-editor.ash-product-page-host {
 	background: var(--ash-editor-background);
-}
-
-.ash-desktop-editor-area
-	.ash-product-page-host
-	> .ash-workbench-part-frame
-	> .ash-workbench-part {
-	background: transparent;
 	--ash-chat-transcript-surface: var(--ash-sessions-conversation-background);
-}
-
-.ash-desktop-editor-area
-	.ash-tool-editor-workspace
-	.ash-code-editor-groups
-	.ash-editor-group:not(.ash-code-page-group) {
-	border-radius: 0;
-	box-shadow: none;
 }

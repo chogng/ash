@@ -586,7 +586,7 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 		get files() { return []; },
 	} as unknown as IArtifactCatalogService);
 	services.registerInstance(IEditorPart, {
-		domNode: browser.window.document.body, artifactsGroup: { id: 2 }, documentGroups: [{ id: 0 }],
+		domNode: browser.window.document.body, activeGroup: { id: 2 },
 		openEditor: async (input: IResourceEditorInput, options: unknown, target: { groupId: number; }) => {
 			assert.deepEqual(options, { pinned: true, inactive: true, preserveFocus: true });
 			opened.push({ input, groupId: target.groupId });
@@ -600,7 +600,7 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 	assert.equal(opened[0].input.editorId, DOCS_EDITOR_ID);
 	assert.equal(opened[0].groupId, 2);
 	assert.equal(opened[1].input.editorId, undefined);
-	assert.equal(opened[1].groupId, 0);
+	assert.equal(opened[1].groupId, 2);
 	assert.equal(restored.get(codeResource.toString()), 'Code source draft');
 	assert.equal((await backups.resolve(generatedResource))?.content, 'Previous account draft');
 });

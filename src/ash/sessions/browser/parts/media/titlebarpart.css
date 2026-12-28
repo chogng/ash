@@ -300,7 +300,8 @@
 
 .ash-sessions-titlebar.has-editor-region.conversation-hidden
 	.ash-sessions-titlebar-editor-region {
-	flex: 1 1 0;
+	/* Keep the measured basis when the editor starts beside a catalog. */
+	margin-inline-start: auto;
 }
 
 /* Extend the preview over the title without changing the title's layout slot. */

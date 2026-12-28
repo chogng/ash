@@ -189,6 +189,8 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	);
 	const indicator = createIndicator();
 	using services = new InstantiationService();
+	using configuration = new TestConfigurationService();
+	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IHoverService, { setupHover: () => toDisposable(() => { }) } as unknown as IHoverService);
 	services.registerInstance(ISessionSummaryHoverService, services.createInstance(SessionSummaryHoverService));
 	services.registerInstance(IChatService, {
@@ -352,7 +354,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 	const parts = new Map<SessionsPartId, Part>(sessionsPartIds.map(id => [id, id === 'titlebar' ? titlebar : resources.add(new TestPart(browser.window.document.body, id))]));
 	const editorServices = resources.add(registerTestComponentServices(createTestEditorServices(undefined, undefined, browser.window.document), browser.window.document));
 	const hosts = resources.add(createDesktopEditorTestServices(editorServices, {}, browser.window.document));
-	parts.set('editor', hosts.area);
+	parts.set('editor', hosts.mainPart);
 	using layout = createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1_200, 800) }, services.createChild());
 	IsSessionsWindowContext.bindTo(contextKeys).set(true);
 	services.registerInstance(IAgentWorkbenchLayoutService, layout);

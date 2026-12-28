@@ -5,8 +5,7 @@ import { IAccessibilityService } from '../../../platform/accessibility/common/ac
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import type { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
-import { EditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
-import { SessionsEditorToolContext, type DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import type { IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorParts } from '../../browser/parts/editorParts.js';
 import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
@@ -33,7 +32,7 @@ export function registerDesktopDetailsTestServices(resources: DisposableStore, s
 	return registry;
 }
 
-/** Real tool hosts and coordinator with the same scoped contexts as Desktop bootstrap. */
+/** The same group scopes and main editor part as Desktop bootstrap. */
 export function createDesktopEditorTestServices(services: InstantiationService, options: IEditorPartOptions = {}, document: Document = globalThis.document) {
 	const resources = new DisposableStore();
 	const root = document.createElement('div');
@@ -45,15 +44,7 @@ export function createDesktopEditorTestServices(services: InstantiationService, 
 		})));
 	}
 	const editor = resources.add(services.createInstance(EditorParts, root, options));
-	const area = editor.area;
-	const contextKeys = services.get(IContextKeyService);
-	const tools = new Map<Exclude<DesktopEditorTool, 'files'>, EditorPart>();
-	for (const part of editor.parts) {
-		if (part instanceof EditorPart && part !== editor.filesPart) {
-			const tool = contextKeys.getContext(part.domNode).getValue<Exclude<DesktopEditorTool, 'files'>>(SessionsEditorToolContext.key)!;
-			tools.set(tool, part);
-		}
-	}
-	area.layout(new Dimension(1200, 900));
-	return Object.assign(resources, { editor, files: editor.filesPart, tools, area });
+	const { mainPart } = editor;
+	mainPart.layout(new Dimension(1200, 900));
+	return Object.assign(resources, { editor, mainPart });
 }

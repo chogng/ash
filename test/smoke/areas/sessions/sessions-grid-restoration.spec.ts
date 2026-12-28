@@ -122,7 +122,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(project).toHaveText(name);
 			const commands = new QuickAccess(page);
 			await commands.runCommand('workbench.action.agentSessions.newFileTab');
-			const details = page.locator('[data-editor-tool="files"] .ash-desktop-auxiliarybar');
+			const details = page.locator('[data-part="editor"] > .ash-workbench-part-content > .ash-desktop-auxiliarybar');
 			await details.getByText('draft.txt', { exact: true }).dblclick();
 			await expect(page.locator('[data-editor-tool="files"] .stanza-editor-document')).toContainText('Draft project file');
 			await commands.runCommand('ash.sessions.toggleDetails');
@@ -142,7 +142,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(page.locator('.ash-chat-navigation-list')).toHaveAttribute('aria-busy', 'false');
 			await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();
 			const files = () => page.locator('[data-editor-tool="files"]');
-			const groups = () => files().locator('.ash-editor-group:not(.ash-code-page-group):visible');
+			const groups = () => files().locator('.ash-editor-group:visible');
 			const details = () => files().locator('.ash-desktop-auxiliarybar');
 			const filesTab = () => page.getByRole('tab', { name: locale === 'en' ? 'Files' : '文件', exact: true });
 			const documentTab = () => page.getByRole('tab', { name: 'main.ts', exact: true });

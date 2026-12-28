@@ -5,10 +5,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchServiceContribution } from '../../../../workbench/test/browser/workbenchServiceContributions.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { createDocsInput } from '../../../contrib/docs/browser/docsEditorInput.js';
 import { canvasModes } from '../../../contrib/canvasEditor/common/canvasKinds.js';
 import { getArtifactDraftHome } from '../../../contrib/artifact/browser/artifactStorage.js';
 import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
@@ -19,19 +16,9 @@ import { exampleText } from './artifactExampleText.js';
 /** Development hosts already use an isolated profile; test hosts supply their own file provider. */
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<Promise<void>>('test.artifactFixtures'),
-	dependencies: [IFileService, IUserDataProfileService, IEditorPart],
+	dependencies: [IFileService, IUserDataProfileService],
 	install: ({ container, blockRestorationUntil }) => {
-		const editors = container.get(IEditorPart);
-		if (!(editors instanceof EditorParts)) throw new Error('Artifact examples require the Sessions editor parts');
-		const files = container.get(IFileService);
-		const ready = prepareArtifactFixtures(files, container.get(IUserDataProfileService).currentProfile.location).then(async resource => {
-			try { await files.stat(resource); } catch (error) { if (error instanceof FileNotFoundError) return; throw error; }
-			// The hidden product-page group exposes the sample to Artifacts without adding a Code document.
-			const pageGroup = editors.groups.find(group => group.id === editors.pageGroupId)!;
-			if (!pageGroup.inputs.some(input => input.resource.toString() === resource.toString())) {
-				await editors.openEditor(createDocsInput({ resource }), { pinned: true, inactive: true, preserveFocus: true }, { groupId: pageGroup.id });
-			}
-		});
+		const ready = prepareArtifactFixtures(container.get(IFileService), container.get(IUserDataProfileService).currentProfile.location).then(() => undefined);
 		blockRestorationUntil(ready);
 		return ready;
 	},
@@ -41,7 +28,8 @@ registerWorkbenchServiceContribution({
 export async function prepareArtifactFixtures(files: IFileService, profile: URI): Promise<URI> {
 	const home = getArtifactDraftHome(profile);
 	const marker = home.joinPathSegment('test-data-v4');
-	const docs = home.joinPathSegment('studio-launch.docx');
+	const docsFolder = home.joinPathSegment('docs').joinPathSegment(fixtureDraftIds.docs);
+	const docs = docsFolder.joinPathSegment('studio-launch.docx');
 	try { await files.stat(marker); return docs; } catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }
 	await files.createDirectory(home);
 	for (const [kind, shapes] of [['slides', createSlides()], ['design', createDesign()], ['whiteboard', createWhiteboard()], ['motion', createMotion()]] as const) {
@@ -62,6 +50,7 @@ export async function prepareArtifactFixtures(files: IFileService, profile: URI)
 		await writeMissing(files, directory.joinPathSegment(`${fixtureDraftIds[kind]}.json`), JSON.stringify({ kind, ...(kind === 'data' ? { data: newData({ rows: rows.map(row => [...row]) }) } : { rows }), createdAt: Date.now(), title: exampleText('exampleTitle', '{0} example', getArtifactTitle(kind)) }));
 	}
 	const markdown = exampleText('exampleDocsContent', '# Studio launch brief\n\nLaunch a shared home for the studio’s work. Start with a small pilot and use feedback to guide the public release.\n\n## Readiness checklist\n\n- [x] Review the visual direction\n- [ ] Invite the pilot group\n- [ ] Publish the launch notes\n\n## Schedule\n\n| Milestone | Target |\n| --- | --- |\n| Pilot | Tuesday |\n| Feedback review | Thursday |\n| Public launch | Next Monday |');
+	await files.createDirectory(docsFolder);
 	await writeMissing(files, docs, createDocsPackage(markdown, document));
 	await files.writeFile({ resource: marker, content: '1' });
 	return docs;
@@ -80,7 +69,7 @@ const fixtureCanvasIds = {
 	slides: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc01', design: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc02',
 	whiteboard: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc03', motion: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc04',
 };
-const fixtureDraftIds = { sheet: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc05', data: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc06' };
+export const fixtureDraftIds = { docs: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc07', sheet: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc05', data: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc06' };
 
 function createDesign(): readonly CanvasShape[] {
 	return [frame(0, 960, 560, '#f3efe7', exampleText('exampleLandingPage', 'Landing page'), [

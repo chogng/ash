@@ -186,6 +186,12 @@ export class EditorGroupModel {
 		this.editors.splice(target, 0, editor);
 	}
 
+	public clearActive(): void {
+		this.active = undefined;
+		this.selection.clear();
+		this.selectionAnchor = undefined;
+	}
+
 	public setActive(input: IResourceEditorInput): boolean {
 		const editor = this.requireEditor(input);
 		const changed = this.active !== editor;

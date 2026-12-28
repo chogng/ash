@@ -6,14 +6,14 @@ The Agents window uses retained Workbench Parts. Session state and working-set r
 
 ## Code composition
 
-The window composes Sidebar, Conversation and a desktop editor area. Its outer Grid arranges tool panes, each with its own EditorPart. DesktopMainEditorPart owns one DesktopAuxiliaryBarPart shared by Files, Changes, Collab and artifact properties. Code hosts the shared terminal view in a docked bottom Panel.
+The window composes Sidebar, Conversation and one DesktopMainEditorPart. The Workbench Grid starts with a single editor group. Code creates additional groups on split and restores saved groups on return. DesktopMainEditorPart owns one DesktopAuxiliaryBarPart shared by Files, Changes, Collab and artifact properties. Code hosts the shared terminal view in a docked bottom Panel.
 
 | Surface                   | Owner                                           | Visibility behavior                                                                                                                 |
 | ------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Document tabs and content | EditorPart / Editor Group                       | Opening a document reveals its group. Closing a tab uses the existing working-copy lifecycle.                                       |
 | Terminal                  | TerminalEditor / Terminal panel                 | Hiding its group retains the process. Closing the terminal tab keeps the terminal service's process semantics.                      |
-| Files Details             | DesktopMainEditorPart / DesktopAuxiliaryBarPart | One retained Explorer serves the Files Part, independently of its internal splits. Hiding Details retains documents and tree state. |
-| Changes and Browser       | Existing EditorInput / EditorPane               | Tool toggles retain their panes and browser pages. They have independent editor group Grids in the session working set.             |
+| Files Details             | DesktopMainEditorPart / DesktopAuxiliaryBarPart | One retained Explorer serves all Files groups. Hiding Details retains documents and tree state. |
+| Changes and Browser       | Existing EditorInput / EditorPane               | Tool toggles retain their panes and browser pages. They open in the active group.             |
 | Environment / Context     | SessionInfoRail                                 | Reads the active Code chat and workspace services. Its conversation owns the retained rail.                                         |
 
 ## Controls and transitions
@@ -22,14 +22,14 @@ Toolbar selected states derive from the owning editor group, navigation or infor
 
 | Action                               | Result                                                                                                                                  |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Toggle Terminal / Browser            | Hide or restore the tool Part and its retained groups. Reopening reuses the retained input and pane.                                    |
-| Toggle Files                         | Hide or restore the file editor groups and their Part-owned Details together, retaining documents and leaving other tool Parts visible. |
-| Toggle File Tree                     | Show or hide the Files Part navigation.                                                                                                 |
+| Toggle Terminal / Browser            | Switch tabs within a mixed group or toggle a group containing only that tool.                                    |
+| Toggle Files                         | Toggle file tabs and Details while retaining other tabs. |
+| Toggle File Tree                     | Show or hide the Files tree.                                                                                                 |
 | Open a file                          | Reveal its editor through IEditorService in the current session's groups.                                                               |
 | Hide editor / Show editor            | Hide or restore document content beside Files while retaining its navigation.                                                           |
-| Drag an inline group title           | Move or merge groups within the tool Part. Alt-drag moves the complete tool workspace in the outer Grid.                                |
+| Drag an inline group title           | Move or merge groups in the editor.                                |
 | Drag a tab                           | Move one editor or split at a group edge through the shared editor transfer lifecycle.                                                  |
-| Alt+Shift+Arrow on a header action   | Move the group beside its local neighbor; at the boundary move the tool Part beside a neighboring tool.                                 |
+| Alt+Shift+Arrow on a header action   | Move the group beside its neighbor.                                 |
 | Resize group separators              | Update the editor Grid through pointer or keyboard input.                                                                               |
 | Maximize / restore a group           | Expand within EditorPart and restore the original geometry and hidden groups.                                                           |
 | Switch Chat / Code or a product page | Retain group panes, unsaved documents, terminal processes and browser pages; restore Code geometry on return.                           |
@@ -45,10 +45,10 @@ BaseLayoutController captures the outgoing editor working set. Workbench restore
 
 Workspace selection changes Files content without replacing its Explorer View or group. No workspace displays an accessible empty message. A new draft follows the existing policy of adopting the current composition until it owns a saved working set. Multiple visible conversations continue to use SessionsPart's independent conversation grid.
 
-Legacy Card trees are migration input only. Migration writes the owning editor working set before removing a consumed legacy entry. Unvisited session layouts remain pending migration. Browser models initialize before their old working set is imported into the Browser EditorPart. Terminal instances restore in their previous locations.
+Legacy Card trees are migration input only. Migration writes the owning editor working set before removing a consumed legacy entry. Unvisited session layouts remain pending migration. Browser models initialize before their old working set is restored in the editor Grid. Terminal instances restore in their previous locations.
 
 ## Validation and implementation
 
 Layout and editor tests cover group transfer, maximization, cached session restoration, visibility and focus. Desktop scenarios exercise real shell retention, browser page identity, unsaved documents, native browser drop targets, keyboard resizing and mode restoration through Ash itself.
 
-DesktopWorkbenchLayout owns the outer Grid. EditorParts owns tool geometry and hides Code groups when an entry covers them. DesktopDetailPanelCoordinator selects the active editor’s detail view. Workbench EditorPart owns the group Grid and shared drag lifecycle. TerminalEditor and BrowserView own their live models.
+DesktopWorkbenchLayout owns the window Grid. EditorParts routes editor inputs and hides Code groups when an entry covers them. DesktopMainEditorPart delegates group placement to the Workbench Grid. DesktopDetailPanelCoordinator selects the active editor’s detail view. TerminalEditor and BrowserView own their live models.

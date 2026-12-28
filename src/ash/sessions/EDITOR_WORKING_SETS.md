@@ -8,13 +8,13 @@
 | [WorkspaceFolderManagementContribution](../workbench/contrib/sessions/browser/workspaceFolderManagement.ts) | Explorer workspace for the selected Thread directory or draft folder                  |
 | [ConfigurationService](services/configuration/browser/configurationService.ts)                              | Completion of the current workspace projection                                        |
 | [BaseLayoutController](contrib/layout/browser/baseSessionLayoutController.ts)                               | Chat and Code snapshots, shared restore queue and retained-editor leases              |
-| [EditorParts](browser/parts/editorParts.ts)                                                                 | Eligible groups in the current working set and tool geometry                          |
-| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                                 | Editor content and docked Files Details                                               |
+| [EditorParts](browser/parts/editorParts.ts)                                                                 | Input routing and eligible groups in the current working set                          |
+| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                                 | One Workbench Grid and the shared docked auxiliary bar                                               |
 | [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                                       | Window Grid, Part sizes and visibility                                                |
 
 [DesktopLayoutController](contrib/layout/browser/desktopLayoutController.ts) restores desktop visibility after the working set is ready. Chat supplies a conversation key. Code supplies a session and thread selection and waits for workspace directories.
 
-[EditorService](../workbench/services/editor/browser/editorService.ts) uses [findGroup](../workbench/services/editor/common/editorGroupFinder.ts) to choose a destination within the scope supplied by Sessions. Direct opens use the same finder. Explicit group targets take precedence.
+[EditorService](../workbench/services/editor/browser/editorService.ts) uses [findGroup](../workbench/services/editor/common/editorGroupFinder.ts) to choose a destination within the scope supplied by Sessions. Direct opens use the same finder. Explicit group targets take precedence. The main editor starts with one group. Code supports explicit splits and restores their saved Grid. Chat combines old split layouts into one tab strip.
 
 ## Restore
 
@@ -28,7 +28,7 @@ Chat and Code save complete editor working sets in `sessions.singlePane.layoutSt
 
 Startup merges legacy `sessions.layout.conversationEditors` entries by conversation. It restores the selected owner on demand and removes the old storage key after writing the unified state.
 
-The Artifacts group stores its tabs separately in `sessions.artifacts.editors`. Opening the first artifact restores tab order. Only the selected tab prepares its associated Chat.
+The active group also hosts Library and artifact tabs. Sessions excludes those inputs from document snapshots and saves artifact and asset tabs in `sessions.artifacts.editors`. Opening the first artifact restores tab order. Only the selected tab prepares its associated Chat.
 
 Legacy page editors are removed from Code snapshots. Browser imports its former standalone snapshot and Terminal reconnects visible tabs after startup resolves the workspace. The working-set service saves the restored editors before removing the legacy Browser snapshot.
 

@@ -1218,7 +1218,7 @@ export abstract class Workbench extends Disposable {
 		sidebar: SidebarPart,
 		editor: EditorParts,
 	): { auxiliarybar: AuxiliaryBarPart; customViewPart: CustomViewGridPart; extensionHostReady: Promise<void>; } {
-		const auxiliarybar = editor.filesPart.createWindowAuxiliaryBar();
+		const auxiliarybar = editor.mainPart.createWindowAuxiliaryBar();
 		services.registerInstance(ITerminalProcessService, options.api.terminal);
 		const paneParts = new Map<ViewContainerLocation, PaneCompositePart>([
 			[ViewContainerLocation.Sidebar, sidebar],
@@ -1252,7 +1252,7 @@ export abstract class Workbench extends Disposable {
 			['titlebar', titlebar],
 			['sidebar', sidebar],
 			['sessions', this.sessionsPart],
-			['editor', editor.area],
+			['editor', editor.mainPart],
 			['auxiliarybar', auxiliarybar],
 			['customview', customview],
 		]);

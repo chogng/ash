@@ -11,15 +11,16 @@ import type { EditorPart } from '../../workbench/browser/parts/editor/editorPart
 
 export const SESSIONS_FILES_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.filesContainer';
 
-/** The window retains the bar and its composites across editor host changes. */
+/** Reuse one auxiliary bar when switching between window and editor docking. */
 export class DesktopDetailPanelCoordinator extends Disposable {
 	private readonly dock = this._register(new MutableDisposable<DockedAuxiliaryBarController>());
 	private readonly attachment = this._register(new MutableDisposable());
-	private host: EditorPart | undefined;
 	private pending: string | undefined;
 
 	constructor(
 		private readonly bar: DesktopAuxiliaryBarPart,
+		private readonly host: EditorPart,
+		private readonly content: HTMLElement,
 		private readonly sizes: {
 			setSize(size: number, vertical: boolean): void;
 			commitSize(size: number, vertical: boolean): void;
@@ -30,21 +31,20 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 
 	get size(): IDimension { return this.dock.value?.size ?? { width: 0, height: 0 }; }
 
-	attach(host: EditorPart | undefined, home: HTMLElement): void {
-		if (this.host === host) return;
-		const previous = this.host;
-		this.host = undefined;
+	setDocked(docked: boolean, home: HTMLElement): void {
+		if (!!this.dock.value === docked) return;
+		const host = this.host;
 		this.pending = undefined;
 		this.bar.setVisible(false);
-		this.dock.clear();
-		this.attachment.clear();
-		if (previous) {
-			previous.setContentInsets(NO_GRID_EDGE_INSETS);
-			previous.setEditorContentVisible(!previous.domNode.hidden);
+		if (!docked) {
+			this.dock.clear();
+			this.attachment.clear();
+			host.setContentInsets(NO_GRID_EDGE_INSETS);
+			host.setEditorContentVisible(!host.domNode.hidden);
+			return;
 		}
-		if (!host) return;
-		this.host = host;
-		const dock = this.dock.value = new DockedAuxiliaryBarController(host.domNode, {
+		// The window title and the tab strip may extend above the editor's content box.
+		const dock = this.dock.value = new DockedAuxiliaryBarController(this.content, {
 			...this.sizes,
 			getTopInset: () => host.getTabsHeight(),
 			setEditorContentInsets: insets => host.setContentInsets(insets),
@@ -53,8 +53,9 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 		this.attachment.value = dock.dock(this.bar, home);
 	}
 
-	layout(host: EditorPart, options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: string | undefined): void {
-		if (this.host !== host) return;
+	layout(options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: string | undefined): void {
+		if (!this.dock.value) return;
+		const host = this.host;
 		// Changes owns its file list. Keep the Files tab's dock preference intact.
 		if (!properties && host.activeGroup.activeInput?.resource.scheme === 'ash-session-changes') {
 			options = { ...options, requestedSize: undefined };

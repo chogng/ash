@@ -25,6 +25,7 @@ interface MountedSection {
 
 /** One retained editor owns navigation and the slots for each contributed section. */
 export class LibraryEditor extends EditorPane {
+	public readonly showEditorTab = false;
 	public static readonly ID = 'sessions.editor.artifactsHome';
 	public readonly id = LibraryEditor.ID;
 	public domNode!: HTMLElement;

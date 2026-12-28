@@ -157,15 +157,16 @@ test('Library assets filter by type and keep file bytes out of artifact grants',
 	await page.keyboard.press('Escape');
 	await expect(button('Filter assets, filter active')).toBeFocused();
 	await button('Edit Trip.csv').click();
-	await expect(home.getByRole('textbox', { name: 'Text content' })).toHaveCount(0);
+	const editor = page.locator('.ash-asset-editor:visible');
+	await expect(editor.getByRole('textbox', { name: 'Text content' })).toHaveCount(0);
 	const download = page.waitForEvent('download');
-	await button('Save as…').click();
+	await editor.getByRole('button', { name: 'Save as…' }).click();
 	const copy = await download;
 	expect(copy.suggestedFilename()).toBe('Trip.csv');
 	const chunks: Buffer[] = [];
 	for await (const chunk of await copy.createReadStream()) chunks.push(chunk);
 	expect(Buffer.concat(chunks)).toEqual(bytes);
-	await button('Cancel').click();
+	await editor.getByRole('button', { name: 'Cancel' }).click();
 	await openAssetTypes(page);
 	await type('Image').click();
 	await expect(cards).toHaveAccessibleName('Preview Map.png');
@@ -241,7 +242,7 @@ test('Library assets collect a selected excerpt and a loaded chat image', async 
 	await expect(home.locator('.ash-asset-card.text .ash-asset-preview')).toHaveText('Along the coast');
 	await expect(home.locator('.ash-asset-card.image img')).toHaveJSProperty('naturalWidth', 2);
 	await home.locator('.ash-asset-card.image .ash-asset-open').click();
-	await expect(page.getByRole('dialog').getByRole('img', { name: 'Image.png' })).toHaveJSProperty('naturalWidth', 2);
+	await expect(page.locator('.ash-asset-editor.image:visible').getByRole('img', { name: 'Image.png' })).toHaveJSProperty('naturalWidth', 2);
 });
 
 test('Library assets accept pasted text, clipboard images and dropped files', async ({ page }) => {
@@ -272,22 +273,83 @@ test('Library assets accept pasted text, clipboard images and dropped files', as
 	await expect(home.locator('.ash-asset-open')).toHaveCount(3);
 	await home.getByRole('button', { name: 'List view' }).click();
 	await home.getByRole('button', { name: 'Preview Photo.jpg' }).click();
-	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByRole('img', { name: 'Photo.jpg' })).toBeVisible();
-	await expect(dialog).toContainText('JPEG');
-	await dialog.getByRole('button', { name: 'Zoom in' }).click();
+	const preview = page.locator('.ash-asset-editor.image:visible');
+	await expect(preview.getByRole('img', { name: 'Photo.jpg' })).toBeVisible();
+	await expect(preview).toContainText('JPEG');
+	await preview.getByRole('button', { name: 'Zoom in' }).click();
 	await page.keyboard.press('ArrowLeft');
-	await expect(dialog.getByRole('img', { name: 'Map.webp' })).toBeVisible();
-	await expect(dialog.locator('.ash-image-viewer')).toBeFocused();
-	await expect(dialog).toContainText('WebP');
+	await expect(preview.getByRole('img', { name: 'Map.webp' })).toBeVisible();
+	await expect(preview.locator('.ash-image-viewer')).toBeFocused();
+	await expect(preview).toContainText('WebP');
 	await page.keyboard.press('ArrowRight');
-	await expect(dialog.getByRole('img', { name: 'Photo.jpg' })).toBeVisible();
+	await expect(preview.getByRole('img', { name: 'Photo.jpg' })).toBeVisible();
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await home.getByRole('button', { name: 'Grid view' }).click();
 	await home.getByRole('button', { name: 'Edit A coastal route' }).click();
-	await home.getByRole('textbox', { name: 'Text content' }).fill('A new route');
-	await home.getByRole('button', { name: 'Save', exact: true }).click();
+	const editor = page.locator('.ash-asset-editor:visible');
+	await editor.getByRole('textbox', { name: 'Text content' }).fill('A new route');
+	await editor.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(home.locator('.ash-asset-card.text .ash-asset-preview')).toHaveText('A new route');
+});
+
+test('Library opens image, spreadsheet and document tabs in place', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+	const catalog = page.locator('.ash-library-home');
+	const group = page.locator('[data-editor-tool="artifacts"]:visible');
+	const strip = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted');
+	const tabs = strip.getByRole('tab');
+	const preview = group.locator('.ash-asset-editor.image:visible');
+	const library = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true });
+	await catalog.getByRole('tab', { name: 'Assets' }).click();
+	const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+	await catalog.locator('input[type=file]').setInputFiles({ name: 'Trip.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+	const search = catalog.getByRole('searchbox');
+	await search.fill('Trip');
+	const card = catalog.getByRole('button', { name: 'Preview Trip.png' });
+	await card.click();
+	await expect(preview.getByRole('img', { name: 'Trip.png' })).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(tabs).toHaveText(['Trip.png']);
+	await expect(catalog).toBeHidden();
+	await library.click();
+	await catalog.getByRole('tab', { name: 'Artifacts' }).click();
+	await catalog.locator('.ash-artifacts-card.sheet').click();
+	await expect(group.locator('[data-toolbar-kind="sheet"]')).toBeVisible();
+	await expect(catalog).toBeHidden();
+	await library.click();
+	await catalog.locator('.ash-artifacts-card.docs').click();
+	await expect(group.locator('[data-toolbar-kind="docs"]')).toBeVisible();
+	await expect(page.locator('[data-part="sessions"]')).toBeVisible();
+	await expect(tabs).toHaveText(['Trip.png', 'Sheets example', 'studio-launch.docx']);
+	await expect(catalog).toBeHidden();
+	await expect(page.locator('.ash-desktop-editor .ash-editor-group:visible')).toHaveCount(1);
+	await tabs.nth(1).click();
+	await expect(group.locator('[data-toolbar-kind="sheet"]')).toBeVisible();
+	await library.click();
+	await catalog.getByRole('tab', { name: 'Assets' }).click();
+	await expect(search).toHaveValue('Trip');
+	await card.click();
+	await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+	await expect(tabs).toHaveCount(3);
+	await expect(preview).toBeVisible();
+	const titlebar = page.locator('[data-part="titlebar"]');
+	await titlebar.getByRole('button', { name: 'Back', exact: true }).click();
+	await expect(catalog).toBeVisible();
+	await expect(search).toHaveValue('Trip');
+	await titlebar.getByRole('button', { name: 'Forward', exact: true }).click();
+	await expect(preview).toBeVisible();
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await expect(catalog).toBeHidden();
+	await expect(tabs).toHaveText(['Trip.png', 'Sheets example', 'studio-launch.docx']);
+	await expect(preview.getByRole('img', { name: 'Trip.png' })).toBeVisible();
+	for (const remaining of [2, 1, 0]) {
+		await strip.getByRole('tab', { selected: true }).hover();
+		await strip.locator('.ash-tab.checked .ash-tab-close-action').click();
+		await expect(tabs).toHaveCount(remaining);
+	}
+	await expect(catalog).toBeVisible();
 });
 
 test('Library assets preview only the matching images and return to the grid without editing', async ({ page }, testInfo) => {
@@ -331,16 +393,16 @@ test('Library assets preview only the matching images and return to the grid wit
 	await search.fill('Bay');
 	const card = home.getByRole('button', { name: 'Preview Bay evening.png' });
 	await card.click();
-	const dialog = page.getByRole('dialog');
-	await expect(dialog).toHaveAccessibleName('Bay evening.png');
-	await expect(dialog.getByRole('button', { name: 'Open source chat' })).toBeHidden();
+	const preview = page.locator('.ash-asset-editor.image:visible');
+	await expect(preview).toHaveAccessibleName('Bay evening.png');
+	await expect(preview.getByRole('button', { name: 'Open source chat' })).toBeHidden();
 	await expect(home.locator('.ash-asset-form')).toBeHidden();
-	const viewport = dialog.locator('.ash-image-viewer');
-	const image = dialog.getByRole('img', { name: 'Bay evening.png' });
+	const viewport = preview.locator('.ash-image-viewer');
+	const image = preview.getByRole('img', { name: 'Bay evening.png' });
 	await expect(viewport).toBeFocused();
 	await expect(image).toHaveJSProperty('naturalWidth', 1800);
-	await expect(dialog).toContainText('1800 × 540');
-	await expect(dialog).toContainText('1 / 2');
+	await expect(preview).toContainText('1800 × 540');
+	await expect(preview).toContainText('1 / 2');
 	await expect.poll(() => viewport.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 	await page.screenshot({ path: testInfo.outputPath('asset-image-viewer.png') });
 	await page.keyboard.press('1');
@@ -349,33 +411,35 @@ test('Library assets preview only the matching images and return to the grid wit
 	await page.keyboard.press('Shift+ArrowRight');
 	await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(beforePan);
 	await page.keyboard.press('ArrowRight');
-	await expect(dialog).toHaveAccessibleName('Bay morning.png');
-	await expect(dialog.getByRole('img', { name: 'Bay morning.png' })).toHaveJSProperty('naturalWidth', 540);
+	await expect(preview).toHaveAccessibleName('Bay morning.png');
+	await expect(preview.getByRole('img', { name: 'Bay morning.png' })).toHaveJSProperty('naturalWidth', 540);
 	await expect.poll(() => viewport.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
-	await dialog.getByRole('button', { name: 'Copy image' }).click();
+	await preview.getByRole('button', { name: 'Copy image' }).click();
 	await expect(page.locator('body')).toHaveAttribute('data-copied-image', String(buffer.length));
 	const download = page.waitForEvent('download');
-	await dialog.getByRole('button', { name: 'Save image' }).click();
+	await preview.getByRole('button', { name: 'Save image' }).click();
 	const copy = await download;
 	expect(copy.suggestedFilename()).toBe('Bay morning.png');
 	const chunks: Buffer[] = [];
 	for await (const chunk of await copy.createReadStream()) chunks.push(chunk);
 	expect(Buffer.concat(chunks)).toEqual(buffer);
-	await dialog.getByRole('button', { name: 'Previous image' }).click();
+	await preview.getByRole('button', { name: 'Previous image' }).click();
 	await expect(image).toBeVisible();
 	await page.setViewportSize({ width: 440, height: 640 });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
-	await expect(dialog).toBeInViewport();
+	await expect(preview).toBeInViewport();
 	await expect(image).toBeInViewport();
-	await expect(dialog.getByRole('button', { name: 'Next image' })).toBeInViewport();
-	await expect.poll(() => dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+	await expect(preview.getByRole('button', { name: 'Next image' })).toBeInViewport();
+	await expect.poll(() => preview.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 	await page.screenshot({ path: testInfo.outputPath('asset-image-viewer-narrow.png') });
-	await dialog.getByRole('button', { name: 'Actual size' }).click();
+	await preview.getByRole('button', { name: 'Actual size' }).click();
 	await expect(image).toHaveCSS('width', '1800px');
-	await dialog.getByRole('button', { name: 'Fit to window' }).click();
+	await preview.getByRole('button', { name: 'Fit to window' }).click();
 	await expect.poll(() => viewport.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 	await page.keyboard.press('Escape');
-	await expect(dialog).toHaveCount(0);
+	await expect(preview).toHaveAccessibleName('Bay morning.png');
+	await page.keyboard.press('Escape');
+	await expect(preview).toHaveCount(0);
 	await expect(card).toBeFocused();
 	await expect(search).toHaveValue('Bay');
 	await expect(home.locator('.ash-asset-card')).toHaveCount(3);
@@ -390,10 +454,10 @@ test('Library assets rename images from the menu and keep selection separate fro
 	const card = home.getByRole('button', { name: 'Preview Trip.png' });
 	await card.press('Enter');
 	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByRole('img', { name: 'Trip.png' })).toBeVisible();
-	await expect(dialog.getByRole('button', { name: 'Next image' })).toHaveCount(0);
-	await dialog.getByRole('button', { name: 'Close Dialog' }).click();
-	await expect(card).toBeFocused();
+	const preview = page.locator('.ash-asset-editor.image:visible');
+	await expect(preview.getByRole('img', { name: 'Trip.png' })).toBeVisible();
+	await expect(preview.getByRole('button', { name: 'Next image' })).toHaveCount(0);
+	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await card.press('Shift+F10');
 	await page.getByRole('menuitem', { name: 'Rename…' }).click();
 	const name = dialog.getByRole('textbox', { name: 'Asset name' });
@@ -401,6 +465,11 @@ test('Library assets rename images from the menu and keep selection separate fro
 	await name.fill('Lake.png');
 	await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 	const renamed = home.getByRole('button', { name: 'Preview Lake.png' });
+	await renamed.click();
+	await expect(preview.getByRole('img', { name: 'Lake.png' })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Lake.png' })).toBeVisible();
+	await preview.locator('.ash-image-viewer').press('Escape');
+	await expect(renamed).toBeFocused();
 	await renamed.hover();
 	const check = home.getByRole('checkbox', { name: 'Select Lake.png' });
 	await check.check();
@@ -408,6 +477,7 @@ test('Library assets rename images from the menu and keep selection separate fro
 	await renamed.click();
 	await expect(check).not.toBeChecked();
 	await expect(dialog).toHaveCount(0);
+	await expect(preview).toHaveCount(0);
 });
 
 test('Library assets upgrade an existing profile and select all matching results in a narrow Chinese library', { tag: '@zh-CN' }, async ({ page }, testInfo) => {
@@ -438,9 +508,9 @@ test('Library assets upgrade an existing profile and select all matching results
 	const cards = home.locator('.ash-asset-open');
 	await expect(cards).toHaveCount(4);
 	await home.getByRole('button', { name: '预览 山顶日出.png' }).click();
-	const dialog = page.getByRole('dialog');
-	await expect(dialog.getByRole('button', { name: '打开来源聊天' })).toBeVisible();
-	await expect(dialog.getByRole('button', { name: '复制图片' })).toBeEnabled();
+	const preview = page.locator('.ash-asset-editor.image:visible');
+	await expect(preview.getByRole('button', { name: '打开来源聊天' })).toBeVisible();
+	await expect(preview.getByRole('button', { name: '复制图片' })).toBeEnabled();
 	await page.keyboard.press('Escape');
 	await openAssetTypes(page, true);
 	await page.getByRole('menuitemradio', { name: '文本', exact: true }).click();
@@ -815,8 +885,9 @@ test('Library assets persist, filter and drag independent image and text copies 
 	await home.getByRole('textbox', { name: 'Asset name' }).fill('Opening line');
 	await home.getByRole('button', { name: 'Save', exact: true }).click();
 	await home.getByRole('button', { name: 'Edit Opening line' }).click();
-	await home.getByRole('textbox', { name: 'Asset name' }).fill('Coastal walk');
-	await home.getByRole('button', { name: 'Save', exact: true }).click();
+	const asset = page.locator('.ash-asset-editor:visible');
+	await asset.getByRole('textbox', { name: 'Asset name' }).fill('Coastal walk');
+	await asset.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(home.getByRole('button', { name: 'Edit Coastal walk' })).toBeVisible();
 	const image = await page.evaluate(() => {
 		const canvas = document.createElement('canvas');
@@ -1048,7 +1119,7 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	const tabs = strip.getByRole('tab');
 	const title = page.locator('.ash-artifact-editor-header:visible');
 	const open = async (kind: string) => {
-		await home.click();
+		if (!await page.locator('.ash-library-home').isVisible()) await home.click();
 		await page.locator(`.ash-artifacts-card.${kind}`).click();
 		await expect(title.locator(`[data-toolbar-kind="${kind}"]`)).toBeVisible();
 	};
@@ -1070,6 +1141,8 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await expect(tabs).toHaveCount(2);
 	await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 	await expect(slides).toBeHidden();
+	const catalog = page.locator('.ash-library-home');
+	await expect(catalog).toBeHidden();
 	const toggle = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle Side Panel', exact: true });
 	const maximize = page.getByRole('button', { name: 'Maximize editor', exact: true });
 	const conversation = page.locator('[data-part="sessions"]');
@@ -1086,7 +1159,6 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await page.screenshot({ path: testInfo.outputPath('artifact-tabs-collapsed.png') });
 	await toggle.click();
 	await expect(maximize).toBeVisible();
-	await expect(conversation).toBeVisible();
 	await expect(tabs).toHaveCount(2);
 	await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 	await expect(title.locator('[data-toolbar-kind="sheet"]')).toBeVisible();
@@ -1105,14 +1177,14 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await strip.locator('.ash-tab.checked .ash-tab-close-action').click();
 	await expect(page.locator('.ash-artifacts-card.sheet')).toBeVisible();
 	await expect(tabs).toHaveCount(0);
-	await expect(toggle).toHaveCount(0);
+	await expect(catalog).toBeVisible();
 });
 
 test('Artifact tabs reuse the dock and restore their own property controls and selection', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	const tabs = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted').getByRole('tab');
 	const header = page.locator('.ash-artifact-editor-header:visible');
-	const dock = page.locator('[data-part="tool-editor"] > [data-part="auxiliarybar"]');
+	const dock = page.locator('[data-part="editor"] > .ash-workbench-part-content > [data-part="auxiliarybar"]');
 	const pane = (kind: string) => dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${kind}Properties.view"]`);
 	for (const kind of ['slides', 'design']) {
 		await home.click();
@@ -4579,10 +4651,9 @@ test('Artifact details share the conversation and dock their views in the editor
 	const row = editor.locator('.ash-editor-group-header:has(.ash-artifact-editor-header:visible)');
 	const header = row.locator('.ash-artifact-editor-header:visible');
 	const properties = page.locator('[data-part="auxiliarybar"]');
-	const dock = editor.locator('[data-part="tool-editor"] > [data-part="auxiliarybar"]');
+	const dock = editor.locator(':scope > .ash-workbench-part-content > [data-part="auxiliarybar"]');
 	const commands = new QuickAccess(page);
-	await home.click();
-	await expect(conversation).toBeHidden();
+	await expect(conversation).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.design');
 	const showProperties = header.getByRole('button', { name: 'Show Canvas Properties', pressed: false });
 	const hideProperties = header.getByRole('button', { name: 'Hide Canvas Properties', pressed: true });
@@ -4597,7 +4668,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	expect(chatBox!.x + chatBox!.width).toBeLessThanOrEqual(editorBox!.x);
 	expect(detailsBox!.x + detailsBox!.width).toBeCloseTo(editorBox!.x + editorBox!.width, 0);
 
-	const sash = editor.locator('[data-part="tool-editor"] > .ash-sash-vertical:not(.ash-sash-disabled)');
+	const sash = editor.locator(':scope > .ash-workbench-part-content > .ash-sash-vertical:not(.ash-sash-disabled)');
 	const sashBox = (await sash.boundingBox())!;
 	await page.mouse.move(sashBox.x + sashBox.width / 2, sashBox.y + sashBox.height / 2);
 	await page.mouse.down();
@@ -4662,8 +4733,9 @@ test('Artifact details share the conversation and dock their views in the editor
 		await expect(tabIcon).toBeVisible();
 		await expect(tabIcon).toHaveCSS('color', color);
 		await expect(conversation).toBeVisible();
+		await expect(page.locator('.ash-library-home')).toBeHidden();
 		await expect(editor).toBeVisible();
-		await expect.poll(async () => Math.abs((await row.boundingBox())!.x - (await editor.boundingBox())!.x)).toBeLessThan(1);
+		await expect.poll(async () => Math.abs((await row.boundingBox())!.x - (await editor.locator('[data-editor-tool="artifacts"]').boundingBox())!.x)).toBeLessThan(1);
 		const windowRow = (await titlebar.boundingBox())!;
 		const artifactRow = (await row.boundingBox())!;
 		expect(artifactRow.y).toBeCloseTo(windowRow.y + windowRow.height, 0);
@@ -4729,6 +4801,8 @@ test('Artifact details share the conversation and dock their views in the editor
 		await toggle.click();
 		await expect(dock).toBeHidden();
 	}
+	await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
+	await expect(conversation).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.brand');
 	await expect(editor.locator('[data-artifact-mode="brand"]:visible')).toBeVisible();
 	await showProperties.click();
@@ -4750,6 +4824,85 @@ test('Artifact details share the conversation and dock their views in the editor
 	await expect(header).toHaveCount(0);
 });
 
+async function openCanvasLink(page: Page, id: string) {
+	const link = `ash://artifact/open/canvas/${id}?workspace=sessions`;
+	const composer = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
+	await composer.focus();
+	await page.keyboard.insertText(link);
+	const linkText = page.locator('[data-part="sessions"] .stanza-editor').getByText('ash://artifact/open/', { exact: false });
+	await linkText.click({ modifiers: ['ControlOrMeta'], position: { x: 12, y: 8 } });
+}
+
+test('Switching shared artifact tabs keeps the current chat and leaves Library hidden', { tag: '@artifact-examples' }, async ({ page }) => {
+	const navigation = page.locator('.ash-sessions-activity-content');
+	const home = navigation.getByRole('button', { name: 'Your library', exact: true });
+	const catalog = page.locator('.ash-library-home');
+	const chat = page.locator('[data-part="sessions"]');
+	const group = page.locator('[data-editor-tool="artifacts"]');
+	const tabs = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted').getByRole('tab');
+	const preview = group.locator('.ash-asset-editor.image:visible');
+	const slides = group.locator('[data-toolbar-kind="slides"]:visible');
+	await home.click();
+	const id = (await catalog.locator('.ash-artifacts-card.slides').getAttribute('data-artifact-workspace'))!.split(':')[1];
+	await catalog.getByRole('tab', { name: 'Assets' }).click();
+	const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+	await catalog.locator('input[type=file]').setInputFiles(['Lake.png', 'Trip.png'].map(name => ({
+		name, mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+	})));
+	await catalog.getByRole('button', { name: 'Preview Trip.png' }).click();
+	await expect(preview).toBeVisible();
+	await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
+	await openCanvasLink(page, id);
+	await expect(slides).toBeVisible();
+	await expect(tabs).toHaveText(['Trip.png', 'Studio launch']);
+	const composer = chat.locator('.stanza-editor:visible').filter({ hasText: id });
+	await expect(composer).toContainText(id);
+	const bounds = await chat.boundingBox();
+	await tabs.first().click();
+	await expect(preview).toBeVisible();
+	await expect(composer).toContainText(id);
+	expect(await chat.boundingBox()).toEqual(bounds);
+	await expect(catalog).toBeHidden();
+	await preview.locator('.ash-image-viewer').press('ArrowRight');
+	await expect(preview.getByRole('img', { name: 'Lake.png' })).toBeVisible();
+	await expect(composer).toContainText(id);
+	await preview.locator('.ash-image-viewer').press('Escape');
+	await expect(tabs).toHaveText(['Trip.png', 'Studio launch']);
+	await expect(composer).toContainText(id);
+	await tabs.first().click();
+	await expect(preview).toBeVisible();
+
+	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
+	await expect(chat).toBeHidden();
+	await tabs.last().click();
+	await expect(slides).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Restore split view' })).toBeVisible();
+	await expect(chat).toBeHidden();
+	await page.getByRole('button', { name: 'Restore split view' }).click();
+	await expect(composer).toContainText(id);
+	await tabs.first().click();
+	await expect(preview).toBeVisible();
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await expect(preview).toBeVisible();
+	await expect(chat).toBeVisible();
+	await expect(catalog).toBeHidden();
+	await tabs.last().click();
+	await expect(slides).toBeVisible();
+	await expect(chat).toBeVisible();
+
+	await home.click();
+	await catalog.getByRole('tab', { name: 'Assets' }).click();
+	const search = catalog.getByRole('searchbox');
+	await search.fill('Trip');
+	await catalog.getByRole('button', { name: 'Preview Trip.png' }).click();
+	await expect(preview).toBeVisible();
+	await tabs.last().click();
+	await expect(slides).toBeVisible();
+	await expect(catalog).toBeHidden();
+	await expect(chat).toBeHidden();
+});
+
 test('Artifact titlebar exports, maximizes and toggles the editor beside the sidebar', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
 	const navigation = page.locator('[data-part="sidebar"]');
 	const conversation = page.locator('[data-part="sessions"]');
@@ -4762,7 +4915,9 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	const home = navigation.getByRole('button', { name: '资源库', exact: true });
 	const slides = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides');
 	await home.click();
-	await slides.click();
+	const id = (await slides.getAttribute('data-artifact-workspace'))!.split(':')[1];
+	await navigation.getByRole('button', { name: '新建聊天', exact: true }).click();
+	await openCanvasLink(page, id);
 	const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { name: '工作室发布', selected: true, exact: true });
 	const view = header.getByRole('button', { name: '视图', exact: true });
 	await expect(view).toBeVisible();
@@ -4837,7 +4992,8 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await home.click();
 	await expect(sidePanel).toHaveCount(0);
 	await slides.click();
-	await expect(maximize).toBeVisible();
+	await expect(activeTab).toBeVisible();
+	await expect(page.locator('.ash-library-home')).toBeHidden();
 	await expect(conversation).toBeVisible();
 });
 
@@ -4856,7 +5012,6 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	const grid = page.locator('.ash-artifacts-work-grid');
 	const card = grid.locator('.ash-artifacts-card.slides');
 	const id = (await card.getAttribute('data-artifact-workspace'))!.split(':')[1];
-	const link = `ash://artifact/open/canvas/${id}?workspace=sessions`;
 	await card.click();
 	await expect(activeTab).toHaveAccessibleName('Studio launch');
 	await expect(header.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
@@ -4877,12 +5032,8 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	const pin = sidebar.getByRole('button', { name: 'Release deck', exact: true });
 	await expect(pin).toBeVisible();
 	await expect(pin.locator('.ash-icon-slides')).toHaveCSS('color', await activeTab.locator('[data-ash-icon-id="slides"]').evaluate(icon => getComputedStyle(icon).color));
-	await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
-	const composer = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
-	await composer.focus();
-	await page.keyboard.insertText(link);
-	const linkText = page.locator('[data-part="sessions"] .stanza-editor').getByText('ash://artifact/open/', { exact: false });
-	await linkText.click({ modifiers: ['ControlOrMeta'], position: { x: 12, y: 8 } });
+	await sidebar.getByRole('button', { name: 'New Chat', exact: true }).click();
+	await openCanvasLink(page, id);
 	await expect(activeTab).toHaveAccessibleName('Release deck');
 	const workspace = page.locator('[data-artifact-mode="slides"]:visible');
 	const pages = workspace.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');

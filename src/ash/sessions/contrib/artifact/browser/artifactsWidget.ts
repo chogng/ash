@@ -1,11 +1,11 @@
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { getWindow, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -45,6 +45,7 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	private visible = false;
 	private readonly artifactsDomNode: HTMLElement;
 	private readonly cardStore = this._register(new DisposableStore());
+	private readonly cardPress = this._register(new MutableDisposable());
 	private readonly cardWidgets: ArtifactCardWidget[] = [];
 	private readonly observePreview: ArtifactCardWidgetOptions['observe'];
 	private resultsDirty = true;
@@ -97,13 +98,29 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		this.creation = this._register(instantiation.createInstance(NewArtifactWidget, actions, this.cardActions.folders));
 		this._register(this.artifactSearch.onDidChange(() => this.renderArtifacts()));
 		content.append(this.creation.domNode, this.artifactsDomNode);
+		// Blurring the adjacent editor can autosave and reorder cards before the click lands.
+		this._register(addDisposableListener(this.artifactsDomNode, 'pointerdown', event => {
+			if (event.button !== 0 || !event.isPrimary) return;
+			const owner = getWindow(this.artifactsDomNode);
+			const listeners = this.cardPress.value = new DisposableStore();
+			const release = () => {
+				this.cardPress.value = scheduleAtNextAnimationFrame(owner, () => {
+					this.cardPress.clear();
+					if (this.resultsDirty) this.renderArtifacts();
+				});
+			};
+			listeners.add(addDisposableListener(owner, 'pointerup', release, true));
+			listeners.add(addDisposableListener(owner, 'pointercancel', release, true));
+			listeners.add(addDisposableListener(owner, 'blur', release));
+		}, true));
 		this._register(autorun(reader => {
 			this.catalog.cards.read(reader);
 			for (const source of this.catalog.sources) {
 				source.isRestoring?.read(reader);
 				source.error?.read(reader);
 			}
-			this.renderArtifacts();
+			if (this.cardPress.value) this.resultsDirty = true;
+			else this.renderArtifacts();
 		}));
 	}
 
@@ -316,6 +333,7 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		if (this.visible === visible) return;
 		this.visible = visible;
 		if (!visible) {
+			this.cardPress.clear();
 			this.dateTimer.cancel();
 			this.creation.hide();
 			this.toolbar.hide();
@@ -338,7 +356,7 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	}
 
 	public getAccessibilityHelp(): string {
-		return localize('sessions.artifacts.catalogHelp', 'In Artifacts, open New to choose a type, create a folder, or hide or show creation shortcuts. Searching, filtering or opening a folder temporarily hides the shortcuts. When the row overflows, Scroll left and Scroll right reveal more cards. Press Enter on a creation card to select its type in New Chat. The editor opens when the first content is saved. Press Enter on a generated artifact to return to the chat that created it. Open its file from that chat. Other saved work opens in its editor. Search filters by title or folder name. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner, Type and Folder filters combine with search. Reset filters restores the defaults. Hover or focus a saved card to reveal More actions, or press Shift+F10. Move to searches or creates a folder. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Choose Grid view or List view to change how artifacts appear.');
+		return localize('sessions.artifacts.catalogHelp', 'In Artifacts, open New to choose a type, create a folder, or hide or show creation shortcuts. Searching, filtering or opening a folder temporarily hides the shortcuts. When the row overflows, Scroll left and Scroll right reveal more cards. Press Enter on a creation card to select its type in New Chat. The editor opens when the first content is saved. Press Enter on a saved artifact to open it in an editor tab. Search filters by title or folder name. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner, Type and Folder filters combine with search. Reset filters restores the defaults. Hover or focus a saved card to reveal More actions, or press Shift+F10. Move to searches or creates a folder. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Choose Grid view or List view to change how artifacts appear.');
 	}
 
 	public getAccessibleContent(): string {

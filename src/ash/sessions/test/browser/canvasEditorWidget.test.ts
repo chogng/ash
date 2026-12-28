@@ -3593,11 +3593,12 @@ test('Canvas working copies resolve by resource and survive a page hide without 
 
 test('Artifact fixtures restore as ordinary editable documents and never overwrite edits or deleted work', async () => {
 	using fixture = new AutoSaveFixture();
-	const { prepareArtifactFixtures } = await import('./fixtures/artifactExamples.contribution.js');
+	const { prepareArtifactFixtures, fixtureDraftIds } = await import('./fixtures/artifactExamples.contribution.js');
 	const profile = fixture.child.get(IUserDataProfileService).currentProfile.location;
 	const home = getArtifactDraftHome(profile);
-	await fixture.files.createDirectory(home);
-	const existing = home.joinPathSegment('studio-launch.docx');
+	const docsFolder = home.joinPathSegment('docs').joinPathSegment(fixtureDraftIds.docs);
+	await fixture.files.createDirectory(docsFolder);
+	const existing = docsFolder.joinPathSegment('studio-launch.docx');
 	const { createDocsPackage } = await import('../../contrib/docs/browser/docsWriter.js');
 	const content = createDocsPackage('# Edited launch brief\n\nExisting Docs edits\n', browser.window.document);
 	await fixture.files.writeFileBytes(existing, content);

@@ -16,7 +16,8 @@ import { IEditorPart } from '../../../../../workbench/browser/parts/editor/edito
 import { IEditorPartsService } from '../../../../../workbench/browser/parts/editor/editorParts.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
-import { DialogsModel, IDialogsModel } from '../../../../../workbench/common/dialogs.js';
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { DialogService } from '../../../../../workbench/services/dialogs/common/dialogService.js';
 import type { BrowserEditorInput } from '../../../../../workbench/contrib/browserView/common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService } from '../../../../../workbench/contrib/browserView/common/browserView.js';
 import { BrowserViewWorkbenchService } from '../../../../../workbench/contrib/browserView/electron-browser/browserViewWorkbenchService.js';
@@ -567,7 +568,7 @@ function fixture() {
 		isWorkingSetGroup: (id: number) => id === f.codeGroupId,
 		resolveBrowserEditorTarget: () => ({ groupId: group(f.codeGroupId).id }),
 	} as unknown as IEditorPart;
-	const dialogs = resources.add(new DialogsModel());
+	const dialogs = resources.add(new DialogService());
 	const configuration = resources.add(new InMemoryConfigurationService());
 	const services = resources.add(new InstantiationService(new ServiceCollection(
 		[IConfigurationService, configuration],
@@ -582,7 +583,7 @@ function fixture() {
 		[IFileService, { readFileBytes: async () => { throw new Error('No test file configured'); } } as unknown as IFileService], [IBrowserViewService, pages], [IEditorService, editors], [IEditorPart, editorPart], [IEditorPartsService, editorPart as IEditorPartsService], [IContextKeyService, {
 			getValue: (key: string) => key === AgentWindowModeContext.key ? f.mode : undefined,
 			createKey: () => ({ set: () => { }, reset: () => { } }),
-		} as unknown as IContextKeyService], [IDialogsModel, dialogs],
+		} as unknown as IContextKeyService], [IDialogService, dialogs],
 		[ITelemetryService, new NullTelemetryServiceShape()], [ILogService, new NullLoggerService()],
 		[ISessionsProvidersService, { getProvider: () => f.providerWorkspace ? { currentWorkspace: () => f.providerWorkspace } : undefined } as unknown as ISessionsProvidersService],
 		[IAgentHostConnectionsService, { _serviceBrand: undefined, onDidChangeConnections: Event.None, connections: [], resolveConnection: () => undefined } as unknown as IAgentHostConnectionsService], [ISessionsManagementService, management], [ISessionsService, sessions],

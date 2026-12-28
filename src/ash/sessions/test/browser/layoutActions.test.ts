@@ -1,3 +1,4 @@
+import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { testSessionPanes } from './testSessionPanes.js';
 import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { registerSideChatAction } from '../../contrib/chat/browser/sideChatActions.js';
@@ -5,7 +6,6 @@ import { BaseLayoutController } from '../../contrib/layout/browser/baseSessionLa
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
-import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
 import { EditorParts } from '../../browser/parts/editorParts.js';
 import { createDesktopEditorTestServices } from './desktopEditorTestServices.js';
 import { createTestEditorServices, createTestComponentServices, registerTestComponentServices } from '../../../workbench/test/common/testEditorServices.js';
@@ -137,7 +137,7 @@ test('Sessions layout commands resolve the current window and release its contex
 		}('test.retainedLayout', editorServices.get(IThemeService), editorServices.get(IStorageService)),
 	});
 	const hosts = resources.add(createDesktopEditorTestServices(editorServices, { registry }, browser.window.document));
-	parts.set('editor', hosts.area);
+	parts.set('editor', hosts.mainPart);
 	using layout = createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1_200, 800) });
 	IsSessionsWindowContext.bindTo(contextKeys).set(true);
 	services.registerInstance(IContextKeyService, contextKeys);
@@ -270,9 +270,9 @@ test('Sessions layout commands resolve the current window and release its contex
 		assert.deepEqual(state(), [['Hide sidebar', 'Hide sidebar', true, true], ['Back', 'Back', true, undefined], ['Forward', 'Forward', false, undefined]]);
 		assert.equal(terminalAction()?.enabled, true);
 		const input = { resource: URI.file('/fixture/retained.md'), editorId: 'test.retainedLayout' };
-		const pageGroupId = hosts.editor.pageGroupId;
-		hosts.editor.setGroupVisible(pageGroupId, true);
-		await hosts.editor.openEditor(input, { pinned: true }, { groupId: pageGroupId });
+		hosts.editor.mainPart.retainPage(input);
+		hosts.editor.setDocumentGroupsVisible(false);
+		await hosts.editor.openEditor(input, { pinned: true });
 		const group = hosts.editor.activeGroup;
 		layout.showPart('editor');
 		layout.setPartAvailable('sessions', false);
@@ -305,9 +305,9 @@ test('Sessions layout commands resolve the current window and release its contex
 		assert.equal(partActions()[0]!.tooltip, 'Expand');
 		assert.equal(group.activeInput, input);
 
-		hosts.editor.setGroupVisible(pageGroupId, false);
+		hosts.editor.setDocumentGroupsVisible(true);
 		const browserInput = { resource: URI.parse('ash-browser:/retained-reference'), editorId: 'test.retainedLayout' };
-		const browserGroup = hosts.tools.get('browser')!.createHiddenGroup();
+		const browserGroup = hosts.editor.activeGroup;
 		await hosts.editor.openEditor(browserInput, { pinned: true }, { groupId: browserGroup.id });
 		SessionsEditorPageHasConversationContext.bindTo(contextKeys).set(false);
 		assert.deepEqual(fileTools(), []);
@@ -317,8 +317,8 @@ test('Sessions layout commands resolve the current window and release its contex
 		await commands.executeCommand('sessions.closeEditorPart', { groupId: browserGroup.id });
 		assert.equal(hosts.editor.isGroupVisible(browserGroup.id), true);
 		assert.equal(layout.isPartVisible('editor'), true);
-		assert.deepEqual(group.inputs, [input]);
-		assert.deepEqual(browserGroup.inputs, [browserInput]);
+		assert.equal(browserGroup, group);
+		assert.deepEqual(hosts.editor.documentInputs, [browserInput]);
 
 		await browserGroup.closeEditor(browserInput);
 		await new Promise<void>(resolve => queueMicrotask(resolve));
@@ -348,16 +348,13 @@ for (const hidden of [false, true]) {
 		await editor.openEditor(stale, { pinned: true });
 		const destination = editor.activeGroup;
 		const document = { resource: URI.file('/fixture/notes.txt'), editorId: 'test.document' };
-		await editor.openEditor(document, { pinned: true, inactive: true });
-		const documentGroup = editor.groups.find(group => group.inputs.includes(document))!;
+		const documentGroup = editor.addGroup(destination, GroupDirection.DOWN);
+		await editor.openEditor(document, { pinned: true }, { groupId: documentGroup.id });
 		editor.setGroupVisible(documentGroup.id, true);
 		const otherInstance = fixture.addInstance(URI.parse('vscode-terminal:/other-session/1'));
 		const otherSession = new TerminalEditorInput(otherInstance.resource!, otherInstance);
-		{
-			using otherScope = editor.setGroupScope(id => id !== destination.id);
-			await editor.openEditor(otherSession, { pinned: true });
-		}
-		const otherGroup = editor.activeGroup;
+		const otherGroup = editor.addGroup(destination, GroupDirection.RIGHT);
+		await editor.openEditor(otherSession, { pinned: true }, { groupId: otherGroup.id });
 		owner.add(editor.setGroupScope(id => id !== otherGroup.id));
 		editor.setGroupVisible(otherGroup.id, false);
 		editor.activateGroup(destination.id);
@@ -503,7 +500,9 @@ test('Sessions terminal toggle opens a fresh shell when the previous session own
 	const input = new TerminalEditorInput(previous.resource!, previous);
 	await fixture.editor.openEditor(input, { pinned: true });
 	const group = fixture.editor.activeGroup;
-	owner.add(fixture.editor.setGroupScope(id => id !== group.id));
+	const current = fixture.editor.addGroup(group, GroupDirection.RIGHT);
+	fixture.editor.activateGroup(current.id);
+	owner.add(fixture.editor.setGroupScope(id => id === current.id));
 	fixture.editor.setGroupVisible(group.id, false);
 
 	await fixture.commands.executeCommand('ash.sessions.togglePanel');
@@ -581,7 +580,7 @@ function terminalLayoutFixture(owner: DisposableStore, options: {
 	}
 	const hosts = owner.add(createDesktopEditorTestServices(services, { registry }, browser.window.document));
 	const editor = hosts.editor;
-	const parts = new Map<SessionsPartId, Part>(sessionsPartIds.map(id => [id, id === 'editor' ? hosts.area : owner.add(new TestPart(browser.window.document.body, id))]));
+	const parts = new Map<SessionsPartId, Part>(sessionsPartIds.map(id => [id, id === 'editor' ? hosts.mainPart : owner.add(new TestPart(browser.window.document.body, id))]));
 	const layout = owner.add(createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1200, 800) }));
 	const contextKeys = owner.add(new ContextKeyService());
 	contextKeys.setContext('sessions.desktopCode', true);

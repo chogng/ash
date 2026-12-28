@@ -1,50 +1,42 @@
 import { addDisposableListener, getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { ByteSize } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/download.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ImageViewer } from '../../../../workbench/contrib/mediaPreview/browser/imageViewer.js';
 import { imagePreviewFormatName } from '../../../../workbench/contrib/mediaPreview/common/mediaPreview.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import type { SavedAsset } from './assetLibraryService.js';
-import './media/assetImagePreviewDialog.css';
 
 type SavedImageAsset = Extract<SavedAsset, { kind: 'image'; }>;
 
-/** Browse the images in the current result set without replacing the library or its scroll position. */
-export class AssetImagePreviewDialog extends Disposable {
-	private readonly dialog: Dialog;
+/** An image tab owns its viewer, zoom state and object URL for the lifetime of its pane. */
+export class AssetImagePreview extends Disposable {
 	private readonly viewer: ImageViewer;
-	private readonly source = this._register(new MutableDisposable());
 	private readonly metadata: HTMLElement;
 	private readonly feedback: HTMLElement;
-	private readonly position: HTMLElement;
 	private readonly scale: Button;
 	private readonly chat: Button;
 	private readonly controls: readonly Button[];
 
 	constructor(
 		private readonly owner: HTMLElement,
-		private readonly images: readonly SavedImageAsset[],
-		private index: number,
+		private image: SavedImageAsset,
+		imageIds: readonly string[],
+		navigate: (id: string) => Promise<void>,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@ILayoutService layoutService: ILayoutService,
 		@IHostService host: IHostService,
 		@ISessionsService private readonly sessions: ISessionsService,
 	) {
 		super();
-		const container = layoutService.getContainer(getWindow(owner));
 		const doc = owner.ownerDocument;
 		const details = h(doc, 'div', { className: 'ash-asset-image-details' });
 		this.metadata = h(doc, 'span');
@@ -56,28 +48,23 @@ export class AssetImagePreviewDialog extends Disposable {
 		const navigation = h(doc, 'div', { className: 'ash-asset-image-navigation' });
 		const zoom = h(doc, 'div', { className: 'ash-asset-image-zoom' });
 		const actions = h(doc, 'div', { className: 'ash-asset-image-actions' });
-		this.dialog = this._register(new Dialog(container, images[index].title, [], createWorkbenchDialogOptions({
-			layout: 'form', extraClasses: ['ash-asset-image-preview-dialog'], closeOnBackdropClick: true, disableDefaultAction: true,
-			renderBody: body => body.append(details, stage),
-			renderFooter: footer => footer.append(navigation, zoom, actions),
-		}, host)));
+		const footer = h(doc, 'div', { className: 'ash-asset-image-footer' });
+		footer.append(navigation, zoom, actions);
+		owner.append(details, stage, footer);
 
-		this.position = h(doc, 'span', { attributes: { role: 'status' } });
-		if (images.length > 1) {
-			const move = (step: number) => {
-				this.index = (this.index + step + this.images.length) % this.images.length;
-				void this.load();
-			};
+		const index = imageIds.indexOf(image.id);
+		if (index !== -1 && imageIds.length > 1) {
+			const move = (step: number) => navigate(imageIds[(index + step + imageIds.length) % imageIds.length]!);
 			this.createButton(navigation, Lxicon.chevronLeft, localize('sessions.assets.previousImage', 'Previous image'), () => move(-1));
-			navigation.append(this.position);
+			const position = h(doc, 'span', { attributes: { role: 'status' } });
+			position.textContent = `${index + 1} / ${imageIds.length}`;
+			navigation.append(position);
 			this.createButton(navigation, Lxicon.chevronRight, localize('sessions.assets.nextImage', 'Next image'), () => move(1));
-			this._register(addDisposableListener(this.dialog.domNode, 'keydown', event => {
+			this._register(addDisposableListener(owner, 'keydown', event => {
 				if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
 				stopEvent(event);
-				// The focused action may be disabled or hidden while the next image loads.
-				this.viewer.domNode.focus({ preventScroll: true });
-				move(event.key === 'ArrowLeft' ? -1 : 1);
+				void move(event.key === 'ArrowLeft' ? -1 : 1).catch(error => this.feedback.textContent = toErrorMessage(error));
 			}));
 		}
 
@@ -96,35 +83,33 @@ export class AssetImagePreviewDialog extends Disposable {
 		const zoomIn = this.createButton(zoom, Lxicon.add, localize('media.image.zoomIn', 'Zoom in'), () => this.viewer.zoomIn());
 		const fit = this.createButton(zoom, Lxicon.screenFull, localize('media.image.fit', 'Fit to window'), () => this.viewer.setScale('fit'));
 		this.chat = this.createButton(actions, Lxicon.chatSession, localize('sessions.assets.source', 'Open source chat'), async () => {
-			const origin = this.images[this.index].origin;
-			if (origin) {
-				await this.sessions.openSession(origin.sessionId, origin.threadId);
-				await this.dialog.requestClose();
-			}
+			const origin = this.image.origin;
+			if (origin) await this.sessions.openSession(origin.sessionId, origin.threadId);
 		});
 		const copy = this.createButton(actions, Lxicon.copy, localize('media.image.copy', 'Copy image'), async () => {
-			const image = this.images[this.index];
 			await this.viewer.copyImage();
-			if (this.images[this.index] === image) this.feedback.textContent = localize('sessions.assets.imageCopied', 'Image copied');
+			if (!this.isDisposed) this.feedback.textContent = localize('sessions.assets.imageCopied', 'Image copied');
 		});
 		this._register(this.viewer.onDidFailCopy(error => this.feedback.textContent = toErrorMessage(error)));
 		this.createButton(actions, Lxicon.download, localize('media.image.save', 'Save image'), () => {
-			const { title, blob } = this.images[this.index];
+			const { title, blob } = this.image;
 			return this.instantiation.invokeFunction(saveResourceAs, blob, resourceFileName(title, blob.type), doc);
 		});
 		const open = host.openImage?.bind(host);
 		if (open) {
 			this.createButton(actions, Lxicon.openInProduct, localize('sessions.assets.openImage', 'Open in default app'), async () => {
-				await open(new Uint8Array(await this.images[this.index].blob.arrayBuffer()));
+				await open(new Uint8Array(await this.image.blob.arrayBuffer()));
 			});
 		}
 		this.controls = [zoomOut, this.scale, zoomIn, fit, copy];
 	}
 
-	public async show(): Promise<void> {
-		const closed = this.dialog.show();
-		void this.load();
-		await closed;
+	public focus(): void { this.viewer.domNode.focus({ preventScroll: true }); }
+
+	public setTitle(title: string): void {
+		if (this.image.title === title) return;
+		this.image = { ...this.image, title };
+		this.viewer.imageDomNode.alt = title;
 	}
 
 	private createButton(parent: HTMLElement, icon: Icon, label: string, run: () => void | Promise<void>): Button {
@@ -140,21 +125,17 @@ export class AssetImagePreviewDialog extends Disposable {
 		return control;
 	}
 
-	private async load(): Promise<void> {
-		const { title, blob, mediaType, width, height, origin } = this.images[this.index];
-		this.dialog.updateMessage(title);
-		this.position.textContent = `${this.index + 1} / ${this.images.length}`;
+	public async load(): Promise<void> {
+		const { title, blob, mediaType, width, height, origin } = this.image;
 		this.metadata.textContent = `${imagePreviewFormatName(mediaType)} · ${width} × ${height} · ${ByteSize.formatSize(blob.size)}`;
 		this.chat.hidden = !origin;
 		this.feedback.textContent = '';
-		// Clear the previous pixels and copy source together before publishing the new URL.
-		this.viewer.clear();
 		for (const control of this.controls) control.enabled = false;
 		this.scale.label = '…';
 		this.scale.element.removeAttribute('aria-description');
 		try {
 			const { url, registration } = createObjectUrl(getWindow(this.owner), blob);
-			this.source.value = registration;
+			this._register(registration);
 			const ready = await this.viewer.setSource(url.href, {
 				alt: title, data: { mimeType: mediaType, read: async () => new Uint8Array(await blob.arrayBuffer()) },
 			});

@@ -119,7 +119,7 @@ registerAction2(class CloseEditorPartAction extends Action2 {
 		if (!contextKeys.getValue(IsSessionsWindowContext.key) || !contextKeys.getValue(SessionsEditorPageHasConversationContext.key)) return;
 		const layout = accessor.get(IAgentWorkbenchLayoutService);
 		const editor = accessor.get(IEditorPartsService) as EditorParts;
-		if (!editor.area.hasProductPage || !layout.isPartVisible('editor')) return;
+		if (!editor.mainPart.hasProductPage || !layout.isPartVisible('editor')) return;
 		layout.hidePart('editor');
 		layout.focus();
 	}

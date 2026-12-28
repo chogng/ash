@@ -82,7 +82,7 @@
 	.ash-workbench-sessions
 	.ash-inherit-window-scene,
 .ash-sessions-window.ash-has-scene
-	.ash-workbench-editor.ash-desktop-editor-area,
+	.ash-workbench-editor.ash-desktop-editor,
 .ash-sessions-window.ash-has-scene .ash-workbench-editor.ash-code-editor-groups,
 .ash-sessions-window.ash-has-scene
 	.ash-workbench-sidebar

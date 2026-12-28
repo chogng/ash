@@ -32,7 +32,7 @@ import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { ActivityBarItemContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ActivityBarItemContext, SessionsEntryDetailsContext, SessionsEditorToolContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { prepareArtifactCatalog, restoreArtifactMode } from './artifactWorkspaceOpener.js';
 import { registerArtifactCardActions } from './artifactCardActions.js';
@@ -92,7 +92,8 @@ for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
 for (const [order, kind] of chatCreationKinds.entries()) {
 	const addId = `sessions.artifacts.addToChat.${kind}`;
 	CommandsRegistry.register(addId, accessor => addArtifactToChat(accessor, kind));
-	MenusRegistry.appendMenuItem(Menus.AddArtifactToChat, {
+	MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+		when: SessionsEditorToolContext.isEqualTo('artifacts'),
 		command: { id: addId, title: getArtifactTitle(kind), icon: creationIcons[kind] },
 		group: 'navigation', order,
 	});
