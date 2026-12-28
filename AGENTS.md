@@ -10,6 +10,10 @@ When the user challenges your work, evaluate the feedback on its merits. If your
 - 测试和临时调试数据放在系统临时目录中。创建目录的脚本或 Agent 负责在成功、失败和中断后清理；需要保留的报告写到指定产物目录。
 - write docs in English.
 
+## References
+
+../vscode, ../zed
+
 ## Maintaining instructions
 
 - 每条规则和例外只维护一处，删除重复触发条件、文档索引和无约束的说明。
