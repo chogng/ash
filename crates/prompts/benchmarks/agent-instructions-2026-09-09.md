@@ -109,7 +109,7 @@ general.toml sha256:98bed24189700a9d836b2217f32e85f9d3cb3d5da234782d549cdcc00e91
 
 以下为 2026-09-09 的接入记录与实测结果，命令参数、包名与协议版本对应当时的 checkout。
 
-2026-09-09 的根 Role 接入记录使用协议主版本 2、Session/Thread/Turn capability version 4 和历史 schema 15，当时保留 schema 12–14 的读取支持。握手校验协议版本，恢复时使用已保存的角色指令。当前接入见 [App Server 协议](../../app-server-protocol/README.md#agent-模式)。
+2026-09-09 的根 Role 接入记录使用协议主版本 2、Session/Thread/Turn capability version 4 和历史 schema 15，当时保留 schema 12–14 的读取支持。握手校验协议版本，恢复时使用已保存的角色指令。当前接入见 [App Server 协议](../../app-server-protocol/README.md#agent-任务命令)。
 
 TUI 的自动 Issue 标签注入和仅服务旧流程的编辑器绑定已退场；首 Turn 直接携带完整 URL。`/pr` 也通过普通 Agent 提交路径执行。浏览刷新编辑类型集中在 `crates/tui/src/config.rs`。
 

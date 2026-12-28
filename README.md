@@ -7,7 +7,7 @@ desktop app. Use the editor to work directly on your project, or open the Agents
 window to give a task its own conversation. Prefer the terminal? Ash Code lets
 you work with agents from the command line.
 
-[User guide](https://github.com/chogng/ash-docs) · [Get started](#getting-started) · [Development](docs/README.md)
+[User guide](https://chogng.github.io/ash-docs/) · [Get started](#getting-started) · [Development](docs/README.md)
 
 ## What you can do
 
@@ -56,8 +56,9 @@ On macOS, Ash supports Apple Silicon (ARM64) only. Intel Macs are not supported.
    run the relevant tests, and explain what changed.
    ```
 
-The [user guide](https://github.com/chogng/ash-docs) covers sessions, Skills,
-MCP servers, and permissions.
+The [user guide](https://chogng.github.io/ash-docs/) covers sessions, Skills,
+MCP servers, and permissions. To extend Ash, [choose an integration](https://chogng.github.io/ash-docs/docs/extensions/overview.html)
+or [build the SDK example](https://chogng.github.io/ash-docs/docs/extensions/sdk.html).
 
 ### Run from source
 

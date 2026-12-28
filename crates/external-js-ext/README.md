@@ -246,12 +246,8 @@ Executable, server, pipe and inline adapters use the same session owner. Parent
 lifecycle, console sharing and noDebug options are implemented; the remaining
 session options are compatibility gaps.
 
-The executable descriptor callback receives the prepared session's stable ID and
-canonical workspace-folder metadata. DebugSession is created before the
-factory callback; the same ID is used by later custom/start/end events. Its public
-identity is independent of the backend process handle. A failed factory retires the
-prepared session without spawning a process. The source configuration remains
-available for restart; extension inspection uses the resolved launch snapshot.
+[Workbench Debug](../../src/ash/workbench/contrib/debug/README.md#current-debug-capability-boundary)
+owns the prepared session ID, factory failure handling and restart configuration.
 
 Standard Debug descriptor factories accept `undefined` and `null` as an empty
 result. That result reaches the existing Debug owner as JSON `null`; it prevents

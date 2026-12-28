@@ -1,5 +1,7 @@
 # Artifacts
 
+[Library storage and publication](../../../../../docs/artifacts.md) covers catalog ownership, location changes and version recovery.
+
 [作品分区](browser/artifactsWidget.ts) 注册到[资源库](../library/README.md)，默认展示七张彩色新建卡片。右上角的“新建”菜单可以创建作品或文件夹，也可收起或显示新建快捷入口。页面会记住这个选择。搜索、筛选或进入文件夹时，页面会暂时隐藏快捷入口。
 
 Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/assetsWidget.ts)与[编辑器素材选择器](../assets/browser/assetPickerWidget.ts)由 [Assets](../assets/README.md) 提供。资源库负责标签入口和分区挂载，[编辑器入口](browser/artifactAssets.ts)将选择器绑定到当前作品。各编辑器处理素材插入。

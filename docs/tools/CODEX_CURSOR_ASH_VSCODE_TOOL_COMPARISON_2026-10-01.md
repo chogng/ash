@@ -1,6 +1,10 @@
-# Codex、Cursor、Ash、VS Code 工具对比
+# Tool comparison, 2026-10-01
 
-Cursor Agent、Ask、Plan、Debug、Multitask 的提示词原文与相关工具见 [模式专项文档](/Volumes/1t/ash/docs/tools/CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.md)（37 组生成结果，含 Ask 与 AskQuestion、工具与日志服务的区别）。
+This snapshot compares the revisions and installed bundles below. Paths under
+`app/` refer to the captured Cursor installation. The [Ash tool catalog](tool-catalog.md)
+tracks the current product.
+
+Cursor Agent、Ask、Plan、Debug、Multitask 的提示词原文与相关工具见 [模式专项文档](CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.md)（37 组生成结果，含 Ask 与 AskQuestion、工具与日志服务的区别）。
 
 核查日期：2026-10-01。比较对象是提供给 Agent 的工具，以及工具从注册、选择到执行的链路。Cursor 已更新为本机安装的 **3.23.12**，直接核查安装包中的协议、工具构造、执行路由和 MCP Provider 注册。
 
@@ -26,7 +30,7 @@ HEAD 用于定位仓库版本；本次读取的是工作区文件，可能包含
 - **协议证据**：安装包中定义了对应参数或结果分支；没有核实工具构造与执行路径的项，只记为协议存在。
 - **本次未确认**：没有核实对应模型工具入口，不能据此断言产品完全没有这个能力。
 
-Cursor 本机版本由 `Info.plist`、`package.json` 和 `product.json` 交叉确认；`product.json` 的构建时间是 `2026-10-01T04:41:16.627Z`。本次没有启动 Cursor、调用工具或读取账号会话。[安装包版本](/Applications/Cursor.app/Contents/Resources/app/package.json)、[构建信息](/Applications/Cursor.app/Contents/Resources/app/product.json)
+Cursor 本机版本由 `Info.plist`、`package.json` 和 `product.json` 交叉确认；`product.json` 的构建时间是 `2026-10-01T04:41:16.627Z`。本次没有启动 Cursor、调用工具或读取账号会话。安装包版本 (`app/package.json`)、构建信息 (`app/product.json`)
 
 旧生成 proto 和 2.6.20 工具地图不再作为当前目录依据。3.23.12 同时包含 `aiserver.v1.ClientSideToolV2` 和 `agent.v1.ToolCall` 两套协议，实际构造的工具还会按模型、模式、功能开关和动态工具配置变化。第 3.2 节分别列出这些证据，避免把协议分支数当成模型工具数。
 
@@ -61,7 +65,7 @@ Cursor 本机版本由 `Info.plist`、`package.json` 和 `product.json` 交叉�
 | MCP / 动态工具         | MCP 资源、模板、调用、动态工具、发现与延迟加载                                    | `GetMcpTools` / `CallMcpTool` 或 `GetDynamicTools` / `CallDynamicTool` 按配置装配；发现支持 RE2 pattern      | MCP、动态工具、扩展统一组合；大 MCP 目录另有搜索 / 调用入口            | 语言模型工具服务、扩展 API 与 MCP 工具贡献                                |
 | JavaScript 编排工具    | Code Mode：`exec` / `wait`，调用 `tools.*`                                        | 本次未确认跨全部工具的等价 Code Mode；`browser_cdp` 可请求浏览器 Runtime 域能力                              | Code Mode 运行时和目录接口已有                                         | `run_playwright_code` 是浏览器域能力；本次未确认跨全部工具的等价执行器    |
 
-主要源码入口：[Codex 注册链路](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:1091)、[Ash 本地工具](/Volumes/1t/ash/crates/app-server/src/local_tools/suite.rs:166)、[VS Code / Copilot 工具名称](/Volumes/1t/vscode/extensions/copilot/src/extension/tools/common/toolNames.ts:21)。Cursor 当前项采用[Agent 工具构造与装配](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-exec/dist/main.js)、[两套协议](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-resolver/dist/browser/main.js:27501)、[浏览器 Provider](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-browser-automation/dist/extension.js)、[桌面操作 Provider](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-computer-use/dist/extension.js)。
+主要源码入口：[Codex 注册链路](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L1091)、[Ash 本地工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/local_tools/suite.rs#L166)、[VS Code / Copilot 工具名称](https://github.com/microsoft/vscode/blob/e7bc1cca4bc2df92b5f21cfdb574e3b34315b042/extensions/copilot/src/extension/tools/common/toolNames.ts#L21)。Cursor 当前项采用Agent 工具构造与装配 (`app/extensions/cursor-agent-exec/dist/main.js`)、两套协议 (`app/extensions/cursor-resolver/dist/browser/main.js:27501`)、浏览器 Provider (`app/extensions/cursor-browser-automation/dist/extension.js`)、桌面操作 Provider (`app/extensions/cursor-computer-use/dist/extension.js`)。
 
 ## 3. 已核实的工具族与实现入口
 
@@ -69,19 +73,19 @@ Cursor 本机版本由 `Info.plist`、`package.json` 和 `product.json` 交叉�
 
 Codex 的工具来源至少包括 core handler、扩展、MCP、客户端动态工具和模型服务提供的工具。不能只统计 `handlers/` 文件，也不能把安装的所有 MCP 工具算成固定内置工具。
 
-| 工具族               | 已核实的名称 / 行为                                                                                                                           | 源码入口                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 命令、补丁、图片查看 | `exec_command`、`write_stdin`、`apply_patch`、`view_image`                                                                                    | [注册与条件](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:1091)        |
-| 计划与用户交互       | `update_plan`、`request_user_input`、`request_user_input_async`、`send_message_to_user_async`、权限请求                                       | [utility 注册](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:1149)      |
-| 时间与上下文         | 时间、sleep、等待环境、新上下文窗口、剩余上下文查询；由配置控制                                                                               | [utility 注册](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:1149)      |
-| 多 Agent V1          | `spawn_agent`、`send_input`、`resume_agent`、`wait_agent`、`close_agent`                                                                      | [协作注册](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:1293)          |
-| 多 Agent V2          | `spawn_agent`、`send_message`、`followup_task`、`wait_agent`、`interrupt_agent`、`list_agents`；命名空间和部分入口可配置                      | [协作注册](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:1293)          |
-| MCP 资源             | `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`                                                                      | [MCP resource 注册](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:1133) |
-| 发现与插件           | `tool_search`、可安装插件列表、请求插件安装                                                                                                   | [工具目录收尾](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:349)       |
-| Code Mode            | `exec` / `wait`，工具映射到 JavaScript 可调用名称                                                                                             | [Code Mode 装配](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:819)     |
-| Goal                 | `get_goal`、`create_goal`、`update_goal`                                                                                                      | [Goal 定义](/Volumes/1t/codex/codex-rs/ext/goal/src/spec.rs:9)                   |
-| History / Notes      | `history.list_windows/list_items/read_item/search_contents`；`notes.list_files_by_prefix/read_file/search_contents/append_to_file/write_file` | [历史与笔记工具](/Volumes/1t/codex/codex-rs/ext/history-notes/src/tools.rs:72)   |
-| 其他扩展             | Memories、Skills、消息板、Web、图像生成等；是否安装与可用由宿主和步骤配置决定                                                                 | [每步骤扩展工具装配](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:330) |
+| 工具族               | 已核实的名称 / 行为                                                                                                                           | 源码入口                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 命令、补丁、图片查看 | `exec_command`、`write_stdin`、`apply_patch`、`view_image`                                                                                    | [注册与条件](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L1091)        |
+| 计划与用户交互       | `update_plan`、`request_user_input`、`request_user_input_async`、`send_message_to_user_async`、权限请求                                       | [utility 注册](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L1149)      |
+| 时间与上下文         | 时间、sleep、等待环境、新上下文窗口、剩余上下文查询；由配置控制                                                                               | [utility 注册](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L1149)      |
+| 多 Agent V1          | `spawn_agent`、`send_input`、`resume_agent`、`wait_agent`、`close_agent`                                                                      | [协作注册](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L1293)          |
+| 多 Agent V2          | `spawn_agent`、`send_message`、`followup_task`、`wait_agent`、`interrupt_agent`、`list_agents`；命名空间和部分入口可配置                      | [协作注册](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L1293)          |
+| MCP 资源             | `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource`                                                                      | [MCP resource 注册](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L1133) |
+| 发现与插件           | `tool_search`、可安装插件列表、请求插件安装                                                                                                   | [工具目录收尾](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L349)       |
+| Code Mode            | `exec` / `wait`，工具映射到 JavaScript 可调用名称                                                                                             | [Code Mode 装配](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L819)     |
+| Goal                 | `get_goal`、`create_goal`、`update_goal`                                                                                                      | [Goal 定义](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/ext/goal/src/spec.rs#L9)                   |
+| History / Notes      | `history.list_windows/list_items/read_item/search_contents`；`notes.list_files_by_prefix/read_file/search_contents/append_to_file/write_file` | [历史与笔记工具](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/ext/history-notes/src/tools.rs#L72)   |
+| 其他扩展             | Memories、Skills、消息板、Web、图像生成等；是否安装与可用由宿主和步骤配置决定                                                                 | [每步骤扩展工具装配](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L330) |
 
 `notes.read_file` 读取的是任务笔记，不能因为名字中有 `read_file` 就把它算成工作区文件读取工具。
 
@@ -89,11 +93,11 @@ Codex 的工具来源至少包括 core handler、扩展、MCP、客户端动态�
 
 当前安装包同时包含历史客户端协议、Agent 工具定义、本地执行扩展、Agent Host、私有推理运行时，以及浏览器 / computer-use MCP Provider。因此不能继续只用“服务端下发 V2 调用、客户端执行”描述全部路径。
 
-`cursor-agent-host` 的 manifest 声明它承载 Agent 编排，`cursor-local-agent-runtime` 声明它在工作区 extension host 之外承载 Private Inference；安装包中确实有对应实现。这证明本机存在这些组成部分，不证明所有模型都在本地推理，也不证明当前账号启用了私有推理。[Agent Host](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-host/package.json)、[私有推理运行时](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-local-agent-runtime/package.json)
+`cursor-agent-host` 的 manifest 声明它承载 Agent 编排，`cursor-local-agent-runtime` 声明它在工作区 extension host 之外承载 Private Inference；安装包中确实有对应实现。这证明本机存在这些组成部分，不证明所有模型都在本地推理，也不证明当前账号启用了私有推理。Agent Host (`app/extensions/cursor-agent-host/package.json`)、私有推理运行时 (`app/extensions/cursor-local-agent-runtime/package.json`)
 
 #### 全部静态工具定义与输出的提取结果
 
-后续已把 READ 专项扩展到全部静态工具：[完整定义与输出说明](/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.md)、[完整 JSON](/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json)。JSON 保留名称 / 描述 / 参数构造、原始执行与 render、作用域依赖、Provider 分发，以及两代调用协议。动态表达式没有替换成猜测的固定定义。
+后续已把 READ 专项扩展到全部静态工具：[完整定义与输出说明](CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.md)、[完整 JSON](CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json)。JSON 保留名称 / 描述 / 参数构造、原始执行与 render、作用域依赖、Provider 分发，以及两代调用协议。动态表达式没有替换成猜测的固定定义。
 
 三个 Agent bundle 共 158 个工具工厂调用点，按内部标识合并为 53 类；其中包含跨 bundle 重复、测试与特定配置变体，不能称为默认可用 53 个工具。Agent Host 另外包含 `SEND_FINAL_SUMMARY`（`sendFinalSummary`）和 `COMMUNICATE_UPDATE`（`UpdateCurrentStep`），前面只查 agent-exec 时未列出，本次已补齐。浏览器仍为 16 个定义 / 路由；computer-use 定位到 19 个描述符构造点，并按三组平台 / scope 条件展开，是否提供仍由 gate 控制。
 
@@ -109,7 +113,7 @@ Codex 的工具来源至少包括 core handler、扩展、MCP、客户端动态�
 | browser automation Provider        | 16 个工具定义，16 个匹配的调用路由   | 是本机这一个 Provider 的静态提供列表，仍会受上层启用和策略影响                  |
 | computer-use Provider              | 按平台、模式和 gate 构造 descriptors | 不能把 bundle 中所有 `computer_*` 字符串都算作 macOS 当前可用工具               |
 
-来源：[V2 枚举](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-resolver/dist/browser/main.js:45440)、[V2 参数](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-resolver/dist/browser/main.js:45672)、[Agent 调用协议](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-resolver/dist/browser/main.js:27501)。
+来源：V2 枚举 (`app/extensions/cursor-resolver/dist/browser/main.js:45440`)、V2 参数 (`app/extensions/cursor-resolver/dist/browser/main.js:45672`)、Agent 调用协议 (`app/extensions/cursor-resolver/dist/browser/main.js:27501`)。
 
 #### 有工具构造或执行代码的能力
 
@@ -133,7 +137,7 @@ Codex 的工具来源至少包括 core handler、扩展、MCP、客户端动态�
 | 工具发现             | `GetMcpTools` / `CallMcpTool`，或配置选择的 `GetDynamicTools` / `CallDynamicTool`；发现可按 server / namespace / toolName / RE2 pattern 查询                         |
 | Pi 工具变体          | `pi_read`、`pi_bash`、`pi_edit`、`pi_write`、`pi_grep`、`pi_find`、`pi_ls` 有构造；它们是另一套工具契约，不代表所有模型同时启用                                      |
 
-这张表来自 [cursor-agent-exec bundle](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-exec/dist/main.js) 的工具构造、执行函数和最终装配路径。仅做静态核查，没有实际调用这些工具。
+这张表来自 cursor-agent-exec bundle (`app/extensions/cursor-agent-exec/dist/main.js`) 的工具构造、执行函数和最终装配路径。仅做静态核查，没有实际调用这些工具。
 
 其他新增分支目前保守记为**协议存在**：`get_agent_status`、`send_to_agent`、`read_agent_transcript`、`create_agent`、`stop_agent`、`write_canvas`、`read_canvas`、`generate_video`。虽然安装包中有协议和序列化代码，本次没有核实它们各自的本地执行闭环，不能因为 `case` 字符串存在就记为实现完成。
 
@@ -167,11 +171,11 @@ READ 工具工厂
 
 执行与结果处理代码包括：文件不存在 / 权限拒绝等错误结果；文本分段与行号格式；图片 MIME 与图像内容返回；PDF 文本转换；大内容处理；记录已读取路径。在读取结果中，它还会附带匹配的 Cursor rules 内容和相关 skills 的路径 / 描述，并做去重。因此 READ 不只是一个 `readFile()` 包装。
 
-以上证据来自本机 Cursor 3.23.12 的 [cursor-agent-exec bundle](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-exec/dist/main.js)，可搜索 `function Wfe`、`const Hfe` 与 `a$("READ"`。这些短函数名由打包压缩生成，后续版本可能改变。表格证明安装包能构造这些变体；某次请求究竟暴露哪一个名称，还要看该请求最终配置与工具列表。不同名称不能重复统计为多份读取能力，也不能仅凭内部 `READ` 键就认为所有变体契约完全相同。
+以上证据来自本机 Cursor 3.23.12 的 cursor-agent-exec bundle (`app/extensions/cursor-agent-exec/dist/main.js`)，可搜索 `function Wfe`、`const Hfe` 与 `a$("READ"`。这些短函数名由打包压缩生成，后续版本可能改变。表格证明安装包能构造这些变体；某次请求究竟暴露哪一个名称，还要看该请求最终配置与工具列表。不同名称不能重复统计为多份读取能力，也不能仅凭内部 `READ` 键就认为所有变体契约完全相同。
 
 #### READ 的具体定义与输出
 
-完整提取结果保存在 [READ 定义与输出 JSON](/Volumes/1t/ash/docs/tools/CURSOR_READ_TOOL_DEFINITIONS_2026-10-01.json)：包含 7 种 `promptVersion` 的基础定义、1 组 ViewImage 配置和 2 组开关组合，共 10 组配置示例；另有 9 个协议消息定义、8 组输出 fixture 和原始代码片段。这不是 10 个独立工具，也不是某次会话实际下发的完整 catalog。
+完整提取结果保存在 [READ 定义与输出 JSON](CURSOR_READ_TOOL_DEFINITIONS_2026-10-01.json)：包含 7 种 `promptVersion` 的基础定义、1 组 ViewImage 配置和 2 组开关组合，共 10 组配置示例；另有 9 个协议消息定义、8 组输出 fixture 和原始代码片段。这不是 10 个独立工具，也不是某次会话实际下发的完整 catalog。
 
 提取方法：从本机 bundle 取出原始描述函数、结果渲染函数和行号格式函数，在隔离环境中用指定配置及测试数据运行；没有启动整个 bundle，也没有调用 Cursor 的文件读取服务。下方 JSON Schema 是根据 Zod 构造代码整理的等价可读表示，不是从模型请求中抓到的 wire schema。原始参数构造代码也保存在 JSON 中，供核对自定义校验和转换。
 
@@ -218,7 +222,7 @@ READ 工具工厂
 | 工具成功值 `ReadToolSuccess` | `content` / `data` / `data_blob_id` / `content_blob_id`，以及 `is_empty`、`exceeded_limit`、`total_lines`、`file_size`、`path`、`read_range`、`include_line_numbers`、相关规则字段 | 供后续渲染、记录和传输使用                         |
 | 返回模型的内容               | `content` 数组与 `isError`                                                                                                                                                         | 文本或图片内容；不是把整个成功值 JSON 直接返回模型 |
 
-来源：[服务读取协议](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-resolver/dist/browser/main.js:58907)、[工具读取协议](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-resolver/dist/browser/main.js:31202)。上表沿用 protobuf 字段名；JavaScript 对象使用 `totalLines`、`readRange` 等字段名。
+来源：服务读取协议 (`app/extensions/cursor-resolver/dist/browser/main.js:58907`)、工具读取协议 (`app/extensions/cursor-resolver/dist/browser/main.js:31202`)。上表沿用 protobuf 字段名；JavaScript 对象使用 `totalLines`、`readRange` 等字段名。
 
 **文本输出。** 以下输入为测试数据：文件共 200 行，此次取得第 100–101 行；开启普通行号格式。实际运行原始 renderer 得到：
 
@@ -302,7 +306,7 @@ browser_tabs           browser_cdp            browser_take_screenshot
 browser_lock
 ```
 
-这 16 个名称来自 `this.tools` 数组；`listOfferings()` 返回该数组，`callTool()` 有逐项匹配的路由，扩展启动时调用 `registerMcpProvider()`。这比扫描字符串更接近实际工具目录。[注册与路由](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-browser-automation/dist/extension.js)
+这 16 个名称来自 `this.tools` 数组；`listOfferings()` 返回该数组，`callTool()` 有逐项匹配的路由，扩展启动时调用 `registerMcpProvider()`。这比扫描字符串更接近实际工具目录。注册与路由 (`app/extensions/cursor-browser-automation/dist/extension.js`)
 
 与旧研究记录相比，需要做四个修正：
 
@@ -311,11 +315,11 @@ browser_lock
 - 鼠标坐标点击和按键有独立的 `browser_mouse_click_xy`、`browser_press_key`；锁定 / 解锁合为 `browser_lock` 的 action。
 - `browser_cpp_telemetry` 是 feature gate 名称，不是工具；扫描到 19 个带引号的 `browser_*` 名称不等于提供 19 个工具。
 
-历史 2.6.20 文档列出 33 个名称，只保留为历史参考，不再用于当前 Ash 浏览器差异判断。[历史工具地图](/Users/lance/Desktop/docs/research/cursor/CURSOR_2_6_20_TOOLS_MAP.md)
+历史 2.6.20 文档列出 33 个名称，只保留为历史参考，不再用于当前 Ash 浏览器差异判断。历史工具地图 (`docs/research/cursor/CURSOR_2_6_20_TOOLS_MAP.md`)
 
 #### computer-use：独立 MCP Provider 与平台条件
 
-本机 `cursor-computer-use` 扩展有 descriptors、参数校验、执行路由和 MCP 注册。其 Provider 在 `listOfferings()` 中根据平台、模式和 feature gates 生成目录。[Provider 实现](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-computer-use/dist/extension.js)
+本机 `cursor-computer-use` 扩展有 descriptors、参数校验、执行路由和 MCP 注册。其 Provider 在 `listOfferings()` 中根据平台、模式和 feature gates 生成目录。Provider 实现 (`app/extensions/cursor-computer-use/dist/extension.js`)
 
 | 工具组           | bundle 中核实的入口                                                                                                                            | 条件                                               |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -361,24 +365,24 @@ create_agent stop_agent get_pr_code_tour write_canvas read_canvas generate_video
 
 ### 3.3 Ash
 
-Ash 通过 App Server 组合 Environment、Dynamic、Extension、Host、Local、MCP 六类来源，登记工具定义、执行路由、来源和暴露方式。[组合代码](/Volumes/1t/ash/crates/app-server/src/tool_composition.rs:998)
+Ash 通过 App Server 组合 Environment、Dynamic、Extension、Host、Local、MCP 六类来源，登记工具定义、执行路由、来源和暴露方式。[组合代码](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L998)
 
-| 工具族           | 已核实的名称 / 行为                                                                                               | 源码入口                                                                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 本地文件与搜索   | `read_file`、`write_file`、`edit`、`grep`、`glob`                                                                 | [本地工具集](/Volumes/1t/ash/crates/app-server/src/local_tools/suite.rs:166)                                                                            |
-| 执行与补丁       | `shell-command` 执行器、`apply_patch`；同名 shell service 先标为 Hidden，再由执行器贡献替换，最终暴露以执行器为准 | [组合与暴露](/Volumes/1t/ash/crates/app-server/src/local_tools.rs:245)、[替换规则](/Volumes/1t/ash/crates/app-server/src/tool_composition.rs:365)       |
-| 长进程           | `shell-session`，action 包含 `start/read/wait/write/close_input/interrupt/resize/terminate`                       | [会话描述与 schema](/Volumes/1t/ash/crates/app-server/src/local_tools/suite.rs:92)                                                                      |
-| 计划与目标       | `update_plan`、`get_goal`、`create_goal`、`update_goal`                                                           | [计划工具](/Volumes/1t/ash/crates/app-server/src/server/update_plan_tool.rs:35)、[Goal](/Volumes/1t/ash/crates/ext/goal/src/tool.rs:27)                 |
-| 任务命令         | `/ask`、`/plan`、`/debug`、`/swarm` 随消息提交，在各自的 Turn 中执行                                              | [任务命令模板](../slash-commands.md#任务命令)                                                                                                           |
-| 咨询与指令       | `advisor`、`read_instruction`                                                                                     | [Advisor](/Volumes/1t/ash/crates/ext/advisor/src/lib.rs:30)、[指令读取](/Volumes/1t/ash/crates/app-server/src/server/instruction_operations.rs:169)     |
-| 多 Agent 与团队  | `spawn_agent`、`send_agent_message`、`wait_agent`、`team_post_message`、`team_read_messages`                      | [Agent 工具](/Volumes/1t/ash/crates/ext/agent/src/tool.rs:54)、[接入本地工具](/Volumes/1t/ash/crates/app-server/src/server/environment_runtime.rs:3042) |
-| 消息板           | `board_read`、`board_write`                                                                                       | [消息板工具](/Volumes/1t/ash/crates/ext/agent-message-board/src/tools.rs:27)                                                                            |
-| 历史与笔记       | `history_list/read/search`、`notes_list/read/search/write`                                                        | [扩展安装](/Volumes/1t/ash/crates/ext/history-notes/src/lib.rs:35)                                                                                      |
-| 记忆             | `memories-scopes`、`memories-search`、`memories-read`、`memories-save`，按记忆授权与扩展装配提供                  | [记忆定义](/Volumes/1t/ash/crates/ext/memories/src/tool.rs:263)                                                                                         |
-| Skill、Web、图像 | `skills-read`、`web_search`、`imagegen`；Web / 图像依赖后端配置                                                   | [Skill / Web 安装](/Volumes/1t/ash/crates/app-server/src/server.rs:1293)、[图像安装](/Volumes/1t/ash/crates/app-server/src/server.rs:1240)              |
-| 工具发现         | 有 Deferred 工具时生成 `tool_search`；工具搜索支持 BM25 / regex，混合 embedding 取决于配置                        | [发现工具](/Volumes/1t/ash/crates/app-server/src/tool_composition.rs:1904)                                                                              |
-| 大 MCP 目录      | 超过 15 个定义或本地估算 5000 token 时，改为 `search_tools` + `call_mcp_tool` 入口                                | [MCP 目录处理](/Volumes/1t/ash/crates/app-server/src/tool_composition/mcp_exposure.rs:35)                                                               |
-| Code Mode        | JavaScript 工具执行与 `ALL_TOOLS` 元数据；目录随实际启用工具生成                                                  | [Code Mode 目录](/Volumes/1t/ash/crates/code-mode-runtime/src/globals.rs:77)                                                                            |
+| 工具族           | 已核实的名称 / 行为                                                                                               | 源码入口                                                                                                                                                                                                                                                                          |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 本地文件与搜索   | `read_file`、`write_file`、`edit`、`grep`、`glob`                                                                 | [本地工具集](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/local_tools/suite.rs#L166)                                                                                                                                         |
+| 执行与补丁       | `shell-command` 执行器、`apply_patch`；同名 shell service 先标为 Hidden，再由执行器贡献替换，最终暴露以执行器为准 | [组合与暴露](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/local_tools.rs#L245)、[替换规则](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L365)       |
+| 长进程           | `shell-session`，action 包含 `start/read/wait/write/close_input/interrupt/resize/terminate`                       | [会话描述与 schema](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/local_tools/suite.rs#L92)                                                                                                                                   |
+| 计划与目标       | `update_plan`、`get_goal`、`create_goal`、`update_goal`                                                           | [计划工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server/update_plan_tool.rs#L35)、[Goal](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/goal/src/tool.rs#L27)                 |
+| 任务命令         | `/ask`、`/plan`、`/debug`、`/swarm` 随消息提交，在各自的 Turn 中执行                                              | [任务命令模板](../slash-commands.md#任务命令)                                                                                                                                                                                                                                     |
+| 咨询与指令       | `advisor`、`read_instruction`                                                                                     | [Advisor](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/advisor/src/lib.rs#L30)、[指令读取](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server/instruction_operations.rs#L169)     |
+| 多 Agent 与团队  | `spawn_agent`、`send_agent_message`、`wait_agent`、`team_post_message`、`team_read_messages`                      | [Agent 工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/agent/src/tool.rs#L54)、[接入本地工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server/environment_runtime.rs#L3042) |
+| 消息板           | `board_read`、`board_write`                                                                                       | [消息板工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/agent-message-board/src/tools.rs#L27)                                                                                                                                         |
+| 历史与笔记       | `history_list/read/search`、`notes_list/read/search/write`                                                        | [扩展安装](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/history-notes/src/lib.rs#L35)                                                                                                                                                   |
+| 记忆             | `memories-scopes`、`memories-search`、`memories-read`、`memories-save`，按记忆授权与扩展装配提供                  | [记忆定义](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/ext/memories/src/tool.rs#L263)                                                                                                                                                      |
+| Skill、Web、图像 | `skills-read`、`web_search`、`imagegen`；Web / 图像依赖后端配置                                                   | [Skill / Web 安装](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server.rs#L1293)、[图像安装](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server.rs#L1240)              |
+| 工具发现         | 有 Deferred 工具时生成 `tool_search`；工具搜索支持 BM25 / regex，混合 embedding 取决于配置                        | [发现工具](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L1904)                                                                                                                                           |
+| 大 MCP 目录      | 超过 15 个定义或本地估算 5000 token 时，改为 `search_tools` + `call_mcp_tool` 入口                                | [MCP 目录处理](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition/mcp_exposure.rs#L35)                                                                                                                            |
+| Code Mode        | JavaScript 工具执行与 `ALL_TOOLS` 元数据；目录随实际启用工具生成                                                  | [Code Mode 目录](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/code-mode-runtime/src/globals.rs#L77)                                                                                                                                         |
 
 Ash 浏览器工具 **10 个名称**：
 
@@ -389,11 +393,11 @@ browser_back       browser_reload     browser_screenshot
 browser_close
 ```
 
-`browser_observe` 读取页面状态、可访问性树，并可包含 DOM / 截图资源；它把多个观察能力合到一个工具里。与当前 Cursor 的 16 个工具相比，Ash 这组定义没有通用 `browser_cdp`，也没有独立按键、坐标点击、select、drag、bounding box、highlight 和 browser lock 工具；与 VS Code 相比，没有 `run_playwright_code`。这里比较的是实际提供的入口，不据工具数量推算能力比例。[Ash 浏览器定义](/Volumes/1t/ash/crates/app-server/src/browser_tool.rs:58)
+`browser_observe` 读取页面状态、可访问性树，并可包含 DOM / 截图资源；它把多个观察能力合到一个工具里。与当前 Cursor 的 16 个工具相比，Ash 这组定义没有通用 `browser_cdp`，也没有独立按键、坐标点击、select、drag、bounding box、highlight 和 browser lock 工具；与 VS Code 相比，没有 `run_playwright_code`。这里比较的是实际提供的入口，不据工具数量推算能力比例。[Ash 浏览器定义](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/browser_tool.rs#L58)
 
 ### 3.4 VS Code + Copilot
 
-VS Code 的 Workbench 提供共享工具服务、终端、测试、语言操作、浏览器和交互工具；Copilot 扩展提供大量搜索、编辑、Notebook 和上下文工具。双方通过工具注册与名称映射协作。[Copilot 工具加载](/Volumes/1t/vscode/extensions/copilot/src/extension/tools/node/allTools.ts)、[Workbench 工具注册](/Volumes/1t/vscode/src/vs/workbench/contrib/chat/common/tools/builtinTools/tools.ts:34)
+VS Code 的 Workbench 提供共享工具服务、终端、测试、语言操作、浏览器和交互工具；Copilot 扩展提供大量搜索、编辑、Notebook 和上下文工具。双方通过工具注册与名称映射协作。[Copilot 工具加载](https://github.com/microsoft/vscode/blob/e7bc1cca4bc2df92b5f21cfdb574e3b34315b042/extensions/copilot/src/extension/tools/node/allTools.ts)、[Workbench 工具注册](https://github.com/microsoft/vscode/blob/e7bc1cca4bc2df92b5f21cfdb574e3b34315b042/src/vs/workbench/contrib/chat/common/tools/builtinTools/tools.ts#L34)
 
 | 所属                    | 已核实的工具族                                                                                                                                                                                         |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -408,7 +412,7 @@ VS Code 的 Workbench 提供共享工具服务、终端、测试、语言操作�
 | Workbench 交互 / 控制   | `manage_todo_list`、`vscode_askQuestions`、`vscode_reviewPlan`、确认、`runSubagent`、任务完成、产物工具                                                                                                |
 | Workbench 浏览器        | `open_browser_page`、`read_page`、`screenshot_page`、`navigate_page`、`click_element`、`hover_element`、`drag_element`、`type_in_page`、`handle_dialog`、`run_playwright_code`；另有浏览器页面列表工具 |
 
-工具名枚举也不等于实际注册全集：其中含占位名称、模型特定工具和由其他模块注册的工具。浏览器分享未开启时，注册链路只提供不读取内容的打开工具。[浏览器注册条件](/Volumes/1t/vscode/src/vs/workbench/contrib/browserView/electron-browser/tools/browserTools.contribution.ts:80)
+工具名枚举也不等于实际注册全集：其中含占位名称、模型特定工具和由其他模块注册的工具。浏览器分享未开启时，注册链路只提供不读取内容的打开工具。[浏览器注册条件](https://github.com/microsoft/vscode/blob/e7bc1cca4bc2df92b5f21cfdb574e3b34315b042/src/vs/workbench/contrib/browserView/electron-browser/tools/browserTools.contribution.ts#L80)
 
 ## 4. 工具目录是否完整？
 
@@ -421,11 +425,11 @@ VS Code 的 Workbench 提供共享工具服务、终端、测试、语言操作�
 | Ash               | App Server 合并工具来源、构造 registry，另行生成搜索入口                                                                 | 不一定；Direct / Deferred / ModelOnly / Hidden，Code Mode 也有资格过滤                                 | 目录授权、环境、宿主、扩展、MCP、搜索配置、当前任务                        |
 | VS Code + Copilot | Workbench 工具服务、扩展贡献与 Copilot 请求筛选                                                                          | 不一定；用户选择、模型特定定义、分组与延迟加载会改变集合                                               | tool picker、请求引用、模型匹配、实验设置、浏览器分享与扩展配置            |
 
-来源：[Codex 暴露策略](/Volumes/1t/codex/codex-rs/core/src/tools/spec_plan.rs:235)、[Ash registry 筛选](/Volumes/1t/ash/crates/tools/src/registry.rs:237)、[VS Code 请求筛选](/Volumes/1t/vscode/extensions/copilot/src/extension/tools/vscode-node/toolsService.ts:286)、[VS Code 延迟工具定义](/Volumes/1t/vscode/extensions/copilot/src/extension/tools/common/toolDeferralService.ts:14)。
+来源：[Codex 暴露策略](https://github.com/openai/codex/blob/59f18e8133f2c1d3427677658752ac46697d41b7/codex-rs/core/src/tools/spec_plan.rs#L235)、[Ash registry 筛选](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/tools/src/registry.rs#L237)、[VS Code 请求筛选](https://github.com/microsoft/vscode/blob/e7bc1cca4bc2df92b5f21cfdb574e3b34315b042/extensions/copilot/src/extension/tools/vscode-node/toolsService.ts#L286)、[VS Code 延迟工具定义](https://github.com/microsoft/vscode/blob/e7bc1cca4bc2df92b5f21cfdb574e3b34315b042/extensions/copilot/src/extension/tools/common/toolDeferralService.ts#L14)。
 
 ### 4.1 Ash 前端当前拿到什么
 
-前端调用 `agent/capabilities/read`，接口返回当前本地环境工具组合的能力摘要。前端逐项映射，没有在这个适配器中截断工具列表。[前端调用](/Volumes/1t/ash/src/ash/platform/agentCapabilities/browser/agentCapabilitiesApi.ts:7)、[服务端接口](/Volumes/1t/ash/crates/app-server/src/server/operations.rs:312)
+前端调用 `agent/capabilities/read`，接口返回当前本地环境工具组合的能力摘要。前端逐项映射，没有在这个适配器中截断工具列表。[前端调用](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/app-ts/src/ash/platform/agentCapabilities/browser/agentCapabilitiesApi.ts#L7)、[服务端接口](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/server/operations.rs#L312)
 
 | 核查项                                          | 当前结论                 | 证据与影响                                                                                                    |
 | ----------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
@@ -441,7 +445,7 @@ VS Code 的 Workbench 提供共享工具服务、终端、测试、语言操作�
 
 两个应进一步核查的问题是：前端是否需要同时显示 MCP 原始成员与搜索入口，以及系统生成的工具是否应与普通工具一起登记和展示。这是目录契约问题，不能用 UI 上有多少行来判断全部工具是否已经接入。
 
-证据：[catalog 构造](/Volumes/1t/ash/crates/app-server/src/tool_composition.rs:1080)、[搜索工具单独追加](/Volumes/1t/ash/crates/app-server/src/tool_composition.rs:1265)、[模型目录](/Volumes/1t/ash/crates/app-server/src/tool_composition.rs:1361)、[Code Mode 过滤](/Volumes/1t/ash/crates/app-server/src/tool_composition.rs:1273)、[前端字段](/Volumes/1t/ash/src/ash/platform/agentCapabilities/common/agentCapabilitiesService.ts:7)。
+证据：[catalog 构造](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L1080)、[搜索工具单独追加](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L1265)、[模型目录](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L1361)、[Code Mode 过滤](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/ash-rs/app-server/src/tool_composition.rs#L1273)、[前端字段](https://github.com/chogng/ash/blob/875796d3b6d53b56141657207af62b4abea66ada/app-ts/src/ash/platform/agentCapabilities/common/agentCapabilitiesService.ts#L7)。
 
 ## 5. Ash 的差异与后续核查顺序
 

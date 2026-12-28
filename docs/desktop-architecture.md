@@ -10,12 +10,12 @@
 > Chat 内 Session Inspector 与 Turn 变更账本：[`chat-session-inspector.md`](chat-session-inspector.md)
 > 外部 Agent Skill 来源与加载边界：[`skills.md`](skills.md)
 > Agent 自定义对象、`.ash` 与外部导入边界：[`agent-customizations.md`](agent-customizations.md)
-> 三条公开产品线与宿主边界：[`product-lines.md`](product-lines.md)
+> [Products and hosts](architecture.md#products-and-hosts)
 > 共享 Rust 进程入口实现：[`ash-app-server`](../crates/app-server/README.md)
 
 ## 快速理解
 
-`ash` 是 Ash 的 Electron 产品界面和平台宿主：它负责窗口、交互和系统能力，只投影后端状态，
+Ash Desktop 是 Electron 产品界面和平台宿主：它负责窗口、交互和系统能力，只投影后端状态，
 不复制 Agent、权限或持久化规则。
 
 | 用户或开发者需求          | Desktop 负责                                   | 必须交给后端                       |
@@ -31,7 +31,7 @@
 
 下述 Electron 分工描述当前宿主。产品退出 Node、Rust 宿主和前端渲染演进的目标与未完成阶段见 [Rust 运行时 roadmap](../TODO.md#roadmap--rust-运行时与-node-退场)，不能把当前 Electron 依赖视为最终边界。
 
-`ash` 是 Ash 的 Electron 富客户端，负责窗口、浏览器、系统能力和 UI，不拥有
+Ash Desktop 是 Electron 富客户端，负责窗口、浏览器、系统能力和 UI，不拥有
 Session、Thread、Turn、ThreadItem、审批策略或持久化状态机。
 
 Desktop 的业务能力通过版本化 App Server API 使用 crates；启动级宿主日志使用下述独立 Rust 模块，不能成为绕过领域 API 的入口：

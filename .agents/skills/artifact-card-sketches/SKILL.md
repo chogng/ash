@@ -68,7 +68,7 @@ description: 为 Ash Artifacts 首页的「创建新作品」卡片设计中心�
 }
 ```
 
-若同时新增产品入口，在 [artifactKindPresentation.ts](../../../src/ash/sessions/contrib/artifact/browser/artifactKindPresentation.ts) 核对名称、已有作品封面和聊天输入框所用的小图标，在 [artifactKindPresentation.css](../../../src/ash/sessions/contrib/artifact/browser/artifactKindPresentation.css) 核对共享主题色。
+若同时新增产品入口，在 [artifactKindPresentation.ts](../../../src/ash/workbench/contrib/sessions/browser/artifact/artifactKindPresentation.ts) 核对名称、已有作品封面和聊天输入框所用的小图标，在 [artifactKindPresentation.css](../../../src/ash/workbench/contrib/sessions/browser/artifact/artifactKindPresentation.css) 核对共享主题色。
 
 ## 在 Ash 里验收
 

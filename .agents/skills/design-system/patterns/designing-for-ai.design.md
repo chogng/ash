@@ -67,7 +67,7 @@ These references describe existing Ash workflows and the questions to verify whe
 | Start work in the right place | [Sessions and workspace](../../../../src/ash/sessions/SESSIONS.md) | Is the repository, session, and intended task clear before work begins? |
 | Explain a task and supply context | [Chat attachment menu](../../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputAttachMenu.ts) | Can people understand which files or information are in scope? |
 | Redirect work already in progress | [Queue picker](../../../../src/ash/workbench/contrib/chat/browser/widget/input/chatQueuePickerActionItem.ts) | Are the available actions and their different consequences understandable? |
-| Review and use a code change | [Changes view](../../../../src/ash/sessions/contrib/changes/browser/changesView.ts) | Can people inspect the result before deciding what to keep? |
+| Review and use a code change | [Changes view](../../../../src/ash/workbench/contrib/sessionChanges/browser/sessionChangesEditor.ts) | Can people inspect the result before deciding what to keep? |
 | Return to ongoing work | [Sessions list](../../../../src/ash/sessions/SESSIONS_LIST.md) | Is it clear which conversation and workspace will resume? |
 
 For example, reuse the intent of a review step while presenting changes through existing diff and review surfaces.

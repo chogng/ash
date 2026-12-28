@@ -20,7 +20,7 @@ For document notifications, count client text reads and parses as the number of 
 
 ## Extension transport and cancellation
 
-Trace `src/ash/platform/agentHost/browser/extensionHostProtocol.ts`, the extension-host service and the matching Rust broker/SDK. Check payload normalization and copies before assuming the parser owns the pause. Measure the actual product extension process, not a similarly named Worker or a replacement implementation.
+Trace `src/ash/platform/extensions/browser/extensionHostProtocol.ts`, the extension-host service and the matching Rust broker/SDK. Check payload normalization and copies before assuming the parser owns the pause. Measure the actual product extension process, not a similarly named Worker or a replacement implementation.
 
 Cancellation is a lifecycle operation, not proof that a transport result has been consumed. Inspect the current broker contract: a cancelled invocation may retain a terminal result until the caller reads it. Repeated abandoned sessions can exhaust a per-client quota after a short benchmark has already looked healthy. Verify bounded cleanup, terminal consumption and disposal of timeout/abort listeners; do not change the protocol's ownership semantics to hide the symptom.
 

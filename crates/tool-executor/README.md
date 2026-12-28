@@ -5,7 +5,7 @@
 - 委托 `exec-server::execution::ProcessExecutor` 管理进程、输出、取消、超时和沙箱资源。
 - 不保存进程表、输出缓存或第二份运行状态；不决定 Core policy，也不自动重跑。
 
-Tool ownership 见 [`docs/tools.md`](../../docs/tools.md)，进程实现见
+Tool ownership 见 [`docs/tools/tools.md`](../../docs/tools/tools.md)，进程实现见
 [`exec-server`](../exec-server/README.md)，隔离契约见
 [`docs/sandboxing.md`](../../docs/sandboxing.md)。
 

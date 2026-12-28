@@ -1,51 +1,23 @@
-# Agent Window 的 Mod 扩展机制
+# Agent Window Mods
 
-> **已支持内置浏览器扩展和获准执行的第三方 Node 插件。** 当前契约以「使用与开发」、[@ash/sdk](../../sdk/typescript/index.d.ts)、[内置主题](../../extensions/theme-examples/package.json)和[本地插件示例](../../examples/extensions/mod-slots)为准。「产品决策」起为后续提案。
+The [background guide](https://chogng.github.io/ash-docs/docs/customize/themes.html) covers `/theme` and the
+[Mod tutorial](https://chogng.github.io/ash-docs/docs/extensions/first-mod.html) walks through a working extension.
+The [SDK](../../sdk/typescript/README.md) and [built-in scenes](../../extensions/theme-examples/package.json)
+describe the current interface. The proposal below describes additional capabilities.
 
-## 使用与开发
+## Current implementation
 
-Ash 原生提供 `/theme`，入口在 Chat 和 Code 中都可用，无需模型。内置 `ash.theme-examples` 提供的七个主题默认只覆盖主内容区。内置、第三方和用户生成的主题共用一个选择器。
+[Theme creation](../../crates/skills/assets/ash-theme-creator/SKILL.md) returns
+a preview card. The [recipe parser](../../src/ash/sessions/contrib/mods/browser/themeRecipe.ts)
+accepts bounded declarative values. Invalid or incomplete blocks render as code.
+Only an explicit action persists a validated recipe. A `mods.theme` question
+preview has no action buttons. [Scene packs](../../crates/skills/assets/ash-mod-creator/SKILL.md)
+may preview inline art in chat without installing a package or registering commands.
 
-| 输入                                                 | 效果                                       |
-| ---------------------------------------------------- | ------------------------------------------ |
-| `/theme`                                             | 在输入框上方浏览所有主题                   |
-| `/theme 珊瑚浅海`                                    | 立即设为全局主题                           |
-| `/theme 海风来信 chat`                               | 只设置 Chat 模式                           |
-| `/theme 极夜微光 code`                               | 只设置 Code 模式                           |
-| `/theme 月下流云 产品设计`                           | 为名叫「产品设计」的项目设置主题           |
-| `/theme "月下流云" --project "产品设计" --mode code` | 仅在「产品设计」项目的 Code 模式使用该主题 |
-| `/theme 海风来信 --coverage window`                  | 全局使用该主题，背景覆盖整个窗口           |
-| `/theme inherit --project "产品设计" --mode code`    | 清除该项目的 Code 专用设置                 |
-| `/theme inherit code`                                | 清除 Code 模式的覆盖，恢复继承             |
-| `/theme off`                                         | 关闭全局背景，可追加模式或项目名限定范围   |
-
-输入 `/theme` 后直接回车可打开选择器，按空格则列出主题名。点击候选项或使用方向键和 Enter 补全，输入框会为带空格的值自动加引号，再提示下一项。Esc 收起候选列表。简写按位置读取主题名和范围。命名参数 `--project`、`--mode` 和 `--coverage` 可组合使用，顺序不限，每项最多一次。重复参数、未知参数或引号不完整时不会修改设置。
-
-主题名可用当前语言的显示名或场景 ID。按最长完整名称匹配，主题名和项目名都可以包含空格。项目名与 `chat`、`code`、`global` 冲突时加上 `@`，例如 `/theme 珊瑚浅海 @Chat`。找不到名称或存在多个同名项时保留原设置，改用选择器确认。
-
-也可以从 F1「浏览动态主题」或「设置 → 外观 → 颜色 → 动态背景」进入。悬停或用左右方向键预览，Home 和 End 跳到首尾。选好范围后点击缩略图或按 Enter 保存，Esc 取消。勾选标记表示已保存，描边表示当前预览。无输入框时选择器停靠在窗口底部。「沿用上级背景」清除指定范围的选择，「关闭背景」明确关闭该范围的背景。
-
-「应用范围」决定哪些项目和模式使用该主题。「背景覆盖范围」可选「跟随主题」「仅主内容区」或「整个窗口」，对应 `--coverage default|content|window`。更改覆盖范围会立即预览，确认后与该范围的主题一起保存。切换到新主题时默认跟随主题。直接指定同一范围的同一主题时，省略参数会保留已有选择。`inherit` 同时继承主题和覆盖范围，`off` 和 `inherit` 不接受 `--coverage`。
-
-当前项目的指定模式优先于整个项目，其次是 Chat 或 Code 模式，最后是全局。项目归属不唯一时回退到模式设置。选择「整个窗口」时，标题栏、侧边栏和主工作区共享当前聚焦项目的背景。选择「仅主内容区」时，背景限制在会话窗格内，标题栏和侧边栏保留原色。其他分屏沿用各自的项目设置。独立 IDE 和系统壁纸保持原样。项目按 ID 保存，模式和项目设置写入当前用户配置，全局值使用 `sessions.conversationScene`。选择器在保存前检查目标和原值，跨窗口写入没有原子比较保证。
-
-### 用自然语言生成主题
-
-在 Agent Window 中输入「我要创建自己的主题，然后应用」，Ash 加载一次[内置 Skill](../../crates/skills/assets/ash-theme-creator/SKILL.md)，直接生成一张带动态背景的主题卡片，回复到此结束。用户只描述颜色时，Ash 用它搭配动画。明确要求纯色、静态背景、关闭动效或只改配色时，Ash 直接生成静态配色卡片。用户无需先选类型或填写色值。
-
-其他 Skill 如需在问题中展示主题样例，可通过 `mods.theme` 传入通过校验的主题 JSON 字符串。Mods 复用主题卡片的缩略图，只在最终卡片挂载操作按钮。
-
-动态背景包含配色和动效。界面配色由模型搭配对话背景、侧边栏、文字和强调色。两者都只作用于 Agent Window。生成卡片时不会更改外观、写入主题库或打开选择器。
-
-- 「更换」将主题应用到指定范围，并保存到本机主题库。默认范围为整个 Agent Window。
-- 「预览」临时展示效果。再次点击、按 Esc 或点击「取消」恢复原来的外观。
-- 「添加到主题」只保存到主题库，结束预览并保留当前主题。
-
-在 `/theme` 选择器中右键点击自制主题，或聚焦缩略图后按 Shift+F10，选择「重命名」或「删除」。改名保留各范围的应用状态。删除需要确认，确认后会清除引用该主题的设置。原对话卡片不会被删除，重新打开对话也不会自动恢复已删主题。需要恢复时从原卡片预览并重新应用。扩展包的主题只能通过管理扩展来移除。
-
-创建可复用的多场景 Mod 时使用 [ash-mod-creator](../../crates/skills/assets/ash-mod-creator/SKILL.md)。回复中一个完整的 `ash-mod` 代码块对应一个 `contributes.mods` 条目，支持展开查看声明并在选择条中试用。聊天草稿只允许内联 `art`，不会注册命令、安装插件或读取包资源。通过校验的场景也会加入同一主题库。
-
-模板字段和示例以 Skill 为准。[主题绘制器](../../src/ash/sessions/contrib/mods/browser/themeRecipe.ts)只接受有界的颜色、效果、粒子、速度和像素图案。缺失结束标记、格式错误或带有额外字段的代码块按普通代码显示。已确认的主题参数保存在相应范围内，恢复时再次校验。渲染无需安装扩展或执行模型返回的代码。
+The saved project and mode pair takes priority over a project, then a mode,
+then the global choice. Ambiguous project identity falls back to the mode.
+An explicit off value suppresses inheritance. The focused project controls a
+window-wide background. Content-only backgrounds stay inside their panes.
 
 ### 扩展作者
 

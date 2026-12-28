@@ -2,7 +2,7 @@
 
 核查日期：2026-10-01。材料为本机 Cursor **3.23.12** 安装包。
 
-**Cursor 的 Ask 是用户提问、模型回答代码问题的模式；AskQuestion 才是模型向用户提问的工具。** 五种模式均有状态标识；已检查的模式提醒入口中，Agent 不追加专属正文，Ask、Plan、Debug、Multitask 有各自提醒。已保存 37 组生成结果（含两个空提醒分支）、33 个提示词相关源码记录，以及 22 类相关工具的构造和输出处理代码。[完整 JSON](/Volumes/1t/ash/docs/tools/CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.json) · [全部静态工具定义与输出](/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.md)
+**Cursor 的 Ask 是用户提问、模型回答代码问题的模式；AskQuestion 才是模型向用户提问的工具。** 五种模式均有状态标识；已检查的模式提醒入口中，Agent 不追加专属正文，Ask、Plan、Debug、Multitask 有各自提醒。已保存 37 组生成结果（含两个空提醒分支）、33 个提示词相关源码记录，以及 22 类相关工具的构造和输出处理代码。[完整 JSON](CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.json) · [全部静态工具定义与输出](CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.md)
 
 | 模式      | 提示词要求                                                     | 主要相关工具 / 服务                                                                                    |
 | --------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -12,7 +12,7 @@
 | Debug     | 提出假设、插入日志、复现、分析运行证据、修复后再次验证         | 读取 / 删除 / 编辑 / shell；本地 NDJSON 日志服务。云端分支强调 `Task` 的 `computerUse` 子 Agent        |
 | Multitask | 将实质工作委托给异步子 Agent；前台协调、轻量调查、处理用户消息 | `Task` 的 `run_in_background`；另有按配置提供的 `create-agent`、`send-message-to-agent` 等异步工具路径 |
 
-基础 system prompt 的本地完整生成正文已另存 [基础提示词文档](/Volumes/1t/ash/docs/tools/CURSOR_BASE_SYSTEM_PROMPTS_2026-10-01.md)（11 组明确示例配置）。当前文档仍保存模式追加提醒，两类正文的拼装位置不同。
+基础 system prompt 的本地完整生成正文已另存 [基础提示词文档](CURSOR_BASE_SYSTEM_PROMPTS_2026-10-01.md)（11 组明确示例配置）。当前文档仍保存模式追加提醒，两类正文的拼装位置不同。
 
 ## 1. 找到的是什么
 
@@ -30,7 +30,7 @@
 | `mz`               | Start Multitasking / Build in Parallel 的按钮提醒    | 用户动作类型与当前模式                                                |
 | `J0`               | “You are now in … mode” 提醒                         | 模式 ID                                                               |
 
-来源：[Agent Exec bundle](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-exec/dist/main.js)、[Agent Host bundle](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-host/dist/main.js)。符号在这个版本的压缩 bundle 中使用这些名字，更新后可能变化；JSON 保存 UTF-16 起止偏移和文件 hash，便于重定位。
+来源：Agent Exec bundle (`app/extensions/cursor-agent-exec/dist/main.js`)、Agent Host bundle (`app/extensions/cursor-agent-host/dist/main.js`)。符号在这个版本的压缩 bundle 中使用这些名字，更新后可能变化；JSON 保存 UTF-16 起止偏移和文件 hash，便于重定位。
 
 ## 2. 相关工具到底是什么
 
@@ -81,7 +81,7 @@ CreatePlan 的描述明确区分“新建计划”和“更新已有计划”：
 
 本地提示词包含埋点方法、日志格式、假设标识、如何向用户展示 `<reproduction_steps>`、何时读取日志、何时清除日志和移除埋点。**本次没有找到一个承担整套流程的固定“Debug”模型工具；流程由提示词、文件 / shell 工具和日志服务组合完成。**
 
-来源：[前端](/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js)、[日志接收扩展](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-ndjson-ingest/dist/main.js)、[DebugModeConfig 协议](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-resolver/dist/browser/main.js:41592)。JSON 同时保存前端上下文片段与日志服务类的源码。
+来源：前端 (`app/out/vs/workbench/workbench.desktop.main.js`)、日志接收扩展 (`app/extensions/cursor-ndjson-ingest/dist/main.js`)、DebugModeConfig 协议 (`app/extensions/cursor-resolver/dist/browser/main.js:41592`)。JSON 同时保存前端上下文片段与日志服务类的源码。
 
 ### 2.3 Multitask
 

@@ -20,8 +20,32 @@ Ash Code TUI 的调色板、用户主题和 `[tui].theme` 由 [TUI](../crates/tu
 - Desktop 用户主题和扩展主题共用 VS Code 主题文档校验，未知颜色标识保留在源文件中，当前未注册的标识不应用。TUI 校验自己的主题资源。
 - 同名 token 不构成跨端兼容承诺。两端可以独立增删 token、调整默认值和演进文档格式。
 
-## 使用与验证
+## Theme files and migration
 
-Desktop 的设置内保存和预览即时生效；TUI 的资源格式和生效点见 [TUI 主题文件](../crates/tui/README.md#tui-主题文件)。高对比度默认值由各端维护。
+The [theme walkthrough](https://chogng.github.io/ash-docs/docs/customize/themes.html) covers the editor,
+file examples and user overrides. [Theme parsing](../src/ash/workbench/services/themes/common/colorThemeData.ts)
+uses the file name for user identity and the manifest for an extension.
+User themes live under the profile's `themes/`. The loader limits input to
+128 regular JSON files of at most 1 MiB each, skips symlinks and reports
+failures per file. Relative includes and external TextMate rules must remain
+inside the theme or extension directory. Cycles are rejected.
 
-修改 Desktop 主题后运行 `pnpm test:unit --run src/ash/workbench/services/themes/test/browser/workbenchThemeService.test.ts`；修改 TUI 主题后运行所属 Rust 测试。
+The schema takes color IDs from the runtime registry. Unregistered overrides
+survive serialization. Theme defaults, global overrides and matching theme
+blocks are applied in order. TextMate rules use scope specificity and declaration
+order. Semantic token rules can override individual properties. Extensions
+can contribute colors, semantic types, modifiers, scopes and icons. A failed
+catalog update preserves the last valid registration.
+
+Legacy version 1 files map `label` to `name` and `colorScheme` to `type`.
+Migration resolves aliases and transforms to colors and preserves the selection
+by writing `<id>.json`. An in-place conversion compares the original before
+atomic replacement. For a renamed file, create or verify the destination before
+removing an unchanged source. Keep both on conflict. Reopening a converted
+file must be idempotent.
+
+## Verification
+
+Check preview cancellation, invalid JSON, file conflicts, automatic appearance
+changes and extension removal in the [theme service tests](../src/ash/workbench/services/themes/test/browser/workbenchThemeService.test.ts).
+TUI palette changes use the [TUI tests](../crates/tui/README.md).

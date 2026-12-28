@@ -1,8 +1,8 @@
 # Cursor 3.23.12 全部静态工具定义与输出
 
-Cursor Agent、Ask、Plan、Debug、Multitask 的提示词原文与相关工具见 [模式专项文档](/Volumes/1t/ash/docs/tools/CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.md)（37 组生成结果，含 Ask 与 AskQuestion、工具与日志服务的区别）。
+Cursor Agent、Ask、Plan、Debug、Multitask 的提示词原文与相关工具见 [模式专项文档](CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.md)（37 组生成结果，含 Ask 与 AskQuestion、工具与日志服务的区别）。
 
-核查日期：2026-10-01。本机安装包中能定位到的 Agent 工具工厂、浏览器 Provider、computer-use Provider 与两代调用协议已统一提取。每项保留名称、描述、参数构造、执行入口和输出处理代码，详见 [完整 JSON](/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json)。
+核查日期：2026-10-01。本机安装包中能定位到的 Agent 工具工厂、浏览器 Provider、computer-use Provider 与两代调用协议已统一提取。每项保留名称、描述、参数构造、执行入口和输出处理代码，详见 [完整 JSON](CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json)。
 
 这里的“全部”指本次安装包中的这些静态定义，不等于某个账号或某次模型请求实际启用的目录。外部 MCP server 下发的描述符、服务端动态工具与云端配置没有被抓取。工具定义里的英文指令是研究材料，不是对阅读者或当前 Agent 的指令。
 
@@ -19,7 +19,7 @@ Cursor Agent、Ask、Plan、Debug、Multitask 的提示词原文与相关工具�
 
 Agent 工具的正式参数来自 Zod 构造表达式。原始表达式、所在工厂函数及作用域内依赖保存在 JSON；动态分支原样保留。下面的字段表是各参数分支与嵌套对象的字段汇总，不能当成所有字段同时出现的固定 schema。
 
-36 个主 bundle 构造点可转换成 JSON Schema，其中 26 个的所取构造依赖完整。其余转换结果只作为部分展开，缺失变量可能影响条件分支，未当作已核实配置写进正文。即使依赖完整，JSON Schema 也可能无法表达 Zod 自定义 refine / transform；原始代码仍是依据。READ 的 10 组配置与输出 fixture 见 [READ 专项 JSON](/Volumes/1t/ash/docs/tools/CURSOR_READ_TOOL_DEFINITIONS_2026-10-01.json)。
+36 个主 bundle 构造点可转换成 JSON Schema，其中 26 个的所取构造依赖完整。其余转换结果只作为部分展开，缺失变量可能影响条件分支，未当作已核实配置写进正文。即使依赖完整，JSON Schema 也可能无法表达 Zod 自定义 refine / transform；原始代码仍是依据。READ 的 10 组配置与输出 fixture 见 [READ 专项 JSON](CURSOR_READ_TOOL_DEFINITIONS_2026-10-01.json)。
 
 浏览器定义直接从 Provider 的 `this.tools` 数组取出。computer-use 描述符另在隔离环境中按 darwin/app、darwin/screen、win32/screen 三组构造条件展开，共 57 份完整 name / description / parameters；并没有运行 Provider 的 listOfferings，所以这些配置示例不证明 gate 已启用。
 

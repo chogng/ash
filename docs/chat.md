@@ -137,7 +137,7 @@ Ash Code TUI、IDE 和 Agents Window Code 共用三个触发符。候选取自�
 
 Markdown 沿 `ChatListWidget` → `ChatMarkdownContentPart` → `MarkdownElement`／`ChatMarkdownDecorationsRenderer`／`CodeBlockPart` 渲染。列表保留阅读锚点，内容组件负责净化内容、处理提供方链接和释放子编辑器。可见代码块通过 `IModelService` 创建只读编辑器使用的模型，复用窗口的语法高亮服务。卡片和行内代码块都使用 `WorkbenchToolBar`。字体和换行沿用编辑器配置，超过 20 行仍可滚动。
 
-`chatCodeblockActions.ts` 注册复制、插入和新文件动作。插入通过实际活动 pane 的控制器和原 Undo 栈完成，拒绝只读输入；新文件使用 Untitled 服务，复制使用宿主剪贴板并保留焦点。消息移除释放模型、编辑器、ResizeObserver 和调度器。流式 Markdown 只处理变化尾部的实现、回退与测量见[数据链路审计第 15 节](ash-app-server-data-path-audit.md#15-p1流式-markdown-只处理变化尾部2026-10-17)。
+`chatCodeblockActions.ts` 注册复制、插入和新文件动作。插入通过实际活动 pane 的控制器和原 Undo 栈完成，拒绝只读输入；新文件使用 Untitled 服务，复制使用宿主剪贴板并保留焦点。消息移除释放模型、编辑器、ResizeObserver 和调度器。流式 Markdown 只处理变化尾部的实现、回退与测量见[数据链路审计第 15 节](research/ash-app-server-data-path-audit.md#15-p1流式-markdown-只处理变化尾部2026-10-17)。
 
 工具条目由 Thread snapshot／通知 adapter 转成领域值，按 Turn＋toolCallId 关联到 `ChatToolInvocationPart`，展示参数、来源、执行目标、stdout／stderr 和结果。Rust transcript 拥有执行状态，组件不创建执行器；结果缺失或 Turn 终止不推断成功。终端关联复用 [Terminal](terminal.md) 的领域契约。
 

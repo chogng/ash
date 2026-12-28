@@ -410,7 +410,7 @@ stdio 在 parser 中已经完成解析，随后以下游“已解析消息”形
 
 ## 9. 对照 Ash：已知差异与优化候选
 
-后续完整链路核对、复制量实验及优化优先级见 [Ash app-server 到 Renderer 的大响应链路审计](ash-app-server-data-path-audit.md)。该审计区分当前实际问题与尚待真实 Desktop 测量的性能影响。
+后续完整链路核对、复制量实验及优化优先级见 [Ash app-server 到 Renderer 的大响应链路审计](research/ash-app-server-data-path-audit.md)。该审计区分当前实际问题与尚待真实 Desktop 测量的性能影响。
 
 ### 9.1 Ash 已经使用不同的数据路径
 

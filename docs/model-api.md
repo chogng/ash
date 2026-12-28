@@ -241,9 +241,19 @@ Ollama 的 [NDJSON 流](https://docs.ollama.com/api/streaming)不能交给 SSE d
 
 ### 4.5 OpenAI Platform 与 ChatGPT 订阅服务端点清单
 
-OpenAI Platform 与 ChatGPT subscription 分别选择 `OpenAiResponses` 和 `ChatGptResponses`，共用消息／SSE codec。API 层按端点组装路由头和支持的缓存字段；runtime 只选择通道，`ash-chatgpt` 持有 OAuth 与账户凭据。订阅端点不发送显式缓存断点、不提供 token preflight，并保留模型支持的结构化工具结果。
+The [provider runtime](../crates/model-provider/src/provider.rs) selects a Responses
+endpoint for the bound connection. The shared message and SSE codec does not
+determine authorization or support for other operations.
 
-Platform API key 不能访问 subscription target，ChatGPT OAuth token 也不能用于 Platform target。任意 custom OpenAI-compatible URL 不得冒充 subscription service。新增 compact、images、memories、search 或 realtime 能力时，仍需独立验证其公开 contract；Responses codec 的复用不能推导其他 endpoint 兼容。
+| Connection             | Endpoint               | Credential               |
+| ---------------------- | ---------------------- | ------------------------ |
+| `openai`               | `OpenAiResponses`      | Platform API key         |
+| `chatgpt-subscription` | `ChatGptResponses`     | Existing Codex login     |
+| `chatgpt-plan`         | `ChatGptPlanResponses` | Ash browser registration |
+
+The [two subscription targets](models/chatgpt.md) accept only their own credentials.
+Custom base URLs cannot override either target. Check compact, images, memories,
+search and realtime support independently.
 
 下表按本地 Codex 源码 `818f1cca8c` 的 `codex-rs/codex-api/src/endpoint` 逐项对照。[Codex 认证](https://learn.chatgpt.com/docs/auth)、[App Server](https://learn.chatgpt.com/docs/app-server) 和[记忆功能](https://developers.openai.com/codex/memories)的产品文档只说明客户端行为。
 

@@ -4,7 +4,7 @@
 
 **找到了本地基础 system prompt 的完整生成代码，并按 11 组明确的示例配置重建了完整正文。** 本文逐份保存输出，不是只列模式提醒，也不是人工改写的摘要。尚未抓取某个账号、某次会话发送给模型的最终请求。
 
-[完整源码与配置 JSON](/Volumes/1t/ash/docs/tools/CURSOR_BASE_SYSTEM_PROMPTS_2026-10-01.json) · [五种模式追加提示词](/Volumes/1t/ash/docs/tools/CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.md) · [全部静态工具定义与输出](/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.md)
+[完整源码与配置 JSON](CURSOR_BASE_SYSTEM_PROMPTS_2026-10-01.json) · [五种模式追加提示词](CURSOR_MODE_PROMPTS_AND_TOOLS_2026-10-01.md) · [全部静态工具定义与输出](CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.md)
 
 ## 1. “完整”到哪一层
 
@@ -46,7 +46,7 @@
 | computerUse               | `tAe` → `G1`，与普通主 Agent 分开                                      |
 | 自定义正文                | 如果 `customSystemPrompt` 存在，`tAe` 可直接返回该正文；本次示例未设置 |
 
-来源：[Agent Exec bundle](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-exec/dist/main.js)、[Agent Host bundle](/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-host/dist/main.js)。JSON 保存源码切片、UTF-16 定位与文件 SHA-256。
+来源：Agent Exec bundle (`app/extensions/cursor-agent-exec/dist/main.js`)、Agent Host bundle (`app/extensions/cursor-agent-host/dist/main.js`)。JSON 保存源码切片、UTF-16 定位与文件 SHA-256。
 
 ## 3. 配置与提取方法
 

@@ -5,6 +5,14 @@ applyTo: "**/*.md"
 
 # 文档写作规范
 
+## Audience
+
+[ash-docs](https://github.com/chogng/ash-docs/blob/main/CONTRIBUTING.md#choose-the-reader)
+owns workflows for users and extension authors. This checkout owns implementation
+contracts, source examples, build steps and validation evidence. Link the two
+where a task crosses that boundary. The [change record](../../docs/templates/change.md)
+is optional for work that needs a separate acceptance history.
+
 ## 内容与位置
 
 - 常驻文档按领域或功能命名，文件名和标题表达稳定主题；架构、协议等词仅在说明阅读用途时保留。研究、审计、验收、规范和模板等独立用途可明确标识，不用实施批次、迁移进度或无信息增量的“设计／方案”命名功能说明。

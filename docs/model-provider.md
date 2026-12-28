@@ -327,7 +327,12 @@ Ash Code 将 xAI 订阅入口显示为 Super Grok，将开发者 API 入口显�
 
 BigModel Coding Plan、Z.AI Coding Plan、BigModel Start Plan、Z.AI Start Plan、BigModel API、Z.AI API 分别使用 `bigmodel-coding-plan`、`zai-coding-plan`、`bigmodel-start-plan`、`zai-start-plan`、`bigmodel`、`zai` 连接 ID，模型供应商分别为 `bigmodel` 和 `zai`。每家独立选择已就绪的连接，优先级见[登录与账户系统](login.md)。两个订阅只读复用 ZCode 个人版 Coding Plan 的完整可用凭据；ZCode 没有可复用凭据时，使用 Ash 自己保存的登录，未登录则可通过 Ash 浏览器授权。单个订阅凭据读取失败不会阻止其他连接初始化。它们连接 `https://open.bigmodel.cn/api/coding/paas/v4` 与 `https://api.z.ai/api/coding/paas/v4`；API 连接使用各自手填的开发者密钥与标准端点。每次请求使用同一次读取的账号和密钥，账号在模型绑定后变化则拒绝请求。Ash 登录的订阅可在 Ash 退出；复用 ZCode 的账号须在 ZCode 退出。登录就绪不能证明上游套餐权限。Start Plan 使用账户匹配的 ZCode JWT，模型权益来自 billing balance，请求走 Anthropic Messages，并在发送前检查验证码策略；BigModel 的额度、流式生成、工具往返和多轮会话均已实测通过，Z.AI 尚未使用真实账号验证。请求需要两个独立的兼容系统文本块，选择与编码归属见 [GLM 接入](models/glm.md#start-plan)。完整的入口与名称对照见[订阅入口与 API 入口](login.md#订阅入口与-api-入口)。
 
-401 recovery 也按身份所有者处理：direct-provider credential 可由其 provider runtime 做一次受限 refresh/rebuild；Kimi 与 ChatGPT token 分别由 `ash-kimi`、`ash-chatgpt` 在调用前按 expiry margin 刷新。`ash-client` 不读取 secrets，也不自行刷新或重试认证。
+The credential owner handles authentication failures. Direct providers can
+perform one bounded refresh or rebuild. `ash-kimi` refreshes before expiry.
+[ChatGPT recovery](models/chatgpt.md) depends on the connection. The Codex
+driver may reread externally updated credentials before any events have been
+delivered. Only the Ash registration can refresh its own tokens. `ash-client`
+has no access to secrets or authentication retries.
 
 ## 7. 标头和目标
 
@@ -368,7 +373,7 @@ Inference 通常是 POST，不能仅因“尚未收到 token”就假定安全�
 - catalog GET 可以使用有上限的 `SafeRead`；
 - 已产生 semantic output 后禁止透明 retry；
 - direct-provider credential error、validation error 不重试；
-- ChatGPT 订阅凭据刷新由 `ash-chatgpt` 处理，不能套用 inference HTTP retry；
+- [ChatGPT credential recovery](models/chatgpt.md) runs outside inference HTTP retries.
 - 模型替换由 `ash-models-manager` 在运行创建前依据 Agent、Session 或工作流策略完成，不是 client retry；
 - runtime 只选择 typed policy，不自己 sleep 或写 attempt loop。
 
@@ -546,8 +551,8 @@ Responses WebSocket 与 Realtime GA 使用显式 runtime 工厂，每个调用�
 1. Provider registry 只存在于 `ash-model-provider`。
 2. Runtime 选择 API endpoint，但不实现 wire codec。
 3. Runtime 选择 retry policy，但 retry attempt loop 属于 `ash-client`。
-4. Direct-provider runtime 解析自己的 credential；secret 不进入 config、普通 inference DTO 或
-   telemetry。ChatGPT 订阅凭据由 `ash-chatgpt` 从 Codex 用户存储加载，并按管理模式续期，不复制到 Ash SecretStore。
+4. Provider runtimes keep secrets out of configuration, inference DTOs and
+   telemetry. `ash-chatgpt` keeps Codex credentials separate from the Ash registration.
 5. Runtime 不解析 SSE/NDJSON framing。
 6. 动态 catalog cache 属于 models manager。
 7. `ash-api` 和 `ash-client` 不反向依赖 runtime。

@@ -257,22 +257,9 @@ Scale (px): `0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40` → `--ash-spaci
 
 **What matters is the value, not the token.** Adopting the `var()` is optional — a raw px value is fine **as long as it lands on the scale**. What breaks rhythm is an **off-scale** value (3, 5, 7, 14, 26px…). Snap off-scale values to the nearest scale value, **ties round up** (`5px → 6px`, `3px → 4px`, `1px → 2px`, `26px → 28px`). Each length of a shorthand is checked independently (`0 5px → 0 6px`). Leave `auto`, `%`, `em`/`rem`, `var()`/`calc()` untouched.
 
-### Corner radius — `border-radius`
+### Corner radius
 
-| px | Variable | Use |
-|----|----------|-----|
-| 2  | `--ash-cornerRadius-xSmall` | very compact elements |
-| 4  | `--ash-cornerRadius-small` | controls (buttons, inputs) |
-| 6  | `--ash-cornerRadius-medium` | base / inner surfaces |
-| 8  | `--ash-cornerRadius-large` | prominent / outer surfaces |
-| 12 | `--ash-cornerRadius-xLarge` | very prominent surfaces |
-| 16 | `--ash-cornerRadius-xxLarge` | extra-large surfaces |
-| 9999 | `--ash-cornerRadius-circle` | fully rounded (pills, dots) |
-
-**Snap map** for off-scale literals (ties round **up**): `2→xSmall`, `3,4→small`, `5,6→medium`, `7,8→large`, `10,11,12→xLarge`, `14,16,18,20→xxLarge`, `999→circle`.
-
-- **Pills** (radius ≈ half the element height — e.g. `28h`/`14r`, `36h`/`18r`, `22×22`/`11r`) → `--ash-cornerRadius-circle`, **not** xLarge. The literal-nearest token would square them and lose the fully-rounded intent.
-- **Leave untouched:** `50%`, `0`, `0px`, `inherit`, any `calc()`/`var()`. Preserve `!important`.
+Use the [radius tokens and conversion rules](../../../.github/instructions/design-tokens.instructions.md#corner-radius--border-radius) for controls, surfaces and pills.
 
 ### Font size & weight
 

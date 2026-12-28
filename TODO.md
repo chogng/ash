@@ -51,7 +51,7 @@
 
 ## PDF 连续滚动 · 缩放验收
 
-- [ ] **验收** · 等用户使用 MacBook Pro。当前 Mac Studio 上的 Ash 与 Edge 对照未采集到真实触控板输入。届时在两边打开同一份 PDF，用内建触控板连续三次快速放大、缩小，记录视口清晰度、锚点跟随和帧间隔。Chromium 捏合回放的连续滚动覆盖率已达到 100%，帧间隔 P95 约 7 ms。[回放记录](.build/pdf-grow/verification.md) · [实机采集入口](.build/ash-playwright-mcp/pdf-trackpad-manual.cjs)。验收后移除本条。
+- [ ] **验收** · 等用户使用 MacBook Pro。当前 Mac Studio 上的 Ash 与 Edge 对照未采集到真实触控板输入。届时在两边打开同一份 PDF，用内建触控板连续三次快速放大、缩小，记录视口清晰度、锚点跟随和帧间隔。Chromium 捏合回放的连续滚动覆盖率已达到 100%，帧间隔 P95 约 7 ms。`.build/pdf-grow/verification.md` · `.build/ash-playwright-mcp/pdf-trackpad-manual.cjs`。验收后移除本条。
 
 ## Dev Container · Windows 桌面验收
 
@@ -59,11 +59,11 @@
 
 ## CI · 远端矩阵验收
 
-- [ ] [固定提交 `4b932cd2db` 的完整矩阵](https://github.com/chogng/ash/actions/runs/43903186720)仍有后端、macOS stdio／SSH、前端和 TUI 失败。[主线 `78f192f24f` 的运行](https://github.com/chogng/ash/actions/runs/46598950160)因 `curve25519-dalek` 安全公告中止，工作区已升级至 `5.1.0`，本机 `cargo-deny`、依赖检查及更新签名验证通过。待在包含修复的提交复跑完整矩阵。历史证据见 [CI 记录](ci-project-todo.md#2026-11-17-固定基线复验)。
+- [ ] [固定提交 `4b932cd2db` 的完整矩阵](https://github.com/chogng/ash/actions/runs/43903186720)仍有后端、macOS stdio／SSH、前端和 TUI 失败。[主线 `78f192f24f` 的运行](https://github.com/chogng/ash/actions/runs/46598950160)因 `curve25519-dalek` 安全公告中止，工作区已升级至 `5.1.0`，本机 `cargo-deny`、依赖检查及更新签名验证通过。待在包含修复的提交复跑完整矩阵。历史证据见 [CI 记录](docs/archive/ci-2026-10-08-to-11-17.md#2026-11-17-固定基线复验)。 Recheck network policy updates, command replay and shutdown, the first remote TUI frame, frontend fixtures, and the macOS stdio/SSH timeout without relaxing the assertions.
 
 ## 沙箱 · macOS 与真实 Docker 验收
 
-- [ ] **macOS 直连 DNS 补验** · 2026-11-30 在 Mac Studio 上，`just verify ash-mxc-sandbox` 通过 37 项，`just verify ash-exec-server` 通过 132 项，覆盖文件、PTY、私有 IPC、退出码及后代回收。网络矩阵通过。2026-12-01 复查时，局域网网关的 TCP／UDP 53 查询均超时，能应答的两个公共端点仍经系统隧道。待在普通进程可直达的 TCP／UDP DNS 端点复跑。[适配器验证](crates/mxc-sandbox/README.md#验证) · [路由与查询记录](.build/todo-acceptance-20261201/network/dns-control.log)
+- [ ] **macOS 直连 DNS 补验** · 2026-11-30 在 Mac Studio 上，`just verify ash-mxc-sandbox` 通过 37 项，`just verify ash-exec-server` 通过 132 项，覆盖文件、PTY、私有 IPC、退出码及后代回收。网络矩阵通过。2026-12-01 复查时，局域网网关的 TCP／UDP 53 查询均超时，能应答的两个公共端点仍经系统隧道。待在普通进程可直达的 TCP／UDP DNS 端点复跑。[适配器验证](crates/mxc-sandbox/README.md#验证) · `.build/todo-acceptance-20261201/network/dns-control.log`
 - [ ] **真实 Docker 隔离验收** · 当前 WSL 没有 Docker daemon。到具备真实 `/var/run/docker.sock` 的 Linux 设备，先确认普通进程能读取 daemon 的 `/_ping`，再运行 `ASH_BWRAP_PATH=/usr/bin/bwrap just test ash-mxc-sandbox --test sensitive_sockets docker_daemon_is_reachable_only_outside_the_sandbox --locked -- --ignored --exact --nocapture`，确认沙箱不能连接该 socket。完整 Linux 网络矩阵按 [Linux 验证脚本](scripts/test-linux-sandbox.sh) 执行，提供可达的 `ASH_DNS_SERVER`；完成后删除本条。旧 helper 路径的 Windows PSEC／ConPTY／RPC，以及 WSL 两种文件系统、GPG 和 Linux 受管代理曾通过验收。
 
 ## Desktop · CPU 与内存占用调查
@@ -190,14 +190,14 @@ Cloud 执行环境随 Cloud Sandbox 暂缓，待确定服务端后接入目标�
 
 后续按[SDK 能力开放原则](docs/editor-extensions.md#sdk-能力开放原则)，从现有扩展的实际阻碍选择最小能力；[能力边界与待复核需求](docs/editor-extensions.md#现有能力与待复核需求)用于定位，不作为逐项补齐 API 的实施队列。
 
-- [ ] **复核 · macOS 原生监听故障来源**：已取得 SIGUSR1 客户端快照，并复现、修复 Ash Rust 构建监听的根目录订阅：同一 10000 次缓存文件创建／删除，旧方案给 daemon 该客户端 10001 条事件，原生 manifest 文件监听为 0；原子保存／缺失恢复／清理回归、真实监听入口审计及开发启动已通过。尚未复现原 PID 355 的 19.3G footprint、notify 热点和注册锁等待，不能将本次订阅修复称为该长期失控的完整根因；旧内存状态已不存在。原故障再次出现时，先取 sample、客户端状态与同步文件操作，按 PID 和计数增量关联。证据及复现入口见 [.build/hmr-investigation/report.md](.build/hmr-investigation/report.md)。
+- [ ] **复核 · macOS 原生监听故障来源**：已取得 SIGUSR1 客户端快照，并复现、修复 Ash Rust 构建监听的根目录订阅：同一 10000 次缓存文件创建／删除，旧方案给 daemon 该客户端 10001 条事件，原生 manifest 文件监听为 0；原子保存／缺失恢复／清理回归、真实监听入口审计及开发启动已通过。尚未复现原 PID 355 的 19.3G footprint、notify 热点和注册锁等待，不能将本次订阅修复称为该长期失控的完整根因；旧内存状态已不存在。原故障再次出现时，先取 sample、客户端状态与同步文件操作，按 PID 和计数增量关联。证据及复现入口见 `.build/hmr-investigation/report.md`。
 - [ ] **功能 · 文献检索扩展**：后续实现查询、元数据获取及向引用插件提供来源的工具／Skill 链路，PDF 阅读复用内置预览；作者接入遵循本节扩展 SDK 任务。Agent 结构化文档写入仍按下方 Work 文档服务契约另行实施。尚未新增检索代码或迁仓。
 - [ ] **测试、打包与安装**：按用户当前要求暂停 `.ashx`，待明确恢复后实施；只读调查已确认可复用 `LocalPluginPackage`、`PluginPackageStore` 和 `PluginActivationAuthority`。计划使用带明确格式标记与内容摘要的 ZIP envelope／payload，严格解压后交同一安装 authority；普通 ZIP／改名 VSIX 拒绝，安装不自动启用或授权，也不冒充签名来源。支持已构建 TS、资源及按平台独立打包的可选原生程序；不在安装时执行构建脚本。补 CLI pack／install 与真实 `pack → install → enable/grant → TS 调 Rust → revoke/uninstall`，覆盖篡改、路径逃逸、重复／链接条目和大小限制。
 - [ ] **端到端验收与文档**需以仓库外编辑器项目的已选需求逐段验证 TS 作者入口、类型检查／构建、加载／重载及正式安装／授权／撤权／卸载，覆盖中英文、能力失效和资源释放，并同步 SDK 与平台文档。`.ashx` 阶段继续等待上述暂停任务明确恢复，不以验收要求倒推新增 API。已有 [Rust SDK 导出与进程诊断验证](sdk/docs/development.md) 可供复用。完成后删除对应待办。
 
 ## Work / 通用文档 · TODO
 
-产品范围与约束见 [Agent Window 文档工作区设计](docs/design/work-code-workbench.md)。
+产品范围与约束见 [Agent Window 文档工作区设计](docs/workbench.md#document-lifecycle)。
 
 - [ ] **Ash 产品** · Agent 结构化文档编辑经统一文档服务校验模型版本／文件修订、权限和 schema，一次事务可撤销；覆盖打开和未打开资源及过期拒绝。现有 `AppServerTextDocumentHost` 仅闭合普通文本快照和 WorkspaceEdit；须先定义结构化编辑的真实 producer／领域端口及审阅行为。
 
@@ -261,7 +261,7 @@ Git 首次发现已由 watcher 或首个 Git 查询接手。使用同一 Electro
 
 ## 数据链路性能 · TODO
 
-测量入口与约束见[审计与测量](docs/ash-app-server-data-path-audit.md)。以下先量化，再决定方案，不能把隔离 microbenchmark 当成整条 Desktop 收益。
+测量入口与约束见[审计与测量](docs/research/ash-app-server-data-path-audit.md)。以下先量化，再决定方案，不能把隔离 microbenchmark 当成整条 Desktop 收益。
 
 - [ ] **测量** · 量化 receive／assemble／decode／parse／schema／adapter／apply／paint 阶段、队列 bytes／elapsed 与真实 task yield；核对 ACK 跟随消费和跨进程时钟关系。
 - [ ] **测量** · 把后端结果构造和 writer／producer 等待纳入资源准入测量，评估有界数据／控制输出契约与同连接队头阻塞；不靠降低既有文件上限掩盖成本。

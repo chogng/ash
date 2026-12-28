@@ -1,12 +1,12 @@
 # Ash app-server 到 Renderer 的大响应链路审计
 
-2026-10-17 对照 [Owl 运行时调查](codex-owl-runtime-investigation.md)，检查 Ash 工作区的真实数据路径，重点是解析、复制、同步派发和背压。先完成源码审计与隔离算法实验，再实施第 7 节的第一批 P1；尚未运行真实 Desktop 场景 profile。
+2026-10-17 对照 [Owl 运行时调查](../codex-owl-runtime-investigation.md)，检查 Ash 工作区的真实数据路径，重点是解析、复制、同步派发和背压。先完成源码审计与隔离算法实验，再实施第 7 节的第一批 P1；尚未运行真实 Desktop 场景 profile。
 
 审计基线的结论：Ash Main 已经透明转发字节，避免了 Owl 在 Browser UI 线程完整解析 JSON 的问题。但 Renderer 的 framing 存在可复现的复制放大，完整帧还会重新 UTF-8 编码、同步解析和递归 schema 校验。聊天消费者没有使用后端已有的有界历史能力，进一步放大输入。背压能够限制传输中的字节块，不能等同于限制完整响应处理成本、总内存或控制消息延迟。
 
-**实施状态：三批链路 P1 与流式 Markdown 优化已实现。** 第 1～4 节保留 manifest 对应的优化前审计快照；固定页 framing、接收端副本与重复编码见第 7 节；Code Chat 的有界历史、翻页、回放与审批保护见第 8 节；大帧解析与 schema 校验的 Worker、顺序队列及异步 ACK 见第 9 节。第 15 节记录流式 Markdown 尾部更新，第 16～17 节记录 Worker 回传、领域堆与正文复用，第 18～19 节记录围栏增量更新和取消载荷退休，第 20～22 节记录数学候选扫描与大尾部的帧消费、DOM 复用及预算验收。其余链路测量见[数据链路性能 TODO](../TODO.md#数据链路性能--todo)。
+**实施状态：三批链路 P1 与流式 Markdown 优化已实现。** 第 1～4 节保留 manifest 对应的优化前审计快照；固定页 framing、接收端副本与重复编码见第 7 节；Code Chat 的有界历史、翻页、回放与审批保护见第 8 节；大帧解析与 schema 校验的 Worker、顺序队列及异步 ACK 见第 9 节。第 15 节记录流式 Markdown 尾部更新，第 16～17 节记录 Worker 回传、领域堆与正文复用，第 18～19 节记录围栏增量更新和取消载荷退休，第 20～22 节记录数学候选扫描与大尾部的帧消费、DOM 复用及预算验收。其余链路测量见[数据链路性能 TODO](../../TODO.md#数据链路性能--todo)。
 
-证据快照与文件 hash 见 [manifest.json](research/ash-app-server-data-path-2026-10-17/manifest.json)，实验脚本见 [probe.cjs](research/ash-app-server-data-path-2026-10-17/probe.cjs)。这是调查时的实现，不替代 [前端与 App Server 连接边界](frontend-app-server-boundary.md)或产品契约。工作区有并发开发活动；后续修改前应重新核对文件 hash。
+证据快照与文件 hash 见 [manifest.json](ash-app-server-data-path-2026-10-17/manifest.json)，实验脚本见 [probe.cjs](ash-app-server-data-path-2026-10-17/probe.cjs)。这是调查时的实现，不替代 [前端与 App Server 连接边界](../frontend-app-server-boundary.md)或产品契约。工作区有并发开发活动；后续修改前应重新核对文件 hash。
 
 ## 1. 完整数据路径
 
@@ -32,23 +32,23 @@ Rust 领域结果
   → UI 更新和绘制
 ```
 
-前端真实装配入口是 [LocalAgentHostServiceClient](../src/ash/platform/agentHost/electron-browser/localAgentHostService.ts)：它将 MessagePort socket 注册为 Managed 连接，再让通用 SocketTransport 和 ProtocolClient 使用该连接。不要因为 SocketTransport 同时支持远端 WebSocket，就把 Desktop 本地路径当作 WebSocket。
+前端真实装配入口是 [LocalAgentHostServiceClient](../../src/ash/platform/agentHost/electron-browser/localAgentHostService.ts)：它将 MessagePort socket 注册为 Managed 连接，再让通用 SocketTransport 和 ProtocolClient 使用该连接。不要因为 SocketTransport 同时支持远端 WebSocket，就把 Desktop 本地路径当作 WebSocket。
 
 ### 1.1 Rust 与连接程序
 
-- [server.rs](../crates/app-server/src/server.rs) 的 `result<T>` 将 typed 结果转为 `serde_json::Value`，`serialize_response` 再生成完整字符串。这些分配发生在后端，不直接占用 Renderer，但会增加后端 CPU、内存和首字节等待。
-- [gateway/local.rs](../crates/app-server/src/managed/gateway/local.rs) 把本地目录请求的响应送入 gateway 输出。`tag_resource_response` 只有在文本包含 `"resourceId"` 时才解析，并只对特定资源契约改写后重新序列化，不能写成所有响应都被 gateway 再解析一遍。
-- [输出队列](../crates/app-server/src/server/message_queue.rs) 有每连接 320MiB 的 wire-byte 额度，覆盖队列和正在写出的 frame；gateway 输出 channel 容量为 256。额度会阻塞生产者，并非无界输出队列。
-- [JsonlWriter](../crates/app-server-transport/src/lib.rs) 单次写完整消息、LF 并 flush。同连接的消息不能在一条 JSON 行内部交错。
-- [daemon client](../crates/app-server-daemon/src/client.rs) 的 `relay_stdio` 使用共享 transport 的 `relay_output`；后者以 8192 字节 buffer 读 socket，写 stdout 并 flush。它不等待完整行，也不解析业务 JSON。8KiB 读写不代表 Node 每次必定收到 8KiB，OS pipe 和 stream 可以合并或拆分。
+- [server.rs](../../crates/app-server/src/server.rs) 的 `result<T>` 将 typed 结果转为 `serde_json::Value`，`serialize_response` 再生成完整字符串。这些分配发生在后端，不直接占用 Renderer，但会增加后端 CPU、内存和首字节等待。
+- [gateway/local.rs](../../crates/app-server/src/managed/gateway/local.rs) 把本地目录请求的响应送入 gateway 输出。`tag_resource_response` 只有在文本包含 `"resourceId"` 时才解析，并只对特定资源契约改写后重新序列化，不能写成所有响应都被 gateway 再解析一遍。
+- [输出队列](../../crates/app-server/src/server/message_queue.rs) 有每连接 320MiB 的 wire-byte 额度，覆盖队列和正在写出的 frame；gateway 输出 channel 容量为 256。额度会阻塞生产者，并非无界输出队列。
+- [JsonlWriter](../../crates/app-server-transport/src/lib.rs) 单次写完整消息、LF 并 flush。同连接的消息不能在一条 JSON 行内部交错。
+- [daemon client](../../crates/app-server-daemon/src/client.rs) 的 `relay_stdio` 使用共享 transport 的 `relay_output`；后者以 8192 字节 buffer 读 socket，写 stdout 并 flush。它不等待完整行，也不解析业务 JSON。8KiB 读写不代表 Node 每次必定收到 8KiB，OS pipe 和 stream 可以合并或拆分。
 
 320MiB 阈值有兼容性理由：transport 注释说明编辑器原始文件上限为 50MiB，JSON 转义最坏可能扩张六倍。不能把该阈值直接降到几 MiB 来替代性能优化。
 
 ### 1.2 Main 转发与 Renderer 消费
 
-[Main relay](../src/ash/platform/agentHost/electron-main/appServerConnectionRelay.ts) 选择 bytes 模式，因此 [ChildProcessJsonlTransport](../src/ash/platform/agentHost/node/childProcessJsonlTransport.ts) 不在 Main 做行拼装、解码或 JSON.parse。Main 的主要数据成本是 `new Uint8Array(chunk)` 和 MessagePort 序列化／发送。
+[Main relay](../../src/ash/platform/agentHost/electron-main/appServerConnectionRelay.ts) 选择 bytes 模式，因此 [ChildProcessJsonlTransport](../../src/ash/platform/agentHost/node/childProcessJsonlTransport.ts) 不在 Main 做行拼装、解码或 JSON.parse。Main 的主要数据成本是 `new Uint8Array(chunk)` 和 MessagePort 序列化／发送。
 
-[Renderer MessagePortSocket](../src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts) 又执行 `new Uint8Array(value.data)`，然后通过同步 Emitter 进入 [SocketTransport](../src/ash/platform/agentHost/browser/appServerSocketTransport.ts)。后者在 Renderer 进行 framing 和 UTF-8 解码；[ProtocolClient](../src/ash/platform/agentHost/browser/appServerProtocolClient.ts) 执行 JSON.parse、协议检查和方法结果解码。
+[Renderer MessagePortSocket](../../src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts) 又执行 `new Uint8Array(value.data)`，然后通过同步 Emitter 进入 [SocketTransport](../../src/ash/platform/agentHost/browser/appServerSocketTransport.ts)。后者在 Renderer 进行 framing 和 UTF-8 解码；[ProtocolClient](../../src/ash/platform/agentHost/browser/appServerProtocolClient.ts) 执行 JSON.parse、协议检查和方法结果解码。
 
 普通响应的 Promise resolve 不会等待消费者的 `await` 后续代码。通知 listener 则在当前处理路径同步调用。两者都可能在下一次绘制前继续产生大量工作，但对应的 ACK 时点不同，见第 4 节。
 
@@ -112,7 +112,7 @@ LF 所在的 onData 回调会连续执行完整 concat、UTF-8 decode、重新�
 
 同一个输入块包含多条小消息时，`acceptData` 也会连续派发到末尾，没有每轮耗时／条数限制。只在消息间增加 scheduler 有助于突发小消息，不能打断一次大 JSON.parse 或一次深校验。`await Promise.resolve()` 只让出到 microtask，不能保证让浏览器绘制。
 
-生成器源是 [typescript_decoder.template.ts](../crates/app-server-protocol/src/typescript_decoder.template.ts)。任何 decoder 优化都应改生成源并保持协议拒绝语义，而不是手改 `.build` 或用类型断言跳过校验。
+生成器源是 [typescript_decoder.template.ts](../../crates/app-server-protocol/src/typescript_decoder.template.ts)。任何 decoder 优化都应改生成源并保持协议拒绝语义，而不是手改 `.build` 或用类型断言跳过校验。
 
 ### 2.5 WebSocket 分支还人为复制一次完整消息
 
@@ -126,13 +126,13 @@ LF 所在的 onData 回调会连续执行完整 concat、UTF-8 decode、重新�
 
 后端 `session/thread/read` 和 `session/thread/subscribe` 支持 `history: latest / before + turnLimit`。`read_session_thread_history` 在 history 缺省时调用完整 snapshot；有值时走有界 history window。
 
-但当前 [ChatService](../src/ash/workbench/services/chat/browser/chatService.ts) 的 `readThread` 只传 sessionId／threadId，`subscribeThread` 只增加 afterSequence；[前端线程领域接口](../src/ash/platform/agentHost/common/agentService.ts)也没有把 history 接入这两个方法。于是后端能力存在，主要聊天路径仍取得完整历史。不能把“协议支持分页”写成“聊天已分页”。
+但当前 [ChatService](../../src/ash/workbench/services/chat/browser/chatService.ts) 的 `readThread` 只传 sessionId／threadId，`subscribeThread` 只增加 afterSequence；[前端线程领域接口](../../src/ash/platform/agentHost/common/agentService.ts)也没有把 history 接入这两个方法。于是后端能力存在，主要聊天路径仍取得完整历史。不能把“协议支持分页”写成“聊天已分页”。
 
 这会放大后端序列化、socket 传输、framing、解析、校验、adapter 和模型更新的全部成本。按 turnLimit 限制仍不等于按字节限制：一个 turn 本身也可能包含非常大的 tool result。
 
 ### 3.2 同一响应携带 thread 和 transcript 的内容
 
-[后端读取处理器](../crates/app-server/src/server/request_processors/agent.rs)同时返回 thread 与 transcript。[ThreadTranscriptSnapshot::from_thread](../crates/thread-transcript/src/model.rs) 遍历 turn.items，并 clone 成 transcript item entries；运行中的 accumulator snapshot 也保留相应 item 内容。
+[后端读取处理器](../../crates/app-server/src/server/request_processors/agent.rs)同时返回 thread 与 transcript。[ThreadTranscriptSnapshot::from_thread](../../crates/thread-transcript/src/model.rs) 遍历 turn.items，并 clone 成 transcript item entries；运行中的 accumulator snapshot 也保留相应 item 内容。
 
 因此普通 item 文本和结构可同时出现在 `thread.turns[].items` 与 `transcript.entries[].item` 中，JSON 序列化不会保留这两处的对象引用关系。不能笼统宣称每个 payload 都恰好翻倍：过滤、额外 transcript 数据和元数据会改变比例。
 
@@ -230,7 +230,7 @@ Worker 不宜作为第一步自动选择：仅把完整解析对象从 Worker cl
 - 直接加载当前生成的 decoder 与 schema，对 1,000／10,000／50,000 条 toolOutput entry 的 schema 合法合成消息，分开测重新编码、JSON.parse 和结果校验，各取 5 次中位数。
 - 用固定页候选对 64MiB 输入作 5 次对照，并检查完整输出字符串一致。
 
-这不是实际 Thread 数据或 Electron IPC 测量，也没有测 Renderer FPS、真实输入延迟、峰值 RSS、Rust 序列化时间或控制消息等待。合成消息能通过 decoder，不代表它来自真实会话。原始数据见 [probe-results.json](research/ash-app-server-data-path-2026-10-17/probe-results.json)。
+这不是实际 Thread 数据或 Electron IPC 测量，也没有测 Renderer FPS、真实输入延迟、峰值 RSS、Rust 序列化时间或控制消息等待。合成消息能通过 decoder，不代表它来自真实会话。原始数据见 [probe-results.json](ash-app-server-data-path-2026-10-17/probe-results.json)。
 
 实验使用 Node `v24.21.0`／V8 `13.6.233.17-node.53`，与仓库 `.nvmrc` 一致。当前环境有并发开发工作，墙钟时间波动明显；优先级主要依据可确定的复制量、完整同步调用和未使用的有界历史路径。不能把隔离候选的墙钟差值当作已证明的 Ash 端到端加速比例。
 
@@ -257,11 +257,11 @@ node --expose-gc docs/research/ash-app-server-data-path-2026-10-17/p1/compare.cj
 
 ### 7.1 当前实现
 
-- [SocketTransport](../src/ash/platform/agentHost/browser/appServerSocketTransport.ts) 用 64KiB 固定页拥有跨回调保留的半帧。每个输入字节只复制进页一次，收齐后最多合并一次；单页直接解码 view。页数继续受原有 320MiB 单帧限制约束。
+- [SocketTransport](../../src/ash/platform/agentHost/browser/appServerSocketTransport.ts) 用 64KiB 固定页拥有跨回调保留的半帧。每个输入字节只复制进页一次，收齐后最多合并一次；单页直接解码 view。页数继续受原有 320MiB 单帧限制约束。
 - LF 扫描使用 Uint8Array 的 `indexOf`。完整帧若已位于当前输入块内，直接同步解码，不先保存或复制。WebSocket 使用既有消息边界，不再补 LF 后重新扫描／收集。
-- [MessagePortSocket](../src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts) 对普通 ArrayBuffer 建立保留准确 offset／length 的 view，复用本次接收的底层存储；SharedArrayBuffer 继续复制后交给消费者，防止 peer 同时修改解码输入。ACK 仍在同步 onData 消费结束后发送。
-- [AppServerFrame](../src/ash/platform/agentHost/common/appServerTransport.ts) 是同进程的已校验帧：只有传输边界确认内容及 wire 字节数后才构造。SocketTransport 使用收集到的真实字节数；浏览器 WebSocket transport 复用其已有接收长度检查结果。
-- [ProtocolClient](../src/ash/platform/agentHost/browser/appServerProtocolClient.ts) 对该帧直接复用 byteLength，不再 UTF-8 重编码。普通未归一化对象仍在原入口校验并计算长度，任意对象附加同名 byteLength 字段不会得到信任。JSON 语法、envelope 和结果 schema 检查继续执行。
+- [MessagePortSocket](../../src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts) 对普通 ArrayBuffer 建立保留准确 offset／length 的 view，复用本次接收的底层存储；SharedArrayBuffer 继续复制后交给消费者，防止 peer 同时修改解码输入。ACK 仍在同步 onData 消费结束后发送。
+- [AppServerFrame](../../src/ash/platform/agentHost/common/appServerTransport.ts) 是同进程的已校验帧：只有传输边界确认内容及 wire 字节数后才构造。SocketTransport 使用收集到的真实字节数；浏览器 WebSocket transport 复用其已有接收长度检查结果。
+- [ProtocolClient](../../src/ash/platform/agentHost/browser/appServerProtocolClient.ts) 对该帧直接复用 byteLength，不再 UTF-8 重编码。普通未归一化对象仍在原入口校验并计算长度，任意对象附加同名 byteLength 字段不会得到信任。JSON 语法、envelope 和结果 schema 检查继续执行。
 
 UTF-8 本身继续由运行时提供的 TextEncoder／TextDecoder 执行，VSBuffer 是现有薄封装。这属于传输层基础工具；没有新增 Rust 服务或进程，也没有将编解码变成业务 API。本次消除的是不必要的再次编码。
 
@@ -280,7 +280,7 @@ UTF-8 本身继续由运行时提供的 TextEncoder／TextDecoder 执行，VSBuf
 
 这些是核心方法的隔离收益，不是端到端 UI 加速倍数。64MiB 样本的最大单次接收回调中位数仍约 5.3ms，未因总工作减少而同步下降；最终合并与解码仍需连续执行，JSON.parse 和 schema 的同步成本也未在本批解决。并发开发活动和 GC 会影响墙钟，原始样本与 CPU 时间全部保留。
 
-证据：[比较脚本](research/ash-app-server-data-path-2026-10-17/p1/compare.cjs)、[冻结的旧方法](research/ash-app-server-data-path-2026-10-17/p1/baseline-source.json)、[原始结果](research/ash-app-server-data-path-2026-10-17/p1/comparison-results.json)、[来源与验证记录](research/ash-app-server-data-path-2026-10-17/p1/manifest.json)。
+证据：[比较脚本](ash-app-server-data-path-2026-10-17/p1/compare.cjs)、[冻结的旧方法](ash-app-server-data-path-2026-10-17/p1/baseline-source.json)、[原始结果](ash-app-server-data-path-2026-10-17/p1/comparison-results.json)、[来源与验证记录](ash-app-server-data-path-2026-10-17/p1/manifest.json)。
 
 ### 7.3 验证
 
@@ -1474,7 +1474,7 @@ signal 的用途是退休结果 payload，Promise 仍跟随原响应或原 deadl
 
 没有在本轮采集 Rust producer / writer 的运行数据，也没有跨进程单调时钟与 Renderer request identity 的配对实测；这些 TODO 保留。当前完成的取消切片也不覆盖所有 Thread/transcript refresh、通用 transport 中止或所有大内容按需资源读取。
 
-正文的分页／重连补充回归另有 12 项通过，覆盖有界分页、重叠尾部、旧页退休、较新 streaming revision，以及两个窗口／连接 Worker 注册入口；Renderer 类型检查通过。启动的四组真实场景、nonce 阶段和 CPU 证据见[启动复测](desktop-startup.md#2026-10-18-入口与连接复测)。
+正文的分页／重连补充回归另有 12 项通过，覆盖有界分页、重叠尾部、旧页退休、较新 streaming revision，以及两个窗口／连接 Worker 注册入口；Renderer 类型检查通过。启动的四组真实场景、nonce 阶段和 CPU 证据见[启动复测](../desktop-startup.md#2026-10-18-入口与连接复测)。
 
 ## 20. 已实施：巨大段落的数学候选扫描减量（2026-10-18）
 
@@ -1529,7 +1529,7 @@ ASH_MARKDOWN_BENCHMARK_LABEL=delivery-after pnpm test:browser:integration:prepar
 
 ## 21. 大尾部预算测量与未闭合公式扫描减量（2026-10-20）
 
-本节保留首轮测量；其留下的大尾部渲染与投递问题由[第 22 节](#22-大尾部帧消费与已净化-dom-复用2026-10-20)继续处理。
+本节保留首轮测量；其留下的大尾部渲染与投递问题由[第 22 节](../#22-大尾部帧消费与已净化-dom-复用2026-10-20)继续处理。
 
 本轮补测第 20 节留下的更大段落、候选密集公式、列表和表格。Markdown Language Features 与
 Markdown Math 均为预装 Rust 扩展；本次瓶颈位于宿主共享的 `MarkedKatexExtension.readMath`，

@@ -22,7 +22,7 @@ Review both directions for a general audit. For a reported control, start with i
 | Session chrome | Conversation title bar, overflow, and sidebar conversation or project right-click menus. Check selected and unselected rows and compare the Chat and Code entries in `Menus`. |
 | Commands and keys | Search by command ID through `registerAction2`, `CommandsRegistry`, menu contributions, default keybindings, aliases, and direct handlers. Check the command palette with focus in the composer and outside it. Check user keybindings without a `when` clause. If the feature has a Quick Access prefix, exercise it directly. |
 
-Start with [Sessions context keys](../../../src/ash/sessions/common/contextkeys.ts), [Sessions menus](../../../src/ash/sessions/browser/menus.ts), and the feature's contribution. Search `src/ash/sessions` and the shared `src/ash/workbench` contributions loaded by the affected `sessions.*.main.ts`. Shared Workbench contributions can expose actions in the Agent Window even when Sessions registers no local entry for them.
+Start with [Sessions context keys](../../../src/ash/workbench/contrib/sessions/common/contextkeys.ts), [Sessions menus](../../../src/ash/workbench/contrib/sessions/browser/menus.ts), and the feature's contribution. Search `src/ash/sessions` and the shared `src/ash/workbench` contributions loaded by the affected `sessions.*.main.ts`. Shared Workbench contributions can expose actions in the Agent Window even when Sessions registers no local entry for them.
 
 ## Match presentation and execution
 

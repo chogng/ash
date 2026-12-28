@@ -1389,7 +1389,7 @@ Provider 是否支持 interactive login、credential 的实际所有者和 refre
 app-server-protocol/src/protocol/account.rs
   └─ login/account request、redacted result、notification DTO
 
-app-server/src/server/account_operations.rs
+app-server/src/server/request_processors/account.rs
   └─ start/cancel/read/logout、额度查询和通知映射
 
 login/
@@ -1577,7 +1577,7 @@ TUI 在“配置 → 通用 → 顾问”中分别设置启用开关和顾问模
 
 | 归属                         | 实现入口                                                                                                                                                           |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Rust 测试领域                | `crates/testing/src/lib.rs`，App Server 在 `crates/app-server/src/server/testing_operations.rs` 分发并转换类型                                                     |
+| Rust 测试领域                | `crates/testing/src/lib.rs`，App Server 在 `crates/app-server/src/server/request_processors/testing.rs` 分发并转换类型                                             |
 | 前端公共契约与工作区生命周期 | `src/ash/platform/testing/common/testExecutionService.ts`、`src/ash/workbench/services/testing/common/testingService.ts`、同级 `browser/testingService.ts`         |
 | 协议适配                     | `src/ash/platform/testing/browser/appServerTestExecutionService.ts`                                                                                                |
 | 测试树与编辑器按钮           | `src/ash/workbench/contrib/testing/browser/testingViewPane.ts`、`testingEditorContribution.ts`                                                                     |

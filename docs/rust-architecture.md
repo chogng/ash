@@ -188,7 +188,10 @@ persistence 由 [`secrets.md`](secrets.md) 维护；interactive login control pl
 [`login.md`](login.md) 维护。目录模型不创建统一 credential/OAuth crate，也不让 Core、API 或
 network client 读取 secret store。
 
-五种订阅入口的凭据、模型接入和额度支持见[订阅接入与额度](subscriptions.md)。ChatGPT 的 `ash-chatgpt` 执行设备码授权，复用或维护 Codex 兼容凭据；Kimi 和 Super Grok 分别由各自适配器管理登录；BigModel 与 Z.AI Coding Plan 通过 `ash-glm` 登录，各自使用独立账户、内部请求凭据与专用端点。模型请求仍由 `ash-model-provider` 执行，完整 Agent loop 由 Ash Core `TurnExecutor` 持有。
+The [subscription guide](subscriptions.md) lists supported quota queries.
+[ChatGPT](models/chatgpt.md), Kimi, Super Grok and GLM adapters manage
+provider-specific authentication. `ash-model-provider` issues model requests
+and Ash Core's `TurnExecutor` owns the agent loop.
 
 ## 3. Protocol 边界
 

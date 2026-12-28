@@ -1,30 +1,30 @@
-# Ash 系统地图
+# Ash architecture
 
-Ash 的架构应从用户请求如何进入系统、经过哪些决定、最终如何执行和保存来理解，而不是从
-crate 名称开始倒推。本文是面向开发者的总入口：先建立产品的整体心智模型，再把每个系统映射
-到权威文档和实现。
+Ash Desktop and Ash Code share a Rust backend. A client owns its interface and
+connection. The App Server owns the versioned entry point for Session, Thread,
+Turn and ThreadItem operations, including subscriptions. In-process clients
+use the same contract.
 
-> 本文描述用于审计架构的系统边界，不预设现有边界已经正确。当前实现、计划演进和潜在方向
-> 必须在各系统文档中分别说明；crate README 只负责提供实现证据，不能反过来定义产品语义。
+## Products and hosts
 
-## 快速理解
+| Entry                                   | Responsibility                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| [Desktop and browser](frontend.md)      | Electron hosts the desktop UI. Browser development supports a connected backend or UI-only work. |
+| [CLI](../cli/README.md)                 | `ash` opens the terminal interface. `ash app .` hands the directory to an installed desktop app. |
+| [Ash Code TUI](../crates/tui/README.md) | Ratatui owns input, layout, drawing and terminal mode restoration.                               |
+| [Rust backend](rust-architecture.md)    | Domain services handle authorization, execution, recovery and persistence.                       |
 
-| 你正在解决的问题              | 首先从哪里看         | 接下来验证什么                 |
-| ----------------------------- | -------------------- | ------------------------------ |
-| 用户为什么会看到某种行为      | 对应的系统文档       | 行为表、规则和例外             |
-| 两个组件为什么都在做相似决定  | 系统边界与端到端流程 | 谁决定、谁执行、谁保存         |
-| 一次请求为什么在某个阶段失败  | 请求执行流程         | 输入、状态、失败语义和恢复点   |
-| 修改一个 crate 会影响哪些地方 | crate README         | 它所属的系统、调用方和权威契约 |
-| 一个计划功能是否已经可用      | 系统文档的当前状态   | 代码、测试和对外接口证据       |
+The [desktop connection](frontend-app-server-boundary.md) crosses the preload
+bridge and Main process. Clients cannot use each other's in-memory state or
+call private Core and Store APIs. The CLI shares the Cargo workspace with
+the backend. [Packaging](build.md#共享包布局与发布) selects the executables
+for each distribution. The backend stays independent of the CLI and TUI.
 
-阅读顺序应当始终是“用户问题 → 系统行为 → 责任边界 → 执行流程 → 实现符号”。如果必须先理解
-大量 crate、类型和函数名才能知道系统在做什么，说明文档的信息顺序需要调整。
+[PTY transport](../crates/utils/pty) owns process I/O. The desktop renderer
+uses xterm for its terminal model. The [terminal crate](../crates/terminal/README.md)
+implements ANSI/VT parsing, the grid and input encoding for terminal tests.
 
-对于 `Session`、`Thread`、`Turn`、`ThreadItem` 产品能力，App Server 是唯一的外部入口和出口。
-Desktop、CLI、TUI 以及其他客户端只能通过版本化 App Server 契约读写产品状态和订阅更新；Core、
-Store、Provider 与私有运行时接口不对客户端开放。进程内嵌只改变传输成本，不改变这条门禁规则。
-
-## 后端进程与执行边界
+## 1. 后端进程与执行边界
 
 App Server 是共享后端入口，负责连接、类型化请求、授权入口和跨领域协调。领域 crate 拥有业务规则、持久状态和资源生命周期；协议处理器只做转换与调用，不取得整个宿主的状态集合。目录、窗口和业务领域不作为启动新后端进程的依据。
 

@@ -67,8 +67,11 @@ Ash 提供两条独立的 ChatGPT 订阅连接。同一模型厂商仍为 `opena
 
 使用 `just verify ash-chatgpt` 和 `just verify ash-model-provider` 验证所属包。App Server 登录方法变化须运行 `just generate-protocol`、协议测试、生成 TypeScript 严格检查和受影响客户端检查。
 
-订阅推理的真实模型测试固定使用 `gpt-5.6-luna`、`reasoning.effort=low`。测试不得刷新真实 Codex 凭据，默认不调用用户真实账户；已有只读验收入口为 `just test ash-chatgpt live_codex_usage_is_read_only -- --ignored --nocapture` 与 `just test ash-tui live_usage_command_through_local_app_server -- --ignored --nocapture`。原 Codex 格式实现的历史验收见[认证兼容验收](../../crates/docs/changes/chatgpt-auth/verification.md)。
+订阅推理的真实模型测试固定使用 `gpt-5.6-luna`、`reasoning.effort=low`。测试不得刷新真实 Codex 凭据，默认不调用用户真实账户；已有只读验收入口为 `just test ash-chatgpt live_codex_usage_is_read_only -- --ignored --nocapture` 与 `just test ash-tui live_usage_command_through_local_app_server -- --ignored --nocapture`。原 Codex 格式实现的历史验收见[认证兼容验收](../../crates/docs/archive/chatgpt-auth-2026-09-07.md)。
 
-## ChatGPT Web 市场插件
+## ChatGPT Web
 
-[ChatGPT Web](https://github.com/chogng/extensions/tree/main/src/plugins/chatgpt-web) 在「新建聊天」菜单提供「开始同步 ChatGPT Web」。核对网站、允许同步并在 Ash 的临时浏览器标签页中登录后，Ash 可显示网页已加载的项目与聊天，在原生界面发送文字并查看实时回复。点「加载更多聊天」可打开项目页。停止同步或关闭该标签页即可断开，卸载后插件入口一并移除。官网入口和只读历史导入可单独使用。在线插件声明网页规则，Ash 在本地处理页面变化，在线工具不接收消息正文。插件不使用上述订阅连接。
+The [ChatGPT Web plugin](https://github.com/chogng/extensions/tree/main/src/plugins/chatgpt-web)
+uses a website session independent of both model connections. The
+[public guide](https://chogng.github.io/ash-docs/docs/agents/chatgpt.html)
+covers sync, import and disconnection.

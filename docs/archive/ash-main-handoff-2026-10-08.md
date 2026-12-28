@@ -25,11 +25,11 @@ AgentHost、Output、平台存储等工作树提交已经进入 main。旧工作
 - App Server：`just verify ash-app-server` 通过，644 项单元测试通过、3 项原有忽略、18 项集成测试通过。最终冻结绑定 2 项测试和警告检查通过。
 - 图标字体工具：真实 FontTools 流水线测试通过，检查 TTF 与 WOFF2 输出。
 - 改动文件的格式和 `git diff --check` 通过。
-- `2ea5892bc` 的 frontend、Rust、codespell、dependencies、Ubuntu 和部分 Trace CI 已通过；protocol、TUI、Bazel 检查失败的具体原因见 [CI 交接](../../ci-project-todo.md#2026-10-08-历史失败记录)。其余平台检查仍可能运行中，不能把本次结果写为全部 CI 通过。
+- `2ea5892bc` 的 frontend、Rust、codespell、dependencies、Ubuntu 和部分 Trace CI 已通过；protocol、TUI、Bazel 检查失败的具体原因见 [CI 交接](ci-2026-10-08-to-11-17.md#2026-10-08-历史失败记录)。其余平台检查仍可能运行中，不能把本次结果写为全部 CI 通过。
 
 ## 后续工作入口
 
-并行开发由 [根 TODO](../../TODO.md#2026-10-08-main-集成交接余项) 跟踪，CI 余项见 [CI 清单](../../ci-project-todo.md#接手顺序)。
+并行开发由 [根 TODO](../../TODO.md#2026-10-08-main-集成交接余项) 跟踪，CI 余项见 [CI follow-up](../../TODO.md#ci--远端矩阵验收)。
 
 ## 清理与恢复
 

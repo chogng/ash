@@ -16,7 +16,8 @@
 
 | 用户动作或凭据类型                     | 由谁处理                               | Ash 登录系统能看到什么                                                                                                    |
 | -------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| ChatGPT 设备码登录                     | 本机 `ash-chatgpt`                     | 授权地址、一次性用户码和脱敏账户状态；首次 token 保存为 Codex 兼容 auth.json；有 Codex 时只读复用，无 Codex 时由 Ash 维护 |
+| Local Codex login                      | `ash-chatgpt`                          | Account summary or `AccountExternalLoginRequired`                                                                         |
+| Sign in with ChatGPT for Ash           | `ash-chatgpt`                          | Browser authorization URL and account summary for an Ash registration                                                     |
 | Kimi 设备码登录                        | 本机 `ash-kimi`                        | 授权地址、一次性用户码和脱敏账户状态；凭据由 Kimi 适配器保存到 profile SecretStore                                        |
 | Super Grok 设备码登录                  | 本机 `ash-supergrok`                   | 授权地址、一次性用户码和脱敏账户状态；Ash 登录凭据保存在 profile SecretStore，没有 Ash 凭据时可只读使用宿主 Grok 登录文件 |
 | BigModel、Z.AI Coding Plan 账号        | 本机 `ash-glm` 与 `ash-backend-client` | ZCode 已登录时只读使用其账号和请求密钥；否则提供浏览器授权，在 Ash 内保存取得的请求凭据                                   |
@@ -32,7 +33,7 @@ Ash Code 的“配置 → 提供商”把订阅接入和开发者 API 分组展�
 
 | 订阅区名称          | 订阅 ID                | 对应 API 入口与 ID   | 订阅区的接入方式                                                               |
 | ------------------- | ---------------------- | -------------------- | ------------------------------------------------------------------------------ |
-| ChatGPT             | `chatgpt-subscription` | OpenAI：`openai`     | ChatGPT 设备码登录，使用独立的订阅服务与 OAuth 凭据                            |
+| ChatGPT             | `chatgpt-subscription` | OpenAI (`openai`)    | Read the existing Codex login on the backend host.                             |
 | Kimi                | `kimi-subscription`    | Kimi：`kimi`         | Kimi 设备码登录，使用 Kimi Coding API                                          |
 | Super Grok          | `xai-subscription`     | xAI：`xai`           | xAI 设备码登录，使用 Grok 订阅代理                                             |
 | BigModel            | `bigmodel-coding-plan` | BigModel：`bigmodel` | 只读复用 ZCode 账号，或浏览器登录，连接 `open.bigmodel.cn` 的 Coding Plan 端点 |
@@ -58,7 +59,15 @@ BigModel 与 Z.AI 分别在各自已就绪的连接中按 Coding Plan、Start Pl
 
 四个 GLM 订阅均支持只在 Ash 断开，包括只读复用的 ZCode 账号。断开状态按连接保存在 Ash 的 SecretStore，屏蔽外部复用和内部凭据，刷新或重启不会自动恢复；再次登录该连接才清除状态。这样只开通 Start Plan 的用户可以断开留有密钥但未开通的 Coding Plan，保留 ZCode 登录和其他接入。
 
-本地默认组合安装 ChatGPT、Kimi、Super Grok 与四个 GLM 订阅登录适配器；发行配置中的公开 GitHub App Client ID 和授权服务地址另启用 GitHub 账户适配器。ChatGPT、Kimi、Super Grok 使用各自的设备授权流程；两个 GLM Coding Plan 只读复用 ZCode 的完整可用订阅凭据，否则使用 Ash 自己保存的凭据，或通过 Ash 浏览器授权登录。GitHub 使用系统浏览器授权、PKCE 和本机回调；Cloudflare Worker 持有 GitHub App Client Secret 并交换或刷新 token，本机将凭据保存到 profile SecretStore。ChatGPT 使用 Codex 兼容的本地登录存储；GLM 的 ZCode 凭据只读使用；其余 Ash 登录凭据保存在 profile SecretStore。适配器只向控制面提供脱敏账户信息。
+The [local App Server](../crates/app-server/src/local.rs) registers two ChatGPT drivers,
+Kimi, Super Grok and four GLM drivers. Kimi and Super Grok support device authorization.
+The GLM Coding Plan drivers can read an existing ZCode login, use credentials saved
+by Ash or start browser authorization. Drivers expose redacted account summaries.
+
+The GitHub driver also requires the distribution's public GitHub App client ID
+and authorization service URL. The system browser returns to a loopback callback
+with PKCE. A Cloudflare Worker holds the GitHub App client secret and handles
+token exchange and refresh. The profile SecretStore holds the resulting credentials.
 
 所有客户端通过 `model/list` 读取同一固定内置目录。模型条目只表达厂商、模型及规格，不携带认证方式或执行适配器；登录、保存密钥、切换和登出都不改变目录条目。远端列表缺少内置模型仍可发起请求，实际错误直接返回，不改用其他模型或接入。
 
@@ -68,7 +77,10 @@ BigModel 与 Z.AI 分别在各自已就绪的连接中按 Coding Plan、Start Pl
 
 Kimi wire contract 以 [Kimi CLI 的官方 OAuth 实现](https://github.com/MoonshotAI/kimi-cli/blob/main/src/kimi_cli/auth/oauth.py) 为主依据，并与 [CLIProxyAPI 的 Kimi adapter](https://github.com/router-for-me/CLIProxyAPI/blob/main/internal/auth/kimi/kimi.go) 交叉验证。Ash 请求使用真实 `User-Agent: Ash/*` 与 `X-Msh-Platform: Ash`，不伪装成 Kimi CLI 或 CPA。
 
-Desktop 的 Models 设置页已接入这条控制面：ChatGPT 与 Kimi 使用独立账户卡；主进程用系统浏览器打开验证页并把一次性 user code 写入剪贴板，Renderer 只显示 challenge 和脱敏完成状态。一个 provider 暂时不可用时，`LoginService` 仍返回其他 provider 的账户；已有但读取失败的账户会投影为 `Unavailable`。
+Desktop shows separate provider accounts. For a device challenge the main process
+opens the verification URL and copies the one-time code. The renderer receives
+the challenge and a redacted result. When an account read fails, `LoginService`
+can return `Unavailable` for that account alongside the other accounts.
 
 `account/read` 和账户事件中的集合 revision、credential revision 均以十进制字符串传输；Renderer 转为 `bigint`。这两个值来自 Rust `u64`，不能作为 JSON 数字传给 JavaScript，否则较大的凭据修订号会失去精度并使协议解码失败。
 
@@ -94,22 +106,19 @@ Desktop 的 Models 设置页已接入这条控制面：ChatGPT 与 Kimi 使用�
 
 ## 3. 与 ChatGPT 订阅的关系
 
-```text
-Ash Desktop / CLI / TUI
-             │ account/login/*
-             ▼
-ash-app-server
-             ▼
-ash-login
-             │ InteractiveLoginDriver
-             ▼
-ash-chatgpt
-             │ Codex 兼容凭据 / 登录与按管理模式续期
-             ▼
-ChatGPT subscription
-```
+`ash-login` dispatches the [account RPC](app-server-api.md#11-account-与登录)
+to the driver for the requested connection. The login method names on the
+wire also cover older clients.
 
-授权 URL 和一次性 device code 可以回传给 UI；access token、refresh token、authorization code 和 SecretStore bytes 都不能进入 Ash App Server RPC、desktop IPC、日志或 telemetry。
+- `chatgpt-subscription` reads an existing Codex login. Missing or expired
+  credentials return `AccountExternalLoginRequired`. The user signs in through Codex.
+- `chatgpt-plan` opens a browser for a new or existing Ash registration.
+  [ChatGPT connection ownership](models/chatgpt.md) covers persistence,
+  token refresh, disconnection and request binding.
+
+Only the challenge and redacted account status cross the UI boundary.
+Access tokens, refresh tokens, authorization codes and SecretStore bytes
+stay out of RPC, IPC, logs and telemetry.
 
 ## 4. 最小公共边界
 
@@ -164,12 +173,13 @@ ash-login -/-> ash-secrets
 ash-login -/-> ash-api / ash-client / ash-http-client
 ```
 
-`ash-app-server` 把 ChatGPT、Kimi、Super Grok、BigModel 和 Z.AI 适配器注入同一个 login service。ChatGPT 的认证存储为 Codex 用户目录，profile SecretStore 只记录断开状态；其余订阅凭据由各自适配器管理。适配器只提供当前有效的认证目标，由本地 model-provider/TurnExecutor 执行。用户点击登录不会隐式替换 Session 模型。
+The model provider resolves the authenticated target for the current session.
+Signing in leaves the session's model selection unchanged.
 
 ## 6. 固定决策
 
 1. `ash-login` 是登录控制面，不是 credential manager 或 OAuth protocol crate。
-2. ChatGPT 订阅读取 Codex 凭据和固定 Responses 目标；缺失时设备码登录创建兼容文件；无 Codex 时 Ash 负责续期和失效后的重新登录，有 Codex 时只读复用。
+2. Each [ChatGPT connection](models/chatgpt.md) retains its own credential owner and Responses target.
 3. Kimi 订阅使用本机 device OAuth、SecretStore 与 Kimi Coding API；`ash-kimi` 是 token lifecycle 的唯一 owner。
 4. Super Grok 使用 xAI device OAuth 和订阅代理；`ash-supergrok` 持有凭据生命周期。BigModel 与 Z.AI Coding Plan 先只读检查 ZCode 账号；没有对应账号时使用浏览器授权，`ash-glm` 分别保存 Ash 登录后的账户及内部请求凭据。
 5. Secret persistence 仍是各 credential owner 对 `ash-secrets` 的直接依赖；login service 不读取

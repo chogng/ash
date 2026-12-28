@@ -1,4 +1,8 @@
-# 验收记录
+# Memory diagnostics verification at `d1771edc8`
+
+The original test included a Rust graphical client. The coverage and gaps
+below describe that build. See [memory diagnostics](../../memory-diagnostics/README.md)
+for the current clients and protocol.
 
 本次已完成共享监听核心、三端接入与定向验证。完整 Renderer 构建仍受现有聊天/调试代码错误阻挡；不把组件测试或类型检查当成完整 Workbench 验收。
 
@@ -11,7 +15,7 @@
 
 ## 实际命令与结果
 
-原始日志保存在 [verification](../../../../.build/desktop/memory-smoke/verification)。测试源文件已进入相应包的正常测试发现范围；前端定向编译配置位于构建输出中。
+原始日志保存在 `.build/desktop/memory-smoke/verification`。测试源文件已进入相应包的正常测试发现范围；前端定向编译配置位于构建输出中。
 
 | 命令或场景                                                                                                  | 结果                 | 覆盖范围                                                                                                                                                 |
 | ----------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |

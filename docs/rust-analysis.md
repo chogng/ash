@@ -110,11 +110,11 @@ App Server PID 57514 保持不变，所有阶段的函数发布指针数量均�
 
 ### 修复后复验
 
-macOS arm64 上，保留依赖 crate 的行号函数，修改已注册的 `zero_based_line_index` 调用者。实际文件保存经过 Desktop watcher、LiveBuilder、Cranelift 和 App Server。两次改值和一次恢复均只更新函数指针。同一 App Server PID 的每组 60 行原始与修改行号全部匹配。插入类型错误时，模块指针、函数行为和上一版结果均保留。夹具使用真实 diff crate 和 App Server。构建器另核对模块内实际链接的协议哈希和函数代际。将夹具 metadata 与外部协议库故意错配时，发布失败，原模块指针和函数基线摘要均保持不变。将协议源码和生成的 metadata 固定在同一夹具后重跑 watcher。[协议错配记录](../.build/build-health/rust-desktop-fixes-20261201.kghODT/schema-rejected.log)
+macOS arm64 上，保留依赖 crate 的行号函数，修改已注册的 `zero_based_line_index` 调用者。实际文件保存经过 Desktop watcher、LiveBuilder、Cranelift 和 App Server。两次改值和一次恢复均只更新函数指针。同一 App Server PID 的每组 60 行原始与修改行号全部匹配。插入类型错误时，模块指针、函数行为和上一版结果均保留。夹具使用真实 diff crate 和 App Server。构建器另核对模块内实际链接的协议哈希和函数代际。将夹具 metadata 与外部协议库故意错配时，发布失败，原模块指针和函数基线摘要均保持不变。将协议源码和生成的 metadata 固定在同一夹具后重跑 watcher。`.build/build-health/rust-desktop-fixes-20261201.kghODT/schema-rejected.log`
 
 普通多入口执行宿主中，两个入口通过 Cargo 的依赖别名调用同一 helper。只改 helper 时，两个入口一起从 9 变为 8。非法返回值保留 8，修复后一起变为 7，再恢复 9。标量参数和显式读取的 `&usize` 均通过。同一进程内，带自身 build script 的包首次使用 Cargo，稳定输入的第二次检查复用了 rustc。生成错误类型时拒绝更新。
 
-上一轮的 App Server 构建器只能核对 diff 模块自身。修改依赖时，watcher 重建后端，单独调用编译器则发布整个模块。历史记录保留了[依赖单独修改](../.build/build-health/rust-desktop-fixes-20261201.kghODT/dependency-rpc-results.json)和[两处原生调用](../.build/build-health/rust-desktop-fixes-20261201.kghODT/shared-rpc-results.json)的结果。
+上一轮的 App Server 构建器只能核对 diff 模块自身。修改依赖时，watcher 重建后端，单独调用编译器则发布整个模块。历史记录保留了`.build/build-health/rust-desktop-fixes-20261201.kghODT/dependency-rpc-results.json`和`.build/build-health/rust-desktop-fixes-20261201.kghODT/shared-rpc-results.json`的结果。
 
 ### App Server 依赖函数的原生调用检查
 
@@ -122,9 +122,9 @@ macOS arm64 上，保留依赖 crate 的行号函数，修改已注册的 `zero_
 
 宿主报告编译时的调用检查标识，普通宿主报告可执行文件的 SHA-256。配套模块写入该宿主的专属目录。只有模块和宿主都通过同一项调用检查，函数基线才会记录可直接更新的依赖函数。编译器对共享依赖返回 `runtime`，watcher 关闭该分析会话，等待完整后端发布。旧进程仍使用原目录。
 
-macOS arm64 的真实 watcher 在独占用例中连续五次只收到 `crates/diff/src/lib.rs` 的保存事件，五次都发布函数镜像。App Server PID 保持 38047，每次 `diff/compute` 的 60 行原文和修改侧索引均符合预期。首次保存包含工具准备和语义数据库加载，耗时 146 秒。随后四次保存到 RPC 的中位数为 1.56 秒。非法返回类型保留上一次的函数和 RPC 结果，修复和恢复原值后继续在同一进程生效。[逐次保存和 RPC 结果](../.build/build-health/native-caller-coverage.omZiae/final/exclusive/watch-rpc-results.json)
+macOS arm64 的真实 watcher 在独占用例中连续五次只收到 `crates/diff/src/lib.rs` 的保存事件，五次都发布函数镜像。App Server PID 保持 38047，每次 `diff/compute` 的 60 行原文和修改侧索引均符合预期。首次保存包含工具准备和语义数据库加载，耗时 146 秒。随后四次保存到 RPC 的中位数为 1.56 秒。非法返回类型保留上一次的函数和 RPC 结果，修复和恢复原值后继续在同一进程生效。`.build/build-health/native-caller-coverage.omZiae/final/exclusive/watch-rpc-results.json`
 
-共享调用用例让 Git 的原生代码也引用该函数。只保存同一个依赖文件后，watcher 完整重建后端。同一文件的 `git/textDiff` 在旧进程中始终返回新增 9 行，新进程返回新增 8 行。新旧进程的 `diff/compute` 各有 60 行符合相应版本。单独尝试发布共享依赖的动态库也被拒绝，原模块指针保持不变。移除夹具后，从原源码重新构建的宿主两侧行号均恢复为 0 至 59。[后端发布记录](../.build/build-health/native-caller-coverage.omZiae/final/shared/watch-rpc-results.json) · [Git RPC 结果](../.build/build-health/native-caller-coverage.omZiae/final/shared/git-results.json) · [单独发布结果](../.build/build-health/native-caller-coverage.omZiae/manual-publication.json) · [恢复后复验](../.build/build-health/native-caller-coverage.omZiae/final/restored/rpc.json)
+共享调用用例让 Git 的原生代码也引用该函数。只保存同一个依赖文件后，watcher 完整重建后端。同一文件的 `git/textDiff` 在旧进程中始终返回新增 9 行，新进程返回新增 8 行。新旧进程的 `diff/compute` 各有 60 行符合相应版本。单独尝试发布共享依赖的动态库也被拒绝，原模块指针保持不变。移除夹具后，从原源码重新构建的宿主两侧行号均恢复为 0 至 59。`.build/build-health/native-caller-coverage.omZiae/final/shared/watch-rpc-results.json` · `.build/build-health/native-caller-coverage.omZiae/final/shared/git-results.json` · `.build/build-health/native-caller-coverage.omZiae/manual-publication.json` · `.build/build-health/native-caller-coverage.omZiae/final/restored/rpc.json`
 
 ## 多入口依赖失效与执行验证
 

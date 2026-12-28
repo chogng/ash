@@ -1,86 +1,82 @@
-# Artifact 的存储与工作区
+# Artifact storage and recovery
 
-## 作品归属
+[Using the library](https://chogng.github.io/ash-docs/docs/creator/artifacts.html) covers moving files, restoring
+versions and the consequences of deleting a chat. The [artifact contribution](../src/ash/sessions/contrib/artifact/README.md)
+owns the editors and tool bindings. A workspace determines where a task runs.
+The profile determines which library and catalog it can access.
 
-独立作品存放在当前 Ash 资料的作品库中。同一资料中的 Chat 和 Code 共用这套文件。聊天记录作品来源，工作区指定接下来在哪个目录执行任务。三者可以分别打开或切换。
+## Publication and discovery
 
-| 操作                   | 独立作品                             | 关联文件                               |
-| ---------------------- | ------------------------------------ | -------------------------------------- |
-| 更换或移除聊天工作区   | 使用同一份内容和资源                 | 仍指向原始 URI，保留原文件             |
-| 删除来源聊天           | 作品库保留文件，可直接打开已发布文档 | 原始文件留在原处                       |
-| 更改 Artifact 存储位置 | 桌面端复制作品库，后续读写切到新目录 | 不复制外部文件或工作区                 |
-| 导入 Word 文档         | 创建独立副本                         | “连接本地 Word 文档”保留对原文件的关联 |
+- [Thread state](../crates/state) commits a completion and its pending delivery.
+  [Documents](../crates/documents/src/completed_document.rs) selects the final
+  Markdown for `ash.creation.docs`. The App Server delivers it with a stable
+  source identity, registers the file and acknowledges the pending record.
+  Creation is exclusive. A retry preserves subsequent edits. Failure of one
+  document must leave other deliveries recoverable.
+- [DocsService](../src/ash/sessions/contrib/docs/browser/docsService.ts) imports
+  Markdown from other sources. A receipt survives until registration succeeds.
+  Invalid receipts are reported independently. Listing a catalog must never
+  create a document.
+- The [catalog](../crates/artifact-catalog) stores identity, provenance and
+  discovery metadata. File services and working copies own editable content.
+  The [renderer adapter](../src/ash/workbench/services/artifactCatalog/browser/artifactCatalogService.ts)
+  subscribes before listing, rereads after invalidation or reconnect, and
+  filters stale entries on account changes. External sources use client and
+  account scope. Local entries require a trusted namespace. A remote provider
+  cannot acquire local documents from the session projection.
+- [Protocol definitions](../crates/app-server-protocol/src/protocol/registry.rs)
+  own the catalog methods and notifications. A browser file read still needs
+  access to the specific Docs resource.
 
-删除聊天不会替用户删除作品。作品的删除能力由各编辑器提供。项目、聊天绑定和访问授权不随复制作品库转移。打开原文件时仍需对应的文件提供程序和权限。文件不可用时，重新连接原位置或从可用副本导入，不能在另一个工作区中按同名路径查找替代文件。
+## Storage location
 
-## 存储设置
+[Artifact paths](../src/ash/platform/artifactCatalog/common/artifactFiles.ts)
+use `ash-userdata:/user/Artifacts/`. Main maps this root to the selected
+desktop directory. The browser uses profile storage. Changing the location
+through Settings serializes file operations during the copy, then switches
+queued saves to the new root. On failure the original remains active and a
+partial destination may remain. Editing `sessions.artifacts.storageLocation`
+directly selects a root on restart without copying data.
 
-桌面端在 **设置 → 存储 → Artifact 存储位置** 选择“更改”，然后选择父文件夹。例如选择 `D:\AshData` 后，作品库位于 `D:\AshData\Artifacts`。可在“Artifact 目录”查看完整路径并打开所在位置。设置搜索支持 `@id:sessions.artifacts.storageLocation`。默认目录为 Ash 资料目录下的 `Artifacts`，浏览器端沿用当前浏览器资料的持久存储。
+Catalog identity and the client ID (`artifact-catalog/client-id`) stay with
+the profile. The following paths are relative to the artifact root.
 
-使用设置页移动作品库。目标父目录下不能已有同名文件夹，不能选择原作品库的子目录。复制期间 Ash 依次处理文件操作，切换成功后排队的保存写入新位置，原目录保留为备份。取消选择不会更改目录。复制失败时仍使用原目录，目标可能留下未完成的副本。备份和其他手动拷贝不会跟随后续编辑同步。
+| Path                                                      | Owner or contents                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| `documents/<source digest>.docx` and `documents/imports/` | Published replies and pending registration receipts                |
+| `docs/<id>/`                                              | New and imported documents                                         |
+| `projects/<id>/project.json`                              | Project metadata and, for a linked project, its original directory |
+| `projects/<id>/files/`                                    | Files of an independent project copy                               |
+| `tables/<id>.json`                                        | Sheets and data artifacts                                          |
+| `history/<resource digest>/`                              | Revisions keyed by logical resource                                |
+| `<kind>/<id>.ash-design/` or `<id>.ash-design/`           | Managed or standalone canvas package, including versioned media    |
 
-目录设置属于本机。设置值为空时使用默认位置。直接修改设置文件不会触发复制，重启后将按该设置查找文件。迁移前应保存设置文件并暂停其他应用对作品库的修改。“存储”页按当前目录计量，默认目录中的文件从“其他 Ash 资料”中扣除。原目录的备份仍占用空间。
+[Project handoff](../src/ash/sessions/contrib/artifactProjects/electron-browser/artifactProjectService.ts)
+retains the original path for linked projects. An explicit copy filters files
+before transfer, rejects unsupported links and special files, and cleans up on
+failure. Code must finish binding the requested folder before selecting a
+[task](../src/ash/workbench/contrib/tasks/README.md). A stale selection must
+not run after a workspace change. A preview owns only the task it started.
 
-## 文件身份与恢复
+## Retention and recovery
 
-编辑器、聊天卡片和目录索引使用逻辑地址 `ash-userdata:/user/Artifacts/`。桌面主进程将这个地址映射到当前物理目录，浏览器在资料文件系统内解析。切换路径不重写聊天历史中的链接。目录索引和来源身份由当前资料管理，单独复制文件夹不能恢复其他资料中的聊天关系。
+[Session cleanup](../src/ash/sessions/contrib/sessions/browser/sessionArtifactLifecycle.ts)
+uses the recorded owner even after a mode switch. See the [lifecycle rules](../src/ash/sessions/contrib/artifact/README.md#会话与作品的生命周期)
+for default retention and explicit deletion. Catalog removal verifies exclusive
+ownership by session and document ID. A partial page, an offline provider or a
+failed read cannot prove that a session was deleted.
 
-| 相对路径                          | 内容                                               |
-| --------------------------------- | -------------------------------------------------- |
-| `documents/<来源摘要>.docx`       | 已发布的文档，按回复身份去重                       |
-| `documents/imports/`              | 尚未完成登记的发布记录，重试不覆盖已编辑的文件     |
-| `docs/<作品 ID>/`                 | 新建或导入的 Word、Markdown 文档                   |
-| `projects/<作品 ID>/project.json` | 项目名称、创建时间。关联项目另存原目录的绝对路径   |
-| `projects/<作品 ID>/files/`       | 仅独立项目拥有的可编辑工作目录                     |
-| `tables/<作品 ID>.json`           | 表格及数据作品                                     |
-| `history/<逻辑地址摘要>/`         | 作品的版本记录，随作品库一起迁移和计量             |
-| `<类型>/<作品 ID>.ash-design/`    | 设计、幻灯片、白板和动效的文档清单、图片与版本资源 |
-| `<作品 ID>.ash-design/`           | 独立编辑模式的自动保存包                           |
+Bound tool edits record before and after versions. Restoring a version checks
+the current revision, saves the current state and appends a new entry. Canvas
+recovery verifies media digests. [Published replies](../src/ash/sessions/contrib/docs/browser/docsVersions.ts)
+keep distinct identities even when titles match. Source files referenced by
+a linked project are outside the version store.
 
-画布按内容摘要保存图片，打开时校验对应版本。网站设计使用画布预览，导出 HTML 嵌入画面。Word 文件保留包内媒体。自动发布 Markdown 回复时不会下载外部图片、读取模型给出的任意本地路径或抓取开发服务器。需要独立保留的图片应显式导入编辑器。
+## Regression coverage
 
-## 项目、环境和任务
-
-### 选择项目的保存方式
-
-桌面端 Code 直接使用所选环境和工作目录。打开、编辑或运行项目都不会自动复制源码。要让项目出现在 Chat 的 Artifacts 中，在 Code 资源管理器里右键本地工作区根目录，或从命令面板选择相应操作。多根工作区可以选择一个目录。
-
-| 操作                     | 保存内容                                                 | 后续编辑                                             |
-| ------------------------ | -------------------------------------------------------- | ---------------------------------------------------- |
-| 关联到 Artifacts         | 名称、创建时间和原目录路径。重复关联同一路径复用已有卡片 | Chat 移交和 Code 使用同一目录，改动直接影响原文件    |
-| 另存独立副本到 Artifacts | 将已保存的项目文件复制一次到作品库                       | 以后直接使用副本目录，改动保留在副本中，不写回原项目 |
-
-项目卡片区分“关联目录”和“独立项目”。关联目录移走或断开时，恢复原目录后才能继续使用。更改作品库存储位置只移动关联记录，独立项目随库复制。已有 Code 会话仍指向原路径，迁移后可重新打开卡片。当前只支持将本地文件夹添加到作品库。
-
-只有明确另存副本时才筛选和复制文件。上限为 25,000 个条目和 512 MiB。保留 `.vscode/tasks.json`，跳过其他点号开头的条目、`node_modules`、常见构建目录以及部分密钥和日志文件。遇到未排除的符号链接和特殊文件时停止并清理未完成的副本。复制前请先保存修改并检查敏感内容。副本中的依赖和环境变量需要按项目要求配置。
-
-### 运行与预览
-
-点击项目卡片会请求访问实际目录并在 Code 中打开。当前 Code 工作区已包含目标目录时可直接复用。需要其他运行环境时，使用 Code 的环境选择器。运行项目可使用 Code 的“运行任务”，也可以在 Chat 右键项目卡片或按 Shift+F10，选择“在 Code 中运行任务…”。
-
-卡片移交完成后，Ash 等待 Code 绑定目标文件夹，再从 Tasks 选择该目录中的任务。工作区变更后不会继续执行旧选择。可用任务取决于工作区配置、依赖清单和任务提供方，包括 `.vscode/tasks.json`、`package.json` 和 `Cargo.toml`。没有任务时可在 Code 中配置。仅运行可信项目中的任务。
-
-从卡片选择任务后，Tasks 使用 Code 的终端、目录、授权和停止机制。没有专用包管理器、临时运行目录或固定的安装命令。依赖准备可作为工作区任务依赖配置。运行会直接写入当前项目，例如生成构建文件。
-
-对于从卡片新启动的任务，输出行中出现带端口的本地 HTTP 或 HTTPS 地址时，Ash 可在内置浏览器中预览。关闭该预览标签页会终止本次启动的任务，已在运行的任务不归新预览接管。无网页地址的任务在终端查看结果。切换工作区或退出时遵循 Code 的任务生命周期。
-
-## 历史聊天与版本
-
-从历史聊天或 Artifacts 打开作品，在「作品菜单」中选择 **版本历史**。设计、幻灯片、白板、动效、表格、数据作品、作品库内的 Markdown 草稿，以及能在 Ash 中完整编辑的独立 Word 文档支持这个菜单。
-
-### 对比和恢复
-
-1. 时间线按保存时间从新到旧排列，显示来源和时间。选择 **基准** 和 **对比** 两列中的任意两个版本，也可以选择 **当前内容**。当前内容取自打开窗口时的编辑器，包含尚未保存的修改。
-2. 差异区用 `−` 标出基准中移除的行，用 `+` 标出对比版本中新增的行。文档对比编辑源文，表格按行展示单元格和公式，画布对比对象、布局、动画及图片引用。较大的差异可能只显示前一部分。
-3. 点击 **恢复版本** 并确认，将 **对比** 列选中的内容写回当前作品。Ash 先保存当前内容，再恢复并追加一条记录。恢复不会删除后续版本。要撤销恢复，可再选恢复前的版本。若作品在此期间发生更改，请重新打开版本历史核对最新内容。
-4. 手动修改后，可用 **保存版本** 留下一个恢复点。连续保存相同内容只保留一条。普通自动保存不会为每次输入创建版本。
-
-例如，聊天先生成表格初稿，用户手动改了价格，随后聊天又补了一列。时间线会保留初稿、补列前的手动修改和补列后的表格。恢复初稿后，仍能再次选择补列后的版本。
-
-### 历史回复与存储边界
-
-- 聊天工具修改绑定作品时，会保留修改前和成功保存后的内容。切换工作区或重新打开聊天沿用作品的逻辑地址。画布版本复用作品包中的图片，恢复时校验图片摘要，缺失或损坏时停止恢复。
-- 已发布的 Word 文档按提供方、账户、聊天、线程、回复和内容片段区分。再次加载同一回复不会覆盖后续编辑。时间线中的 **本次聊天的同名回复** 来自同一账户和线程下独立发布的其他文档。选择它们可对比或恢复到当前作品，原文档保持独立。
-- 新发布的文档保留原始回复的可编辑内容。对于启用版本历史前的作品，可使用仍然存在的独立回复文件，读取的是该文件当前保存的内容。已经被覆盖且没有留存的旧内容无法补回。
-- 版本存放在当前资料的作品库中，删除聊天会保留作品和版本。删除表格或受管画布作品时同时清理其版本。历史内容会占用设备存储空间。
-- 连接的外部 Word 文件、需要保留原始 Word 包的受保护文档及作品库外的 Markdown 文件不自动归档。项目卡片始终指向当前工作目录，打开和运行项目不会复制源码、依赖或运行环境。项目历史使用 Code 的版本控制。
+[Catalog tests](../crates/app-server/src/server/request_processors/artifact_catalog_tests.rs)
+exercise access and registration. Check [import replay](../src/ash/sessions/contrib/docs/test/browser/docsImport.test.ts),
+[storage changes](../src/ash/sessions/test/browser/artifactStorageSettings.test.ts),
+[project cards](../src/ash/sessions/test/browser/artifactProjectCatalog.test.ts)
+and [desktop document recovery](../test/smoke/areas/sessions/document-artifacts.spec.ts)
+at their respective boundaries.

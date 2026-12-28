@@ -13,7 +13,7 @@ Read the current call path before adding marks:
 
 | Boundary                                                                         | Owner           | Source                                                                                                                                       |
 | -------------------------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Acquire a port, run protocol `initialize`, acknowledge initialization            | Renderer        | `src/ash/platform/native/electron-browser/rendererApi.ts` and `src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts` |
+| Acquire a port, run protocol `initialize`, acknowledge initialization            | Renderer        | `src/ash/workbench/electron-browser/rendererApi.ts` and `src/ash/platform/agentHost/electron-browser/appServerMessagePortTransport.ts` |
 | Validate and launch the command carrier, attach its port, relay frames           | Electron Main   | `src/ash/platform/agentHost/electron-main/appServerConnectionRelay.ts`                                                                       |
 | Start or reuse the managed App Server, wait for its endpoint, probe `initialize` | Rust daemon     | `crates/app-server-daemon/src/client.rs` and `process.rs`                                                                                    |
 | Open the managed runtime and serve protocol `initialize`                         | Rust App Server | `crates/app-server/src/managed/registry.rs` and `crates/app-server/src/local.rs`                                                             |

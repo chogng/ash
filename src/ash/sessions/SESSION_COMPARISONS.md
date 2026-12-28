@@ -84,7 +84,7 @@ flowchart TD
 	AN --> Terminal
 	Terminal -->|createAndSendNewChatRequest| Judge
 
-	Judge -->|1. readAttemptComparison comparisonId| 	Manifest[Bounded manifest<br/>task + participant IDs + worktrees<br/>changed files + change summaries + context targets]
+	Judge -->|1. readAttemptComparison comparisonId| Manifest[Bounded manifest<br/>task + participant IDs + worktrees<br/>changed files + change summaries + context targets]
 	Manifest --> Judge
 	Judge -.->|2. get_session_context exact target<br/>only when more transcript evidence is needed| Context[Existing Agent Host transcript reader]
 	Context -.-> Judge

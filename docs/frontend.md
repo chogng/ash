@@ -1,6 +1,6 @@
 # Ash TypeScript 前端
 
-本文面向修改 Ash 界面、编辑器和桌面宿主的开发者，说明启动方式、热更新、进程边界和验证入口。前端源码位于 `src/`，通过 App Server 使用 Rust 后端。环境安装、仓库通用命令及清理见[构建指南](build.md#构建入口)，职责划分见[产品与宿主边界](product-lines.md)。
+本文面向修改 Ash 界面、编辑器和桌面宿主的开发者，说明启动方式、热更新、进程边界和验证入口。前端源码位于 `src/`，通过 App Server 使用 Rust 后端。环境安装、仓库通用命令及清理见[构建指南](build.md#构建入口)，职责划分见[Products and hosts](architecture.md#products-and-hosts)。
 
 ## 启动项目
 

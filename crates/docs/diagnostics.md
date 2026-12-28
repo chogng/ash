@@ -3,7 +3,7 @@
 `diagnostics/read` 返回当前后端的[诊断快照](../diagnostics/src/lib.rs)。它包含宿主提供的构建身份、
 最近 256 条调用记录、累计指标和最近 64 次模型相关请求的响应证据。
 快照不采集聊天正文、文件、环境变量或凭据。单独的[使用计数](../analytics/src/lib.rs)只统计固定事件，
-默认关闭，关闭时清空。进程内存增长的排查见[内存诊断](memory-diagnostics.md)。
+默认关闭，关闭时清空。进程内存增长的排查见[内存诊断](../memory-diagnostics/README.md)。
 
 ## 调用记录与业务指标
 

@@ -266,9 +266,9 @@ macOS arm64 的真实 Ash Electron + App Server 整批 11 项通过：新增 JS�
 
 Debug 前端定向 171 项通过；两个 Rust provider、SDK、manager 与 App Server 的 check／test／warnings 通过（共 1,098 项 Rust 测试，另有 12 项现有忽略）；构建 Python 264 项完成（1 项跳过）。`just dependencies` 通过，workspace 为 233 members，未升级已有依赖版本。正常 Desktop 构建、自动化类型检查和中英文 manifest 解析通过。两个新 provider 的 Windows x64、Linux x64 测试目标均通过交叉编译检查；这些平台未执行 Desktop 运行验收。Chrome／Edge 实际浏览器启动和 SSH 自动附加也不属于本次已执行场景。
 
-原始报告、命令日志和源码摘要见 [.build/debug-rust-workflows](../.build/debug-rust-workflows/validation.json)，整批 Desktop 报告见 [desktop-report](../.build/debug-rust-workflows/desktop-report/index.html)。
+原始报告、命令日志和源码摘要见 `.build/debug-rust-workflows/validation.json`，整批 Desktop 报告见 `.build/debug-rust-workflows/desktop-report/index.html`。
 
-2026-10-21 自动附加操作入口补验：macOS arm64 的真实 Desktop 已通过命令／状态栏键盘操作、用户与工作区模式持久化、暂停时保留已有会话、同终端及暂停期间新建终端恢复附加、重载清除暂停、停用撤销旧凭据、中英文显示和无障碍帮助。Rust 策略／helper 8 项及产品部署授权 1 项定向测试通过；Desktop 3 项回归和 5 步录屏场景通过。证据、构建来源与校验值见 [自动附加验收](../.build/ash-playwright-mcp/evidence/debug-auto-attach-controls-2026-10-21T23-31-52-960Z/validation.json)，[录屏报告](../.build/ash-playwright-mcp/evidence/debug-auto-attach-controls-2026-10-21T23-31-52-960Z/report.html) 保留实际 UI 断言与视频。本次未执行 Windows、Linux 或 SSH 的运行验收。
+2026-10-21 自动附加操作入口补验：macOS arm64 的真实 Desktop 已通过命令／状态栏键盘操作、用户与工作区模式持久化、暂停时保留已有会话、同终端及暂停期间新建终端恢复附加、重载清除暂停、停用撤销旧凭据、中英文显示和无障碍帮助。Rust 策略／helper 8 项及产品部署授权 1 项定向测试通过；Desktop 3 项回归和 5 步录屏场景通过。证据、构建来源与校验值见 `.build/ash-playwright-mcp/evidence/debug-auto-attach-controls-2026-10-21T23-31-52-960Z/validation.json`，`.build/ash-playwright-mcp/evidence/debug-auto-attach-controls-2026-10-21T23-31-52-960Z/report.html` 保留实际 UI 断言与视频。本次未执行 Windows、Linux 或 SSH 的运行验收。
 
 ## 验证范围与限制
 

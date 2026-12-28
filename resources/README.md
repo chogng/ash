@@ -37,8 +37,8 @@ Application icons are fixed and do not change with the editor color theme.
 application icons. The macOS Dock uses the layered `darwin/ash.icon`; the Linux
 and Web clients have their own raster files. The Windows application icon uses
 the same mark on a black rounded square in `win32/ash.svg`. The titlebar and
-editor welcome page use the cropped transparent
-`src/ash/workbench/browser/media/ash-mark.svg`,
+editor welcome page use the [IDE](icons/ide/ash-mark.svg) and
+[Agent Window](icons/agent-window/ash-mark.svg) icon glyphs,
 tinted by their foreground color. The system tray uses transparent monochrome
 artwork from `tray/`.
 
@@ -88,7 +88,7 @@ platforms use separate artwork; changing one file does not update the others.
 | Windows notification area           | `tray/ash-black.svg` and `tray/ash-white.svg`                                                                                                     | Both colors at 16, 24, and 32 pixels                                                     |
 | Windows application                 | `win32/ash.svg`                                                                                                                                   | Run `pnpm app-icon:generate` to update `ash.ico`                                         |
 | Linux and Web                       | The chosen application artwork                                                                                                                    | `linux/ash.png`, `server/favicon.ico`, `server/ash-192.png`, and `server/ash-512.png`    |
-| Workbench titlebar and welcome page | `src/ash/workbench/browser/media/ash-mark.svg`                                                                                                    | Check its appearance in each theme                                                       |
+| Workbench titlebar and welcome page | `icons/ide/ash-mark.svg` and `icons/agent-window/ash-mark.svg`                                                                                    | Check its appearance in each theme                                                       |
 
 For the macOS Dock, open `darwin/ash.icon` in Xcode's Icon Composer, replace the
 layer artwork, preview the icon at small Dock sizes, and save the `.icon` file.
@@ -203,4 +203,4 @@ License 1.1 text. The font sources remain under that license.
 
 ## Icons
 
-The [Ash icon skill](../.agents/skills/svg-icon-font/SKILL.md) covers product icon artwork, registration, rendering, cleanup and font builds. The browser-only Seti file-icon theme lives separately in `src/ash/platform/theme/browser/media/seti`.
+The [Ash icon skill](../.agents/skills/svg-icon-font/SKILL.md) covers product icon artwork, registration, rendering, cleanup and font builds. The [Seti extension](../extensions/theme-seti) supplies file icons.

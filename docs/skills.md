@@ -52,7 +52,7 @@ Skill 内容是带来源的外部 instruction：
 `SkillSourceRoot::built_in` 校验。打包后的内容仍须通过[目录扫描](#71-目录扫描)。
 
 `skill-creator` 和 `create-instructions` 用于编写 Skill 和指令。
-`ash-theme-creator` 用于[创建个人动态背景和界面配色](design/agent-mods.md#用自然语言生成主题)，
+`ash-theme-creator` 用于[创建个人动态背景和界面配色](design/agent-mods.md#current-implementation)，
 `ash-mod-creator` 用于[编写第三方或内置 Mod](../crates/skills/assets/ash-mod-creator/SKILL.md)，涵盖注册命令、选择界面插槽、处理按钮事件和预览场景。
 Code Review 角色依赖内置 `code-review`，Issue 角色按内置来源引用 `github-workflow`。
 项目或市场中的同名 Skill 无法替代这些引用。工作流本身不授予仓库访问权限。
@@ -196,7 +196,7 @@ App Server 负责客户端协议，[Core](core.md) 负责 Turn 和上下文预�
 }
 ```
 
-预览使用 `kind` 选择宿主提供的渲染器，`value` 为声明式内容。不提供预览时可填 `null`。内置 Markdown 仅展示排版，不加载图片或打开链接。未知类型保留选项文字。领域示例见[主题创建](design/agent-mods.md#用自然语言生成主题)。
+预览使用 `kind` 选择宿主提供的渲染器，`value` 为声明式内容。不提供预览时可填 `null`。内置 Markdown 仅展示排版，不加载图片或打开链接。未知类型保留选项文字。领域示例见[主题创建](design/agent-mods.md#current-implementation)。
 
 ## 6. 身份、来源与优先级
 

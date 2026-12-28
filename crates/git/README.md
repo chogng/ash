@@ -2,7 +2,7 @@
 
 > 本 README 是 Ash 本地 Git 实现的 crate-level canonical contract。它说明当前代码、关键
 > private symbol、失败语义与安全修改路径。Desktop/App Server Git 产品语义见
-> [`docs/git.md`](../../docs/git.md)；模型 Tool 和 approval 边界仍由 [`docs/tools.md`](../../docs/tools/tools.md) 与
+> [`docs/git.md`](../../docs/git.md)；模型 Tool 和 approval 边界仍由 [`docs/tools/tools.md`](../../docs/tools/tools.md) 与
 > [`docs/sandboxing.md`](../../docs/sandboxing.md) 维护。
 
 `ash-git` 是 Ash 中“如何调用 Git、如何解释 Git 结果”的唯一实现 owner。完整 owner 不等于

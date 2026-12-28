@@ -12,7 +12,7 @@ and that file **is** committed. When those hashes change, CI fails and you must 
 
 ## Two different outcomes, only one of which blocks
 
-The `Screenshots & Tests` job in [`.github/workflows/component-fixtures.yml`](../../workflows/component-fixtures.yml)
+The `Screenshots & Tests` job in [`.github/workflows/component-fixtures.yml`](../../../.github/workflows/component-fixtures.yml)
 produces two independent results:
 
 | Result | Blocking? | Action |

@@ -2,20 +2,20 @@
 
 Chat 和 Code 共用 [Arkdown](ARKDOWN.md)。Chat 的 Docs 提供文档工具栏、评论和聊天协作，默认保存为 Word 文档（DOCX）。Code 编辑工作区的 Markdown 文件，支持源码和可视化编辑。Code 的普通 Markdown 文件不进入 Chat 作品目录。
 
-| 文件                                                           | 职责                                                              |
-| -------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [docs.contribution.ts](browser/docs.contribution.ts)           | 编辑器、命令及生成文档打开入口                                    |
-| [docsEditorPane.ts](browser/docsEditorPane.ts)                 | Chat 的 Arkdown 界面、标题栏、评论、导出和只读版式预览            |
-| [docsWorkingCopy.ts](browser/docsWorkingCopy.ts)               | 在 Arkdown 文本模型与 DOCX 文件之间转换，处理外部变更、保存和备份 |
-| [docsWriter.ts](browser/docsWriter.ts)                         | 将聊天内容写入标准 Word 文档包                                    |
-| [docsLayout.ts](browser/docsLayout.ts)                         | 根据 Word 文件生成只读分页预览                                    |
-| [docsToolbar.ts](browser/docsToolbar.ts)                       | 向 Artifact 工具栏贡献字体、插入、更多、讨论和 Ask Ash 操作       |
-| [docsDropdown.ts](common/docsDropdown.ts)                      | 文档下拉选择块的 Markdown 编码与持久化边界校验                    |
-| [docsImportExport.ts](browser/docsImportExport.ts)             | 导入导出、DOCX/PDF 转换、格式选择和文件保存                       |
-| [docsEditorInput.ts](browser/docsEditorInput.ts)               | Chat 的编辑器身份与文件格式                                       |
-| [docsBackupContribution.ts](browser/docsBackupContribution.ts) | Docs 备份追踪、关闭排空与未保存草稿恢复                           |
-| [documentActions.ts](browser/documentActions.ts)               | 创建、打开和 `sessions.docs.activeDocument` 恢复状态              |
-| [docsArtifactCatalog.ts](browser/docsArtifactCatalog.ts)       | 从文档和生成文件投影 Artifacts 卡片，不复制文档状态               |
+| 文件                                                                                | 职责                                                              |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [docs.contribution.ts](browser/docs.contribution.ts)                                | 编辑器、命令及生成文档打开入口                                    |
+| [docsEditorPane.ts](browser/docsEditorPane.ts)                                      | Chat 的 Arkdown 界面、标题栏、评论、导出和只读版式预览            |
+| [docsWorkingCopy.ts](browser/docsWorkingCopy.ts)                                    | 在 Arkdown 文本模型与 DOCX 文件之间转换，处理外部变更、保存和备份 |
+| [docsWriter.ts](browser/docsWriter.ts)                                              | 将聊天内容写入标准 Word 文档包                                    |
+| [docsLayout.ts](browser/docsLayout.ts)                                              | 根据 Word 文件生成只读分页预览                                    |
+| [docsToolbar.ts](browser/docsToolbar.ts)                                            | 向 Artifact 工具栏贡献字体、插入、更多、讨论和 Ask Ash 操作       |
+| [arkdownDropdown.ts](../../../workbench/contrib/markdown/common/arkdownDropdown.ts) | 文档下拉选择块的 Markdown 编码与持久化边界校验                    |
+| [docsImportExport.ts](browser/docsImportExport.ts)                                  | 导入导出、DOCX/PDF 转换、格式选择和文件保存                       |
+| [docsEditorInput.ts](browser/docsEditorInput.ts)                                    | Chat 的编辑器身份与文件格式                                       |
+| [docsBackupContribution.ts](browser/docsBackupContribution.ts)                      | Docs 备份追踪、关闭排空与未保存草稿恢复                           |
+| [documentActions.ts](browser/documentActions.ts)                                    | 创建、打开和 `sessions.docs.activeDocument` 恢复状态              |
+| [docsArtifactCatalog.ts](browser/docsArtifactCatalog.ts)                            | 从文档和生成文件投影 Artifacts 卡片，不复制文档状态               |
 
 ## 连接外部文档应用
 

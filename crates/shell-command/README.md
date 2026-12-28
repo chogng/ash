@@ -1,7 +1,7 @@
 # `ash-shell-command`
 
 > 本 README 是显式本地进程 Tool 与只读 ripgrep profile 的实现契约。跨 crate Tool ownership
-> 见 [`docs/tools.md`](../../docs/tools.md)，sandbox policy 见
+> 见 [`docs/tools/tools.md`](../../docs/tools/tools.md)，sandbox policy 见
 > [`docs/sandboxing.md`](../../docs/sandboxing.md)。
 
 本 crate 拥有 `shell-command` host definition、结构化请求解析和冻结的 `rg` executable
@@ -95,7 +95,7 @@ identity freeze 和 fail-closed 语义。Linux package 同时携带经过 source
 ## 修改与验证
 
 修改 model schema、危险 `rg` flags、discovery 顺序或 outcome mapping 时，必须同步检查 App Server
-`local_tools.rs`、本 README 和 `docs/tools.md`。
+`local_tools.rs`、本 README 和 `docs/tools/tools.md`。
 
 ```bash
 cargo test -p ash-shell-command

@@ -1,6 +1,6 @@
 # Workbench 装配与文档贡献
 
-> 本文描述当前实现。Agent Window 的文档工作区与 Code IDE 边界见 [目标设计](design/work-code-workbench.md)，公开产品线见 [产品线说明](product-lines.md)。
+See [products and hosts](architecture.md#products-and-hosts) for entry points.
 
 Code IDE 提供代码工作台，Agent Window 通过[原生 Docs](../src/ash/sessions/contrib/docs/README.md) 编辑 DOCX。
 
@@ -45,9 +45,32 @@ Workbench、独立编辑器窗口和 Code Sessions 使用共享应用身份及�
 
 Windows 标题栏按所属容器计算系统按钮保留区，显示或应用缩放变化后重新取样，普通拖拽期间保持边距稳定。主窗与辅助窗由 Electron Main 按 HWND 读取 `GetClientRect` 初值和 `WM_SIZE` 更新，渲染器按各窗口的缩放倍率换算并修正视口的 1 像素取整误差。150% 下最小 Electron 的视口曾比 Win32 客户区多 1 个物理像素，复现数据见 `.build/ash-playwright-mcp/windows-resize/attribution/`。
 
-2026-11-06 在 Windows 11 23H2 x64（22631.6199）、Electron 44.4.5 上，用自托管 Ash 完成 100%、125%、150%、200% 显示缩放验收。IDE、Agents 及各自的辅助窗均完成四边四角拖拽、最大化还原和应用缩放 0、+1、−1。23,135 帧拖拽采样的标题栏和布局断言全部通过。辅助编辑器的紧凑模式、应用菜单与键盘焦点，以及会话弹窗的键盘置顶、返回主窗与输入焦点恢复均通过。场景、日志、截图、录像及 Playwright trace 见 [验收索引](../.build/ash-playwright-mcp/windows-resize/fix-20261106/validation.json)。
+2026-11-06 在 Windows 11 23H2 x64（22631.6199）、Electron 44.4.5 上，用自托管 Ash 完成 100%、125%、150%、200% 显示缩放验收。IDE、Agents 及各自的辅助窗均完成四边四角拖拽、最大化还原和应用缩放 0、+1、−1。23,135 帧拖拽采样的标题栏和布局断言全部通过。辅助编辑器的紧凑模式、应用菜单与键盘焦点，以及会话弹窗的键盘置顶、返回主窗与输入焦点恢复均通过。场景、日志、截图、录像及 Playwright trace 见 `.build/ash-playwright-mcp/windows-resize/fix-20261106/validation.json`。
 
 Agent Window 使用独立的 Sessions 页面。Electron Main 创建、复用和关闭一个 Agent Window。标题栏在同一个 Workbench 内切换 Chat 和 Code，页面贡献挂载到共享 Parts。Sessions 管理会话与页面状态。`sessions` 可以复用 `workbench` 能力，`workbench` 不反向导入 `sessions`。详情见 [Sessions 说明](../src/ash/sessions/README.md)。
+
+## Document lifecycle
+
+[Stanza](editor-architecture.md) owns synchronous text, transactions, history
+and selection. Each view owns its cursor, composition, focus and layout.
+[Workbench](../src/ash/workbench/contrib/documentEditor) provides resource
+references, working copies, save, backup and conflict handling across hosts.
+[Docs](../src/ash/sessions/contrib/docs/README.md) handles DOCX in Chat.
+Code edits project Markdown in place. [Artifacts](artifacts.md) tracks
+managed resources and their conversation bindings.
+
+Switching Chat and Code changes visible parts and focus. It must preserve
+unsaved drafts, running turns and editor references. Closing a dirty editor
+still goes through save, discard or cancellation. A bound document edit checks
+the resource, permission and revision. Replacements and appends share one
+snapshot. An ambiguous anchor or stale revision requires a fresh read.
+
+For extension-provided editors, [package admission](editor-extensions.md)
+controls routing. Losing authorization freezes existing views and preserves
+dirty content. Explicitly reopening with an eligible provider avoids changing
+the schema of a live document. Validate that disabling, reopening and releasing
+a provider leave other views intact. [Editor acceptance](design/editor-roadmap.md)
+covers input, save, restart recovery and accessibility.
 
 ## 构建与验证
 
