@@ -63,6 +63,10 @@ button.ash-sidebar-group-control {
 	height: var(--ash-lxiconFontSize);
 }
 
+.ash-sidebar-group-chevron > .ash-icon {
+	translate: 0 1px;
+}
+
 .ash-tree-row.expanded .ash-sidebar-group-chevron-collapsed,
 .ash-tree-row:not(.expanded) .ash-sidebar-group-chevron-expanded {
 	display: none;
