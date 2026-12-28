@@ -585,7 +585,8 @@ suite('Sessions native titlebar layout', () => {
 		const lastTab = strip.locator('.ash-tab:visible').last();
 		const gap = await strip.getByRole('tablist').evaluate(element => parseFloat(getComputedStyle(element).columnGap));
 		expect(await horizontalGap(lastTab, more)).toBe(gap);
-		expect(await horizontalGap(more, add)).toBe(gap);
+		const actionGap = await strip.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--ash-actionBar-gap')));
+		expect(await horizontalGap(more, add)).toBe(actionGap);
 		await tabs.press('End');
 		await expect(more).toBeFocused();
 		await page.keyboard.press('Enter');

@@ -190,6 +190,13 @@
 
 .ash-sessions-window .ash-editor-tab-strip-hosted {
 	--ash-pane-titleHeight: var(--ash-sessions-titlebar-height);
+	column-gap: var(--ash-actionBar-gap);
+}
+
+/* Let the extra space after the last tab shrink before showing More Tabs.
+ * Changing the strip gap when More Tabs appears would make it flicker at the breakpoint. */
+.ash-sessions-window .ash-editor-tab-strip-hosted .ash-tab-list-bar {
+	margin-inline-end: var(--ash-spacing-size20);
 }
 
 .ash-workbench[data-color-scheme="light"]
