@@ -1386,35 +1386,30 @@ for (const kind of ['chat', 'code'] as const) {
 	});
 }
 
-test('Chat compares turns with their managed checkout while the catalog only knows the source folder', async () => {
-	const directory = { type: 'local' as const, root: '/managed/checkout' };
-	const history = (status: Turn['status']): ThreadRead => {
-		const value = creationHistory(status);
-		return {
-			...value, directory,
-			thread: { ...value.thread, turns: value.thread.turns.map(turn => ({ ...turn, directory })) },
-		};
-	};
-	const f = fixture('Cowork', async () => ({ ...history('running'), updates: [] }));
+for (const mode of ['Code', 'Cowork'] as const) test(`${mode} keeps the transcript unchanged when a private session joins a project or loses its folder`, async () => {
+	const directory = { type: 'local' as const, root: '/managed/private' };
+	const f = fixture(mode, async threadId => {
+		const { thread, transcript } = messageHistory(threadId, 3, 'Original reply');
+		return { thread: { ...thread, turns: thread.turns.map(turn => ({ ...turn, directory })) }, transcript, directory, updates: [] };
+	});
 	using resources = f.resources;
 	await f.model.initialize();
-	const changes = () => f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text);
-	assert.deepEqual(changes(), []);
+	const privateSession = copySession(f.session, { workspace: null, privateWorkspace: { authorityId: 'local', root: directory.root } });
+	await f.model.selectThread({ session: privateSession, threadId: 'A' });
+	const messages = () => f.model.items.map(item => item.text);
+	assert.deepEqual(messages(), ['Original reply']);
 
-	const completed = history('completed');
-	f.threadApi.read = async () => ({ ...completed, thread: { ...completed.thread, sequence: 4 } });
-	f.updates.fire({ sessionId: 'session', threadId: 'A', durableSequence: 4, update: { type: 'committed', event: { type: 'turnCompleted', turnId: 'shared-turn' } } });
-	await waitFor(() => f.model.thread?.sequence === 4);
-	await f.model.selectThread({ session: copySession(f.session, { title: 'Renamed' }), threadId: 'A' });
-	assert.deepEqual(changes(), []);
-
-	await f.model.selectThread({ session: copySession(f.session, { workspace: { authorityId: 'local', root: '/new' } }), threadId: 'A' });
-	assert.deepEqual(changes(), ['/new']);
+	const project = copySession(f.session, {
+		workspace: { authorityId: 'local', root: '/project' },
+		chats: [{ threadId: 'A', origin: { type: 'root' }, status: 'active', workspace: { authorityId: 'local', root: '/managed/session-directories/project/dir' } }],
+	});
+	await f.model.selectThread({ session: project, threadId: 'A' });
+	assert.deepEqual(messages(), ['Original reply']);
 	await f.model.selectThread({ session: copySession(f.session, { workspace: null }), threadId: 'A' });
-	assert.deepEqual(changes(), ['Working directory removed.']);
+	assert.deepEqual(messages(), ['Original reply']);
 });
 
-test('A nested fork shows a selected folder but omits inherited and current checkouts', async () => {
+test('A nested fork keeps only the original replies across workspace changes', async () => {
 	const parent = { type: 'local' as const, root: '/managed/parent' };
 	const branch = { type: 'local' as const, root: '/managed/branch' };
 	const origin = { type: 'fork' as const, parentThreadId: 'B', parentSequence: 3 };
@@ -1449,14 +1444,13 @@ test('A nested fork shows a selected folder but omits inherited and current chec
 		]
 	});
 	await f.model.selectThread({ session, threadId: 'C' });
-	const changes = () => f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text);
-	assert.deepEqual(f.model.items.filter(item => item.type === 'agentMessage').map(item => item.text), ['Original reply', 'Branch reply']);
-	assert.deepEqual(changes(), []);
+	const messages = () => f.model.items.map(item => item.text);
+	assert.deepEqual(messages(), ['Original reply', 'Branch reply']);
 	await f.model.selectThread({ session: copySession(session, { workspace: { authorityId: 'local', root: '/new' } }), threadId: 'C' });
-	assert.deepEqual(changes(), ['/new']);
+	assert.deepEqual(messages(), ['Original reply', 'Branch reply']);
 });
 
-test('Chat keeps the original artifact and shows the current workspace after switching or removing it', async () => {
+test('Chat keeps the original artifact without inserting folder changes between historical turns', async () => {
 	const value = creationHistory();
 	const first = { type: 'agentMessage' as const, itemId: 'first-reply', turnId: 'first', text: 'Before binding' };
 	const f = fixture('Cowork', async threadId => ({
@@ -1478,13 +1472,13 @@ test('Chat keeps the original artifact and shows the current workspace after swi
 	f.artifacts.set([{ id: 'plan', itemId: 'document', chat: 'A', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri }]);
 	const session = f.session;
 	await f.model.selectThread({ session, threadId: 'A' });
-	assert.equal(f.model.items.at(-1)?.type, 'workspaceChange');
-	assert.equal(f.model.items.at(-1)?.text, '/workspace');
+	const types = () => f.model.items.map(item => item.type);
+	assert.deepEqual(types(), ['agentMessage', 'agentMessage']);
 	await f.model.selectThread({ session: copySession(session, { workspace: null }), threadId: 'A' });
-	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old', 'Working directory removed.']);
+	assert.deepEqual(types(), ['agentMessage', 'agentMessage']);
 	assert.equal(f.model.items.find(item => item.files)?.files?.[0].resource, uri);
 	await f.model.selectThread({ session: copySession(session, { workspace: { authorityId: 'local', root: '/old' } }), threadId: 'A' });
-	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old']);
+	assert.deepEqual(types(), ['agentMessage', 'agentMessage']);
 });
 
 for (const mode of ['Code', 'Cowork'] as const) test(`${mode} observes multiple published files for one response`, async () => {

@@ -36,7 +36,7 @@ import type { ResolvedChatContext } from '../../../../services/chat/common/chatC
 import type { SessionHistoryBindingDiagnostic } from '../sessionOpenTelemetryService.js';
 import {
 	chatExecutionWorkspace, findAgentNode, getChatSessionArtifacts, type ChatCreationKind,
-	type IActiveSessionThread, type ISession, type ISessionWorkspace, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId,
+	type IActiveSessionThread, type ISession, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId,
 } from '../../../../services/sessions/common/session.js';
 import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, inlineFollowUpItemId, type ChatStreamingResponseUpdate, type IChatListItem } from '../../../chat/common/model/chatViewModel.js';
 import { ChatActivityTitles } from './chatActivityTitles.js';
@@ -143,7 +143,6 @@ export class ChatWidgetModel extends Disposable {
 	private readonly artifactListener = this._register(new MutableDisposable());
 	private _thread: Thread | undefined;
 	private readonly asyncQuestions = new ChatAsyncQuestions();
-	private localCheckout: { readonly source: string; readonly root: string; } | undefined;
 	private comparableVersionTurns = new Set<string>();
 	private requestVersionRevision = 0;
 	private readonly refreshRequestVersions = this._register(new RunOnceScheduler(() => void this.loadRequestVersions(), 100));
@@ -701,16 +700,6 @@ export class ChatWidgetModel extends Disposable {
 				return outputs ? { ...item, files: outputs } : item;
 			});
 		}
-		if (thread && this.session && thread.turns.some(turn => turn.directory)) {
-			const chat = this.session.getChat(thread.threadId);
-			const current = chatExecutionWorkspace(this.session, chat);
-			if (!current || current.authorityId === 'local') {
-				// Until the catalog hydrates the chat, the session folder can differ from its checkout.
-				const root = chat?.ownWorkspace.get() === undefined && this.localCheckout && current?.root === this.localCheckout.source
-					? this.localCheckout.root : current?.root;
-				transcript = withWorkspaceChanges(transcript, thread.turns, root, this.forkCheckouts(thread, this.session));
-			}
-		}
 		if (thread && this.isCodeConversation && (this.changeSets.length || this.comparableVersionTurns.size)) {
 			const captured = new Map<string, boolean>();
 			for (const change of this.changeSets) {
@@ -742,22 +731,6 @@ export class ChatWidgetModel extends Disposable {
 		const redo = this.historyRedo.item(thread);
 		const queued = this.queue.length && thread?.status === 'active' ? chatQueuedMessageListItems(this.queue) : [];
 		return redo || queued.length ? [...transcript, ...(redo ? [redo] : []), ...queued] : transcript;
-	}
-
-	/** Older forks may have their own checkout of the same workspace. */
-	private forkCheckouts(thread: Thread, session: ISession): ReadonlySet<string> | undefined {
-		if (thread.origin.type !== 'fork' && thread.origin.type !== 'message') return undefined;
-		const roots = new Set<string>();
-		const checkout = this.localCheckout;
-		if (checkout && checkout.root !== checkout.source) roots.add(checkout.root);
-		// Nested forks can also contain turns from earlier checkouts.
-		const folder = session.workspace.get()?.root;
-		for (const chat of session.chats.get()) {
-			if (chat.origin.get().type !== 'fork') continue;
-			const root = chat.workspace.get()?.root;
-			if (root && root !== folder) roots.add(root);
-		}
-		return roots;
 	}
 
 	private readInlineFollowUps() {
@@ -1808,7 +1781,6 @@ export class ChatWidgetModel extends Disposable {
 	private resetThreadPresentation(sameThread: boolean): void {
 		if (!sameThread) {
 			this._thread = undefined;
-			this.localCheckout = undefined;
 			this.transcriptEntries = [];
 			this.historyBoundary = undefined;
 		}
@@ -1852,7 +1824,7 @@ export class ChatWidgetModel extends Disposable {
 			if (this.isDisposed || generation !== this.generation) return;
 			const result = { ...await this.bridgeHistoryGap(subscribed, generation), updates: subscribed.updates };
 			if (this.isDisposed || generation !== this.generation) return;
-			const snapshot = this.acceptThreadSnapshot(result, request, active.session.privateWorkspace.get() ?? active.session.workspace.get());
+			const snapshot = this.acceptThreadSnapshot(result, request);
 			const currentThread = this.thread;
 			this.refreshContextUsage.schedule();
 			for (const update of result.updates) {
@@ -2091,7 +2063,7 @@ export class ChatWidgetModel extends Disposable {
 				(request !== this.readRequest && result.thread.sequence <= (this._thread?.sequence ?? 0) && result.transcript.revision <= this.transcriptRevision) ||
 				result.thread.threadId !== this.threadId
 			) return;
-			const snapshot = this.acceptThreadSnapshot(result, request, active.session.privateWorkspace.get() ?? active.session.workspace.get(), { refresh: true, replaceHistory });
+			const snapshot = this.acceptThreadSnapshot(result, request, { refresh: true, replaceHistory });
 			if (!snapshot.thread) { if (snapshot.transcript) this._onDidChange.fire(); return; }
 			this.refreshContextUsage.schedule();
 			this._error = undefined;
@@ -2144,7 +2116,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	/** Hydration and refresh obey the same sequence floor; streaming revisions advance independently. */
-	private acceptThreadSnapshot(result: ThreadRead, request: number, source: ISessionWorkspace | null | undefined, { refresh = false, replaceHistory = false } = {}): { readonly thread: boolean; readonly transcript: boolean; } {
+	private acceptThreadSnapshot(result: ThreadRead, request: number, { refresh = false, replaceHistory = false } = {}): { readonly thread: boolean; readonly transcript: boolean; } {
 		const sequence = this._thread?.sequence ?? 0;
 		const thread = result.thread.sequence >= this.durableSequence && (result.thread.sequence > sequence || result.thread.sequence === sequence && request >= this.snapshotRequest);
 		const incoming = new Set(result.thread.turns.map(turn => turn.turnId));
@@ -2157,8 +2129,6 @@ export class ChatWidgetModel extends Disposable {
 				writePendingTaskCommand(this.storage, this.selection.active, undefined);
 			}
 			this._thread = { ...result.thread, turns };
-			this.localCheckout = source?.authorityId === 'local' && result.directory?.type === 'local'
-				? { source: source.root, root: result.directory.root } : undefined;
 			this.refreshModelAvailability();
 			if (!prefix.length) this.historyBoundary = result.history;
 			this.durableSequence = Math.max(this.durableSequence, result.thread.sequence);
@@ -2400,34 +2370,6 @@ function cloneTranscriptEntry(entry: ThreadTranscriptEntry): ThreadTranscriptEnt
 		case 'turnError': return { ...entry, error: { ...entry.error } };
 		case 'toolOutput': return { ...entry };
 	}
-}
-
-/** Project effective changes from accepted turns. Repeated switches before sending collapse to the current folder. */
-function withWorkspaceChanges(items: readonly IChatListItem[], turns: readonly Turn[], current: string | undefined, forkCheckouts?: ReadonlySet<string>): readonly IChatListItem[] {
-	const changes = new Map<string | undefined, IChatListItem>();
-	for (const [index, turn] of turns.entries()) {
-		const next = turns[index + 1];
-		const root = next ? next.directory?.root : current;
-		if (root === turn.directory?.root || root && forkCheckouts?.has(root)) continue;
-		changes.set(next?.turnId, {
-			type: 'workspaceChange', id: 'workspace:' + turn.turnId, transient: false,
-			text: root ?? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Working directory removed.'),
-		});
-	}
-	if (!changes.size) return items;
-	const result: IChatListItem[] = [];
-	for (const item of items) {
-		const turnId = item.requestSource?.turnId ?? item.feedbackSource?.turnId;
-		const marker = turnId && changes.get(turnId);
-		if (marker) {
-			result.push(marker);
-			changes.delete(turnId);
-		}
-		result.push(item);
-	}
-	const pending = changes.get(undefined);
-	if (pending) result.push(pending);
-	return result;
 }
 
 /** Stable IDs deduplicate speech and overlaps. Callers clone incoming entries only,

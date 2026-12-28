@@ -1339,7 +1339,7 @@ interface ChatTreeItem {
 
 const responseTypes = new Set<IChatListItem['type']>([
 	'agentMessage', 'reasoning', 'plan', 'toolCall', 'toolResult', 'advisor', 'hook', 'skillLoad',
-	'workspaceChange', 'turnError', 'turnInterrupted',
+	'turnError', 'turnInterrupted',
 ]);
 
 function createRequestTreeItems(items: readonly IChatListItem[]): TreeElement<ChatTreeItem>[] {
