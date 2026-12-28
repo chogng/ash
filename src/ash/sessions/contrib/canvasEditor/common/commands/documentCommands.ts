@@ -151,6 +151,31 @@ export class DocumentCommands {
 		return copies.map(copy => copy.id);
 	}
 
+	/** Place a root frame in one history step, leaving unrelated layers in their slots. */
+	public placeFrame(id: string, targetId: string, side: 'before' | 'after', copy = false): string | undefined {
+		const { shapes } = this.model.value;
+		const frames = shapes.filter(shape => shape.kind === 'frame');
+		const source = frames.findIndex(frame => frame.id === id);
+		const target = frames.findIndex(frame => frame.id === targetId);
+		if (source < 0 || target < 0) return;
+		const gap = target + (side === 'after' ? 1 : 0);
+		const frame = frames[source];
+		if (copy) {
+			const clone = this.createObjectCloner([frame], { x: 20, y: 20 })(frame);
+			const next = [...shapes];
+			next.splice(shapes.indexOf(frames[target]) + (side === 'after' ? 1 : 0), 0, clone);
+			this.model.applyEdit(next);
+			return clone.id;
+		}
+		const destination = gap > source ? gap - 1 : gap;
+		if (source === destination) return;
+		frames.splice(source, 1);
+		frames.splice(destination, 0, frame);
+		let index = 0;
+		this.model.applyEdit(shapes.map(shape => shape.kind === 'frame' ? frames[index++] : shape));
+		return id;
+	}
+
 	public duplicate(ids: ReadonlySet<string>): readonly string[] {
 		const entries = this.selectedEntries(ids);
 		if (entries.length === 1 && entries[0].parent?.kind === 'frame' && entries[0].parent.component?.kind === 'set') {

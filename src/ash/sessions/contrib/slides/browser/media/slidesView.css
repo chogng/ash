@@ -38,31 +38,182 @@
 		}
 
 		> .ash-slide-thumbnails {
+			position: relative;
 			z-index: 1;
+			anchor-scope: --slide-rows;
 			pointer-events: none;
 
-			/* Size the fade to the thumbnail rows, leaving the rest of the viewport clear. */
 			.ash-scrollbar-content {
-				position: relative;
+				anchor-name: --slide-rows;
 				min-height: 0;
 				padding-inline: var(--ash-spacing-size40);
+			}
 
-				&::before {
-					content: "";
-					display: var(--ash-fade-override, block);
-					position: absolute;
-					inset: 0;
-					background: linear-gradient(
-						to right,
-						var(--ash-fade-surface) var(--ash-spacing-size240),
-						transparent
+			&:where(
+				[data-color-scheme="dark"] *,
+				[data-color-scheme="hcDark"] *
+			) {
+				--ash-slide-thumbnail-border: rgb(135 135 135 / 50%);
+			}
+
+			.ash-slide-thumbnail {
+				line-height: var(--ash-spacing-size200);
+
+				&:not([aria-current]) > .ash-slide-number {
+					opacity: 0.9;
+				}
+
+				> svg {
+					border-radius: var(--ash-cornerRadius-small);
+					outline: 3px solid transparent;
+					outline-offset: var(--ash-strokeThickness);
+					box-shadow:
+						0 0 0 var(--ash-strokeThickness)
+							var(
+								--ash-slide-thumbnail-border,
+								rgb(11 11 11 / 16%)
+							),
+						0 1px 2px rgb(11 11 11 / 6%),
+						0 2px 8px rgb(0 0 0 / 24%);
+				}
+
+				&[aria-current="page"] {
+					color: var(
+						--ash-contrastBorder,
+						var(--ash-accent-background)
 					);
-					mask-image: linear-gradient(
-						transparent,
-						black var(--ash-spacing-size80),
-						black calc(100% - var(--ash-spacing-size80)),
-						transparent
+					font-weight: var(--ash-fontWeight-medium);
+
+					> svg {
+						box-shadow: 0 0 0 var(--ash-spacing-size20) white;
+						outline-color: currentColor;
+						outline-offset: var(--ash-spacing-size20);
+					}
+				}
+			}
+
+			&:not(:has(> :is(.ash-list-reordering, .ash-list-copying)))
+				.ash-slide-entry:is(
+					:has(> .ash-slide-thumbnail:hover, > .ash-slide-more:hover),
+					.ash-context-menu-target
+				)
+				.ash-slide-thumbnail:not([aria-current])
+				> svg {
+				outline-color: rgb(135 135 135 / 28%);
+			}
+
+			.ash-slide-append {
+				display: flex;
+				justify-content: center;
+				position: absolute;
+				inset-block-start: 100%;
+				inset-inline: var(--ash-spacing-size280) 0;
+				padding-block: var(--ash-spacing-size100)
+					var(--ash-spacing-size40);
+				color: var(--ash-foreground);
+				visibility: hidden;
+				opacity: 0;
+
+				> .ash-button {
+					--ash-button-icon-size: var(--ash-spacing-size200);
+					--ash-button-icon-font-size: var(
+						--ash-lxiconFontSize-compact
 					);
+					--ash-button-border-radius: var(--ash-cornerRadius-circle);
+					color: inherit;
+					background: color-mix(
+						in srgb,
+						currentColor 12%,
+						var(--ash-fade-surface)
+					);
+
+					> .ash-button-content {
+						opacity: 0.62;
+					}
+
+					&:is(:hover, :focus-visible) {
+						background: color-mix(
+							in srgb,
+							currentColor 20%,
+							var(--ash-fade-surface)
+						);
+					}
+				}
+
+				@media (prefers-reduced-motion: no-preference) {
+					&:not(.ash-reduce-motion *) {
+						transition: opacity 150ms ease-out;
+					}
+				}
+			}
+
+			@media (pointer: fine) {
+				&:is(:hover, :focus-within) .ash-slide-append {
+					visibility: visible;
+					opacity: 1;
+				}
+			}
+
+			/* Keep the backdrop still while scrolling and stop it at the last row. */
+			&::before {
+				content: "";
+				position: absolute;
+				inset: 0 0 auto;
+				max-height: 100%;
+				height: calc(
+					anchor-size(--slide-rows height) + var(--ash-spacing-size80)
+				);
+				background: var(--ash-fade-surface);
+			}
+
+			@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+				&:not(.ash-reduce-transparency *, .ash-high-contrast *) {
+					&::before {
+						backdrop-filter: blur(48px);
+						background:
+							linear-gradient(
+								to right,
+								rgb(0 0 0 / 4%),
+								transparent
+							),
+							linear-gradient(
+								to right,
+								color-mix(
+										in srgb,
+										var(
+												--ash-slide-backdrop,
+												var(--ash-fade-surface)
+											)
+											75%,
+										transparent
+									)
+									var(--ash-spacing-size320),
+								transparent
+							);
+						mask-image:
+							linear-gradient(
+								to right,
+								black calc(100% - var(--ash-spacing-size200)),
+								transparent
+									calc(100% - var(--ash-spacing-size120))
+							),
+							linear-gradient(
+								black calc(100% - var(--ash-spacing-size400)),
+								transparent
+							);
+						mask-composite: intersect;
+					}
+
+					@container style(--ash-slide-backdrop) {
+						.ash-slide-thumbnail > .ash-slide-number,
+						.ash-slide-append {
+							color: contrast-color(var(--ash-slide-backdrop));
+						}
+
+						.ash-slide-append {
+							--ash-fade-surface: var(--ash-slide-backdrop);
+						}
+					}
 				}
 			}
 		}
@@ -102,7 +253,7 @@
 					minmax(var(--ash-spacing-size160), auto)
 					minmax(0, 1fr);
 
-				> span {
+				> .ash-slide-number {
 					padding-block-start: var(--ash-spacing-size20);
 					text-align: start;
 				}
@@ -129,10 +280,165 @@
 		min-width: 0;
 		padding: var(--ash-spacing-size80) 0;
 		overflow: hidden;
+
+		.ash-slide-thumbnail {
+			user-select: none;
+		}
+
+		--ash-list-style-list-drop-between-background: var(
+			--ash-contrastBorder,
+			var(--ash-accent-background)
+		);
+		--ash-list-style-list-drop-between-thickness: var(--ash-spacing-size40);
+		--ash-list-style-list-drop-between-radius: var(
+			--ash-cornerRadius-small
+		);
+
+		&:has(> :is(.ash-list-reordering, .ash-list-copying)) {
+			pointer-events: auto;
+			cursor: grabbing;
+
+			&:has(> .ash-list-copying) {
+				cursor: copy;
+			}
+
+			.ash-slide-thumbnail {
+				cursor: inherit;
+			}
+
+			.ash-slide-thumbnail.ash-dnd-dragging {
+				opacity: 0.4;
+			}
+
+			.ash-slide-more {
+				display: none;
+			}
+
+			.ash-slide-append {
+				visibility: hidden;
+				pointer-events: none;
+			}
+		}
+
+		.ash-slide-more {
+			--ash-button-icon-size: var(--ash-spacing-size160);
+			--ash-button-icon-font-size: var(--ash-spacing-size120);
+			--ash-button-border-radius: var(--ash-cornerRadius-small);
+			--ash-popup-trigger-background: var(--ash-editor-background);
+			display: inline-flex;
+			inset-inline-end: var(--ash-spacing-size40);
+			visibility: hidden;
+			color: var(--ash-foreground);
+
+			/* Keep a 32px hit target inside the preview. */
+			&::after {
+				content: "";
+				position: absolute;
+				inset-block: calc(-1 * var(--ash-spacing-size120))
+					calc(-1 * var(--ash-spacing-size40));
+				inset-inline: calc(-1 * var(--ash-spacing-size120))
+					calc(-1 * var(--ash-spacing-size40));
+			}
+		}
+
+		.ash-slide-entry:focus-within .ash-slide-more,
+		.ash-slide-thumbnail:hover + .ash-slide-more,
+		.ash-slide-more:is(:hover, [aria-expanded="true"]) {
+			visibility: visible;
+		}
+
+		@media (pointer: coarse) {
+			.ash-slide-thumbnail[aria-current] + .ash-slide-more {
+				visibility: visible;
+			}
+		}
+
+		.ash-slide-more,
+		.ash-slide-append > .ash-button {
+			box-sizing: border-box;
+			inline-size: var(--ash-button-icon-size);
+			block-size: var(--ash-button-icon-size);
+			min-inline-size: 0;
+			min-block-size: 0;
+			padding: 0;
+			border: none;
+		}
+	}
+
+	.ash-slides-sidebar {
+		/* The gap sits behind both neighboring thumbnail shadows. */
+		.ash-slide-thumbnails .ash-list {
+			isolation: isolate;
+		}
+
+		.ash-list-row:is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
+			z-index: -1;
+			inset-inline: var(--ash-spacing-size240)
+				calc(-1 * var(--ash-spacing-size40));
+		}
+
+		.ash-list-row.ash-dnd-drop-before:not(:first-child)::before {
+			inset-block-start: calc(-1 * var(--ash-spacing-size20));
+		}
+
+		.ash-list-row.ash-dnd-drop-after::before {
+			inset-block-end: calc(-1 * var(--ash-spacing-size20));
+		}
+
+		/* Leave equal space on either side of the current page's outer ring. */
+		.ash-list-row.ash-dnd-drop-before:not(:first-child):has(
+				[aria-current]
+			)::before {
+			translate: 0 calc(-1 * var(--ash-spacing-size20));
+		}
+
+		.ash-list-row:has([aria-current]) + .ash-dnd-drop-before::before,
+		.ash-list-row.ash-dnd-drop-after:has([aria-current])::before {
+			translate: 0 var(--ash-spacing-size20);
+		}
 	}
 
 	.ash-slides-grid > .ash-slide-thumbnails {
 		padding: var(--ash-spacing-size160);
+
+		.ash-slide-entry.ash-dnd-drop-before::before {
+			inset-inline-start: calc(-1 * var(--ash-spacing-size100));
+		}
+
+		.ash-slide-entry.ash-dnd-drop-before:first-child::before {
+			inset-inline-start: calc(-1 * var(--ash-spacing-size80));
+		}
+
+		.ash-slide-entry.ash-dnd-drop-after::before {
+			inset-inline-end: calc(-1 * var(--ash-spacing-size100));
+		}
+
+		.ash-slide-entry.ash-dnd-drop-after:last-child::before {
+			inset-inline-end: calc(-1 * var(--ash-spacing-size80));
+		}
+	}
+
+	.ash-slide-drag-preview {
+		position: absolute;
+		z-index: 3;
+		pointer-events: none;
+		overflow: hidden;
+		border-radius: var(--ash-cornerRadius-small);
+		box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+		opacity: 0.7;
+
+		> svg {
+			display: block;
+			width: 100%;
+		}
+
+		.ash-slide-cover {
+			pointer-events: none;
+		}
+	}
+
+	.ash-slides-grid .ash-slide-drag-preview {
+		opacity: 0.9;
 	}
 
 	.ash-slide-notes {
@@ -248,8 +554,46 @@
 	overscroll-behavior: contain;
 	scroll-padding-block: var(--ash-spacing-size80);
 
-	> button,
-	.ash-list-row > button {
+	.ash-slide-entry {
+		position: relative;
+		min-width: 0;
+	}
+
+	.ash-slide-append {
+		display: none;
+	}
+}
+
+:is(.ash-slide-thumbnails, .ash-slide-drag-preview) {
+	.ash-slide-more,
+	.ash-slide-cover {
+		position: absolute;
+		inset-block-end: var(--ash-spacing-size40);
+		background: color-mix(
+			in srgb,
+			var(--ash-editor-background) 92%,
+			transparent
+		);
+		box-shadow:
+			0 0 0 var(--ash-strokeThickness) rgb(135 135 135 / 20%),
+			0 2px 8px rgb(0 0 0 / 24%);
+	}
+
+	.ash-slide-cover {
+		--ash-icon-font-size: var(--ash-spacing-size100);
+		grid-area: 1 / 2;
+		inset-inline-start: var(--ash-spacing-size40);
+		inline-size: var(--ash-spacing-size160);
+		block-size: var(--ash-spacing-size160);
+		border-radius: var(--ash-cornerRadius-small);
+		color: var(--ash-description-foreground);
+		pointer-events: auto;
+	}
+}
+
+.ash-slide-thumbnails {
+	.ash-slide-thumbnail {
+		position: relative;
 		flex: none;
 		width: 100%;
 		min-width: 0;

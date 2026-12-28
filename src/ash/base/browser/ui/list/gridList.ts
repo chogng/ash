@@ -2,7 +2,8 @@ import { addDisposableListener, getWindow, stopEvent } from '../../dom.js';
 import { observeElementSize } from '../../observer.js';
 import { AnimationFrameScheduler } from '../../scheduler.js';
 import { Disposable, DisposableMap, type IDisposable } from '../../../common/lifecycle.js';
-import { GridColumnLayout } from '../../../common/virtualizer.js';
+import { GridColumnLayout, GridVirtualizer } from '../../../common/virtualizer.js';
+import { ListDragOverEffectPosition, type ListReorder } from './list.js';
 import { ListView } from './listView.js';
 import './list.css';
 import './gridList.css';
@@ -21,6 +22,7 @@ export interface GridListCell<T> extends IDisposable {
 
 export interface GridListOptions<T> extends GridListLayout<T> {
 	readonly getId: (item: T) => string;
+	readonly reorder?: ListReorder;
 	readonly createItem: (id: string) => GridListCell<T>;
 	readonly ariaCurrent?: 'true' | 'page';
 	readonly selectOnNavigate?: boolean;
@@ -42,6 +44,7 @@ export class GridList<T> extends Disposable {
 	private ids: string[] = [];
 	private active: string | undefined;
 	private readonly columnLayout = new GridColumnLayout();
+	private readonly columns = new GridVirtualizer(this.columnLayout);
 	private width = 0;
 	private height = 0;
 	private pendingFocus: string | undefined;
@@ -51,8 +54,18 @@ export class GridList<T> extends Disposable {
 	constructor(private readonly container: HTMLElement, private readonly options: GridListOptions<T>) {
 		super();
 		this.columnLayout.fitColumns(0, options.minimumColumnWidth, 0);
+		const { reorder } = options;
 		this.view = this._register(new ListView<number>(container, {
 			getHeight: start => this.rowHeight(start),
+			dnd: reorder && {
+				createDragPreview: handle => reorder.createDragPreview(handle),
+				onReorder: (from, to, position, copy) => reorder.onReorder(from, to, position, copy),
+				getDragHandle: index => {
+					const cell = this.cells.get(this.ids[index]!);
+					return cell?.focusTarget ?? cell?.element;
+				},
+				getCellInsertion: (row, event) => this.cellInsertion(row, event),
+			},
 			overscanRows: 2,
 			scrollbarTabStop: false,
 			accessibilityProvider: { getRole: () => 'presentation' },
@@ -159,6 +172,23 @@ export class GridList<T> extends Disposable {
 			height = Math.max(height, this.options.getHeight(this.items[i]!, this.columnLayout.columnWidth(i - start)));
 		}
 		return Math.ceil(height) + this.rowGap;
+	}
+
+	private cellInsertion(row: number, event: MouseEvent) {
+		const start = this.view.items[row];
+		const bounds = this.view.row(row)?.getBoundingClientRect();
+		if (start === undefined || !bounds) return;
+		const end = Math.min(start + this.columnCount, this.items.length);
+		const x = event.clientX - bounds.left;
+		const above = start === 0 && event.clientY < bounds.top + this.rowGap / 2;
+		const below = end === this.items.length && event.clientY > bounds.bottom - this.rowGap / 2;
+		const column = this.columns.columnAt(x + this.columnGap / 2);
+		const index = above ? start : below ? end - 1 : Math.min(end - 1, start + Math.max(0, column));
+		const cell = this.cells.get(this.ids[index]!)?.element;
+		if (!cell) return;
+		const middle = this.columnLayout.columnOffset(index - start) + this.columnLayout.columnWidth(index - start) / 2;
+		const before = above || (!below && x < middle);
+		return { index, cell, position: before ? ListDragOverEffectPosition.Before : ListDragOverEffectPosition.After };
 	}
 
 	private renderRow(start: number, row: HTMLElement): DocumentFragment {

@@ -20,6 +20,9 @@ export interface IListStyles {
 	readonly listInactiveSelectionBackground: string | undefined;
 	readonly listHoverBackground: string | undefined;
 	readonly listFocusOutline: string | undefined;
+	readonly listDropBetweenBackground?: string;
+	readonly listDropBetweenThickness?: string;
+	readonly listDropBetweenRadius?: string;
 	readonly treeIndentGuidesStroke: string | undefined;
 	readonly treeInactiveIndentGuidesStroke: string | undefined;
 }
@@ -185,6 +188,9 @@ export class List<T> extends Disposable {
 				'--ash-list-style-list-inactive-selection-background': options.styles.listInactiveSelectionBackground,
 				'--ash-list-style-list-hover-background': options.styles.listHoverBackground,
 				'--ash-list-style-list-focus-outline': options.styles.listFocusOutline,
+				'--ash-list-style-list-drop-between-background': options.styles.listDropBetweenBackground,
+				'--ash-list-style-list-drop-between-thickness': options.styles.listDropBetweenThickness,
+				'--ash-list-style-list-drop-between-radius': options.styles.listDropBetweenRadius,
 				'--ash-list-style-tree-indent-guides-stroke': options.styles.treeIndentGuidesStroke,
 				'--ash-list-style-tree-inactive-indent-guides-stroke': options.styles.treeInactiveIndentGuidesStroke,
 			};

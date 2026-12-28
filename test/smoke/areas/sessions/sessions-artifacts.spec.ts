@@ -1341,7 +1341,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await new Editor(draft).waitForEditorContents(text => text === 'Existing unsent Code draft');
 		await new Workbench(page).switchAgentWindowMode('chat');
 		await openDeck();
-		const slidePages = (window: Page) => window.locator('[data-artifact-mode="slides"]:visible').locator('.ash-slide-thumbnails button:visible, .ash-index-rail-marks:visible > span');
+		const slidePages = (window: Page) => window.locator('[data-artifact-mode="slides"]:visible').locator('.ash-slide-thumbnail:visible, .ash-index-rail-marks:visible > span');
 		const pages = slidePages(page);
 		await expect(pages).toHaveCount(2);
 		const opening = application.waitForEvent('window');

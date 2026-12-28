@@ -106,6 +106,28 @@
 	color: var(--ash-accent-foreground);
 }
 
+.ash-index-rail-inline > .ash-list-scrollable {
+	height: 100%;
+
+	.ash-scrollbar-viewport {
+		overscroll-behavior: contain;
+	}
+
+	.ash-list {
+		margin-inline: var(--ash-spacing-size80)
+			max(var(--ash-spacing-size80), var(--ash-list-scrollbar-inset));
+	}
+
+	.ash-list-row {
+		padding-inline: 0;
+	}
+
+	.ash-list,
+	.ash-list-row {
+		transition-property: none;
+	}
+}
+
 .ash-index-rail-panel {
 	position: absolute;
 	inset-block-start: 0;

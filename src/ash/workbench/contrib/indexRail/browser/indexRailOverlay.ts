@@ -49,18 +49,6 @@ export class IndexRailOverlay extends Disposable {
 		panel.inert = false;
 		this.transition(true, pointerY);
 		const view = this.list.view!;
-		// Wheel scrolling can unmount the focused button. Keep keyboard events in the
-		// panel without changing selection or taking focus from a hover preview.
-		let focused: HTMLElement | undefined;
-		this.listeners.add(addDisposableListener(panel, 'focusin', event => {
-			focused = event.target as HTMLElement;
-		}));
-		this.listeners.add(view.onDidScroll(() => {
-			if (focused && !focused.isConnected && panel.ownerDocument.activeElement === panel.ownerDocument.body) {
-				view.scrollElement.focus({ preventScroll: true });
-			}
-		}));
-
 		// Keep the handle above the rows until the pointer intentionally moves into the list.
 		if (pointerY !== undefined) {
 			const handle = details.querySelector('summary')!;

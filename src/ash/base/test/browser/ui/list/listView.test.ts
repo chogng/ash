@@ -71,6 +71,56 @@ suite('ListView streamed row insertion', () => {
 
 });
 
+suite('ListView reordering', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('normalizes insertion feedback, rejects outside drops and cancels before a splice', () => {
+		const { window } = new JSDOM('<!doctype html><body></body>');
+		const { document } = window;
+		try {
+			const drops: unknown[] = [];
+			const preview = document.createElement('div');
+			using view: ListView<string> = new ListView<string>(document.body, {
+				renderItem: item => Object.assign(document.createElement('button'), { textContent: item }),
+				dnd: {
+					getDragHandle: index => view.row(index)?.querySelector('button') ?? undefined,
+					createDragPreview: () => document.body.appendChild(preview),
+					onReorder: (...args) => drops.push(args),
+				},
+			});
+			view.domNode.getBoundingClientRect = () => new window.DOMRect(0, 0, 120, 90);
+			view.items = ['one', 'two', 'three'];
+			for (let i = 0; i < 3; i++) view.row(i)!.getBoundingClientRect = () => new window.DOMRect(0, i * 30, 120, 30);
+			const source = view.row(2)!.querySelector('button')!;
+			const pointer = (type: string, y: number) => source.dispatchEvent(new window.PointerEvent(type, {
+				pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: type === 'pointerup' ? 0 : 1,
+				clientX: 30, clientY: y, bubbles: true,
+			}));
+			pointer('pointerdown', 75);
+			pointer('pointermove', 73);
+			assert.equal(preview.isConnected, false);
+			pointer('pointermove', 20);
+			assert.equal(view.row(1)!.classList.contains('ash-dnd-drop-before'), true);
+			assert.equal(preview.isConnected, true);
+			pointer('pointermove', -1);
+			assert.equal(view.element.querySelector('.ash-dnd-drop-before'), null);
+			pointer('pointerup', -1);
+			assert.equal(preview.isConnected, false);
+			pointer('pointerdown', 75);
+			pointer('pointermove', 5);
+			pointer('pointerup', 5);
+			assert.deepEqual(drops, [[2, 0, 'before', false]]);
+			pointer('pointerdown', 75);
+			pointer('pointermove', 5);
+			view.splice(0, 1);
+			assert.equal(preview.isConnected, false);
+			assert.equal(source.classList.contains('ash-dnd-dragging'), false);
+			window.dispatchEvent(new window.PointerEvent('pointerup', { pointerId: 1, clientY: 5 }));
+			assert.equal(drops.length, 1);
+		} finally { window.close(); }
+	});
+});
+
 suite('ListView render failure cleanup', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 

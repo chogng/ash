@@ -100,9 +100,10 @@ export class CanvasModel extends Disposable {
 		const components = resolveCanvasResources(resolveCanvasComponents(layout, resolveCanvasResources(getCanvasLibraryShapes(resources), resources), this.measureText), resources);
 		// Removing a wire target is derived cleanup, not an explicit instance override.
 		const resolved = reconcileInteractionLinks(resolveCanvasLayout(components, components, this.measureText), this.document.shapes);
-		const { documentId, artifactId, mode, background, title, createdAt } = this.document;
+		const { documentId, artifactId, mode, background, title, createdAt, coverFrameId } = this.document;
 		const next = documentFromShapes(resolved, {
 			documentId, artifactId, mode,
+			...(coverFrameId && resolved.some(shape => shape.kind === 'frame' && shape.id === coverFrameId) ? { coverFrameId } : {}),
 			...(this.document.commentPins ? { commentPins: this.document.commentPins } : {}),
 			...(createdAt === undefined ? {} : { createdAt }),
 			...(background === undefined ? {} : { background }),
@@ -110,6 +111,12 @@ export class CanvasModel extends Disposable {
 			...(resources ? { resources } : {}),
 		}, assets);
 		this.commit(next, undoGroup);
+	}
+
+	public setSlideCover(id: string): void {
+		if (this.document.mode !== ArtifactWorkspaceId.Slides || this.document.coverFrameId === id) return;
+		if (!this.document.shapes.some(shape => shape.kind === 'frame' && shape.id === id)) return;
+		this.commit(Object.freeze({ ...this.document, coverFrameId: id }));
 	}
 
 	public setCommentPins(commentPins: CanvasDocument['commentPins']): void {

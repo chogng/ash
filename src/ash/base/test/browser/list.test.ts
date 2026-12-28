@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { DragAndDropDataKind } from '../../browser/ui/dnd/dnd.js';
-import { ListDragOverPosition, ListDragTargetSector } from '../../browser/ui/list/list.js';
+import { ListDragOverEffectPosition, ListDragTargetSector } from '../../browser/ui/list/list.js';
 import { ListView } from '../../browser/ui/list/listView.js';
 import { List } from '../../browser/ui/list/listWidget.js';
 import { h } from '../../browser/dom.js';
@@ -1023,7 +1023,7 @@ test('List DnD exposes target sectors and positional feedback', () => {
 		onDragStart: (data) => events.push(`start:${data.kind}:${data.types.join(',')}`),
 		onDragOver: (data, target, _index, sector) => {
 			events.push(`over:${data.kind}:${target}:${sector}`);
-			return { accept: true, effect: 'move', position: ListDragOverPosition.Before };
+			return { accept: true, effect: 'move', position: ListDragOverEffectPosition.Before };
 		},
 		drop: (data, target, _index, sector) => events.push(`drop:${data.kind}:${target}:${sector}`),
 	});
@@ -1056,7 +1056,7 @@ test('List DnD clears feedback before a drop replaces the rows and forgets the s
 	using list = createDndList(dom, {
 		onDragOver: data => {
 			kinds.push(data.kind);
-			return { accept: true, position: ListDragOverPosition.Before };
+			return { accept: true, position: ListDragOverEffectPosition.Before };
 		},
 		drop: () => {
 			assert.equal(list.element.querySelector('.ash-dnd-dragging, .ash-dnd-drop-before'), null);

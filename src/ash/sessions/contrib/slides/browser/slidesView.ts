@@ -1,21 +1,26 @@
-import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
+import { menuButtonTarget } from '../../../../base/browser/contextmenu.js';
+import { addDisposableListener, h, stopEvent, svg } from '../../../../base/browser/dom.js';
 import { type IMouseWheelEvent, StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
 import { ActionViewItem, type ActionViewItemOptions, ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
+import type { ListInsertionPosition } from '../../../../base/browser/ui/list/list.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { MouseWheelClassifier } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { IndexRail } from '../../../../workbench/contrib/indexRail/browser/indexRail.js';
+import { IndexRail, type IndexRailItem } from '../../../../workbench/contrib/indexRail/browser/indexRail.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactAssetsAction } from '../../artifact/browser/artifactAssets.js';
 import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
@@ -41,6 +46,14 @@ export const SlidesViewContext = {
 const scrollThreshold = 24;
 const scrollIdleMs = 140;
 
+interface SlideThumbnailActions {
+	canDrag(): boolean;
+	drop(id: string, target: string, side: ListInsertionPosition, copy: boolean): void;
+	readonly menus: IContextMenuService;
+	add(): void;
+	getActions(id: string): readonly IAction[];
+}
+
 /** All view state is per editor. Only the speaker notes belong to the document. */
 export class SlidesView extends Disposable {
 	private readonly grid;
@@ -57,14 +70,14 @@ export class SlidesView extends Disposable {
 	private lastGuides = '';
 
 	constructor(private readonly editor: CanvasEditorWidget, readonly pages: CanvasFrameNavigator,
-		private readonly contexts: IContextKeyService, updateNotes: (notes: string, group: object) => void) {
+		private readonly contexts: IContextKeyService, actions: SlideThumbnailActions, updateNotes: (notes: string, group: object) => void) {
 		super();
 		this.grid = SlidesViewContext.GridView.bindTo(contexts);
 		this.thumbnails = SlidesViewContext.ShowThumbnails.bindTo(contexts);
 		this.notes = SlidesViewContext.ShowNotes.bindTo(contexts);
 		this.rulers = SlidesViewContext.ShowRulers.bindTo(contexts);
 		const owner = editor.domNode.ownerDocument;
-		this.strip = this._register(new SlideThumbnailList(editor.domNode, pages, editor.workingCopy, () => {
+		this.strip = this._register(new SlideThumbnailList(editor.domNode, pages, editor.workingCopy, actions, () => {
 			if (this.grid.get()) this.setGrid(false);
 			editor.focus();
 		}));
@@ -77,7 +90,7 @@ export class SlidesView extends Disposable {
 		}));
 		this.guides = svg(owner, 'svg', { className: 'ash-slide-rulers', attributes: { 'aria-hidden': 'true' } });
 		editor.addOverlay(this.guides);
-		this._register(editor.onDidChangeView(() => this.drawRulers()));
+		this._register(editor.onDidChangeView(() => this.updateOverlays()));
 		this._register(addDisposableListener(pages.previewDomNode, 'wheel', event => {
 			if (!pages.isPresenting || event.ctrlKey || event.metaKey) return;
 			const wheel = new StandardWheelEvent(event);
@@ -165,14 +178,20 @@ export class SlidesView extends Disposable {
 		classes.toggle('ash-slides-grid', showGrid);
 		classes.toggle('ash-slides-sidebar', sidebar);
 		classes.toggle('ash-slides-compact', singleSlide && !sidebar);
-		this.strip.setLayout(showGrid || sidebar);
+		this.strip.setLayout(showGrid ? 'grid' : sidebar ? 'sidebar' : 'compact');
 		this.text.hidden = !singleSlide || !this.notes.get();
-		this.drawRulers();
+		this.updateOverlays();
 	}
 
-	private drawRulers(): void {
+	private updateOverlays(): void {
 		const frame = this.pages.selectedFrame;
 		const { scale, x, y } = this.editor.pageTransform;
+		// Blend the surface as the page crosses the number column so panning doesn't flash the rail.
+		const coverage = Math.min(1, 1 - x / 64);
+		this.editor.domNode.style.setProperty('--ash-slide-backdrop', frame && coverage > 0
+			? `color-mix(in srgb, ${frame.fill} ${coverage * 100}%, var(--ash-fade-surface))`
+			: '');
+
 		const key = frame && this.rulers.get() ? [scale, x, y, frame.width, frame.height].join(',') : '';
 		if (key === this.lastGuides) { return; }
 		this.lastGuides = key;
@@ -205,14 +224,26 @@ export class SlidesView extends Disposable {
 
 class SlideThumbnailList extends Disposable {
 	private readonly rail: IndexRail<CanvasShape>;
+	private layout: 'sidebar' | 'grid' | 'compact' = 'compact';
 
-	constructor(private readonly host: HTMLElement, pages: CanvasFrameNavigator, document: CanvasWorkingCopy, onActivate: () => void) {
+	constructor(private readonly host: HTMLElement, pages: CanvasFrameNavigator, document: CanvasWorkingCopy, actions: SlideThumbnailActions, onActivate: () => void) {
 		super();
 		const owner = host.ownerDocument;
 		const navigation = h(owner, 'div', { className: 'ash-slide-navigation' });
 		host.prepend(navigation);
 		this._register(toDisposable(() => navigation.remove()));
 		const media = this._register(new CanvasMediaPreview());
+		const footer = h(owner, 'div', { className: 'ash-slide-append' });
+		const add = this._register(new Button(footer, {
+			icon: Lxicon.add, iconOnly: true, label: '', onClick: actions.add,
+		}));
+		const updateBusy = () => { add.enabled = !document.isBusy; };
+		const updateLabel = () => { add.label = localize('sessions.artifacts.slides.append', 'Add slide at end'); };
+		this._register(document.onDidChange(updateBusy));
+		this._register(onDidChangeLanguage(updateLabel));
+		updateBusy();
+		updateLabel();
+		let lastId: string | undefined;
 		let images: ReadonlyMap<string, CanvasImageSource> | undefined;
 		this.rail = this._register(new IndexRail<CanvasShape>(navigation, {
 			get label() { return localize('sessions.artifacts.slides.thumbnails', 'Slide thumbnails'); },
@@ -220,6 +251,10 @@ class SlideThumbnailList extends Disposable {
 			placement: 'overlay',
 			ariaCurrent: 'page',
 			selectOnNavigate: true,
+			reorder: {
+				createDragPreview: handle => actions.canDrag() ? this.createDragPreview(handle) : undefined,
+				onReorder: actions.drop,
+			},
 			steps: {
 				previous: localize('sessions.artifacts.previousPage', 'Previous page'),
 				next: localize('sessions.artifacts.nextPage', 'Next page'),
@@ -229,15 +264,36 @@ class SlideThumbnailList extends Disposable {
 				pages.select(id);
 				if (source === 'activate') onActivate();
 			},
-			createItem: ({ button }) => {
-				const number = h(owner, 'span');
+			createItem: row => {
+				const { id, button } = row;
+				button.classList.add('ash-slide-thumbnail');
+				const number = h(owner, 'span', { className: 'ash-slide-number' });
 				const preview = svg(owner, 'svg', { attributes: { 'aria-hidden': 'true' } });
 				button.append(number, preview);
+				let cover: HTMLElement | undefined;
+				const controls = this.layout !== 'compact' ? this.createThumbnailControls(row, actions) : undefined;
 				return {
+					element: controls?.entry,
 					update(frame, index, previous) {
 						const label = localize('sessions.artifacts.slides.number', 'Slide {0}', index + 1);
 						button.setAttribute('aria-label', frame.name ? label + ' · ' + frame.name : label);
+						if (controls) {
+							controls.more.label = localize('sessions.artifacts.more', 'More actions for {0}', label);
+							// The virtual list only mounts the last row when it is near the viewport.
+							if (id === lastId && footer.parentElement !== controls.entry) controls.entry.append(footer);
+						}
 						number.textContent = String(index + 1);
+						// A cover change leaves the frame and its cached SVG untouched.
+						if (document.model.value.coverFrameId === id) {
+							cover ??= appendIcon(Lxicon.image, button);
+							cover.classList.add('ash-slide-cover');
+							cover.title = localize('sessions.artifacts.slides.cover', 'Cover');
+							button.setAttribute('aria-description', cover.title);
+						} else if (cover) {
+							cover.remove();
+							cover = undefined;
+							button.removeAttribute('aria-description');
+						}
 						if (frame === previous) return;
 						images ??= media.getSources(document.model.value, version => document.readMedia(version));
 						preview.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
@@ -248,7 +304,11 @@ class SlideThumbnailList extends Disposable {
 		}));
 		const render = () => {
 			images = undefined;
-			this.rail.setItems(pages.frames);
+			const frames = pages.frames;
+			const last = frames.at(-1)?.id;
+			if (lastId !== last) footer.remove();
+			lastId = last;
+			this.rail.setItems(frames);
 		};
 		this._register(document.model.onDidChange(render));
 		this._register(onDidChangeLanguage(render));
@@ -257,13 +317,57 @@ class SlideThumbnailList extends Disposable {
 		this.rail.setActive(pages.selectedId);
 	}
 
-	setLayout(inline: boolean): void {
-		// The same grid fits one column in the sidebar and multiple columns in Grid view.
-		this.rail.setInlineHost(inline ? this.host : undefined, {
+	private createThumbnailControls({ id, button, store }: IndexRailItem, actions: SlideThumbnailActions) {
+		const entry = h(button.ownerDocument, 'div', { className: 'ash-slide-entry' }, button);
+		const more = store.add(new Button(entry, { icon: Lxicon.ellipsis, iconOnly: true, label: '' }));
+		more.element.classList.add('ash-slide-more');
+		more.element.setAttribute('aria-haspopup', 'menu');
+		more.element.setAttribute('aria-expanded', 'false');
+		const open = (event?: MouseEvent | KeyboardEvent) => {
+			if (event) stopEvent(event);
+			const point = event && 'clientX' in event && event.button === 2 ? { x: event.clientX, y: event.clientY } : undefined;
+			actions.menus.showContextMenu({
+				...menuButtonTarget(more.element, entry), ...artifactMenuPresentation({}),
+				getAnchor: () => point ?? more.element,
+				getActions: () => actions.getActions(id),
+				dropdownTrigger: more.element,
+				focusRestore: event ? button : more.element,
+				autoSelectFirstItem: !point, gap: 4,
+			});
+		};
+		store.add(more.onDidClick(() => open()));
+		store.add(addDisposableListener(button, 'contextmenu', open));
+		store.add(addDisposableListener(more.element, 'contextmenu', open));
+		store.add(addDisposableListener(button, 'keydown', event => {
+			if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) open(event);
+		}));
+		return { entry, more };
+	}
+
+	private createDragPreview(button: HTMLElement): HTMLElement {
+		const svg = button.querySelector('svg')!;
+		const rect = svg.getBoundingClientRect();
+		const origin = this.host.getBoundingClientRect();
+		const preview = h(button.ownerDocument, 'div', { className: 'ash-slide-drag-preview' });
+		preview.append(svg.cloneNode(true));
+		const cover = button.querySelector('.ash-slide-cover');
+		if (cover) preview.append(cover.cloneNode(true));
+		preview.style.left = `${rect.left - origin.left}px`;
+		preview.style.top = `${rect.top - origin.top}px`;
+		preview.style.width = `${rect.width}px`;
+		preview.style.height = `${rect.height}px`;
+		this.host.append(preview);
+		return preview;
+	}
+
+	setLayout(layout: SlideThumbnailList['layout']): void {
+		if (layout === this.layout) return;
+		this.layout = layout;
+		this.rail.setInlineHost(layout === 'compact' ? undefined : this.host, layout === 'grid' ? {
 			minimumColumnWidth: 200,
 			// The page number and its gap precede the proportional preview.
 			getHeight: (frame, width) => Math.max(20, (width - 28) * frame.height / frame.width),
-		});
+		} : undefined);
 	}
 }
 

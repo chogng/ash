@@ -144,15 +144,14 @@
 		content: "";
 		position: absolute;
 		inset-inline: 0;
-		inset-block-end: 100%;
-		height: var(--sessions-row-gap, 0px);
-	}
-
-	&:is(.ash-dnd-drop-before, .ash-dnd-drop-after) {
-		box-shadow: none;
+		inset-block: auto 100%;
+		block-size: var(--sessions-row-gap, 0px);
 	}
 
 	&:is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
+		/* The whole gap accepts drops, even where the list draws its marker. */
+		pointer-events: auto;
+		background: transparent;
 		border-block-start: calc(2 * var(--ash-strokeThickness)) solid
 			var(--ash-contrastBorder, var(--ash-focusBorder));
 		box-sizing: border-box;

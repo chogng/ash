@@ -271,3 +271,30 @@ test('IndexRail shares one list between overlay and inline grid with selection f
 		window.close();
 	}
 });
+
+
+test('IndexRail uses one row per item until a grid layout is requested in the same host', () => {
+	const window = overlayWindow();
+	try {
+		const { document } = window;
+		const host = document.querySelector('main')!;
+		Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => 200 });
+		using rail = new IndexRail<string>(document.body, {
+			label: 'Pages', placement: 'overlay', getId: id => id, getLabel: id => id, onSelect: () => { },
+		});
+		rail.setInlineHost(host);
+		assert.equal(host.querySelector('.ash-list-row'), null);
+		rail.setItems(['a', 'b', 'c', 'd'], 300);
+		rail.setActive('b');
+		const rows = () => Array.from(host.querySelectorAll('.ash-list-row'), row => row.textContent);
+		assert.deepEqual(rows(), ['a', 'b', 'c', 'd']);
+		assert.equal(host.querySelector('.ash-grid-list'), null);
+		host.querySelector<HTMLButtonElement>('[aria-current]')!.focus();
+		rail.setInlineHost(host, { minimumColumnWidth: 100, getHeight: () => 30 });
+		assert.deepEqual(rows(), ['ab', 'cd']);
+		assert.equal(document.activeElement?.textContent, 'b');
+		rail.setInlineHost(host);
+		assert.deepEqual(rows(), ['a', 'b', 'c', 'd']);
+		assert.equal(document.activeElement?.textContent, 'b');
+	} finally { window.close(); }
+});

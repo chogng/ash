@@ -4,16 +4,14 @@ import { mainWindow } from '../../../../base/browser/window.js';
 import { localize } from '../../../../nls.js';
 import type { IShareSource } from '../../share/browser/shareService.js';
 import type { IShareFile } from '../../share/common/share.js';
-import { flattenCanvasShapes, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
+import { canvasPreviewScene, flattenCanvasShapes, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import { getCanvasExportActions, getCanvasDocumentOptions, type CanvasShareLayout } from './canvasDocumentOptions.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import type { CanvasImageSource } from './rendering/canvasMedia.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 
 export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Document, signal: AbortSignal) {
-	const model = document.model.value;
-	const frame = model.shapes.find(shape => shape.kind === 'frame' && shape.visible !== false);
-	const scene = frame ? { ...model, shapes: [frame] } : model;
+	const scene = canvasPreviewScene(document.model.value);
 	if (!scene.shapes.length) return undefined;
 	const svg = exportCanvasSvg(scene, document.getEmbeddedImageSources(scene));
 	const image = owner.createElement('img');

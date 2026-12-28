@@ -1,4 +1,6 @@
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { type IAction, Separator } from '../../../../base/common/actions.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -44,7 +46,20 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		const contextKeys = instantiation.get(IContextKeyService);
 		const pages = this.pages;
 		const tools = this.tools;
-		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, (notes, group) => this.updateNotes(notes, group)));
+		const menus = instantiation.get(IContextMenuService);
+		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, {
+			menus, add: () => this.addSlide(), getActions: id => this.thumbnailActions(id),
+			canDrag: () => tools.enabled,
+			drop: (id, target, side, copy) => {
+				if (!tools.enabled) return;
+				tools.context.finishEditing();
+				const placed = tools.context.commands.placeFrame(id, target, side, copy);
+				if (!placed) return;
+				if (copy) pages.select(placed);
+				const position = pages.frames.findIndex(frame => frame.id === placed) + 1;
+				status(localize('sessions.artifacts.slides.placed', 'Slide placed at position {0}.', position));
+			},
+		}, (notes, group) => this.updateNotes(notes, group)));
 		this.objects = instantiation.createInstance(SlideObjectActions, this.editor, tools, pages);
 		this.editor.usePageView({
 			pages, add: () => this.addSlide(), scroll: wheel => this.view.scroll(wheel),
@@ -60,7 +75,7 @@ export class SlidesWorkspace extends CanvasWorkspace {
 			this.view.setGrid(false);
 			pages.select(this.addFrame(1280, 720, children, group));
 		}));
-		this.editorToolbarOptions = createSlidesEditorToolbarOptions(this.view, contextKeys, instantiation.get(IContextMenuService));
+		this.editorToolbarOptions = createSlidesEditorToolbarOptions(this.view, contextKeys, menus);
 		this.bindPresentationMedia(tools.videos, instantiation.get(IOpenerService));
 	}
 
@@ -78,17 +93,53 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		model.applyEdit(model.value.shapes.map(shape => shape === frame ? updated : shape), undefined, undefined, group);
 	}
 
-	reorder(offset: -1 | 1): void {
-		const { frames, selectedId } = this.pages;
-		const index = frames.findIndex(frame => frame.id === selectedId);
+	private thumbnailActions(id: string): IAction[] {
+		const { pages, tools } = this;
+		const { frames } = pages;
+		const index = frames.findIndex(frame => frame.id === id);
+		if (index < 0) return [];
+		const edit = (name: string, label: string, enabled: boolean, run: () => void): IAction => ({
+			id: 'sessions.artifacts.slides.' + name, label, tooltip: '', enabled: enabled && tools.enabled,
+			run: () => {
+				if (!tools.enabled || !pages.frames.some(frame => frame.id === id)) return;
+				tools.context.finishEditing();
+				run();
+			},
+		});
+		return Separator.join(
+			[edit('duplicate', localize('sessions.artifacts.slides.duplicate', 'Duplicate slide'), true, () => {
+				const [copy] = tools.context.commands.duplicate(new Set([id]));
+				if (copy) pages.select(copy);
+			})],
+			[edit('setCover', localize('sessions.artifacts.slides.setCover', 'Set as cover'), this.document.model.value.coverFrameId !== id, () => {
+				this.document.model.setSlideCover(id);
+				status(localize('sessions.artifacts.slides.coverSet', 'Slide {0} is now the cover.', index + 1));
+			})],
+			[
+				edit('earlier', localize('sessions.artifacts.slides.earlier', 'Move slide earlier'), index > 0, () => this.reorder(-1, id)),
+				edit('later', localize('sessions.artifacts.slides.later', 'Move slide later'), index < frames.length - 1, () => this.reorder(1, id)),
+			],
+			[{
+				id: 'sessions.artifacts.slides.copyLink', label: localize('sessions.artifacts.slides.copyLink', 'Copy link to slide'),
+				tooltip: '', enabled: true, run: () => this.objects.copyLink(id),
+			}],
+			[edit('delete', localize('sessions.artifacts.slides.delete', 'Delete slide'), frames.length > 1, () => {
+				const current = pages.frames;
+				const position = current.findIndex(frame => frame.id === id);
+				const next = current[position + 1] ?? current[position - 1];
+				if (!next) return;
+				if (pages.selectedId === id) pages.select(next.id);
+				tools.context.commands.removeShapes(new Set([id]));
+			})],
+		);
+	}
+
+	reorder(offset: -1 | 1, id = this.pages.selectedId): void {
+		const { frames } = this.pages;
+		const index = frames.findIndex(frame => frame.id === id);
 		const adjacent = frames[index + offset];
 		if (!adjacent || index < 0) return;
-		const { model } = this.document;
-		const shapes = [...model.value.shapes];
-		const source = shapes.indexOf(frames[index]);
-		const target = shapes.indexOf(adjacent);
-		[shapes[source], shapes[target]] = [shapes[target], shapes[source]];
-		model.applyEdit(shapes);
+		this.tools.context.commands.placeFrame(frames[index].id, adjacent.id, offset < 0 ? 'before' : 'after');
 	}
 
 	public present(): void {

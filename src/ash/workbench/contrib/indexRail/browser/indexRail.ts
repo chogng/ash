@@ -57,7 +57,7 @@ export class IndexRail<T> extends Disposable {
 		if (this.track instanceof IndexRailStrip) this.track.revealCurrent();
 	}
 
-	setInlineHost(host: HTMLElement | undefined, layout: GridListLayout<T>): void {
+	setInlineHost(host: HTMLElement | undefined, layout?: GridListLayout<T>): void {
 		if (this.track instanceof IndexRailStrip) this.track.setInlineHost(host, layout);
 	}
 
@@ -180,16 +180,16 @@ class IndexRailStrip<T> extends Disposable {
 		}));
 	}
 
-	/** Move the shared navigation into a responsive grid while the strip is hidden. */
-	setInlineHost(host: HTMLElement | undefined, layout: GridListLayout<T>): void {
+	/** Use a single list unless the inline host requests a wrapping grid. */
+	setInlineHost(host: HTMLElement | undefined, layout?: GridListLayout<T>): void {
 		const { panel } = this;
 		const target = host ?? this.overlay?.card ?? this.details;
-		if (target === panel.parentElement) return;
+		if (target === panel.parentElement && (!host || this.list.isGrid === !!layout)) return;
 		const focused = panel.ownerDocument.activeElement;
 		const restoreFocus = this.element.contains(focused) || panel.contains(focused);
 		this.close('immediate');
 		target.append(panel);
-		this.list.setInline(host ? layout : undefined);
+		this.list.setInline(!!host, layout);
 		if (host) this.list.render(this.items);
 		if (restoreFocus) {
 			if (host) this.list.focus();

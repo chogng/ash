@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
+import type { ListReorder } from '../../../../browser/ui/list/list.js';
 import { GridList } from '../../../../browser/ui/list/gridList.js';
 import { Disposable } from '../../../../common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../common/utils.js';
@@ -8,7 +9,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../common/utils.j
 suite('GridList', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	function createGrid() {
+	function createGrid(reorder?: ListReorder) {
 		const { window } = new JSDOM('<!doctype html><body style="column-gap:10px;row-gap:10px"></body>');
 		const { document } = window;
 		let width = 430;
@@ -22,7 +23,7 @@ suite('GridList', () => {
 		const visited: string[] = [];
 		const navigated: string[] = [];
 		const grid = new GridList<string>(document.body, {
-			minimumColumnWidth: 100, getId: id => id,
+			minimumColumnWidth: 100, getId: id => id, reorder,
 			getHeight: (id, width) => id === '1' ? width : width / 2,
 			createItem: id => new class extends Disposable {
 				readonly element = document.createElement('button');
@@ -70,6 +71,39 @@ suite('GridList', () => {
 			grid.setItems([]);
 			assert.equal(alive.size, 0);
 			assert.equal(rows().length, 0);
+		} finally {
+			grid.dispose();
+			window.close();
+		}
+	});
+
+	test('keeps insertion at the row edge and clamps an incomplete last row to its final item', () => {
+		const drops: unknown[] = [];
+		const { window, document, grid, rows } = createGrid({
+			createDragPreview: handle => handle.ownerDocument.body.appendChild(handle.ownerDocument.createElement('div')),
+			onReorder: (...args) => drops.push(args),
+		});
+		try {
+			grid.setItems(['a', 'b', 'c', 'd', 'e', 'f']);
+			const [first, last] = rows();
+			first!.getBoundingClientRect = () => new window.DOMRect(0, 0, 430, 60);
+			last!.getBoundingClientRect = () => new window.DOMRect(0, 60, 430, 60);
+			document.querySelector('.ash-grid-list')!.getBoundingClientRect = () => new window.DOMRect(0, 0, 430, 120);
+			const pointer = (type: string, x: number, y: number) => first!.children[1]!.dispatchEvent(new window.PointerEvent(type, {
+				pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: type === 'pointerup' ? 0 : 1,
+				bubbles: true, clientX: x, clientY: y, altKey: type === 'pointerdown',
+			}));
+			pointer('pointerdown', 145, 32);
+			pointer('pointermove', 400, 30);
+			assert.equal(document.querySelector('.ash-dnd-drop-after')?.textContent, 'd');
+			pointer('pointermove', 15, 70);
+			assert.equal(document.querySelector('.ash-dnd-drop-before')?.textContent, 'e');
+			assert.equal(document.querySelector('.ash-dnd-drop-after'), null);
+			pointer('pointermove', 400, 70);
+			assert.equal(document.querySelector('.ash-dnd-drop-after')?.textContent, 'f');
+			pointer('pointerup', 400, 70);
+			assert.deepEqual(drops, [[1, 5, 'after', true]]);
+			assert.equal(document.querySelector('.ash-dnd-drop-after'), null);
 		} finally {
 			grid.dispose();
 			window.close();

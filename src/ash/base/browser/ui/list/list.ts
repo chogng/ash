@@ -77,15 +77,23 @@ export interface ListAccessibilityProvider<T> {
 export const ListDragTargetSector = Object.freeze({ Top: 'top', CenterTop: 'center-top', CenterBottom: 'center-bottom', Bottom: 'bottom' } as const);
 export type ListDragTargetSector = typeof ListDragTargetSector[keyof typeof ListDragTargetSector];
 
-export const ListDragOverPosition = Object.freeze({ Over: 'over', Before: 'before', After: 'after' } as const);
-export type ListDragOverPosition = typeof ListDragOverPosition[keyof typeof ListDragOverPosition];
+export const ListDragOverEffectPosition = Object.freeze({ Over: 'over', Before: 'before', After: 'after' } as const);
+export type ListDragOverEffectPosition = typeof ListDragOverEffectPosition[keyof typeof ListDragOverEffectPosition];
+export type ListInsertionPosition = Exclude<ListDragOverEffectPosition, 'over'>;
+
+/** A reorder stays inside one collection. By default each position identifies an item by its flat index. */
+export interface ListReorder<T = number> {
+	/** Mount the preview over the handle, or decline the drag. The list moves and removes it. */
+	createDragPreview(handle: HTMLElement): HTMLElement | undefined;
+	onReorder(source: T, target: T, position: ListInsertionPosition, copy: boolean): void;
+}
 
 export type ListDragData<T> = DragAndDropData<T>;
 
 export interface ListDragOverReaction {
 	readonly accept: boolean;
 	readonly effect?: 'copy' | 'move';
-	readonly position?: ListDragOverPosition;
+	readonly position?: ListDragOverEffectPosition;
 	readonly feedback?: readonly number[];
 }
 

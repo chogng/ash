@@ -44,6 +44,14 @@ Register `renderRow` and `disposeItem` when constructing the list. Call `layout(
 
 Enable `userSelection` to preserve native text selections and `focusNeighbors` to keep adjacent keyboard targets mounted. Use `keepMounted` for live editors and media. The renderer can save state in `beforeRemove`, release resources in `disposeItem` and restore scroll positions in `onDidMount`.
 
+## Drag and drop
+
+Use `ListDragAndDrop` for native transfers between lists or applications. For pointer reordering inside one list, pass `getDragHandle`, `createDragPreview` and `onReorder` to `ListViewOptions.dnd`. The preview stays mounted outside the scrolling rows. The view moves it, scrolls at the viewport edges and clears feedback on cancellation or a splice.
+
+Both paths use `ListDragOverEffectPosition` for feedback. An insertion after a row uses the next row's leading edge when available. In a wrapping grid, `GridList` resolves the column and keeps the marker on the chosen cell edge, including at line breaks. Reorder callbacks receive flat item indexes.
+
+The list widget accepts `listDropBetweenBackground`, `listDropBetweenThickness` and `listDropBetweenRadius` in its styles. The default marker is a one-pixel line in the focus border color.
+
 ## Grids
 
 Use [GridList](gridList.ts) for a flat sequence of cards that reflows as the container width changes. [GridColumnLayout](../../../common/virtualizer.ts) fits all columns into the available width. ListView virtualizes whole rows. GridList tracks the focused card and scroll anchor by item ID so they survive a change in column count.

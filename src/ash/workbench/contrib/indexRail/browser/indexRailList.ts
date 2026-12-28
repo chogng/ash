@@ -1,7 +1,8 @@
-import { getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { GridList, type GridListLayout } from '../../../../base/browser/ui/list/gridList.js';
+import type { ListReorder } from '../../../../base/browser/ui/list/list.js';
 import { ListView } from '../../../../base/browser/ui/list/listView.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import '../../../../base/browser/ui/list/list.css';
@@ -26,6 +27,7 @@ export type IndexRailListOptions<T> = {
 	readonly listClassName?: string;
 	readonly ariaCurrent?: 'true' | 'page';
 	readonly selectOnNavigate?: boolean;
+	readonly reorder?: ListReorder<string>;
 	readonly getId: (item: T) => string;
 	readonly onSelect: (id: string, source: 'activate' | 'navigate' | 'step') => void;
 } & ({
@@ -77,9 +79,12 @@ export class IndexRailList<T> extends Disposable {
 	private readonly rows = this._register(new DisposableMap<string, Row<T>>());
 	private readonly grid = this._register(new MutableDisposable<GridList<T>>());
 	private readonly virtual = this._register(new MutableDisposable<ListView<string>>());
+	private readonly viewListeners = this._register(new DisposableStore());
 	private readonly remeasure: AnimationFrameScheduler;
 	private items: readonly T[] = [];
 	private version = 0;
+	private inline = false;
+	private readonly reorder?: ListReorder;
 	private active: string | undefined;
 
 	constructor(owner: Document, private readonly options: IndexRailListOptions<T>, private readonly dismiss: () => void) {
@@ -87,6 +92,13 @@ export class IndexRailList<T> extends Disposable {
 		this.element = h(owner, 'nav', { className: options.listClassName ?? 'ash-index-rail-list' });
 		this.element.classList.add('ash-index-rail-panel');
 		this.element.onkeydown = event => this.navigate(event);
+		const reorder = options.reorder;
+		if (reorder) {
+			this.reorder = {
+				createDragPreview: handle => reorder.createDragPreview(handle),
+				onReorder: (from, to, position, copy) => reorder.onReorder(options.getId(this.items[from]), options.getId(this.items[to]), position, copy),
+			};
+		}
 		this.remeasure = this._register(new AnimationFrameScheduler(getWindow(this.element), () => {
 			const view = this.view;
 			if (!view?.renderHeight || !view.items.length) return;
@@ -99,16 +111,22 @@ export class IndexRailList<T> extends Disposable {
 	get activeId(): string | undefined { return this.active; }
 	get view(): ListView<string> | undefined { return this.virtual.value; }
 
-	setInline(layout: GridListLayout<T> | undefined): void {
-		this.element.classList.toggle('ash-index-rail-panel', !layout);
+	get isGrid(): boolean { return !!this.grid.value; }
+
+	setInline(inline: boolean, layout?: GridListLayout<T>): void {
+		this.inline = inline;
+		this.element.classList.toggle('ash-index-rail-panel', !inline);
+		this.element.classList.toggle('ash-index-rail-inline', inline && !layout);
+		this.viewListeners.clear();
 		this.virtual.clear();
 		this.remeasure.cancel();
 		this.rows.clearAndDisposeAll();
-		this.items = [];
 		this.grid.clear();
-		if (!layout) return;
+		this.items = [];
+		if (!inline || !layout) return;
 		const grid = new GridList(this.element, {
 			...layout,
+			reorder: this.reorder,
 			getId: this.options.getId,
 			ariaCurrent: this.options.ariaCurrent,
 			selectOnNavigate: !!this.options.selectOnNavigate,
@@ -139,6 +157,7 @@ export class IndexRailList<T> extends Disposable {
 		const mount = (id: string, index: number) => {
 			const row = this.updateRow(id, index);
 			row.measurement.value = observeElementSize(row.element, ({ height }) => {
+				if (this.inline) height = Math.ceil(height);
 				if (height <= 0 || height === (row.height ?? estimate)) return;
 				row.height = height;
 				this.remeasure.schedule();
@@ -148,12 +167,22 @@ export class IndexRailList<T> extends Disposable {
 		const view = new ListView<string>(panel, {
 			getId: id => id,
 			getHeight: id => (this.rows.get(id)?.height ?? estimate) + gap,
-			sizing: 'fit-content',
+			sizing: this.inline ? undefined : 'fit-content',
+			dnd: this.inline && this.reorder ? {
+				...this.reorder,
+				getDragHandle: index => {
+					const id = this.view?.items[index];
+					return id === undefined ? undefined : this.rows.get(id)?.button;
+				},
+			} : undefined,
 			overscanRows: 2,
 			reuseRows: true,
 			scrollbarTabStop: false,
 			accessibilityProvider: { getRole: () => 'presentation' },
-			renderItem: mount,
+			renderItem: (id, index, node) => {
+				if (this.inline) node.style.paddingBlock = `${gap / 2}px`;
+				return mount(id, index);
+			},
 			updateItem: (id, index, node) => {
 				// A removed ID may return while ListView still caches the empty wrapper.
 				if (node.firstElementChild) this.updateRow(id, index);
@@ -166,11 +195,28 @@ export class IndexRailList<T> extends Disposable {
 		// The enclosing navigation and its buttons already provide the accessible roles.
 		view.element.setAttribute('role', 'presentation');
 		this.virtual.value = view;
+		// A scroll can unmount a focused control in either the inline list or the overlay.
+		// Keep keyboard navigation at the visible edge without changing the selected item.
+		let focused: HTMLElement | undefined;
+		this.viewListeners.add(addDisposableListener(panel, 'focusin', event => {
+			focused = event.target as HTMLElement;
+		}));
+		this.viewListeners.add(addDisposableListener(panel, 'focusout', event => {
+			if (event.relatedTarget) focused = undefined;
+		}));
+		this.viewListeners.add(view.onDidScroll(() => {
+			if (focused && !focused.isConnected && panel.ownerDocument.activeElement === panel.ownerDocument.body) {
+				view.scrollElement.focus({ preventScroll: true });
+			}
+		}));
+		if (this.inline) this.viewListeners.add(view.onDidRenderRows(() => this.updateTabStop()));
+
 		// Measure one natural row at the actual list width, with scrollbar space
 		// reserved, before the overlay positions itself around a distant item.
 		view.items = [ids[0]];
 		const sample = this.rows.get(ids[0])?.element;
 		estimate = sample?.getBoundingClientRect().height || sample?.offsetHeight || estimate;
+		if (this.inline) estimate = Math.ceil(estimate);
 		return view;
 	}
 
@@ -184,7 +230,7 @@ export class IndexRailList<T> extends Disposable {
 	}
 
 	render(items: readonly T[], overlay = false): void {
-		if (this.grid.value) { this.grid.value.setItems(items); return; }
+		if (this.grid.value) { this.items = items; this.grid.value.setItems(items); return; }
 		const panel = this.element;
 		const focused = panel.ownerDocument.activeElement;
 		const focusedRow = focused?.closest<HTMLElement>('[data-index-rail-id]');
@@ -194,10 +240,14 @@ export class IndexRailList<T> extends Disposable {
 		this.items = items;
 		this.version++;
 		this.retain(items);
-		if (overlay) {
+		if (overlay || this.inline) {
 			const ids = items.map(item => this.options.getId(item));
+			// A layout change can precede the first item. Measure only a real row.
+			if (!ids.length && !this.view) return;
+			const initial = !this.view;
 			const view = this.view ?? this.createView(ids);
 			view.items = ids;
+			if (this.inline && initial) this.revealCurrent();
 		} else {
 			for (const [index, item] of items.entries()) {
 				const row = this.updateRow(this.options.getId(item), index);
@@ -211,6 +261,12 @@ export class IndexRailList<T> extends Disposable {
 			const control = row ? controls(row.element)[column] ?? row.button : this.currentRow()?.button ?? panel.querySelector('button');
 			control?.focus({ preventScroll: true });
 		}
+	}
+
+	private updateTabStop(): void {
+		const view = this.view;
+		if (!view || !this.inline || !this.options.selectOnNavigate) return;
+		view.scrollElement.tabIndex = this.items.length && !this.currentRow()?.button.isConnected ? 0 : -1;
 	}
 
 	private currentRow(): Row<T> | undefined {
@@ -231,6 +287,7 @@ export class IndexRailList<T> extends Disposable {
 		this.grid.value?.setActive(id);
 		const current = this.currentRow();
 		if (current) this.updateCurrent(current, true);
+		this.updateTabStop();
 	}
 
 	focus(): void {

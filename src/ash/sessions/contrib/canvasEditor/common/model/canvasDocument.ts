@@ -193,6 +193,8 @@ export interface CanvasDocument {
 	readonly documentId: string;
 	readonly artifactId: string;
 	readonly title?: string;
+	/** Explicit slide used for previews. An unset cover follows the first visible frame. */
+	readonly coverFrameId?: string;
 	/** Document creation time in milliseconds; legacy packages may not record it. */
 	readonly createdAt?: number;
 	/** Page background is canvas presentation, independent of exported object fills. */
@@ -240,7 +242,13 @@ function freezeShape(shape: CanvasShape): CanvasShape {
 	return Object.freeze({ ...shape });
 }
 
-export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins'>> = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
+export function canvasPreviewScene(document: CanvasDocument): CanvasDocument {
+	const cover = document.coverFrameId && document.shapes.find(shape => shape.id === document.coverFrameId && shape.kind === 'frame' && shape.visible !== false);
+	const frame = cover ?? document.shapes.find(shape => shape.kind === 'frame' && shape.visible !== false);
+	return frame ? { ...document, shapes: [frame] } : document;
+}
+
+export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins' | 'coverFrameId'>> = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
 	return Object.freeze({ schemaVersion: 2, ...identity, ...(identity.commentPins ? { commentPins: freezeCanvasResources(identity.commentPins) } : {}), mode: identity.mode ?? ArtifactWorkspaceId.Design, ...(identity.resources ? { resources: freezeCanvasResources(identity.resources) } : {}), shapes: Object.freeze(resolveCanvasConnectors(shapes).map(freezeShape)), assets: Object.freeze(assets.map(asset => Object.freeze({ ...asset, versions: Object.freeze(asset.versions.map(version => Object.freeze({ ...version, ...(version.video && { video: Object.freeze({ ...version.video }) }) }))) }))) });
 }
 
@@ -264,7 +272,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	const artifactId = value.artifactOrder[0];
 	const artifact = value.artifacts[artifactId];
 	if (Object.keys(value.artifacts).length !== 1 || !isRecord(artifact) || artifact.kind !== 'composition' || !Array.isArray(artifact.roots) || !isRecord(artifact.objects)
-		|| Object.keys(artifact).some(key => !['kind', 'mode', 'roots', 'objects', 'background', 'commentPins'].includes(key))) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
+		|| Object.keys(artifact).some(key => !['kind', 'mode', 'roots', 'objects', 'background', 'commentPins', 'coverFrameId'].includes(key))) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
 	let commentPins: CanvasCommentPin[] | undefined;
 	if (artifact.commentPins !== undefined) {
 		const unique = new Set<string>();
@@ -295,6 +303,10 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 		return object;
 	}
 	const shapes = artifact.roots.map(id => parseShape(readObject(id), ids));
+	const { coverFrameId } = artifact;
+	if (coverFrameId !== undefined && (mode !== ArtifactWorkspaceId.Slides || typeof coverFrameId !== 'string' || !shapes.some(shape => shape.kind === 'frame' && shape.id === coverFrameId))) {
+		throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference'));
+	}
 	if (visited.size !== Object.keys(objects).length) { throw new TypeError(localize('sessions.design.invalidUnownedDesignObject', 'Unowned design object')); }
 	const versionIds = new Set<string>();
 	const assets = Object.entries(value.assets).map(([id, asset]): CanvasAsset => {
@@ -338,7 +350,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	validateInteractionExpressions(shapes, resources);
 	validateCanvasComponents(allShapes);
 	validateCanvasShapeResources(allShapes, resources);
-	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as ArtifactWorkspaceId, ...(commentPins?.length ? { commentPins } : {}), ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
+	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as ArtifactWorkspaceId, ...(coverFrameId ? { coverFrameId } : {}), ...(commentPins?.length ? { commentPins } : {}), ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
 }
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
@@ -560,7 +572,7 @@ export function serializeCanvasDocument(document: CanvasDocument): string {
 		} else if (shape.kind === 'path' && shape.network) { const { nodes: _nodes, closed: _closed, ...networkPath } = shape; objects[shape.id] = networkPath; } else { objects[shape.id] = shape; }
 	}
 	document.shapes.forEach(writeObject);
-	return JSON.stringify({ schemaVersion: 2, documentId: document.documentId, title: document.title, createdAt: document.createdAt, ...(document.resources ? { resources: { ...document.resources, libraries: document.resources.libraries.map(library => ({ ...library, document: JSON.parse(serializeCanvasDocument(library.document)) })) } } : {}), artifactOrder: [document.artifactId], artifacts: { [document.artifactId]: { kind: 'composition', ...(document.commentPins?.length ? { commentPins: document.commentPins } : {}), ...(document.background === undefined ? {} : { background: document.background }), ...(document.mode === ArtifactWorkspaceId.Design ? {} : { mode: document.mode }), roots: document.shapes.map(shape => shape.id), objects } }, assets: Object.fromEntries(document.assets.map(asset => [asset.id, asset])) }, null, '\t') + '\n';
+	return JSON.stringify({ schemaVersion: 2, documentId: document.documentId, title: document.title, createdAt: document.createdAt, ...(document.resources ? { resources: { ...document.resources, libraries: document.resources.libraries.map(library => ({ ...library, document: JSON.parse(serializeCanvasDocument(library.document)) })) } } : {}), artifactOrder: [document.artifactId], artifacts: { [document.artifactId]: { kind: 'composition', ...(document.coverFrameId ? { coverFrameId: document.coverFrameId } : {}), ...(document.commentPins?.length ? { commentPins: document.commentPins } : {}), ...(document.background === undefined ? {} : { background: document.background }), ...(document.mode === ArtifactWorkspaceId.Design ? {} : { mode: document.mode }), roots: document.shapes.map(shape => shape.id), objects } }, assets: Object.fromEntries(document.assets.map(asset => [asset.id, asset])) }, null, '\t') + '\n';
 }
 
 function parseComponent(value: unknown): CanvasComponent {

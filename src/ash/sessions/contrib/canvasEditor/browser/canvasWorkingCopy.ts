@@ -20,7 +20,7 @@ import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
 import { ConfirmResult, IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
+import { canvasPreviewScene, documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import { encodeCanvasMedia, hashCanvasMedia, type CanvasImageSource } from './rendering/canvasMedia.js';
@@ -338,8 +338,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return this.runImageImport(async token => {
 			if (source.isDisposed) { return undefined; }
 			const model = source.model.value;
-			const frame = model.shapes.find(shape => shape.kind === 'frame' && shape.visible !== false);
-			const scene = frame ? { ...model, shapes: [frame] } : model;
+			const scene = canvasPreviewScene(model);
 			if (flattenCanvasShapes(scene.shapes).some(shape => shape.kind === 'group' && shape.booleanOperation)) { await loadCanvasVectorGeometry(); }
 			const svg = exportCanvasSvg(scene, source.getEmbeddedImageSources(scene));
 			const { bytes, width, height } = await renderCanvasSnapshot(mainWindow.document, svg, model.background);

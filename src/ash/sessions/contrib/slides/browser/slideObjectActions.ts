@@ -88,8 +88,7 @@ export class SlideObjectActions {
 		if (cut) this.editor.deleteSelected();
 	}
 
-	async copyLink(): Promise<void> {
-		const page = this.pages.selectedId;
+	async copyLink(page = this.pages.selectedId): Promise<void> {
 		if (!page) return;
 		const query = new URLSearchParams({ workspace: this.workspace.getWorkspace().id, slide: page });
 		await this.clipboard.writeText('ash://artifact/open/canvas/' + this.editor.workingCopy.model.value.documentId + '?' + query);
