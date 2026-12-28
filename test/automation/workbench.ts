@@ -13,6 +13,14 @@ import { installMainChannelTestClient } from './mainProcessIpc.js';
 import { isAgentWindowMode, NATIVE_HOST_OPEN_AGENTS_WINDOW_CHANNEL, type AgentWindowMode } from '../../src/ash/platform/native/common/nativeHost.js';
 import type { ISandboxGlobals } from '../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 
+interface AgentWindowClose {
+	readonly id: number;
+	readonly pid: number;
+	readonly visibleBefore: boolean;
+	readonly observed: 'closed' | 'hide' | 'hidden';
+	readonly elapsed: number;
+}
+
 /** Product-level automation surface for one Ash Workbench window. */
 export class Workbench {
 	readonly element: Locator;
@@ -77,17 +85,52 @@ export class Workbench {
 		await this.page.locator('[data-part="sidebar"] .ash-sidebar-title-label').getByText('Explorer', { exact: true }).waitFor({ state: 'visible' });
 	}
 
-	async reopenAgentsWindow(application: Browser | ElectronApplication, page: Page): Promise<Page> {
+	async reopenAgentsWindow(application: Browser | ElectronApplication, page: Page, action: 'restore' | 'titleBar' = 'restore', onWillOpen?: (close: AgentWindowClose) => void): Promise<Page> {
 		if ('windows' in application) {
-			// Desktop persistence joins the real close handshake; CDP page.reload
-			// destroys the renderer before its asynchronous shutdown can finish.
-			const mode = await page.locator('.ash-sessions-window').getAttribute('data-agent-window-mode');
+			// Persistence tests need a new document. A normal title bar reopen
+			// can instead bring back the very same native window and renderer.
+			const mode = action === 'restore' ? await page.locator('.ash-sessions-window').getAttribute('data-agent-window-mode') : null;
 			const window = await application.browserWindow(page);
-			const closed = page.waitForEvent('close');
-			await window.evaluate(window => window.close());
-			await closed;
+			let result: AgentWindowClose;
+			try {
+				result = await window.evaluate((window, action) => new Promise<AgentWindowClose>((resolve, reject) => {
+					const before = { id: window.id, pid: window.webContents.getOSProcessId(), visibleBefore: window.isVisible() && !window.isMinimized() };
+					const finish = (observed: AgentWindowClose['observed']) => {
+						clearInterval(poll);
+						window.off('closed', closed);
+						window.off('hide', hide);
+						resolve({ ...before, observed, elapsed: performance.now() - start });
+					};
+					const closed = () => finish('closed');
+					let releasing = false;
+					const check = (observed: 'hide' | 'hidden') => {
+						if (!before.visibleBefore || releasing || window.isDestroyed() || window.isVisible()) return;
+						if (action === 'titleBar') return finish(observed);
+						releasing = true;
+						window.close();
+					};
+					const hide = () => setImmediate(() => check('hide'));
+					// An inactive macOS window can become hidden without emitting 'hide'.
+					// A window that started hidden must still be destroyed by a real close.
+					const poll = setInterval(() => {
+						if (performance.now() - start < 30_000) return check('hidden');
+						clearInterval(poll);
+						window.off('closed', closed);
+						window.off('hide', hide);
+						reject(new Error('Timed out waiting for Agent window close'));
+					}, 500);
+					window.once('closed', closed);
+					window.once('hide', hide);
+					const start = performance.now();
+					window.close();
+				}), action);
+				if (result.observed === 'closed' && !page.isClosed()) await page.waitForEvent('close');
+			} finally {
+				await window.dispose();
+			}
 			const source = this.page.isClosed() ? application.windows().find(candidate => !candidate.isClosed()) : this.page;
 			if (!source) throw new Error('An open Ash window is required to reopen the Agent Window');
+			onWillOpen?.(result);
 			return new Workbench(source).openAgentsWindow('electron', isAgentWindowMode(mode) ? mode : undefined);
 		}
 		await this.reloadWindow(page);

@@ -191,6 +191,7 @@ export function registerTestWorkbenchInteractionServices(owner: DisposableStore,
 	// Service scenarios have no UI Parts. The real view owner returns null for
 	// unregistered views; Web/Electron scenarios exercise their actual containers.
 	const panes: IPaneCompositePartService = {
+		getOrCreatePaneComposite: () => undefined,
 		getProgressIndicator: () => undefined,
 		onDidPaneCompositeOpen: Event.None, onDidPaneCompositeClose: Event.None,
 		getActivePaneComposite: () => undefined, getLastActivePaneCompositeId: () => undefined,

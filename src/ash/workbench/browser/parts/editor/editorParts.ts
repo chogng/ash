@@ -2,7 +2,7 @@ import { Direction } from '../../../../base/browser/ui/grid/grid.js';
 import { EditorCloseDiscards, EditorInputCapabilities, type IResourceEditorInput, type IEditorPane, type IEditorIdentifier } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { CODE_EDITOR_ID } from '../../../common/editor/codeEditorId.js';
-import type { IEditorPaneDescriptor } from '../../editor.js';
+import { EditorPanes, type IEditorPaneDescriptor } from '../../editor.js';
 import { PART_GRID_CLASS } from './partGridClass.js';
 import { addDisposableListener, getWindow, isElement } from '../../../../base/browser/dom.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
@@ -217,7 +217,8 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			if (saved !== undefined) {
 				try {
 					const state: EditorPartsState = JSON.parse(saved);
-					if (otherEditorsReady && state.parts.some(part => part.groups.some(group => group.editors.some(editor => editor.paneId !== CODE_EDITOR_ID)))) {
+					if (otherEditorsReady && state.parts.some(part => part.groups.some(group => group.editors.some(editor =>
+						editor.paneId !== CODE_EDITOR_ID && !EditorPanes.canRestoreBeforeExtensions(editor.paneId, editor.input.typeId))))) {
 						if (startup) {
 							const beforeEditors = startup.beforeEditors;
 							startup = { ...startup, beforeEditors: async restoreTargetState => { await beforeEditors(restoreTargetState); await otherEditorsReady; } };

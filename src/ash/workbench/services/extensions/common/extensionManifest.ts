@@ -151,10 +151,32 @@ export interface ExtensionManifestDescriptor {
 	readonly targetPlatform?: string;
 }
 
-export async function verifyExtensionManifestDigest(extension: { readonly id: string; readonly manifestJson: string; readonly manifestSha256: string; }): Promise<void> {
-	const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(extension.manifestJson));
+interface ManifestSource {
+	readonly id: string;
+	readonly manifestJson: string;
+	readonly manifestSha256: string;
+}
+
+// Theme discovery and editor registration share one catalog. Retiring its
+// descriptors also releases verification results, including the manifest text.
+const verifiedManifests = new WeakMap<ManifestSource, { readonly text: string; readonly digest: string; readonly result: Promise<void>; }>();
+
+export function verifyExtensionManifestDigest(extension: ManifestSource): Promise<void> {
+	const { id, manifestJson, manifestSha256 } = extension;
+	const cached = verifiedManifests.get(extension);
+	if (cached && cached.text === manifestJson && cached.digest === manifestSha256) return cached.result;
+	const result = checkManifestDigest({ id, manifestJson, manifestSha256 });
+	verifiedManifests.set(extension, { text: manifestJson, digest: manifestSha256, result });
+	void result.catch(() => {
+		if (verifiedManifests.get(extension)?.result === result) verifiedManifests.delete(extension);
+	});
+	return result;
+}
+
+async function checkManifestDigest({ id, manifestJson, manifestSha256 }: ManifestSource): Promise<void> {
+	const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(manifestJson));
 	const actual = `sha256:${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`;
-	if (actual !== extension.manifestSha256) throw new Error(`Extension '${extension.id}' manifest digest does not match its catalog descriptor`);
+	if (actual !== manifestSha256) throw new Error(`Extension '${id}' manifest digest does not match its catalog descriptor`);
 }
 
 /** Parses and validates the declarative contribution subset owned by Workbench. */

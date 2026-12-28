@@ -13,7 +13,7 @@ import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfig
 import { isMacintosh, isWindows } from '../../base/common/platform.js';
 import { Registry } from '../../platform/registry/common/platform.js';
 import {
-	DEFAULT_STARTUP_WINDOW, RUN_ON_STARTUP_SETTING, STARTUP_WINDOW_SETTING, RESTORE_WINDOWS_SETTING, WINDOW_ZOOM_LEVEL_SETTING,
+	DEFAULT_STARTUP_WINDOW, RUN_ON_STARTUP_SETTING, STARTUP_WINDOW_SETTING, REUSE_AGENT_WINDOW_SETTING, RESTORE_WINDOWS_SETTING, WINDOW_ZOOM_LEVEL_SETTING,
 	WINDOW_ZOOM_PER_WINDOW_SETTING, NEW_WINDOW_DIMENSIONS_SETTING, RESTORE_FULLSCREEN_SETTING,
 	parseNewWindowDimensions, parseRestoreFullscreen, parseRestoreWindowsSetting, parseStartupWindow, type RestoreWindowsSetting,
 } from '../../platform/window/common/window.js';
@@ -84,6 +84,21 @@ if (isWindows || isMacintosh) {
 			valueType: 'boolean',
 			get title() { return localize('window.runOnStartup.title', 'Run on startup'); },
 			get description() { return localize('window.runOnStartup.description', 'Start Ash when you sign in.'); },
+		},
+	});
+	Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
+		key: REUSE_AGENT_WINDOW_SETTING,
+		defaultValue: true,
+		parse: value => {
+			if (typeof value !== 'boolean') throw new TypeError('Reuse Agent window must be a boolean');
+			return value;
+		},
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'boolean' },
+		setting: {
+			valueType: 'boolean',
+			get title() { return localize('window.reuseAgentWindow.title', 'Reuse Agent window'); },
+			get description() { return localize('window.reuseAgentWindow.description', 'Keep a closed Agent window in memory for up to two minutes to reopen it faster in the same workspace. Windows with unsaved changes close normally.'); },
 		},
 	});
 }

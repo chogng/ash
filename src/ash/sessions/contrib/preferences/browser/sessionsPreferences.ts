@@ -465,6 +465,10 @@ export class SessionsPreferences extends Disposable {
 		this.page.value?.focus();
 	}
 
+	get hasUnsavedChanges(): boolean {
+		return this.page.value?.hasUnsavedChanges() ?? false;
+	}
+
 	confirmClose(): boolean | Promise<boolean> {
 		const page = this.page.value;
 		return page?.hasUnsavedChanges() ? page.canClose() : true;

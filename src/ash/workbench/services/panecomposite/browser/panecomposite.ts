@@ -14,6 +14,8 @@ export interface PaneCompositeEvent {
 export interface IPaneCompositePartService {
 	readonly onDidPaneCompositeOpen: Event<PaneCompositeEvent>;
 	readonly onDidPaneCompositeClose: Event<PaneCompositeEvent>;
+	/** Retain a container without selecting it, revealing its Part or moving focus. */
+	getOrCreatePaneComposite(id: string, viewContainerLocation: ViewContainerLocation): IPaneComposite | undefined;
 	openPaneComposite(id: string | undefined, viewContainerLocation: ViewContainerLocation, focus?: boolean, options?: { readonly reveal?: boolean; }): Promise<IPaneComposite | undefined>;
 	getActivePaneComposite(viewContainerLocation: ViewContainerLocation): IPaneComposite | undefined;
 	getProgressIndicator(id: string, viewContainerLocation: ViewContainerLocation): IProgressIndicator | undefined;

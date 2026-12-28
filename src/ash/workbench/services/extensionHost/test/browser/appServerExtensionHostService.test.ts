@@ -1284,6 +1284,7 @@ function createServices(api: IExtensionHostApi, languages: ILanguageFeaturesServ
 		getProgressIndicator: () => undefined,
 		getActivePaneComposite: () => undefined, getLastActivePaneCompositeId: () => undefined,
 		getPartId: () => assert.fail('UI Parts are outside this extension-host scenario'),
+		getOrCreatePaneComposite: () => assert.fail('Unexpected pane creation'),
 		openPaneComposite: async () => assert.fail('Unexpected pane open'),
 		hideActivePaneComposite: () => assert.fail('Unexpected pane hide'),
 	});

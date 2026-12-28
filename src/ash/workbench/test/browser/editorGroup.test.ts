@@ -16,6 +16,19 @@ import type { IWorkingCopy } from '../../services/workingCopy/common/workingCopy
 
 import type { IEditorGroupsService } from '../../services/editor/common/editorGroupsService.js';
 
+test('only a static pane with its own declared input can restore before extensions', async () => {
+	const { EditorPaneRegistry } = await import('../../browser/editor.js');
+	const { EditorPaneMatch } = await import('../../browser/parts/editor/editorPane.js');
+	using registry = new EditorPaneRegistry();
+	const descriptor = { id: 'test.welcome', name: 'Welcome', startupInputTypeId: 'welcome', canOpen: () => EditorPaneMatch.Default, create: () => new TestEditorPane() };
+	registry.registerStatic(descriptor);
+	using registration = registry.registerEditorPane({ ...descriptor, id: 'test.extension' });
+	assert.equal(registry.canRestoreBeforeExtensions('test.welcome', 'welcome'), true);
+	assert.equal(registry.canRestoreBeforeExtensions('test.welcome', 'resource'), false);
+	assert.equal(registry.canRestoreBeforeExtensions('test.extension', 'welcome'), false);
+	assert.equal(registry.canRestoreBeforeExtensions(undefined, 'welcome'), false);
+});
+
 test('EditorGroupView retains its dirty pane when a disabled editor fails to reopen and still confirms close', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');

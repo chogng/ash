@@ -25,10 +25,6 @@ export async function createSessionsWorkbench(options: IWorkbenchOptions): Promi
 	try {
 		const ownerWindow = options.container.ownerDocument.defaultView;
 		if (!ownerWindow) { throw new Error('Sessions renderer requires an owner window'); }
-		// Theme enumeration does not consume profile storage. Observe early failures
-		// while opening the profile and join both before handing off ownership.
-		const themesReady = themes.start();
-		void themesReady.catch(() => undefined);
 		storage = await options.createStorageService({ ownerWindow, workspaceId: 'sessions', profileId: options.profile.id });
 		userDataFiles = await options.createUserDataFileSystemProvider();
 		{
@@ -48,7 +44,6 @@ export async function createSessionsWorkbench(options: IWorkbenchOptions): Promi
 			collection.set(IDefaultLogLevelsService, new SyncDescriptor(DefaultLogLevelsService, [levels]));
 			options = { ...options, serviceCollection: collection, initialConfiguration: options.initialConfiguration ?? configuration?.toJSON() };
 		}
-		await themesReady;
 		return DesktopWorkbench.create(options, themes, storage, logger, userDataFiles);
 	} catch (error) {
 		userDataFiles?.dispose();

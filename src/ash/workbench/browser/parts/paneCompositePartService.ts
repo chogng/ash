@@ -41,13 +41,25 @@ export class PaneCompositePartService extends Disposable implements IPaneComposi
 		const part = this.parts.get(location);
 		if (!part) return undefined;
 		const containerId = id ?? part.getCompositeIdToRestore();
-		const container = this.descriptors.getViewContainers(location).find(candidate => candidate.id === containerId);
+		const composite = containerId && this.getOrCreatePaneComposite(containerId, location);
+		if (!composite) return undefined;
+		part.showComposite(composite.id, focus);
+		if (reveal) this.layout.showPart(this.getPartId(location));
+		return composite;
+	}
+
+	public getOrCreatePaneComposite(id: string, location: ViewContainerLocation): PaneComposite | undefined {
+		const part = this.parts.get(location);
+		if (!part) return undefined;
+		const container = this.descriptors.getViewContainers(location).find(candidate => candidate.id === id);
 		if (!container) { return undefined; }
 		if (container.hideIfEmpty && this.descriptors.getViewContainerModel(container.id).activeViewDescriptors.length === 0) { return undefined; }
 		let composite = part.getComposite(container.id);
 		if (!composite) {
 			const options = {
 				viewContainer: container,
+				// Creating a pane must not announce a first reveal before the Part selects it.
+				initiallyHidden: true,
 				model: this.descriptors.getViewContainerModel(container.id),
 				localizationService: this.localization,
 				onDidFailCreateView: (error: unknown) => { throw error; },
@@ -63,8 +75,6 @@ export class PaneCompositePartService extends Disposable implements IPaneComposi
 			composite = created;
 			part.addComposite(composite);
 		}
-		part.showComposite(container.id, focus);
-		if (reveal) this.layout.showPart(this.getPartId(location));
 		return composite;
 	}
 

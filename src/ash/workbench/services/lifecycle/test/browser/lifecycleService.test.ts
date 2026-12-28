@@ -211,7 +211,7 @@ test('window lifecycle releases all reached startup milestones and rejects backw
 	browser.window.close();
 });
 
-test('window contributions start synchronously at their lifecycle milestones and release on close', () => {
+test('blocking contributions start synchronously, restored contributions finish at idle and all release on close', async () => {
 	const browser = new JSDOM('<!doctype html><body></body>');
 	try {
 		using services = createLifecycleServices(browser);
@@ -237,6 +237,8 @@ test('window contributions start synchronously at their lifecycle milestones and
 		lifecycle.phase = LifecyclePhase.Ready;
 		assert.deepEqual(phases, [LifecyclePhase.Starting, LifecyclePhase.Ready]);
 		lifecycle.phase = LifecyclePhase.Restored;
+		assert.deepEqual(phases, [LifecyclePhase.Starting, LifecyclePhase.Ready]);
+		await host.workspaceRestored();
 		assert.deepEqual(phases, [LifecyclePhase.Starting, LifecyclePhase.Ready, LifecyclePhase.Restored]);
 		host.dispose();
 		lifecycle.phase = LifecyclePhase.Eventually;
@@ -475,6 +477,52 @@ test('Electron restores editing only when shutdown itself fails and permits a la
 	}
 });
 
+test('a retained document stays editable and a later blocked close still saves once', async () => {
+	const fixture = await createElectronLifecycleFixture(undefined, () => true);
+	try {
+		let saves = 0;
+		fixture.lifecycle.onWillShutdown(event => event.join(async () => { saves++; }, 'save'));
+		const removed = fixture.lifecycle.registerWindowReuseBlocker(() => true);
+		removed.dispose();
+		fixture.request('windowClose');
+		await new Promise(resolve => setImmediate(resolve));
+		assert.deepEqual(fixture.responses.map(response => response.kind), ['ready', 'hide']);
+		assert.equal(fixture.lifecycle.willShutdown, false);
+		assert.ok(!fixture.browser.window.document.body.inert);
+		assert.equal(fixture.window.isDestroyed(), false);
+		assert.equal(saves, 0);
+		using blocker = fixture.lifecycle.registerWindowReuseBlocker(() => true);
+		fixture.request('windowClose');
+		await fixture.firstCompletion.p;
+		assert.deepEqual(fixture.responses.map(response => response.kind), ['ready', 'hide', 'complete']);
+		assert.equal(fixture.committed, 1);
+		assert.equal(saves, 1);
+		assert.equal(fixture.window.isDestroyed(), true);
+	} finally {
+		fixture.dispose();
+	}
+});
+
+test('a declined hide continues the original close through save and veto checks', async () => {
+	const fixture = await createElectronLifecycleFixture(undefined, () => false);
+	try {
+		let veto = true;
+		fixture.lifecycle.onBeforeShutdown(event => event.veto(veto, 'pending edit'));
+		fixture.request('windowClose');
+		await new Promise(resolve => setImmediate(resolve));
+		assert.equal(fixture.window.isDestroyed(), false);
+		assert.equal(fixture.browser.window.document.body.inert, false);
+		assert.deepEqual(fixture.responses.map(response => response.kind), ['ready', 'hide', 'vetoed']);
+		veto = false;
+		fixture.request('windowClose');
+		await fixture.firstCompletion.p;
+		assert.equal(fixture.window.isDestroyed(), true);
+		assert.deepEqual(fixture.responses.slice(-2), [{ kind: 'hide', token: 2 }, { kind: 'complete', token: 2 }]);
+	} finally {
+		fixture.dispose();
+	}
+});
+
 let activeElectronIpc: ISandboxIpcRenderer | undefined;
 const electronTestBridge: ISandboxIpcRenderer = {
 	send: () => { throw new Error('Unexpected renderer send'); },
@@ -497,7 +545,7 @@ class LifecycleTestWindow extends EventEmitter {
 	}
 }
 
-async function createElectronLifecycleFixture(completionFailure?: Error) {
+async function createElectronLifecycleFixture(completionFailure?: Error, tryHide?: () => boolean) {
 	const browser = new JSDOM('<!doctype html><body></body>');
 	const services = createLifecycleServices(browser);
 	const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -518,7 +566,7 @@ async function createElectronLifecycleFixture(completionFailure?: Error) {
 	}, () => { }, {
 		getItem: () => undefined, setItem: () => { }, removeItem: () => { }, flush: async () => { }, close: async () => { },
 	}, 'test');
-	const registration = main.registerWindow(window);
+	const registration = main.registerWindow(window, tryHide);
 	const route = windowCloseResponseIpcRoute(main, window);
 	const responses: WindowCloseResponse[] = [];
 	const errors: string[] = [];
@@ -577,6 +625,6 @@ async function createElectronLifecycleFixture(completionFailure?: Error) {
 		},
 	};
 	lifecycle.onDidShutdown(() => { fixture.committed++; });
-	await lifecycle.initialize();
+	await lifecycle.initialize({ allowWindowReuse: !!tryHide });
 	return fixture;
 }

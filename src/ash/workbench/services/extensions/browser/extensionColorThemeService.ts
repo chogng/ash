@@ -112,8 +112,13 @@ export class ExtensionColorThemeService extends Disposable {
 		const themes: IColorTheme[] = [];
 		const sourceFiles = new Set<string>();
 		const loads: { id: string; load(): Promise<IColorTheme>; }[] = [];
+		// Avoid a separate main-thread round trip for each independent digest.
+		// Bound work in flight and keep registration in catalog order.
+		for (let i = 0; i < catalog.extensions.length; i += 8) {
+			if (this.isDisposed) return;
+			await Promise.all(catalog.extensions.slice(i, i + 8).map(verifyExtensionManifestDigest));
+		}
 		for (const extension of catalog.extensions) {
-			await verifyExtensionManifestDigest(extension);
 			if (this.isDisposed) return;
 			const manifest = parseExtensionManifest(extension.manifestJson, extension);
 			if (manifest.contributes.themes.length === 0) continue;

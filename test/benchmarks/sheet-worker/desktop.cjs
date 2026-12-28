@@ -26,13 +26,14 @@ async function onDisk(path, start, predicate) {
 	throw Error('The saved draft did not reach the expected revision');
 }
 
-async function settled(page, value) {
-	await page.waitForFunction(([a, b]) => {
+async function settled(page, value, checkVisibility = false) {
+	await page.waitForFunction(([a, b, visible]) => {
+		if (visible && document.visibilityState !== 'visible') return false;
 		const grids = [...document.querySelectorAll('.ash-sheets-editor .ash-sheet-grid')];
 		const current = grids.find(element => element.offsetWidth && !element.hasAttribute('aria-busy'));
 		const read = ref => current?.querySelector('textarea[aria-label="Cell ' + ref + '"]')?.value;
 		return read('A1') === a && read('B1') === b;
-	}, [String(value), display(value)], { timeout: 12000 });
+	}, [String(value), display(value), checkVisibility], { timeout: 12000 });
 	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
 	return now();
 }
@@ -50,7 +51,8 @@ async function checkLastRow(page, count) {
 	assert.equal(await cell(page, 'B' + count).inputValue(), display(1 + (count - 1) % 97));
 }
 
-async function measure({ app, workbench }, counts = sizes, checkVisibility = false) {
+async function measure({ app, workbench }, counts = sizes, { windowMode, reuse = false } = {}) {
+	const checkVisibility = windowMode === 'inactive';
 	const profile = await app.evaluate(() => process.env.ASH_HOME);
 	assert.equal(basename(profile), 'profile');
 	assert.match(basename(dirname(profile)), /^ash-scenario-[a-z0-9]+$/i);
@@ -107,34 +109,39 @@ async function measure({ app, workbench }, counts = sizes, checkVisibility = fal
 			inputs.push({ round, disk: commit.disk, paint: paint - before, total: Math.max(commit.disk, paint - before), bytes: commit.bytes });
 		}
 		const previous = page;
-		const nativeWindow = await app.browserWindow(previous);
-		try {
-			const visible = await nativeWindow.evaluate(w => {
-				// Observe the native close handshake without adding driver round trips to the timer.
-				const times = globalThis.sheetWindowTimings = {};
-				w.prependOnceListener('close', () => { times.close = performance.now(); });
-				w.once('closed', () => { times.closed = performance.now(); });
-				return w.isVisible() && !w.isMinimized();
-			});
-			if (checkVisibility) assert.ok(visible, 'The original Agent Window must be visible');
-		} finally {
-			await nativeWindow.dispose();
-		}
+		let openingAt, beforeOpen;
 		const reopening = now();
-		page = await workbench.reopenAgentsWindow(app, page);
+		page = await workbench.reopenAgentsWindow(app, page, windowMode ? 'titleBar' : 'restore', result => {
+			beforeOpen = result;
+			openingAt = now();
+		});
 		const workbenchReady = now() - reopening;
 		await cell(page, 'A1').waitFor({ timeout: 10000 });
-		const reopen = await settled(page, value) - reopening;
-		assert.ok(previous.isClosed() && previous !== page);
-		const close = await app.evaluate(() => {
-			const { close, closed } = globalThis.sheetWindowTimings;
-			delete globalThis.sheetWindowTimings;
-			return closed - close;
-		});
+		const readyAt = await settled(page, value, checkVisibility);
+		const reopen = readyAt - reopening;
+		const openOnly = readyAt - openingAt;
+		assert.ok(openOnly >= 0 && openOnly <= reopen);
+		const native = await app.evaluate(({ BrowserWindow }, before) => {
+			const w = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('/sessions/electron-browser/sessions.html'));
+			return { ...before, reopenedId: w.id, reopenedPid: w.webContents.getOSProcessId(), visible: w.isVisible() && !w.isMinimized() };
+		}, beforeOpen);
+		if (checkVisibility) assert.ok(native.visibleBefore && native.visible, 'Expected a visible Agent window before closing and after reopening');
+		if (windowMode === 'hidden') assert.ok(!native.visibleBefore && !native.visible, 'The benchmark exposed a hidden window');
+		if (reuse) {
+			assert.ok(!previous.isClosed() && previous === page, JSON.stringify(native));
+			assert.equal(native.id, native.reopenedId);
+			assert.equal(native.pid, native.reopenedPid);
+			assert.ok(native.observed === 'hide' || native.observed === 'hidden', JSON.stringify(native));
+		} else {
+			assert.equal(native.observed, 'closed');
+			assert.ok(previous.isClosed() && previous !== page, JSON.stringify(native));
+			assert.notEqual(native.id, native.reopenedId);
+		}
+		const close = native.elapsed;
 		assert.ok(close >= 0);
 		const marks = await startupMarks(page);
 		await checkLastRow(page, count);
-		trials.push({ count, settleTime, growth, inputs, automatic: true, reopen, workbenchReady, close, marks, value });
+		trials.push({ count, settleTime, growth, inputs, automatic: true, reuse, native, reopen, openOnly, workbenchReady, close, marks, value });
 	}
 	return { firstWindow, firstWindowMarks, trials };
 }

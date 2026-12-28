@@ -353,6 +353,8 @@
     "window.titleBarStyle.system": "系统",
     "window.runOnStartup.title": "开机自启",
     "window.runOnStartup.description": "登录系统时自动启动 Ash。",
+    "window.reuseAgentWindow.title": "复用 Agent 窗口",
+    "window.reuseAgentWindow.description": "关闭后在内存中保留 Agent 窗口最多两分钟，加快同一工作区的再次打开。有未保存更改时仍按正常流程关闭。",
     "window.startupWindow.title": "启动窗口",
     "window.startupWindow.description": "选择 Ash 启动时打开的窗口，下次启动生效。直接打开项目时，以项目为准。",
     "window.startupWindow.ide": "IDE",

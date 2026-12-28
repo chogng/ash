@@ -219,27 +219,30 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 		const profileFiles = sessions.add(profileServices.createInstance(FileService));
 		sessions.add(profileFiles.registerProvider(api.userDataHome.scheme, api.localFiles));
 		profileServices.registerInstance(IFileService, profileFiles);
-		const { loadUserThemes } = await import('../../workbench/services/themes/browser/workbenchThemeService.js');
 		const workspaceContext = createWorkspaceContextApi();
-		const [workspaceData] = await Promise.all([
+		const readZoomFactor = () => invoke<number>(WINDOW_OPERATION_CHANNEL, { kind: 'getZoomFactor' });
+		const [workspaceData, hostColorScheme, fullscreen, zoomFactor] = await Promise.all([
 			workspaceContext.getWorkspace(),
-			loadUserThemes(profileServices, URI.parse(api.userDataHome.toString().replace(/\/$/u, '') + '/themes')).then(themes => {
-				if (sessions.isDisposed) themes.dispose();
-				else sessions.add(themes);
-			}),
+			api.nativeHost.getOSColorScheme(),
+			invoke<boolean>(WINDOW_OPERATION_CHANNEL, { kind: 'getFullscreen' }),
+			readZoomFactor(),
+			import('../../workbench/services/themes/browser/workbenchThemeService.js').then(({ loadUserThemes }) =>
+				loadUserThemes(profileServices, URI.parse(api.userDataHome.toString().replace(/\/$/u, '') + '/themes'))).then(themes => {
+					if (sessions.isDisposed) themes.dispose();
+					else sessions.add(themes);
+				}),
 		]);
 		const setFullscreen = (fullscreen: boolean): void => { container.classList.toggle('ash-sessions-fullscreen', fullscreen); };
-		setFullscreen(await invoke<boolean>(WINDOW_OPERATION_CHANNEL, { kind: 'getFullscreen' }));
+		setFullscreen(fullscreen);
 		sessions.add(toDisposable(() => container.classList.remove('ash-sessions-fullscreen')));
 		const fullscreenSubscription = subscribe<boolean>(WINDOW_FULLSCREEN_CHANGED_CHANNEL, setFullscreen);
 		sessions.add(toDisposable(() => fullscreenSubscription.dispose()));
-		const updateZoomFactor = async (): Promise<void> => {
-			const factor = await invoke<number>(WINDOW_OPERATION_CHANNEL, { kind: 'getZoomFactor' });
+		const setZoomFactor = (factor: number): void => {
 			container.style.setProperty('--ash-inverse-zoom-factor', (1 / factor).toString());
 		};
-		await updateZoomFactor();
+		setZoomFactor(zoomFactor);
 		sessions.add(toDisposable(() => container.style.removeProperty('--ash-inverse-zoom-factor')));
-		const zoomSubscription = subscribe<number>(WINDOW_ZOOM_CHANGED_CHANNEL, () => { void updateZoomFactor().catch(onUnexpectedError); });
+		const zoomSubscription = subscribe<number>(WINDOW_ZOOM_CHANGED_CHANNEL, () => { void readZoomFactor().then(setZoomFactor).catch(onUnexpectedError); });
 		sessions.add(toDisposable(() => zoomSubscription.dispose()));
 		let lifecycleService!: ElectronLifecycleService;
 		const initialWorkspace = parseWorkspace(workspaceData);
@@ -301,7 +304,6 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 			void workspaceChange.catch(error => { if (!isCancellationError(error)) onUnexpectedError(error); });
 		});
 		sessions.add(toDisposable(() => workspaceSubscription.dispose()));
-		const hostColorScheme = await api.nativeHost.getOSColorScheme();
 		workbench = sessions.add(
 			await createSessionsWorkbench({
 				serviceCollection,
@@ -516,7 +518,7 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 		sessions.add(addDisposableListener(window, 'pagehide', () => {
 			void activeWorkbench.shutdown('pageHide').catch(error => console.error('Failed to shut down Sessions Workbench', error)).finally(() => sessions.dispose());
 		}, { once: true }));
-		await lifecycleService.initialize();
+		await lifecycleService.initialize({ allowWindowReuse: true });
 		const discardStartupWorkspace = () => invoke<void>(AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, initialWorkspace.id);
 		api.startWorkspaceDirectories(promptForWorkspaceTrust
 			? { onTrustDeclined: discardStartupWorkspace }

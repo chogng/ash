@@ -32,7 +32,8 @@ export interface IViewsService {
 	openView<T extends IView>(id: string, focus?: boolean): Promise<T | null>;
 	closeView(id: string): void;
 	getActiveViewWithId<T extends IView>(id: string): T | null;
-	getViewWithId<T extends IView>(id: string): T | null;
+	/** An embedded consumer can create a registered view without opening its container. */
+	getViewWithId<T extends IView>(id: string, options?: { readonly create?: boolean; }): T | null;
 	getViewProgressIndicator(id: string): IProgressIndicator | undefined;
 	focusView(id: string): Promise<boolean>;
 }

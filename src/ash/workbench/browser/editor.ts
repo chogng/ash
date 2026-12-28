@@ -12,6 +12,8 @@ import type { ServicesAccessor } from '../../platform/instantiation/common/insta
 export interface IEditorPaneDescriptor {
 	readonly id: string;
 	readonly name: string;
+	/** A self-contained input this static pane can restore before extension editors register. */
+	readonly startupInputTypeId?: string;
 	/** Only populated for product factories selected by an enabled built-in package. */
 	readonly builtinExtensionId?: string;
 	readonly documentType?: DocumentType;
@@ -108,6 +110,11 @@ export class EditorPaneRegistry extends Disposable implements IEditorPaneRegistr
 	public hasStaticEditor(id: string): boolean {
 		const descriptor = this.descriptors.get(id);
 		return descriptor !== undefined && this.staticEditors.has(descriptor);
+	}
+
+	public canRestoreBeforeExtensions(id: string | undefined, inputTypeId: string): boolean {
+		const descriptor = id && this.descriptors.get(id);
+		return !!descriptor && this.staticEditors.has(descriptor) && !!descriptor.startupInputTypeId && descriptor.startupInputTypeId === inputTypeId;
 	}
 
 	public hasEditorPane(descriptor: IEditorPaneDescriptor): boolean {

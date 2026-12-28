@@ -26,7 +26,11 @@ export function registerPreferences(services: InstantiationService, lifetime: Di
 		layout.showPart('editor');
 	}, () => services.get(IAgentWindowService).whenCustomViewReady(), adjustContentWidth));
 	services.registerInstance(ISessionsPreferences, preferences);
-	lifetime.add(services.get(ILifecycleService).onBeforeShutdown(event => {
+	const lifecycle = services.get(ILifecycleService);
+	if (lifecycle.registerWindowReuseBlocker) {
+		lifetime.add(lifecycle.registerWindowReuseBlocker(() => preferences.hasUnsavedChanges));
+	}
+	lifetime.add(lifecycle.onBeforeShutdown(event => {
 		event.veto(Promise.resolve(preferences.confirmClose()).then(confirmed => !confirmed), 'Sessions settings edits');
 	}));
 	if (services.has(IProfileStorageService)) {

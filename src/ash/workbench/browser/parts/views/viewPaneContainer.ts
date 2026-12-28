@@ -30,6 +30,8 @@ export interface IViewPaneContainerOptions {
 	readonly viewContainer: IViewContainerDescriptor;
 	readonly localizationService?: ILocalizationService;
 	readonly model: IViewContainerModel;
+	/** A Part can retain the container before its first reveal. */
+	readonly initiallyHidden?: boolean;
 	readonly paneHeaders?: 'visible' | 'hidden';
 	/** Content layout uses each pane's minimum size in one scrolling viewport; other layouts retain resizable allocations. */
 	readonly paneLayout?: 'stack' | 'fill' | 'content';
@@ -92,6 +94,7 @@ export class ViewPaneContainer extends Composite {
 		super(options.viewContainer.id, themeService, storageService);
 		const ownerDocument = container.ownerDocument;
 		const element = h(ownerDocument, 'div');
+		element.hidden = options.initiallyHidden ?? false;
 		this.element = element;
 		this._register(toDisposable(() => element.remove()));
 		element.className = 'ash-view-pane-container';

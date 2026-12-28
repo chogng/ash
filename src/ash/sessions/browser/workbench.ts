@@ -575,12 +575,21 @@ export abstract class Workbench extends Disposable {
 		const commandService = this._register(new CommandService(services));
 		services.registerInstance(ICommandService, commandService);
 		const themeService = this.registerHostServices(services, options, configurationService, enabledExtensions, ownerWindow);
+		// Start the refresh before the editor and extension hosts ask for the same
+		// catalog. Only the selected theme needs to be available for restoration.
+		const themesReady = themes.start({
+			preferences: Promise.resolve(themeService.getColorThemePreferences()),
+			loadRemainingAfter: loadStartupAssetsAfter,
+		});
 		const primary = this.registerPrimarySessionServices(services, options, configurationService);
 		const systemPolicies = hostServices.has(IPolicyService) ? hostServices.get(IPolicyService) : new NullPolicyService();
 		const { editorDeclarationsReady, extensionAssetsReady } = this.registerWorkspaceServices(services, options, themes, themeService, primary.files, loadStartupAssetsAfter);
 		const { languageDiagnosticsService, configurationReady } = this.registerProviderRouting(
 			services, options, configurationService, primary, systemPolicies, editorDeclarationsReady, extensionAssetsReady,
 		);
+		const configuredThemeReady = Promise.all([configurationReady, themesReady]).then(async () => {
+			if (!this.isDisposed) await themes.ensureStartupTheme(themeService.getColorThemePreferences());
+		});
 		services.registerInstance(IArtifactIntegrationRegistry, this._register(new ArtifactIntegrationRegistry()));
 		services.registerInstance(IArtifactIntegrationService, this._register(services.createInstance(ArtifactIntegrationService)));
 		const sessionGitHub = this._register(services.createInstance(SessionsGitHubService));
@@ -595,7 +604,7 @@ export abstract class Workbench extends Disposable {
 		}));
 		return {
 			services, configurationService, themeService, view: primary.view, lifecycleService, providerId: primary.host.providerId,
-			workspaceProjectionReady, editorDeclarationsReady, configurationReady, languageDiagnosticsService,
+			workspaceProjectionReady, editorDeclarationsReady, configurationReady: configuredThemeReady, languageDiagnosticsService,
 		};
 	}
 
@@ -1300,6 +1309,10 @@ export abstract class Workbench extends Disposable {
 			});
 			if (opening?.source === 'explicit' && !opening.preserveFocus) customViewPart.focusActiveView();
 		}));
+		if (this.lifecycleService.registerWindowReuseBlocker) {
+			this._register(this.lifecycleService.registerWindowReuseBlocker(() =>
+				workingCopies.hasDirty || services.get(IChatEditingService).entries.some(entry => entry.hasPendingSave)));
+		}
 		this._register(this.lifecycleService.onBeforeShutdown(event => {
 			event.veto(textModels.waitForSaveRecovery().then(() => false), 'Sessions text save recovery');
 			// Pending rejection decisions are captured by the review service's shutdown

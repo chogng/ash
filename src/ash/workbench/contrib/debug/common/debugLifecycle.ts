@@ -14,11 +14,15 @@ export class DebugLifecycle extends Disposable {
 		@IDialogService dialogs: IDialogService,
 	) {
 		super();
+		const activeRoots = () => debug.sessions.filter(
+			(session) => !session.parentSession && session.state !== 'terminated' && session.state !== 'error',
+		);
+		if (lifecycle.registerWindowReuseBlocker) {
+			this._register(lifecycle.registerWindowReuseBlocker(() => activeRoots().length > 0));
+		}
 		this._register(
 			lifecycle.onBeforeShutdown((event) => {
-				const roots = debug.sessions.filter(
-					(session) => !session.parentSession && session.state !== 'terminated' && session.state !== 'error',
-				);
+				const roots = activeRoots();
 				if (!roots.length || configuration.getValue<string>('debug.confirmOnExit') !== 'always') return;
 				event.veto(
 					dialogs

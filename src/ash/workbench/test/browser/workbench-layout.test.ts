@@ -1037,6 +1037,7 @@ test('Auxiliary Bar commands restore dimensions, hidden Parts and Panel maximiza
 			onDidPaneCompositeClose: BaseEvent.None,
 			getActivePaneComposite: () => undefined,
 			getLastActivePaneCompositeId: () => undefined,
+			getOrCreatePaneComposite: () => undefined,
 			openPaneComposite: async () => undefined,
 			hideActivePaneComposite() { },
 			getPartId: () => 'auxiliarybar',
@@ -3069,6 +3070,7 @@ test('titlebar layout commands toggle shell regions', async () => {
 		onDidPaneCompositeOpen: BaseEvent.None,
 		onDidPaneCompositeClose: BaseEvent.None,
 		getLastActivePaneCompositeId: () => 'test.retained.panel',
+		getOrCreatePaneComposite: () => undefined,
 		openPaneComposite: async (id, location, focus) => {
 			openedPanels.push([id, location, focus]);
 			return undefined;
@@ -3369,7 +3371,18 @@ test('Pane composite service reveals retained Parts and publishes visibility cha
 	resources.add(panes.onDidPaneCompositeOpen(event => events.push(`open:${event.composite.id}`)));
 	resources.add(panes.onDidPaneCompositeClose(event => events.push(`close:${event.composite.id}`)));
 	assert.equal(await panes.openPaneComposite('test.panel.transient', ViewContainerLocation.Panel), undefined);
+	assert.equal(runtimeViews.getViewWithId('test.panel.view'), null);
+	assert.equal(runtimeViews.getViewWithId('test.panel.conditional', { create: true }), null);
+	const embedded = runtimeViews.getViewWithId('test.panel.view', { create: true });
+	assert.ok(embedded);
+	assert.equal(embedded.isBodyVisible(), false);
+	assert.equal(runtimeViews.getViewWithId('test.panel.view'), embedded);
+	assert.equal(panes.getActivePaneComposite(ViewContainerLocation.Panel), undefined);
+	assert.equal(panel.domNode.hidden, true);
+	assert.deepEqual(events, []);
 	const first = await panes.openPaneComposite('test.panel.first', ViewContainerLocation.Panel);
+	assert.equal(first?.getView('test.panel.view'), embedded);
+	assert.equal(embedded.isBodyVisible(), true);
 	await panes.openPaneComposite('test.panel.first', ViewContainerLocation.Panel);
 	const second = await panes.openPaneComposite('test.panel.second', ViewContainerLocation.Panel);
 	context.setContext('test.enabled', true);

@@ -1,4 +1,5 @@
 import type { Event } from '../../../../base/common/event.js';
+import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
 /** Startup progress; shutdown does not move this phase backwards. */
@@ -50,6 +51,8 @@ export interface ILifecycleService {
 	readonly onDidChangePhase: Event<LifecyclePhase>;
 	/** True after shutdown checks permit closing; failed shutdown joins reset it. */
 	readonly willShutdown: boolean;
+	/** Hosts that can reuse a window consult these checks before offering to hide it. */
+	registerWindowReuseBlocker?(blocker: () => boolean): IDisposable;
 	readonly onBeforeShutdown: Event<IBeforeShutdownEvent>;
 	readonly onBeforeShutdownError: Event<IBeforeShutdownErrorEvent>;
 	readonly onShutdownVeto: Event<void>;

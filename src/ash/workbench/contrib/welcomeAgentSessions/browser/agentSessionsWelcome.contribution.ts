@@ -10,6 +10,7 @@ import { AgentSessionsWelcomeInput } from './agentSessionsWelcomeInput.js';
 EditorInputSerializers.registerStatic(new AgentSessionsWelcomeInputSerializer());
 registerEditorPane({
 	id: AgentSessionsWelcomePage.ID,
+	startupInputTypeId: AgentSessionsWelcomeInput.TYPE_ID,
 	name: localize('agentSessionsWelcome.title', 'Agent Sessions Welcome'),
 	canOpen: input => input instanceof AgentSessionsWelcomeInput ? EditorPaneMatch.Default : EditorPaneMatch.None,
 	create: options => options.instantiationService!.createInstance(AgentSessionsWelcomePage),

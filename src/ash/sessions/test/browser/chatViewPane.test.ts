@@ -2816,6 +2816,7 @@ test('ViewsService resolves, opens, and focuses contributed views', async () => 
 		getProgressIndicator: () => undefined,
 		onDidPaneCompositeOpen: Event.None,
 		onDidPaneCompositeClose: Event.None,
+		getOrCreatePaneComposite: id => { assert.equal(id, CHAT_VIEW_CONTAINER_ID); return composite; },
 		openPaneComposite: async id => { assert.equal(id, CHAT_VIEW_CONTAINER_ID); return composite; },
 		getActivePaneComposite: () => composite,
 		getPartId: () => 'auxiliarybar',

@@ -267,7 +267,9 @@ Use `desk-after` for the second build. Each `SHEET_RESULT` line records one work
 
 ### Desktop startup and window reopening
 
-Prepare both desktop builds as above, with the same Electron, generated protocol, extensions, build profile and Wasm. Keep each complete build in a separate directory. Set `BEFORE` and `AFTER` to their absolute repository roots. Run the same driver on both sides. The example rotates the sizes and alternates build order within each size. It records one excluded warm-up and ten measured pairs per size.
+Prepare both desktop builds as above, with the same Electron, generated protocol, extensions, build profile and Wasm. Set `BEFORE` and `AFTER` to their absolute repository roots. The driver defaults to hidden native windows. It alternates the two builds, rotates worksheet sizes and records one warm-up block followed by twelve measured blocks.
+
+Real hide and show checks need a visible desktop on macOS or Windows. Only on a dedicated desktop, explicitly set `SHEET_WINDOW_MODE=inactive` to include the third run with native reuse enabled. This mode displays windows without focusing them. The native visibility smoke tests also require an explicit `ASH_TEST_VISIBLE_WINDOWS=1`. Keep results for the different modes separate.
 
 ```sh
 (
@@ -279,31 +281,53 @@ Prepare both desktop builds as above, with the same Electron, generated protocol
     node_modules/.bin/esbuild test/benchmarks/sheet-worker/startup.mjs --bundle --platform=node \
         --format=esm --packages=external --outfile="$scratch/startup.mjs" \
         --banner:js="import {createRequire as __cr} from 'node:module';const require=__cr(import.meta.url);"
-    mkdir -p output/sheet-worker
-    for run in 0 1 2 3 4 5 6 7 8 9 10; do
+    export SHEET_WINDOW_MODE=${SHEET_WINDOW_MODE:-hidden}
+    mkdir -p output/sheet-worker/reuse
+    for run in 0 1 2 3 4 5 6 7 8 9 10 11 12; do
         case $((run % 3)) in
             0) set -- 10000 50000 100000 ;;
             1) set -- 50000 100000 10000 ;;
             2) set -- 100000 10000 50000 ;;
         esac
         for count in "$@"; do
-            order=$((run % 2))
-            if [ "$count" = 50000 ]; then order=$((1 - order)); fi
-            if [ "$order" = 0 ]; then set -- before after; else set -- after before; fi
+            case "$count" in
+                10000) offset=0 ;;
+                50000) offset=2 ;;
+                100000) offset=4 ;;
+            esac
+            if [ "$SHEET_WINDOW_MODE" = hidden ]; then
+                if [ $((run % 2)) = 0 ]; then set -- old rebuild; else set -- rebuild old; fi
+            else
+                case $(((run + offset) % 6)) in
+                    0) set -- old rebuild reuse ;;
+                    1) set -- old reuse rebuild ;;
+                    2) set -- rebuild old reuse ;;
+                    3) set -- rebuild reuse old ;;
+                    4) set -- reuse old rebuild ;;
+                    5) set -- reuse rebuild old ;;
+                esac
+            fi
             for side do
-                if [ "$side" = before ]; then root=${BEFORE:?}; else root=${AFTER:?}; fi
-                ASH_SMOKE_DESKTOP_DIRECTORY="$root" SHEET_SIZES="$count" SHEET_ROUNDS=5 \
-                    node "$scratch/startup.mjs" > "output/sheet-worker/startup-$side-$run-$count.log"
+                case "$side" in
+                    old) root=${BEFORE:?}; reuse=0 ;;
+                    rebuild) root=${AFTER:?}; reuse=0 ;;
+                    reuse) root=${AFTER:?}; reuse=1 ;;
+                esac
+                ASH_SMOKE_DESKTOP_DIRECTORY="$root" SHEET_REUSE="$reuse" SHEET_SIZES="$count" SHEET_ROUNDS=5 \
+                    node "$scratch/startup.mjs" > "output/sheet-worker/reuse/$SHEET_WINDOW_MODE-$side-$run-$count.log"
             done
         done
     done
 )
 ```
 
-Each `STARTUP_RESULT` line covers a new disposable profile. The driver launches the IDE with a real backend, opens a visible inactive Agent Window and exercises the same paste, snapshot and edit checks. It closes the native window, requires its renderer to be gone, and opens a new one. It then quits the application and its test daemon, selects Agent Window startup in the disposable settings and launches again using the saved profile. Both restores check the edited input, formula result and offscreen last row. OS caches remain warm. The test driver disables GPU acceleration. Keep these samples separate from the hidden, recorded desktop scenario.
+Each `STARTUP_RESULT` covers a fresh disposable profile. The driver launches the IDE with a real backend and opens an Agent window. After the paste, snapshot and edit checks, it closes the native window and clicks the same IDE title bar command in every run. `SHEET_REUSE=0` (default) requires the original page to close and the window ID to change. `SHEET_REUSE=1` requires the original page, native ID and renderer PID to survive hiding and showing. The hidden mode checks that the native window stays off screen and rejects reuse timing. Both paths check the edited input, calculated result, grid layout, settled calculation and correct offscreen last row.
 
-- `ide["workbench-ready"]` and `firstWindow` measure the IDE launch and the first Agent Window opening. These precede the paste.
-- `reopen` includes closing, opening, automatic sheet restoration and one animation frame after the expected result. `close` is the native close-to-closed interval inside that measurement. `restart` starts at the second launch and ends at the corresponding result frame. It excludes the preceding quit.
+The driver then quits the application and its test daemon, selects Agent window startup in the saved profile and repeats the content checks after a process restart. OS caches remain warm. GPU acceleration is disabled. Keep these samples separate from the hidden, recorded desktop scenario.
+
+- `ide["workbench-ready"]` and `firstWindow` measure IDE startup and the first Agent window opening, both before the paste.
+- `reopen` spans the close request through the first animation frame after the expected sheet result. `openOnly` starts just before the title bar action and ends at the same frame. `close` measures the native close call through destruction or hiding. `native.observed` records a closed or hide event, or a hidden state confirmed by polling when no event arrived.
+- `restart` spans the second process launch through the result frame. It excludes the preceding quit. Renderer marks on a reused page still refer to the original navigation.
 - Times are in milliseconds. Compare medians per size, exclude run zero and edit round −1, and report failed runs separately. Use `SHEET_SIZES=100000 SHEET_ROUNDS=1` for a shorter diagnostic run. Renderer marks use the individual document's time origin.
 - To check whether work after startup affects the first paste, compare `SHEET_SIZES=50000 SHEET_IDLE_MS=0` with `SHEET_SIZES=50000 SHEET_IDLE_MS=1500`. The optional pause after focusing A1 precedes TSV preparation and all paste timers. Use the recorded `settleTime` to keep both groups separate.
 - To measure the workbench with prepared profiles, set `ASH_DESKTOP_STARTUP_READINESS=1` and `ASH_SMOKE_DESKTOP_DIRECTORY` for each build, then run `pnpm run test:smoke:desktop:no-compile test/smoke/areas/windows/desktop-startup-readiness.spec.ts`. The report includes launch to usable editor or visible history and launch to saved goal. `historyOpenMs` measures the driver click through the saved goal assertion. `historyFrameMs` starts at the renderer click event and ends in the first animation frame with the expected goal text and a laid-out banner. Exclude and report any failed batches, including shutdown errors.

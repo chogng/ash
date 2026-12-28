@@ -176,10 +176,17 @@ export class ViewsService extends Disposable implements IViewsService {
 		return (container && this.getActiveViewPaneContainerWithId(container.id)?.getView(id)) as T | undefined ?? null;
 	}
 
-	public getViewWithId<T extends IView>(id: string): T | null {
+	public getViewWithId<T extends IView>(id: string, options?: { readonly create?: boolean; }): T | null {
 		if (this.editorViews.has(id)) return this.editorViews.get(id)!.view as T;
 		const container = this.descriptors.getViewContainerForView(id);
-		return (container && this.containers.get(container.id)?.getView(id)) as T | undefined ?? null;
+		if (!container) return null;
+		let composite = this.containers.get(container.id);
+		if (!composite && options?.create && !this.viewOpeners.has(id) &&
+			this.descriptors.getViewContainerModel(container.id).activeViewDescriptors.some(view => view.id === id)) {
+			composite = this.panes.getOrCreatePaneComposite(container.id, container.location);
+			if (composite) this.observeContainer(composite);
+		}
+		return composite?.getView(id) as T | undefined ?? null;
 	}
 
 	public getViewProgressIndicator(id: string): IProgressIndicator | undefined {

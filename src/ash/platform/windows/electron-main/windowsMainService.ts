@@ -62,7 +62,7 @@ export interface IWorkbenchWindow<TWindow> extends IFocusableWindow, ICodeWindow
 	addTabbedWindow(window: TWindow): void;
 }
 
-export interface IManagedWindowOpenOptions<TWindow extends IWorkbenchWindow<TWindow>> extends Pick<IWindowCreationOptions, 'workspace' | 'isSessionsWindow' | 'onWillReopen'> {
+export interface IManagedWindowOpenOptions<TWindow extends IWorkbenchWindow<TWindow>> extends Pick<IWindowCreationOptions, 'workspace' | 'isSessionsWindow' | 'onWillReopen' | 'onWillFocus'> {
 	readonly title: string;
 	readonly titleBarStyle?: IWindowCreationOptions['titleBarStyle'];
 	readonly backgroundColor?: IWindowCreationOptions['backgroundColor'];
@@ -76,6 +76,8 @@ export interface IManagedWindowOpenOptions<TWindow extends IWorkbenchWindow<TWin
 class ManagedWindowHandoffs<TWindow extends IWorkbenchWindow<TWindow>> extends Disposable {
 	private readonly pending = new Map<string, { readonly options: AgentsWindowHandoff; readonly resolve: () => void; readonly reject: (error: Error) => void; }>();
 	private readonly queue: string[] = [];
+
+	get hasPending(): boolean { return this.pending.size > 0; }
 
 	constructor(host: ICodeWindow<TWindow>) {
 		super();
@@ -152,6 +154,11 @@ class ManagedWindowHost<TWindow extends IWorkbenchWindow<TWindow>> extends Dispo
 	public get currentWindow(): TWindow | undefined {
 		const window = this.windowHost.value?.win;
 		return window && !window.isDestroyed() ? window : undefined;
+	}
+
+	/** Explicit closes await destruction. Handoffs must finish in a visible document. */
+	public get canHide(): boolean {
+		return !this.closing && !this.openRequests && !this.handoffs.value?.hasPending && this.codeWindow?.isReady === true;
 	}
 
 	public async open(options: IManagedWindowOpenOptions<TWindow>): Promise<void> {
@@ -557,6 +564,11 @@ export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> exten
 
 	public managedWindow(key: string): TWindow | undefined {
 		return this.managedWindows.get(key)?.currentWindow;
+	}
+
+	public canHideManagedWindow(key: string, window: TWindow): boolean {
+		const host = this.managedWindows.get(key);
+		return host?.currentWindow === window && host.canHide;
 	}
 
 	public enqueueManagedWindowHandoff(key: string, options: AgentsWindowHandoff): Promise<void> {

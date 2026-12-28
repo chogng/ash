@@ -11,6 +11,7 @@ import { WINDOW_CLOSE_RESPONSE_CHANNEL, WINDOW_PREPARE_CLOSE_CHANNEL, WINDOW_PRE
 interface WindowCloseState {
 	ready: boolean;
 	authorized: boolean;
+	tryHide?: () => boolean;
 	pendingToken: number | undefined;
 	timer: ReturnType<typeof setTimeout> | undefined;
 	completeUnload: ((accepted: boolean) => void) | undefined;
@@ -41,10 +42,10 @@ export interface ILifecycleMainService<TWindow = Electron.BrowserWindow> {
 	startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>): Promise<void>;
 	stopStartup(): Promise<void>;
 	prepareUpdateRestart(version: string): Promise<void>;
-	registerWindow(window: TWindow): IDisposable;
+	registerWindow(window: TWindow, tryHide?: () => boolean): IDisposable;
 	registerAuxWindow(auxWindow: IAuxiliaryWindow): void;
 	unload(window: TWindow, reason?: 'load' | 'reload'): Promise<boolean>;
-	respondToClose(window: TWindow, response: WindowCloseResponse): void;
+	respondToClose(window: TWindow, response: WindowCloseResponse): boolean | void;
 }
 
 export const ILifecycleMainService = createDecorator<ILifecycleMainService>('lifecycleMainService');
@@ -104,7 +105,7 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		await this.stateService.flush();
 	}
 
-	public registerWindow(window: TWindow): IDisposable {
+	public registerWindow(window: TWindow, tryHide?: () => boolean): IDisposable {
 		this.assertNotDisposed();
 		if (this.windowRegistrations.has(window)) throw new Error('Workbench window is already registered for close');
 		const state: WindowCloseState = { ready: false, authorized: false, pendingToken: undefined, timer: undefined, completeUnload: undefined, timeoutPrompt: undefined };
@@ -115,6 +116,7 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 			state.timeoutPrompt?.abort();
 			state.timeoutPrompt = undefined;
 			state.pendingToken = undefined;
+			state.tryHide = undefined;
 			state.completeUnload?.(false);
 			state.completeUnload = undefined;
 		};
@@ -125,6 +127,7 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 			const token = ++this.nextCloseToken;
 			state.pendingToken = token;
 			const reason = this.getCloseReason();
+			state.tryHide = reason === 'windowClose' ? tryHide : undefined;
 			this.waitForResponse(window, state, reason);
 			window.webContents.send(reason === 'quit' ? WINDOW_PREPARE_QUIT_CHANNEL : WINDOW_PREPARE_CLOSE_CHANNEL, token);
 		};
@@ -181,7 +184,7 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		});
 	}
 
-	public respondToClose(window: TWindow, response: WindowCloseResponse): void {
+	public respondToClose(window: TWindow, response: WindowCloseResponse): boolean | void {
 		const state = this.closeStates.get(window);
 		if (!state || window.isDestroyed()) throw new Error('Workbench window is closed');
 		if (response.kind === 'ready') {
@@ -189,6 +192,11 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 			return;
 		}
 		if (state.pendingToken !== response.token) throw new Error('Window close request is no longer active');
+		// Quit can overtake a native close. A declined hide keeps the original token
+		// and deadline alive so the renderer can finish the full shutdown handshake.
+		const tryHide = state.tryHide;
+		state.tryHide = undefined;
+		if (response.kind === 'hide' && (this.getCloseReason() !== 'windowClose' || !tryHide?.())) return false;
 		if (response.kind === 'pending') {
 			state.timer?.refresh();
 			state.timeoutPrompt?.abort();
@@ -199,6 +207,7 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 		state.timeoutPrompt?.abort();
 		state.timeoutPrompt = undefined;
 		state.pendingToken = undefined;
+		if (response.kind === 'hide') return true;
 		const completeUnload = state.completeUnload;
 		state.completeUnload = undefined;
 		if (completeUnload) {

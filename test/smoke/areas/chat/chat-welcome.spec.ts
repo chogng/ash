@@ -120,10 +120,12 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`IDE Welcome (${loc
 		const emptyPage = await emptyWindow;
 		const empty = new Workbench(emptyPage);
 		await empty.waitForReady();
-		await empty.quickaccess.runCommand('workbench.action.chat.open');
 		const welcome = emptyPage.locator('.ash-agent-sessions-welcome:visible');
 		await expect(welcome).toBeVisible();
 		const chat = welcome.locator('.ash-chat:visible');
+		await expect(chat.locator('.ash-chat-input-part')).toBeVisible();
+		await expect(emptyPage.locator('.ash-chat-view-pane .ash-chat-input-part')).toHaveCount(0);
+		await empty.quickaccess.runCommand('workbench.action.chat.open');
 		const input = new Editor(chat);
 		await input.waitForEditorFocus();
 		await expect(chat.locator('.ash-chat-input-agent-action')).toHaveText(defaultAgent);

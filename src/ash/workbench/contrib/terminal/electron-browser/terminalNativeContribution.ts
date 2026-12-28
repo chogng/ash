@@ -41,6 +41,9 @@ export class TerminalNativeContribution extends Disposable implements IWorkbench
 		@INativeHostService private readonly host: INativeHostApi,
 	) {
 		super();
+		if (lifecycle.registerWindowReuseBlocker) {
+			this._register(lifecycle.registerWindowReuseBlocker(() => this.terminals.instances.length > 0));
+		}
 		this._register(lifecycle.onBeforeShutdown(event => event.veto(this.confirmShutdown(event.reason), TerminalNativeContribution.ID)));
 		this._register(lifecycle.onWillShutdown(event => event.join(
 			() => this.shouldPersist(event.reason) ? this.prepareReload() : this.prepareExit(event.reason),

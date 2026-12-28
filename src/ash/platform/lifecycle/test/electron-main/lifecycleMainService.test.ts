@@ -75,6 +75,47 @@ function auxiliaryWindow(window: TestAuxiliaryWindow): IAuxiliaryWindow {
 suite('LifecycleMainService', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('a hide applies to one native close and cannot consume a quit or navigation', async () => {
+		const window = new TestWindow();
+		let quitting = false;
+		let hides = 0;
+		using service = new LifecycleMainService<TestWindow>(() => assert.fail('Unexpected close failure'), () => { },
+			createStateService(), 'test', () => quitting ? 'quit' : 'windowClose');
+		using registration = service.registerWindow(window, () => { hides++; return true; });
+		service.respondToClose(window, { kind: 'ready' });
+		window.close();
+		const first = window.messages.at(-1)!.token;
+		assert.equal(service.respondToClose(window, { kind: 'hide', token: first }), true);
+		assert.throws(() => service.respondToClose(window, { kind: 'complete', token: first }), /no longer active/);
+		assert.equal(window.destroyed, false);
+		const reload = service.unload(window, 'reload');
+		const second = window.messages.at(-1)!.token;
+		assert.equal(service.respondToClose(window, { kind: 'hide', token: second }), false);
+		service.respondToClose(window, { kind: 'vetoed', token: second });
+		assert.equal(await reload, false);
+		window.close();
+		const third = window.messages.at(-1)!.token;
+		quitting = true;
+		assert.equal(service.respondToClose(window, { kind: 'hide', token: third }), false);
+		service.respondToClose(window, { kind: 'complete', token: third });
+		assert.equal(hides, 1);
+		assert.equal(window.destroyed, true);
+	});
+
+	test('navigation invalidates the old renderer’s hide request', () => {
+		const window = new TestWindow();
+		using service = new LifecycleMainService<TestWindow>(() => { }, () => { }, createStateService(), 'test');
+		using registration = service.registerWindow(window, () => assert.fail('Cannot hide a new document'));
+		service.respondToClose(window, { kind: 'ready' });
+		window.close();
+		const token = window.messages.at(-1)!.token;
+		window.commitNavigation();
+		assert.throws(() => service.respondToClose(window, { kind: 'hide', token }), /no longer active/);
+		const route = windowCloseResponseIpcRoute(service, window);
+		assert.throws(() => route.validate({ kind: 'hide', token, extra: true }), TypeError);
+		assert.throws(() => route.validate({ kind: 'hide', token: 0 }), TypeError);
+	});
+
 	for (const reason of ['load', 'reload', 'windowClose'] as const) {
 		test(`${reason} timeout keeps waiting on the original request and accepts a late completion`, async () => {
 			mock.timers.enable({ apis: ['setTimeout'] });

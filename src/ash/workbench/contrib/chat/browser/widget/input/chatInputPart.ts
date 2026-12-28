@@ -35,7 +35,7 @@ import { IContextKeyService } from '../../../../../../platform/contextkey/browse
 import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import type { IChatWidgetModel } from '../chatWidget.js';
-import type { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
+import { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { Event } from '../../../../../../base/common/event.js';
 import { IScreenshotToolService } from '../../../../screenshotTool/browser/screenshotTool.js';
@@ -466,6 +466,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		@ILanguageModelToolsService readonly languageModelTools: ILanguageModelToolsService,
 	) {
 		super();
+		const lifecycle = instantiationService.invokeFunction(accessor => accessor.getOptional(ILifecycleService));
+		if (lifecycle?.registerWindowReuseBlocker) {
+			this._register(lifecycle.registerWindowReuseBlocker(() => this.speechToText.isBusy || this.delegate.voiceConversation?.isActive === true));
+		}
 		// Client commands have their own host-neutral handlers; product and server commands belong to Code.
 		const localCommands = () => delegate.executeServerCommand
 			? DesktopSlashCommands.filter(command => delegate.isLocalSlashActionAvailable?.(command.actionId) !== false)

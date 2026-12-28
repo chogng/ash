@@ -4,6 +4,7 @@ import { app } from 'electron/main';
 import { configureWindowsFontSmoothing } from './fontSmoothing.js';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import { enableCompileCache } from 'node:module';
 import {
 	AshApplicationId,
 	AshWindowsToastActivatorClsid,
@@ -65,6 +66,9 @@ export async function startElectronApplication(): Promise<void> {
 		const profileRoot = resolveHome();
 		configureApplicationDataPaths();
 		if (process.platform === 'win32') configureWindowsFontSmoothing(app.commandLine, profileRoot);
+		// Node versions the cache, rejects stale bytecode and falls back to source
+		// when caching is disabled or unavailable. Keep it inside this profile.
+		enableCompileCache(join(app.getPath('userData'), 'compile-cache'));
 		// Load the application graph while the installation lease and profile are prepared.
 		// Join it before taking the instance lock, which enables forwarded launches.
 		const applicationModule = import('./app.js');

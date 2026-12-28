@@ -102,8 +102,12 @@ export class AgentSessionsWelcomePage extends EditorPane {
 		if (!(input instanceof AgentSessionsWelcomeInput)) { throw new TypeError('Invalid Agent Sessions Welcome input'); }
 		signal.throwIfAborted();
 		if (this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) { throw canceled(); }
+		// Trust and recent workspace reads are independent of the embedded chat view.
+		const workspacesReady = this.refreshWorkspaces();
 		if (!this.mount.value) {
-			let view = this.views.getViewWithId<IChatViewPane>(CHAT_VIEW_ID);
+			// Revealing a hidden Chat sidebar creates an additional standalone draft and
+			// editor. Only the embedded composer is needed for Welcome.
+			let view = this.views.getViewWithId<IChatViewPane>(CHAT_VIEW_ID, { create: true });
 			if (!view) {
 				const wasVisible = this.views.isViewVisible(CHAT_VIEW_ID) || this.isChatViewPendingRestore();
 				view = await this.views.openView<IChatViewPane>(CHAT_VIEW_ID, false);
@@ -148,7 +152,7 @@ export class AgentSessionsWelcomePage extends EditorPane {
 				this.restorePrefillWhenReady();
 			}
 		}
-		await this.refreshWorkspaces();
+		await workspacesReady;
 		signal.throwIfAborted();
 		this.updateVisibility();
 	}

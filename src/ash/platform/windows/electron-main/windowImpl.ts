@@ -73,6 +73,8 @@ export interface IWindowCreationOptions {
 	readonly reopen: () => Promise<void>;
 	/** Allows the app to cancel a pending quit before its replacement starts services. */
 	readonly onWillReopen?: () => void;
+	/** Restore a retained native window before focusing its contents. */
+	readonly onWillFocus?: () => void;
 	readonly workspace?: IAnyWorkspaceIdentifier;
 	readonly isSessionsWindow?: boolean;
 	readonly state: IWindowState;
@@ -191,6 +193,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 	private readonly material: WindowMaterialController;
 	private readonly titleBarStyle: TitleBarStyleConfiguration;
 	private readonly reopen: () => Promise<void>;
+	private readonly onWillFocus?: () => void;
 	private readonly clientArea: WindowClientArea;
 
 	constructor(
@@ -207,6 +210,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 	) {
 		super();
 		this.titleBarStyle = options.titleBarStyle ?? 'custom';
+		this.onWillFocus = options.onWillFocus;
 		this.reopen = () => {
 			options.onWillReopen?.();
 			return options.reopen();
@@ -402,6 +406,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 
 	public focus(): void {
 		if (this.isDisposed || this.win.isDestroyed()) return;
+		this.onWillFocus?.();
 		if (this.win.isMinimized()) this.win.restore();
 		this.win.focus();
 		// Selecting an OS window can retain a child WebContentsView as its responder.
@@ -661,6 +666,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 
 	public reportWindowError(gone: boolean, shutdownSignal?: AbortSignal): Promise<void> {
 		if (this.isDisposed || shutdownSignal?.aborted) return Promise.resolve();
+		this.onWillFocus?.();
 		if (this.errorPrompt) {
 			if (!shutdownSignal) return this.errorPromptTask!;
 			const prompt = this.errorPrompt;

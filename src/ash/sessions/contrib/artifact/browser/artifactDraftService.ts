@@ -110,11 +110,15 @@ class DraftStore extends Disposable {
 	) {
 		super();
 		this.home = getRegisteredDraftHome(profiles.currentProfile.location, kind);
+		const hasPendingWrites = () => !!this.saving || this.pending.size > 0;
+		if (lifecycle.registerWindowReuseBlocker) {
+			this._register(lifecycle.registerWindowReuseBlocker(() => this.restoring.get() || hasPendingWrites()));
+		}
 		this._register(lifecycle.onWillShutdown(event => {
-			event.join(() => this.flush(), 'Save artifact drafts', () => !this.saving && this.pending.size === 0);
+			event.join(() => this.flush(), 'Save artifact drafts', () => !hasPendingWrites());
 		}));
 		this._register(addDisposableListener(mainWindow, 'beforeunload', (event: BeforeUnloadEvent) => {
-			if (!lifecycle.willShutdown && (this.saving || this.pending.size > 0)) {
+			if (!lifecycle.willShutdown && hasPendingWrites()) {
 				event.preventDefault();
 				event.returnValue = '';
 			}

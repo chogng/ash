@@ -72,6 +72,10 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 				if (document.automaticallySaves) { void document.flushAutoSave(); }
 			}
 		}));
+		if (lifecycle.registerWindowReuseBlocker) {
+			this._register(lifecycle.registerWindowReuseBlocker(() => this.managedDocuments.some(document =>
+				document.isDirty || document.needsSaveRetry || document.isRestoring || document.isBusy)));
+		}
 		this._register(lifecycle.onBeforeShutdown(event => event.veto(this.confirmDiscard(), 'unsavedArtifacts')));
 		this._register(lifecycle.onWillShutdown(event => event.join(async () => {
 			for (const document of this.managedDocuments) {

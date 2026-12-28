@@ -131,6 +131,7 @@ const unexpectedPaneOperation = (): never => { throw new Error('Unexpected pane 
 services.registerInstance(IPaneCompositePartService, {
 	onDidPaneCompositeOpen: Event.None,
 	onDidPaneCompositeClose: Event.None,
+	getOrCreatePaneComposite: unexpectedPaneOperation,
 	openPaneComposite: unexpectedPaneOperation,
 	getActivePaneComposite: unexpectedPaneOperation,
 	getProgressIndicator: unexpectedPaneOperation,

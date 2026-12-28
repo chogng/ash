@@ -167,6 +167,7 @@ export const SessionsWindowTitlebarHeight = 44;
 export type RestoreWindowsSetting = 'preserve' | 'all' | 'folders' | 'one' | 'none';
 export const RESTORE_WINDOWS_SETTING = 'window.restoreWindows';
 export const RUN_ON_STARTUP_SETTING = 'window.runOnStartup';
+export const REUSE_AGENT_WINDOW_SETTING = 'window.reuseAgentWindow';
 export const STARTUP_WINDOW_SETTING = 'window.startupWindow';
 export type StartupWindow = 'ide' | 'agents';
 export const DEFAULT_STARTUP_WINDOW: StartupWindow = 'ide';
@@ -383,6 +384,8 @@ export const WINDOW_ZOOM_PER_WINDOW_SETTING = 'window.zoomPerWindow';
 
 export type WindowCloseResponse =
 	| { readonly kind: 'ready'; }
+	/** Requests a reversible hide before any shutdown participants run. Main can decline. */
+	| { readonly kind: 'hide'; readonly token: number; }
 	| { readonly kind: 'pending'; readonly token: number; }
 	| { readonly kind: 'complete'; readonly token: number; }
 	| { readonly kind: 'vetoed'; readonly token: number; }
@@ -392,7 +395,7 @@ export function validateWindowCloseResponse(value: unknown): WindowCloseResponse
 	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid window close response');
 	const response = value as Record<string, unknown>;
 	if (response.kind === 'ready' && Object.keys(response).join(',') === 'kind') return response as WindowCloseResponse;
-	if ((response.kind === 'pending' || response.kind === 'complete' || response.kind === 'vetoed') && Object.keys(response).sort().join(',') === 'kind,token' && Number.isSafeInteger(response.token) && (response.token as number) > 0) return response as WindowCloseResponse;
+	if ((response.kind === 'hide' || response.kind === 'pending' || response.kind === 'complete' || response.kind === 'vetoed') && Object.keys(response).sort().join(',') === 'kind,token' && Number.isSafeInteger(response.token) && (response.token as number) > 0) return response as WindowCloseResponse;
 	if (response.kind === 'failed' && Object.keys(response).sort().join(',') === 'kind,message,token' && Number.isSafeInteger(response.token) && (response.token as number) > 0 && typeof response.message === 'string' && response.message.length > 0 && response.message.length <= 1_000) return response as WindowCloseResponse;
 	throw new TypeError('Invalid window close response');
 }

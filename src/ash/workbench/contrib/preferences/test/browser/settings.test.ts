@@ -2236,6 +2236,12 @@ test('settingsLayout is the single projection from registered settings to catego
 		assert.equal(runOnStartup.configuration.defaultValue, false);
 		assert.equal(runOnStartup.configuration.scope, ConfigurationScope.APPLICATION);
 		assert.throws(() => runOnStartup.configuration.parse('true'), /boolean/);
+		assert.equal(findSettingCategory(layout, 'window.reuseAgentWindow'), 'startup');
+		const reuseAgentWindow = defaults.get('window.reuseAgentWindow');
+		assert.equal(reuseAgentWindow.configuration.defaultValue, true);
+		assert.equal(reuseAgentWindow.configuration.scope, ConfigurationScope.APPLICATION);
+		assert.equal(reuseAgentWindow.configuration.parse(false), false);
+		assert.throws(() => reuseAgentWindow.configuration.parse('false'), /boolean/);
 	}
 	assert.equal(findSettingCategory(layout, 'window.startupWindow'), 'startup');
 	const startupWindow = defaults.get('window.startupWindow');
@@ -2261,6 +2267,7 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(chinese?.bundles.ash?.['window.restoreWindows.all'], '全部窗口');
 	assert.equal(chinese?.bundles.ash?.['window.startupWindow.title'], '启动窗口');
 	assert.equal(chinese?.bundles.ash?.['window.runOnStartup.title'], '开机自启');
+	assert.equal(chinese?.bundles.ash?.['window.reuseAgentWindow.title'], '复用 Agent 窗口');
 	assert.equal(chinese?.bundles.ash?.['window.startupWindow.agents'], 'Agent 窗口');
 	assert.equal(chinese?.bundles.ash?.['window.newWindowDimensions.title'], '新窗口尺寸');
 	assert.equal(chinese?.bundles.ash?.['window.restoreFullscreen.title'], '恢复全屏');

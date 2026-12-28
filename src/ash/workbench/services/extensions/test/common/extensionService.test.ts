@@ -28,7 +28,7 @@ import type { IServerEventApi } from '../../../../../platform/agentHost/common/a
 import type { ServerNotification } from '../../../../../../../.build/protocol/typescript/index.js';
 import { AppServerExtensionService } from '../../browser/appServerExtensionService.js';
 import { parseExtensionManifest, type ExtensionCatalog as WorkbenchExtensionCatalog } from '../../common/extensionService.js';
-import type { ExtensionCustomEditorContribution } from '../../common/extensionManifest.js';
+import { verifyExtensionManifestDigest, type ExtensionCustomEditorContribution } from '../../common/extensionManifest.js';
 import { parseJsonc } from '../../common/jsonc.js';
 import { SnippetsService } from '../../../../contrib/snippets/browser/snippetsService.js';
 import { MainThreadLocalization } from '../../../../api/browser/mainThreadLocalization.js';
@@ -386,6 +386,27 @@ test('rejects retired extension token themes without reading syntax resources', 
 		return new TextEncoder().encode(JSON.stringify({ tokenColors: './syntax.tmTheme' }));
 	}, 'ash.demo', { id: 'old', label: 'Old', path: 'themes/main.json', uiTheme: 'vs-dark' }, 0), /Invalid color theme/);
 	assert.deepEqual(reads, ['themes/main.json']);
+});
+
+test('theme and editor checks share only a matching catalog descriptor and retry failures', async () => {
+	const item = { ...descriptor };
+	const check = verifyExtensionManifestDigest(item);
+	assert.equal(verifyExtensionManifestDigest(item), check);
+	await check;
+	assert.equal(verifyExtensionManifestDigest(item), check);
+	const other = verifyExtensionManifestDigest({ ...item });
+	assert.notEqual(other, check);
+	await other;
+	item.manifestJson += ' ';
+	const mismatch = verifyExtensionManifestDigest(item);
+	await assert.rejects(mismatch, /manifest digest/);
+	const retry = verifyExtensionManifestDigest(item);
+	assert.notEqual(retry, mismatch);
+	await assert.rejects(retry, /manifest digest/);
+	item.manifestSha256 = digestText(item.manifestJson);
+	await verifyExtensionManifestDigest(item);
+	item.manifestSha256 = descriptor.manifestSha256;
+	await assert.rejects(verifyExtensionManifestDigest(item), /manifest digest/);
 });
 
 test('rejects a catalog whose canonical manifest digest does not match', async () => {
