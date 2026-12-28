@@ -125,15 +125,19 @@ export class SegmentedControl<T extends string> extends Disposable {
 
 	/** Relabel existing segments without moving focus or changing the selected item. */
 	setLabels(ariaLabel: string, items: readonly Pick<SegmentedControlItem<T>, 'id' | 'label'>[]): void {
-		this.domNode.setAttribute('aria-label', ariaLabel);
+		if (this.domNode.getAttribute('aria-label') !== ariaLabel) this.domNode.setAttribute('aria-label', ariaLabel);
+		let textChanged = false;
 		for (const { id, label } of items) {
 			const button = this.buttons[this.items.findIndex(item => item.id === id)];
-			if (!button) continue;
+			if (!button || button.getAttribute('aria-label') === label) continue;
 			button.setAttribute('aria-label', label);
 			const text = button.querySelector('.ash-segmented-control-label');
-			if (text) text.textContent = label;
+			if (text) {
+				text.textContent = label;
+				textChanged = true;
+			}
 		}
-		if (this.sizing === 'content') this.syncContentIndicator(false);
+		if (textChanged && this.sizing === 'content') this.syncContentIndicator(false);
 	}
 
 	get enabled(): boolean { return this.enabledState; }

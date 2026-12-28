@@ -125,6 +125,7 @@ test('Settings stays above the Agent Window and dismisses from the titlebar back
 	await expect(root).toHaveClass(/window-drag-suspended/u);
 	await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Profile', exact: true })).toHaveAttribute('aria-current', 'page');
 	await expect(settings.getByRole('heading', { name: 'Profile', exact: true, level: 1 })).toBeFocused();
+	await expect(dialog).toHaveCSS('transform', 'none');
 	await page.mouse.move(0, 0);
 	await page.screenshot({ path: testInfo.outputPath('settings-profile.png'), scale: 'css' });
 	const bounds = (await dialog.boundingBox())!;

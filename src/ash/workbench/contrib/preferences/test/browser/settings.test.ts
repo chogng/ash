@@ -2909,6 +2909,30 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 	assert.deepEqual(names(), ['Second', 'First newest', 'First older', 'Third']);
 });
 
+test('Settings search updates a loaded category without touching a focused result in another category', () => {
+	const document = browserEnvironment.window.document;
+	using model = new SettingsTreeModel<string>();
+	const group = (id: string) => ({ kind: 'group' as const, id, title: id, description: '' });
+	const match = (id: string) => ({ element: { kind: 'item' as const, id, title: 'Match', description: '', value: id } });
+	model.setChildren([{ element: group('loading') }, { element: group('editing'), children: [match('draft')] }]);
+	model.setQuery('match');
+	const updated: string[] = [];
+	using tree = new SettingsTree(document.body, {
+		model, rootClassName: 'root', groupClassName: 'group', groupDescriptionClassName: 'description', itemsClassName: 'items',
+		renderItem: () => h(document, 'input'),
+		updateItem: item => updated.push(item.id),
+	});
+	const draft = tree.getItemElement('draft') as HTMLInputElement;
+	draft.value = 'Unsent';
+	draft.focus();
+	draft.setSelectionRange(1, 4);
+	model.setNodeChildren('loading', [match('result')]);
+	assert.equal(tree.getItemElement('result')?.isConnected, true);
+	assert.deepEqual(updated, []);
+	assert.equal(document.activeElement, draft);
+	assert.deepEqual([draft.selectionStart, draft.selectionEnd], [1, 4]);
+});
+
 test('Settings tree preserves item identity while filtering and updating', () => {
 	using disposables = new DisposableStore();
 	const ownerDocument = browserEnvironment.window.document;

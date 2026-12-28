@@ -1,3 +1,4 @@
+import { commonPrefixLength } from '../../../../base/common/arrays.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import type { IAiSettingsSearchService, SettingsSearchDocument } from '../../../services/aiSettingsSearch/common/aiSettingsSearch.js';
 import type { ISetting } from '../../../services/preferences/common/preferences.js';
@@ -60,8 +61,12 @@ export function registerSettingsSection(section: SettingsSectionContribution): I
 	return toDisposable(() => sections.delete(section.id));
 }
 
-export function getSettingsSections(host: SettingsHost): readonly SettingsSectionContribution[] {
-	return [...sections.values()].filter(section => !section.host || section.host === host).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+/** Hosts can build their navigation from available contributions without constructing the forms. */
+export function getSettingsSections(host: SettingsHost, instantiation?: IInstantiationService): readonly SettingsSectionContribution[] {
+	return [...sections.values()]
+		.filter(section => !section.host || section.host === host)
+		.filter(section => !instantiation || !section.isAvailable || instantiation.invokeFunction(section.isAvailable))
+		.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
 
 export interface SettingsTreeItem<T> extends SettingsSearchTarget {
@@ -213,7 +218,6 @@ export class SettingsSearchQuery {
 
 /** Settings group/item model with query filtering over canonical item metadata. */
 export class SettingsTreeModel<T> extends ObjectTreeModel<SettingsTreeElement<T>> {
-	private navigationScopeIds: ReadonlySet<string> | undefined;
 	private navigationTargetId: string | undefined;
 	private searchQuery = new SettingsSearchQuery('');
 
@@ -262,14 +266,12 @@ export class SettingsTreeModel<T> extends ObjectTreeModel<SettingsTreeElement<T>
 	setChildren(children: readonly SettingsTreeNode<T>[]): void {
 		validateSettingsNodes(children);
 		super.setChildren(asNonCollapsibleSettingsTree(children));
-		this.refreshNavigationScope();
 		this.scheduleSearch();
 	}
 
 	setNodeChildren(parentId: string, children: readonly SettingsTreeNode<T>[]): void {
 		validateSettingsNodes(children);
 		super.setNodeChildren(parentId, asNonCollapsibleSettingsTree(children));
-		this.refreshNavigationScope();
 		this.scheduleSearch();
 	}
 
@@ -346,15 +348,6 @@ export class SettingsTreeModel<T> extends ObjectTreeModel<SettingsTreeElement<T>
 		if (targetId === this.navigationTargetId) return;
 		if (targetId !== undefined && !this.has(targetId)) throw new RangeError(`Unknown Settings navigation target '${targetId}'`);
 		this.navigationTargetId = targetId;
-		this.navigationScopeIds = targetId === undefined ? undefined : collectNavigationScopeIds(this.getNode(targetId)!);
-		this.refilter();
-	}
-
-	private refreshNavigationScope(): void {
-		if (this.navigationTargetId === undefined) return;
-		const target = this.getNode(this.navigationTargetId);
-		if (!target) return;
-		this.navigationScopeIds = collectNavigationScopeIds(target);
 		this.refilter();
 	}
 
@@ -376,28 +369,18 @@ export class SettingsTreeModel<T> extends ObjectTreeModel<SettingsTreeElement<T>
 	}
 
 	private filterNode(node: SettingsTreeElement<T>): boolean | TreeVisibility {
-		if (this.navigationScopeIds && !this.navigationScopeIds.has(node.id)) return false;
+		if (this.navigationTargetId !== undefined) {
+			// The target, its ancestors and its descendants share the shorter path.
+			// Use current tree locations so newly loaded rows are visible on the first pass.
+			const target = this.getNode(this.navigationTargetId)?.location;
+			const path = this.getNode(node.id)!.location;
+			if (!target || commonPrefixLength(target, path) < Math.min(target.length, path.length)) return false;
+		}
 		if (this.searchQuery.isEmpty) return TreeVisibility.Visible;
 		if (node.kind === 'group') return TreeVisibility.Recurse;
 		if (this.searchQuery.hasModifiedFilter && !this.isConfigured(node.id)) return false;
 		return this.searchQuery.matches(node) || (node.registeredSetting === true && this.semanticMatches.has(node.id));
 	}
-}
-
-function collectNavigationScopeIds<T>(target: ObjectTreeNode<SettingsTreeElement<T>>): ReadonlySet<string> {
-	const ids = new Set<string>();
-	let ancestor: ObjectTreeNode<SettingsTreeElement<T>> | undefined = target;
-	while (ancestor) {
-		if (ancestor.element === undefined) break;
-		ids.add(ancestor.element.id);
-		ancestor = ancestor.parent;
-	}
-	const visit = (node: ObjectTreeNode<SettingsTreeElement<T>>): void => {
-		ids.add(node.element.id);
-		for (const child of node.children) visit(child);
-	};
-	visit(target);
-	return ids;
 }
 
 function countVisibleItems<T>(node: ObjectTreeNode<SettingsTreeElement<T>>): number {

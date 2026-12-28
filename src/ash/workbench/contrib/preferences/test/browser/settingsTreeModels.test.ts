@@ -9,6 +9,23 @@ import { DefaultSettings } from '../../../../services/preferences/common/prefere
 import { createSettingsLayout, settingsRootNodes } from '../../browser/settingsLayout.js';
 import { SettingsTreeModel } from '../../browser/settingsTreeModels.js';
 
+test('Settings publishes newly loaded rows in the selected category in one change', () => {
+	using tree = new SettingsTreeModel<string>();
+	const group = (id: string) => ({ kind: 'group' as const, id, title: id, description: '' });
+	const item = (id: string) => ({ element: { kind: 'item' as const, id, title: id, description: '', value: id } });
+	tree.setChildren([{
+		element: group('root'),
+		children: [{ element: group('profile') }, item('sibling')],
+	}, { element: group('other') }]);
+	tree.setNavigationTarget('profile');
+	const changes: string[][] = [];
+	using listener = tree.onDidChange(() => changes.push(tree.visibleNodes.map(node => node.element.id)));
+	tree.setNodeChildren('profile', [item('name')]);
+	assert.deepEqual(changes, [['root', 'profile', 'name']]);
+	tree.setChildren([{ element: group('other') }, { element: group('profile'), children: [item('photo')] }]);
+	assert.deepEqual(changes.slice(1), [['profile', 'photo']]);
+});
+
 test('Settings search filters by the registered extension owner', () => {
 	const registry = new ConfigurationRegistry();
 	registry.registerConfiguration({

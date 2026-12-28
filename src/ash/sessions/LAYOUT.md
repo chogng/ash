@@ -276,7 +276,7 @@ focus and the lifetime of the contributed content.
 
 A custom view temporarily covers the workspace's conversation, editor, Auxiliary Bar, and Panel. The title bar retains its normal navigation behavior. Ordinary custom views use the independent grid leaf and can supply a sidebar container.
 
-Settings temporarily replaces the workspace list in SidebarPart. Its EditorPane opens in the active editor group. When the sidebar is hidden or cannot fit, the same navigation appears at the top of the Settings editor. The covering visit preserves the workspace's sidebar selection, visibility, widths, editor groups, and focused control. Back restores these without reopening the previous workspace or conversation. Settings is available in window history and is excluded from startup restoration and session working sets.
+Settings opens in the Workbench modal editor group. Its sidebar belongs to the dialog and moves above the content on narrow windows. The pane applies the requested category and search before the dialog opens. It creates controls for visited categories and for global search, then keeps their drafts until the editor closes. A preview can cover the pane without changing the workspace layout or closing Settings.
 
 Explicit session and chat open actions dismiss the active custom view. Reactive fallback opens driven by session or chat lifecycle changes preserve the custom view while reconciling the hidden Sessions grid.
 

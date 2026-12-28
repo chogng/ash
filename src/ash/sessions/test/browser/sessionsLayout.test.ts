@@ -4057,6 +4057,57 @@ suite('sessions browser component', () => {
 		await expect(page.locator('.ash-sessions-native-chat-welcome-heading:visible')).toHaveText('今天想做些什么？');
 	});
 
+	test('Settings opens with interruptible motion and honors the system motion preference', async () => {
+		const { page } = browserTests;
+		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
+		const dialog = page.locator('dialog.ash-modal-editor');
+		const profile = dialog.getByRole('heading', { name: 'Profile', level: 1, exact: true });
+		await accounts.focus();
+		for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+			await page.emulateMedia({ reducedMotion });
+			const reduced = reducedMotion === 'reduce';
+			await expect(page.locator('.ash-sessions-window')).toHaveClass(reduced ? /ash-reduce-motion/ : /ash-enable-motion/);
+			// Capture the first style change even when a slow test driver would miss the transition.
+			const opening = await dialog.evaluateHandle(element => {
+				const state = { firstFocus: null as EventTarget | null };
+				element.addEventListener('focusin', event => { state.firstFocus = event.target; }, { once: true });
+				const observer = new MutationObserver(() => {
+					if (!element.hasAttribute('open')) return;
+					observer.disconnect();
+					for (const animation of element.getAnimations({ subtree: true })) {
+						const effect = animation.effect as KeyframeEffect;
+						if (effect.target !== element) continue;
+						animation.pause();
+						animation.currentTime = Number(effect.getTiming().duration) / 2;
+					}
+				});
+				observer.observe(element, { attributes: true, attributeFilter: ['open'] });
+				return state;
+			});
+			await page.keyboard.press('ControlOrMeta+,');
+			await expect(profile).toBeFocused();
+			expect(await profile.evaluate((element, state) => element === state.firstFocus, opening)).toBe(true);
+			await opening.dispose();
+			const state = await dialog.evaluate(element => ({
+				opacity: Number(getComputedStyle(element).opacity),
+				backdrop: Number(getComputedStyle(element, '::backdrop').opacity),
+				transform: getComputedStyle(element).transform,
+			}));
+			if (reduced) {
+				expect(state).toEqual({ opacity: 1, backdrop: 1, transform: 'none' });
+			} else {
+				for (const opacity of [state.opacity, state.backdrop]) {
+					expect(opacity).toBeGreaterThan(0);
+					expect(opacity).toBeLessThan(1);
+				}
+				expect(state.transform).not.toBe('none');
+			}
+			await page.keyboard.press('Escape');
+			await expect(dialog).toBeHidden();
+			await expect(accounts).toBeFocused();
+		}
+	});
+
 	suite('Sessions settings components', () => {
 		setup(async function () {
 			const { page } = browserTests;
@@ -4254,6 +4305,7 @@ suite('sessions browser component', () => {
 			await page.setViewportSize({ width: 1186, height: 887 });
 			const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
 			await expect(dialog).toHaveAttribute('aria-modal', 'true');
+			await expect(dialog).toHaveCSS('transform', 'none');
 			expect(await dialog.evaluate(element => element.matches(':modal'))).toBe(true);
 			expect(await dialog.evaluate(element => getComputedStyle(element, '::backdrop').backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
 			const bounds = (await dialog.boundingBox())!;
@@ -4720,6 +4772,7 @@ suite('sessions browser component', () => {
 			await page.keyboard.press('ControlOrMeta+,');
 			await expect(settings.getByRole('heading', { name: '个人资料', level: 1, exact: true })).toBeFocused();
 			await expect(settings.getByRole('slider', { name: 'Token 活动' })).toBeVisible();
+			await expect(dialog).toHaveCSS('transform', 'none');
 			await expect(canvas).toBeVisible();
 			expect(await canvas.evaluate((element, original) => element === original, original)).toBe(true);
 			await page.mouse.move(0, 0);

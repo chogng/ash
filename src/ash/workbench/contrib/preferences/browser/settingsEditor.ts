@@ -236,9 +236,9 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 				await this.commands.executeCommand(CLOSE_EDITOR_COMMAND_ID);
 				return !this.isVisible();
 			};
-			this.sectionPages = createContributedSettingsSections(instantiation, resources, settingsContent, 'workbench', () => ({
+			this.sectionPages = createContributedSettingsSections(instantiation, resources, settingsContent, 'workbench', {
 				projectSettings: true, loadOnMount: true, closeSettings,
-			}));
+			});
 			for (const page of this.sectionPages) for (const id of page.settingIds ?? []) this.serviceSettingIds.add(id);
 			resources.add(settingsRenderer.registerPages(this.sectionPages));
 			for (const page of this.sectionPages) {

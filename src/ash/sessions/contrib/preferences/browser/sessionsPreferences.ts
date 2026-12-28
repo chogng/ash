@@ -1,5 +1,7 @@
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { Separator } from '../../../../base/common/actions.js';
+import { TaskQueue } from '../../../../base/common/async.js';
+import { groupByMap } from '../../../../base/common/collections.js';
 import { ScreenshotGlobalShortcutSetting } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
@@ -42,7 +44,7 @@ import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../.
 import { BrowserChatToolsSettingId, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
-import { createContributedSettingsSections, SettingsRenderer, type SettingsCompositionItem, type SettingsCompositionModel, type SettingsItemRevealRequest, type SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
+import { createContributedSettingsSections, SettingsRenderer, type SettingsCompositionItem, type SettingsCompositionModel, type SettingsItemRevealRequest, type SettingsPageRenderer, type SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MODELS_SETTINGS_SECTION } from '../../../../workbench/contrib/chat/common/constants.js';
 import { ChatToolsSettingsModel } from '../../../../workbench/contrib/chat/browser/chatToolsSettingsModel.js';
@@ -98,9 +100,9 @@ import { DefaultSettings } from '../../../../workbench/services/preferences/comm
 import type { ManagementFormField, ManagementFormModel, ManagementFormListRow } from '../../../../workbench/services/management/common/managementForms.js';
 import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../../workbench/contrib/preferences/browser/settingsLayout.js';
 import { IAiSettingsSearchService } from '../../../../workbench/services/aiSettingsSearch/common/aiSettingsSearch.js';
-import { registerSettingsSection, SettingsTreeModel, type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeNode, SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
+import { getSettingsSections, registerSettingsSection, SettingsTreeModel, type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeNode, SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
-import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
+import { getSettingsEditorOptions, IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { chatContentWidthHelp, chatContentWidthTitle } from '../../../../workbench/contrib/sessions/browser/chat/chatPresentation.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../../workbench/services/sessions/common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
@@ -192,17 +194,23 @@ export const ISessionsPreferences = createServiceIdentifier<SessionsPreferences>
 
 interface SettingsPage extends IDisposable {
 	focus(): void;
-	focusSearch(): void;
-	navigate(categoryId: string): void;
-	applyQuery(query: string, focus: boolean): void;
+	setOptions(options: IOpenSettingsOptions): void;
+	setVisible(visible: boolean): void;
 	canClose(): boolean | Promise<boolean>;
 	hasUnsavedChanges(): boolean;
+}
+
+function settingsSearchOptions(options: IOpenSettingsOptions) {
+	// Manage Models without a filter opens the catalog, leaving the global search idle.
+	if (options.sectionQuery !== undefined && !options.sectionQuery.trim()) return { query: '', focusSearch: false };
+	const query = options.sectionQuery ?? options.query;
+	return { query, focusSearch: options.focusSearch ?? query !== undefined };
 }
 
 class SessionsSettingsEditor extends EditorPane {
 	public readonly id = settingsEditorId;
 	public readonly showEditorTab = false;
-	private readonly mount = this._register(new MutableDisposable());
+	private readonly page = this._register(new MutableDisposable<SettingsPage>());
 	private toolbar!: HTMLElement;
 
 	constructor(
@@ -220,20 +228,33 @@ class SessionsSettingsEditor extends EditorPane {
 	}
 
 	async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
-		if (signal.aborted) return;
-		this.mount.clear();
-		this.mount.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar);
+		signal.throwIfAborted();
+		this.clearInput();
+	}
+
+	public setOptions(options: IOpenSettingsOptions): void {
+		if (this.page.value) {
+			this.page.value.setOptions(options);
+			return;
+		}
+		this.page.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar, options);
+		this.page.value.setVisible(this.isVisible());
+	}
+
+	override setVisible(visible: boolean): void {
+		super.setVisible(visible);
+		this.page.value?.setVisible(visible);
 	}
 
 	override getTitleControl(): HTMLElement { return this.toolbar; }
 
 	public confirmClose(): boolean | Promise<boolean> { return this.preferences.confirmClose(); }
 
-	clearInput(): void { this.mount.clear(); }
+	clearInput(): void { this.page.clear(); }
 
 	layout(_dimension: IDimension): void { }
 
-	override focus(): void { this.preferences.focus(); }
+	override focus(): void { this.page.value?.focus(); }
 }
 
 registerEditorPane({
@@ -279,11 +300,11 @@ for (const [section, title] of sessionSettingsActions) {
 	});
 }
 
-/** Routes Agent Window preferences and owns the settings page's contents. */
+/** Routes Agent Window preferences and coordinates close requests with the mounted pane. */
 export class SessionsPreferences extends Disposable {
-	private readonly page = this._register(new MutableDisposable<SettingsPage>());
+	private page: SettingsPage | undefined;
 	private readonly gitInstructions = this._register(new MutableDisposable<GitInstructionsSettings>());
-	private opening: Promise<void> | undefined;
+	private readonly editorRequests = new TaskQueue();
 	private confirming: Promise<boolean> | undefined;
 
 	constructor(
@@ -297,6 +318,7 @@ export class SessionsPreferences extends Disposable {
 		@ILanguagePackService private readonly languagePackService: ILanguagePackService,
 	) {
 		super();
+		this._register(toDisposable(() => this.editorRequests.clearPending()));
 		this._register(AccessibleViewRegistry.register({
 			type: AccessibleViewType.Help,
 			priority: 100,
@@ -347,69 +369,50 @@ export class SessionsPreferences extends Disposable {
 			await this.showEditor();
 			return;
 		}
-		const categoryId = validated.section;
-		const query = validated.query ?? (validated.revealSetting ? `@id:${validated.revealSetting.key}` : undefined);
-		const focusSearch = !validated.preserveFocus && (validated.focusSearch ?? query !== undefined);
 		const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
-		if (this.opening || !this.page.value || editors.activeEditor !== settingsInput) {
-			// Concurrent section and search requests share a single modal and its draft bindings.
-			this.opening ??= editors.openEditor(settingsInput, {
-				pinned: true, modal: { retainOnOpen: true, size: { width: 1024, height: 800 } },
-			}, 'modalGroup').finally(() => { this.opening = undefined; });
-			await this.opening;
-		}
-		const page = this.page.value;
-		if (!page) return;
-		if (categoryId) page.navigate(categoryId);
-		if (validated.sectionQuery !== undefined) {
-			const focus = !validated.preserveFocus && validated.focusSearch !== false;
-			if (validated.sectionQuery.trim()) page.applyQuery(validated.sectionQuery, focus);
-			else if (focus) page.focus();
-			return;
-		}
-		if (query !== undefined) page.applyQuery(query, focusSearch);
-		else if (focusSearch) page.focusSearch();
-		if (!validated.preserveFocus && !focusSearch && validated.focusSearch !== false) page.focus();
+		// Apply concurrent requests in order to one retained editor and its draft bindings.
+		return this.editorRequests.schedule(() => editors.openEditor(settingsInput, {
+			...getSettingsEditorOptions(validated),
+			modal: { retainOnOpen: true, size: { width: 1024, height: 800 } },
+		}, 'modalGroup'));
 	}
 
-	mountEditor(container: HTMLElement, toolbar: HTMLElement): IDisposable {
+	mountEditor(container: HTMLElement, toolbar: HTMLElement, options: IOpenSettingsOptions): SettingsPage {
 		const resources = new DisposableStore();
 		try {
-			const page = this.createPage(container, toolbar, resources);
-			this.page.value = page;
-			return toDisposable(() => {
-				if (this.page.value === page) this.page.clear();
-			});
+			const page = this.createPage(container, toolbar, resources, options);
+			this.page = page;
+			resources.add(toDisposable(() => {
+				if (this.page === page) this.page = undefined;
+			}));
+			return page;
 		} catch (error) {
 			resources.dispose();
 			throw error;
 		}
 	}
 
-	focus(): void {
-		this.page.value?.focus();
-	}
-
 	get hasUnsavedChanges(): boolean {
-		return this.page.value?.hasUnsavedChanges() ?? false;
+		return this.page?.hasUnsavedChanges() ?? false;
 	}
 
 	confirmClose(): boolean | Promise<boolean> {
 		// The editor and window shutdown can ask about the same draft together.
 		if (this.confirming) return this.confirming;
-		const allowed = this.page.value?.canClose() ?? true;
+		const allowed = this.page?.canClose() ?? true;
 		if (typeof allowed === 'boolean') return allowed;
 		return this.confirming = allowed.finally(() => { this.confirming = undefined; });
 	}
 
-	public async close(): Promise<boolean> {
-		if (this.opening) await this.opening;
-		if (!this.page.value) return true;
-		const editor = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorPart));
-		return editor.closeEditor(settingsInput);
+	public close(): Promise<boolean> {
+		return this.editorRequests.schedule(() => {
+			if (!this.page) return true;
+			const editor = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorPart));
+			return editor.closeEditor(settingsInput);
+		});
 	}
 
-	private createPage(container: HTMLElement, editorToolbar: HTMLElement, resources: DisposableStore): SettingsPage {
+	private createPage(container: HTMLElement, editorToolbar: HTMLElement, resources: DisposableStore, options: IOpenSettingsOptions): SettingsPage {
 		const ownerDocument = container.ownerDocument;
 		const content = h(ownerDocument, 'section', { attributes: { 'aria-label': settingsTitle(), tabindex: '-1' } });
 		content.className = 'ash-sessions-settings';
@@ -543,7 +546,7 @@ export class SessionsPreferences extends Disposable {
 		// Failed drafts belong to the window so users can reopen Settings to correct them.
 		const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
 		contentServices.registerInstance(IGitInstructionsSettings, gitInstructions);
-		contentServices.registerInstance(ISettingsAccounts, resources.add(contentServices.createInstance(AccountSettings)));
+		contentServices.registerSingleton(ISettingsAccounts, () => contentServices.createInstance(AccountSettings));
 		const openSettingsResource = (resource: URI): Promise<void> => {
 			const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
 			return handoff(async () => {
@@ -551,11 +554,19 @@ export class SessionsPreferences extends Disposable {
 				await editors.openEditor({ resource });
 			}, false);
 		};
-		const contributed = createContributedSettingsSections(contentServices, resources, list, 'sessions', section => {
-			const categoryId = section.id === 'chat.codeReview' ? 'code-review'
+		const contributions = groupByMap(getSettingsSections('sessions', contentServices), section =>
+			section.id === 'chat.codeReview' ? 'code-review'
 				: section.categoryId === 'editor-suggestions' ? 'code'
-					: section.categoryId === 'voice-input' ? 'dictation' : section.categoryId;
-			return {
+					: section.categoryId === 'voice-input' ? 'dictation' : section.categoryId);
+		const pages = new Map<string, readonly SettingsPageRenderer[]>();
+		// Keep visited forms and their drafts until the editor closes. Search also needs unvisited categories.
+		const categoryContents = (index: number): readonly SettingsPageRenderer[] => {
+			const categoryId = categories[index].id;
+			const sections = contributions.get(categoryId);
+			if (!sections) return [];
+			const existing = pages.get(categoryId);
+			if (existing) return existing;
+			const contents = createContributedSettingsSections(contentServices, resources, list, 'sessions', {
 				categoryId,
 				compactSelectIndicator: settingOptions.compactSelectIndicator,
 				openResource: openSettingsResource,
@@ -570,17 +581,25 @@ export class SessionsPreferences extends Disposable {
 					navigate(request.sectionId);
 					if (!tree.revealItem(request.itemId)) notifications.warn(request.unavailableMessage);
 				},
-			};
-		});
-		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
+			}, sections);
+			resources.add(renderer.registerPages(contents));
+			pages.set(categoryId, contents);
+			for (const page of contents) {
+				resources.add(page.onDidChange(() => render(index)));
+				if (page.onDidRequestReveal) resources.add(page.onDidRequestReveal(id => {
+					navigate(categoryId);
+					if (id !== undefined) tree.revealItem(id);
+				}));
+			}
+			return contents;
+		};
 		const openWidthEditor = () => { void handoff(this.adjustChatContentWidth, false); };
 		const readSections = () => this.sections(openWidthEditor).map(section => ({
 			...section,
-			categories: section.categories.filter(category => category.settings.length || category.settingGroups?.length || categoryContents(category).length),
+			categories: section.categories.filter(category => category.settings.length || category.settingGroups?.length || contributions.has(category.id)),
 		})).filter(section => section.categories.length);
 		const sections = readSections();
 		const categories = sections.flatMap(section => section.categories);
-		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
 			const target = id === 'chat-appearance' ? 'appearance'
 				: id === 'code-intelligence' ? 'code'
@@ -589,7 +608,9 @@ export class SessionsPreferences extends Disposable {
 			const index = categories.findIndex(category => category.id === target);
 			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};
-		let activeCategory = categoryIndex('profile');
+		let activeCategory = categoryIndex(options.section ?? 'profile');
+		let searchOptions = settingsSearchOptions(options);
+		searchInput.value = searchOptions.query ?? '';
 		const updateScrolledHeader = (): void => {
 			const hasToolbarControls = [...editorToolbar.children].some(child => child !== scrolledTitle && !(child as HTMLElement).hidden);
 			const hasStickySearch = Boolean(pageContent.querySelector('.is-navigation-target .ash-settings-heading-search:not([hidden])'));
@@ -606,6 +627,15 @@ export class SessionsPreferences extends Disposable {
 			}
 			return this.configurationService.inspect(id).userLocalValue !== undefined;
 		}, this.instantiationService.getOptional(IAiSettingsSearchService)));
+		const categoryNode = (category: SettingsCategory, children?: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[]): SettingsTreeNode<ISetting | SettingsSectionReference> => ({
+			element: { kind: 'group', id: `sessions.category.${category.id}`, title: category.title, description: '' },
+			children,
+		});
+		treeModel.setQuery(searchInput.value);
+		if (!treeModel.isSearching) {
+			treeModel.setChildren(categories.map(category => categoryNode(category)));
+			treeModel.setNavigationTarget(`sessions.category.${categories[activeCategory].id}`);
+		}
 		const tree = resources.add(renderer.createTree(list, {
 			model: treeModel,
 			rootClassName: 'ash-sessions-settings-content-tree',
@@ -647,9 +677,10 @@ export class SessionsPreferences extends Disposable {
 				if (event.keys.has(AgentWindowModeContext.key)) updateIcon();
 			}));
 		}
-		const categoryChildren = (category: SettingsCategory, query: SettingsSearchQuery): readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] => {
+		const categoryChildren = (index: number, query: SettingsSearchQuery): readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] => {
+			const category = categories[index];
 			const id = `sessions.category.${category.id}`;
-			const contents = categoryContents(category);
+			const contents = categoryContents(index);
 			const controlled = new Set(contents.flatMap(page => page.settingIds ?? []));
 			const categoryNodes = contents.flatMap(content => content.getNodes(query));
 			return groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
@@ -678,36 +709,53 @@ export class SessionsPreferences extends Disposable {
 			updateResults();
 			updateScrolledHeader();
 		}));
+		let visible = false;
+		const pendingUpdates = new Set<number>();
+		const updateSectionVisibility = () => renderer.updatePageVisibility(treeModel, visible,
+			page => treeModel.isSearching || page.categoryId === categories[activeCategory].id);
+		const setVisible = (value: boolean): void => {
+			if (visible === value) return;
+			visible = value;
+			updateSectionVisibility();
+			if (visible) for (const index of pendingUpdates) render(index);
+		};
 		const render = (changedIndex?: number): void => {
 			const query = new SettingsSearchQuery(searchInput.value);
-			const target = query.isEmpty ? `sessions.category.${categories[activeCategory].id}` : undefined;
-			// A local change (such as typing in the shortcuts list) leaves the
-			// other categories and the navigation target intact.
-			const local = changedIndex === activeCategory && target !== undefined && treeModel.navigationTarget === target;
-			if (local) {
-				treeModel.setNodeChildren(target, categoryChildren(categories[activeCategory], query));
-			} else {
-				treeModel.setChildren(categories.map(category => ({
-					element: { kind: 'group', id: `sessions.category.${category.id}`, title: category.title, description: '' },
-					children: categoryChildren(category, query),
-				})));
+			// Scope the tree before populating it, including when entering or leaving search.
+			// Hidden pages are refreshed on their next visit.
+			if (changedIndex !== undefined) {
+				// A covered catalog may expose no rows while suspended. Keep its controls
+				// mounted until it resumes so the preview can restore the original focus.
+				if (!visible) {
+					pendingUpdates.add(changedIndex);
+					return;
+				}
+				pendingUpdates.delete(changedIndex);
+				if (query.isEmpty && changedIndex !== activeCategory) return;
+				treeModel.setNodeChildren(`sessions.category.${categories[changedIndex].id}`, categoryChildren(changedIndex, query));
+			} else if (query.isEmpty) {
+				const target = `sessions.category.${categories[activeCategory].id}`;
 				tree.setNavigationTarget(target);
 				treeModel.setQuery(query);
+				treeModel.setNodeChildren(target, categoryChildren(activeCategory, query));
+			} else {
+				treeModel.setQuery(query);
+				tree.setNavigationTarget(undefined);
+				treeModel.setChildren(categories.map((category, index) => categoryNode(category, categoryChildren(index, query))));
 			}
-			const activePages = categoryContents(categories[activeCategory]);
-			renderer.updatePageVisibility(treeModel, content.isConnected, page => !query.isEmpty || activePages.includes(page));
-			for (const page of contributed) {
-				page.setEditorToolbarHost(query.isEmpty && activePages.includes(page) ? editorToolbar : undefined);
+			const category = categories[activeCategory];
+			if (visible) updateSectionVisibility();
+			for (const [id, contents] of pages) {
+				for (const page of contents) page.setEditorToolbarHost(query.isEmpty && id === category.id ? editorToolbar : undefined);
 			}
 			const pageTitle = updateResults();
 			// The scrollable observes content size changes. Local input needs neither
 			// a navigation update nor a synchronous layout read.
-			if (local) {
+			if (changedIndex !== undefined) {
 				updateScrolledHeader();
 				return;
 			}
 			heading.textContent = pageTitle;
-			const category = categories[activeCategory];
 			const parentId = query.isEmpty ? category.parentId : undefined;
 			if (parentId) {
 				const parentTitle = buttons.get(parentId)!.label;
@@ -724,23 +772,12 @@ export class SessionsPreferences extends Disposable {
 				const isCurrent = query.isEmpty && id === (parentId ?? category.id);
 				button.toggleClassName('is-current', isCurrent);
 				if (isCurrent) {
-					if (!button.element.hasAttribute('aria-current')) navigationScrollable.reveal(button.element);
+					if (visible && !button.element.hasAttribute('aria-current')) navigationScrollable.reveal(button.element);
 					button.element.setAttribute('aria-current', 'page');
 				} else button.element.removeAttribute('aria-current');
 			}
-			pageScrollable.layout();
+			if (visible) pageScrollable.layout();
 		};
-		for (const [index, category] of categories.entries()) {
-			for (const content of categoryContents(category)) {
-				resources.add(content.onDidChange(() => render(index)));
-				if (content.onDidRequestReveal) resources.add(content.onDidRequestReveal(id => {
-					activeCategory = index;
-					searchInput.value = '';
-					render();
-					if (id !== undefined) tree.revealItem(id);
-				}));
-			}
-		}
 		resources.add(onDidChangeLanguage(() => {
 			content.setAttribute('aria-label', settingsTitle());
 			navigation.setAttribute('aria-label', settingsCategories());
@@ -765,9 +802,9 @@ export class SessionsPreferences extends Disposable {
 		resources.add(this.configurationService.onDidChangeConfiguration(() => {
 			if (new SettingsSearchQuery(searchInput.value).hasModifiedFilter) render();
 		}));
-		const navigate = (categoryId: string): void => {
+		const navigate = (categoryId: string, query = ''): void => {
 			activeCategory = categoryIndex(categoryId);
-			if (searchInput.value) searchInput.value = '';
+			if (searchInput.value !== query) searchInput.value = query;
 			else render();
 			pageScrollable.scrollTo(0, 0);
 			pageScrollTop = 0;
@@ -809,11 +846,10 @@ export class SessionsPreferences extends Disposable {
 			render();
 			pageScrollable.scrollTo(0, 0);
 		}));
-		const applyQuery = (query: string, focus: boolean): void => {
-			searchInput.value = query;
-			if (focus) searchInput.focus();
-		};
 		render();
+		const focusTarget = () => searchOptions.focusSearch ? searchInput.inputElement : heading.hidden ? content : heading;
+		// Let showModal focus the requested control without first focusing the whole region.
+		if (!options.preserveFocus) focusTarget().autofocus = true;
 		const hint = this.accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.SessionsSettings);
 		if (hint) {
 			heading.setAttribute('aria-description', hint);
@@ -832,16 +868,17 @@ export class SessionsPreferences extends Disposable {
 		for (const element of [content, editorToolbar]) resources.add(this.contextKeys.createScoped(element)).createKey('sessionsSettingsFocused', true);
 		return Object.assign(toDisposable(() => {
 			contextView.hide();
-			for (const page of contributed) page.setEditorToolbarHost(undefined);
-			renderer.updatePageVisibility(treeModel, false);
+			for (const contents of pages.values()) for (const page of contents) page.setEditorToolbarHost(undefined);
+			setVisible(false);
 			resources.dispose();
 		}), {
-			focus: () => {
-				(heading.hidden ? content : heading).focus({ preventScroll: true });
+			setVisible,
+			focus: () => focusTarget().focus({ preventScroll: true }),
+			setOptions: (request: IOpenSettingsOptions) => {
+				searchOptions = settingsSearchOptions(request);
+				if (request.section) navigate(request.section, searchOptions.query);
+				else if (searchOptions.query !== undefined) searchInput.value = searchOptions.query;
 			},
-			focusSearch: () => searchInput.focus(),
-			navigate,
-			applyQuery,
 			canClose: () => renderer.confirmClose(),
 			hasUnsavedChanges: () => renderer.hasUnsavedChanges,
 		});
@@ -965,7 +1002,8 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [defaults.get(SessionsConfiguration.reduceMotion)],
 		}];
-		const startupWindow = isNative ? defaults.all.find(setting => setting.id === STARTUP_WINDOW_SETTING) : undefined;
+		const registeredSettings = defaults.all;
+		const startupWindow = isNative ? registeredSettings.find(setting => setting.id === STARTUP_WINDOW_SETTING) : undefined;
 		const generalSettings: readonly ISetting[] = [
 			...isNative && (isWindows || isMacintosh) ? [{ ...defaults.get(RUN_ON_STARTUP_SETTING), hideDescription: true }] : [],
 			...startupWindow?.valueType === 'select' ? [{
@@ -974,7 +1012,7 @@ export class SessionsPreferences extends Disposable {
 				options: startupWindow.options.map(option => ({ ...option, icon: option.value === 'ide' ? Lxicon.ideWindow : Lxicon.agentWindow })),
 				hideDescription: true,
 			}] : [],
-			...defaults.all.filter(setting => setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
+			...registeredSettings.filter(setting => setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
 			...isNative ? [{ ...defaults.get(ScreenshotGlobalShortcutSetting), hideDescription: true }] : [],
 			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
@@ -989,13 +1027,12 @@ export class SessionsPreferences extends Disposable {
 			ChatConfiguration.NotifyWindowOnResponseReceived,
 			'sessions.showApplicationBadge',
 		];
-		const registeredSettings = defaults.all;
 		const notificationSettings = notificationSettingIds.flatMap(id => registeredSettings.filter(setting => setting.id === id));
 		const designSettings: readonly ISetting[] = [
 			CanvasConfiguration.usePointerCursor,
 			AccessibilityVerbositySettingId.DesignCanvas
 		].map(id => defaults.get(id));
-		const localLinks = defaults.all.find(setting => setting.id === BrowserOpenLocalhostLinksSettingId);
+		const localLinks = registeredSettings.find(setting => setting.id === BrowserOpenLocalhostLinksSettingId);
 		if (localLinks && localLinks.valueType !== 'boolean') throw new TypeError('Local link configuration must be boolean');
 		// Keep the existing routing preference; only the Agent Window presents it as a destination selector.
 		const localDestination: ISelectSetting | undefined = localLinks && {
@@ -1019,7 +1056,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings, settingGroups: notificationGroups },
-				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
+				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: registeredSettings.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
 		}, {
 			title: localize('sessions.settings.section.assistant', 'Assistant'),
@@ -1048,9 +1085,9 @@ export class SessionsPreferences extends Disposable {
 				{
 					id: 'browser', title: localize('sessions.settings.browser', 'Browser'), icon: Lxicon.global,
 					settings: [
-						...defaults.all.filter(setting => setting.id === BrowserOpenLinksSettingId || setting.id === BrowserDownloadAskSetting || !isNative && setting.id === BrowserDownloadDirectorySetting),
+						...registeredSettings.filter(setting => setting.id === BrowserOpenLinksSettingId || setting.id === BrowserDownloadAskSetting || !isNative && setting.id === BrowserDownloadDirectorySetting),
 						...localDestination ? [localDestination] : [],
-						...defaults.all.filter(setting => setting.id === 'workbench.browser.autoReloadOnFileChange'
+						...registeredSettings.filter(setting => setting.id === 'workbench.browser.autoReloadOnFileChange'
 							|| setting.id === 'workbench.browser.autoReloadLocalhostOnFileChange')],
 				},
 				{ id: 'code', title: codeTitle.value, icon: Lxicon.code, settings: [], settingGroups: codeGroups },
@@ -1060,7 +1097,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{
 					id: 'code-review', title: localize('sessions.settings.codeReview', 'Code Review'),
-					settings: defaults.all.filter(setting => setting.id === COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING),
+					settings: registeredSettings.filter(setting => setting.id === COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING),
 				},
 				{
 					id: 'github', title: localize('sessions.settings.codexCloudReview', 'Codex PR cloud review'), icon: Lxicon.global,
@@ -1069,9 +1106,9 @@ export class SessionsPreferences extends Disposable {
 				{
 					id: 'git', title: 'Git', icon: Lxicon.sourceControl,
 					settings: [
-						...defaults.all.filter(setting => setting.id === 'git.branchPrefix'),
+						...registeredSettings.filter(setting => setting.id === 'git.branchPrefix'),
 						defaults.get(gitHubPullRequestMergeMethod),
-						...defaults.all.filter(setting => setting.id === 'git.alwaysPushWithLease'),
+						...registeredSettings.filter(setting => setting.id === 'git.alwaysPushWithLease'),
 						defaults.get(gitHubPullRequestDraft),
 					],
 				},

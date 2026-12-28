@@ -18,7 +18,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { EditorOpenOptions } from '../../../services/editor/common/editorService.js';
 import { type EditorGroupOptions, EditorOpenSupersededError } from './editorGroupView.js';
-import { applyEditorOpenOptions, EditorPane, type EditorPaneCreationOptions } from './editorPane.js';
+import { EditorPane, type EditorPaneCreationOptions, restoreEditorViewState } from './editorPane.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IEditorPaneDescriptor } from '../../editor.js';
@@ -210,12 +210,14 @@ export class ModalEditorPart extends Disposable {
 
 	private async doOpenEditor(input: IResourceEditorInput, descriptor: IEditorPaneDescriptor, openOptions: EditorOpenOptions, sequence: number): Promise<IEditorPane> {
 		if (this.currentEntry && this.isSameEditor(this.currentEntry.input, input) && this.currentEntry.pane.id === descriptor.id) {
-			this.currentEntry.input = input;
-			this.currentEntry.openOptions = openOptions;
-			this.updateTitle(input);
-			this.show(openOptions);
-			applyEditorOpenOptions(this.currentEntry.pane, openOptions);
-			return this.currentEntry.pane;
+			const entry = this.currentEntry;
+			entry.pane.setOptions?.(openOptions);
+			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
+			entry.input = input;
+			entry.openOptions = openOptions;
+			this.show(entry);
+			restoreEditorViewState(entry.pane, openOptions);
+			return entry.pane;
 		}
 
 		const created = descriptor.create({ ...this.options.paneCreationOptions, input });
@@ -231,6 +233,8 @@ export class ModalEditorPart extends Disposable {
 			const signal = instance.create();
 			instance.setVisible(false);
 			await pane.setInput(input, signal);
+			// Resolve the requested content and focus target before the native dialog opens.
+			if (!signal.aborted && sequence === this.openSequence) pane.setOptions?.(openOptions);
 		} catch (error) {
 			this.pending.deleteAndDispose(sequence);
 			if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
@@ -243,7 +247,7 @@ export class ModalEditorPart extends Disposable {
 		const committed = this.pending.deleteAndLeak(sequence);
 		if (!committed) throw new EditorOpenSupersededError(input);
 		this.present(committed);
-		applyEditorOpenOptions(pane, openOptions);
+		restoreEditorViewState(pane, openOptions);
 		return pane;
 	}
 
@@ -254,8 +258,7 @@ export class ModalEditorPart extends Disposable {
 			if (!this.retainOnOpen || this.isSameEditor(current.input, entry.input)) this.stack.deleteAndDispose(this.stack.size - 1);
 		}
 		this.stack.set(this.stack.size, entry);
-		this.updateTitle(entry.input);
-		this.show(entry.openOptions);
+		this.show(entry);
 	}
 
 	public closeEditor(input: IResourceEditorInput, restorePreviousFocus = true, discards?: EditorCloseDiscards): boolean {
@@ -272,10 +275,10 @@ export class ModalEditorPart extends Disposable {
 		this.stack.deleteAndDispose(this.stack.size - 1);
 		const previous = this.currentEntry;
 		if (previous) {
-			this.updateTitle(previous.input);
-			this.show({ ...previous.openOptions, preserveFocus: true });
+			this.show(previous, true);
 			if (restorePreviousFocus && !restoreFocus(previous.focusToRestore)) this.focusEditorContent();
 		} else {
+			delete this.domNode.dataset.editorPaneId;
 			this.titleDomNode.textContent = '';
 		}
 		return true;
@@ -323,8 +326,11 @@ export class ModalEditorPart extends Disposable {
 		if (input) this.requestCloseEmitter.fire(input);
 	}
 
-	private show(openOptions: EditorOpenOptions): void {
-		const size = openOptions.modal?.size;
+	private show(active: ModalEditorPaneInstance, preserveFocus = active.openOptions.preserveFocus): void {
+		// Identify the active pane independently of changes inside its title controls and content.
+		if (this.domNode.dataset.editorPaneId !== active.pane.id) this.domNode.dataset.editorPaneId = active.pane.id;
+		this.updateTitle(active.input);
+		const size = active.openOptions.modal?.size;
 		this.domNode.classList.toggle('custom-size', size !== undefined);
 		if (size) {
 			this.domNode.style.setProperty('--ash-modalEditor-width', `${size.width}px`);
@@ -334,6 +340,9 @@ export class ModalEditorPart extends Disposable {
 			this.domNode.style.removeProperty('--ash-modalEditor-width');
 			this.domNode.style.removeProperty('--ash-modalEditor-height');
 		}
+		// Include the resolved pane in the native dialog's first layout and focus pass.
+		const reveal = active.domNode.hidden;
+		if (reveal) active.setVisible(true);
 		if (!this.visible) {
 			const activeElement = this.domNode.ownerDocument.activeElement;
 			this.focusToRestore = isHTMLElement(activeElement) ? activeElement : undefined;
@@ -343,20 +352,18 @@ export class ModalEditorPart extends Disposable {
 			this.dragSuspension.value = suspendWindowDrag(this.domNode.ownerDocument);
 			this.visibilityEmitter.fire(true);
 		}
-		const active = this.currentEntry;
-		if (active?.domNode.hidden) {
-			// A replacement starts hidden even when the modal itself is already open.
-			active.setVisible(true);
-			active.pane.layout(this.dimension);
-		}
-		if (!openOptions.preserveFocus) this.focusEditorContent();
+		if (active !== this.currentEntry) return;
+		if (reveal) active.pane.layout(this.dimension);
+		if (!preserveFocus) this.focusEditorContent();
 	}
 
 	private updateTitle(input: IResourceEditorInput): void {
 		this.titleListener.clear();
 		const pane = this.activePane;
 		const titleControl = pane instanceof EditorPane ? pane.getTitleControl() : undefined;
-		this.titleControlDomNode.replaceChildren(...(titleControl ? [titleControl] : []));
+		if (this.titleControlDomNode.firstElementChild !== (titleControl ?? null)) {
+			this.titleControlDomNode.replaceChildren(...(titleControl ? [titleControl] : []));
+		}
 		const updateActions = () => {
 			this.toolbar?.setActions(pane instanceof EditorPane ? pane.getActions() : [], pane instanceof EditorPane ? pane.getSecondaryActions() : []);
 		};

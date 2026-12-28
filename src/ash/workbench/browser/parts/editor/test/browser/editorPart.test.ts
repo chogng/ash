@@ -4379,6 +4379,43 @@ test('EditorPart tracks MRU editors and reopens with another pane', async () => 
 	dom.window.close();
 });
 
+test('a modal applies options before focus and preserves a retained pane if preview options fail', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using browserOwner = toDisposable(() => dom.window.close());
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
+	const document = dom.window.document;
+	using registry = new EditorPaneRegistry();
+	const calls: string[] = [];
+	class Page extends TestEditorPane {
+		setOptions(): void {
+			assert.ok(this.inputSignal);
+			calls.push('options');
+		}
+		override setVisible(visible: boolean): void {
+			if (visible) calls.push('visible');
+			super.setVisible(visible);
+		}
+		override focus(): void { calls.push('focus'); }
+	}
+	const page = new Page('test.page');
+	const failed = new class extends Page {
+		override setOptions(): void { throw new Error('Invalid options'); }
+	}('test.failed');
+	using pages = registry.registerEditorPane(descriptor(page.id, '.page', () => page));
+	using failures = registry.registerEditorPane(descriptor(failed.id, '.failed', () => failed));
+	using editor = createEditorPart(document.body, { registry });
+	const resource = input('/settings.page');
+	const options = { modal: { retainOnOpen: true } };
+	await editor.openEditor(resource, options, 'modalGroup');
+	await editor.openEditor(resource, options, 'modalGroup');
+	assert.deepEqual(calls, ['options', 'visible', 'focus', 'options', 'focus']);
+	await assert.rejects(editor.openEditor(input('/replacement.failed'), { ignoreError: true }, 'modalGroup'), /Invalid options/);
+	assert.equal(failed.disposed, true);
+	assert.equal(editor.activePane, page);
+	assert.equal(page.disposed, false);
+	assert.equal(document.querySelectorAll('dialog[open] .ash-modal-editor-pane-host').length, 1);
+});
+
 test('a modal preview restores the retained page, title controls, size and focus without reopening the dialog', async () => {
 	const dom = new JSDOM('<!doctype html><body><button>Workspace</button></body>');
 	using browserOwner = toDisposable(() => dom.window.close());
@@ -4408,10 +4445,14 @@ test('a modal preview restores the retained page, title controls, size and focus
 	workspace.focus();
 	await editor.openEditor(settings, options, 'modalGroup');
 	const dialog = document.querySelector('dialog')!;
+	assert.equal(dialog.dataset.editorPaneId, page.id);
 	assert.equal(dialog.querySelector('.ash-modal-editor-close')?.getAttribute('role'), 'toolbar');
 	page.toolbar.focus();
+	await editor.openEditor(settings, { ...options, preserveFocus: true }, 'modalGroup');
+	assert.equal(document.activeElement, page.toolbar, 'reapplying options keeps the same title control mounted');
 	page.toolbar.blur(); // A pending action disables its trigger before the preview opens.
 	const first = await editor.openEditor(preview, {}, 'modalGroup') as TestEditorPane;
+	assert.equal(dialog.dataset.editorPaneId, first.id);
 	assert.deepEqual(editor.modalEditors, [preview, settings]);
 	assert.equal(page.visibilities.at(-1), false);
 	assert.equal(page.disposed, false);
@@ -4422,6 +4463,7 @@ test('a modal preview restores the retained page, title controls, size and focus
 	assert.deepEqual(editor.modalEditors, [edit, settings]);
 	assert.equal(await editor.closeEditor(edit), true);
 	assert.equal(editor.activePane, page);
+	assert.equal(dialog.dataset.editorPaneId, page.id);
 	assert.equal(page.visibilities.at(-1), true);
 	assert.equal(document.activeElement, page.toolbar);
 	assert.equal(dialog.style.getPropertyValue('--ash-modalEditor-width'), '1024px');
@@ -4435,6 +4477,7 @@ test('a modal preview restores the retained page, title controls, size and focus
 	assert.deepEqual(closed, ['test.preview', 'test.preview', 'test.preview']);
 	assert.equal(page.disposed, true);
 	assert.equal(dialog.querySelector('.ash-modal-editor-pane-host'), null);
+	assert.equal(dialog.dataset.editorPaneId, undefined);
 });
 
 test('closing a modal page with an open preview checks both panes before disposing either', async () => {

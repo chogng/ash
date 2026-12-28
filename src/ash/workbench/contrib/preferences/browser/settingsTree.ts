@@ -115,7 +115,9 @@ export class SettingsTree<T> extends Disposable {
 		this.element = h(container.ownerDocument, 'div');
 		this.element.className = `ash-settings-tree ${options.rootClassName}`;
 		container.append(this.element);
-		this._register(options.model.onDidChange(() => this.render()));
+		this._register(options.model.onDidChange(event => this.render(
+			event.kind === 'structure' && event.node ? settingsRootId(event.node) : undefined,
+		)));
 		this._register(toDisposable(() => {
 			for (const rendered of this.rendered.values()) this.disposeRenderedNode(rendered);
 			this.rendered.clear();
@@ -158,11 +160,18 @@ export class SettingsTree<T> extends Disposable {
 		this.model.setQuery(query);
 	}
 
-	private render(): void {
+	private render(changedRoot?: string): void {
 		const document = this.element.ownerDocument;
 		const focused = document.activeElement;
 		const hadFocus = this.element.contains(focused);
-		const children = this.options.model.visibleChildren.map((node) => this.renderNode(node));
+		const children = this.options.model.visibleChildren.map(node => {
+			// A service can finish loading during search. Only its category needs new controls.
+			if (changedRoot && node.element.id !== changedRoot) {
+				const existing = this.rendered.get(node.element.id);
+				if (existing?.element.parentElement === this.element) return existing.element;
+			}
+			return this.renderNode(node);
+		});
 		reconcileSettingsChildren(this.element, children);
 		for (const [id, rendered] of this.rendered) {
 			if (this.options.model.has(id)) continue;
@@ -581,13 +590,12 @@ export function createContributedSettingsSections(
 	owner: DisposableStore,
 	container: HTMLElement,
 	host: SettingsHost,
-	place?: (section: SettingsSectionContribution) => SettingsSectionPlacement,
+	placement: SettingsSectionPlacement,
+	sections = getSettingsSections(host, instantiation),
 ): readonly SettingsPageRenderer[] {
 	const resources = new DisposableStore();
 	try {
-		const renderers = getSettingsSections(host)
-			.filter(section => !section.isAvailable || instantiation.invokeFunction(section.isAvailable))
-			.map(section => createContributedSettingsSection(instantiation, resources, container, host, section, place?.(section)));
+		const renderers = sections.map(section => createContributedSettingsSection(instantiation, resources, container, host, section, placement));
 		owner.add(resources);
 		return renderers;
 	} catch (error) {

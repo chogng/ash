@@ -249,6 +249,16 @@ export function validateSettingsEditorOptions(options: IOpenSettingsOptions = {}
 	return options;
 }
 
+/** Both graphical hosts reveal settings by ID and leave focus alone when search focus is disabled. */
+export function getSettingsEditorOptions(options: IOpenSettingsOptions): IOpenSettingsOptions {
+	return {
+		...options,
+		...options.revealSetting && options.query === undefined ? { query: `@id:${options.revealSetting.key}` } : {},
+		pinned: true,
+		preserveFocus: options.preserveFocus ?? options.focusSearch === false,
+	};
+}
+
 /** Initial filter for the graphical Keyboard Shortcuts editor. */
 export interface IOpenKeybindingsEditorOptions {
 	readonly query?: string;

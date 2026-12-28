@@ -29,6 +29,11 @@ import type { MenuId } from '../../../../platform/actions/common/actions.js';
 /** Applies pane options after the host has attached its resolved input. */
 export function applyEditorOpenOptions(pane: IEditorPane, options: EditorOpenOptions): void {
 	pane.setOptions?.(options);
+	restoreEditorViewState(pane, options);
+}
+
+/** Restore scroll and selection only once the pane has a viewport. */
+export function restoreEditorViewState(pane: IEditorPane, options: EditorOpenOptions): void {
 	if (options.viewState && isEditorPaneWithViewState(pane)) { pane.restoreViewState(options.viewState); }
 	if (!options.selection) return;
 	if (isEditorPaneWithSelection(pane)) {

@@ -95,6 +95,8 @@ export function createProfileSettings(instantiation: IInstantiationService, cont
 		];
 	};
 	let rows = items();
-	resources.add(onDidChangeLanguage(() => { rows = items(); }));
-	return Object.assign(resources, { onDidChange: Event.None, getItems: () => rows });
+	return Object.assign(resources, {
+		onDidChange: Event.map(onDidChangeLanguage, () => { rows = items(); }),
+		getItems: () => rows,
+	});
 }

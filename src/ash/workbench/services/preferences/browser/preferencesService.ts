@@ -14,7 +14,7 @@ import { localize } from '../../../../nls.js';
 import { IEditorGroupsService } from '../../editor/common/editorGroupsService.js';
 import { IEditorService, type EditorOpenTarget } from '../../editor/common/editorService.js';
 import { IFileTextModelService } from '../../textmodelResolver/common/textModelResourceService.js';
-import { validateSettingsEditorOptions, type IOpenSettingsOptions, type IOpenKeybindingsEditorOptions, type IKeybindingsEditorPane, type IPreferencesService } from '../common/preferences.js';
+import { getSettingsEditorOptions, validateSettingsEditorOptions, type IOpenSettingsOptions, type IOpenKeybindingsEditorOptions, type IKeybindingsEditorPane, type IPreferencesService } from '../common/preferences.js';
 import { SettingsEditorInput, createUserSettingsEditorInput } from '../common/settingsEditorInput.js';
 import { createKeybindingsJsonEditorInput, isKeybindingsEditorInput, KeybindingsEditorInput } from './keybindingsEditorInput.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -58,13 +58,8 @@ export class PreferencesService extends Disposable implements IPreferencesServic
 			await this.openSettingsJson(validated);
 			return;
 		}
-		const opening = validated.revealSetting && validated.query === undefined
-			? { ...validated, query: `@id:${validated.revealSetting.key}` }
-			: validated;
 		await this.editorService.openEditor(this.settingsEditorInput, {
-			...opening,
-			pinned: true,
-			preserveFocus: validated.preserveFocus ?? validated.focusSearch === false,
+			...getSettingsEditorOptions(validated),
 			ignoreError: true,
 		}, this.getEditorTarget(validated, true));
 	}

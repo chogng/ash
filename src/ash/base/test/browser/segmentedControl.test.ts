@@ -12,6 +12,25 @@ import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 suite('SegmentedControl contract', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('unchanged labels do not remeasure content-sized segments', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		using owner = toDisposable(() => dom.window.close());
+		const items = [{ id: 'list', label: 'List' }, { id: 'grid', label: 'Grid' }];
+		using control = new SegmentedControl(dom.window.document.body, {
+			ariaLabel: 'View', selectedId: 'list', sizing: 'content', items, onActivate: () => { },
+		});
+		const bounds = control.domNode.getBoundingClientRect();
+		let measurements = 0;
+		control.domNode.getBoundingClientRect = () => { measurements++; return bounds; };
+		control.setLabels('View', items);
+		assert.equal(measurements, 0);
+		control.setLabels('视图', [{ id: 'list', label: '列表' }]);
+		assert.equal(control.domNode.querySelector('button')?.textContent, '列表');
+		assert.equal(measurements, 1);
+		control.setLabels('视图', [{ id: 'list', label: '列表' }]);
+		assert.equal(measurements, 1);
+	});
+
 	test('pending and disabled states retain the selection and each segment’s availability', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		using control = new SegmentedControl(dom.window.document.body, {

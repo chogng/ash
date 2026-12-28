@@ -1,6 +1,4 @@
-.ash-modal-editor:has(
-	> .ash-modal-editor-header .ash-sessions-settings-toolbar
-) {
+.ash-modal-editor[data-editor-pane-id="sessions.editor.settings"] {
 	--ash-sessions-settings-sidebar-width: 220px;
 	--ash-sessions-settings-divider: var(
 		--ash-contrastBorder,
@@ -13,6 +11,25 @@
 	background: var(--ash-dialog-background);
 	box-shadow:
 		var(--ash-sessions-raised-highlight), var(--ash-sessions-soft-shadow);
+
+	&[open]:is(.ash-enable-motion *) {
+		transition:
+			opacity 120ms ease-out,
+			transform 160ms cubic-bezier(0.2, 0, 0, 1);
+
+		@starting-style {
+			opacity: 0;
+			transform: translateY(6px) scale(0.985);
+		}
+
+		&::backdrop {
+			transition: opacity 140ms ease-out;
+
+			@starting-style {
+				opacity: 0;
+			}
+		}
+	}
 
 	> .ash-modal-editor-header {
 		box-sizing: border-box;

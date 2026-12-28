@@ -118,7 +118,7 @@ import { localize, onDidChangeLanguage } from '../../../nls.js';
 import { ILocalizationService } from '../../../workbench/services/localization/common/localizationService.js';
 import { IChatListCatalog, type ArchivedCatalogConversation } from '../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import type { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
-import { AccessibleViewType, type IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibilityVerbositySettingId, AccessibleViewProviderId, AccessibleViewType, type IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import type { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 
@@ -468,6 +468,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	let confirmClearUsage = false;
 	let clearRequests = 0;
+	let dailyUsageReads = 0;
 	let usageDetailsReads = 0;
 	let discardPrompts = 0;
 	let confirmProviderDeletion = false;
@@ -596,7 +597,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const { TrustedDomainService } = await import('../../../workbench/contrib/url/browser/trustedDomainService.js');
 	services.registerSingleton(ITrustedDomainService, () => services.createInstance(TrustedDomainService));
 	services.registerInstance(IAgentSessionService, {
-		readDailyUsage: async (days: number[]) => days.slice(1).map(() => []),
+		readDailyUsage: async (days: number[]) => {
+			dailyUsageReads++;
+			return days.slice(1).map(() => []);
+		},
 		readUsageBySession: async () => {
 			usageDetailsReads++;
 			const tokens = { reported: 3, complete: true };
@@ -904,6 +908,71 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(await preferences.close(), true);
 		assert.equal(editor.isModalEditorVisible, false);
 	};
+	{
+		const { registerSettingsSection } = await import('../../../workbench/contrib/preferences/browser/settingsTreeModels.js');
+		let created = 0;
+		let disposed = 0;
+		let reads = 0;
+		using changed = new Emitter<void>();
+		using section = registerSettingsSection({
+			id: 'test.design', categoryId: 'design', host: 'sessions',
+			accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
+			accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
+			createModel: () => {
+				created++;
+				const element = window.document.createElement('input');
+				return {
+					...toDisposable(() => { disposed++; }),
+					onDidChange: changed.event,
+					getItems: () => {
+						reads++;
+						return [{ kind: 'control', id: 'test.draft', title: 'Test draft', description: '', element }];
+					},
+				};
+			},
+		});
+		await preferences.open({ section: 'general' });
+		assert.equal(window.document.activeElement?.textContent, 'Desktop app');
+		assert.equal(dailyUsageReads, 0, 'opening a section must skip Profile');
+		assert.equal(created, 0, 'navigation lists unvisited sections without creating them');
+		await preferences.open({ query: '@id:test.draft' });
+		assert.equal(window.document.activeElement, settingsPage()!.querySelector('.ash-sessions-settings-search input'));
+		const draft = settingsPage()!.querySelector<HTMLInputElement>('[data-settings-tree-item-id="test.draft"]')!;
+		draft.value = 'Unsent';
+		const beforePreview = reads;
+		editor.activePane!.setVisible(false);
+		changed.fire();
+		changed.fire();
+		assert.equal(reads, beforePreview, 'a covered page retains its controls until the catalog resumes');
+		editor.activePane!.setVisible(true);
+		assert.equal(reads, beforePreview + 1);
+		await preferences.open({ section: 'general' });
+		await preferences.open({ section: 'design' });
+		assert.equal(settingsPage()!.querySelector('[data-settings-tree-item-id="test.draft"]'), draft);
+		assert.equal(draft.value, 'Unsent');
+		draft.focus();
+		await preferences.open({ focusSearch: false });
+		assert.equal(window.document.activeElement, draft);
+		assert.equal(created, 1);
+		assert.equal(disposed, 0);
+		await closeSettings();
+		assert.equal(disposed, 1);
+	}
+	{
+		const roots: string[] = [];
+		const observer = new window.MutationObserver(records => {
+			for (const record of records) {
+				if (!(record.target instanceof window.HTMLElement) || !record.target.classList.contains('ash-sessions-settings-content-tree')) continue;
+				for (const node of record.addedNodes) if (node instanceof window.HTMLElement) roots.push(node.dataset.settingsTreeGroupId!);
+			}
+		});
+		observer.observe(window.document.body, { childList: true, subtree: true });
+		using listener = toDisposable(() => observer.disconnect());
+		await preferences.open({ revealSetting: { key: 'workbench.locale' } });
+		assert.equal(settingsPage()!.querySelector<HTMLInputElement>('input[type="search"]')?.value, '@id:workbench.locale');
+		assert.deepEqual(roots, ['sessions.category.general'], 'the initial query must not mount an unfiltered tree');
+		await closeSettings();
+	}
 	await Promise.all([preferences.open(), preferences.open({ section: 'general' })]);
 	assert.equal(editor.activePane?.id, 'sessions.editor.settings');
 	assert.equal(editor.isModalEditorVisible, true);
@@ -1478,7 +1547,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(settingsPage()!.querySelector('[aria-label="Show GPT Test in model picker"]'));
 	assert.equal(settingsPage()!.querySelector('[aria-label="Show Claude Test in model picker"]'), null);
 	assert.equal(settingsToolbar().childElementCount, 0);
-	await preferences.open({ section: 'models' });
+	await commands.executeCommand('workbench.action.chat.manage');
+	assert.equal(sidebarSearch.value, '');
+	assert.equal(window.document.activeElement, settingsPage());
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const modelActions = () => settingsPage()!.querySelector('.ash-models-settings-search-row')!;
 	const catalogSearch = modelActions().querySelector<HTMLInputElement>('input[type="search"]')!;
