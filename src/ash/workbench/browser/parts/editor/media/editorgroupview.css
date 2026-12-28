@@ -13,6 +13,15 @@
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
+.ash-editor-progress.thin {
+	z-index: 1;
+	pointer-events: none;
+}
+
+.ash-editor-tabs-and-actions > .ash-editor-progress.thin {
+	inset: auto 0 0;
+}
+
 /* The only visible group needs no frame to distinguish it from another group. */
 .ash-workbench-editor.single-group .ash-editor-group:focus {
 	outline: none;

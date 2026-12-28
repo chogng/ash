@@ -2,14 +2,19 @@ import { getEditorWorkingCopies, type IEditorPane } from '../../../common/editor
 import type { EditorPane } from './editorPane.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { emptyProgressRunner, IEditorProgressService, type IProgressRunner } from '../../../../platform/progress/common/progress.js';
 
 /** Owns the pane hosts, active pane, and pane lifetimes within one editor group. */
 export class EditorPanes extends Disposable {
 	private readonly instances = this._register(new DisposableMap<EditorPaneInstance, EditorPaneInstance>());
 	private activeInstance: EditorPaneInstance | undefined;
-	private pendingInstance: EditorPaneInstance | undefined;
+	private pending: { readonly instance: EditorPaneInstance; readonly progress: IProgressRunner; } | undefined;
 
-	constructor(private readonly container: HTMLElement, private toolbarHost?: HTMLElement) {
+	constructor(
+		private readonly container: HTMLElement,
+		private toolbarHost: HTMLElement | undefined,
+		@IEditorProgressService private readonly progress: IEditorProgressService,
+	) {
 		super();
 	}
 
@@ -18,7 +23,7 @@ export class EditorPanes extends Disposable {
 	}
 
 	get pendingPane(): EditorPaneInstance | undefined {
-		return this.pendingInstance;
+		return this.pending?.instance;
 	}
 
 	create(pane: EditorPane): EditorPaneInstance {
@@ -41,16 +46,21 @@ export class EditorPanes extends Disposable {
 		for (const [, instance] of this.instances) instance.pane.setEditorToolbarHost(host);
 	}
 
-	setPending(instance: EditorPaneInstance): void {
-		this.pendingInstance = instance;
+	setPending(instance: EditorPaneInstance, options: { readonly inactive?: boolean; readonly restoring?: boolean; }): void {
+		const progress = options.inactive && this.activeInstance
+			? emptyProgressRunner
+			: this.progress.show(true, options.restoring ? 3200 : 800);
+		this.pending = { instance, progress };
 	}
 
 	clearPending(instance: EditorPaneInstance): void {
-		if (this.pendingInstance === instance) this.pendingInstance = undefined;
+		if (this.pending?.instance !== instance) return;
+		this.pending.progress.done();
+		this.pending = undefined;
 	}
 
 	cancelPending(): void {
-		if (this.pendingInstance) this.disposePane(this.pendingInstance);
+		if (this.pending) this.disposePane(this.pending.instance);
 	}
 
 	disposePane(instance: EditorPaneInstance): void {

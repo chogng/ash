@@ -4,6 +4,10 @@ import type { IActiveEditorActions } from '../../../services/editor/common/edito
 import type { IBulkEditOptions } from '../../../../editor/browser/services/bulkEditService.js';
 import { applyEditorOpenOptions, EditorPane } from './editorPane.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
+import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
+import { defaultProgressBarStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IEditorProgressService } from '../../../../platform/progress/common/progress.js';
+import { EditorProgressIndicator } from '../../../services/progress/browser/progressIndicator.js';
 import { Dimension, type IDimension } from '../../../../base/browser/dom.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
@@ -136,6 +140,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	readonly onDidChange: Event<void> = this.sizeChangeEmitter.event;
 	private readonly contentDomNode: HTMLDivElement;
 	private readonly titleControl: EditorTitleControl;
+	private readonly progressBar: ProgressBar;
 	private readonly watermark: EditorGroupWatermark | undefined;
 	private readonly emptyState = this._register(new MutableDisposable<IEditorGroupEmptyState>());
 	private readonly createEmptyState: IEditorGroupViewOptions['createEmptyState'];
@@ -254,10 +259,12 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.scopedContextKeyService = options.contextKeyService
 			? this._register(options.contextKeyService.createScoped(this.domNode))
 			: undefined;
-		// Pane dependencies share the group's context with its title and file actions.
-		this.instantiationService = this.scopedContextKeyService
-			? this._register(instantiationService.createChild(new ServiceCollection([IContextKeyService, this.scopedContextKeyService])))
-			: instantiationService;
+		this.progressBar = this._register(new ProgressBar(this.domNode, defaultProgressBarStyles));
+		this.progressBar.element.classList.add('thin', 'ash-editor-progress');
+		this.progressBar.element.setAttribute('aria-label', localize('workbench.editorGroup.loading', 'Loading editor'));
+		const services = new ServiceCollection([IEditorProgressService, this._register(new EditorProgressIndicator(this.progressBar, this))]);
+		if (this.scopedContextKeyService) services.set(IContextKeyService, this.scopedContextKeyService);
+		this.instantiationService = this._register(instantiationService.createChild(services));
 		this.resolverContext = {
 			registry: this.registry,
 			getAssociations: diff => this.configurationService?.getValue<EditorAssociations>(diff ? DiffEditorAssociationsConfiguration : EditorAssociationsConfiguration),
@@ -311,13 +318,14 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		));
 		this.contentDomNode = h(ownerDocument, 'div');
 		this.contentDomNode.className = 'ash-editor-group-content';
-		this.panes = this._register(new EditorPanes(this.contentDomNode, this.titleControl.editorToolbarHost));
+		this.panes = this._register(this.instantiationService.createInstance(EditorPanes, this.contentDomNode, this.titleControl.editorToolbarHost));
 		this.createEmptyState = options.titleActions && options.createEmptyState;
 		if (!this.createEmptyState && options.keybindingService) {
 			this.watermark = this._register(instantiationService.createInstance(EditorGroupWatermark, this.contentDomNode));
 			this._register(options.keybindingService.onDidUpdateKeybindings(() => this.renderChrome()));
 		}
 		this.domNode.append(this.titleControl.domNode, this.contentDomNode);
+		this.setProgressBarHost();
 		// The inline title can be dragged by the owning layout. Tabs handle their own drag.
 		if (options.dragAndDrop) {
 			const title = this.titleControl.domNode;
@@ -716,7 +724,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		} catch (error) {
 			return handleOpenError(error, existing);
 		}
-		this.panes.setPending(paneInstance);
+		this.panes.setPending(paneInstance, options);
 		try {
 			const preparation = options.restoring ? this.prepareRestoredInput?.(input, pane.id, paneInstance.signal) : undefined;
 			using recoveryReference = preparation ? await preparation : undefined;
@@ -1043,6 +1051,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 
 	layout(dimension: IDimension): void {
 		this.groupDimension = dimension;
+		if (!this.tabsHosted) this.setProgressBarHost();
 		const { top, right, bottom, left } = this.contentInsets;
 		this.dimension = new Dimension(
 			Math.max(0, dimension.width - left - right),
@@ -1077,7 +1086,17 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return this.titleControl.domNode.contains(target);
 	}
 
-	public setTabStripHost(host: HTMLElement | undefined): void { this.titleControl.setTabStripHost(host); }
+	public setTabStripHost(host: HTMLElement | undefined, headerHost?: HTMLElement): void {
+		this.titleControl.setTabStripHost(host);
+		this.setProgressBarHost(headerHost);
+	}
+
+	private setProgressBarHost(headerHost?: HTMLElement): void {
+		// Follow the separator itself, including wrapped tabs and toolbars above breadcrumbs.
+		const row = this.titleControl.headerElement;
+		const target = headerHost ?? (row.hidden ? this.domNode : row);
+		if (this.progressBar.element.parentElement !== target) target.append(this.progressBar.element);
+	}
 
 	public containsFocus(element: Element | null): boolean {
 		return this.domNode.contains(element) || !!this.titleControl.tabStrip?.contains(element);

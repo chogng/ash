@@ -1,7 +1,8 @@
 import type { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
-import type { Event } from '../../../../base/common/event.js';
+import { Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import type { IProgressIndicator, IProgressRunner } from '../../../../platform/progress/common/progress.js';
+import { emptyProgressRunner, type IProgressIndicator, type IProgressRunner } from '../../../../platform/progress/common/progress.js';
+import type { IEditorGroupView } from '../../../browser/parts/editor/editor.js';
 
 export interface IProgressScope {
 	readonly onDidChangeActive: Event<void>;
@@ -20,7 +21,7 @@ export class ScopedProgressIndicator extends Disposable implements IProgressIndi
 	private readonly pending = new Set<PendingProgress>();
 
 	constructor(
-		private readonly progressBar: ProgressBar,
+		protected readonly progressBar: ProgressBar,
 		private readonly scope: IProgressScope,
 	) {
 		super();
@@ -89,5 +90,33 @@ export class ScopedProgressIndicator extends Disposable implements IProgressIndi
 		this.pending.clear();
 		this.progressBar.element.hidden = true;
 		super.disposeCore();
+	}
+}
+
+/** Each editor replaces the previous reporter. Returning to a tab never replays its old work. */
+export class EditorProgressIndicator extends ScopedProgressIndicator {
+	private current: IProgressRunner | undefined;
+
+	constructor(bar: ProgressBar, private readonly group: IEditorGroupView) {
+		super(bar, { isActive: true, onDidChangeActive: Event.None });
+		this._register(group.onDidChangeEditors(event => {
+			if (event.kind === 'activeEditorChanged' || (event.kind === 'editorClosed' && !group.activeInput)) {
+				this.current?.done();
+				this.current = undefined;
+			}
+		}));
+	}
+
+	override show(infinite: true, delay?: number): IProgressRunner;
+	override show(total: number, delay?: number): IProgressRunner;
+	override show(value: true | number, delay?: number): IProgressRunner {
+		// Ash commits the first editor only after setInput completes.
+		if (!this.group.activeInput && !this.group.isOpening) return emptyProgressRunner;
+		const previous = this.current;
+		const element = this.progressBar.element;
+		const keepVisible = !element.hidden && !element.hasAttribute('value');
+		this.current = value === true ? super.show(true, keepVisible ? 0 : delay) : super.show(value, delay);
+		previous?.done();
+		return this.current;
 	}
 }

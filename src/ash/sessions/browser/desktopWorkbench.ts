@@ -631,7 +631,7 @@ export class DesktopWorkbenchLayout
 		const setTabsHost = (group: IEditorGroupView | undefined, host: HTMLElement | undefined): void => {
 			if (hostedGroup && hostedGroup !== group && hostedGroup.domNode.isConnected) hostedGroup.setTabStripHost(undefined);
 			hostedGroup = group;
-			group?.setTabStripHost(host);
+			group?.setTabStripHost(host, host ? editor.domNode : undefined);
 			// The editor column spans the whole header, including the side panel buttons.
 			editor.domNode.classList.toggle('ash-editor-group-header-host', !!host);
 		};

@@ -1175,6 +1175,95 @@ suite('Sessions native titlebar layout', () => {
 		await expect(hostedTab).toBeFocused();
 	});
 
+	test('Editor progress overlays the hosted and local header separators without resizing content', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const editor = page.locator('[data-part="editor"]');
+		await titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true }).click();
+		await editor.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Files', exact: true }).press('Enter');
+		await editor.locator('.ash-empty-file-editor').getByRole('button', { name: 'New File', exact: true }).press('Enter');
+		const tab = titlebar.getByRole('tab', { name: 'Untitled-1', exact: true });
+		await tab.focus();
+		const content = editor.locator('.ash-editor-group-content:visible');
+		const before = await content.boundingBox();
+		const bar = editor.getByRole('progressbar', { name: 'Loading editor' });
+		async function expectOverlay(header: Locator) {
+			await expect(bar).toBeVisible();
+			await expect(bar).toHaveCSS('pointer-events', 'none');
+			await expect.poll(() => bar.boundingBox()).toEqual(await header.evaluate(node => {
+				const line = getComputedStyle(node, '::after');
+				const box = node.getBoundingClientRect();
+				const height = parseFloat(line.borderBottomWidth);
+				return { x: box.left, y: box.bottom - parseFloat(line.bottom) - height, width: box.width, height };
+			}));
+		}
+		const opening = await page.evaluateHandle(() => window.ashSessionsIntegration.multiHost!.openSlowEditor());
+		try {
+			await expectOverlay(page.locator('.ash-desktop-editor.ash-editor-group-header-host'));
+			expect(await content.boundingBox()).toEqual(before);
+			await expect(tab).toBeFocused();
+			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+			await expect(bar).toHaveCSS('opacity', '0.38');
+			await expect(bar).toHaveCSS('background-size', '53% 100%');
+			const positionAt = (time: number) => bar.evaluate((node, elapsed) => {
+				const glide = node.getAnimations().find(animation => animation instanceof CSSAnimation)!;
+				glide.pause();
+				glide.currentTime = elapsed;
+				return parseFloat(getComputedStyle(node).backgroundPositionX);
+			}, time);
+			// The two-second sweep starts 400 ms into its first pass.
+			expect(await positionAt(0)).toBeLessThan(0);
+			expect(await positionAt(1500)).toBeGreaterThan(100);
+			expect(await positionAt(600)).toBeCloseTo(50);
+			await page.screenshot({ path: browser.info.outputPath('hosted-progress.png') });
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await expect(bar).toHaveCSS('animation-name', 'none');
+			await expect(bar).toHaveCSS('background-position-x', '50%');
+			await expect(bar).toHaveCSS('background-size', '50% 100%');
+			for (const theme of ['ash-dark', 'ash-light', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
+				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				await expect(bar).toHaveCSS('height', '1px');
+				await expect(bar).toHaveCSS('opacity', theme.startsWith('ash-high-contrast') ? '1' : '0.38');
+				// Measure the painted line, including the separator underneath the gradient.
+				const contrast = await page.evaluate(async bytes => {
+					const image = await createImageBitmap(new Blob([Uint8Array.from(bytes)]));
+					const context = new OffscreenCanvas(image.width, 1).getContext('2d')!;
+					context.drawImage(image, 0, 0);
+					const pixel = (x: number) => context.getImageData(Math.floor(image.width * x), 0, 1, 1).data;
+					const edge = pixel(0.1);
+					const distance = (x: number) => pixel(x).reduce((sum, value, i) => sum + Math.abs(value - edge[i]), 0);
+					return { left: distance(0.375), center: distance(0.5), right: distance(0.625) };
+				}, [...await bar.screenshot()]);
+				expect(Math.min(contrast.left, contrast.right), theme).toBeGreaterThan(0);
+				expect(contrast.center, theme).toBeGreaterThan(Math.max(contrast.left, contrast.right));
+			}
+			await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+			await expect(bar).toHaveCSS('opacity', '1');
+			await expect(bar).toHaveCSS('background-image', /^linear-gradient\((.+), \1\)$/);
+			await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
+			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+			await tab.press('Alt+Enter');
+			await expect(editor.locator('.ash-sticky-editor-tabs-row').getByRole('tab', { name: 'Untitled-1' })).toBeFocused();
+			const localHeader = editor.locator('.ash-editor-group-header:visible');
+			await expectOverlay(localHeader);
+			await page.setViewportSize({ width: 1100, height: 780 });
+			await expectOverlay(localHeader);
+			expect(await positionAt(600)).toBeCloseTo(50);
+			await page.screenshot({ path: browser.info.outputPath('local-progress.png') });
+		} finally {
+			await opening.evaluate(task => task.resume());
+			await opening.dispose();
+		}
+		await expect(bar).toHaveCount(0);
+		await expect(editor.locator('.ash-editor-progress:visible')).toHaveCount(0);
+		await expect(editor.getByRole('tab', { name: 'Overview.txt' })).toBeVisible();
+	});
+
 	test('Code moves two tab rows into the editor and keeps the focused tab through pin and unpin', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });

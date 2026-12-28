@@ -498,6 +498,7 @@
 		"--ash-editor-content-top-inset",
 		"--ash-editor-group-header-separator",
 		"--ash-editor-group-header-surface",
+		"--ash-editor-progress-color",
 		"--ash-editor-tab-rows",
 		"--ash-editor-tabs-edge-fade-width",
 		"--ash-editor-token-foreground",

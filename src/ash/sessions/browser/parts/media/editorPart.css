@@ -86,6 +86,77 @@
 	height: var(--ash-sessions-titlebar-height);
 }
 
+.ash-sessions-window .ash-editor-progress.thin {
+	height: var(--ash-strokeThickness);
+}
+
+.ash-sessions-window .ash-editor-progress.thin:not([value]) {
+	--ash-editor-progress-color: var(--ash-foreground);
+	background-image: linear-gradient(
+		90deg,
+		transparent,
+		var(--ash-editor-progress-color),
+		transparent
+	);
+	background-size: 53% 100%;
+	opacity: 0.38;
+	animation: ash-editor-progress-glide 2s
+		cubic-bezier(0.37, 0, 0.63, 1) -400ms infinite;
+	transition: opacity 150ms linear;
+
+	&:dir(rtl) {
+		animation-direction: reverse;
+	}
+
+	:is(.hc-black, .hc-light) & {
+		--ash-editor-progress-color: var(--ash-accent-foreground);
+		opacity: 1;
+	}
+
+	@media (prefers-contrast: more) {
+		opacity: 1;
+	}
+
+	@media (forced-colors: active) {
+		forced-color-adjust: none;
+		background-image: linear-gradient(Highlight, Highlight);
+		opacity: 1;
+	}
+
+	@starting-style {
+		opacity: 0;
+	}
+
+	&[hidden] {
+		opacity: 0;
+		transition:
+			opacity 250ms linear,
+			display 250ms allow-discrete;
+	}
+
+	&:is(.ash-reduce-motion *) {
+		animation: none;
+		transition: none;
+		background-size: 50% 100%;
+		background-position: center;
+	}
+}
+
+/* Background positions use the remaining 47% of the track. Move the full
+   53% gradient beyond each edge so the loop restarts out of sight. */
+@keyframes ash-editor-progress-glide {
+	from {
+		background-position-x: -113%;
+	}
+	to {
+		background-position-x: 213%;
+	}
+}
+
+.ash-desktop-editor.ash-editor-group-header-host > .ash-editor-progress.thin {
+	top: calc(var(--ash-sessions-titlebar-height) - var(--ash-strokeThickness));
+}
+
 .ash-desktop-editor.ash-editor-group-header-host::after,
 .ash-tool-editor-workspace[data-editor-tool="artifacts"],
 .ash-desktop-editor:not(.ash-product-page-host) [data-editor-tool="files"] {

@@ -2,6 +2,9 @@ import { copyChat, createSession, copySession } from '../../../src/ash/workbench
 import { SessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/providerSessionCatalog.js';
 import { ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
+import { TextModel } from '../../../src/ash/editor/common/model/textModel.js';
+import { ITextModelService } from '../../../src/ash/editor/common/services/resolverService.js';
+import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
 import { GitHubDiffSide } from '../../../src/ash/platform/github/common/githubService.js';
 import type { AgentInteractionOffer, AgentSessionChange } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
@@ -61,6 +64,7 @@ export function installMultiHostSessionsFixture(): {
 	pauseNextRename(): void;
 	rejectPausedRename(): void;
 	pauseNextUserSettingsRead(): { readonly paused: boolean; resume(): void; };
+	openSlowEditor(): { resume(): Promise<void>; };
 	stopForMemory(host: string): void;
 	completeRequiredCheck(): void;
 	requiredCheckReads(): number;
@@ -458,6 +462,23 @@ export function installMultiHostSessionsFixture(): {
 		},
 		stopForMemory(host) {
 			memoryEvents.get(host)?.();
+		},
+		openSlowEditor() {
+			const gate = new DeferredPromise<void>();
+			const resource = URI.parse('fixture-preview:/Overview.txt');
+			const provider = services.get(ITextModelService).registerTextModelContentProvider(resource.scheme, {
+				async provideTextContent() {
+					await gate.p;
+					return new TextModel('Overview');
+				},
+			});
+			const opening = services.get(IEditorPart).activeGroup.openEditor({ resource }, { pinned: true, ignoreError: true });
+			return {
+				async resume() {
+					try { await gate.complete(); await opening; }
+					finally { provider.dispose(); }
+				},
+			};
 		},
 		pauseNextUserSettingsRead() {
 			const files = services.get(IFileService);

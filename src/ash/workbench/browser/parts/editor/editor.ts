@@ -63,6 +63,7 @@ export const CONNECTED_EDITOR_TABS_SELECTOR = `.${CONNECTED_EDITOR_TABS_CLASS}`;
 /** Browser host capabilities used by editor parts, separate from command operations. */
 export interface IEditorGroupView extends IEditorGroup {
 	readonly domNode: HTMLElement;
+	readonly isOpening: boolean;
 	readonly activePane: IEditorPane | undefined;
 	readonly activeEditor: EditorIdentifier | undefined;
 	getEditorIdentifier(instanceId: EditorInstanceId): EditorIdentifier | undefined;
@@ -83,7 +84,7 @@ export interface IEditorGroupView extends IEditorGroup {
 	/** Space needed to present the active tab and adjoining controls in one row. */
 	readonly singleRowTabStripSize: IDimension | undefined;
 	readonly tabsHosted: boolean;
-	setTabStripHost(host: HTMLElement | undefined): void;
+	setTabStripHost(host: HTMLElement | undefined, headerHost?: HTMLElement): void;
 	containsFocus(element: Element | null): boolean;
 	layout(dimension: IDimension): void;
 }

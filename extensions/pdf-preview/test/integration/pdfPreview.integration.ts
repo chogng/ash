@@ -25,6 +25,7 @@ import { IFileService } from '../../../../src/ash/platform/files/common/files.js
 import { InMemoryFileSystemProvider } from '../../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { InstantiationService } from '../../../../src/ash/platform/instantiation/common/instantiationService.js';
+import { emptyProgressRunner, IEditorProgressService } from '../../../../src/ash/platform/progress/common/progress.js';
 import { createTestFileService, registerTestComponentServices } from '../../../../src/ash/workbench/test/common/testEditorServices.js';
 import { EditorPanes } from '../../../../src/ash/workbench/browser/editor.js';
 import { GlobalExtensionEnablementService } from '../../../../src/ash/platform/extensionManagement/common/extensionEnablementService.js';
@@ -105,6 +106,10 @@ class Transport implements AppServerTransport {
 const locale = new URL(location.href).searchParams.get('locale') ?? 'en';
 setNlsMessages(locale, locale === 'zh-CN' ? chineseCatalog.bundles : {});
 const services = new InstantiationService();
+services.registerInstance(IEditorProgressService, {
+	show: () => emptyProgressRunner,
+	async showWhile(promise) { await Promise.allSettled([promise]); },
+});
 const viewsRegistry = new WorkbenchViewRegistry({ registerActions: false });
 services.registerSingleton(IViewDescriptorService, () => services.createInstance(ViewDescriptorService, { registry: viewsRegistry }));
 const clipboard = new BrowserClipboardService(navigator.clipboard);
@@ -204,7 +209,7 @@ const pdfTest = {
 	async createWithPaneHost() {
 		const input = { resource, readOnly: true };
 		const editor = await EditorPanes.getEditorPane(input)!.create({ input, instantiationService: services });
-		using host = new EditorPaneHost(document.getElementById('viewer')!);
+		using host = services.createInstance(EditorPaneHost, document.getElementById('viewer')!, undefined);
 		host.create(editor);
 	},
 	async open(readOnly = false, name = 'review.pdf') {

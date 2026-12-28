@@ -133,7 +133,7 @@
 .ash-editor-title-toolbar-only > :not(.ash-editor-tabs-and-actions),
 .ash-editor-title-toolbar-only
 	> .ash-editor-tabs-and-actions
-	> :not(.ash-editor-pane-toolbar-host) {
+	> :not(.ash-editor-pane-toolbar-host, .ash-editor-progress) {
 	display: none;
 }
 

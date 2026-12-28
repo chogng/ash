@@ -59,6 +59,16 @@ export interface IProgressRunner {
 	done(): void;
 }
 
+export const emptyProgressRunner = Object.freeze<IProgressRunner>({
+	total() { },
+	worked() { },
+	done() { },
+});
+
+/** Progress in the editor group that created the pane. */
+export interface IEditorProgressService extends IProgressIndicator { }
+export const IEditorProgressService = createServiceIdentifier<IEditorProgressService>('editorProgressService');
+
 /** Presentation follows the producer's Promise; cancellation requests do not settle it. */
 export interface IProgressService {
 	withProgress<R>(

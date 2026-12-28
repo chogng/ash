@@ -47,7 +47,7 @@ export class EditorTitleControl extends Disposable {
 
 	readonly domNode: HTMLDivElement;
 	readonly tabStrip?: HTMLDivElement;
-	private readonly headerElement: HTMLDivElement;
+	readonly headerElement: HTMLDivElement;
 	private readonly headerLabel?: HTMLSpanElement;
 	private readonly sizeEmitter = this._register(new Emitter<void>());
 	readonly onDidChangeSize: Event<void> = this.sizeEmitter.event;

@@ -43,6 +43,8 @@ import Severity from '../../../../../../base/common/severity.js';
 import { CancellationError, errorHandler } from '../../../../../../base/common/errors.js';
 import { DialogService } from '../../../../../services/dialogs/common/dialogService.js';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { IEditorProgressService } from '../../../../../../platform/progress/common/progress.js';
 import { test, suite, suiteTeardown } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { JSDOM } from 'jsdom';
@@ -5647,6 +5649,120 @@ for (const transition of ['replace', 'dispose'] as const) {
 		dom.window.close();
 	});
 }
+
+test('EditorPart shows only slow foreground inputs and retires superseded progress immediately', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const registry = new EditorPaneRegistry();
+	let started: DeferredPromise<void>;
+	let pending: DeferredPromise<void>;
+	class SlowPane extends TestEditorPane {
+		override setInput(): Promise<void> {
+			void started.complete();
+			return pending.p;
+		}
+	}
+	registry.registerEditorPane(descriptor('test.progress', '.slow', () => new SlowPane('test.progress')));
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		using editor = createEditorPart(dom.window.document.body, { registry });
+		const bar = editor.activeGroup.domNode.querySelector<HTMLProgressElement>('.ash-editor-progress')!;
+		const start = async (name: string, inactive = false) => {
+			started = new DeferredPromise<void>();
+			pending = new DeferredPromise<void>();
+			const result = editor.openEditor(input(`/project/${name}.slow`), { inactive, ignoreError: true });
+			await started.p;
+			return { pending, result };
+		};
+		const first = await start('first');
+		mock.timers.tick(799);
+		assert.equal(bar.hidden, true);
+		mock.timers.tick(1);
+		assert.equal(bar.hidden, false);
+		assert.equal(bar.hasAttribute('value'), false);
+		const second = await start('second');
+		assert.equal(bar.hidden, true);
+		mock.timers.tick(800);
+		await first.pending.complete();
+		await assert.rejects(first.result, EditorOpenSupersededError);
+		assert.equal(bar.hidden, false);
+		await second.pending.complete();
+		await second.result;
+		assert.equal(bar.hidden, true);
+
+		const background = await start('background', true);
+		mock.timers.tick(4000);
+		assert.equal(bar.hidden, true);
+		await background.pending.complete();
+		await background.result;
+
+		const failed = await start('failure');
+		mock.timers.tick(800);
+		assert.equal(bar.hidden, false);
+		await failed.pending.error(new Error('Failed to load'));
+		await assert.rejects(failed.result, /Failed to load/);
+		assert.equal(bar.hidden, true);
+
+		const last = await start('last');
+		editor.dispose();
+		mock.timers.tick(800);
+		assert.equal(bar.hidden, true);
+		assert.equal(bar.parentElement, null);
+		await last.pending.complete();
+		await assert.rejects(last.result, EditorOpenSupersededError);
+	} finally {
+		mock.timers.reset();
+		dom.window.close();
+	}
+});
+
+test('Editor progress belongs to the latest reporter in the active editor of each group', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const registry = new EditorPaneRegistry();
+	const indicators: IEditorProgressService[] = [];
+	registry.registerEditorPane(descriptor('test.progress', '.txt', ({ instantiationService }) => {
+		assert.ok(instantiationService);
+		indicators.push(instantiationService.invokeFunction(accessor => accessor.get(IEditorProgressService)));
+		return new TestEditorPane('test.progress');
+	}));
+	try {
+		using editor = createEditorPart(dom.window.document.body, { registry });
+		const first = input('/project/first.txt');
+		await editor.openEditor(first);
+		await editor.openEditor(input('/project/second.txt'));
+		const group = editor.activeGroup;
+		const bar = group.domNode.querySelector<HTMLProgressElement>('.ash-editor-progress')!;
+		const progress = indicators[0];
+		assert.equal(progress, indicators[1]);
+		const replaced = progress.show(10);
+		const current = progress.show(true);
+		replaced.worked(2);
+		replaced.done();
+		assert.equal(bar.hasAttribute('value'), false);
+		const delayed = progress.show(true, 800);
+		assert.equal(bar.hidden, false);
+		delayed.done();
+		assert.equal(bar.hidden, true);
+		current.done();
+
+		await editor.openEditor(input('/project/side.txt'), {}, 'sideGroup');
+		assert.notEqual(indicators[2], progress);
+		const side = indicators[2].show(true);
+		const sideBar = editor.activeGroup.domNode.querySelector<HTMLProgressElement>('.ash-editor-progress')!;
+		const waiting = progress.showWhile(Promise.resolve());
+		const measured = progress.show(8);
+		measured.worked(2);
+		await waiting;
+		assert.equal(bar.value, 0.25);
+		assert.equal(bar.hidden, false);
+		group.activateEditor(first);
+		assert.equal(bar.hidden, true);
+		assert.equal(sideBar.hidden, false);
+		side.done();
+		assert.equal(sideBar.hidden, true);
+	} finally {
+		dom.window.close();
+	}
+});
 
 test('EditorPart rejects an open superseded by ordinary content', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
