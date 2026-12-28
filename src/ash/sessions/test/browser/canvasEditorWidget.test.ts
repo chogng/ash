@@ -1323,6 +1323,37 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 	assert.equal(recovered.model.value.documentId, beforeSave.documentId);
 });
 
+test('Canvas numbered paragraphs start at one in each text box and restart after ordinary text', async () => {
+	const { renderCanvasText } = await import('../../contrib/canvasEditor/browser/rendering/canvasTextRendering.js');
+	const shape = {
+		id: generateUuid(), kind: 'text' as const, text: 'A\nB\nC\nD', fontSize: 30, x: 0, y: 0, width: 200, height: 160, rotation: 0, fill: '#161616',
+		textRuns: [{ start: 0, end: 3, style: { listType: 'number' as const } }, { start: 6, end: 7, style: { listType: 'number' as const } }],
+	};
+	for (const editing of [false, true]) {
+		const root = renderCanvasText(browser.window.document, shape, editing);
+		const counters = [...root.querySelectorAll<HTMLElement>('[data-text-paragraph]')].map(node => node.style.counterSet || '');
+		assert.deepEqual(counters, ['list-item 1', 'list-item 2', '', 'list-item 1']);
+	}
+});
+
+test('Canvas inline links survive rich formatting, validate on load and export as safe SVG anchors', async () => {
+	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
+	const { formatCanvasText, parseCanvasTextProperties, replaceCanvasText } = await import('../../contrib/canvasEditor/common/model/canvasText.js');
+	const shape = { id: generateUuid(), kind: 'text' as const, text: 'See here', fontSize: 30, x: 0, y: 0, width: 200, height: 40, rotation: 0, fill: '#161616' };
+	const linked = formatCanvasText(shape, 4, 8, { textLink: 'https://example.org/slide' });
+	const edited = formatCanvasText(linked, 5, 6, { fontWeight: 700 });
+	assert.deepEqual(parseCanvasTextProperties(JSON.parse(JSON.stringify(edited))).textRuns, edited.textRuns);
+	assert.equal(replaceCanvasText(edited, 8, 8, '!').textRuns?.at(-1)?.end, 8);
+	const svg = exportCanvasSvg(documentFromShapes([linked]));
+	assert.match(svg, /<a [^>]*href="https:\/\/example.org\/slide"[^>]*><span [^>]*>here<\/span><\/a>/u);
+	assert.doesNotMatch(svg, /data-canvas-text-link/u);
+	for (const textLink of ['javascript:alert(1)', 'https://name:secret@example.org/', 'data:text/plain,link']) {
+		const invalid = formatCanvasText(shape, 0, 3, { textLink });
+		assert.throws(() => parseCanvasTextProperties({ ...invalid }), TypeError);
+		assert.doesNotMatch(exportCanvasSvg(documentFromShapes([invalid])), /<a |data-canvas-text-link/u);
+	}
+});
+
 test('Frame rotation keeps keyboard movement in canvas directions and unclipped exports retain overflow', async () => {
 	using view = createView();
 	const controller = view.editor.workingCopy;
@@ -3623,6 +3654,22 @@ test('A blank Design artifact saves only the chosen frame and reopens without th
 	await reopened.runCommand('sessions.artifacts.openCanvasArtifact', id);
 	assert.deepEqual(reopened.editors.activeEditor.get()!.workingCopy.model.value.shapes, [frame]);
 	assert.equal(reopened.page.domNode.querySelector<HTMLElement>('.ash-design-start')!.hidden, true);
+});
+
+test('Opening a slide link follows the same page after reordering the deck', async () => {
+	using view = new ArtifactFixture();
+	const deck = view.copies.createArtifactDocument('slides', createSlides());
+	const { documentId, shapes } = deck.model.value;
+	const open = (id: string) => view.runCommand('sessions.artifacts.openCanvasArtifact', documentId, undefined, id);
+	assert.equal(await open(shapes[1].id), true);
+	const current = () => view.editors.activeEditor.get()!.domNode.querySelector('.ash-sessions-design-shapes > svg')?.getAttribute('data-shape-id');
+	assert.equal(current(), shapes[1].id);
+	deck.model.applyEdit([shapes[1], shapes[0]]);
+	assert.equal(await open(shapes[0].id), true);
+	assert.equal(current(), shapes[0].id);
+	assert.equal(await open(shapes[1].id), true);
+	assert.equal(current(), shapes[1].id);
+	assert.equal(await open(generateUuid()), false);
 });
 
 test('Slides documents autosave, export and reopen through the artifact catalog', async () => {

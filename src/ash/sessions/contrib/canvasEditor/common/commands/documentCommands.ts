@@ -6,6 +6,7 @@ import { mapInteractionActions } from '../model/canvasInteractions.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasBounds, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import { getCanvasShapeEntries } from '../model/hitTest.js';
+import { withManualCanvasSize } from '../model/layout.js';
 import { flattenCanvasShapes, type CanvasAsset, type CanvasAutoLayout, type CanvasShape, type CanvasShapeGeometry } from '../model/canvasDocument.js';
 import type { CanvasModel } from '../model/canvasModel.js';
 import { ResourceCommands } from './resourceCommands.js';
@@ -84,6 +85,7 @@ export class DocumentCommands {
 		const updates = new Map(shapes.map(shape => [shape.id, shape]));
 		const update = (current: CanvasShape): CanvasShape => {
 			let shape = updates.get(current.id) ?? current;
+			if (current.locked && shape.locked) return current;
 			if (shape.kind === 'text' && current.kind === 'text' && shape.text !== current.text && shape.textRuns === current.textRuns) { shape = { ...shape, textRuns: updateCanvasText(current, shape.text).textRuns }; }
 			if (shape.kind === 'frame' || shape.kind === 'group') { shape = { ...shape, children: shape.children.map(update) }; }
 			// Moving the base object carries its animation; editing keyframes supplies a new motion value.
@@ -98,9 +100,7 @@ export class DocumentCommands {
 	public updateGeometry(shape: CanvasShape, field: keyof CanvasFrame, value: number): void {
 		let updated = { ...shape, [field]: value };
 		if (field === 'width' || field === 'height') {
-			if (updated.kind === 'text') { updated = { ...updated, textAutoResize: field === 'width' && (updated.textAutoResize === 'width' || updated.textAutoResize === 'height') ? 'height' : 'none' }; }
-			if (updated.sizing) { updated = { ...updated, sizing: { ...updated.sizing, [field]: 'fixed' } }; }
-			if (updated.kind === 'frame' && updated.autoLayout) { updated = { ...updated, autoLayout: { ...updated.autoLayout, [field]: 'fixed' } }; }
+			updated = withManualCanvasSize(updated, field);
 		}
 		if (shape.kind === 'group' && (field === 'width' || field === 'height')) {
 			// The file format represents rotation and uniform group scale, so resizing keeps its aspect ratio.
@@ -111,18 +111,12 @@ export class DocumentCommands {
 
 	/** Root selections exclude descendants so a selected subtree is never edited twice. */
 	private selectedEntries(ids: ReadonlySet<string>) {
-		return getCanvasShapeEntries(this.model.value.shapes).filter(entry => ids.has(entry.shape.id) && !entry.ancestors.some(id => ids.has(id)));
+		return getCanvasShapeEntries(this.model.value.shapes).filter(entry => !entry.shape.locked && ids.has(entry.shape.id) && !entry.ancestors.some(id => ids.has(id)));
 	}
 
-	public duplicate(ids: ReadonlySet<string>): readonly string[] {
-		const entries = this.selectedEntries(ids);
-		if (entries.length === 1 && entries[0].parent?.kind === 'frame' && entries[0].parent.component?.kind === 'set') {
-			const id = this.components.addVariant(entries[0].shape.id);
-			return id ? [id] : [];
-		}
-		const selected = new Set(this.selectedEntries(ids).filter(entry => !this.components.isInstanceChild(entry.shape.id) && (entry.parent?.kind !== 'frame' || entry.parent.component?.kind !== 'set')).map(entry => entry.shape.id));
-		const copies: string[] = [];
-		const cloneIds = new Map(entries.filter(entry => selected.has(entry.shape.id) && !(entry.shape.kind === 'frame' && entry.shape.component?.kind === 'main')).flatMap(entry => flattenCanvasShapes([entry.shape])).map(shape => [shape.id, generateUuid()]));
+	private createObjectCloner(shapes: readonly CanvasShape[], offset: CanvasPoint) {
+		const sources = shapes.filter(shape => !(shape.kind === 'frame' && shape.component?.kind === 'main'));
+		const cloneIds = new Map(flattenCanvasShapes(sources).map(shape => [shape.id, generateUuid()]));
 		const clone = (shape: CanvasShape): CanvasShape => {
 			// A review thread belongs to its original object, even when duplicating its parent.
 			const { comments: _comments, commentsResolved: _resolved, ...source } = shape;
@@ -134,11 +128,44 @@ export class DocumentCommands {
 			}
 			return copy.kind === 'frame' || copy.kind === 'group' ? { ...copy, children: copy.children.map(clone) } : copy;
 		};
+		const translate = (point: CanvasPoint) => ({ x: point.x + offset.x, y: point.y + offset.y });
+		return (shape: CanvasShape): CanvasShape => {
+			const copy = shape.kind === 'frame' && shape.component?.kind === 'main' ? this.components.makeInstance(shape) : clone(shape);
+			return {
+				...copy, ...translate(copy),
+				...(copy.motion ? { motion: { ...copy.motion, keyframes: copy.motion.keyframes.map(frame => ({ ...frame, ...translate(frame) })) } } : {}),
+			};
+		};
+	}
+
+	/** Replacement keeps the original layer position and is one undoable edit. */
+	public pasteObjects(parentId: string, sources: readonly CanvasShape[], offset: CanvasPoint, replace: readonly CanvasShape[]): string[] {
+		if (!sources.length || replace.some(shape => shape.locked || this.components.isInstanceChild(shape.id))) return [];
+		const clone = this.createObjectCloner(sources, offset);
+		const copies = sources.map(source => ({ ...clone(source), locked: undefined }));
+		const replaced = new Set(replace.map(shape => shape.id));
+		this.editSiblings(parentId, siblings => {
+			if (!replace.length) return [...siblings, ...copies];
+			return siblings.flatMap<CanvasShape>(shape => shape.id === replace[0].id ? copies : replaced.has(shape.id) ? [] : [shape]);
+		});
+		return copies.map(copy => copy.id);
+	}
+
+	public duplicate(ids: ReadonlySet<string>): readonly string[] {
+		const entries = this.selectedEntries(ids);
+		if (entries.length === 1 && entries[0].parent?.kind === 'frame' && entries[0].parent.component?.kind === 'set') {
+			const id = this.components.addVariant(entries[0].shape.id);
+			return id ? [id] : [];
+		}
+		const sources = entries.filter(entry => !this.components.isInstanceChild(entry.shape.id) && (entry.parent?.kind !== 'frame' || entry.parent.component?.kind !== 'set')).map(entry => entry.shape);
+		const selected = new Set(sources.map(shape => shape.id));
+		const copies: string[] = [];
+		const clone = this.createObjectCloner(sources, { x: 20, y: 20 });
 		const duplicate = (shapes: readonly CanvasShape[]): readonly CanvasShape[] => shapes.flatMap<CanvasShape>(shape => {
 			if (selected.has(shape.id)) {
-				const copy = shape.kind === 'frame' && shape.component?.kind === 'main' ? this.components.makeInstance(shape) : clone(shape);
+				const copy = clone(shape);
 				copies.push(copy.id);
-				return [shape, { ...copy, x: copy.x + 20, y: copy.y + 20, ...(copy.motion ? { motion: { ...copy.motion, keyframes: copy.motion.keyframes.map(frame => ({ ...frame, x: frame.x + 20, y: frame.y + 20 })) } } : {}) }];
+				return [shape, copy];
 			}
 			return [shape.kind === 'frame' ? { ...shape, children: duplicate(shape.children) } : shape];
 		});
@@ -235,7 +262,7 @@ export class DocumentCommands {
 
 	public canGroup(ids: ReadonlySet<string>): boolean {
 		const entries = getCanvasShapeEntries(this.model.value.shapes).filter(entry => ids.has(entry.shape.id));
-		return entries.length >= 2 && entries.every(entry => entry.parent?.id === entries[0].parent?.id && !this.components.isInstanceChild(entry.shape.id) && (entry.parent?.kind !== 'frame' || entry.parent.component?.kind !== 'set'));
+		return entries.length >= 2 && entries.every(entry => !entry.shape.locked && entry.parent?.id === entries[0].parent?.id && !this.components.isInstanceChild(entry.shape.id) && (entry.parent?.kind !== 'frame' || entry.parent.component?.kind !== 'set'));
 	}
 
 	public canCombine(ids: ReadonlySet<string>): boolean {
@@ -281,21 +308,20 @@ export class DocumentCommands {
 		return group.id;
 	}
 
+	public scaleObjects(shapes: readonly CanvasShape[], scale: number): void {
+		if (!shapes.length || !Number.isFinite(scale) || scale <= 0 || scale === 1) return;
+		const bounds = canvasBounds(shapes);
+		const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+		this.updateShapes(shapes.map(shape => scaleObject(shape, scale, center)));
+	}
+
 	public ungroup(id: string): readonly string[] {
 		const entry = getCanvasShapeEntries(this.model.value.shapes).find(entry => entry.shape.id === id);
 		const group = entry?.shape;
-		if (group?.kind !== 'group' || group.motion || this.components.isInstanceChild(id)) { return []; }
+		if (group?.kind !== 'group' || group.locked || group.motion || this.components.isInstanceChild(id)) { return []; }
 		// Uniform group scaling keeps children representable without shear after ungrouping.
 		const scale = group.width / group.contentWidth;
 		const radians = group.rotation * Math.PI / 180;
-		// A frame does not scale its contents by itself; removing the group must carry its scale into those contents.
-		const scaleFrameChild = (child: CanvasShape): CanvasShape => {
-			const geometry = { ...child, x: child.x * scale, y: child.y * scale, width: child.width * scale, height: child.height * scale, ...(child.motion ? { motion: { ...child.motion, keyframes: child.motion.keyframes.map(frame => ({ ...frame, x: frame.x * scale, y: frame.y * scale })) } } : {}) };
-			if (geometry.kind === 'frame') { return { ...geometry, children: geometry.children.map(scaleFrameChild) }; }
-			if (geometry.kind === 'text') { return scaleCanvasText(geometry, scale); }
-			if (geometry.kind === 'path') { return { ...geometry, strokeWidth: geometry.strokeWidth * scale }; }
-			return geometry;
-		};
 		const children = group.children.map((child): CanvasShape => {
 			const dx = (child.x + child.width / 2) * scale - group.width / 2;
 			const dy = (child.y + child.height / 2) * scale - group.height / 2;
@@ -323,7 +349,7 @@ export class DocumentCommands {
 			}
 			if (geometry.kind === 'text') { return scaleCanvasText(geometry, scale); }
 			if (geometry.kind === 'path') { return { ...geometry, strokeWidth: geometry.strokeWidth * scale }; }
-			if (geometry.kind === 'frame') { return { ...geometry, children: geometry.children.map(scaleFrameChild) }; }
+			if (geometry.kind === 'frame') { return { ...geometry, children: geometry.children.map(item => scaleObject(item, scale)) }; }
 			return geometry;
 		});
 		this.editSiblings(entry!.parent?.id, shapes => shapes.flatMap(shape => shape.id === id ? children : [shape]));
@@ -339,8 +365,21 @@ export class DocumentCommands {
 	}
 
 	public removeShapes(ids: ReadonlySet<string>): void {
-		const removable = new Set([...ids].filter(id => !this.components.isInstanceChild(id)));
+		const removable = new Set(this.selectedEntries(ids).map(entry => entry.shape.id).filter(id => !this.components.isInstanceChild(id)));
 		const remove = (shapes: readonly CanvasShape[]): readonly CanvasShape[] => shapes.filter(shape => !removable.has(shape.id)).flatMap<CanvasShape>(shape => { if (shape.kind !== 'frame' && shape.kind !== 'group') { return [shape]; } const children = remove(shape.children); return shape.kind === 'group' && !children.length ? [] : [{ ...shape, children }]; });
 		this.model.applyEdit(remove(this.model.value.shapes));
 	}
+}
+
+// Frames have independent child coordinates. Groups already scale their contents.
+function scaleObject(shape: CanvasShape, scale: number, center: CanvasPoint = { x: 0, y: 0 }): CanvasShape {
+	const position = (point: CanvasPoint) => ({ x: center.x + (point.x - center.x) * scale, y: center.y + (point.y - center.y) * scale });
+	const scaled = {
+		...shape, ...position(shape), width: shape.width * scale, height: shape.height * scale,
+		...(shape.motion ? { motion: { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, ...position(frame) })) } } : {}),
+	};
+	if (scaled.kind === 'frame') return { ...scaled, children: scaled.children.map(child => scaleObject(child, scale)) };
+	if (scaled.kind === 'text') return scaleCanvasText(scaled, scale);
+	if (scaled.kind === 'path') return { ...scaled, strokeWidth: scaled.strokeWidth * scale };
+	return scaled;
 }

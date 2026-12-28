@@ -9,3 +9,10 @@
 	outline-offset: 2px;
 	user-select: text;
 }
+
+/* The resize outline frames the entire box, including the empty space below the text. */
+.ash-canvas-viewport:has(> :not([hidden]) > [data-canvas-resize])
+	.ash-sessions-design-text-editor
+	[contenteditable] {
+	outline: none;
+}

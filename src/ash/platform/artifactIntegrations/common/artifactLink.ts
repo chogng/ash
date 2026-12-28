@@ -7,6 +7,7 @@ export type ArtifactIdentity = { readonly type: 'canvas' | 'sheet' | 'data' | 'd
 export interface ArtifactLink {
 	readonly identity: ArtifactIdentity;
 	readonly workspace: IAnyWorkspaceIdentifier;
+	readonly slide?: string;
 }
 
 export function parseArtifactKey(key: string): ArtifactIdentity | undefined {
@@ -30,7 +31,9 @@ export function parseArtifactLink(resource: URI): ArtifactLink | undefined {
 		const id = query.get('workspace');
 		if (!id || /^(?:%7b|\{)/iu.test(id)) return undefined;
 		const keys = [...query.keys()];
-		if (new Set(keys).size !== keys.length || keys.some(key => !['workspace', 'folder', 'config', 'remote'].includes(key))) return undefined;
+		if (new Set(keys).size !== keys.length || keys.some(key => !['workspace', 'folder', 'config', 'remote', 'slide'].includes(key))) return undefined;
+		const slide = query.get('slide');
+		if (slide !== null && (identity.type !== 'canvas' || !isUUID(slide))) return undefined;
 		const folder = query.get('folder');
 		const config = query.get('config');
 		const remote = query.get('remote');
@@ -41,7 +44,7 @@ export function parseArtifactLink(resource: URI): ArtifactLink | undefined {
 			...(config === null ? {} : { configPath: config }),
 			...(remote === null ? {} : { remoteAuthority: remote }),
 		};
-		return { identity, workspace: parseWorkspaceIdentifier(workspace) };
+		return { identity, workspace: parseWorkspaceIdentifier(workspace), ...(slide ? { slide } : {}) };
 	} catch {
 		return undefined;
 	}

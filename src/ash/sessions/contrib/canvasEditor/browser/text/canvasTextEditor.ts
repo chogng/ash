@@ -6,7 +6,7 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { getCanvasShapeEntries } from '../../common/model/hitTest.js';
-import { canvasTextStyleAt, canvasTextSegments, canvasTextReplacement, parseCanvasTextProperties, type CanvasTextStyle, type CanvasTextShape } from '../../common/model/canvasText.js';
+import { canvasTextFormatPatch, hasCanvasTextFormat, type CanvasTextToggle, canvasTextStyleAt, canvasTextSegments, canvasTextReplacement, parseCanvasTextProperties, type CanvasTextStyle, type CanvasTextShape } from '../../common/model/canvasText.js';
 import { renderCanvasTextFrame } from '../rendering/canvasTextRendering.js';
 import type { CanvasEditorContributionContext, ICanvasTextContribution } from '../canvasEditorBrowser.js';
 import './canvasTextEditor.css';
@@ -57,7 +57,7 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 	public edit(id: string, returnTo?: string): void {
 		if (this.context.workingCopy.isBusy || this.context.getInteraction() !== 'edit') { return; }
 		const shape = this.context.commands.text.get(id);
-		if (!shape) { return; }
+		if (!shape || shape.locked) { return; }
 		if (this.id !== id) { this.finish(); this.id = id; this.start = 0; this.end = shape.text.length; this.typingGroup = {}; }
 		this.returnTo = returnTo;
 		this.context.selectShape(id);
@@ -118,20 +118,34 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 		const range = document.createRange(); range.setStart(...point(this.start)); range.setEnd(...point(this.end));
 		const selection = document.getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
 	}
-	public insertText(text: string): boolean {
+	public focus(): void {
+		this.editor?.focus({ preventScroll: true });
+		this.restoreSelection();
+	}
+
+	public insertText(text: string, style?: CanvasTextStyle): boolean {
 		if (!this.editor || !this.id || this.composing) return false;
 		this.editor.focus();
 		this.typingGroup = {};
-		this.replace(text);
+		this.replace(text, undefined, style);
 		this.typingGroup = {};
 		return true;
 	}
 
-	private replace(text: string, runs?: ReturnType<typeof canvasTextSegments>): void {
+	private replace(text: string, runs?: ReturnType<typeof canvasTextSegments>, style?: CanvasTextStyle): void {
 		if (!this.id) { return; }
 		const { start, end } = this;
 		this.start = this.end = start + text.length; this.changing = true;
-		try { this.context.commands.text.replace(this.id, start, end, text, this.pendingStyle, this.typingGroup, runs ?? (this.pendingStyleId && text ? [{ start: 0, end: text.length, styleId: this.pendingStyleId, overrides: this.pendingOverrides, style: { fill: canvasTextStyleAt(this.context.commands.text.get(this.id)!, Math.max(0, start - 1)).fill, ...this.pendingStyle } }] : undefined)); this.update(); this.restoreSelection(); }
+		try {
+			const patch = style ? { ...this.pendingStyle, ...style } : this.pendingStyle;
+			if (!runs && this.pendingStyleId && text) {
+				const { fill } = canvasTextStyleAt(this.context.commands.text.get(this.id)!, Math.max(0, start - 1));
+				runs = [{ start: 0, end: text.length, styleId: this.pendingStyleId, overrides: this.pendingOverrides, style: { fill, ...patch } }];
+			}
+			this.context.commands.text.replace(this.id, start, end, text, patch, this.typingGroup, runs);
+			this.update();
+			this.restoreSelection();
+		}
 		finally { this.changing = false; }
 		this.selectionEmitter.fire();
 	}
@@ -166,9 +180,15 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 		this.typingGroup = {};
 		if (!styleId && Object.keys(style).some(key => ['textAlign', 'textDirection', 'paragraphSpacing', 'paragraphIndent', 'listType', 'textWrap', 'textTrim'].includes(key))) {
 			const shape = this.context.commands.text.get(this.id)!;
-			const start = shape.text.lastIndexOf('\n', Math.max(-1, this.start - 1)) + 1;
+			const start = this.start ? shape.text.lastIndexOf('\n', this.start - 1) + 1 : 0;
 			const newline = shape.text.indexOf('\n', Math.max(this.start, this.end - 1));
 			const end = newline < 0 ? shape.text.length : newline + 1;
+			if (start === end) {
+				// A trailing empty paragraph has no characters to carry its formatting yet.
+				this.pendingStyle = { ...this.pendingStyle, ...style };
+				this.selectionEmitter.fire();
+				return;
+			}
 			this.changing = true; try { this.context.commands.text.format(this.id, start, end, style, styleId); } finally { this.changing = false; }
 		} else if (this.start === this.end) {
 			this.pendingStyle = { ...(styleId ? {} : this.pendingStyle), ...style };
@@ -213,7 +233,7 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 		this.pendingStyle = undefined; this.pendingStyleId = undefined; this.pendingOverrides = []; this.typingGroup = {};
 		this.editor?.focus(); this.restoreSelection(); this.selectionEmitter.fire();
 	}
-	public toggleFormat(format: 'bold' | 'italic' | 'underline'): void {
+	public toggleFormat(format: CanvasTextToggle): void {
 		if (!this.id) { return; }
 		this.captureSelection();
 		if (this.start !== this.end) {
@@ -221,9 +241,9 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 			try { this.context.commands.text.toggle(this.id, this.start, this.end, format); } finally { this.changing = false; }
 			this.selectionEmitter.fire(); this.editor?.focus(); this.restoreSelection(); return;
 		}
-		const style = { ...canvasTextStyleAt(this.context.commands.text.get(this.id)!, this.start), ...this.pendingStyle };
-		this.format(format === 'bold' ? { fontWeight: (style.fontWeight ?? 400) >= 600 ? 400 : 700 } : format === 'italic' ? { fontStyle: style.fontStyle === 'italic' ? 'normal' : 'italic' } : { textDecoration: style.textDecoration?.includes('underline') ? style.textDecoration.includes('line-through') ? 'line-through' : 'none' : style.textDecoration?.includes('line-through') ? 'underline line-through' : 'underline' });
-		this.editor?.focus(); this.restoreSelection();
+		const style = { ...canvasTextStyleAt(this.context.commands.text.get(this.id)!, Math.max(0, this.start - 1)), ...this.pendingStyle };
+		this.format(canvasTextFormatPatch(style, format, !hasCanvasTextFormat(style, format)));
+		this.focus();
 	}
 
 	private clipboard(event: ClipboardEvent): void {

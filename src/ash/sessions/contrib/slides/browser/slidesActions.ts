@@ -1,4 +1,4 @@
-import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
+import { Keybinding, type KeybindingChord, logicalKey, physicalKey } from '../../../../base/common/keybindings.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -15,6 +15,7 @@ import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfigu
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
 import { isInteractionUrl } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { slideShapes, type SlideShape } from './slideShapes.js';
+import { SlideObjectContext } from './slideObjectActions.js';
 import { slideToolShortcuts, SlidesToolContext } from './slidesTools.js';
 import { SlidesActive } from './slidesView.js';
 import { SlidesWorkspace, HasActiveSlide, SlidesEditable, SlidesPageContext } from './slidesWorkspace.js';
@@ -113,7 +114,7 @@ function registerSlideAction(menu: MenuId, order: number, action: SlideAction): 
 				precondition: ContextKeyExpr.and(SlidesEditable, action.precondition),
 				menu: {
 					id: menu, group: menu === Menus.ArtifactContext ? '2_organize' : 'navigation',
-					order, when: action.id === 'ask' ? SlidesActive : HasActiveSlide,
+					order, when: menu === Menus.ArtifactContext ? ContextKeyExpr.and(HasActiveSlide, SlideObjectContext.Selected.isEqualTo(false)) : action.id === 'ask' ? SlidesActive : HasActiveSlide,
 				},
 				keybinding: shortcut && {
 					primary: Keybinding.single(logicalKey(shortcut[0], { shiftKey: shortcut[1] })),
@@ -160,6 +161,103 @@ registerSlideAction(Menus.ArtifactContext, 0, {
 registerSlideAction(Menus.ArtifactContext, 1, {
 	id: 'later', title: localize2('sessions.artifacts.slides.later', 'Move slide later'),
 	precondition: SlidesPageContext.CanMoveLater.isEqualTo(true), run: workspace => workspace.reorder(1),
+});
+
+const objectSelected = ContextKeyExpr.and(HasActiveSlide, SlideObjectContext.Selected.isEqualTo(true));
+const unlocked = SlideObjectContext.Locked.isEqualTo(false);
+const locked = SlideObjectContext.Locked.isEqualTo(true);
+
+function registerObjectAction(group: string, order: number, action: {
+	id: string;
+	title: IAction2Options['title'];
+	key?: KeybindingChord;
+	when?: IAction2Options['precondition'];
+	editable?: boolean;
+	destructive?: boolean;
+	run(workspace: SlidesWorkspace): unknown;
+}): void {
+	const paste = action.id === 'paste';
+	const command = {
+		id: 'sessions.artifacts.slides.object.' + action.id, title: action.title, destructive: action.destructive,
+		precondition: ContextKeyExpr.and(SlidesEditable, paste ? HasActiveSlide : objectSelected, action.when, action.editable ? unlocked : undefined),
+	};
+	registerAction2(class extends Action2 {
+		constructor() {
+			super({
+				...command,
+				keybinding: action.key && {
+					primary: Keybinding.single(action.key), when: ContextKeyExpr.has('sessionsDesignCanvasActive'), priority: 1100,
+				},
+			});
+		}
+		override run(accessor: ServicesAccessor, source?: unknown) {
+			const workspace = CanvasWorkspace.resolveActionTarget(SlidesWorkspace, source, this.desc.precondition, accessor);
+			if (workspace?.tools.enabled) return action.run(workspace);
+		}
+	});
+	// Keyboard paste also accepts external text. Opening the menu must never request clipboard access.
+	MenusRegistry.appendMenuItem(Menus.ArtifactContext, {
+		command: paste ? { ...command, precondition: ContextKeyExpr.and(command.precondition, SlideObjectContext.Copied.isEqualTo(true)) } : command,
+		group, order, when: ContextKeyExpr.and(objectSelected, action.when),
+	});
+}
+
+registerObjectAction('1_edit', 0, {
+	id: 'cut', title: localize2('sessions.artifacts.slides.cut', 'Cut'), editable: true,
+	key: logicalKey('x', { primaryKey: true }), run: workspace => workspace.objects.copy(true),
+});
+registerObjectAction('1_edit', 1, {
+	id: 'copy', title: localize2('sessions.artifacts.slides.copy', 'Copy'),
+	key: logicalKey('c', { primaryKey: true }), run: workspace => workspace.objects.copy(false),
+});
+registerObjectAction('1_edit', 2, {
+	id: 'copyLink', title: localize2('sessions.artifacts.slides.copyLink', 'Copy link to slide'),
+	key: physicalKey('KeyL', { primaryKey: true, altKey: true }), run: workspace => workspace.objects.copyLink(),
+});
+registerObjectAction('1_edit', 3, {
+	id: 'paste', title: localize2('sessions.artifacts.slides.paste', 'Paste'),
+	key: logicalKey('v', { primaryKey: true }), run: workspace => workspace.objects.paste(false),
+});
+registerObjectAction('1_edit', 4, {
+	id: 'replace', title: localize2('sessions.artifacts.slides.pasteReplace', 'Paste to replace'), editable: true,
+	run: workspace => workspace.objects.paste(true),
+});
+registerObjectAction('1_edit', 5, {
+	id: 'duplicate', title: localize2('sessions.design.duplicate', 'Duplicate'), editable: true,
+	key: logicalKey('d', { primaryKey: true }), run: workspace => workspace.canvasEditor.duplicateSelected(),
+});
+for (const [id, title, when] of [
+	['lock', localize2('sessions.artifacts.slides.lock', 'Lock'), unlocked],
+	['unlock', localize2('sessions.artifacts.slides.unlock', 'Unlock'), locked],
+] as const) {
+	registerObjectAction('1_edit', 6, {
+		id, title, when, key: logicalKey('l', { primaryKey: true, shiftKey: true }), run: workspace => workspace.objects.toggleLock(),
+	});
+}
+registerObjectAction('2_properties', 0, {
+	id: 'copyProperties', title: localize2('sessions.artifacts.slides.copyProperties', 'Copy properties'),
+	key: physicalKey('KeyC', { primaryKey: true, altKey: true }), run: workspace => workspace.objects.copyProperties(),
+});
+registerObjectAction('2_properties', 1, {
+	id: 'pasteProperties', title: localize2('sessions.artifacts.slides.pasteProperties', 'Paste properties'), editable: true,
+	when: SlideObjectContext.Properties.isEqualTo(true),
+	key: physicalKey('KeyV', { primaryKey: true, altKey: true }), run: workspace => workspace.objects.pasteProperties(),
+});
+registerObjectAction('3_arrange', 0, {
+	id: 'front', title: localize2('sessions.design.bringToFront', 'Bring to front'), editable: true,
+	key: physicalKey('BracketRight'), run: workspace => workspace.canvasEditor.reorderSelected('front'),
+});
+registerObjectAction('3_arrange', 1, {
+	id: 'back', title: localize2('sessions.design.sendToBack', 'Send to back'), editable: true,
+	key: physicalKey('BracketLeft'), run: workspace => workspace.canvasEditor.reorderSelected('back'),
+});
+registerObjectAction('3_arrange', 2, {
+	id: 'scale', title: localize2('sessions.artifacts.slides.scale', 'Scale…'), editable: true,
+	key: logicalKey('k'), run: workspace => workspace.objects.scale(),
+});
+registerObjectAction('4_delete', 0, {
+	id: 'delete', title: localize2('sessions.design.delete', 'Delete'), editable: true, destructive: true,
+	key: logicalKey('Backspace'), run: workspace => workspace.canvasEditor.deleteSelected(),
 });
 
 registerSlideAction(Menus.SlidesMedia, 0, {

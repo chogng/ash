@@ -7,6 +7,45 @@
 	--ash-slide-sidebar-width: 160px;
 }
 
+.ash-artifact-menu:has(
+	> [data-action-id="sessions.artifacts.slides.object.cut"]
+) {
+	--ash-menu-min-width: 208px;
+	--ash-menu-divider-color: color-mix(in srgb, currentColor 12%, transparent);
+	border-radius: var(--ash-cornerRadius-xLarge);
+
+	[data-os="mac"] & .ash-menu-keybinding kbd {
+		font-size: var(--ash-fontSize-label2);
+		letter-spacing: 2px;
+	}
+
+	/* Keep the accessible key name and the user's remapped shortcuts. */
+	[data-os="mac"]
+		&
+		.ash-menu-keybinding
+		kbd:is([aria-label="Backspace"], [aria-label="【"], [aria-label="】"]) {
+		display: inline-flex;
+		width: var(--ash-menu-indicator-width);
+		justify-content: center;
+		font-size: 0;
+		letter-spacing: normal;
+
+		&::before {
+			font-size: var(--ash-fontSize-label1);
+		}
+
+		&[aria-label="Backspace"]::before {
+			content: "⌫";
+		}
+		&[aria-label="【"]::before {
+			content: "[";
+		}
+		&[aria-label="】"]::before {
+			content: "]";
+		}
+	}
+}
+
 /* The preview fills the editor up to the tab strip. */
 .ash-editor-title-control:has(
 	+ .ash-editor-group-content

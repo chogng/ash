@@ -12,7 +12,9 @@ import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFram
 import type { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import { CanvasWorkspace, ArtifactWorkspaceCanEdit } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
+import { isCanvasTextLink } from '../../canvasEditor/common/model/canvasText.js';
 import { SlideLayoutPicker } from './slideLayouts.js';
+import { SlideObjectActions } from './slideObjectActions.js';
 import { SlideShapeSelectionOverlay } from './slideShapeSelectionOverlay.js';
 import { SlidesTools } from './slidesTools.js';
 import { SlidesActive, createSlidesEditorToolbarOptions, SlidesView } from './slidesView.js';
@@ -36,15 +38,23 @@ export class SlidesWorkspace extends CanvasWorkspace {
 	get tools(): SlidesTools { return this.editor.getContribution<SlidesTools>(SlidesTools.ID)!; }
 
 	private layoutPicker!: SlideLayoutPicker;
+	objects!: SlideObjectActions;
 
 	protected override createModeContent(instantiation: IInstantiationService): void {
 		const contextKeys = instantiation.get(IContextKeyService);
 		const pages = this.pages;
 		const tools = this.tools;
 		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, (notes, group) => this.updateNotes(notes, group)));
-		this.editor.usePageView({ pages, add: () => this.addSlide(), scroll: wheel => this.view.scroll(wheel) });
+		this.objects = instantiation.createInstance(SlideObjectActions, this.editor, tools, pages);
+		this.editor.usePageView({
+			pages, add: () => this.addSlide(), scroll: wheel => this.view.scroll(wheel),
+			reveal: id => { this.view.setGrid(false); pages.select(id); },
+		});
 		const overlay = this._register(instantiation.createInstance(SlideShapeSelectionOverlay, tools.context, this.editor));
-		tools.bindPage(pages, entries => overlay.update(entries));
+		tools.bindPage(pages, entries => {
+			this.objects.updateSelection(entries);
+			overlay.update(entries);
+		});
 		this._register(pages.onDidChangePresentation(() => tools.context.renderCanvas()));
 		this.layoutPicker = this._register(new SlideLayoutPicker(tools.context, pages, (children, group) => {
 			this.view.setGrid(false);
@@ -90,13 +100,14 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		this._register(this.pages.onDidRenderPreview(({ frame, scene }) => {
 			links.clear();
 			const items = new Map(flattenCanvasShapes([frame]).map(item => [item.id, item]));
-			for (const element of scene.querySelectorAll<SVGElement>('[data-shape-id]')) {
+			for (const element of scene.querySelectorAll<SVGElement | HTMLElement>('[data-shape-id], [data-canvas-text-link]')) {
 				const item = items.get(element.dataset.shapeId!);
-				const url = item?.interactions?.find(interaction => interaction.trigger === 'click')?.actions.find(step => step.action === 'url')?.url;
+				const url = element.dataset.canvasTextLink ?? item?.interactions?.find(interaction => interaction.trigger === 'click')?.actions.find(step => step.action === 'url')?.url;
 				let run: () => void;
-				if (url && /^https?:\/\//iu.test(url)) {
+				if (url && (element.dataset.canvasTextLink ? isCanvasTextLink(url) : /^https?:\/\//iu.test(url))) {
 					element.setAttribute('role', 'link');
-					element.setAttribute('aria-label', url);
+					if (element.dataset.canvasTextLink) element.setAttribute('title', url);
+					else element.setAttribute('aria-label', url);
 					run = () => { void opener.open(url, { openExternal: true, allowCommands: false, fromUserGesture: true }); };
 				} else if (item?.kind === 'image') {
 					const asset = this.document.model.value.assets.find(asset => asset.id === item.assetId);

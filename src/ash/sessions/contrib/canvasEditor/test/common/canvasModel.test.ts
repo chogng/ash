@@ -33,6 +33,37 @@ test('Canvas comment positions survive ordinary edits, serialization and undo', 
 	assert.throws(() => parseCanvasDocument(JSON.stringify(file)));
 });
 
+test('Slides protects locked objects across reloads and replaces a layer in one history step', () => {
+	using model = new CanvasModel(ArtifactWorkspaceId.Slides);
+	const commands = new DocumentCommands(model);
+	const page = commands.addFrame({ x: 320, y: 240 });
+	const id = commands.addShape('text', { x: 200, y: 180 }, 'Hello');
+	const target = commands.addShape('rectangle', { x: 300, y: 180 });
+	const top = commands.addShape('ellipse', { x: 100, y: 180 });
+	const shapes = () => flattenCanvasShapes(model.value.shapes);
+	const source = () => shapes().find(item => item.id === id)!;
+	commands.updateShape({ ...source(), locked: true });
+	const saved = serializeCanvasDocument(model.value);
+	model.replace(parseCanvasDocument(saved));
+	const reloaded = model.value;
+	assert.equal(source().locked, true);
+	commands.updateGeometry(source(), 'x', 0);
+	commands.removeShapes(new Set([id]));
+	commands.reorder(new Set([id]), 'front');
+	assert.equal(commands.canGroup(new Set([id, top])), false);
+	assert.equal(model.value, reloaded);
+	const invalid = JSON.parse(saved);
+	invalid.artifacts[model.value.artifactId].objects[id].locked = 'true';
+	assert.throws(() => parseCanvasDocument(JSON.stringify(invalid)));
+	const [copy] = commands.pasteObjects(page, [source()], { x: 100, y: 0 }, [shapes().find(shape => shape.id === target)!]);
+	assert.notEqual(id, copy);
+	assert.deepEqual(shapes().map(shape => shape.id), [page, id, copy, top]);
+	assert.equal(shapes()[2].locked, undefined);
+	assert.equal(shapes()[2].x, source().x + 100);
+	model.undo();
+	assert.equal(model.value, reloaded);
+});
+
 test('Slides shape comments follow their object through save, reload and undo without copying to duplicates', () => {
 	using model = new CanvasModel(ArtifactWorkspaceId.Slides);
 	const commands = new DocumentCommands(model);

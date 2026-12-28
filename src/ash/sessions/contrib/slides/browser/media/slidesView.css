@@ -222,7 +222,7 @@
 			}
 		}
 
-		> .ash-floating-toolbar:not(.ash-slide-shape-toolbar) {
+		> .ash-floating-toolbar:not(.ash-slide-selection-toolbar) {
 			margin-block: var(--ash-spacing-size80) var(--ash-spacing-size120);
 		}
 	}

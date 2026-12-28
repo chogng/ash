@@ -17,6 +17,7 @@ import type { DocumentCommands } from '../../common/commands/documentCommands.js
 import { cubicBezierPoint, resizeCanvasFrame, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { withManualCanvasSize } from '../../common/model/layout.js';
 import type { CanvasSelection } from '../../common/canvasSelection.js';
 import { CanvasTool } from '../../common/config/canvasEditorConfiguration.js';
 import type { CanvasDrawingParticipant, CanvasInteraction } from '../canvasEditorBrowser.js';
@@ -82,6 +83,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			if (this.drawing.complete()) { event.preventDefault(); return; }
 			const rect = host.viewport.getBoundingClientRect();
 			const shape = hitTestCanvasShapes(host.getShapesForHitTesting(), camera.toWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }), true);
+			if (shape?.locked) return;
 			if (shape?.kind === 'text') { event.preventDefault(); host.editText(shape.id); }
 			else if (shape?.kind === 'path' && !shape.connector && !commands.components.isInstanceChild(shape.id)) { this.select([shape.id]); selection.editingVector = true; host.render(); event.preventDefault(); }
 		}));
@@ -248,7 +250,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 		const target = event.target as Element;
 		const path = this.selectedShape;
 		const corner = target.getAttribute('data-canvas-resize');
-		if (corner && event.button === 0 && path && this.host.getInteraction() === 'edit' && this.host.getTool() === CanvasTool.Select) {
+		if (corner && event.button === 0 && path && !path.locked && this.host.getInteraction() === 'edit' && this.host.getTool() === CanvasTool.Select) {
 			const resize = { x: corner.endsWith('w') ? -1 : 1, y: corner.startsWith('n') ? -1 : 1 };
 			this.gesture = { start: point, shapes: [path], preview: [path], resize };
 			this.host.viewport.style.cursor = resize.x === resize.y ? 'nwse-resize' : 'nesw-resize';
@@ -293,7 +295,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			if (!shape || !this.selection.ids.has(shape.id)) { this.select(shape ? [shape.id] : []); }
 		}
 		if (shape) {
-			const shapes = this.selectedShapes.filter(shape => !(shape.kind === 'path' && shape.connector) && !this.commands.components.isInstanceChild(shape.id));
+			const shapes = this.selectedShapes.filter(shape => !shape.locked && !(shape.kind === 'path' && shape.connector) && !this.commands.components.isInstanceChild(shape.id));
 			if (!shapes.length) { this.host.render(); return CanvasPointerAction.Handled; }
 			this.gesture = { start: point, shapes, preview: shapes };
 		}
@@ -402,7 +404,12 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 				const dx = (input.point.x - gesture.start.x) / this.camera.scale / entry.parentScale;
 				const dy = (input.point.y - gesture.start.y) / this.camera.scale / entry.parentScale;
 				const delta = { x: dx * Math.cos(angle) + dy * Math.sin(angle), y: dy * Math.cos(angle) - dx * Math.sin(angle) };
-				if (gesture.resize) { return { ...shape, ...resizeCanvasFrame(shape, gesture.resize, delta, input.event.shiftKey) }; }
+				if (gesture.resize) {
+					// Groups (including tables) store a single scale for all children.
+					const bounds = resizeCanvasFrame(shape, gesture.resize, delta, input.event.shiftKey || shape.kind === 'group');
+					if (bounds.width === shape.width && bounds.height === shape.height) return shape;
+					return withManualCanvasSize({ ...shape, ...bounds }, 'both');
+				}
 				return { ...shape, x: shape.x + delta.x, y: shape.y + delta.y };
 			});
 		}

@@ -8,6 +8,7 @@ import { canvasPathStrokeContours, canvasPathFillContours, canvasPathData } from
 import { getCanvasVectorContours } from './canvasVectorGeometry.js';
 import { measureCanvasText } from './canvasTextMeasurement.js';
 import { renderCanvasTextFrame } from './canvasTextRendering.js';
+import { isCanvasTextLink } from '../../common/model/canvasText.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { localize } from '../../../../../nls.js';
 import { flattenCanvasShapes, type CanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
@@ -224,6 +225,18 @@ export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<st
 			anchor.append(element);
 		}
 		for (const attribute of ['data-shape-id', 'data-paint-id', 'data-design-fills']) element.removeAttribute(attribute);
+	}
+	for (const span of svg.querySelectorAll<HTMLElement>('[data-canvas-text-link]')) {
+		const url = span.dataset.canvasTextLink;
+		delete span.dataset.canvasTextLink;
+		if (!isCanvasTextLink(url) || span.closest('a, defs, mask, clipPath, filter')) continue;
+		const link = span.ownerDocument.createElement('a');
+		link.href = url;
+		link.rel = 'noreferrer noopener';
+		link.style.color = 'inherit';
+		link.style.textDecoration = 'none';
+		span.replaceWith(link);
+		link.append(span);
 	}
 	return new mainWindow.XMLSerializer().serializeToString(svg) + '\n';
 }

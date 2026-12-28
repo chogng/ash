@@ -6,6 +6,20 @@ type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
 type Dimensions = Partial<Record<Axis, number>>;
 const minimumSize = 0.001;
 
+/** Manual sizing takes precedence over automatic layout on the axes the user controls. */
+export function withManualCanvasSize(shape: CanvasShape, axis: Axis | 'both'): CanvasShape {
+	const fixed = axis === 'both' ? { width: 'fixed', height: 'fixed' } as const : { [axis]: 'fixed' as const };
+	if (shape.sizing) shape = { ...shape, sizing: { ...shape.sizing, ...fixed } };
+	if (shape.kind === 'frame' && shape.autoLayout) {
+		return { ...shape, autoLayout: { ...shape.autoLayout, ...fixed } };
+	}
+	if (shape.kind === 'text') {
+		const autoHeight = axis === 'width' && (shape.textAutoResize === 'width' || shape.textAutoResize === 'height');
+		return { ...shape, textAutoResize: autoHeight ? 'height' : 'none' };
+	}
+	return shape;
+}
+
 /** Resolve at the history boundary so canvas, hit testing, files and exports share one geometry. */
 export function resolveCanvasLayout(shapes: readonly CanvasShape[], previous: readonly CanvasShape[] = [], measureText?: CanvasTextMeasurer): readonly CanvasShape[] {
 	const before = new Map(previous.map(shape => [shape.id, shape]));

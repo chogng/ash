@@ -49,6 +49,7 @@ type CanvasInsert = { readonly kind: 'text'; readonly text: string; } | (CanvasI
 
 interface PageView {
 	readonly pages: CanvasFrameNavigator;
+	reveal(id: string): void;
 	add(): void;
 	scroll(wheel: IMouseWheelEvent): void;
 }
@@ -73,7 +74,7 @@ export class CanvasEditorWidget extends Disposable {
 	readonly toolbar: FloatingToolbar;
 	readonly comments: CanvasComments;
 	private readonly editorActions?: CanvasEditorActions;
-	private readonly text: ICanvasTextContribution;
+	readonly text: ICanvasTextContribution;
 	private readonly drawing: ICanvasDrawingContribution;
 	private readonly contributions: ICanvasEditorExtensions;
 	private visible = true;
@@ -211,7 +212,10 @@ export class CanvasEditorWidget extends Disposable {
 			render: () => this.render(),
 			applyTransform: () => this.applyInputTransform(),
 			selectionChanged: () => this.announceSelection(),
-			editText: id => this.text.edit(id),
+			editText: id => {
+				if (this.tool === CanvasTool.Text && this.contributions.tools?.createText) this.setTool(CanvasTool.Select);
+				this.text.edit(id);
+			},
 			finishText: () => this.text.finish(),
 		}, workingCopy, this.commands, this.selection, this.camera, this.drawing));
 
@@ -438,7 +442,11 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	private get selectedShape(): CanvasShape | undefined { return this.selection.ids.size === 1 ? this.selectedShapes[0] : undefined; }
-	private get selectedShapes(): readonly CanvasShape[] { return getCanvasShapeEntries(this.workingCopy.model.value.shapes).filter(entry => this.selection.ids.has(entry.shape.id) && !entry.ancestors.some(id => this.selection.ids.has(id))).map(entry => entry.shape); }
+	public get selectedShapes(): readonly CanvasShape[] { return getCanvasShapeEntries(this.workingCopy.model.value.shapes).filter(entry => this.selection.ids.has(entry.shape.id) && !entry.ancestors.some(id => this.selection.ids.has(id))).map(entry => entry.shape); }
+
+	public revealPage(id: string): void {
+		if (this.pageView?.pages.frames.some(frame => frame.id === id)) this.pageView.reveal(id);
+	}
 
 	private select(ids: readonly string[]): void {
 		this.selection.set(ids);
@@ -616,7 +624,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public createComponent(): void {
-		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
+		if (this.workingCopy.isBusy || this.interaction !== 'edit' || this.selectedShapes.some(shape => shape.locked)) { return; }
 		this.cancelGesture();
 		const id = this.commands.components.create(this.selection.ids);
 		if (id) { this.select([id]); this.render(); }
@@ -624,7 +632,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public detachInstance(): void {
-		if (this.workingCopy.isBusy || this.interaction !== 'edit' || !this.selectedShape) { return; }
+		if (this.workingCopy.isBusy || this.interaction !== 'edit' || !this.selectedShape || this.selectedShape.locked) { return; }
 		this.cancelGesture();
 		this.commands.components.detach(this.selectedShape.id);
 		this.focus();
@@ -692,6 +700,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.text.update();
 		if (this.text.editingId) { this.canvas.domNode.querySelector<SVGElement>(`[data-shape-id="${this.text.editingId}"]`)?.setAttribute('visibility', 'hidden'); }
 		const showProperties = this.hasProperties;
+		this.properties.domNode.inert = selected.some(entry => entry.shape.locked);
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties);
 		const canComment = this.visible && this.interaction !== 'none' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
@@ -709,9 +718,9 @@ export class CanvasEditorWidget extends Disposable {
 		const shapes = this.activeContribution?.getScene?.().shapes ?? this.visibleShapes;
 		const hit = hitTestCanvasShapes(shapes, point);
 		const shape = hit?.id === this.pageView?.pages.selectedId ? undefined : hit;
-		// Keep a multi-selection when opening its menu, including on empty canvas space.
-		if (!this.workingCopy.isBusy && shape && !this.selection.ids.has(shape.id)) {
-			this.select([shape.id]);
+		// An empty page has its own commands. On an infinite canvas keep the multi-selection.
+		if (!this.workingCopy.isBusy && (shape ? !this.selection.ids.has(shape.id) : this.pageView && this.selection.ids.size)) {
+			this.select(shape ? [shape.id] : []);
 			this.render();
 		}
 		this.showContextMenu({ x: event.clientX, y: event.clientY, targetWindow: this.domNode.ownerDocument.defaultView! });
@@ -724,6 +733,8 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	private getContextMenuActions(): readonly IAction[] {
+		// Page workspaces contribute their own object commands through ArtifactContext.
+		if (this.pageView && this.selection.ids.size) return [];
 		const shapes = this.workingCopy.model.value.shapes;
 		const selected = this.selectedShape;
 		return [
@@ -802,7 +813,7 @@ export class CanvasEditorWidget extends Disposable {
 
 	private cancelGesture(): void { this.input.cancelGesture(); }
 
-	private deleteSelected(): void {
+	public deleteSelected(): void {
 		if (this.workingCopy.isBusy) { return; }
 		this.cancelGesture();
 		this.commands.removeShapes(this.selection.ids);
@@ -871,6 +882,11 @@ export class CanvasEditorWidget extends Disposable {
 			return;
 		}
 		if (this.workingCopy.isBusy || this.interaction === 'none') { return; }
+		if (this.pageView && ['Enter', 'F2', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+			&& this.selection.ids.size && this.selectedShapes.some(shape => shape.locked)) {
+			event.preventDefault();
+			return;
+		}
 		if (this.handleBlurKeyDown(event)) { return; }
 		if (event.key === 'Enter' && this.properties.preview) { const apply = this.properties.getActions().find(action => action.id === 'sessions.design.offsetApply' && action.enabled); if (apply) { void apply.run(); event.preventDefault(); return; } }
 		if (this.selection.editingWidth && this.selectedShape?.kind === 'path' && ['Delete', 'Backspace'].includes(event.key) && !this.commands.components.isInstanceChild(this.selectedShape.id)) {

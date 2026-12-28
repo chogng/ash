@@ -2,10 +2,13 @@
 	position: absolute;
 	inset: 0 auto auto 0;
 	pointer-events: none;
+	container-type: size;
 
+	/* Small selections still need four distinct pointer targets at low zoom. */
 	[data-canvas-resize] {
 		position: absolute;
-		inset: 0 auto auto 0;
+		top: min(0px, 50% - 8px);
+		left: min(0px, 50% - 8px);
 		width: 16px;
 		height: 16px;
 		translate: -50% -50%;
@@ -23,11 +26,25 @@
 	}
 
 	[data-canvas-resize$="e"] {
-		left: 100%;
+		left: max(100%, 50% + 8px);
 	}
 
 	[data-canvas-resize^="s"] {
-		top: 100%;
+		top: max(100%, 50% + 8px);
+	}
+
+	@container (height < 24px) {
+		[data-canvas-resize]::before {
+			inset: 3px;
+		}
+
+		[data-canvas-resize$="w"] {
+			margin-left: -4px;
+		}
+
+		[data-canvas-resize$="e"] {
+			margin-left: 4px;
+		}
 	}
 
 	[data-canvas-resize="ne"],
@@ -36,12 +53,44 @@
 	}
 }
 
-.ash-sessions-design-stage > .ash-floating-toolbar.ash-slide-shape-toolbar {
+.ash-sessions-design-stage > .ash-floating-toolbar.ash-slide-selection-toolbar {
 	position: absolute;
 	margin: 0;
 	z-index: 1;
 	gap: 0;
 	--ash-actionBar-gap: 0px;
+
+	&.ash-slide-text-toolbar {
+		--ash-actionBar-gap: var(--ash-spacing-size20);
+
+		[data-action-id="slides.text.style"] {
+			.ash-button {
+				padding-inline: var(--ash-spacing-size60);
+				gap: var(--ash-spacing-size20);
+			}
+
+			.ash-icon-label-description {
+				margin-inline-start: var(--ash-spacing-size60);
+			}
+		}
+
+		.ash-split-action:not(.separated) {
+			--ash-split-action-dropdown-width: var(--ash-spacing-size160);
+		}
+
+		[data-action-id="slides.text.bullet"],
+		[data-action-id="slides.text.number"] {
+			.ash-split-action-primary .ash-button {
+				width: var(--ash-spacing-size200);
+				min-width: var(--ash-spacing-size200);
+			}
+		}
+
+		[data-action-id="slides.text.align"] > .ash-button {
+			padding-inline: var(--ash-spacing-size20);
+			gap: 0;
+		}
+	}
 
 	.ash-color-picker-input {
 		background: transparent;
@@ -70,6 +119,6 @@
 	}
 }
 
-.ash-canvas-viewport.moving ~ .ash-slide-shape-toolbar {
+.ash-canvas-viewport.moving ~ .ash-slide-selection-toolbar {
 	visibility: hidden;
 }

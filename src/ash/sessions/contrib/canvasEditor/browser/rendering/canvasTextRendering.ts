@@ -19,29 +19,39 @@ export function renderCanvasText(document: Document, shape: CanvasTextShape, edi
 	root.dataset.artifactCanvasText = '';
 	root.style.counterReset = 'list-item';
 	applyCanvasTextStyle(root, shape);
+	// Decorations propagate to descendants even when a run explicitly clears them.
+	root.style.textDecoration = 'none';
 	Object.assign(root.style, { margin: '0', padding: '0', border: '0', boxSizing: 'border-box', width: '100%', minHeight: '1em', whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: shape.textAlign ?? 'left' });
-	let start = 0;
+	let start = 0, listNumber = 0;
 	for (const [index, text] of shape.text.split('\n').entries()) {
 		if (index) { root.append(document.createTextNode('\n')); }
 		const paragraph = document.createElement('div');
 		paragraph.dataset.textParagraph = '';
 		const paragraphStyle = canvasTextStyleAt(shape, start);
 		applyCanvasTextStyle(paragraph, paragraphStyle);
+		paragraph.style.textDecoration = 'none';
 		paragraph.dir = paragraphStyle.textDirection ?? 'auto';
 		Object.assign(paragraph.style, {
 			margin: '0', padding: '0', whiteSpace: shape.textAutoResize === 'width' && shape.sizing?.width !== 'fill' && !shape.sizeLimits?.maxWidth ? 'pre' : 'pre-wrap',
 			textAlign: paragraphStyle.textAlign ?? 'left', textIndent: `${paragraphStyle.paragraphIndent ?? 0}px`, marginTop: index ? `${paragraphStyle.paragraphSpacing ?? 0}px` : '0',
 			minHeight: '1lh', textWrapStyle: paragraphStyle.textWrap ?? 'auto', textBoxTrim: paragraphStyle.textTrim === 'cap-height' ? 'trim-both' : 'none', textBoxEdge: 'cap alphabetic',
 		});
+		listNumber = paragraphStyle.listType === 'number' ? listNumber + 1 : 0;
 		if (paragraphStyle.listType && paragraphStyle.listType !== 'none') {
 			paragraph.style.display = 'list-item';
 			paragraph.style.listStyleType = paragraphStyle.listType === 'number' ? 'decimal' : 'disc';
 			paragraph.style.listStylePosition = 'inside';
-			paragraph.style.counterIncrement = 'list-item';
+			// The hidden canvas layer and its editable copy must not share a list counter.
+			if (listNumber) paragraph.style.counterSet = 'list-item ' + listNumber;
 		}
 		for (const run of canvasTextSegments(shape, start, start + text.length)) {
 			const span = document.createElement('span');
-			applyCanvasTextStyle(span, { ...shape, ...run.style });
+			const style = { ...shape, ...run.style };
+			applyCanvasTextStyle(span, style);
+			if (style.textLink) {
+				span.dataset.canvasTextLink = style.textLink;
+				if (!style.textDecoration) span.style.textDecoration = 'underline';
+			}
 			span.textContent = shape.text.slice(run.start, run.end);
 			paragraph.append(span);
 		}

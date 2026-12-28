@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { observeResize } from '../../../../base/browser/observer.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -15,12 +16,16 @@ import { canvasAlignmentOptions, canvasLayerOrderOptions } from '../../canvasEdi
 import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
+import { SlideTextToolbar } from './slideTextToolbar.js';
 import './media/slideShapeSelectionOverlay.css';
 
 /** Handles receive canvas pointer capture. The toolbar sits outside the viewport so its buttons never start a drag. */
 export class SlideShapeSelectionOverlay extends Disposable {
 	private readonly handles: HTMLElement;
 	private readonly toolbar: FloatingToolbar;
+	private readonly text: SlideTextToolbar;
+	private readonly fitArea: HTMLElement;
+	private textBounds: ShapeEntry['world'] | undefined;
 
 	constructor(
 		private readonly context: CanvasEditorContributionContext,
@@ -31,6 +36,7 @@ export class SlideShapeSelectionOverlay extends Disposable {
 	) {
 		super();
 		const { ownerDocument, canvasDomNode, selection } = context;
+		this.fitArea = context.editorDomNode.querySelector<HTMLElement>('.ash-canvas-page-fit') ?? canvasDomNode;
 		this.handles = h(ownerDocument, 'div', { className: 'ash-slide-shape-handles', properties: { hidden: true }, attributes: { 'aria-hidden': 'true' } },
 			...['nw', 'ne', 'sw', 'se'].map(corner => h(ownerDocument, 'span', { attributes: { 'data-canvas-resize': corner } })));
 		canvasDomNode.append(this.handles);
@@ -52,18 +58,32 @@ export class SlideShapeSelectionOverlay extends Disposable {
 		this.toolbar = this._register(instantiation.createInstance(FloatingToolbar, canvasDomNode, options));
 		const bar = this.toolbar.element;
 		bar.hidden = true;
-		bar.classList.add('ash-slide-shape-toolbar');
+		bar.classList.add('ash-slide-selection-toolbar', 'ash-slide-shape-toolbar');
 		this.toolbar.prependControl(editor.properties.createFillControl());
-		this.toolbar.setActions([layers, new Separator(), align, new Separator(), {
+		const comment: IAction = {
 			id: 'sessions.artifacts.slides.comment', label: localize({ bundle: 'ash.docs', key: 'addComment' }, 'Add comment'), tooltip: '', enabled: true,
 			icon: Lxicon.shapeComment, run: () => {
 				const [id] = selection.ids;
 				if (id) editor.comments.open(id, this.handles, bar.offsetWidth > this.handles.getBoundingClientRect().width ? bar : this.handles);
 			},
-		}, {
-				id: toggleArtifactDetails, label: localize('sessions.artifacts.slides.shapeProperties', 'Shape properties'), tooltip: '', enabled: true,
-				icon: Lxicon.settings, run: () => commands.executeCommand(toggleArtifactDetails),
-			}]);
+		};
+		const properties: IAction = {
+			id: toggleArtifactDetails, label: localize('sessions.artifacts.slides.shapeProperties', 'Shape properties'), tooltip: '', enabled: true,
+			icon: Lxicon.settings, run: () => commands.executeCommand(toggleArtifactDetails),
+		};
+		this.toolbar.setActions([layers, new Separator(), align, new Separator(), comment, properties]);
+		this.text = this._register(instantiation.createInstance(SlideTextToolbar, context, editor.text, this.fitArea, [
+			{
+				...comment, run: () => {
+					const [id] = selection.ids;
+					if (id) editor.comments.open(id, this.text.toolbar.element);
+				}
+			},
+			{ ...properties, label: localize('sessions.artifacts.slides.textProperties', 'Text properties') },
+		]));
+		this._register(observeResize(this.text.toolbar.element, () => {
+			if (this.textBounds) this.position(this.text.toolbar, this.textBounds);
+		}));
 		this._register(addDisposableListener(bar, 'keydown', event => {
 			if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); context.focusCanvas(); }
 		}));
@@ -74,43 +94,50 @@ export class SlideShapeSelectionOverlay extends Disposable {
 	}
 
 	update(entries: readonly ShapeEntry[]): void {
-		const { viewport, canvasDomNode, selection, commands } = this.context;
+		const { viewport, selection, commands } = this.context;
 		const selected = selection.ids.size === 1 ? entries.find(entry => selection.ids.has(entry.shape.id)) : undefined;
 		const shape = selected?.world;
-		const bar = this.toolbar.element;
-		if (!shape || shape.visible === false ||
-			selection.editingVector || selection.editingGradient || selection.editingBlur ||
-			!(shape.kind === 'rectangle' && !shape.imagePlaceholder || shape.kind === 'ellipse' || shape.kind === 'path' && !shape.connector) ||
-			commands.components.isInstanceChild(shape.id)) {
-			if (bar.parentNode) {
-				this.toolbar.actions.hideDropdown();
-				bar.remove();
-			}
-			this.handles.hidden = true;
-			return;
+		// A slide is the root frame. Only its objects have resize handles, independently of their toolbar.
+		const resizable = shape && !!selected.parent && !shape.locked && shape.visible !== false && !(shape.kind === 'path' && shape.connector) &&
+			!selection.editingVector && !selection.editingGradient && !selection.editingBlur && !commands.components.isInstanceChild(shape.id);
+		const isText = resizable && shape.kind === 'text';
+		const isShape = resizable && (shape.kind === 'rectangle' && !shape.imagePlaceholder || shape.kind === 'ellipse' || shape.kind === 'path');
+		this.textBounds = isText ? shape : undefined;
+		this.text.update(this.textBounds?.id);
+		if (!isText) this.text.toolbar.element.remove();
+		if (!isShape && this.toolbar.element.parentNode) {
+			this.toolbar.actions.hideDropdown();
+			this.toolbar.element.remove();
 		}
-
+		this.handles.hidden = !resizable;
+		if (!resizable) return;
 		const { scale, panX, panY } = viewport;
-		const x = panX + shape.x * scale, y = panY + shape.y * scale;
-		const width = shape.width * scale, height = shape.height * scale;
-		this.handles.hidden = false;
-		this.handles.style.width = width + 'px';
-		this.handles.style.height = height + 'px';
-		this.handles.style.transform = `translate(${x}px, ${y}px) rotate(${shape.rotation}deg)`;
-		if (canvasDomNode.classList.contains('moving')) return;
+		this.handles.style.width = shape.width * scale + 'px';
+		this.handles.style.height = shape.height * scale + 'px';
+		this.handles.style.transform = `translate(${panX + shape.x * scale}px, ${panY + shape.y * scale}px) rotate(${shape.rotation}deg)`;
+		if (isShape) this.position(this.toolbar, shape);
+		else if (isText) this.position(this.text.toolbar, shape);
+	}
 
+	private position(toolbar: FloatingToolbar, shape: ShapeEntry['world']): void {
+		const { canvasDomNode, viewport: { scale, panX, panY } } = this.context;
+		if (canvasDomNode.classList.contains('moving')) return;
+		const bar = toolbar.element;
 		const bounds = canvasBounds([shape]);
 		const top = panY + bounds.y * scale, bottom = top + bounds.height * scale;
 		const available = canvasDomNode.clientWidth;
 		const limit = this.editor.toolbar.element.offsetTop;
+		const mounting = !bar.parentNode || bar.hidden;
 		if (!bar.parentNode) this.editor.addOverlay(bar);
 		bar.hidden = bottom < 0 || top > limit || panX + bounds.x * scale > available || panX + (bounds.x + bounds.width) * scale < 0;
 		if (bar.hidden) return;
-		const gap = 10;
-		const left = Math.min(x + width / 2 - bar.offsetWidth / 2, available - bar.offsetWidth - gap);
+		if (mounting) toolbar.actions.relayout();
+		const gap = shape.kind === 'text' ? 8 : 10;
+		const center = panX + (shape.x + shape.width / 2) * scale;
+		const left = Math.max(this.fitArea.offsetLeft + gap, center - bar.offsetWidth / 2);
 		const lastTop = limit - bar.offsetHeight - gap;
 		const preferred = bottom + gap <= lastTop ? bottom + gap : top - bar.offsetHeight - gap;
-		bar.style.left = Math.round(Math.max(gap, left)) + 'px';
+		bar.style.left = Math.round(Math.max(gap, Math.min(left, available - bar.offsetWidth - gap))) + 'px';
 		bar.style.top = Math.round(Math.max(gap, Math.min(preferred, lastTop))) + 'px';
 	}
 }

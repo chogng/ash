@@ -56,7 +56,7 @@ function createCanvasEditorContributions(context: CanvasEditorContributionContex
 			}
 		}
 		const tools = [...byId.values()].find(feature => feature.createShape || feature.toolMenu);
-		const drawing = resources.add(new CanvasDrawingController({ ...context, createShape: tools?.createShape?.bind(tools) }, commands));
+		const drawing = resources.add(new CanvasDrawingController({ ...context, createShape: tools?.createShape?.bind(tools), createText: tools?.createText?.bind(tools) }, commands));
 		const properties = resources.add(instantiationService.createInstance(CanvasPropertiesWidget, ownerDocument, workingCopy, commands, selection, () => context.renderCanvas(), exportFormats, text, () => context.focusCanvas()));
 		return Object.assign(resources, { drawing, text, properties, byId, byMode, tools });
 	} catch (error) {

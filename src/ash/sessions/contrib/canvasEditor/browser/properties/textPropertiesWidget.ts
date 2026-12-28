@@ -10,7 +10,7 @@ import type { DocumentCommands } from '../../common/commands/documentCommands.js
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
 import type { ICanvasTextContribution } from '../canvasEditorBrowser.js';
 import { getCanvasResourceCatalog } from '../../common/model/canvasResources.js';
-import { convertCanvasTextUnits, canvasTextSegments, canvasTextStyleAt, parseCanvasTextStyle, type CanvasTextProperties, type CanvasTextShape, type CanvasTextStyle } from '../../common/model/canvasText.js';
+import { canvasSelectionStyles, parseCanvasTextStyle, styleCanvasTextLayer, type CanvasTextProperties, type CanvasTextShape, type CanvasTextStyle } from '../../common/model/canvasText.js';
 import './textPropertiesWidget.css';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -133,7 +133,7 @@ export class TextPropertiesWidget extends Disposable {
 	private style(style: CanvasTextStyle): void {
 		if (!this.shape || this.controller.isBusy) { return; }
 		if (this.editor.editingId === this.shape.id) { this.editor.format(style); }
-		else { this.commands.updateShape({ ...this.shape, ...convertCanvasTextUnits(this.shape, style), textRuns: this.shape.textRuns?.map(run => ({ ...run, style: { ...run.style, ...convertCanvasTextUnits({ ...this.shape!, ...run.style }, style) }, ...(run.styleId ? { overrides: [...new Set([...(run.overrides ?? []), ...Object.keys(style) as (keyof CanvasTextStyle)[]])] } : {}) })) }); }
+		else { this.commands.updateShape(styleCanvasTextLayer(this.shape, style)); }
 	}
 	private layer(properties: CanvasTextProperties): void {
 		if (!this.shape || this.controller.isBusy) { return; }
@@ -146,8 +146,7 @@ export class TextPropertiesWidget extends Disposable {
 		this.shape = shape; if (!shape) { return; }
 		if (shape.fontFamily && !this.fontFamilies.has(shape.fontFamily)) { this.fontFamilies.add(shape.fontFamily); this.updateFonts(); }
 		const range = this.editor.editingId === shape.id ? this.editor.range : undefined;
-		const segments = range && range.start !== range.end ? canvasTextSegments(shape, range.start, range.end) : !range ? canvasTextSegments(shape) : [];
-		const styles = segments.length ? segments.map(run => ({ ...shape, ...run.style })) : [{ ...canvasTextStyleAt(shape, Math.max(0, (range?.start ?? 0) - 1)), ...this.editor.typingStyle }];
+		const styles = canvasSelectionStyles(shape, range, this.editor.typingStyle);
 		const defaults: CanvasTextProperties = { fontFamily: 'sans-serif', fontWeight: 400, fontStyle: 'normal', letterSpacing: 0, lineHeightUnit: 'px', letterSpacingUnit: 'px', textAutoResize: 'none', textAlign: 'left', textVerticalAlign: 'top', textDecoration: 'none', textCase: 'original', textDirection: 'auto', textWrap: 'auto', textTrim: 'none', listType: 'none', paragraphSpacing: 0, paragraphIndent: 0 };
 		this.selectionLabel.textContent = range ? range.start === range.end ? localize('sessions.design.textTypingStyle', 'Style for new text') : localize('sessions.design.textSelectionCount', '{0} characters selected', range.end - range.start) : localize('sessions.design.textAll', 'All text');
 		for (const [key, control] of this.controls) {
@@ -163,7 +162,7 @@ export class TextPropertiesWidget extends Disposable {
 		}
 		const stylesAvailable = getCanvasResourceCatalog(this.controller.model.value.resources, true).styles.filter(style => style.kind === 'text');
 		this.styleSelect.replaceChildren(h(this.domNode.ownerDocument, 'option', { properties: { value: '' } }, localize('sessions.design.textChooseStyle', 'Choose text style')), ...stylesAvailable.map(style => h(this.domNode.ownerDocument, 'option', { properties: { value: style.id } }, style.name)));
-		const styleIds = segments.map(run => run.styleId ?? shape.styleBindings?.text);
+		const styleIds = styles.map(run => run.styleId ?? shape.styleBindings?.text);
 		this.styleSelect.value = (range?.start === range?.end && this.editor.typingStyleId) ? this.editor.typingStyleId : styleIds.length && styleIds.every(id => id === styleIds[0]) ? styleIds[0] ?? '' : '';
 		this.styleSelect.disabled = this.controller.isBusy;
 	}

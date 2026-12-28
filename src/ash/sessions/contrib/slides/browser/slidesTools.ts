@@ -29,6 +29,7 @@ import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfigu
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { defaultInteractionTransition } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { createCanvasTable } from '../../canvasEditor/common/model/canvasShapes.js';
+import type { CanvasTextShape } from '../../canvasEditor/common/model/canvasText.js';
 import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
 import { createSlideShape, type SlideShape, shapeIconPath } from './slideShapes.js';
 import './media/slidesTools.css';
@@ -165,6 +166,16 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	createShape(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape {
 		const frame = this.frame;
 		return createSlideShape(kind ?? this.currentShape, bounds, frame ? [frame] : [], drag);
+	}
+
+	createText(draft: CanvasTextShape): CanvasTextShape {
+		const frame = this.frame;
+		const width = Math.min(540, frame?.width ?? 540);
+		const x = frame ? Math.max(frame.x, Math.min(draft.x - width / 2, frame.x + frame.width - width)) : draft.x;
+		return {
+			...draft, fontSize: 30, fill: '#5e5d59',
+			...(draft.textAutoResize === 'width' ? { x, width, textAutoResize: 'height' } : { height: Math.max(36, draft.height) }),
+		};
 	}
 
 	private get frame() {

@@ -51,7 +51,7 @@ export interface CanvasResources {
 	readonly modes?: Readonly<Record<string, string>>;
 }
 export const emptyCanvasResources: CanvasResources = Object.freeze({ collections: Object.freeze([]), variables: Object.freeze([]), styles: Object.freeze([]), libraries: Object.freeze([]) });
-export const canvasStyleFields = { fill: ['fill', 'fills'], text: canvasTextStyleKeys.filter(key => key !== 'fill' && key !== 'textAlign' && key !== 'textDirection'), effect: ['effects'], grid: ['layoutGuide'] } as const;
+export const canvasStyleFields = { fill: ['fill', 'fills'], text: canvasTextStyleKeys.filter(key => key !== 'fill' && key !== 'textAlign' && key !== 'textDirection' && key !== 'textLink'), effect: ['effects'], grid: ['layoutGuide'] } as const;
 const color = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value);
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const name = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= 256;
@@ -197,6 +197,7 @@ export function recordCanvasResourceEdits(shapes: readonly CanvasShape[], previo
 export function parseCanvasResourceProperties(value: Record<string, unknown>): Partial<CanvasShape> {
 	if (value.opacity !== undefined && (!number(value.opacity) || value.opacity < 0 || value.opacity > 1)) { fail(); }
 	if (value.visible !== undefined && typeof value.visible !== 'boolean') { fail(); }
+	if (value.locked !== undefined && typeof value.locked !== 'boolean') { fail(); }
 	if (value.fontFamily !== undefined && (value.kind !== 'text' || typeof value.fontFamily !== 'string')) { fail(); }
 	for (const key of ['fontWeight', 'lineHeight', 'letterSpacing']) { if (value[key] !== undefined && (value.kind !== 'text' || !number(value[key]) || (key === 'fontWeight' && value[key] <= 0) || (key === 'lineHeight' && (value[key] as number) < 0) || (key === 'fontWeight' && value[key] > 1000))) { fail(); } }
 	if (value.effects !== undefined) { parseCanvasEffects(value.effects); }
@@ -206,7 +207,7 @@ export function parseCanvasResourceProperties(value: Record<string, unknown>): P
 	if (value.variableModes !== undefined && (!isRecord(value.variableModes) || Object.entries(value.variableModes).some(([id, mode]) => !isUUID(id) || typeof mode !== 'string' || !isUUID(mode)))) { fail(); }
 	return Object.fromEntries(Object.entries(value).filter(([key]) => resourceShapeKeys.includes(key))) as Partial<CanvasShape>;
 }
-export const resourceShapeKeys = ['opacity', 'visible', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'effects', 'layoutGuide', 'bindings', 'styleBindings', 'variableModes'];
+export const resourceShapeKeys = ['opacity', 'visible', 'locked', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'effects', 'layoutGuide', 'bindings', 'styleBindings', 'variableModes'];
 
 export function parseCanvasResources(value: unknown, readLibraryDocument: (value: unknown) => CanvasDocument): CanvasResources {
 	if (!isRecord(value) || !keys(value, ['collections', 'variables', 'styles', 'libraries', 'modes']) || !Array.isArray(value.collections) || !Array.isArray(value.variables) || !Array.isArray(value.styles) || !Array.isArray(value.libraries)) { fail(); }

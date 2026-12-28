@@ -9,7 +9,7 @@ import type { DocumentCommands } from '../../common/commands/documentCommands.js
 import type { CanvasDrawingParticipant, CanvasInteraction, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
 import { CanvasEditorMode, CanvasTool } from '../../common/config/canvasEditorConfiguration.js';
 
-interface DrawingHost extends Pick<ICanvasEditorContribution, 'createShape'> {
+interface DrawingHost extends Pick<ICanvasEditorContribution, 'createShape' | 'createText'> {
 	getTool(): CanvasTool;
 	setTool(tool: CanvasTool): void;
 	getMode(): CanvasEditorMode;
@@ -123,8 +123,8 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 		const canCommit = shape && (custom || shape.kind !== 'path' || (this.freehand?.points.length ?? this.nodes.length) >= 2);
 		this.cancel();
 		if (canCommit) {
-			this.commands.insertShape(shape);
-			if (custom) { this.host.setTool(CanvasTool.Select); }
+			this.commands.insertShape(shape.kind === 'text' && this.host.createText ? this.host.createText(shape) : shape);
+			if (custom || (shape.kind === 'text' && this.host.createText)) { this.host.setTool(CanvasTool.Select); }
 			this.host.selectShape(shape.id);
 			if (shape.kind === 'text') { this.host.editText(shape.id); }
 		}

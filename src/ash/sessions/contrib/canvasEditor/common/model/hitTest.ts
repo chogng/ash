@@ -26,6 +26,7 @@ export function hitTestCanvasShapes(shapes: readonly CanvasShape[], point: Canva
 		const inside = shape.kind === 'ellipse'
 			? (x / (shape.width / 2)) ** 2 + (y / (shape.height / 2)) ** 2 <= 1
 			: Math.abs(x) <= shape.width / 2 && Math.abs(y) <= shape.height / 2;
+		if (shape.locked && inside) return shape;
 		if (shape.kind === 'frame') {
 			if (inside && !deep && (shape.instance || shape.component?.kind === 'main')) { return shape; }
 			if (inside || !shape.clip) {

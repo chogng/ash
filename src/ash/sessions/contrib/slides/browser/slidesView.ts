@@ -159,14 +159,14 @@ export class SlidesView extends Disposable {
 
 	private refresh(): void {
 		const showGrid = this.isGrid;
-		const showStrip = !showGrid && !!this.pages.selectedId && !!this.thumbnails.get();
-		const sidebar = showStrip && this.wide;
+		const singleSlide = !showGrid && !!this.pages.selectedId;
+		const sidebar = singleSlide && this.wide && !!this.thumbnails.get();
 		const classes = this.editor.domNode.classList;
 		classes.toggle('ash-slides-grid', showGrid);
 		classes.toggle('ash-slides-sidebar', sidebar);
-		classes.toggle('ash-slides-compact', showStrip && !this.wide);
-		this.strip.setLayout(showGrid || sidebar, showStrip);
-		this.text.hidden = !this.notes.get() || showGrid || !this.pages.selectedId;
+		classes.toggle('ash-slides-compact', singleSlide && !sidebar);
+		this.strip.setLayout(showGrid || sidebar);
+		this.text.hidden = !singleSlide || !this.notes.get();
 		this.drawRulers();
 	}
 
@@ -257,14 +257,13 @@ class SlideThumbnailList extends Disposable {
 		this.rail.setActive(pages.selectedId);
 	}
 
-	setLayout(inline: boolean, visible: boolean): void {
+	setLayout(inline: boolean): void {
 		// The same grid fits one column in the sidebar and multiple columns in Grid view.
 		this.rail.setInlineHost(inline ? this.host : undefined, {
 			minimumColumnWidth: 200,
 			// The page number and its gap precede the proportional preview.
 			getHeight: (frame, width) => Math.max(20, (width - 28) * frame.height / frame.width),
 		});
-		if (!inline && !visible) this.rail.close();
 	}
 }
 

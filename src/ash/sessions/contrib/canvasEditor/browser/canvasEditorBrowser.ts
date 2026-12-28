@@ -1,5 +1,5 @@
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
-import type { CanvasTextStyle } from '../common/model/canvasText.js';
+import type { CanvasTextShape, CanvasTextStyle, CanvasTextToggle } from '../common/model/canvasText.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -55,6 +55,7 @@ export interface ICanvasEditorContribution extends IDisposable {
 	getDocumentActions?(): readonly IAction[];
 	getSelectionActions?(shape: CanvasShape): readonly IAction[];
 	createShape?(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape;
+	createText?(draft: CanvasTextShape): CanvasTextShape;
 	readonly layer?: HTMLElement;
 	readonly overlay?: HTMLElement;
 	readonly propertySection?: HTMLElement;
@@ -92,7 +93,8 @@ export interface ICanvasPropertiesContribution {
 }
 
 export interface ICanvasTextContribution {
-	insertText(text: string): boolean;
+	insertText(text: string, style?: CanvasTextStyle): boolean;
+	focus(): void;
 	readonly editingId: string | undefined;
 	readonly typingStyleId: string | undefined;
 	readonly typingStyle: CanvasTextStyle | undefined;
@@ -104,7 +106,7 @@ export interface ICanvasTextContribution {
 	format(style: CanvasTextStyle, styleId?: string): void;
 	selectAll(): void;
 	getAccessibleContent(): string;
-	toggleFormat(format: 'bold' | 'italic' | 'underline'): void;
+	toggleFormat(format: CanvasTextToggle): void;
 }
 
 /** Each editor owns one contribution set; the set releases its feature instances together. */

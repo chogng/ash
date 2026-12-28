@@ -1,6 +1,6 @@
 .ash-artifacts-workspace[data-artifact-mode="slides"]
 	.ash-sessions-design-stage
-	> .ash-floating-toolbar:not(.ash-slide-shape-toolbar) {
+	> .ash-floating-toolbar:not(.ash-slide-selection-toolbar) {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 
 	.ash-slides-ask {

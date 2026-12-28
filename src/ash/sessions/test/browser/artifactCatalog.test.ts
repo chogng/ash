@@ -16,6 +16,16 @@ import { setNlsMessages, resetNlsResolver } from '../../../nls.js';
 const options: ArtifactCatalogOptions = { sort: 'modified', descending: true, owner: 'anyone', kind: 'any' };
 const card = (title: string, fields: Partial<ArtifactCard> = {}): ArtifactCard => ({ title, kind: 'docs', detail: 'Docs', owner: 'you', command: { id: 'open', args: [] }, ...fields });
 
+test('Only canvas links may address a slide by a single stable ID', () => {
+	const id = '78a69096-9427-4e7d-b968-bcf3a3cec3ff';
+	const slide = 'f84a1b8d-d9b8-4fa3-a488-f63ca06f805c';
+	const link = (type: string, page: string) => parseArtifactLink(URI.parse(`ash://artifact/open/${type}/${id}?workspace=work&slide=${page}`));
+	assert.deepEqual(link('canvas', slide), { identity: { type: 'canvas', id }, workspace: { id: 'work' }, slide });
+	assert.equal(link('docs', slide), undefined);
+	assert.equal(link('canvas', '1'), undefined);
+	assert.equal(link('canvas', slide + '&slide=' + id), undefined);
+});
+
 test('Artifact links accept draft and published document IDs but never document paths', () => {
 	for (const id of ['78a69096-9427-4e7d-b968-bcf3a3cec3ff', 'a'.repeat(64)]) {
 		const identity = { type: 'docs' as const, id };

@@ -23,6 +23,7 @@ export interface CanvasShapeGeometry extends CanvasFrame {
 	readonly fills?: readonly CanvasPaint[];
 	readonly blendMode?: CanvasBlendMode | 'pass-through';
 	readonly visible?: boolean;
+	readonly locked?: boolean;
 	readonly opacity?: number;
 	readonly effects?: CanvasEffects;
 	readonly layoutGuide?: CanvasLayoutGuide;
