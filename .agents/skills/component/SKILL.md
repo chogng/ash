@@ -23,6 +23,12 @@ Brief description of what this component does and why it exists.
 - What is explicitly out of scope
 - Integration points with other components
 
+## Screenshots (UI components only)
+
+Show the component as rendered in the app or [component explorer](../../../test/componentFixtures/README.md) using sample data. Include the default view and any states or variants that clarify the behavior. Label comparisons and describe each image in its alt text.
+
+Save captures in `.components/assets/` as `[component-name]-[state].png`. Embed them with paths relative to the overview and verify that they render. If a capture is unavailable, explain the limitation and finish the overview.
+
 ## Architecture
 
 ### High-Level Design
@@ -51,7 +57,7 @@ List all the key files and a brief description of their purpose:
 - **Fill** each section with component-specific details
 - **Gather** information from the attached context and use available tools if needed to complete your understanding
 - **Ask** the user for clarification if you cannot fill out a section with accurate information
-- **Use complete file paths** from repository root (e.g., `src/ash/workbench/services/example/browser/exampleService.ts`)
+- **Use complete source file paths** from the repository root (e.g., `src/ash/workbench/services/example/browser/exampleService.ts`)
 - **Keep** descriptions concise but comprehensive
 - **Use file references** instead of code snippets when making references to code as otherwise the code may become outdated
 </instructions>
