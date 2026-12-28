@@ -48,7 +48,9 @@
 				min-height: 0;
 				padding-inline: var(--ash-spacing-size40);
 			}
+		}
 
+		> :is(.ash-slide-thumbnails, .ash-slide-drag-preview) {
 			&:where(
 				[data-color-scheme="dark"] *,
 				[data-color-scheme="hcDark"] *
@@ -90,16 +92,6 @@
 						outline-offset: var(--ash-spacing-size20);
 					}
 				}
-			}
-
-			&:not(:has(> :is(.ash-list-reordering, .ash-list-copying)))
-				.ash-slide-entry:is(
-					:has(> .ash-slide-thumbnail:hover, > .ash-slide-more:hover),
-					.ash-context-menu-target
-				)
-				.ash-slide-thumbnail:not([aria-current])
-				> svg {
-				outline-color: rgb(135 135 135 / 28%);
 			}
 
 			.ash-slide-append {
@@ -155,7 +147,7 @@
 			}
 
 			/* Keep the backdrop still while scrolling and stop it at the last row. */
-			&::before {
+			&.ash-slide-thumbnails::before {
 				content: "";
 				position: absolute;
 				inset: 0 0 auto;
@@ -168,7 +160,7 @@
 
 			@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
 				&:not(.ash-reduce-transparency *, .ash-high-contrast *) {
-					&::before {
+					&.ash-slide-thumbnails::before {
 						backdrop-filter: blur(48px);
 						background:
 							linear-gradient(
@@ -262,6 +254,10 @@
 					box-shadow: none;
 				}
 
+				&:is(:hover, .preview):not([aria-current]) > svg {
+					outline-color: var(--ash-description-foreground);
+				}
+
 				&[aria-current="page"] > svg {
 					outline-offset: var(--ash-spacing-size20);
 					border-radius: var(--ash-cornerRadius-medium);
@@ -302,15 +298,18 @@
 				cursor: copy;
 			}
 
-			.ash-slide-thumbnail {
+			.ash-slide-thumbnail,
+			.ash-slide-more {
 				cursor: inherit;
+				pointer-events: none;
 			}
 
-			.ash-slide-thumbnail.ash-dnd-dragging {
+			.ash-list-reordering .ash-dnd-dragging,
+			.ash-list-reordering .ash-dnd-dragging + .ash-slide-more {
 				opacity: 0.4;
 			}
 
-			.ash-slide-more {
+			.ash-slide-thumbnail:not(.ash-dnd-dragging) + .ash-slide-more {
 				display: none;
 			}
 
@@ -319,7 +318,9 @@
 				pointer-events: none;
 			}
 		}
+	}
 
+	.ash-slide-entry {
 		.ash-slide-more {
 			--ash-button-icon-size: var(--ash-spacing-size160);
 			--ash-button-icon-font-size: var(--ash-spacing-size120);
@@ -341,9 +342,31 @@
 			}
 		}
 
-		.ash-slide-entry:focus-within .ash-slide-more,
-		.ash-slide-thumbnail:hover + .ash-slide-more,
-		.ash-slide-more:is(:hover, [aria-expanded="true"]) {
+		/* Pointer capture and the inert preview cannot rely on :hover during a drag. */
+		&:is(
+			.ash-slide-drag-preview,
+			.ash-context-menu-target,
+			:has(
+				> .ash-slide-thumbnail:hover,
+				> .ash-slide-more:hover,
+				> .ash-dnd-dragging
+			)
+		) {
+			.ash-slide-thumbnail:not([aria-current]) > svg {
+				outline-color: var(--ash-description-foreground);
+
+				&:where(.ash-slides-sidebar *) {
+					outline-color: rgb(135 135 135 / 28%);
+				}
+			}
+
+			.ash-slide-more {
+				visibility: visible;
+			}
+		}
+
+		&:focus-within .ash-slide-more,
+		.ash-slide-more[aria-expanded="true"] {
 			visibility: visible;
 		}
 
@@ -422,22 +445,7 @@
 		position: absolute;
 		z-index: 3;
 		pointer-events: none;
-		overflow: hidden;
-		border-radius: var(--ash-cornerRadius-small);
-		box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
-		opacity: 0.7;
-
-		> svg {
-			display: block;
-			width: 100%;
-		}
-
-		.ash-slide-cover {
-			pointer-events: none;
-		}
-	}
-
-	.ash-slides-grid .ash-slide-drag-preview {
+		filter: drop-shadow(0 8px 12px rgb(0 0 0 / 18%));
 		opacity: 0.9;
 	}
 
@@ -589,9 +597,7 @@
 		color: var(--ash-description-foreground);
 		pointer-events: auto;
 	}
-}
 
-.ash-slide-thumbnails {
 	.ash-slide-thumbnail {
 		position: relative;
 		flex: none;
@@ -619,10 +625,6 @@
 			box-shadow: 0 2px 6px var(--ash-widget-shadow);
 			overflow: hidden;
 			pointer-events: none;
-		}
-
-		&:is(:hover, .preview) > svg {
-			outline-color: var(--ash-description-foreground);
 		}
 
 		&[aria-current="page"] {
