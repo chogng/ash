@@ -11,10 +11,10 @@ fn main() {
         println!("cargo:rustc-cfg=ash_v8_embedded_icu");
     }
     if std::env::var("ASH_V8_ELECTRON_ICU").as_deref() == Ok("1") {
-        assert_eq!(
+        assert!(matches!(
             std::env::var("TARGET").as_deref(),
-            Ok("x86_64-pc-windows-msvc")
-        );
+            Ok("x86_64-pc-windows-msvc" | "aarch64-apple-darwin")
+        ));
         assert_eq!(std::env::var("ASH_V8_EMBEDDED_ICU").as_deref(), Ok("1"));
         println!("cargo:rustc-cfg=ash_v8_electron_icu");
     }

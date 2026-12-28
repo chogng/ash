@@ -25,13 +25,16 @@ from build.lib.desktop_capabilities import (
     stage_computer_use,
     stage_native_grammars,
 )
-from build.lib.targets import OperatingSystem, target_spec
+from build.lib.targets import OperatingSystem, TargetSpec, target_spec
 from build.lib.v8 import resolve_v8_cargo_env
 from build.release.remote import read_binding
 
-WINDOWS_ICU_DIGEST = (
-    Path(__file__).resolve().parents[2] / "third_party/v8/windows-desktop-icu.sha256"
-)
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+V8_INPUTS = REPOSITORY_ROOT / "third_party/v8"
+ICU_DIGESTS = {
+    "x86_64-pc-windows-msvc": V8_INPUTS / "windows-desktop-icu.sha256",
+    "aarch64-apple-darwin": V8_INPUTS / "macos-desktop-icu.sha256",
+}
 
 
 def desktop_media_is_bundled(resources: Path, metadata: dict) -> bool:
@@ -61,33 +64,38 @@ def replace_desktop_code_mode_host(
     if metadata["buildProfile"] == "release" and os.environ.get("ASH_SYMBOLS_DIR"):
         from build.release.symbols import SymbolStore
 
-        SymbolStore(
-            Path(os.environ["ASH_SYMBOLS_DIR"]), WINDOWS_ICU_DIGEST.parents[2]
-        ).collect(binary, destination, spec.target)
+        SymbolStore(Path(os.environ["ASH_SYMBOLS_DIR"]), REPOSITORY_ROOT).collect(
+            binary, destination, spec.target
+        )
     digest = file_sha256(destination)
     metadata["components"]["codeModeHost"]["binarySha256"] = digest
     metadata["files"][f"bin/{spec.code_mode_host_name}"] = digest
 
 
-def build_shared_icu_host(profile: str, electron_icu: Path) -> Path | None:
-    if (
-        file_sha256(electron_icu)
-        != WINDOWS_ICU_DIGEST.read_text(encoding="ascii").strip()
-    ):
+def build_shared_icu_host(
+    spec: TargetSpec, profile: str, electron_icu: Path
+) -> Path | None:
+    digest = ICU_DIGESTS.get(spec.target)
+    if digest is None:
+        raise ValueError(f"Shared Electron ICU is unavailable for {spec.target}")
+    if file_sha256(electron_icu) != digest.read_text(encoding="ascii").strip():
         raise RuntimeError(
             "Packaged Electron ICU differs from the pinned rusty-v8 data"
         )
-    spec = target_spec("x86_64-pc-windows-msvc")
     pinned_v8 = resolve_v8_cargo_env(spec)
-    if pinned_v8.get("ASH_V8_EMBEDDED_ICU") != "1":
+    # Only the pinned archives have a known ICU fallback symbol. Keep custom
+    # V8 builds self-contained, along with the original standalone package.
+    if "RUSTY_V8_ARCHIVE" not in pinned_v8:
         return None
     return build_binaries(
-        WINDOWS_ICU_DIGEST.parents[2],
+        REPOSITORY_ROOT,
         spec,
         {"ash-code-mode-host": None},
         cargo="cargo",
         cargo_profile=profile,
-        environ=os.environ | pinned_v8 | {"ASH_V8_ELECTRON_ICU": "1"},
+        environ=os.environ
+        | pinned_v8
+        | {"ASH_V8_EMBEDDED_ICU": "1", "ASH_V8_ELECTRON_ICU": "1"},
     )["ash-code-mode-host"]
 
 
@@ -96,7 +104,7 @@ def build_desktop_runtime(
     output: Path,
     electron_version: str,
     remote_release: Path | None = None,
-    windows_electron_icu: Path | None = None,
+    electron_icu: Path | None = None,
     capability_archives: Path | None = None,
     *,
     strip_pdfium_symbols: bool = False,
@@ -188,10 +196,8 @@ def build_desktop_runtime(
                 raise
             if metadata["buildProfile"] == "release":
                 shutil.rmtree(staged)
-        if windows_electron_icu is not None and not metadata.get("systemSigning"):
-            if spec.target != "x86_64-pc-windows-msvc":
-                raise ValueError("Shared Electron ICU is configured for Windows x64")
-            host = build_shared_icu_host(metadata["buildProfile"], windows_electron_icu)
+        if electron_icu is not None and not metadata.get("systemSigning"):
+            host = build_shared_icu_host(spec, metadata["buildProfile"], electron_icu)
             if host is not None:
                 replace_desktop_code_mode_host(output, metadata, host)
         if signing := metadata.get("systemSigning"):
@@ -228,7 +234,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--electron-version", required=True)
     parser.add_argument("--remote-release", type=Path, required=True)
-    parser.add_argument("--windows-electron-icu", type=Path)
+    parser.add_argument("--electron-icu", "--windows-electron-icu", type=Path)
     parser.add_argument("--capability-archive-dir", type=Path)
     parser.add_argument("--strip-pdfium-symbols", action="store_true")
     args = parser.parse_args()
@@ -238,7 +244,7 @@ if __name__ == "__main__":
             args.output.resolve(),
             args.electron_version,
             args.remote_release.resolve(),
-            args.windows_electron_icu,
+            args.electron_icu,
             args.capability_archive_dir.resolve()
             if args.capability_archive_dir is not None
             else None,

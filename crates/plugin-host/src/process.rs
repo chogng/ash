@@ -92,6 +92,12 @@ impl PluginProcess {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // The installed host may be outside the app bundle. Keep only the
+        // Electron binding needed to locate its shared ICU data.
+        #[cfg(target_os = "macos")]
+        if let Some(electron) = std::env::var_os("ASH_ELECTRON_RUN_AS_NODE_PATH") {
+            command.env("ASH_ELECTRON_RUN_AS_NODE_PATH", electron);
+        }
         #[cfg(unix)]
         ash_utils_process::configure_command_descriptor_isolation(&mut command);
 

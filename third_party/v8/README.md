@@ -31,7 +31,15 @@ bazel test //crates/v8-poc:v8-poc-unit-tests --compilation_mode=opt --test_arg=-
 
 Code Mode 在独立 `ash-code-mode-host` 中运行。`ash-external-js-ext` 为可选宿主，不默认入包；App Server 不直接链接 V8，避免与 WebRTC 的静态依赖冲突。二进制打包继续使用既有独立宿主入口和校验清单。
 
-Windows x64 Desktop 构建在 Electron 的 `icudtl.dat` 匹配 `windows-desktop-icu.sha256` 时，复用该数据。Code Mode 在初始化 V8 前校验数据并加载。更新 V8 或 Electron 时，先验证两端的 ICU 数据一致性与 `Intl` 执行，再更新摘要。
+Desktop builds for Apple Silicon and Windows x64 can share Electron's `icudtl.dat` with the Code Mode host. The packager checks the platform digest in `macos-desktop-icu.sha256` or `windows-desktop-icu.sha256`. The host verifies the data again before initializing V8. On macOS the host maps the framework resource read-only, using the Electron executable bound to the installation even when the host runs from a separate package directory. Standalone packages keep their own ICU data.
+
+When updating Electron or V8, compare the framework data with the pinned V8 archive and run the shared host's `Intl` and UI plugin tests before updating the digest. On macOS, run the following from the repository root with the installed Electron distribution.
+
+```sh
+ASH_V8_EMBEDDED_ICU=1 ASH_V8_ELECTRON_ICU=1 \
+ASH_ELECTRON_RUN_AS_NODE_PATH="$PWD/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron" \
+just test ash-v8-runtime -p ash-code-mode-host --lib --test session --test ui_plugin_wire
+```
 
 ## 采用新版本
 

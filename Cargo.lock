@@ -4426,6 +4426,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "deno_core_icudata",
+ "memmap2",
  "serde_json",
  "sha2 0.10.9",
  "v8",

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from build.desktop.package_runtime import build_desktop_runtime
+from build.desktop.package_runtime import ICU_DIGESTS, build_desktop_runtime
 from build.lib.desktop_capabilities import stage_computer_use
 from build.lib.package import (
     file_sha256,
@@ -29,6 +29,61 @@ class DesktopRuntimeTests(unittest.TestCase):
         self.enterContext(
             patch("build.desktop.package_runtime.stage_agent_tools", side_effect=stage)
         )
+
+    def test_desktop_icu_replaces_only_the_staged_host_for_the_selected_target(self):
+        for target in ("aarch64-apple-darwin", "x86_64-pc-windows-msvc"):
+            with (
+                self.subTest(target=target),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory)
+                spec = target_spec(target)
+                source = create_runtime_package(
+                    root, target, media_distribution="bundled"
+                )
+                original = (source / "bin" / spec.code_mode_host_name).read_bytes()
+                icu = root / "icudtl.dat"
+                icu.write_bytes(b"pinned data")
+                digest = root / "icu.sha256"
+                digest.write_text(file_sha256(icu) + "\n", encoding="ascii")
+                host = root / spec.code_mode_host_name
+                host.write_bytes(b"desktop host")
+                host.chmod(0o755)
+                with (
+                    patch.dict(ICU_DIGESTS, {target: digest}),
+                    patch(
+                        "build.desktop.package_runtime.resolve_v8_cargo_env",
+                        return_value={"RUSTY_V8_ARCHIVE": "verified archive"},
+                    ) as resolve,
+                    patch(
+                        "build.desktop.package_runtime.build_binaries",
+                        return_value={"ash-code-mode-host": host},
+                    ) as build,
+                ):
+                    output = build_desktop_runtime(
+                        source, root / "desktop", "45.8.2", electron_icu=icu
+                    )
+                    resolve.assert_called_once_with(spec)
+                    self.assertEqual(build.call_args.args[1], spec)
+                    environment = build.call_args.kwargs["environ"]
+                    self.assertEqual(environment["ASH_V8_ELECTRON_ICU"], "1")
+                    self.assertEqual(environment["ASH_V8_EMBEDDED_ICU"], "1")
+                    icu.write_bytes(b"changed data")
+                    with self.assertRaisesRegex(RuntimeError, "Electron ICU differs"):
+                        build_desktop_runtime(
+                            source, root / "invalid", "45.8.2", electron_icu=icu
+                        )
+                    self.assertFalse((root / "invalid").exists())
+                    build.assert_called_once()
+                self.assertEqual(
+                    (output / "bin" / spec.code_mode_host_name).read_bytes(),
+                    host.read_bytes(),
+                )
+                self.assertEqual(
+                    (source / "bin" / spec.code_mode_host_name).read_bytes(), original
+                )
+                validate_package_directory(output, spec)
+                validate_package_directory(source, spec)
 
     def test_computer_use_is_staged_as_an_independent_release_archive(self):
         with tempfile.TemporaryDirectory() as temporary:

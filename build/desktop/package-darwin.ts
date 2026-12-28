@@ -66,9 +66,12 @@ try {
 		], repositoryRoot);
 	}
 	const backend = join(stage, 'desktop-backend');
+	const icuResource = 'Electron.app/Contents/Frameworks/Electron Framework.framework/Resources/icudtl.dat';
+	const electronIcu = join(appRoot, 'node_modules', 'electron', 'dist', icuResource);
 	await run(process.env.PYTHON ?? 'python3', [
 		'-B', join(repositoryRoot, 'build', 'desktop', 'package_runtime.py'),
 		'--source', sourceBackend, '--output', backend, '--electron-version', electronMetadata.version,
+		'--electron-icu', electronIcu,
 		'--remote-release', resolve(remoteRelease), '--strip-pdfium-symbols',
 	], repositoryRoot);
 	await validateBackend(backend, electronMetadata.version);
@@ -118,6 +121,10 @@ try {
 		}),
 		ignore: path => ignoreApplicationFile(path),
 		afterExtract: [async extracted => {
+			// Packager extracts a separate distribution from the one used to build the host.
+			if (!(await readFile(join(extracted.buildPath, icuResource))).equals(await readFile(electronIcu))) {
+				throw new Error('Packaged Electron ICU differs from the Desktop build input');
+			}
 			await pruneElectronLocales(extracted);
 			await disableElectronNodeInspector(extracted, options.unsigned);
 		}],
