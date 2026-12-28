@@ -1,19 +1,23 @@
+import { RunOnceScheduler } from '../../../base/common/async.js';
 import { throwIfCancelled, type CancellationToken } from '../../../base/common/cancellation.js';
 import { Event } from '../../../base/common/event.js';
 import { CancellationError } from '../../../base/common/errors.js';
 import { Disposable, MutableDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { WebWorkerClient, type WebWorkerClientPort, type IWebWorkerClient } from '../../../base/common/worker/webWorker.js';
 import { Range } from '../../common/core/range.js';
+import { TextModelChangeReason, type TextModelChange } from '../../common/core/textChange.js';
 import { StringText } from '../../common/core/text/abstractText.js';
 import { type DiffComputationRequest } from '../../common/diff/diffComputationService.js';
 import { nullDocumentDiff, type DiffLineStatistics, type DiffSnapshot, type DiffSnapshotAlignment, type IDocumentDiff, type IDocumentDiffProvider, type IDocumentDiffProviderOptions } from '../../common/diff/documentDiffProvider.js';
-import { type DiffLineIndex, compactDiffRequest, diffWorkerChannel, readDiffResult, readDiffStatistics } from '../../common/diff/diffWorker.js';
+import { type DiffLineIndex, type LiveDiffEdit, compactDiffRequest, diffWorkerChannel, maxLiveEditLength, maxLiveEdits, readDiffResult, readDiffStatistics } from '../../common/diff/diffWorker.js';
 import { type ITextModel } from '../../common/model.js';
 
 /** Owns one lazy frontend Worker and independent, cancellable document comparisons. */
 export class WorkerDiffComputationService extends Disposable implements IDocumentDiffProvider {
 	private readonly client = this._register(new MutableDisposable<IWebWorkerClient<object>>());
 	private readonly failureListener = this._register(new MutableDisposable<IDisposable>());
+	private readonly live = this._register(new MutableDisposable<LiveDiffPair>());
+	private readonly forget = this._register(new RunOnceScheduler(() => this.releaseLive(), 30_000));
 	private requestId = 0;
 	public readonly onDidChange = Event.None;
 
@@ -40,17 +44,13 @@ export class WorkerDiffComputationService extends Disposable implements IDocumen
 				modified: snapshot(modified),
 				options: { ...options, languageId: languageId === modified.getLanguageId() ? languageId : undefined },
 			};
-			if (request.original.text === request.modified.text) {
-				throwIfCancelled(cancellationToken);
-				return nullDocumentDiff;
-			}
 			if (alignment) {
 				return await this.computeSnapshotDiff(request.original.text, request.modified.text, request.options, controller.signal, alignment);
 			}
-			const client = this.client.value ?? this.createClient();
-			const result = await client.request(++this.requestId, compactDiffRequest(request), controller.signal);
+			const result = await this.compareModels(original, modified, request, controller.signal);
 			this.assertNotDisposed();
 			throwIfCancelled(cancellationToken);
+			if (result === 'identical') return nullDocumentDiff;
 			const diff = readDiffResult(result, request, modelIndex(original, request.original.version), modelIndex(modified, request.modified.version));
 			return {
 				identical: false,
@@ -61,6 +61,55 @@ export class WorkerDiffComputationService extends Disposable implements IDocumen
 		} finally {
 			cancellation.dispose();
 		}
+	}
+
+	private async compareModels(original: ITextModel, modified: ITextModel, request: DiffComputationRequest, signal: AbortSignal): Promise<unknown> {
+		const pair = this.live.value;
+		if (pair && pair.original.model === original && pair.modified.model === modified) {
+			// DiffModel may refresh from an earlier listener on the same content event.
+			// Wait for our edit journal, keeping the caller's snapshots for late replies.
+			if (!pair.matches(request)) await Promise.resolve();
+			this.assertNotDisposed();
+			signal.throwIfAborted();
+			const current = this.client.value;
+			if (current && pair === this.live.value && pair.matches(request) && canMirror(original, modified)) {
+				const delta = pair.take(++this.requestId);
+				if (delta) {
+					this.forget.schedule();
+					const result = await current.request(pair.id, { delta, options: request.options }, signal);
+					if (result !== 'resync') return result;
+					signal.throwIfAborted();
+					this.assertNotDisposed();
+				}
+			}
+		}
+
+		if (request.original.text === request.modified.text) {
+			if (pair === this.live.value) this.releaseLive();
+			return 'identical';
+		}
+		const client = this.client.value ?? this.createClient();
+		const id = ++this.requestId;
+		const remember = !original.isDisposed() && !modified.isDisposed()
+			&& original.getVersionId() === request.original.version && modified.getVersionId() === request.modified.version
+			&& canMirror(original, modified);
+		if (remember) {
+			this.live.value = new LiveDiffPair(original, modified, id, () => this.releaseLive());
+			this.forget.schedule();
+		} else if (pair === this.live.value) {
+			this.releaseLive();
+		}
+		return client.request(id, { ...compactDiffRequest(request), remember }, signal);
+	}
+
+	private releaseLive(): void {
+		const pair = this.live.value;
+		if (!pair) return;
+		this.forget.cancel();
+		this.live.clear();
+		const client = this.client.value;
+		try { client?.send('release', { base: pair.id }); }
+		catch (error) { client?.invalidate(error); }
 	}
 
 	public async computeSnapshotDiff(before: DiffSnapshot, after: DiffSnapshot, options: IDocumentDiffProviderOptions, signal: AbortSignal, alignment?: DiffSnapshotAlignment): Promise<IDocumentDiff> {
@@ -99,6 +148,8 @@ export class WorkerDiffComputationService extends Disposable implements IDocumen
 		this.client.value = client;
 		// A failed shared transport must not poison every later comparison in the window.
 		this.failureListener.value = client.onDidFail(() => {
+			this.forget.cancel();
+			this.live.clear();
 			this.failureListener.clear();
 			this.client.clear();
 		});
@@ -146,9 +197,88 @@ function snapshotText(source: DiffSnapshot): StringText {
 function snapshot(model: ITextModel): DiffComputationRequest['original'] {
 	const version = model.getVersionId();
 	const reader = model.createSnapshot();
-	const chunks: string[] = [];
-	for (let chunk = reader.read(); chunk !== null; chunk = reader.read()) {
-		chunks.push(chunk);
+	let text: string | undefined;
+	return {
+		version,
+		get text() {
+			if (text === undefined) {
+				const chunks: string[] = [];
+				for (let chunk = reader.read(); chunk !== null; chunk = reader.read()) chunks.push(chunk);
+				text = chunks.join('').replace(/\r\n?/g, '\n');
+			}
+			return text;
+		},
+	};
+}
+
+function canMirror(original: ITextModel, modified: ITextModel): boolean {
+	const length = original.getValueLength() + modified.getValueLength();
+	return length >= 128 * 1024 && length <= 8 * 1024 * 1024
+		&& original.getLineCount() <= 200_000 && modified.getLineCount() <= 200_000;
+}
+
+/** One active pair, with a bounded journal of changes since the last ordered send. */
+class LiveDiffPair extends Disposable {
+	readonly original: LiveDocument;
+	readonly modified: LiveDocument;
+
+	constructor(original: ITextModel, modified: ITextModel, public id: number, release: () => void) {
+		super();
+		this.original = this._register(new LiveDocument(original));
+		this.modified = this._register(new LiveDocument(modified));
+		this._register(original.onWillDispose(release));
+		this._register(modified.onWillDispose(release));
 	}
-	return { version, text: chunks.join('').replace(/\r\n|\r/g, '\n') };
+
+	matches(request: DiffComputationRequest): boolean {
+		return this.original.version === request.original.version && this.modified.version === request.modified.version;
+	}
+
+	take(next: number) {
+		const original = this.original.take();
+		const modified = this.modified.take();
+		if (!original || !modified) return undefined;
+		const base = this.id;
+		this.id = next;
+		return { base, original, modified };
+	}
+}
+
+class LiveDocument extends Disposable {
+	version: number;
+	private edits: LiveDiffEdit[] | undefined = [];
+	private size = 0;
+
+	constructor(readonly model: ITextModel) {
+		super();
+		this.version = model.getVersionId();
+		this._register(model.onDidChangeContent(change => this.record(change)));
+	}
+
+	private record(change: TextModelChange): void {
+		if (change.version !== this.version + 1 || change.reason === TextModelChangeReason.Reset) this.edits = undefined;
+		this.version = change.version;
+		if (!this.edits) return;
+		// Transaction ranges refer to the pre-edit version. Apply later ranges first.
+		for (let i = change.changes.length - 1; i >= 0; i--) {
+			const { range, text } = change.changes[i]!;
+			this.size += text.length;
+			if (this.size > maxLiveEditLength || this.edits.length >= maxLiveEdits) {
+				this.edits = undefined;
+				return;
+			}
+			this.edits.push([
+				range.startLineNumber - 1, range.startColumn - 1,
+				range.endLineNumber - 1, range.endColumn - 1,
+				text.replace(/\r\n?/g, '\n'),
+			]);
+		}
+	}
+
+	take(): LiveDiffEdit[] | undefined {
+		const edits = this.edits;
+		this.edits = [];
+		this.size = 0;
+		return edits;
+	}
 }

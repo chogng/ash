@@ -9,35 +9,76 @@ import { DefaultLinesDiffComputer, type Span } from './defaultLinesDiffComputer/
 import { LinesDiff, MovedText } from './linesDiffComputer.js';
 import { DetailedLineRangeMapping, LineRangeMapping, RangeMapping } from './rangeMapping.js';
 
-export const diffWorkerChannel = { protocol: 'ash.editor.diff', version: 2 };
+export const diffWorkerChannel = { protocol: 'ash.editor.diff', version: 3 };
 
 export type LineMatcher = (before: string, after: string, ignoreTrimWhitespace: boolean) => Uint32Array | undefined;
 
-/** Each request owns its input snapshots. Only the optional accelerator is shared. */
+export const maxLiveEditLength = 16 * 1024;
+export const maxLiveEdits = 128;
+/** Coordinates are zero-based UTF-16 positions in the document before this edit. */
+export type LiveDiffEdit = readonly [startLine: number, startColumn: number, endLine: number, endColumn: number, text: string];
+
+interface LiveDiffLines {
+	readonly id: number;
+	readonly original: string[];
+	readonly modified: string[];
+}
+
+/** Replace the active pair before awaiting work. Older requests keep immutable arrays. */
 export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebWorkerRequestHandler {
 	const accelerator = load && new WorkerLineMatcher(load);
+	let live: LiveDiffLines | undefined;
+
+	async function compareLive(pair: LiveDiffLines, options: DiffComputationRequest['options'], signal: AbortSignal) {
+		live = pair;
+		const { original, modified } = pair;
+		const started = performance.now();
+		const spans = await accelerator?.compute(original, modified, options, signal);
+		const result = await new DefaultLinesDiffComputer().computeDiffAsync(original, modified, options, signal, spans, started);
+		// A timeout reports a placeholder change. An empty trim-insensitive result
+		// can hide whitespace differences. Only exact equality means identical.
+		if ((result.hitTimeout || !result.changes.length) && original.length === modified.length && original.every((line, i) => line === modified[i])) return 'identical';
+		return result;
+	}
+
 	return {
 		async handleRequest(message, signal) {
+			if (message.delta !== undefined) {
+				const { delta, requestId, options } = message;
+				if (!isRecord(delta) || !isIndex(delta.base) || !isIndex(requestId) || !isOptions(options)) {
+					throw new TypeError('Invalid live diff request');
+				}
+				signal.throwIfAborted();
+				if (!live || live.id !== delta.base) return 'resync';
+				const original = updateLines(live.original, delta.original);
+				const modified = updateLines(live.modified, delta.modified);
+				return compareLive({ id: requestId, original, modified }, options, signal);
+			}
 			const request = message.request;
 			if (!isRecord(request) || !isDocument(request.original) || !isDocument(request.modified) || !isOptions(request.options)) {
 				throw new TypeError('Invalid editor diff request');
 			}
 			signal.throwIfAborted();
-			const computer = new DefaultLinesDiffComputer();
 			const stats = message.statisticsOnly === true;
 			const left = request.original.text;
 			let right = request.modified.text;
-			if (message.sharedEdges !== undefined) {
-				const edges = message.sharedEdges;
-				if (!Array.isArray(edges) || edges.length !== 2 || !edges.every(isIndex) || edges[0] + edges[1] > left.length) {
-					throw new TypeError('Invalid editor diff shared edges');
-				}
-				right = left.slice(0, edges[0]) + right + left.slice(left.length - edges[1]);
+			const edges = message.sharedEdges;
+			if (edges !== undefined && (!Array.isArray(edges) || edges.length !== 2 || !edges.every(isIndex) || edges[0] + edges[1] > left.length)) {
+				throw new TypeError('Invalid editor diff shared edges');
 			}
+			if (message.remember === true) {
+				if (stats || message.compactSnapshot || !isIndex(message.requestId)) throw new TypeError('Invalid live diff seed');
+				// Drop the previous pair before allocating the next set of lines.
+				live = undefined;
+				const pair = seedLines(message.requestId, left, right, edges?.[0] ?? 0, edges?.[1] ?? 0);
+				return compareLive(pair, request.options, signal);
+			}
+			if (edges) right = left.slice(0, edges[0]) + right + left.slice(left.length - edges[1]);
 			if (stats && left === right) return { additions: 0, deletions: 0 };
 			const [before, after] = stats ? changedText(left, right) : [left, right];
 			const original = before.split('\n');
 			const modified = after.split('\n');
+			const computer = new DefaultLinesDiffComputer();
 			const started = performance.now();
 			const alignment = !stats && message.compactSnapshot === true && message.spans !== undefined
 				? readAlignment(message.spans, message.fullLengths, original.length, modified.length, request.options.computeMoves)
@@ -45,7 +86,7 @@ export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebW
 			if (alignment?.fullLengths) {
 				return encodeSnapshot(await computer.refineReplacements(original, modified, alignment.spans, alignment.fullLengths, request.options, signal, started));
 			}
-			const spans = alignment?.spans ?? await accelerator?.compute(before, after, original, modified, request.options, signal);
+			const spans = alignment?.spans ?? await accelerator?.compute(original, modified, request.options, signal, [before, after]);
 			if (stats) {
 				signal.throwIfAborted();
 				if (request.options.maxComputationTimeMs && performance.now() - started >= request.options.maxComputationTimeMs) return null;
@@ -61,13 +102,47 @@ export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebW
 			const result = await computer.computeDiffAsync(original, modified, request.options, signal, spans, started);
 			return message.compactSnapshot === true ? encodeSnapshot(result) : result;
 		},
-		handleNotification() {
-			throw new TypeError('Editor diff does not accept notifications');
+		handleNotification(message) {
+			if (message.kind !== 'release' || !isIndex(message.base)) throw new TypeError('Invalid live diff release');
+			if (live?.id === message.base) live = undefined;
 		},
 	};
 }
 
 export const diffWorkerHandler = createDiffWorkerHandler();
+
+/** Split the common lines only once and share the immutable strings across both sides. */
+function seedLines(id: number, left: string, right: string, start: number, suffix: number): LiveDiffLines {
+	if (!start && !suffix) return { id, original: left.split('\n'), modified: right.split('\n') };
+	const end = left.length - suffix;
+	if ((start && left[start - 1] !== '\n') || (suffix && left[end] !== '\n')) throw new RangeError('Invalid live diff boundary');
+	const head = start ? left.slice(0, start - 1).split('\n') : [];
+	const tail = suffix ? left.slice(end + 1).split('\n') : [];
+	return {
+		id,
+		original: head.concat(left.slice(start, end).split('\n'), tail),
+		modified: head.concat(right.split('\n'), tail),
+	};
+}
+
+function updateLines(previous: string[], edits: unknown): string[] {
+	if (!Array.isArray(edits) || edits.length > maxLiveEdits) throw new TypeError('Invalid live diff edits');
+	if (!edits.length) return previous;
+	const lines = previous.slice();
+	let remaining = maxLiveEditLength;
+	for (const edit of edits) {
+		if (!Array.isArray(edit) || edit.length !== 5) throw new TypeError('Invalid live diff edit');
+		const [start, from, end, to, text] = edit;
+		if (!isIndex(start) || !isIndex(end) || !isIndex(from) || !isIndex(to) || start > end || end >= lines.length
+			|| from > lines[start]!.length || to > lines[end]!.length || (start === end && from > to)
+			|| typeof text !== 'string' || text.length > remaining || text.includes('\r')) throw new RangeError('Invalid live diff range');
+		remaining -= text.length;
+		const replacement = lines[start]!.slice(0, from) + text + lines[end]!.slice(to);
+		if (start === end && !text.includes('\n')) lines[start] = replacement;
+		else lines.splice(start, end - start + 1, ...replacement.split('\n'));
+	}
+	return lines;
+}
 
 function readAlignment(value: unknown, lengths: unknown, before: number, after: number, moves: boolean | undefined) {
 	const invalid = () => new TypeError('Invalid snapshot line alignment');
@@ -102,8 +177,8 @@ class WorkerLineMatcher {
 
 	constructor(private readonly load: () => Promise<LineMatcher>) { }
 
-	async compute(before: string, after: string, original: string[], modified: string[],
-		options: DiffComputationRequest['options'], signal: AbortSignal): Promise<Span[] | undefined> {
+	async compute(original: string[], modified: string[], options: DiffComputationRequest['options'],
+		signal: AbortSignal, text?: readonly [string, string]): Promise<Span[] | undefined> {
 		// Larger inputs stay on the cooperatively cancellable path.
 		if (original.length > 200_000 || modified.length > 200_000) return undefined;
 		const started = performance.now();
@@ -114,18 +189,24 @@ class WorkerLineMatcher {
 		let otherEnd = modified.length;
 		let left = 0;
 		let right = 0;
-		let leftEnd = before.length;
-		let rightEnd = after.length;
+		let leftEnd = text?.[0].length ?? 0;
+		let rightEnd = text?.[1].length ?? 0;
 		// Follow Myers' prefix-before-suffix order even for duplicate lines. Only
 		// encode the undecided window, preserving the full arrays for alignment.
 		while (start < end && start < otherEnd && same(original[start]!, modified[start]!)) {
-			left += original[start]!.length + 1;
-			right += modified[start]!.length + 1;
+			if (text) {
+				left += original[start]!.length + 1;
+				right += modified[start]!.length + 1;
+			}
 			start++;
 		}
 		while (start < end && start < otherEnd && same(original[end - 1]!, modified[otherEnd - 1]!)) {
-			leftEnd -= original[--end]!.length + 1;
-			rightEnd -= modified[--otherEnd]!.length + 1;
+			end--;
+			otherEnd--;
+			if (text) {
+				leftEnd -= original[end]!.length + 1;
+				rightEnd -= modified[otherEnd]!.length + 1;
+			}
 		}
 		if (start === end && start === otherEnd) return [];
 		if (start === end || start === otherEnd) return [[start, end, start, otherEnd]];
@@ -137,8 +218,9 @@ class WorkerLineMatcher {
 				: oneSidedChanges(original, modified, start, end, otherEnd, trim);
 			if (spans) return spans;
 		}
-		const a = before.slice(left, leftEnd);
-		const b = after.slice(right, rightEnd);
+		// A delta already has indexed lines. Materialize only the unmatched window.
+		const a = text ? text[0].slice(left, leftEnd) : original.slice(start, end).join('\n');
+		const b = text ? text[1].slice(right, rightEnd) : modified.slice(start, otherEnd).join('\n');
 		// UTF-8 conversion would conflate lone UTF-16 surrogates with U+FFFD.
 		const limit = 8 * 1024 * 1024;
 		if (a.length > limit || b.length > limit || /[\ud800-\udfff]/u.test(a) || /[\ud800-\udfff]/u.test(b)) return undefined;

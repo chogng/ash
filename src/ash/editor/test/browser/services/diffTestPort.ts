@@ -1,7 +1,7 @@
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { WebWorkerServer, type WebWorkerClientPort } from '../../../../base/common/worker/webWorker.js';
-import { diffWorkerChannel, diffWorkerHandler } from '../../../common/diff/diffWorker.js';
+import { diffWorkerChannel, createDiffWorkerHandler } from '../../../common/diff/diffWorker.js';
 
 /** Runs the production protocol and algorithm over an asynchronous cloned test channel. */
 export class DiffTestPort extends Disposable implements WebWorkerClientPort {
@@ -16,7 +16,7 @@ export class DiffTestPort extends Disposable implements WebWorkerClientPort {
 			onMessage: this.requests.event,
 			send: (value: unknown): void => this.deliver(this.responses, value),
 		});
-		this._register(new WebWorkerServer(port, diffWorkerChannel, diffWorkerHandler));
+		this._register(new WebWorkerServer(port, diffWorkerChannel, createDiffWorkerHandler()));
 	}
 
 	public send(value: unknown): void {

@@ -1,20 +1,44 @@
 import { TestWebWorkerService } from '../../../../platform/webWorker/test/browser/testWebWorkerService.js';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { suite, test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { WorkerDiffComputationService } from '../../../browser/services/workerDiffComputationService.js';
 import { WorkerBasedDiffProviderFactoryService } from '../../../browser/widget/diffEditor/diffProviderFactoryService.js';
+import { Range } from '../../../common/core/range.js';
+import { EndOfLineSequence } from '../../../common/model.js';
 import { DiffModel } from '../../../common/diff/diffModel.js';
 import { type DiffComputationRequest } from '../../../common/diff/diffComputationService.js';
 import { type IDocumentDiff, type IDocumentDiffProviderOptions } from '../../../common/diff/documentDiffProvider.js';
-import { compactDiffRequest, diffWorkerHandler, readDiffResult } from '../../../common/diff/diffWorker.js';
+import { compactDiffRequest, createDiffWorkerHandler, diffWorkerChannel, diffWorkerHandler, readDiffResult } from '../../../common/diff/diffWorker.js';
 import { DetailedLineRangeMapping } from '../../../common/diff/rangeMapping.js';
 import { TextModel } from '../../../common/model/textModel.js';
 import { DiffTestPort } from './diffTestPort.js';
 
 const options: IDocumentDiffProviderOptions = { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false };
+
+class RecordingPort extends DiffTestPort {
+	readonly sent: Record<string, unknown>[] = [];
+	override send(message: Record<string, unknown>): void {
+		this.sent.push(message);
+		super.send(message);
+	}
+}
+
+const livePadding = 'unchanged line\n'.repeat(5000);
+
+function waitForDiff(model: DiffModel): Promise<void> {
+	return new Promise<void>((resolve, reject) => {
+		const listener = model.onDidChange(state => {
+			if (state.kind === 'loading') return;
+			listener.dispose();
+			if (state.kind === 'error') reject(state.error);
+			else resolve();
+		});
+	});
+}
 
 suite('Frontend diff Worker', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -114,6 +138,178 @@ suite('Frontend diff Worker', () => {
 		original.setValue('x');
 		modified.dispose();
 		assert.equal((await pending).changes[0]!.modified.startLineNumber, 2);
+	});
+
+	test('automatic refresh sends only the committed edit after the initial snapshot', async () => {
+		const port = new RecordingPort();
+		using diffProvider = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('a\n' + livePadding);
+		using modified = new TextModel('b\n' + livePadding);
+		using model = new DiffModel({ original, modified, diffProvider, diffOptions: options });
+		await waitForDiff(model);
+		assert.equal(port.sent[0]!.remember, true);
+		modified.applyEdits([{ range: new Range(1, 1, 1, 2), text: '🚀' }]);
+		await waitForDiff(model);
+		assert.equal(model.state.modifiedVersion, modified.version);
+		assert.equal(model.diff!.changes.length, 1);
+		assert.equal(port.sent.length, 2);
+		assert.deepEqual(port.sent[1]!.delta, { base: port.sent[0]!.requestId, original: [], modified: [[0, 0, 0, 1, '🚀']] });
+		assert.equal(port.sent[1]!.request, undefined);
+		modified.applyEdits([{ range: new Range(1, 1, 1, 3), text: 'a' }]);
+		await waitForDiff(model);
+		assert.ok(model.state.kind === 'ready' && model.state.identical);
+		assert.equal(model.diff!.changes.length, 0);
+	});
+
+	test('a burst of automatic edits and an option change avoid reading either snapshot again', async () => {
+		let reads = 0;
+		class CountingModel extends TextModel {
+			override createSnapshot(preserveBOM?: boolean) {
+				const snapshot = super.createSnapshot(preserveBOM);
+				return { read: () => { reads++; return snapshot.read(); } };
+			}
+		}
+		const port = new RecordingPort();
+		using diffProvider = new WorkerDiffComputationService(() => port);
+		using original = new CountingModel('a\n' + livePadding);
+		using modified = new CountingModel('b\n' + livePadding);
+		using model = new DiffModel({ original, modified, diffProvider, diffOptions: options });
+		await waitForDiff(model);
+		assert.ok(reads > 0);
+		reads = 0;
+		modified.applyEdits([{ range: new Range(1, 2, 1, 2), text: 'cd' }]);
+		modified.applyEdits([{ range: new Range(1, 4, 1, 4), text: 'e' }]);
+		await waitForDiff(model);
+		assert.equal(model.state.modifiedVersion, modified.version);
+		assert.equal(port.sent.length, 2);
+		assert.deepEqual(port.sent[1]!.delta, { base: port.sent[0]!.requestId, original: [], modified: [[0, 1, 0, 1, 'cd'], [0, 3, 0, 3, 'e']] });
+		model.updateOptions({ ...options, ignoreTrimWhitespace: true });
+		await waitForDiff(model);
+		assert.deepEqual(port.sent[2]!.delta, { base: port.sent[1]!.requestId, original: [], modified: [] });
+		assert.equal(reads, 0);
+	});
+
+	test('live edits on both sides preserve CRLF, Unicode, multi-edit ordering, undo and trim semantics', async () => {
+		const port = new RecordingPort();
+		using service = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('a😀b\r\nleft\r\n' + livePadding.replaceAll('\n', '\r\n'));
+		using modified = new TextModel('a😀b\nright\n' + livePadding);
+		const verify = async (settings = options) => {
+			const result = await service.computeDiff(original, modified, settings, CancellationToken.None);
+			const expected = await service.computeSnapshotDiff(original.getValue(), modified.getValue(), settings, new AbortController().signal);
+			assert.deepEqual(result, expected);
+		};
+		await verify();
+		original.applyEdits([
+			{ range: new Range(1, 2, 1, 4), text: 'é\r\n👩‍💻' },
+			{ range: new Range(2, 1, 2, 5), text: '  right ' },
+		]);
+		modified.applyEdits([{ range: new Range(1, 2, 1, 4), text: 'é\n👩‍💻' }]);
+		modified.setEOL(EndOfLineSequence.CRLF);
+		await verify({ ...options, ignoreTrimWhitespace: true });
+		await verify({ ...options, computeMoves: true });
+		modified.pushStackElement();
+		modified.pushEditOperations(null, [{ range: new Range(1, 1, 3, 2), text: 'merged' }], () => null);
+		modified.pushStackElement();
+		await verify();
+		modified.undo();
+		await verify();
+		modified.redo();
+		await verify();
+		assert.equal(port.sent.filter(message => message.delta).length, 5);
+	});
+
+	test('overlapping live requests retain their own inputs through cancellation and model disposal', async () => {
+		const port = new RecordingPort();
+		using service = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('a\n' + livePadding);
+		using modified = new TextModel('b\n' + livePadding);
+		using source = new CancellationTokenSource();
+		const seed = service.computeDiff(original, modified, options, source.token);
+		const cancelled = assert.rejects(seed, { name: 'CancellationError' });
+		source.cancel();
+		modified.applyEdits([{ range: new Range(1, 1, 1, 2), text: 'longer text' }]);
+		const previous = service.computeDiff(original, modified, options, CancellationToken.None);
+		modified.applyEdits([{ range: new Range(1, 1, 1, 12), text: 'a' }]);
+		const latest = service.computeDiff(original, modified, options, CancellationToken.None);
+		modified.dispose();
+		await cancelled;
+		assert.equal((await previous).changes[0]!.innerChanges![0]!.modifiedRange.endColumn, 12);
+		assert.equal((await latest).identical, true);
+		assert.equal(port.sent.filter(message => message.delta).length, 2);
+		assert.equal(port.sent.at(-1)!.kind, 'release');
+	});
+
+	test('a missing base resyncs once and a reset or model switch cannot reuse stale lines', async () => {
+		const port = new RecordingPort();
+		using service = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('x\n' + livePadding);
+		using modified = new TextModel('y\n' + livePadding);
+		const compare = () => service.computeDiff(original, modified, options, CancellationToken.None);
+		await compare();
+		port.send({ ...diffWorkerChannel, kind: 'release', base: port.sent[0]!.requestId });
+		modified.applyEdits([{ range: new Range(1, 1, 1, 2), text: 'new' }]);
+		assert.equal((await compare()).changes[0]!.innerChanges![0]!.modifiedRange.endColumn, 4);
+		assert.equal(port.sent.length, 4);
+		assert.ok(port.sent[2]!.delta && port.sent[3]!.remember);
+		modified.setValue('reset\n' + livePadding);
+		await compare();
+		assert.equal(port.sent.at(-1)!.remember, true);
+		using other = new TextModel('different\n' + livePadding);
+		await service.computeDiff(original, other, options, CancellationToken.None);
+		assert.equal(port.sent.at(-1)!.remember, true);
+		await compare();
+		assert.equal(port.sent.at(-1)!.remember, true);
+		modified.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'z'.repeat(17000) }]);
+		await compare();
+		assert.equal(port.sent.at(-1)!.remember, true);
+	});
+
+	test('an idle pair releases its Worker lines and resumes with a fresh snapshot', async () => {
+		const port = new RecordingPort();
+		using service = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('x\n' + livePadding);
+		using modified = new TextModel('y\n' + livePadding);
+		const compare = () => service.computeDiff(original, modified, options, CancellationToken.None);
+		mock.timers.enable({ apis: ['setTimeout'] });
+		let seed: Promise<IDocumentDiff>;
+		try {
+			seed = compare();
+			mock.timers.tick(30_000);
+			assert.equal(port.sent.at(-1)!.kind, 'release');
+			assert.equal(port.sent.at(-1)!.base, port.sent[0]!.requestId);
+		} finally { mock.timers.reset(); }
+		await seed;
+		modified.applyEdits([{ range: new Range(1, 1, 1, 2), text: 'x' }]);
+		assert.ok((await compare()).identical);
+		modified.applyEdits([{ range: new Range(1, 1, 1, 2), text: 'z' }]);
+		await compare();
+		assert.equal(port.sent.at(-1)!.remember, true);
+	});
+
+	test('restoring exact equality takes precedence over a live diff timeout', async () => {
+		const worker = createDiffWorkerHandler();
+		const signal = new AbortController().signal;
+		await worker.handleRequest({ requestId: 1, remember: true, request: request('a', 'b') }, signal);
+		const restored = await worker.handleRequest({
+			requestId: 2, options: { ...options, maxComputationTimeMs: Number.MIN_VALUE },
+			delta: { base: 1, original: [], modified: [[0, 0, 0, 1, 'a']] },
+		}, signal);
+		assert.equal(restored, 'identical');
+	});
+
+	test('bad delta coordinates leave the previous Worker base intact', async () => {
+		const worker = createDiffWorkerHandler();
+		const signal = new AbortController().signal;
+		await worker.handleRequest({ requestId: 1, remember: true, request: request('a', 'b') }, signal);
+		const update = (edit: unknown[]) => worker.handleRequest({
+			requestId: 2, options, delta: { base: 1, original: [], modified: [edit] },
+		}, signal);
+		for (const edit of [[0, 0, 0, 2, 'x'], [0, 1, 0, 0, ''], [0, 0, 0, 1, '\r'], [0, 0, 9, 1, '']]) {
+			await assert.rejects(update(edit), /Invalid live diff range/);
+		}
+		assert.equal(await update([0, 0, 0, 1, 'a']), 'identical');
+		assert.equal(await update([0, 0, 0, 1, 'b']), 'resync');
 	});
 
 	test('an explicit comparison prewarms the shared Worker after a dormant provider', () => {
@@ -389,14 +585,7 @@ suite('Frontend diff Worker', () => {
 		using model = new DiffModel({ original, modified, diffProvider, diffOptions: options });
 		modified.setValue('obsolete');
 		modified.setValue('current 😀');
-		await new Promise<void>((resolve, reject) => {
-			const listener = model.onDidChange(state => {
-				if (state.kind === 'loading') return;
-				listener.dispose();
-				if (state.kind === 'error') reject(state.error);
-				else resolve();
-			});
-		});
+		await waitForDiff(model);
 		assert.equal(model.state.modifiedVersion, modified.version);
 		assert.equal(modified.getText(), 'current 😀');
 		assert.deepEqual(Array.from(model.diff!.rows).map(row => row.kind), ['modified']);
