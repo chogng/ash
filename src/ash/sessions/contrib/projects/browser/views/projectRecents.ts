@@ -145,7 +145,7 @@ export class RecentChats extends Disposable {
 				showContextMenu: delegate => this.showMenu(item, more, delegate),
 			}, { ...options, iconOnly: true }),
 		}));
-		toolbar.setActions([{ id: 'sessions.list.more', label, tooltip: label, icon: Lxicon.ellipsis, enabled: true, run: () => dropdown.show(true) }]);
+		toolbar.setActions([{ id: 'sessions.list.more', label, tooltip: label, icon: Lxicon.ellipsisLarge, enabled: true, run: () => dropdown.show(true) }]);
 		const more = toolbar.element.querySelector('button')!;
 		const showContextMenu = async (event?: MouseEvent) => {
 			const anchor = event ? { x: event.clientX, y: event.clientY, targetWindow: getWindow(item) } : open;

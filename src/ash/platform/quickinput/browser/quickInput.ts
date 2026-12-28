@@ -435,7 +435,7 @@ export class QuickPick<TItem extends IQuickPickItem>
 		this.list.element.id = `${this.list.listId}-panel`;
 		this.inputBox = this._register(new InputBox(this.element, {
 			inputBoxStyles: defaultInputBoxStyles,
-			...(attached ? searchBoxOptions() : {}),
+			...(attached ? searchBoxOptions(this.element.ownerDocument) : {}),
 			...(pickerOptions?.inputIcon ? { leadingIcon: pickerOptions.inputIcon } : {}),
 			type: 'text',
 			ariaLabel: localize('quickInput.title', 'Quick Pick'),

@@ -60,7 +60,7 @@ export class SheetTabs extends Disposable {
 				{ ...viewOptions, iconOnly: true, separateButtons: true, openMenuOnVerticalArrows: true },
 			),
 		}));
-		toolbar.setActions([{ ...add, icon: Lxicon.add }]);
+		toolbar.setActions([{ ...add, icon: Lxicon.addLarge }]);
 		this.tabs = this._register(new TabList<number>(footer, {
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), presentation: 'inset', revealOnResize: true,
 			onActivate: index => host.activate(index),
@@ -181,7 +181,7 @@ export class SheetTabs extends Disposable {
 		const protection = sheet.protected ? localize({ bundle: 'ash.artifacts', key: 'unprotectSheet' }, 'Unprotect Sheet')
 			: localize({ bundle: 'ash.artifacts', key: 'protectSheet' }, 'Protect Sheet');
 		return Separator.join([
-			{ id: 'sheet.duplicate', label: localize({ bundle: 'ash.artifacts', key: 'duplicateSheet' }, 'Duplicate'), icon: Lxicon.copy, tooltip: '', enabled: true, run: () => change(() => this.source.duplicateSheet(sheet)) },
+			{ id: 'sheet.duplicate', label: localize({ bundle: 'ash.artifacts', key: 'duplicateSheet' }, 'Duplicate'), icon: Lxicon.copyLarge, tooltip: '', enabled: true, run: () => change(() => this.source.duplicateSheet(sheet)) },
 		], [
 			{ id: 'sheet.protect', label: protection, icon: Lxicon.lock, tooltip: '', enabled: true, run: () => change(() => this.source.toggleProtection(sheet)) },
 			{ id: 'sheet.hide', label: localize({ bundle: 'ash.artifacts', key: 'hideSheet' }, 'Hide Sheet'), icon: Lxicon.eye, tooltip: '', enabled: canHide, run: () => change(() => this.source.hideSheet(sheet)) },

@@ -8,6 +8,7 @@ import { HorizontalDirection, VerticalDirection } from '../../../../base/browser
 import { ActionRunner, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import { getWindowIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { type IMenu, IMenuService, MenuId } from '../../../../platform/actions/common/actions.js';
@@ -111,7 +112,7 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 			id: 'ash.applicationMenu',
 			get label() { return applicationMenuLabel(); },
 			get tooltip() { return applicationMenuLabel(); },
-			icon: Lxicon.menu, enabled: true,
+			icon: getWindowIcon(container.ownerDocument, Lxicon.menu, Lxicon.menuLarge), enabled: true,
 			run: () => this.menuItem?.open(),
 		};
 		this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, container, options.titlebarMenuId ?? MenuId.TitleBarLeft, {

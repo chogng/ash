@@ -230,7 +230,7 @@ export class SheetToolbar extends Disposable {
 				{ ...action('auto', automatic, Lxicon.alignAutomatic, () => editor.setNumberFormat()), checked: !mixed && !current },
 				{ ...action('text', numberLabels.text, Lxicon.text, () => editor.setNumberFormat({ kind: 'text' })), checked: current?.kind === 'text' },
 				{ ...action('number', numberLabels.number, Lxicon.numberFormat, () => editor.setNumberFormat({ kind: 'number', decimals: 2 })), checked: current?.kind === 'number' },
-				{ ...action('date', numberLabels.date, Lxicon.calendar, () => editor.setNumberFormat({ kind: 'date' })), checked: current?.kind === 'date' },
+				{ ...action('date', numberLabels.date, Lxicon.calendarLarge, () => editor.setNumberFormat({ kind: 'date' })), checked: current?.kind === 'date' },
 				action('dropdown', dropdownLabel, Lxicon.dropdown, () => editor.openDropdown()),
 			]);
 		const { textColor, fillColor, borders, numberFormat } = this.formatting;

@@ -8,7 +8,7 @@ axis:
   max: 700
 preview_positions: [400, 500, 600, 700]
 glyphs:
-  - name: add
+  - name: add-large
     unicode: E001
   - name: code
     unicode: E002

@@ -563,7 +563,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			}));
 		};
 		const newIssue = this.newIssue = this._register(new Button(toolbar, {
-			...defaultButtonStyles, label: localize('symphony.newIssue', 'New issue'), presentation: 'primary', icon: Lxicon.add, onClick: () => createIssue(),
+			...defaultButtonStyles, label: localize('symphony.newIssue', 'New issue'), presentation: 'primary', icon: Lxicon.addLarge, onClick: () => createIssue(),
 		}));
 		const agent = this._register(new Button(toolbar, {
 			...defaultButtonStyles, label: localize('symphony.board.agent', 'Agent'), icon: Lxicon.bot, presentation: 'secondary',
@@ -673,7 +673,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 		const description = h(document, 'p', { className: 'ash-symphony-description' });
 		const more = this._register(new Button(actions, {
 			...defaultButtonStyles, label: localize('symphony.moreIssueActions', 'More issue actions'),
-			icon: Lxicon.ellipsis, iconOnly: true, presentation: 'secondary',
+			icon: Lxicon.ellipsisLarge, iconOnly: true, presentation: 'secondary',
 			onClick: () => {
 				const item = this.selectedTask();
 				if (item) issueMenu(more.element, item.id);

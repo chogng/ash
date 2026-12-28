@@ -55,7 +55,7 @@ export function showBlockedSessionsList(
 			},
 		});
 	};
-	const action = (label: string, icon: typeof Lxicon.close, onClick: () => void) => lifetime.add(new Button(header, {
+	const action = (label: string, icon: typeof Lxicon.closeLarge, onClick: () => void) => lifetime.add(new Button(header, {
 		...defaultButtonStyles, label, title: label, icon, iconOnly: true, presentation: 'secondary', size: 'small', onClick,
 	}));
 	action(localize('sessions.blocked.showAll', 'Show All Sessions'), Lxicon.listUnordered, () => {
@@ -96,7 +96,7 @@ export function showBlockedSessionsList(
 				repair.element.classList.add('ash-blocked-fix');
 			}
 			store.add(new Button(content, {
-				...defaultButtonStyles, label: ignore, title: ignore, icon: Lxicon.close, iconOnly: true, size: 'small', presentation: 'secondary',
+				...defaultButtonStyles, label: ignore, title: ignore, icon: Lxicon.closeLarge, iconOnly: true, size: 'small', presentation: 'secondary',
 				onClick: event => {
 					event.stopPropagation();
 					list.focusSession(current());

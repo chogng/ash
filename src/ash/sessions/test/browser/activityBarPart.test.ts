@@ -155,12 +155,12 @@ test('New Chat is selected only while the current page shows a new draft', async
 			icon: button.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'),
 			disabled: button.disabled,
 		})), [
-			{ icon: 'add', disabled: false },
-			{ icon: 'search', disabled: false },
+			{ icon: 'add-large', disabled: false },
+			{ icon: 'search-large', disabled: false },
 			{ icon: 'projects', disabled: false },
 			{ icon: 'library', disabled: false },
 			{ icon: 'briefcase', disabled: false },
-			{ icon: 'ellipsis', disabled: false },
+			{ icon: 'ellipsis-large', disabled: false },
 		]);
 		assert.deepEqual([...bar.domNode.querySelectorAll(':scope > [role="toolbar"]')].map(group =>
 			[...group.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent),
@@ -176,7 +176,7 @@ test('New Chat is selected only while the current page shows a new draft', async
 		buttons[2]?.click();
 		assert.equal(buttons[2]?.getAttribute('aria-current'), 'page');
 		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
-		assert.equal(buttons[0]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'add');
+		assert.equal(buttons[0]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'add-large');
 		assert.equal(buttons[2]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'projects');
 		buttons[3]?.click();
 		assert.equal(buttons[3]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'library');

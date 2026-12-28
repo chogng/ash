@@ -8,6 +8,7 @@ import { Color } from '../../../../base/common/color.js';
 import { Event } from '../../../../base/common/event.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { GridColumnLayout, type GridWindow, GridVirtualizer } from '../../../../base/common/virtualizer.js';
 import { localize } from '../../../../nls.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -795,7 +796,7 @@ export class SheetGrid extends Disposable {
 			if (match) chip.style.setProperty('--ash-sheet-option-color', match.color);
 			strip.append(chip);
 		}
-		appendDropdownIndicator(strip.lastElementChild as HTMLElement, { compactIndicator: true });
+		appendDropdownIndicator(strip.lastElementChild as HTMLElement, { compactIndicator: true, indicator: Lxicon.chevronDownMicro });
 		input.before(strip);
 		return strip;
 	}

@@ -231,7 +231,7 @@ export function rowMoreAction(run: () => void, project: boolean): IAction {
 	const label = project
 		? localize('sessions.list.projectActions', 'More project actions')
 		: localize('sessions.list.more', 'More actions');
-	return { id: 'sessions.list.more', label, tooltip: label, icon: Lxicon.ellipsis, enabled: true, run };
+	return { id: 'sessions.list.more', label, tooltip: label, icon: Lxicon.ellipsisLarge, enabled: true, run };
 }
 
 export function getRowMoreMenuAnchor() {
@@ -284,7 +284,6 @@ export class SessionListSection extends Disposable {
 		this.button.classList.add('ash-sessions-list-section-toggle');
 		this.preview = kind === 'project' ? this._register(new SessionListPreview(this.button, this.domNode)) : undefined;
 		this.icon = this.group.icon;
-		this.icon.classList.add('ash-sessions-list-section-icon');
 		if (kind === 'project') {
 			this.icon.classList.add('ash-sessions-list-project-icon');
 			// The hover appends its own description ID while the preview is open.
@@ -294,7 +293,7 @@ export class SessionListSection extends Disposable {
 			this.domNode.append(this.statusDescription);
 			setAriaAttribute(this.button, 'describedby', this.statusDescription.id);
 		}
-		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-section-icon ash-sessions-list-appearance-icon' });
+		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-appearance-icon' });
 		if (kind === 'project') {
 			this.domNode.classList.add('ash-sessions-list-project-row');
 			const more = this.moreAction = rowMoreAction(() => this.moreDropdown?.show(true), true);
@@ -431,7 +430,7 @@ export class SessionListSection extends Disposable {
 			? localize('sessions.list.newProjectSession', 'New session in this project')
 			: localize('sessions.list.newProjectChat', 'New chat in this project');
 		this.actions.setTrailingActions(run ? [this.moreAction, {
-			id: 'sessions.list.newProjectSession', label, tooltip: label, icon: Lxicon.add, enabled: true, run: async () => this.startSession?.(),
+			id: 'sessions.list.newProjectSession', label, tooltip: label, icon: Lxicon.addLarge, enabled: true, run: async () => this.startSession?.(),
 		}] : [this.moreAction]);
 	}
 
@@ -620,7 +619,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 				this.actions.element.before(this.branchToggle.element);
 			}
 			this.branchToggle.label = collapsed ? localize('sessions.list.expandBranches', 'Expand branches') : localize('sessions.list.collapseBranches', 'Collapse branches');
-			this.branchToggle.icon = collapsed ? Lxicon.chevronRightCompact : Lxicon.chevronDownCompact;
+			this.branchToggle.icon = collapsed ? Lxicon.chevronRight : Lxicon.chevronDown;
 			setAriaAttribute(this.branchToggle.element, 'expanded', !collapsed);
 		}
 		if (this.element?.data.item?.collapsedStatus) this.updateStatus();

@@ -85,7 +85,7 @@ export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWi
 			row.draggable = true;
 			list.append(row);
 			const handle = h(document, 'span', { className: 'ash-sidebar-drag', attributes: { 'aria-hidden': 'true' } });
-			appendIcon(Lxicon.menu, handle);
+			appendIcon(Lxicon.menuLarge, handle);
 			row.append(handle);
 			const open = rows.add(new Button(row, {
 				...defaultButtonStyles, label: action.label, icon: action.icon, presentation: 'secondary',

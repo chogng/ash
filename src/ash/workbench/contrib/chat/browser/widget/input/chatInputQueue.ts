@@ -158,7 +158,7 @@ export class ChatInputQueue extends Disposable {
 		}));
 		const moreLabel = localize('chat.queue.moreActions', 'More queued message actions');
 		const more = lifetime.add(new Button(element, {
-			label: moreLabel, title: moreLabel, icon: Lxicon.ellipsis, iconOnly: true, presentation: 'quiet', size: 'small',
+			label: moreLabel, title: moreLabel, icon: this.contextKeys.getValue(IsSessionsWindowContext.key) ? Lxicon.ellipsisLarge : Lxicon.ellipsis, iconOnly: true, presentation: 'quiet', size: 'small',
 			onClick: () => this.menuRow === row ? this.closeMenu() : open(),
 		}));
 		more.element.setAttribute('aria-haspopup', 'menu');

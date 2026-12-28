@@ -69,8 +69,8 @@ export class DocsCommentsWidget extends Disposable {
 		this.root = h(document, 'aside', { className: 'ash-docs-comments', attributes: { 'aria-label': localize({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), hidden: '' } });
 		DocsCommentsFocused.bindTo(this._register(contextKeys.createScoped(this.root))).set(true);
 		const header = h(document, 'div', { className: 'ash-docs-comments-header' }, h(document, 'h2', {}, localize({ bundle: 'ash.docs', key: 'comments' }, 'Comments')));
-		this.add = this._register(new Button(header, { presentation: 'secondary', label: localize({ bundle: 'ash.docs', key: 'newComment' }, 'New comment'), icon: Lxicon.add, iconOnly: true, onClick: () => this.startComment() }));
-		this._register(new Button(header, { presentation: 'secondary', label: localize({ bundle: 'ash.docs', key: 'closeComments' }, 'Close comments'), icon: Lxicon.close, iconOnly: true, onClick: () => this.hide() }));
+		this.add = this._register(new Button(header, { presentation: 'secondary', label: localize({ bundle: 'ash.docs', key: 'newComment' }, 'New comment'), icon: Lxicon.addLarge, iconOnly: true, onClick: () => this.startComment() }));
+		this._register(new Button(header, { presentation: 'secondary', label: localize({ bundle: 'ash.docs', key: 'closeComments' }, 'Close comments'), icon: Lxicon.closeLarge, iconOnly: true, onClick: () => this.hide() }));
 		const filters = h(document, 'div', { className: 'ash-docs-comments-filter' });
 		this.filter = this._register(new SelectBox(filters, {
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'filterComments' }, 'Filter comments'), presentation: 'field', selectedValue: CommentFilter.Open, options: [
@@ -242,7 +242,7 @@ export class DocsCommentsWidget extends Disposable {
 		this.listLifetime.add(new Button(heading, {
 			presentation: 'secondary',
 			label: resolved ? localize({ bundle: 'ash.docs', key: 'reopenComment' }, 'Reopen thread') : localize({ bundle: 'ash.docs', key: 'resolveComment' }, 'Resolve thread'),
-			icon: resolved ? Lxicon.refresh : Lxicon.check, iconOnly: true, enabled: !editor.comments.isReadonly, onClick: () => this.run(() => {
+			icon: resolved ? Lxicon.refresh : Lxicon.checkLarge, iconOnly: true, enabled: !editor.comments.isReadonly, onClick: () => this.run(() => {
 				editor.comments.setState(thread.id, resolved ? DocsCommentState.Open : DocsCommentState.Resolved);
 				status(resolved ? localize({ bundle: 'ash.docs', key: 'commentReopened' }, 'Thread reopened') : localize({ bundle: 'ash.docs', key: 'commentResolved' }, 'Thread resolved'));
 			})

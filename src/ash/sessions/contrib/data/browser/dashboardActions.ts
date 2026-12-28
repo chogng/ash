@@ -41,7 +41,7 @@ function filterMenu(profile: DataProfile, filters: readonly DataFilter[], quick:
 			const selected = new Set(filter?.type === 'in' ? filter.values : []);
 			const items: IAction[] = [];
 			if (filter) items.push(action('clearField', labels.clearField, Lxicon.clearAll, () => save(rest)));
-			if (type === 'date') items.push(action('range', labels.dateRange, Lxicon.calendar, async () => {
+			if (type === 'date') items.push(action('range', labels.dateRange, Lxicon.calendarLarge, async () => {
 				const dates = values.map(v => v.trim()).filter(calendarDate);
 				const range = filter?.type === 'dateRange' ? [filter.from, filter.to] : [dates[0], dates.at(-1)];
 				const split = (text: string) => text.trim().split(/\s+(?:to|至|–|-)\s+|\s*,\s*/iu);
@@ -86,7 +86,7 @@ function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInput
 	const timeSeries = query.group !== null && (time || !!query.grain);
 	if (query.group !== null) {
 		if (timeSeries) grain = new SubmenuAction('data.grain', labels.grain, grains.map(grain =>
-			action(grain, labels[grain], undefined, () => patch({ grain }), grain === query.grain)), Lxicon.calendar);
+			action(grain, labels[grain], undefined, () => patch({ grain }), grain === query.grain)), Lxicon.calendarLarge);
 		series = new SubmenuAction('data.series', labels.series, [
 			action('single', labels.off, undefined, () => patch({ series: null }), query.series === null),
 			...columns.filter(c => c.column !== query.group).map(c => action('series.' + c.column, c.name, undefined, () => patch({ series: c.column }), query.series === c.column)),
@@ -133,7 +133,7 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 			if (type === 'text') return addText((await quick.input({ title: labels.editText }))?.trim() ?? '');
 			const next = baseQuery(model.current.id, model.analysis, type === 'metric');
 			save([...widgets, { id: generateUuid(), type, title: null, queryId: next.id }], [...queries, next], widgets.length, model.current.id);
-		})), Lxicon.add);
+		})), Lxicon.addLarge);
 	let type: ToolBarMenu | undefined, group: ToolBarMenu | undefined, field: ToolBarMenu | undefined, aggregate: ToolBarMenu | undefined;
 	let sourceForItem: SubmenuAction | undefined;
 	let queryMenu: ReturnType<typeof queryOptions> | undefined;

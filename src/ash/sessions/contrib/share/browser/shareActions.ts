@@ -1,7 +1,7 @@
 import { getWindow, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
-import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
+import { appendDropdownIndicator, DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -116,7 +116,7 @@ async function showShareDialog(accessor: ServicesAccessor, source: IShareSource)
 	appendIcon(Lxicon.clockface, clock);
 	const expiry = h(document, 'div', { className: 'ash-share-row' }, clock, h(document, 'span', undefined, localize('sessions.share.expiration', 'Expiration')));
 	const duration = button(expiry, options.get(seconds)!);
-	appendIcon(Lxicon.chevronDown, duration.element);
+	appendDropdownIndicator(duration.element, { compactIndicator: true });
 	resources.add(new DropdownMenu(duration.element, () => Array.from(options, ([value, label]) => ({
 		id: 'sessions.share.duration.' + value, label, enabled: true, tooltip: '', checked: link ? !link.expiresAt && value === 0 : value === seconds,
 		run: () => perform(async () => {
@@ -174,7 +174,7 @@ async function showShareDialog(accessor: ServicesAccessor, source: IShareSource)
 	const actions = source.exportActions;
 	if (actions?.length) {
 		const download = button(footer, localize('sessions.share.export', 'Export'), Lxicon.downloadTray);
-		appendIcon(Lxicon.chevronDown, download.element);
+		appendDropdownIndicator(download.element, { compactIndicator: true });
 		resources.add(new DropdownMenu(download.element, () => actions.map((action): IAction => ({
 			id: action.id, label: action.label, tooltip: action.tooltip, icon: action.icon, enabled: action.enabled,
 			run: async () => {

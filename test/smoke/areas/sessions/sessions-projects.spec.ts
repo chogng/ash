@@ -652,7 +652,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await expect(chatSidebar.locator(projectChatRows)).toHaveCount(2);
 		const chatProjectRow = chatSidebar.locator(`[data-project-id="${project.projectId}"]`);
 		const chatToolbar = chatProjectRow.locator('.ash-sessions-list-actions');
-		await expect(chatToolbar.getByRole('button', { name: 'New chat in this project', exact: true }).locator('[data-ash-icon-id="add"]')).toBeAttached();
+		await expect(chatToolbar.getByRole('button', { name: 'New chat in this project', exact: true }).locator('[data-ash-icon-id="add-large"]')).toBeAttached();
 		await chatToolbar.getByRole('button', { name: 'Unpin project', exact: true }).press('Enter');
 		await expect(chatProjectRow).toHaveCount(0);
 		await expect(chatSidebar.locator('[data-parent-section="recent"] .ash-chat-navigation-item')).toHaveCount(2);

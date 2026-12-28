@@ -408,7 +408,7 @@ test('Artifacts creation cards select a toolbar icon without saving a blank arti
 	for (const kind of ['docs', 'slides', 'design', 'sheet', 'whiteboard', 'data', 'motion']) {
 		await artifacts.click();
 		const card = home.locator(`.ash-new-artifact-button[data-creation-kind="${kind}"]`);
-		const glyph = await card.locator('.ash-new-artifact-illustration > .ash-icon').getAttribute('data-ash-icon-id');
+		await expect(card.locator('.ash-new-artifact-illustration > .ash-icon')).toHaveAttribute('data-ash-icon-id', `${kind}-40`);
 		if (kind === 'docs') await card.click();
 		else await card.press('Enter');
 		await expect(home).toBeHidden();
@@ -416,14 +416,14 @@ test('Artifacts creation cards select a toolbar icon without saving a blank arti
 		await expect(pill.locator('button')).toHaveText('');
 		const icon = pill.locator('button .ash-button-content .ash-icon');
 		await expect(icon).toHaveCSS('font-size', '20px');
-		await expect(icon).toHaveAttribute('data-ash-icon-id', glyph!);
+		await expect(icon).toHaveAttribute('data-ash-icon-id', `${kind}-large`);
 		await pill.screenshot({ path: testInfo.outputPath(`${kind}-icon.png`) });
 		await expect(sessions.locator('[data-action-id="ash.chat.input.attach"] ~ .ash-chat-input-artifact-pill:visible')).toHaveCount(1);
 		if (target.kind === 'electron' && kind === 'design') {
 			await expect(sessions.locator('[data-action-id="sessions.chat.projectPicker"] + .ash-chat-input-artifact-pill:visible')).toHaveCount(1);
 			await page.screenshot({ path: testInfo.outputPath('design-toolbar.png') });
 			await pill.hover();
-			await expect(pill.locator('.ash-icon-close')).toBeVisible();
+			await expect(pill.locator('.ash-icon-close-large')).toBeVisible();
 			await expect(pill.locator('.ash-button-content')).toBeHidden();
 			await page.mouse.move(0, 0);
 		}

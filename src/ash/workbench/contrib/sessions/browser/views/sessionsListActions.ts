@@ -88,10 +88,10 @@ interface ConversationCopyOperations {
 function createConversationCopyMenu(copy: ConversationCopyOperations | undefined): SubmenuAction | undefined {
 	if (!copy) return undefined;
 	const actions: IAction[] = [];
-	if (copy.link) actions.push({ id: 'sessions.copyDeepLink', label: localize('sessions.copy.deepLink', 'Copy Deep Link'), icon: Lxicon.copy, enabled: true, tooltip: '', run: copy.link });
-	if (copy.markdown) actions.push({ id: 'sessions.copyAsMarkdown', label: localize('sessions.copy.markdown', 'Copy as Markdown'), icon: Lxicon.copy, enabled: true, tooltip: '', run: copy.markdown });
-	if (copy.directory) actions.push({ id: 'sessions.copyWorkingDirectory', label: localize('sessions.copy.directory', 'Copy Working Directory'), icon: Lxicon.copy, enabled: true, tooltip: '', run: copy.directory });
-	return actions.length ? new SubmenuAction('sessions.copyConversation', localize('sessions.copy.conversation', 'Copy'), actions, Lxicon.copy) : undefined;
+	if (copy.link) actions.push({ id: 'sessions.copyDeepLink', label: localize('sessions.copy.deepLink', 'Copy Deep Link'), icon: Lxicon.copyLarge, enabled: true, tooltip: '', run: copy.link });
+	if (copy.markdown) actions.push({ id: 'sessions.copyAsMarkdown', label: localize('sessions.copy.markdown', 'Copy as Markdown'), icon: Lxicon.copyLarge, enabled: true, tooltip: '', run: copy.markdown });
+	if (copy.directory) actions.push({ id: 'sessions.copyWorkingDirectory', label: localize('sessions.copy.directory', 'Copy Working Directory'), icon: Lxicon.copyLarge, enabled: true, tooltip: '', run: copy.directory });
+	return actions.length ? new SubmenuAction('sessions.copyConversation', localize('sessions.copy.conversation', 'Copy'), actions, Lxicon.copyLarge) : undefined;
 }
 
 export function createConversationForkAction(mode: 'chat' | 'code', { session, threadId }: IActiveSessionThread, commands: ICommandService): IAction | undefined {
@@ -103,7 +103,7 @@ export function createConversationForkAction(mode: 'chat' | 'code', { session, t
 	const id = 'sessions.forkConversation';
 	const label = localize('sessions.history.fork', 'Fork');
 	if (mode === 'chat') {
-		return { id, label, icon: Lxicon.fork, tooltip: '', enabled: true, run: () => run('chat') };
+		return { id, label, icon: Lxicon.forkLarge, tooltip: '', enabled: true, run: () => run('chat') };
 	}
 	const hasWorkspace = !!chatExecutionWorkspace(session, chat);
 	return new SubmenuAction(id, label, [
@@ -116,7 +116,7 @@ export function createConversationForkAction(mode: 'chat' | 'code', { session, t
 			tooltip: hasWorkspace ? '' : localize('sessions.fork.gitRequired', 'A Git repository is required to branch a chat in a new worktree.'),
 			enabled: hasWorkspace, run: () => run('worktree'),
 		},
-	], Lxicon.fork);
+	], Lxicon.forkLarge);
 }
 
 export function sessionCopyOperations({ session, threadId }: IActiveSessionThread, commands: ICommandService) {

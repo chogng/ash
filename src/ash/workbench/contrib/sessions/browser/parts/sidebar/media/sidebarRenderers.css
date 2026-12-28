@@ -29,12 +29,6 @@
 	margin-block-start: var(--ash-spacing-size80);
 }
 
-.ash-sidebar-tree-navigation .ash-sidebar-tree-group:hover {
-	--ash-list-style-list-active-selection-background: var(
-		--ash-list-style-list-hover-background
-	);
-}
-
 .ash-sidebar-tree-navigation.pointer-focus .ash-sidebar-tree-group {
 	--ash-list-style-list-focus-outline: var(--ash-contrastBorder, transparent);
 }

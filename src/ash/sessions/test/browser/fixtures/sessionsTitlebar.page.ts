@@ -59,8 +59,8 @@ resources.add(MenusRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
 }));
 for (const [id, title, icon] of [
 	['test.sidebar', 'Toggle sidebar', Lxicon.layoutSidebarLeft],
-	['test.back', 'Back', Lxicon.chevronLeft],
-	['test.forward', 'Forward', Lxicon.chevronRight],
+	['test.back', 'Back', Lxicon.chevronLeftLarge],
+	['test.forward', 'Forward', Lxicon.chevronRightLarge],
 ] as const) {
 	resources.add(MenusRegistry.appendMenuItem(Menus.TitleBarLeftLayout, {
 		command: { id, title, icon }, group: 'navigation',

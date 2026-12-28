@@ -456,7 +456,7 @@ export class ChatListItemRenderer extends Disposable {
 					buttonClassName: action.id === MarkHelpfulActionId ? 'ash-chat-helpful-action' : undefined,
 				};
 				if (action.id === ShowLoadedSkillsActionId && this.item.loadedSkills?.length) {
-					return new ChatLoadedSkillsActionViewItem(action, buttonOptions, this.item.loadedSkills.length);
+					return new ChatLoadedSkillsActionViewItem(action, buttonOptions, this.item.loadedSkills.length, this.contextKeys.getValue(IsSessionsWindowContext.key) ? Lxicon.skillLarge : Lxicon.skill);
 				}
 				return createActionViewItem(action, this.contextMenus, buttonOptions)
 					?? new ButtonActionViewItem(action, buttonOptions);
@@ -1044,7 +1044,7 @@ export class ChatListItemRenderer extends Disposable {
 		if (item.type === 'skillLoad') {
 			const line = h(article.ownerDocument, 'div', { className: 'ash-chat-activity' });
 			const icon = h(article.ownerDocument, 'span', { className: 'ash-chat-tool-status-icon', attributes: { 'aria-hidden': 'true' } });
-			appendIcon(Lxicon.skill, icon);
+			appendIcon(this.contextKeys.getValue(IsSessionsWindowContext.key) ? Lxicon.skillLarge : Lxicon.skill, icon);
 			line.append(icon, this.accessibilityProvider.getAriaLabel(item), ' · ', item.text);
 			article.append(line);
 			return;

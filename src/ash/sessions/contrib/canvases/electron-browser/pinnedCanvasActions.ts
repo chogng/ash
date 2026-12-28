@@ -55,7 +55,7 @@ const headerActions = [
 	{ id: RECONNECT_PINNED_CANVAS_COMMAND_ID, title: localize2('pinnedCanvas.reconnect', 'Reconnect Canvas'), icon: Lxicon.refresh, run: (pins: IPinnedCanvasService, pin: PinnedCanvasTarget) => pins.reconnect(pin) },
 	{ id: GO_TO_PINNED_CANVAS_CHAT_COMMAND_ID, title: localize2('pinnedCanvas.goToChat', 'Go to Chat'), icon: Lxicon.chat, run: (pins: IPinnedCanvasService, pin: PinnedCanvasTarget) => pins.goToChat(pin) },
 	{ id: REMOVE_CANVAS_FROM_SIDEBAR_COMMAND_ID, title: localize2('pinnedCanvas.remove', 'Remove from Sidebar'), icon: Lxicon.unpin, run: (pins: IPinnedCanvasService, pin: PinnedCanvasTarget) => pins.unpin(pin) },
-	{ id: CLOSE_PINNED_CANVAS_COMMAND_ID, title: localize2('canvas.close', 'Close Canvas'), icon: Lxicon.close, run: (pins: IPinnedCanvasService, pin: PinnedCanvasTarget) => pins.closeCanvas(pin) },
+	{ id: CLOSE_PINNED_CANVAS_COMMAND_ID, title: localize2('canvas.close', 'Close Canvas'), icon: Lxicon.closeLarge, run: (pins: IPinnedCanvasService, pin: PinnedCanvasTarget) => pins.closeCanvas(pin) },
 ] as const;
 
 for (const action of headerActions) {

@@ -17,7 +17,7 @@
 	font-size: var(--ash-lxiconFontSize-large);
 }
 
-.ash-chat-input-artifact-pill .ash-button > .ash-icon-close {
+.ash-chat-input-artifact-pill .ash-button > .ash-icon-close-large {
 	display: none;
 }
 
@@ -27,7 +27,7 @@
 			display: none;
 		}
 
-		> .ash-icon-close {
+		> .ash-icon-close-large {
 			display: inline-flex;
 			color: var(--ash-foreground);
 		}

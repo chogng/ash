@@ -86,7 +86,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 				if (!this.isDisposed && this.value === text) this._onDidSubmit.fire();
 			}, text => {
 				if (!this.isDisposed && this.value === text && this.editor.hasTextFocus()) SuggestController.get(this.editor)?.triggerSuggest();
-			})] : []),
+			}, this.element.ownerDocument)] : []),
 			...(!options.hostCompletions && options.skills ? [createChatSkillCompletionProvider(options.skills)] : []),
 		];
 		// Keep basic text commands alongside Chat features; unrelated editor features add work to every Chat tab.

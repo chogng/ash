@@ -84,9 +84,6 @@ export class ChatResponseCitationsContentPart extends Disposable {
 			const label = h(document, 'span', { className: 'ash-chat-citation-label' });
 			appendIcon(Lxicon.link, label);
 			label.append(localize('chat.responseCitations.sources', 'Sources ({0})', links.length));
-			const chevron = h(document, 'span', { className: 'ash-chat-citation-chevron' });
-			appendIcon(Lxicon.chevronDown, chevron);
-			label.append(chevron);
 			const list = h(document, 'span', { className: 'ash-chat-citation-list' });
 			for (const [href, title] of links) list.append(createChatLinkPreviewRow(document, href, title));
 			citation.append(label, list);

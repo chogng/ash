@@ -92,7 +92,7 @@ export async function editDropdownOptions(accessor: ServicesAccessor, owner: HTM
 		customEdit();
 		render(draft.length - 1);
 	};
-	const plus = store.add(new Button(footer, { ...defaultButtonStyles, size: 'small', label: addOption, icon: Lxicon.add, onClick: append }));
+	const plus = store.add(new Button(footer, { ...defaultButtonStyles, size: 'small', label: addOption, icon: Lxicon.addLarge, onClick: append }));
 	const move = (from: number, to: number) => {
 		if (to < 0 || to >= draft.length || from === to) return;
 		draft.splice(to, 0, draft.splice(from, 1)[0]);

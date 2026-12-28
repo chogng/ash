@@ -118,7 +118,7 @@ def prepare_svg(path, profile, size=None):
     return ET.tostring(root, encoding="unicode"), changed
 
 
-def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None, optical_sources=None):
+def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None, native_widths=None):
     _, sources = read_manifest(manifest)
     profile = json.loads(profile_path.read_text())
     known = {name for name, _, _ in sources}
@@ -132,51 +132,44 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None,
         if name in brands:
             brands.update(component["glyph"] for component in components)
     regular = design_stroke_width(profile, BASE_SIZE)
-    offsets = {name: 0 if name in brands else regular / 10 for name, _, _ in sources}
+    native_widths = native_widths or {}
+    offsets = {name: 0 if name in brands else native_widths.get(name, regular) / 10 for name, _, _ in sources}
 
     prepared = out / "sources"
     prepared.mkdir(parents=True, exist_ok=True)
     glyphs, changes = [], {}
     for name, codepoint, path in sources:
-        if name in brands:
+        if name in brands or name in native_widths:
             artwork, changes[name] = path.read_text(), {}
         else:
             artwork, changes[name] = prepare_svg(path, profile)
         (prepared / path.name).write_text(artwork)
         glyphs.append({"id": name, "unicode": f"{codepoint:04X}", "source": str((prepared / path.name).resolve())})
 
-    alternates, mappings, native_only = {}, {}, []
+    alternates, mappings = {}, {}
     colors = set(color_glyphs)
-    optical_sources = optical_sources or {}
-    for key in optical_sources:
-        if optical_sources[key] and key not in profile.get("opticalSizes", {}):
-            raise ValueError(f"Missing Sessions optical size for {key}px artwork")
     for key, optical in profile.get("opticalSizes", {}).items():
         size = int(key)
         if size <= 0 or size == BASE_SIZE or key != str(size):
             raise ValueError(f"Invalid Sessions optical size: {key}")
         optical_scale = design_stroke_width(profile, size) / regular
-        aliases = optical.get("aliases", {})
         centerlines = set(optical.get("centerlines", {}))
         fills = set(optical.get("filledPaths", {}))
-        native = optical_sources.get(key, {})
-        if optical.get("nativeOnly"):
-            native_only.append(size)
-        drawings = centerlines | fills | native.keys()
-        selected = set(aliases) | set(aliases.values()) | drawings
-        if (selected - known or selected & (set(color_glyphs) | brands) or centerlines & fills
-                or native.keys() & (centerlines | fills) or drawings & (set(aliases) | set(profile.get("strokeWidths", {})))):
+        shared = set(optical.get("shared", []))
+        drawings = centerlines | fills | shared
+        if (drawings - known or drawings & (set(color_glyphs) | brands | native_widths.keys() | set(profile.get("strokeWidths", {})))
+                or centerlines & fills or shared & (centerlines | fills) or (shared and size != 16)):
             raise ValueError(f"Invalid Sessions artwork for {size}px")
         directory = prepared / key
         directory.mkdir(exist_ok=True)
         mapping = {}
         for name, _, path in sources:
-            if name in profile.get("strokeWidths", {}) or name in aliases:
+            if name in profile.get("strokeWidths", {}):
                 continue
-            if name not in drawings and (size in native_only or not any(changes[name].values())):
+            if name not in drawings and not any(changes[name].values()):
                 continue
-            if name in native:
-                artwork = native[name].read_text()
+            if name in shared:
+                artwork = (profile_path.parent.parent / "ide" / path.name).read_text()
             else:
                 artwork, _ = prepare_svg(path, profile, size)
             variant = f"{name}.size{size}"
@@ -186,16 +179,13 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None,
             alternates[variant].write_text(artwork)
             if name in color_glyphs:
                 colors.add(variant)
-        # rvrn substitutes once, so aliases must point directly at the
-        # size-specific compact drawing, including its corrected stroke.
-        mapping.update({name: mapping.get(target, target) for name, target in aliases.items()})
         mappings[size] = mapping
 
     generated = out / "manifest.json"
     generated.write_text(json.dumps({"family": "Ash UI Sessions", "glyphs": glyphs}, indent=2) + "\n")
     report = build_static(generated, out / "font", colors, alternates=alternates)
     report.update({"strokeWidth": profile["strokeWidth"], "changes": changes, "opticalSizes": mappings,
-                   "weightOffsets": offsets, "nativeOnly": native_only})
+                   "weightOffsets": offsets})
     (out / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -317,8 +307,6 @@ def add_optical_sizes(font, optical_fonts):
     mappings = {}
     for size, mapping, variable_path in optical_fonts:
         mappings[size] = mapping
-        if variable_path is None:
-            continue
         with TTFont(variable_path) as variable:
             for name in variable.getBestCmap().values():
                 variant = mapping[name]

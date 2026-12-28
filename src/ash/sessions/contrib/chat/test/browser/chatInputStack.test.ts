@@ -331,7 +331,7 @@ suite('Sessions input stack browser layout', () => {
 		const uploadIcon = menu.getByRole('menuitem', { name: upload, exact: true }).locator('[data-ash-icon-id="upload"]');
 		const catalogs = chinese ? ['插件', '技能'] : ['Plugins', 'Skills'];
 		await navigation.getByRole('button', { name: chinese ? '新建聊天' : 'New Chat', exact: true }).click();
-		await expect(add.locator('[data-ash-icon-id="add"]')).toBeVisible();
+		await expect(add.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
 		await expect(add.locator('.ash-chat-permission-indicator')).toHaveCount(0);
 		await add.press('Enter');
 		await expect(menu.getByRole('menuitem', { name: upload, exact: true })).toBeFocused();
@@ -391,7 +391,7 @@ suite('Sessions input stack browser layout', () => {
 		await input.focus();
 		await page.keyboard.insertText('Keep the draft');
 		const add = active.getByRole('button', { name: 'Add context', exact: true });
-		const plus = add.locator('[data-ash-icon-id="add"]');
+		const plus = add.locator('[data-ash-icon-id="add-large"]');
 		const manual = add.locator('[data-ash-icon-id="hand"]');
 		const bypass = add.locator('[data-ash-icon-id="unlimited"]');
 		const auto = add.locator('[data-ash-icon-id="sparkle"]');
@@ -432,7 +432,7 @@ suite('Sessions input stack browser layout', () => {
 		await expect(permission).toHaveAccessibleDescription('Auto');
 		await permission.hover();
 		const checked = page.getByRole('menuitemradio', { name: 'Auto', checked: true, exact: true });
-		await expect(checked.locator('.ash-menu-trailing-check .ash-icon-check')).toBeVisible();
+		await expect(checked.locator('.ash-menu-trailing-check .ash-icon-check-large')).toBeVisible();
 		await page.screenshot({ path: browserTests.info.outputPath('code-permissions-auto.png') });
 	});
 
@@ -451,7 +451,7 @@ suite('Sessions input stack browser layout', () => {
 			await add.press('Enter');
 			await page.getByRole('menuitem', { name: 'Artifacts', exact: true }).press('ArrowRight');
 			const types = page.getByRole('menu', { name: 'Artifacts', exact: true });
-			await types.locator(`[data-ash-icon-id="${kind}"]`).click();
+			await types.locator(`[data-ash-icon-id="${kind}-large"]`).click();
 			await expect(input).toBeFocused();
 			await expect(pill).toHaveAttribute('data-artifact-kind', kind);
 			await expect(form.locator('.view-lines')).toHaveText('Keep this draft');
@@ -823,7 +823,7 @@ suite('Sessions input stack browser layout', () => {
 		await page.getByText('Notes', { exact: true }).click();
 		const clear = page.getByRole('button', { name: 'Clear project' });
 		const projectIcon = clear.locator('.ash-chat-input-project-pill-icon');
-		const closeIcon = clear.locator('.ash-icon-close');
+		const closeIcon = clear.locator('.ash-icon-close-large');
 		await page.mouse.move(0, 0);
 		await expect(projectIcon).toBeVisible();
 		await expect(pill).toHaveCSS('background-color', transparent);

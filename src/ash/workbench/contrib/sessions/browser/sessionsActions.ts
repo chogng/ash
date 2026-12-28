@@ -80,14 +80,14 @@ export function registerSessionSelectionActions(
 		[
 			'ash.sessions.back',
 			localize2({ bundle: 'ash', key: 'sessions.navigation.back' }, 'Back'),
-			Lxicon.chevronLeft,
+			Lxicon.chevronLeftLarge,
 			CanGoBackContext.isEqualTo(true),
 			1,
 		],
 		[
 			'ash.sessions.forward',
 			localize2({ bundle: 'ash', key: 'sessions.navigation.forward' }, 'Forward'),
-			Lxicon.chevronRight,
+			Lxicon.chevronRightLarge,
 			CanGoForwardContext.isEqualTo(true),
 			2,
 		],

@@ -1,4 +1,5 @@
 import { addDisposableListener } from '../../../../../../base/browser/dom.js';
+import { appendIcon, getRegisteredIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { appendLabelIcon } from '../../../../../../base/browser/ui/iconlabel/iconLabels.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
@@ -170,6 +171,12 @@ export class ChatMarkdownDecorationsRenderer extends Disposable {
 		button.setAttribute('aria-haspopup', 'dialog');
 		button.setAttribute('aria-expanded', 'false');
 		button.append(...[...label.childNodes].map(node => node.cloneNode(true)));
+		if (label.classList.contains('ash-chat-citation-label')) {
+			const chevron = document.createElement('span');
+			chevron.className = 'ash-chat-citation-chevron';
+			appendIcon(getRegisteredIcon(Lxicon.chevronDownMicro.id, document) ?? Lxicon.chevronDown, chevron);
+			button.append(chevron);
+		}
 		label.replaceWith(button);
 		binding.add(toDisposable(() => button.replaceWith(label)));
 		const active = binding.add(new MutableDisposable<DisposableStore>());

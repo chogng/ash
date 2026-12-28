@@ -49,7 +49,7 @@ export function docsExportActions(run: (format: string) => Promise<void>): reado
 
 export function docsShareSource(resource: URI, title: () => string, read: (signal: AbortSignal) => string | Promise<string>, exportActions: readonly IAction[], active: () => boolean = () => true): IShareSource {
 	return {
-		resource, exportActions, icon: Lxicon.docs,
+		resource, exportActions, icon: Lxicon.docsLarge,
 		get description() { return getArtifactTitle('docs'); },
 		get title() { return title(); },
 		isCurrent: active,

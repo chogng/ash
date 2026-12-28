@@ -65,7 +65,7 @@ const viewActions: SlidesViewAction[] = [
 		key: logicalKey('-', { primaryKey: true }), run: view => view.stepZoom(-1),
 	},
 	{
-		id: 'zoomIn', title: localize2('sessions.artifacts.slides.zoomIn', 'Zoom in'), icon: Lxicon.add,
+		id: 'zoomIn', title: localize2('sessions.artifacts.slides.zoomIn', 'Zoom in'), icon: Lxicon.addLarge,
 		key: logicalKey('+', { primaryKey: true }), run: view => view.stepZoom(1),
 		secondary: [
 			Keybinding.single(logicalKey('+', { primaryKey: true, shiftKey: true })),

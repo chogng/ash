@@ -136,12 +136,11 @@ Reviewers will always flag hardcoded colors, shadows, sizes that should use them
 | `padding: 8px 12px` (off-scale) | spacing ramp (`--ash-spacing-size*`) |
 | `font-size: 14px` (arbitrary) | size ramp (`--ash-fontSize-*`) |
 | `font-weight: 500` | Use the [weight token for the text role](../../../.github/instructions/design-tokens.instructions.md#font-weight--font-weight) |
-| lxicon `font-size: 14px` | `--ash-lxiconFontSize` (16) / `-compact` (12) |
+| lxicon `font-size: 14px` | Choose the [icon size token for the control](../../../.github/instructions/design-tokens.instructions.md#lxicon-size--icon-font-size) |
 
 **Rule:** If a value relates to color, shadow, or border — it must come from a CSS variable or registered color token. The only exception is `0` (zero) values and purely structural measurements like `100%`.
 
-**Size, spacing, radius, font and stroke** values have their own design-system **size** tokens (and decision logic — snap maps, the pill→`circle` rule, and the compact-glyph convention). Those live in the **ux-css-layout** skill (§10 Design-System Size Tokens) and the auto-injected `.github/instructions/design-tokens.instructions.md`. Reach for those when a flag is about *how big / how round / how bold* something is rather than *what color*.
-
+For dimensions, spacing, radii, typography and strokes, follow the [design tokens for CSS](../../../.github/instructions/design-tokens.instructions.md).
 
 ---
 

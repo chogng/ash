@@ -23,7 +23,7 @@ from fontTools.ttLib import TTFont
 import vifont
 
 ROOT = Path(__file__).resolve().parents[4]
-ICONS = ("add", "code", "projects", "clockface")
+ICONS = ("add-large", "code", "projects", "clockface")
 
 
 def unit(vector):
@@ -172,7 +172,7 @@ def normalize_metrics(path):
         glyph = font["glyf"][name]
         glyph.recalcBounds(font["glyf"])
         font["hmtx"].metrics[name] = (upm, getattr(glyph, "xMin", 0))
-        if name == "add":
+        if name == "add-large":
             glyph.flags[0] |= 0x40  # The plus is the union of two overlapping round-capped strokes.
     font.save(path)
 

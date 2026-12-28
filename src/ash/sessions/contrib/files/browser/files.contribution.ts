@@ -65,7 +65,7 @@ registerAction2(class extends Action2 {
 		super({
 			id: 'sessions.files.action.collapseExplorerFolders',
 			title: localize2({ bundle: 'ash', key: 'sessions.files.collapseFolders' }, 'Collapse folders'),
-			icon: Lxicon.chevronUp,
+			icon: Lxicon.chevronUpLarge,
 			precondition: canCollapseFolders,
 			f1: true,
 		});

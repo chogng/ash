@@ -29,7 +29,7 @@ import type { ArtifactCard } from './artifactWorkspaceRegistry.js';
 
 const cardCommands = {
 	...artifactCommands,
-	duplicate: { id: 'sessions.artifacts.duplicate', title: localize2('sessions.artifacts.duplicate', 'Duplicate'), icon: Lxicon.copy },
+	duplicate: { id: 'sessions.artifacts.duplicate', title: localize2('sessions.artifacts.duplicate', 'Duplicate'), icon: Lxicon.copyLarge },
 };
 
 type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>> & { shareSource?: IShareSource; };

@@ -7,6 +7,7 @@ import { AnimationFrameScheduler } from '../../scheduler.js';
 import type { Icon } from '../../../common/icon.js';
 import type { IAction } from '../../../common/actions.js';
 import { arraysEqual } from '../../../common/arrays.js';
+import { getWindowIcon } from '../lxicons/lxicon.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import type { URI } from '../../../common/uri.js';
 import { Disposable, type DisposableStore, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
@@ -180,7 +181,7 @@ export class TabList<T> extends Disposable {
 		if (this.select) this.actionBar.domNode.setAttribute('aria-multiselectable', 'true');
 		const ownerWindow = container.ownerDocument.defaultView!;
 		if (overflowMenu) {
-			const overflow = this._register(new OverflowAction('ash.tabList.overflow', localize('tabList.moreTabs', 'More Tabs'), Lxicon.chevronDown));
+			const overflow = this._register(new OverflowAction('ash.tabList.overflow', localize('tabList.moreTabs', 'More Tabs'), getWindowIcon(container.ownerDocument, Lxicon.chevronDown, Lxicon.chevronDownLarge)));
 			this.overflowAction = overflow;
 			this.layoutScheduler = this._register(new AnimationFrameScheduler(ownerWindow, () => this.layoutOverflow(overflow)));
 			this._register(observeResize(container, () => this.layoutScheduler.schedule()));

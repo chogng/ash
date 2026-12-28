@@ -104,6 +104,7 @@
 }
 
 .ash-new-environment-dialog .ash-environment-variables {
+	--ash-icon-font-size: var(--ash-lxiconFontSize);
 	justify-content: space-between;
 	gap: var(--ash-spacing-size80);
 	padding: var(--ash-spacing-size80);

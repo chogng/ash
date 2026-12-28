@@ -96,7 +96,8 @@
 	);
 }
 
-.ash-sessions-list-section-row[data-tree-depth="1"]:not([data-index="0"]) {
+.ash-sessions-list-tree
+	.ash-sidebar-tree-group[data-tree-depth="1"]:not([data-index="0"]) {
 	--sessions-row-gap: var(--ash-spacing-size80);
 	margin-block-start: var(--sessions-row-gap);
 }
@@ -104,10 +105,6 @@
 /* The virtual height includes each gap. Keep the painted control at its original height. */
 .ash-sessions-list-virtual > .ash-tree-row:not(:has(.ash-sessions-empty)) {
 	max-height: var(--ash-sessions-sidebar-row-height);
-}
-
-.ash-sessions-list-section-row {
-	--ash-list-style-list-hover-background: var(--ash-sidebar-hover-background);
 }
 
 .ash-sessions-list-tree
@@ -380,10 +377,6 @@
 	}
 }
 
-.ash-sessions-list .ash-sessions-list-section {
-	color: var(--ash-foreground);
-}
-
 .ash-sessions-list-section-with-actions > .ash-sessions-list-section-static,
 .ash-sessions-list-section-with-actions
 	> .ash-sessions-list-section-heading
@@ -391,12 +384,18 @@
 	padding-inline-end: 0;
 }
 
-/* Make the direction of a collapsed group visible without moving the label. */
-.ash-sessions-list-section .ash-sidebar-group-chevron {
-	visibility: visible;
+/* Project names follow the item column and type, with the group disclosure after the label. */
+.ash-sessions-list-project-row {
+	.ash-sidebar-group-control {
+		padding-inline-start: var(--ash-spacing-size80);
+	}
+
+	.ash-sessions-list-appearance-icon {
+		margin-inline-end: var(--ash-spacing-size20);
+	}
 }
 
-.ash-sessions-list-section-icon,
+.ash-sessions-list-appearance-icon,
 .ash-sessions-list-item > .ash-icon {
 	display: inline-flex;
 	align-items: center;
@@ -410,7 +409,7 @@
 	margin-inline-end: var(--ash-spacing-size80);
 }
 
-.ash-sessions-list-section-icon > .ash-icon {
+.ash-sessions-list-appearance-icon > .ash-icon {
 	font-size: inherit;
 }
 
@@ -444,7 +443,7 @@
 }
 
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-	.ash-tree-row:not(.ash-sessions-list-section-row) {
+	.ash-tree-row:not(.ash-sidebar-tree-group) {
 	padding-inline-end: max(
 		var(--ash-sessions-sidebar-item-inset),
 		calc(var(--ash-list-scrollbar-inset) - var(--ash-list-row-inset-end))
@@ -482,7 +481,6 @@
 }
 
 .ash-sessions-list-trailing > .ash-sessions-list-branch-toggle.ash-button {
-	--ash-button-icon-font-size: var(--ash-lxiconFontSize-compact);
 	grid-area: 1 / 2;
 	width: var(--ash-toolbar-actionSize);
 	height: var(--ash-toolbar-actionSize);

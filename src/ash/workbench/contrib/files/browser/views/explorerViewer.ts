@@ -56,7 +56,7 @@ export class ExplorerFindProvider extends Disposable {
 		const label = localize('files.findInExplorer', 'Find files in Explorer');
 		if (variant) {
 			const search = this._register(new InputBox(host, {
-				type: 'search', ariaLabel: label, placeholder: label, ...searchBoxOptions(variant),
+				type: 'search', ariaLabel: label, placeholder: label, ...searchBoxOptions(host.ownerDocument, variant),
 			}));
 			this.field = search.element;
 			host.prepend(this.field);

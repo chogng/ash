@@ -22,7 +22,7 @@ import type { Icon } from '../../../common/icon.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import { IME } from '../../../common/ime.js';
 import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
-import { appendIcon } from '../lxicons/lxicon.js';
+import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
 
 /** Host-provided CSS colors, resolved through the containing theme root. */
 export interface IInputBoxStyles {
@@ -68,10 +68,10 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 export type SearchBoxVariant = 'standalone' | 'embedded' | 'expandable';
 
 /** Persistent fields own their surface. Embedded filters and expanded toolbar searches share their host's surface. */
-export function searchBoxOptions(variant: SearchBoxVariant = 'standalone') {
+export function searchBoxOptions(document: Document, variant: SearchBoxVariant = 'standalone') {
 	return {
 		presentation: variant === 'standalone' ? 'search' : 'filter',
-		leadingIcon: variant === 'embedded' ? undefined : Lxicon.search,
+		leadingIcon: variant === 'embedded' ? undefined : getWindowIcon(document, Lxicon.search, Lxicon.searchLarge),
 	} as const;
 }
 

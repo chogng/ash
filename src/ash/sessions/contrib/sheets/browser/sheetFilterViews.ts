@@ -59,7 +59,7 @@ export class SheetFilterViews extends Disposable {
 			...small, label: editViewLabel, title: editViewLabel, icon: Lxicon.edit,
 			onClick: () => this.popup.visible ? this.popup.hide() : this.edit(this.current, this.editButton.element),
 		}));
-		this._register(new Button(controls, { ...small, label: exitLabel, title: exitLabel, icon: Lxicon.close, onClick: () => this.exit() }));
+		this._register(new Button(controls, { ...small, label: exitLabel, title: exitLabel, icon: Lxicon.closeLarge, onClick: () => this.exit() }));
 		for (const element of [bar, parent]) {
 			this._register(addDisposableListener(element, 'keydown', event => {
 				if (this.active && event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {

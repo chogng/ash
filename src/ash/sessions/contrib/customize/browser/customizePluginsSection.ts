@@ -42,7 +42,7 @@ function isEditorPlugin(id: string): boolean {
 export const pluginsSection: CustomizeSectionContribution = {
 	id: 'plugins',
 	get label() { return localize('customize.plugins', 'Plugins'); },
-	icon: Lxicon.extensions,
+	icon: Lxicon.extensionsLarge,
 	filterIcon: Lxicon.plugins,
 	get title() { return localize('customize.pluginsTitle', 'Make Ash your own'); },
 	get description() { return localize('customize.pluginsDescription', 'Explore plugins and MCP servers that add tools and connect services to your workspace.'); },

@@ -30,7 +30,7 @@ import { captureChatDraft } from '../../../../../services/chat/common/chatContex
 import { IChatContextService } from '../../contextContrib/chatContextService.js';
 import { OPEN_CHAT_PERMISSIONS_COMMAND_ID, type ChatChangedFileTarget } from '../../../common/chat.js';
 import type { IChatAcceptInputOptions } from '../../chat.js';
-import { RawContextKey, type IContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey, type IContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
@@ -202,13 +202,18 @@ CommandsRegistry.register(attachActionId, (_accessor, context) => {
 	if (context instanceof AttachMenuContext) context.input.openAttachMenu(context.anchor, context.selectFirstItem);
 });
 for (const filesOnly of [false, true]) {
-	MenusRegistry.appendMenuItem(MenuId.ChatInput, {
-		command: {
-			id: attachActionId, icon: Lxicon.add, precondition: canAttach.isEqualTo(true),
-			title: filesOnly ? localize2('chat.input.attachFiles', 'Attach files') : localize2('chat.context.add', 'Add context'),
-		},
-		when: attachFilesOnly.isEqualTo(filesOnly), group: 'navigation', order: 1,
-	});
+	for (const [windowContext, icon] of [
+		[IsSessionsWindowContext.isEqualTo(true), Lxicon.addLarge],
+		[ContextKeyExpr.not(IsSessionsWindowContext.key), Lxicon.add],
+	] as const) {
+		MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+			command: {
+				id: attachActionId, icon, precondition: canAttach.isEqualTo(true),
+				title: filesOnly ? localize2('chat.input.attachFiles', 'Attach files') : localize2('chat.context.add', 'Add context'),
+			},
+			when: ContextKeyExpr.and(windowContext, attachFilesOnly.isEqualTo(filesOnly)), group: 'navigation', order: 1,
+		});
+	}
 }
 
 /** Picker composition is selected by the host; input state and operations keep one owner. */
@@ -2231,7 +2236,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				'ash.chat.input.agent',
 				agentLabel,
 				selectedTask || agentName ? localize('chat.agentPicker.selected', 'Agent: {0}', agentLabel) : selectAgentLabel,
-				selectedTask ? chatCommandIcon(selectedTask.command) : Lxicon.unlimited,
+				selectedTask ? chatCommandIcon(selectedTask.command, this.element.ownerDocument) : Lxicon.unlimited,
 				'mode',
 				async () => {
 					let agents: readonly ChatAgent[] = [];
@@ -2249,7 +2254,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 							if (hasWorkspaceAgentCatalog) this.focus();
 						}, !this.state.selectedAgent && !this.state.selectedTaskCommand));
 						agentOptions.push(...taskModes.map(mode => new ChatInputAction(
-							`ash.chat.input.agent.${mode.command}`, mode.label, mode.description, chatCommandIcon(mode.command), true, 'mode',
+							`ash.chat.input.agent.${mode.command}`, mode.label, mode.description, chatCommandIcon(mode.command, this.element.ownerDocument), true, 'mode',
 							() => {
 								this.delegate.selectAgent(undefined, mode.command);
 								this.focus();
@@ -2283,6 +2288,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const voice = this.delegate.voiceConversation;
 		const commandInput = this.toolbarState.inputKind === 'command';
 		const { agentWindowControls } = this.options;
+		const closeIcon = agentWindowControls ? Lxicon.closeLarge : Lxicon.close;
 		const segmentedVoice = !this.inlineActionsToolbar && !this.state.aiDisabled && voice?.isActive &&
 			(isVoiceInputModeAvailable(this.voiceInputMode) === 'both' || this.voiceInputMode.voiceAvailable.get() && voice.isConnected);
 		const recording = !segmentedVoice && !this.state.aiDisabled && !commandInput &&
@@ -2306,7 +2312,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			actions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, this.toolbarState.voiceAvailable || voice?.isActive ? label : localize('chat.input.voiceUnavailable', 'Voice chat is unavailable'), Lxicon.voiceMode, enabled, 'voice', () => this.toggleVoiceInput()));
 		}
 		if (recording) {
-			trailingActions.push(new ChatInputAction('ash.chat.input.finishDictation', micAction.label, micAction.tooltip, Lxicon.check, micAction.enabled, 'dictation-finish', () => this.stopDictation().catch(() => undefined)));
+			trailingActions.push(new ChatInputAction('ash.chat.input.finishDictation', micAction.label, micAction.tooltip, agentWindowControls ? Lxicon.checkLarge : Lxicon.check, micAction.enabled, 'dictation-finish', () => this.stopDictation().catch(() => undefined)));
 		}
 		if (showSubmission && executionActions.length) {
 			trailingActions.push(...executionActions);
@@ -2318,7 +2324,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		if (showStop) {
 			const label = this.state.interruptKind === 'reply' ? localize('chat.input.stopReply', 'Stop') : localize('chat.input.stopTask', 'Stop task');
-			trailingActions.push(new ChatInputAction('ash.chat.input.interrupt', label, label, this.inlineActionsToolbar ? Lxicon.stop : Lxicon.close, true, 'interrupt', () => void this.interrupt()));
+			trailingActions.push(new ChatInputAction('ash.chat.input.interrupt', label, label, this.inlineActionsToolbar ? Lxicon.stop : closeIcon, true, 'interrupt', () => void this.interrupt()));
 		}
 		if (voice?.isActive) {
 			if (this.inlineActionsToolbar) {
@@ -2337,7 +2343,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				}
 			} else {
 				if (this.toolbarState.hasInput && !segmentedVoice) trailingActions.push(new ChatInputAction('ash.chat.input.voiceStop', localize('chat.voice.stop', 'Stop voice chat'), localize('chat.voice.stop', 'Stop voice chat'), Lxicon.voiceMode, true, 'voice', () => this.delegate.voiceConversation?.toggle()));
-				trailingActions.push(new ChatInputAction('ash.chat.input.voiceInterrupt', localize('chat.voice.interrupt', 'Interrupt voice reply'), localize('chat.voice.interrupt', 'Interrupt voice reply'), Lxicon.close, this.toolbarState.voiceConnected, 'voice', () => this.delegate.voiceConversation?.interrupt()));
+				trailingActions.push(new ChatInputAction('ash.chat.input.voiceInterrupt', localize('chat.voice.interrupt', 'Interrupt voice reply'), localize('chat.voice.interrupt', 'Interrupt voice reply'), closeIcon, this.toolbarState.voiceConnected, 'voice', () => this.delegate.voiceConversation?.interrupt()));
 			}
 		}
 		// Localized getters must be evaluated for each presentation; ActionBar retains identical action objects.
@@ -2355,7 +2361,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			const cancel = localize({ bundle: 'ash', key: 'dictation.cancel' }, 'Cancel dictation');
 			dictationActions.push(
 				this.dictationWaveform,
-				new ChatInputAction(micAction.id, cancel, cancel, Lxicon.close, true, 'dictation-cancel', async () => {
+				new ChatInputAction(micAction.id, cancel, cancel, closeIcon, true, 'dictation-cancel', async () => {
 					this.focus();
 					await this.runSecondaryAction(() => this.dictationSession.cancel());
 				}),

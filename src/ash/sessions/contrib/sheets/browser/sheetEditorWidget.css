@@ -540,7 +540,8 @@
 	padding-inline-end: var(--ash-spacing-size200);
 }
 
-.ash-sheet-dropdown-chip > .ash-icon {
+.ash-sheet-dropdown-chip > .ash-icon.ash-dropdown-indicator-compact {
+	font-size: var(--ash-lxiconFontSize-micro);
 	position: absolute;
 	inset-block: 0;
 	margin-block: auto;

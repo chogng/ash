@@ -1,9 +1,10 @@
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import { Action2, MenuId, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
-import { RawContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { localize2 } from '../../../../../../nls.js';
+import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { ChatConfiguration } from '../../../common/constants.js';
 
 export const multipleChatTips = new RawContextKey<boolean>('multipleChatTips', false);
@@ -17,17 +18,14 @@ export class ChatTipActionContext {
 	) { }
 }
 
-for (const [order, direction, id, title, icon] of [
-	[1, -1, 'workbench.action.chat.previousTip', () => localize2('chat.tip.previous', 'Previous tip'), Lxicon.chevronLeft],
-	[2, 1, 'workbench.action.chat.nextTip', () => localize2('chat.tip.next', 'Next tip'), Lxicon.chevronRight],
-	[3, undefined, 'workbench.action.chat.dismissTipToolbar', () => localize2('chat.tip.dismiss', 'Dismiss tip'), Lxicon.close],
+for (const [order, direction, id, title, icon, largeIcon] of [
+	[1, -1, 'workbench.action.chat.previousTip', () => localize2('chat.tip.previous', 'Previous tip'), Lxicon.chevronLeft, Lxicon.chevronLeftLarge],
+	[2, 1, 'workbench.action.chat.nextTip', () => localize2('chat.tip.next', 'Next tip'), Lxicon.chevronRight, Lxicon.chevronRightLarge],
+	[3, undefined, 'workbench.action.chat.dismissTipToolbar', () => localize2('chat.tip.dismiss', 'Dismiss tip'), Lxicon.close, Lxicon.closeLarge],
 ] as const) {
 	registerAction2(class extends Action2 {
 		constructor() {
-			super({
-				id, get title() { return title(); }, icon,
-				menu: { id: MenuId.ChatTipToolbar, group: 'navigation', order, when: direction === undefined ? undefined : multipleChatTips.isEqualTo(true) },
-			});
+			super({ id, get title() { return title(); }, icon });
 		}
 
 		override run(_accessor: ServicesAccessor, target: unknown): void {
@@ -36,6 +34,16 @@ for (const [order, direction, id, title, icon] of [
 			else target.navigate?.(direction);
 		}
 	});
+	for (const [windowContext, drawing] of [
+		[IsSessionsWindowContext.isEqualTo(true), largeIcon],
+		[ContextKeyExpr.not(IsSessionsWindowContext.key), icon],
+	] as const) {
+		MenusRegistry.appendMenuItem(MenuId.ChatTipToolbar, {
+			command: { id, get title() { return title(); }, icon: drawing },
+			group: 'navigation', order,
+			when: ContextKeyExpr.and(windowContext, direction === undefined ? undefined : multipleChatTips.isEqualTo(true)),
+		});
+	}
 }
 registerAction2(class extends Action2 {
 	constructor() {

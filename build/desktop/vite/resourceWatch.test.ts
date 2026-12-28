@@ -24,7 +24,7 @@ async function iconFixture(t: TestContext, minimal = false) {
 	await cp(join(repository, 'resources/icons'), sourceDirectory, { recursive: true });
 	if (minimal) {
 		// Exercise the real compiler and both faces with its required variable glyphs.
-		const names = new Set(['add', 'code', 'projects', 'clockface', 'ellipsis']);
+		const names = new Set(['add', 'add-large', 'code', 'projects', 'clockface', 'ellipsis']);
 		for (const directory of artworkDirectories) {
 			for (const file of await readdir(join(sourceDirectory, directory))) {
 				if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, directory, file)); }
@@ -36,10 +36,9 @@ async function iconFixture(t: TestContext, minimal = false) {
 			profile[field] = Object.fromEntries(Object.entries(profile[field] ?? {}).filter(([name]) => names.has(name)));
 		}
 		profile.fixedBrands = profile.fixedBrands.filter((name: string) => names.has(name));
-		const opticalSizes: Record<string, { shared?: string[]; aliases?: Record<string, string>; centerlines?: Record<string, string>; filledPaths?: Record<string, string>; }> = profile.opticalSizes;
+		const opticalSizes: Record<string, { shared?: string[]; centerlines?: Record<string, string>; filledPaths?: Record<string, string>; }> = profile.opticalSizes;
 		for (const optical of Object.values(opticalSizes)) {
 			if (optical.shared) optical.shared = optical.shared.filter(name => names.has(name));
-			optical.aliases = Object.fromEntries(Object.entries(optical.aliases ?? {}).filter(([name, target]) => names.has(name) && names.has(target)));
 			optical.filledPaths = Object.fromEntries(Object.entries(optical.filledPaths ?? {}).filter(([name]) => names.has(name)));
 			optical.centerlines = Object.fromEntries(Object.entries(optical.centerlines ?? {}).filter(([name]) => names.has(name)));
 		}
@@ -53,11 +52,11 @@ test('a clean checkout reuses both fonts until artwork, compiler inputs or outpu
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const git = (...args: string[]) => execute('git', args, { cwd: root, windowsHide: true });
 	const svg = 'resources/icons/agent-window/verified.svg';
-	const optical = ['resources/icons/agent-window/optical/16/copy.svg', 'resources/icons/agent-window/optical/32/skill.svg', 'resources/icons/agent-window/optical/40/slides.svg'];
+	const drawings = ['resources/icons/agent-window/copy-large.svg', 'resources/icons/agent-window/skill-32.svg', 'resources/icons/agent-window/slides-40.svg'];
 	const font = 'src/ash/base/browser/ui/lxicons/lxicon-variable.woff2';
 	const compiler = '.agents/skills/svg-icon-font/scripts/build_font.py';
 	for (const path of [
-		svg, ...optical, compiler, font, 'src/ash/base/browser/ui/lxicons/lxicon.woff2',
+		svg, ...drawings, compiler, font, 'src/ash/base/browser/ui/lxicons/lxicon.woff2',
 		'resources/icons/manifest.json', 'resources/icons/font/manifest.json', 'src/ash/base/common/lxiconsLibrary.ts',
 	]) {
 		await mkdir(dirname(join(root, path)), { recursive: true });
@@ -73,7 +72,7 @@ test('a clean checkout reuses both fonts until artwork, compiler inputs or outpu
 	await writeFile(imported, 'new');
 	assert.equal(await canReuseCommittedIcons(root), false, 'untracked import');
 	await unlink(imported);
-	for (const path of [compiler, font, svg, ...optical]) {
+	for (const path of [compiler, font, svg, ...drawings]) {
 		await writeFile(join(root, path), 'changed');
 		assert.equal(await canReuseCommittedIcons(root), false, path);
 		await writeFile(join(root, path), 'original');
@@ -101,9 +100,9 @@ test('icon generation watches the font compiler and formatter inputs', async () 
 		assert.ok(watched.includes(scripts));
 		assert.ok(watched.includes(join(repository, 'build/resources/icons/artwork.ts')));
 		assert.deepEqual(plugin.handleHotUpdate({ file: join(scripts, 'vifont.py') }), []);
-		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/optical/16/copy.svg') }), []);
-		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/optical/32/skill.svg') }), []);
-		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/optical/40/slides.svg') }), []);
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/copy-large.svg') }), []);
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/skill-32.svg') }), []);
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/agent-window/slides-40.svg') }), []);
 		assert.equal(plugin.handleHotUpdate({ file: join(scripts, 'test_build_font.py') }), undefined);
 		for (const file of inputs) {
 			assert.ok(watched.includes(file));
@@ -337,7 +336,7 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	const shared = await contents();
 	const override = join(fixture.sourceDirectory, 'agent-window/ellipsis.svg');
 	const redrawn = nextReload();
-	await writeFile(override, agentSvg);
+	await writeFile(override, svg);
 	await redrawn;
 	const updated = await contents();
 	assert.deepEqual(updated[0], shared[0]);
@@ -345,11 +344,12 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	assert.notDeepEqual(updated[1], shared[1], 'the source fingerprints include Sessions artwork');
 	assert.notDeepEqual(updated[4], shared[4], 'Sessions artwork must rebuild the window font');
 
-	const compactReload = nextReload();
-	await writeFile(join(fixture.sourceDirectory, 'agent-window/optical/16/ellipsis.svg'), svg);
-	await compactReload;
-	const compact = await contents();
-	assert.deepEqual(compact[0], updated[0], 'an optical drawing keeps the same icon ID');
-	assert.deepEqual(compact[3], updated[3], 'the IDE keeps its own 16px glyph');
-	assert.notDeepEqual(compact[4], updated[4], 'the Agent font picks up its 16px drawing');
+	const largeReload = nextReload();
+	await writeFile(join(fixture.sourceDirectory, 'agent-window/ellipsis-large.svg'), agentSvg);
+	await largeReload;
+	const large = await contents();
+	assert.match(large[0]!.toString(), /ellipsisLarge: registerLxicon\("ellipsis-large",/);
+	assert.notDeepEqual(large[2], updated[2], 'the catalog includes the independent drawing');
+	assert.deepEqual(large[3], updated[3], 'the IDE keeps its own 16px glyph');
+	assert.notDeepEqual(large[4], updated[4], 'the Agent font picks up its 20px drawing');
 });

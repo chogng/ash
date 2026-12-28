@@ -466,7 +466,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				await expect(responseActions.getByRole('button', { name: 'Share ChatGPT response', exact: true })).toHaveCount(0);
 				const copyMessage = responseActions.getByRole('button', { name: 'Copy message', exact: true });
 				await copyMessage.press('Enter');
-				await expect(copyMessage.locator('[data-ash-icon-id="check"]')).toBeVisible();
+				await expect(copyMessage.locator('.ash-icon:visible')).toHaveAttribute('data-ash-icon-id', 'check');
 				await expect.poll(async () => 'windows' in application
 					? application.evaluate(({ clipboard }) => clipboard.readText())
 					: page.evaluate(() => navigator.clipboard.readText())).toBe('Request action answer 1\n\nSee **`source.ts`** and [Docs](https://example.com).');

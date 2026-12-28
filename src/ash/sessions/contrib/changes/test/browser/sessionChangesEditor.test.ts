@@ -666,7 +666,7 @@ async function checkCheckpoint(preview: boolean): Promise<void> {
 	await pane.setInput({ resource: URI.parse('ash-session-changes:/session?thread=thread') }, new AbortController().signal);
 	assert.equal(counts.at(-1), 3, pane.getAccessibleContent());
 	const header = dom.window.document.querySelector('.stanza-multi-diff-editor-header')!;
-	assert.ok(header.querySelector('.ash-icon-chevron-right-compact'));
+	assert.ok(header.querySelector('.ash-icon-chevron-right'));
 	assert.equal(header.querySelector('.ash-changes-stats')?.textContent, '+1');
 	assert.deepEqual(Array.from(header.querySelectorAll('.stanza-multi-diff-editor-file-actions button'), button => button.getAttribute('aria-label')), ['Mark as viewed', 'Go to File', 'More Actions']);
 	assert.equal(reads.length, preview ? 0 : 3);

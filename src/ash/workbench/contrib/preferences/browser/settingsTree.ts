@@ -48,6 +48,7 @@ import { InputBox, searchBoxOptions } from '../../../../base/browser/ui/inputbox
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
+import { getWindowIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Checkbox, Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
@@ -1532,7 +1533,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						inputBoxStyles: defaultInputBoxStyles,
 						ariaLabel: field.label,
 						placeholder: field.placeholder,
-						...(search ? searchBoxOptions() : { presentation: 'field' as const }),
+						...(search ? searchBoxOptions(container.ownerDocument) : { presentation: 'field' as const }),
 					}));
 					if (headingSearch) {
 						const currentSearch = () => {
@@ -2430,7 +2431,7 @@ class SettingsSectionListRow extends Disposable {
 			this.toolbar.setAriaLabel(data.label);
 			this.toolbar.setActions([
 				...(enabled ? primary : primary.map(action => ({ ...action, enabled: false }))),
-				{ id: 'settings.row.more', label: moreLabel, tooltip: moreLabel, icon: Lxicon.ellipsis, enabled, run: () => this.more?.show() },
+				{ id: 'settings.row.more', label: moreLabel, tooltip: moreLabel, icon: getWindowIcon(this.element.ownerDocument, Lxicon.ellipsis, Lxicon.ellipsisLarge), enabled, run: () => this.more?.show() },
 			]);
 		}
 		this.labels.clear();

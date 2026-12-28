@@ -13,11 +13,13 @@ description: 选用、注册、绘制、精修或删除 Ash 图标，构建 WOFF
 
 ## 图稿
 
-Choose the window first. The [IDE artwork](../../../resources/icons/ide/) and [Agent Window artwork](../../../resources/icons/agent-window/) directories define icon IDs. Place size-specific Agent Window drawings in [optical](../../../resources/icons/agent-window/optical/) under the target size. They inherit the matching master’s ID.
+Choose the window first. The [IDE artwork](../../../resources/icons/ide/) and [Agent Window artwork](../../../resources/icons/agent-window/) directories define icon IDs. Give each SVG a unique kebab-case filename directly in its window directory. Each basename generates its own `Lxicon` name and codepoint. Controls select drawings by name.
+
+For Agent Window icons with multiple drawings, use `-micro` at 8px, `-compact` at 12px, the base name at 16px, `-large` at 20px, and `-32` or `-40` at those sizes. Keep single drawings under their original names.
 
 [IDE](references/ide.md) 用 16px 静态字体，只有[截图工具栏](references/font-build.md#截图工具栏)用独立字体。Agent Window 的截图工具栏和其他控件都用 20px 可变字体。新增和重绘 Agent Window 图标时，遵循 [20px 图标设计语言](references/agent-window.md#design-language)。
 
-- SVG 文件名用小写 kebab-case，保留许可。两窗口共用 ID 和码点。构建时自动追加码点，换稿和删除保留映射。
+- Preserve licenses. Matching IDs across windows share codepoints. The build appends codepoints and reserves existing mappings when artwork changes or disappears.
 - 品牌用仓库原稿或供应商矢量图，仅允许等比缩放和平移。保留轮廓、裁剪、配色、透明度和图层 ID。
 - 动画层的 ID、顺序和变换中心跨窗口一致，叠放后还原完整图标。
 

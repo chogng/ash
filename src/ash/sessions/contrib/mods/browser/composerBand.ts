@@ -49,7 +49,7 @@ export class ComposerBand extends Disposable {
 
 	show(): void {
 		const { toolbar, options } = this;
-		this._register(new Button(toolbar, { label: localize('sessions.scene.cancel', 'Cancel'), icon: Lxicon.close, iconOnly: true, presentation: 'quiet', size: 'small', onClick: options.close }));
+		this._register(new Button(toolbar, { label: localize('sessions.scene.cancel', 'Cancel'), icon: Lxicon.closeLarge, iconOnly: true, presentation: 'quiet', size: 'small', onClick: options.close }));
 		void this.dialog.show().then(() => { if (!this.isDisposed) options.close(); });
 	}
 }

@@ -97,7 +97,7 @@ export class PluginView extends AbstractCustomView {
 			if (task.drawing) {
 				art.append(svg(doc, 'svg', { attributes: { viewBox: '0 0 96 80', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } },
 					svg(doc, 'path', { attributes: { d: task.drawing } })));
-			} else appendIcon(getRegisteredIcon(this.spec.icon, doc) ?? Lxicon.extensions, art);
+			} else appendIcon(getRegisteredIcon(this.spec.icon, doc) ?? Lxicon.extensionsLarge, art);
 			button.element.prepend(art);
 			return button;
 		});
@@ -117,12 +117,12 @@ export class PluginView extends AbstractCustomView {
 			update();
 		};
 		this._register(new Button(nav, {
-			...defaultButtonStyles, icon: Lxicon.chevronLeft, iconOnly: true, presentation: 'quiet',
+			...defaultButtonStyles, icon: Lxicon.chevronLeftLarge, iconOnly: true, presentation: 'quiet',
 			label: localize('pluginView.previous', 'Previous tasks'), onClick: () => change(-1)
 		}));
 		nav.append(label);
 		this._register(new Button(nav, {
-			...defaultButtonStyles, icon: Lxicon.chevronRight, iconOnly: true, presentation: 'quiet',
+			...defaultButtonStyles, icon: Lxicon.chevronRightLarge, iconOnly: true, presentation: 'quiet',
 			label: localize('pluginView.next', 'Next tasks'), onClick: () => change(1)
 		}));
 		this.updateColumns = width => {
@@ -155,7 +155,7 @@ export class PluginView extends AbstractCustomView {
 		}));
 		const close = () => { this.clearQuery(container); trigger.element.focus(); };
 		this.query.add(new Button(field, {
-			...defaultButtonStyles, presentation: 'quiet', iconOnly: true, icon: Lxicon.close,
+			...defaultButtonStyles, presentation: 'quiet', iconOnly: true, icon: Lxicon.closeLarge,
 			label: localize('pluginView.close', 'Close'), onClick: close
 		}));
 		this.query.add(query.onDidChange(() => { confirm.enabled = canSubmit(); }));
@@ -204,7 +204,7 @@ export class PluginView extends AbstractCustomView {
 		const row = (name: string, detail: string, icon: string, open: () => void) => {
 			const button = this._register(new Button(list, { ...defaultButtonStyles, label: name, ariaLabel: name, presentation: 'secondary', onClick: open }));
 			const mark = h(doc, 'span', { className: 'plugin-view-mark' });
-			appendIcon(getRegisteredIcon(icon, doc) ?? Lxicon.extensions, mark);
+			appendIcon(getRegisteredIcon(icon, doc) ?? Lxicon.extensionsLarge, mark);
 			button.element.prepend(mark);
 			button.element.append(h(doc, 'span', { className: 'plugin-view-detail' }, detail));
 			const status = h(doc, 'span', { className: 'plugin-view-status' });

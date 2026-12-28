@@ -433,7 +433,7 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 			const title = titlebar.locator('.ash-sessions-titlebar-conversation-title');
 			const more = titlebar.locator('.ash-sessions-titlebar-more');
 			await expect(title).toBeVisible();
-			await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+			await expect(more.locator('[data-ash-icon-id="ellipsis-large"]')).toBeVisible();
 			await title.click();
 			await expect(more).toHaveAttribute('aria-expanded', 'false');
 			await title.dblclick();

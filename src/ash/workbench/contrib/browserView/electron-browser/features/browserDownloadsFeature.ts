@@ -65,7 +65,7 @@ export class BrowserDownloadsView extends Disposable implements IBrowserDownload
 		root.setAttribute('aria-description', this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Browser) ?? '');
 		const search = resources.add(new InputBox(root, {
 			inputBoxStyles: defaultInputBoxStyles,
-			...(this.contexts.getValue(IsSessionsWindowContext.key) ? searchBoxOptions('embedded') : {}),
+			...(this.contexts.getValue(IsSessionsWindowContext.key) ? searchBoxOptions(document, 'embedded') : {}),
 			placeholder: localize({ bundle: 'ash', key: 'downloads.search' }, 'Search downloads'), ariaLabel: localize({ bundle: 'ash', key: 'downloads.search' }, 'Search downloads')
 		}));
 		const list = h(document, 'div', { className: 'ash-browser-download-list' });

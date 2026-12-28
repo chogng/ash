@@ -4922,7 +4922,7 @@ test('Artifact details share the conversation and dock their views in the editor
 		await home.click();
 		const card = page.locator(`.ash-artifacts-work-grid .ash-artifacts-card.${kind}`);
 		const icon = card.locator('.ash-artifact-kind-icon:visible');
-		await expect(icon).toHaveAttribute('data-ash-icon-id', kind);
+		await expect(icon).toHaveAttribute('data-ash-icon-id', `${kind}-large`);
 		// Autosave can refresh the gallery and detach the icon between lookup and style resolution.
 		let color = '';
 		await expect.poll(async () => {
@@ -4942,7 +4942,7 @@ test('Artifact details share the conversation and dock their views in the editor
 			await expect(header.getByRole('textbox', { name: 'Go to cell' })).toBeVisible();
 			await expect(header.getByRole('textbox', { name: 'Formula bar' })).toBeVisible();
 		}
-		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}"]`);
+		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}-large"]`);
 		await expect(tabIcon).toBeVisible();
 		await expect(tabIcon).toHaveCSS('color', color);
 		await expect(conversation).toBeVisible();
@@ -5137,7 +5137,7 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await expect(header.getByRole('button', { name: '添加幻灯片', exact: true })).toBeVisible();
 	const title = header.getByRole('button', { name: '作品菜单' });
 	await expect(header.getByRole('button', { name: '显示画布属性' })).toBeVisible();
-	const icon = activeTab.locator('[data-ash-icon-id="slides"]');
+	const icon = activeTab.locator('[data-ash-icon-id="slides-large"]');
 	await expect(icon).toBeVisible();
 	await expect(icon).not.toHaveCSS('color', await activeTab.evaluate(node => getComputedStyle(node).color));
 	await expect(header.locator('.ash-artifact-title')).toBeHidden();
@@ -5244,7 +5244,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await expect(activeTab).toHaveAccessibleName('Release deck');
 	const pin = sidebar.getByRole('button', { name: 'Release deck', exact: true });
 	await expect(pin).toBeVisible();
-	await expect(pin.locator('.ash-icon-slides')).toHaveCSS('color', await activeTab.locator('[data-ash-icon-id="slides"]').evaluate(icon => getComputedStyle(icon).color));
+	await expect(pin.locator('.ash-icon-slides-large')).toHaveCSS('color', await activeTab.locator('[data-ash-icon-id="slides-large"]').evaluate(icon => getComputedStyle(icon).color));
 	await sidebar.getByRole('button', { name: 'New Chat', exact: true }).click();
 	await openCanvasLink(page, id);
 	await expect(activeTab).toHaveAccessibleName('Release deck');

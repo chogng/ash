@@ -131,7 +131,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				},
 			},
 			{
-				kind: 'headingMenu', id: 'archiveActions', icon: Lxicon.ellipsis,
+				kind: 'headingMenu', id: 'archiveActions', icon: Lxicon.ellipsisLarge,
 				label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.actions' }, 'More actions'),
 				hidden: showProjects,
 				actions: [{

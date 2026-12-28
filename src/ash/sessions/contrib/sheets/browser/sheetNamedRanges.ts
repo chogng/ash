@@ -160,7 +160,7 @@ export class SheetNamedRanges extends Disposable {
 		const header = h(doc, 'header', {}, h(doc, 'strong', title));
 		const close = this.controls.add(new Button(header, {
 			...small, label: localize({ bundle: 'ash.artifacts', key: 'closeNames' }, 'Close named ranges'),
-			iconOnly: true, icon: Lxicon.close, onClick: () => this.close(),
+			iconOnly: true, icon: Lxicon.closeLarge, onClick: () => this.close(),
 		}));
 		const body = h(doc, 'div', { className: 'ash-sheet-names-body' });
 		panel.replaceChildren(header, body);

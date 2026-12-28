@@ -62,7 +62,7 @@ test('Chat shares input operations with model settings on the right and no mode 
 	await expect(composer.locator('.ash-chat-permission-indicator')).toHaveCount(0);
 	await expect(card.locator('[data-action-id="ash.chat.input.model"]')).toHaveCount(1);
 	const add = card.getByRole('toolbar', { name: 'Add context', exact: true }).getByRole('button', { name: 'Add context', exact: true });
-	await expect(add.locator('[data-ash-icon-id="add"]')).toBeVisible();
+	await expect(add.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
 	await expect(actions.locator('[data-action-id="ash.chat.input.voice"] button')).toBeDisabled();
 	await expect(model).toBeVisible();
 	await model.focus();

@@ -141,7 +141,7 @@ export class DocsToolbar extends Disposable {
 			(_, widget) => widget.setListKind('ordered'), editable, list.isEqualTo('ordered'));
 		register('codeBlock', localize2({ bundle: 'ash.docs', key: 'codeBlock' }, 'Code block'), Lxicon.code, floating('more_2', 1), (_, widget) => widget.insertBlock('```\n\n```'));
 		register('divider', localize2({ bundle: 'ash.docs', key: 'divider' }, 'Divider'), Lxicon.remove, floating('more_2', 2), (_, widget) => widget.insertBlock('---'));
-		register('date', localize2({ bundle: 'ash.docs', key: 'date' }, 'Date'), Lxicon.calendar, floating('more_3', 1), (_, widget) => widget.insertBlock(new Date().toLocaleDateString()));
+		register('date', localize2({ bundle: 'ash.docs', key: 'date' }, 'Date'), Lxicon.calendarLarge, floating('more_3', 1), (_, widget) => widget.insertBlock(new Date().toLocaleDateString()));
 		register('pageWidth', localize2({ bundle: 'ash.docs', key: 'makePageWide' }, 'Make page wide'), Lxicon.arrowSwap, floating('more_4', 1), (_, widget) => widget.togglePageWidth(), rich.isEqualTo(true),
 			{ condition: wide.isEqualTo(true), title: localize2({ bundle: 'ash.docs', key: 'makePageNarrow' }, 'Make page narrow') });
 	}
@@ -186,7 +186,7 @@ export class DocsToolbar extends Disposable {
 		return [
 			...this.editor.getEditingActions().slice(0, 2), new Separator(),
 			...editing,
-			new SubmenuAction('sessions.docs.more', localize({ bundle: 'ash.docs', key: 'more' }, 'More'), more, Lxicon.ellipsis),
+			new SubmenuAction('sessions.docs.more', localize({ bundle: 'ash.docs', key: 'more' }, 'More'), more, Lxicon.ellipsisLarge),
 			...document, new Separator(), ...this.getDocumentActions(),
 		];
 	}
@@ -203,7 +203,7 @@ export class DocsToolbar extends Disposable {
 		const widget = this.editor.getControl();
 		if (widget?.selectedImage) {
 			const actions = widget.selectedImage.getActions(widget.isPageWide);
-			return [...actions.alignment, new Separator(), new ToolBarMenu('sessions.docs.imageMore', localize({ bundle: 'ash.docs', key: 'more' }, 'More'), actions.more, Lxicon.ellipsis)];
+			return [...actions.alignment, new Separator(), new ToolBarMenu('sessions.docs.imageMore', localize({ bundle: 'ash.docs', key: 'more' }, 'More'), actions.more, Lxicon.ellipsisLarge)];
 		}
 		const tableSelection = widget?.hasTableSelection === true;
 		const { more } = this.getActions();

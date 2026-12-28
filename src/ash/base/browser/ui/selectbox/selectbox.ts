@@ -9,7 +9,7 @@ import { AnchorAlignment, type IContextViewProvider } from '../contextview/conte
 import { Dropdown, type DropdownIndicatorOptions } from '../dropdown/dropdown.js';
 import { getHoverDelegate, type IManagedHover } from '../hover/hoverDelegate.js';
 import { List } from '../list/listWidget.js';
-import { appendIcon } from '../lxicons/lxicon.js';
+import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
 import './selectbox.css';
 
 export interface SelectOption {
@@ -264,7 +264,7 @@ export class SelectBox extends Disposable {
 		const check = h(ownerDocument, 'span');
 		check.className = 'ash-select-box-option-check';
 		setAriaAttribute(check, 'hidden', true);
-		appendIcon(Lxicon.check, check);
+		appendIcon(getWindowIcon(ownerDocument, Lxicon.check, Lxicon.checkLarge), check);
 		element.append(check);
 		return element;
 	}

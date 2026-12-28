@@ -29,7 +29,7 @@ import { ActionBar } from '../actionbar/actionbar.js';
 import { ActionViewItem, SeparatorActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason } from '../contextview/contextview.js';
 import { getHoverDelegate, HoverHideDelay, HoverPointerGracePeriod } from '../hover/hoverDelegate.js';
-import { appendIcon } from '../lxicons/lxicon.js';
+import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
 
 export interface MenuActionViewItemOptions extends ActionViewItemOptions {
@@ -277,7 +277,7 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 			const placement = this.iconPlacement === 'leading' ? 'leading' : 'trailing';
 			slot.classList.toggle(`ash-menu-${placement}-check`, checked);
 			if (checked) {
-				this.checkIcon ??= appendIcon(Lxicon.check, slot);
+				this.checkIcon ??= appendIcon(getWindowIcon(slot.ownerDocument, Lxicon.check, Lxicon.checkLarge), slot);
 			} else {
 				this.checkIcon?.remove();
 				this.checkIcon = undefined;
@@ -363,7 +363,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		const indicator = h(ownerDocument, 'span');
 		indicator.className = this.iconPlacement === 'leading' ? 'ash-submenu-indicator' : 'ash-submenu-indicator ash-menu-trailing-slot';
 		indicator.setAttribute('aria-hidden', 'true');
-		appendIcon(Lxicon.menuSubmenu, indicator);
+		appendIcon(getWindowIcon(ownerDocument, Lxicon.chevronRightCompact, Lxicon.chevronRight), indicator);
 		this.button.element.append(indicator);
 		this._register(addDisposableListener(container, 'mouseenter', (event) => {
 			this.lastPointerPosition = { x: event.clientX, y: event.clientY };

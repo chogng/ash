@@ -383,7 +383,7 @@ export class SessionWorkspacePicker extends Disposable {
 					appendIcon(Lxicon.folder, button);
 					button.append(h(document, 'span', { className: 'ash-sessions-environment-card-folder-label' }, label));
 					rowListeners.add(getHoverDelegate().setupDelayedHover(button, { content: target.root }));
-					const check = appendIcon(Lxicon.check, button);
+					const check = appendIcon(Lxicon.checkLarge, button);
 					rows.set(key, { button, check });
 					rowListeners.add(addDisposableListener(button, 'click', () => {
 						const current = this.draft;
@@ -738,7 +738,7 @@ export class SessionWorkspacePicker extends Disposable {
 		};
 		const openFolder = toAction({ label: localize('sessions.workspace.changeFolder', 'Open Folder…'), mode: 'browse' });
 		const newProject: IWorkspacePickerAction = {
-			id: 'sessions.project.new', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.add, enabled: true,
+			id: 'sessions.project.new', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.addLarge, enabled: true,
 			run: async () => {
 				if (!isCurrent()) return;
 				try {

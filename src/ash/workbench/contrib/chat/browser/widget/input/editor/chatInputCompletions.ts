@@ -1,6 +1,7 @@
 import { IAgentHostInputCompletionService } from '../../../../../../../platform/agentHost/common/agentService.js';
 import { ITextModel, TrackedRangeStickiness } from '../../../../../../../editor/common/model.js';
 import { Disposable, toDisposable } from '../../../../../../../base/common/lifecycle.js';
+import { getWindowIcon } from '../../../../../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../../../../../base/common/icon.js';
 import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { canceled } from '../../../../../../../base/common/errors.js';
@@ -167,13 +168,13 @@ export class ChatConversationCompletions extends Disposable {
 	}
 }
 
-export function chatCommandIcon(name: string): Icon {
+export function chatCommandIcon(name: string, document?: Document): Icon {
 	switch (name) {
 		case 'theme': return Lxicon.symbolColor;
-		case 'new': return Lxicon.add;
+		case 'new': return document ? getWindowIcon(document, Lxicon.add, Lxicon.addLarge) : Lxicon.add;
 		case 'config': return Lxicon.gear;
-		case 'plugins': return Lxicon.extensions;
-		case 'skills': return Lxicon.skill;
+		case 'plugins': return document ? getWindowIcon(document, Lxicon.extensions, Lxicon.extensionsLarge) : Lxicon.extensions;
+		case 'skills': return document ? getWindowIcon(document, Lxicon.skill, Lxicon.skillLarge) : Lxicon.skill;
 		case 'lsp': return Lxicon.languageServer;
 		case 'permission': return Lxicon.lock;
 		case 'guardian': return Lxicon.verified;
@@ -193,7 +194,7 @@ export function chatCommandIcon(name: string): Icon {
 }
 
 /** Adapts the Chat slash-command catalog to Stanza's completion contract. */
-export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog, submit?: (text: string) => void, retrigger?: (text: string) => void): CompletionProviderRegistrationOptions {
+export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog, submit?: (text: string) => void, retrigger?: (text: string) => void, ownerDocument?: Document): CompletionProviderRegistrationOptions {
 	let choices: SlashChoiceCache | undefined;
 	const next = (name: string) => ({ id: 'ash.chat.nextParameter', title: name, arguments: [name] });
 	return Object.freeze({
@@ -255,7 +256,7 @@ export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog
 							: retrigger && catalog.parameters(command.name)?.length ? { command: next(command.name) } : {}),
 						label: command.name,
 						labelMatchIndices: matchedCharacterIndices(command.name, query),
-						iconId: chatCommandIcon(catalog.get(command.name)?.name ?? command.name).id,
+						iconId: chatCommandIcon(catalog.get(command.name)?.name ?? command.name, ownerDocument).id,
 						kind: CompletionItemKind.Function,
 						range,
 						insertText: `/${command.name} `,

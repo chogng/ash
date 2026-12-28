@@ -59,7 +59,7 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 		twistieAdditionalCssClass: item => getRowKind(item) === 'group' ? 'ash-tree-twistie-hidden' : undefined,
 		renderTwistie: (item, state, twistie) => {
 			if (state.collapsible && getRowKind(item) !== 'group') {
-				appendIcon(state.expanded ? Lxicon.chevronDownCompact : Lxicon.chevronRightCompact, twistie);
+				appendIcon(state.expanded ? Lxicon.chevronDown : Lxicon.chevronRight, twistie);
 			}
 		},
 		onDidRemoveRow: row => {

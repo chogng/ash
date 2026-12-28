@@ -36,7 +36,7 @@ export class CatalogSearchActionViewItem extends ButtonActionViewItem {
 		container.classList.add('ash-toolbar-search-action');
 		this.closeButton = this.createButton(this.field, {
 			label: this.closeLabel,
-			icon: Lxicon.close,
+			icon: Lxicon.closeLarge,
 			presentation: 'quiet',
 			iconOnly: true,
 			onClick: () => this.closeSearch(),

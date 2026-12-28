@@ -107,7 +107,7 @@ export class UserBotManagement {
 }
 
 export const createUserBotAction = registerBotItemAction({
-	id: 'sessions.bots.create', label: createUserBotLabel, icon: Lxicon.add, group: 'navigation', order: 2,
+	id: 'sessions.bots.create', label: createUserBotLabel, icon: Lxicon.addLarge, group: 'navigation', order: 2,
 	appliesTo: bot => !!bot.agent.userDefined,
 	run: (services, context) => services.get(IInstantiationService).createInstance(UserBotManagement).save(context, context.bot.target.providerId),
 });

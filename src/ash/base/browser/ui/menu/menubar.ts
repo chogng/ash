@@ -4,6 +4,7 @@ import { observeResize } from '../../observer.js';
 import { Separator, SubmenuAction, type IAction, type IActionRunner } from '../../../common/actions.js';
 import { Emitter } from '../../../common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
+import { getWindowIcon } from '../lxicons/lxicon.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { Button, type IButtonStyles } from '../button/button.js';
@@ -108,7 +109,7 @@ export class MenuBar extends Disposable {
 		if (this.overflowButton) return;
 		const button = this.overflowButton = this.buttonResources.add(new Button(this.element, {
 			...this.options.buttonStyles,
-			label: '', icon: Lxicon.menu, iconOnly: true,
+			label: '', icon: getWindowIcon(this.element.ownerDocument, Lxicon.menu, Lxicon.menuLarge), iconOnly: true,
 			ariaLabel: this.options.ariaLabel ?? localize('menuBar.applicationMenu', 'Application Menu'),
 			onClick: event => this.toggleMenu(MenuBar.OVERFLOW_INDEX, event.detail === 0),
 		}));

@@ -271,15 +271,9 @@ The legacy Agents-specific `--ash-agents-fontSize-*` and `--ash-agents-fontWeigh
 
 ### Lxicon size — icon `font-size`
 
-Follow the [shared icon tokens](../../../.github/instructions/design-tokens.instructions.md) and [Agent Window icon guidance](../agent-window-design/SKILL.md#icons-and-targets). Keep the base token at 16px in every window. Choose the role at the consumer.
+Choose the [icon size token for the window and control](../../../.github/instructions/design-tokens.instructions.md#lxicon-size--icon-font-size). Set the glyph's font size separately from the clickable area.
 
-| px | Variable | Use |
-|----|----------|-----|
-| 16 | `--ash-lxiconFontSize` (base) | default icon size |
-| 12 | `--ash-lxiconFontSize-compact` | dense/inline chrome |
-| 18 | `--ash-lxiconFontSize-large` | large actions and navigation |
-
-**Compact-glyph convention:** when sizing an icon at the compact 12px size, also swap the registered glyph to its `*Compact` variant (e.g. `Lxicon.close` → `Lxicon.closeCompact`, `Lxicon.add` → `Lxicon.addCompact`). CSS `font-size` alone only scales the icon — it does **not** change to the visually-optimized compact glyph; that requires changing the registered icon (Action2 `icon:` / `renderIcon`). **Only swap the glyph when no CSS selector targets the original glyph class** (e.g. `.lxicon-close`); selectors keyed on the glyph class (`.lxicon-add`, `.lxicon-chevron-down`) break when the class becomes `-compact`, so update those selectors too (or size via a glyph-independent wrapper class like `.stanza-button`). Some icons (settings/sliders, agent, vm, info, lock, plus) have **no** compact variant — keep the regular glyph at 12px.
+The standalone IDE uses a static font. For compact controls, use a registered compact glyph when available. Check selectors that depend on the glyph class before changing an icon ID. Agent Window uses [named chevron drawings](../svg-icon-font/references/agent-window.md#chevron-artwork).
 
 ### Stroke — border width
 

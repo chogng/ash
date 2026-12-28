@@ -84,7 +84,7 @@ export class CollabViewPane extends ViewPane {
 		const label = localize('collaboration.search', 'Search channels');
 		this.search = this._register(new InputBox(channels, {
 			type: 'search', placeholder: label, ariaLabel: label,
-			...(sessions ? searchBoxOptions() : {}),
+			...(sessions ? searchBoxOptions(channels.ownerDocument) : {}),
 		}));
 		if (!sessions) this.search.inputElement.classList.add('collaboration-search');
 		this.connectionNote = h(document, 'div');

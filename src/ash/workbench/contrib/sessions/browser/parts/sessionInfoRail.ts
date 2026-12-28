@@ -85,7 +85,7 @@ export class SessionInfoRail extends Disposable {
 		this.toolbar = this._register(new ActionBar(header, {
 			ariaLabel: titleLabel,
 			actionViewItemOptions: { buttonPresentation: 'secondary', iconOnly: true },
-			actions: [{ id: 'sessions.info.close', label: closeLabel, tooltip: closeLabel, enabled: true, icon: Lxicon.close, run: () => this.close(true) }],
+			actions: [{ id: 'sessions.info.close', label: closeLabel, tooltip: closeLabel, enabled: true, icon: Lxicon.closeLarge, run: () => this.close(true) }],
 		}));
 		this.body = h(document, 'div', { className: 'ash-session-info-body' });
 		this.element.append(header, this.body);
@@ -273,7 +273,7 @@ export class SessionInfoRail extends Disposable {
 		details.open = this.storage.getBoolean(key, StorageScope.PROFILE, true);
 		const summary = h(document, 'summary', { className: 'ash-session-info-section-toggle' });
 		summary.textContent = label;
-		appendIcon(Lxicon.chevronRightCompact, summary).classList.add('ash-session-info-chevron');
+		appendIcon(Lxicon.chevronRight, summary).classList.add('ash-session-info-chevron');
 		const body = h(document, 'div', { className: 'ash-session-info-section-body' });
 		details.append(summary, body);
 		this.body.append(details);

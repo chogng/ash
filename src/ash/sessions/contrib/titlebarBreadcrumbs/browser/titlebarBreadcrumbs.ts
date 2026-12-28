@@ -79,7 +79,7 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 
 		const edit = store.add(new MutableDisposable<DisposableStore>());
 		const action = store.add(new Action(this.action.id + '.more', provider.menuLabel ?? localize('toolbar.moreActions', 'More Actions')));
-		action.icon = Lxicon.ellipsis;
+		action.icon = Lxicon.ellipsisLarge;
 		action.tooltip = action.label;
 		const menus = textMenuProvider(this.menus);
 		const menu = new TitleMenuActionViewItem(action, () => {

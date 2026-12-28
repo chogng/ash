@@ -510,7 +510,7 @@ suite('sessions browser component', () => {
 		await expect(navigation.getByRole('toolbar', { name: 'Your library' })).toHaveCSS('opacity', '1');
 		const icons = items.locator('[data-ash-icon-id]');
 		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
-			.toEqual(chatCreationKinds);
+			.toEqual(chatCreationKinds.map(kind => `${kind}-large`));
 		expect(await icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::before').fontVariationSettings)))
 			.toEqual(chatCreationKinds.map(() => '"opsz" 20'));
 		const colors = await icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color));
@@ -521,7 +521,7 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitem', { name: 'Motion', exact: true }).click();
 		const pill = page.locator('.ash-chat-input-artifact-pill[data-artifact-kind="motion"]');
 		await expect(pill).toBeVisible();
-		await expect(pill.locator('.ash-icon-motion')).toHaveCSS('color', colors[chatCreationKinds.indexOf('motion')]!);
+		await expect(pill.locator('.ash-icon-motion-large')).toHaveCSS('color', colors[chatCreationKinds.indexOf('motion')]!);
 		await expect(page.locator('.ash-library')).toBeHidden();
 	});
 
@@ -638,7 +638,7 @@ suite('sessions browser component', () => {
 		const icons = creator.locator('.ash-new-artifact-illustration > .ash-icon');
 		await expect(icons).toHaveCount(chatCreationKinds.length);
 		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
-			.toEqual(chatCreationKinds);
+			.toEqual(chatCreationKinds.map(kind => `${kind}-40`));
 		await expect(icons.first()).toHaveCSS('font-family', '"Ash UI Variable"');
 		await expect(icons.first()).toHaveCSS('font-size', '40px');
 		await expect(icons.first()).toHaveCSS('font-weight', '400');
@@ -723,6 +723,7 @@ suite('sessions browser component', () => {
 		await trigger.press('Enter');
 		await expect(popup.getByRole('menuitem', { name: 'Docs' })).toBeFocused();
 		await expect(popup.locator('.ash-button-label')).toHaveText(['Docs', 'Slides', 'Sheets', 'Design', 'More types', 'New folder', 'Hide creation shortcuts']);
+		await expect(popup.locator('.ash-submenu-indicator > .ash-icon-chevron-right')).toHaveCSS('font-size', '16px');
 		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 		await home.screenshot({ path: info.outputPath('library-new.png') });
 		await page.keyboard.press('Escape');
@@ -2037,7 +2038,7 @@ suite('sessions browser component', () => {
 		await expect(newSession).toHaveAccessibleName('新建会话');
 		await newSession.click();
 		await expect(newSession).toHaveAttribute('aria-current', 'page');
-		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
 		await expect(sessionTitle).toBeHidden();
 		await row.hover({ position: { x: 2, y: 16 } });
 		const transparent = 'rgba(0, 0, 0, 0)';
@@ -2053,7 +2054,7 @@ suite('sessions browser component', () => {
 		await expect(conversation).toHaveAttribute('aria-current', 'page');
 		await expect(row).toHaveAttribute('aria-selected', 'true');
 		await expect(newSession).not.toHaveAttribute('aria-current');
-		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
 		const title = sessionTitle.locator('.ash-sessions-titlebar-conversation-title');
 		const more = sessionTitle.getByRole('button', { name: '更多会话操作（Task from Host A）', exact: true });
 		await expect(title).toHaveText('Task from Host A');
@@ -2072,8 +2073,8 @@ suite('sessions browser component', () => {
 			await page.clock.install();
 			for (const section of ['catalog-project:g-p-research', 'recent']) {
 				const heading = page.locator(`[data-part="sidebar"] [data-section="${section}"] > h3 .ash-sessions-list-section-label`);
-				await expect(heading).toHaveCSS('font-size', '13px');
-				await expect(heading).toHaveCSS('font-weight', '500');
+				await expect(heading).toHaveCSS('font-size', section === 'recent' ? '13px' : '14px');
+				await expect(heading).toHaveCSS('font-weight', section === 'recent' ? '500' : '400');
 				await heading.hover();
 				await page.clock.runFor(500);
 				if (section === 'recent') await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -2112,7 +2113,7 @@ suite('sessions browser component', () => {
 			const modes = page.locator('.ash-window-mode-control');
 			await page.clock.install();
 			const checkLabel = async (label: string) => {
-				await expect(button.locator('[data-ash-icon-id="add"]')).toBeVisible();
+				await expect(button.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
 				await expect(button).toHaveAccessibleName(label);
 				await expect(button.locator('.ash-button-label')).toHaveText(label);
 				const shortcut = button.locator('kbd').last();
@@ -2150,7 +2151,7 @@ suite('sessions browser component', () => {
 		await expectActivityIconSize(activityNavigation, 20, 6);
 		const newSession = activityNavigation.getByRole('button', { name: 'New Chat', exact: true });
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
 		await expect(activityNavigation.getByRole('button', { name: 'Customize', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
 		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await expect(codeMode.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');
@@ -2224,7 +2225,7 @@ suite('sessions browser component', () => {
 		};
 		await expect(items).toHaveText(['New Chat', 'Search', 'Projects', 'Your library', 'Customize', 'More']);
 		await expect(more).toHaveAttribute('aria-haspopup', 'dialog');
-		await expect(more.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'ellipsis');
+		await expect(more.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'ellipsis-large');
 		await open();
 		await dialog.getByRole('button', { name: 'Unpin Projects from Sidebar' }).click();
 		await dialog.getByRole('button', { name: 'Customize', exact: true }).press('Alt+ArrowUp');
@@ -2862,16 +2863,16 @@ suite('sessions browser component', () => {
 		await expect(button).toHaveAttribute('aria-current', 'page');
 		await expect(button).toHaveCSS('font-size', '14px');
 		await expect(button).toHaveCSS('font-weight', '400');
-		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add-large');
 		const projects = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true });
 		await projects.click();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
 		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
 		await expect(button).not.toHaveAttribute('aria-current');
-		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add-large');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(button).toHaveAccessibleName('New Session');
-		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add-large');
 	});
 
 	for (const [label, selector] of [['Projects', '.ash-projects-view'], ['Your library', '.ash-library-home']]) test(`Top navigation retains the chat list when opening ${label} and returning through a saved chat`, async () => {
@@ -2881,11 +2882,14 @@ suite('sessions browser component', () => {
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const chat = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
 		const groupStyle = (group: string) => sidebar.locator(`[data-section="${group}"] > h3 .ash-sessions-list-section-label`).evaluate(label => {
-			const { fontFamily, fontSize, fontWeight, color, lineHeight } = getComputedStyle(label);
+			const { fontSize, fontWeight, color } = getComputedStyle(label);
 			const leading = label.previousElementSibling ?? label;
-			return { fontFamily, fontSize, fontWeight, color, lineHeight, left: leading.getBoundingClientRect().left };
+			const left = leading.getBoundingClientRect().left - label.closest('[data-part="sidebar"]')!.getBoundingClientRect().left;
+			return { fontSize, fontWeight, color, left };
 		});
-		expect(await groupStyle('recent')).toEqual(await groupStyle('project:search-project'));
+		const heading = await groupStyle('recent');
+		expect(heading).toMatchObject({ fontSize: '13px', fontWeight: '500', left: 18 });
+		expect(await groupStyle('project:search-project')).toEqual({ fontSize: '14px', fontWeight: '400', color: heading.color, left: 16 });
 		await expect(chat).toBeVisible();
 		await sidebar.locator('.ash-sessions-activity-host.top').getByRole('button', { name: label, exact: true }).click();
 		const home = page.locator(`[data-part="editor"] ${selector}`);
@@ -3309,7 +3313,7 @@ suite('sessions browser component', () => {
 		const more = shortcutTools.getByRole('button', { name: chinese ? /全局搜索.*更多操作/ : /More actions for Global Search/ });
 		await expect(shortcutTools.getByRole('button')).toHaveCount(2);
 		await expect(edit.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'edit');
-		await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+		await expect(more.locator('[data-ash-icon-id="ellipsis-large"]')).toBeVisible();
 		await expect(edit.locator('.ash-icon-label-container')).toBeHidden();
 		const editBox = (await edit.boundingBox())!;
 		const moreBox = (await more.boundingBox())!;
@@ -3361,8 +3365,8 @@ suite('sessions browser component', () => {
 		const expectShortcutMenuIcons = async (modified: boolean) => {
 			const entries = [
 				[chinese ? '编辑' : 'Edit', 'edit'],
-				[chinese ? '添加快捷键' : 'Add Keybinding', 'add'],
-				[chinese ? '显示相同快捷键' : 'Show Same Keybindings', 'search'],
+				[chinese ? '添加快捷键' : 'Add Keybinding', 'add-large'],
+				[chinese ? '显示相同快捷键' : 'Show Same Keybindings', 'search-large'],
 				...(modified ? [[chinese ? '重置' : 'Reset', 'discard']] : []),
 				[chinese ? '移除' : 'Remove', 'trash'],
 			];
@@ -4210,7 +4214,7 @@ suite('sessions browser component', () => {
 				if (theme === 'ash-light') await page.screenshot({ path: browserTests.info.outputPath('models-search.png') });
 				for (const field of fields) {
 					const search = field.locator('input[type="search"]');
-					await expect(field.locator('[data-ash-icon-id="search"]')).toBeVisible();
+					await expect(field.locator('[data-ash-icon-id="search-large"]')).toBeVisible();
 					await expect(field).toHaveCSS('height', '28px');
 					await expect(field).toHaveCSS('border-radius', '8px');
 					await expect(field).toHaveCSS('background-color', idle);
@@ -4656,7 +4660,7 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('[data-configuration-key="workbench.dockSetting"]')).toHaveCount(0);
 			const searchSettings = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
 			await expect(searchSettings).toHaveAttribute('placeholder', 'Search');
-			await expect(sessionsSettingsNavigation(settings).locator('.ash-sessions-settings-search [data-ash-icon-id="search"]')).toBeVisible();
+			await expect(sessionsSettingsNavigation(settings).locator('.ash-sessions-settings-search [data-ash-icon-id="search-large"]')).toBeVisible();
 			await searchSettings.fill('layout');
 			await expect(settings.getByRole('heading', { name: 'Appearance', exact: true })).toBeVisible();
 			await expect(settings.getByRole('heading', { name: 'Search results' })).toBeVisible();
@@ -5810,7 +5814,7 @@ suite('sessions browser component', () => {
 		const phone = choices.getByRole('button', { name: 'Phone' });
 		await expect(choices.getByRole('button')).toHaveCount(4);
 		await desktop.hover();
-		await expect(desktop.locator('.ash-icon-add')).toBeVisible();
+		await expect(desktop.locator('.ash-icon-add-large')).toBeVisible();
 		await canvas.screenshot({ path: info.outputPath('design-first-frame.png') });
 		const bounds = (await choices.boundingBox())!;
 		const viewport = (await canvas.boundingBox())!;
@@ -5894,7 +5898,7 @@ suite('sessions browser component', () => {
 		await expect(add).toBeHidden();
 		await expect(canvas.getByRole('button', { name: 'Ask Ash' })).toBeVisible();
 		await cards.first().hover();
-		await expect(cards.first().locator('.ash-icon-add')).toBeVisible();
+		await expect(cards.first().locator('.ash-icon-add-large')).toBeVisible();
 		const bounds = (await canvas.boundingBox())!;
 		const row = (await choices.boundingBox())!;
 		expect(row.x + row.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);
@@ -6956,7 +6960,7 @@ suite('sessions browser component', () => {
 		expect(await iconColor('Table')).toBe(await iconColor('Text'));
 		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true }).click();
 		const menu = page.locator('.ash-slides-view-menu');
-		const check = menu.getByRole('menuitemcheckbox', { name: 'One slide' }).locator('.ash-icon-check:visible');
+		const check = menu.getByRole('menuitemcheckbox', { name: 'One slide' }).locator('.ash-icon-check-large:visible');
 		const accent = await canvas.evaluate(element => getComputedStyle(element).getPropertyValue('--ash-accent-foreground').trim());
 		const checkColor = Color.Format.CSS.formatRGB(Color.fromHex(accent));
 		await expect(check).toHaveCSS('color', checkColor);
@@ -7933,7 +7937,7 @@ suite('sessions browser component', () => {
 		await expect(emptyFileEditor.getByRole('button', { name: 'New File', exact: true })).toBeVisible();
 		const search = emptyFileEditor.getByRole('textbox', { name: 'Search files', exact: true });
 		const searchField = emptyFileEditor.locator('.ash-empty-file-editor-search > .ash-input-box');
-		const searchIcon = searchField.locator('[data-ash-icon-id="search"]');
+		const searchIcon = searchField.locator('[data-ash-icon-id="search-large"]');
 		await expect(searchField).toHaveCSS('border-radius', '8px');
 		await expect(searchIcon).toBeVisible();
 		await expect(searchIcon).toHaveAttribute('aria-hidden', 'true');
@@ -7948,7 +7952,7 @@ suite('sessions browser component', () => {
 		await expect(pickerInput).toBeFocused();
 		await expect(pickerInput).toHaveValue('fixture');
 		const pickerField = picker.locator('.ash-quick-pick-input');
-		const pickerIcon = pickerField.locator('[data-ash-icon-id="search"]');
+		const pickerIcon = pickerField.locator('[data-ash-icon-id="search-large"]');
 		await expect(pickerIcon).toBeVisible();
 		await expect(pickerField).toHaveCSS('border-top-color', focusBorder);
 		expect(await pickerField.boundingBox()).toEqual(fieldBounds);
@@ -8837,7 +8841,7 @@ suite('sessions browser component', () => {
 			const menu = page.getByRole('menu');
 			for (const [icons, size] of [
 				[menu.locator('.ash-icon:not(.ash-submenu-indicator > .ash-icon)'), '20px'],
-				[menu.locator('.ash-submenu-indicator > .ash-icon'), '12px'],
+				[menu.locator('.ash-submenu-indicator > .ash-icon'), '16px'],
 			] as const) {
 				await expect(icons.first()).toBeVisible();
 				for (const icon of await icons.all()) {
@@ -9309,7 +9313,7 @@ suite('sessions browser component', () => {
 		const environmentMenu = page.locator('.ash-sessions-environment-menu');
 		const localEnvironment = environmentMenu.getByRole('menuitemradio', { name: chinese ? '此电脑' : 'This Computer', checked: true, exact: true });
 		const localLabel = localEnvironment.locator('.ash-button-label');
-		const localCheck = localEnvironment.locator('.ash-menu-trailing-slot [data-ash-icon-id="check"]');
+		const localCheck = localEnvironment.locator('.ash-menu-trailing-slot [data-ash-icon-id="check-large"]');
 		await expect(localEnvironment.locator('.ash-menu-leading-slot [data-ash-icon-id="local"]')).toBeVisible();
 		await expect(localCheck).toBeVisible();
 		const labelBounds = (await localLabel.boundingBox())!;

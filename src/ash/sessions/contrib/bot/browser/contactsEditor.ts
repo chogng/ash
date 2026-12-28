@@ -104,9 +104,9 @@ export class ContactsEditor extends EditorPane {
 		const space = localize('sessions.discussions.space', 'Discussion Space');
 		this.toolbar.setActions(this.directory.hidden ? [{
 			id: 'sessions.discussions.contacts', label: contactsTitle.value, tooltip: contactsTitle.value,
-			icon: Lxicon.chevronLeft, enabled: true, run: () => this.showDirectory(),
+			icon: Lxicon.chevronLeftLarge, enabled: true, run: () => this.showDirectory(),
 		}] : [{
-			id: 'sessions.discussions.new', label: create, tooltip: create, icon: Lxicon.add, enabled: true,
+			id: 'sessions.discussions.new', label: create, tooltip: create, icon: Lxicon.addLarge, enabled: true,
 			run: () => this.discussions.chooseParticipants(),
 		}, {
 			id: createUserBotAction.id, label: createUserBotAction.label.value, tooltip: createUserBotAction.label.value,

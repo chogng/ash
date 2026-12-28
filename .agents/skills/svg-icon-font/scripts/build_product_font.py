@@ -19,8 +19,6 @@ from collections import Counter
 ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "resources/icons"
 FACE_DIRECTORIES = ("ide", "agent-window")
-OPTICAL_DIRECTORIES = {size: f"agent-window/optical/{size}" for size in ("16", "32", "40")}
-ARTWORK_DIRECTORIES = (*FACE_DIRECTORIES, *OPTICAL_DIRECTORIES.values())
 MEDIA = ROOT / "src/ash/base/browser/ui/lxicons"
 SCRIPTS = Path(__file__).resolve().parent
 REQUIREMENTS = SCRIPTS.parent / "requirements.txt"
@@ -36,7 +34,7 @@ COLOR_GLYPHS = {
 
 
 def input_files(source):
-    artwork = [path for directory in ARTWORK_DIRECTORIES for path in sorted((source / directory).glob("*.svg"))]
+    artwork = [path for directory in FACE_DIRECTORIES for path in sorted((source / directory).glob("*.svg"))]
     return artwork + [source / name for name in (
         "font/manifest.json", "font/sessions.json", "agent-window/variable/sidebar/manifest.yaml", "agent-window/variable/sidebar/preview.html")]
 
@@ -134,22 +132,6 @@ def validate_layers(path, layers):
                 raise ValueError(f"{name}: font layers must preserve every outline point of the complete glyph")
 
 
-def optical_artwork(source, profile):
-    drawings = {size: {path.stem: path for path in (source / directory).glob("*.svg")}
-                for size, directory in OPTICAL_DIRECTORIES.items()}
-    # IDE artwork is opt-in. A glyph must have just one 16px source per window.
-    shared = set(profile.get("opticalSizes", {}).get("16", {}).get("shared", []))
-    if shared:
-        conflicts = shared & drawings["16"].keys()
-        if conflicts:
-            raise ValueError(f"Duplicate shared and Agent 16px artwork: {', '.join(sorted(conflicts))}")
-        drawings["16"].update({path.stem: path for path in (source / "ide").glob("*.svg") if path.stem in shared})
-        missing = shared - drawings["16"].keys()
-        if missing:
-            raise ValueError(f"Missing shared 16px artwork: {', '.join(sorted(missing))}")
-    return drawings
-
-
 def compile_fonts(source, media, typescript, out):
     from build_font import PAINT_ALIASES, UPM, build, make_glyph, normalize_svg
     from build_sessions_font import BASE_SIZE, build_sessions, merge_sessions
@@ -164,6 +146,8 @@ def compile_fonts(source, media, typescript, out):
         if icon_id not in codepoints:
             codepoints[icon_id] = f"{next_codepoint:04X}"
             next_codepoint += 1
+
+    native_widths = {}
 
     def face(window):
         nonlocal next_codepoint
@@ -213,7 +197,15 @@ def compile_fonts(source, media, typescript, out):
         for icon_source in sources:
             # Most imports are opaque foreground icons. Avoid expanding all their
             # strokes twice just to establish that they need no color table.
-            attributes = [dict(element.attrib) for element in ET.parse(icon_source).iter()]
+            root = ET.parse(icon_source).getroot()
+            if window == "agent-window":
+                size = int(root.attrib["viewBox"].split()[2])
+                if size != BASE_SIZE:
+                    # Keep the authored stroke and scale its weight gain to the font em.
+                    width = next((float(node.attrib["stroke-width"]) for node in root.iter() if "stroke-width" in node.attrib),
+                                 1 if any("stroke" in node.attrib for node in root.iter()) else 1.25)
+                    native_widths[icon_source.stem] = width * BASE_SIZE / size
+            attributes = [dict(element.attrib) for element in root.iter()]
             for values in attributes:
                 for declaration in values.pop("style", "").split(";"):
                     if declaration.strip():
@@ -238,9 +230,8 @@ def compile_fonts(source, media, typescript, out):
     # where Chromium would otherwise apply LCD subpixel text antialiasing.
     report = build(ide, out / "static", colors, paint_foreground=True)
     sessions_profile = source / "font/sessions.json"
-    optical_sources = optical_artwork(source, json.loads(sessions_profile.read_text()))
     sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors, layers=agent_layers,
-                              optical_sources=optical_sources)
+                              native_widths=native_widths)
 
     def sidebar_weights(size):
         destination = out / f"variable-{size}"
@@ -254,14 +245,14 @@ def compile_fonts(source, media, typescript, out):
         return font
 
     sessions_font = sidebar_weights(BASE_SIZE)
-    optical_fonts = [(size, mapping, None if size in sessions["nativeOnly"] else sidebar_weights(size))
+    optical_fonts = [(size, mapping, sidebar_weights(size))
                      for size, mapping in sessions["opticalSizes"].items()]
     coverage = merge_sessions(sessions_font, sessions["woff2"], codepoints, sessions["weightOffsets"], optical_fonts)
     validate_layers(report["woff2"], layers)
     validate_layers(sessions_font, layers)
     table.pop("svg", None)
     hashes = {directory: {path.stem: hashlib.sha256(path.read_text().strip().encode()).hexdigest()
-                          for path in sorted((source / directory).glob("*.svg"))} for directory in ARTWORK_DIRECTORIES}
+                          for path in sorted((source / directory).glob("*.svg"))} for directory in FACE_DIRECTORIES}
     table.update({"codepoints": codepoints, "color": {"16": colors, "20": agent_colors}, "layers": layers, "sources": hashes})
     write_manifest(manifest, table)
     media.mkdir(parents=True, exist_ok=True)

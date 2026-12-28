@@ -195,7 +195,7 @@ export class AutomationDialog extends Disposable {
 			const decrease = this._register(new Action('automations.decrease', localize('automations.decrease', 'Decrease'), '', true, () => step(-1)));
 			const increase = this._register(new Action('automations.increase', localize('automations.increase', 'Increase'), '', true, () => step(1)));
 			decrease.icon = Lxicon.remove;
-			increase.icon = Lxicon.add;
+			increase.icon = Lxicon.addLarge;
 			const box = this._register(new InputBox(field, {
 				type: 'number', presentation: 'field', ariaLabel: name,
 				leadingActions: [decrease], actions: [increase],

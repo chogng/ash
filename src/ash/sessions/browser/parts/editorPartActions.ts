@@ -46,7 +46,7 @@ export function registerHideEditorToolAction(
 		});
 	}));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
-		command: { id: hideToolId, title: localize2('sessions.layout.hideTool', 'Hide tool'), icon: Lxicon.close },
+		command: { id: hideToolId, title: localize2('sessions.layout.hideTool', 'Hide tool'), icon: Lxicon.closeLarge },
 		when: hideToolWhen, group: 'navigation', order: 3,
 	}));
 	return disposables;

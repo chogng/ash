@@ -66,7 +66,7 @@ export function filterViewPopover(store: DisposableStore, doc: Document, book: W
 		});
 		const remove = localize({ bundle: 'ash.artifacts', key: 'removeViewFilter' }, 'Remove filter');
 		controls.add(new Button(group, {
-			...defaultButtonStyles, label: remove, title: remove, size: 'small', icon: Lxicon.close, iconOnly: true,
+			...defaultButtonStyles, label: remove, title: remove, size: 'small', icon: Lxicon.closeLarge, iconOnly: true,
 			onClick: () => {
 				entries.delete(column);
 				row.remove();
@@ -79,7 +79,7 @@ export function filterViewPopover(store: DisposableStore, doc: Document, book: W
 	};
 	const addButton = store.add(new Button(body, {
 		...defaultButtonStyles, label: localize({ bundle: 'ash.artifacts', key: 'addViewFilter' }, 'Add filter'),
-		icon: Lxicon.add, size: 'small', onClick: () => add(),
+		icon: Lxicon.addLarge, size: 'small', onClick: () => add(),
 	}));
 	addButton.element.hidden = empty;
 	for (const filter of view?.filters ?? []) add(filter);

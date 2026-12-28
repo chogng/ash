@@ -6,15 +6,14 @@ import type { ChatCreationKind } from '../../../../services/sessions/common/sess
 import { getArtifactWorkspaceTitle } from '../../common/artifact/artifactWorkspaceTitle.js';
 import './artifactKindPresentation.css';
 
-// Both optical sizes use the creation kind as their icon ID.
 export const creationIcons: Record<ChatCreationKind, Icon> = {
-	docs: Lxicon.docs,
-	slides: Lxicon.slides,
-	design: Lxicon.design,
-	sheet: Lxicon.sheet,
-	whiteboard: Lxicon.whiteboard,
-	data: Lxicon.data,
-	motion: Lxicon.motion,
+	docs: Lxicon.docsLarge,
+	slides: Lxicon.slidesLarge,
+	design: Lxicon.designLarge,
+	sheet: Lxicon.sheetLarge,
+	whiteboard: Lxicon.whiteboardLarge,
+	data: Lxicon.dataLarge,
+	motion: Lxicon.motionLarge,
 };
 
 export function getArtifactTitle(kind: ChatCreationKind | 'project'): string {

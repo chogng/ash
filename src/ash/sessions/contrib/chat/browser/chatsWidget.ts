@@ -37,7 +37,7 @@ export class ChatsWidget extends Disposable implements ILibrarySectionWidget {
 		content.classList.add('ash-library-chats');
 		actions.classList.add('ash-catalog-tools');
 		this._register(new Button(actions, {
-			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.add,
+			...defaultButtonStyles, presentation: 'primary', icon: Lxicon.addLarge,
 			label: localize('sessions.library.chatNew', 'New'), ariaLabel: localize('sessions.library.newChat', 'New chat'),
 			onClick: () => void commands.executeCommand('sessions.newSession').catch(error => notifications.error(error)),
 		}));

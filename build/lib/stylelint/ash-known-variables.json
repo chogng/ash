@@ -903,6 +903,7 @@
 		"--ash-lxiconFontSize",
 		"--ash-lxiconFontSize-compact",
 		"--ash-lxiconFontSize-large",
+		"--ash-lxiconFontSize-micro",
 		"--ash-modalEditor-height",
 		"--ash-modalEditor-width",
 		"--ash-pane-titleHeight",

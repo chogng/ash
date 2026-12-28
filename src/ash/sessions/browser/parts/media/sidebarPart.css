@@ -30,9 +30,14 @@ html[data-window-material] .ash-sessions-window .ash-workbench-sidebar {
 	);
 }
 
-.ash-sessions-window .ash-sessions-list-section {
+.ash-sessions-window .ash-sidebar-group {
 	font-size: var(--ash-sessions-sidebar-heading-size);
 	font-weight: var(--ash-fontWeight-medium);
+}
+
+.ash-sessions-window .ash-sessions-list-project-row {
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-regular);
 }
 
 .ash-sessions-window

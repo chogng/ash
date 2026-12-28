@@ -18,6 +18,7 @@ test('theme CSS applies registered colors, sizes and scheme, masks missing color
 			assert.equal(computed.getPropertyValue('--ash-fontSize-body1'), '13px');
 			assert.equal(computed.getPropertyValue('--ash-fontWeight-semiBold'), '600');
 			assert.equal(computed.getPropertyValue('--ash-spacing-size80'), '8px');
+			assert.equal(computed.getPropertyValue('--ash-lxiconFontSize-micro'), '8px');
 			assert.equal(computed.getPropertyValue('--ash-lxiconFontSize-compact'), '12px');
 			assert.equal(computed.getPropertyValue('--ash-lxiconFontSize'), '16px');
 			assert.equal(computed.getPropertyValue('--ash-lxiconFontSize-large'), '18px');

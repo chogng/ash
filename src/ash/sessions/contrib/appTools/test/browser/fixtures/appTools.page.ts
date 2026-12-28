@@ -158,8 +158,9 @@ if (fixtureOptions.has('artifacts')) {
 	await saveArtifactSessionBinding(storage, { sessionId: 'session-2', threadId: 'follow-up', kind: 'docs', resource: URI.file('/notes.docx') });
 }
 if (fixtureOptions.has('leadingIcons')) document.body.classList.add('ash-workbench');
+const windowMode = fixtureOptions.has('chatMode') ? 'chat' : 'code';
 const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(id => createSession({
-	sessionId: `session-${id}`, title: id === 2 ? fixtureOptions.get('rootTitle') ?? 'Task 2' : `Task ${id}`, status: 'active', nextApprovalMode: 'manual',
+	windowMode, sessionId: `session-${id}`, title: id === 2 ? fixtureOptions.get('rootTitle') ?? 'Task 2' : `Task ${id}`, status: 'active', nextApprovalMode: 'manual',
 	management: fixtureOptions.has('working') && id === 1 ? { status: 'working', statusChangedAtUnixMs: 0 } : undefined,
 	source: id === 3 ? 'automation' : undefined,
 	chats: [
@@ -187,7 +188,7 @@ services.registerInstance(IQuickInputService, fixtureOptions.has('leadingIcons')
 services.registerInstance(IDialogService, resources.add(new DialogService()));
 services.registerInstance(ILogService, new NullLoggerService());
 const listProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
-resources.add(new TestSessionsList(container, 'Tasks', fixtureOptions.has('chatMode') ? 'chat' : 'code', management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, groups, storage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsViewService(listProjects, storage, services)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
+resources.add(new TestSessionsList(container, 'Tasks', windowMode, management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, groups, storage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsViewService(listProjects, storage, services)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
 services.registerInstance(ISessionsListModelService, listModel);
 services.registerInstance(ISecretStorageService, resources.add(new BaseSecretStorageService()));
 const platform = new URL(location.href).searchParams.get('os') ?? 'linux';

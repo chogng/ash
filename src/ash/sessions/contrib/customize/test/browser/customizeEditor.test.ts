@@ -123,13 +123,13 @@ suite('Customize page', () => {
 		await openInstalled(page, 'plugins');
 		const root = page.locator('.ash-customize');
 		const types = root.locator('.ash-segmented-control');
-		for (const [name, icon] of [['All', 'shape'], ['Plugins', 'plugins'], ['Skills', 'skill']] as const) {
+		for (const [name, icon] of [['All', 'shape'], ['Plugins', 'plugins'], ['Skills', 'skill-large']] as const) {
 			const glyph = types.getByRole('button', { name, exact: true }).locator('.ash-icon');
 			await expect(glyph).toHaveAttribute('data-ash-icon-id', icon);
 			await expect(glyph).toHaveCSS('width', '20px');
 		}
 		const localPlugin = root.getByRole('button', { name: 'Local productivity', exact: true });
-		await expect(localPlugin.locator('[data-ash-icon-id="extensions"]')).toHaveCSS('width', '28px');
+		await expect(localPlugin.locator('[data-ash-icon-id="extensions-large"]')).toHaveCSS('width', '28px');
 		const tabs = (await root.getByRole('tablist').boundingBox())!;
 		const filters = (await types.boundingBox())!;
 		expect(filters.x >= tabs.x + tabs.width || filters.y >= tabs.y + tabs.height).toBe(true);
@@ -147,7 +147,7 @@ suite('Customize page', () => {
 		await expect(types.getByRole('button')).toHaveText(['All', 'Plugins', 'Skills']);
 		await expect(types.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
 		await expect(names).toHaveText(['ChatGPT Web', 'GitHub', 'Linear', 'Standalone']);
-		const fallback = root.getByRole('button', { name: 'Standalone', exact: true }).locator('[data-ash-icon-id="skill"]');
+		const fallback = root.getByRole('button', { name: 'Standalone', exact: true }).locator('[data-ash-icon-id="skill-large"]');
 		await expect(fallback).toHaveCSS('width', '28px');
 		expect(await fallback.evaluate(icon => getComputedStyle(icon, '::before').fontVariationSettings)).toBe('"opsz" 28');
 		for (const name of ['GitHub', 'Standalone']) {
@@ -158,7 +158,7 @@ suite('Customize page', () => {
 		const recommended = page.getByRole('menuitemcheckbox', { name: 'Recommended' });
 		await expect(recommended).toBeChecked();
 		await expect(recommended.locator('.ash-menu-leading-slot')).toBeHidden();
-		await expect(recommended.locator('.ash-menu-trailing-slot [data-ash-icon-id="check"]')).toBeVisible();
+		await expect(recommended.locator('.ash-menu-trailing-slot [data-ash-icon-id="check-large"]')).toBeVisible();
 		await expect(page.getByRole('menuitemcheckbox', { name: /^Name:/ })).toHaveCount(0);
 		await page.getByRole('menuitemcheckbox', { name: 'Recently updated' }).click();
 		await expect(names.first()).toHaveText('Standalone');
@@ -1221,7 +1221,7 @@ suite('Customize page', () => {
 				await expect(slot).toHaveCSS('width', '28px');
 				await expect(skill.locator('.ash-customize-resource-icon')).toHaveCSS('visibility', 'hidden');
 				await expect(linear.locator('.ash-customize-resource-icon')).toHaveCSS('visibility', 'hidden');
-				await expect(chatGPT.locator('[data-ash-icon-id="extensions"]')).toBeVisible();
+				await expect(chatGPT.locator('[data-ash-icon-id="extensions-large"]')).toBeVisible();
 				bounds = await name.boundingBox();
 				await row.click();
 				await expect(root.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
@@ -1239,7 +1239,7 @@ suite('Customize page', () => {
 			}
 			if (result === 'navigate') {
 				await expect(grid.locator('img.ash-customize-resource-icon')).toHaveCount(3);
-				await expect(detail.locator('[data-ash-icon-id="extensions"]')).toBeVisible();
+				await expect(detail.locator('[data-ash-icon-id="extensions-32"]')).toBeVisible();
 				await expect(detail.locator('img')).toBeHidden();
 			} else {
 				await expect(detail.locator(result === 'success' ? 'img' : '.ash-icon')).toBeVisible();
@@ -1247,8 +1247,8 @@ suite('Customize page', () => {
 			await root.getByRole('button', { name: /^Back to / }).click();
 			const loaded = result === 'success' || result === 'navigate';
 			await expect(row.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="github"]')).toBeVisible();
-			await expect(linear.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="extensions"]')).toBeVisible();
-			await expect(skill.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="skill"]')).toBeVisible();
+			await expect(linear.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="extensions-large"]')).toBeVisible();
+			await expect(skill.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="skill-large"]')).toBeVisible();
 			expect(await name.boundingBox()).toEqual(bounds);
 		});
 	}
@@ -1419,7 +1419,7 @@ suite('Customize page', () => {
 		await expect(skillActions).toHaveCSS('opacity', '0');
 		await skillRow.hover();
 		await expect(skillActions).toHaveCSS('opacity', '1');
-		await expect(skillRow.locator(':scope > [data-ash-icon-id="skill"]')).toHaveCSS('width', '28px');
+		await expect(skillRow.locator(':scope > [data-ash-icon-id="skill-large"]')).toHaveCSS('width', '28px');
 		await expect(skills.getByRole('article')).toHaveCSS('border-width', '0px');
 		const size = await skillRow.boundingBox();
 		await skillRow.click();
@@ -1435,7 +1435,7 @@ suite('Customize page', () => {
 		const discover = root.getByRole('tabpanel', { name: 'Discover plugins' });
 		await expect(discover.locator('.ash-customize-row-name')).toHaveText(['ChatGPT Web', 'GitHub', 'Linear']);
 		await expect(discover).not.toContainText('1.0.0');
-		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'extensions'], ['ChatGPT Web', 'extensions']] as const) {
+		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'extensions-large'], ['ChatGPT Web', 'extensions-large']] as const) {
 			const row = discover.getByRole('button', { name, exact: true });
 			const glyph = row.locator(`:scope > [data-ash-icon-id="${icon}"]`);
 			await expect(glyph).toHaveCSS('width', '28px');
@@ -1448,7 +1448,7 @@ suite('Customize page', () => {
 			} else {
 				await expect(arrow).toHaveCount(0);
 				const install = toolbar.getByRole('button', { name: 'Install ' + name, exact: true });
-				await expect(install.locator('[data-ash-icon-id="add"]')).toBeVisible();
+				await expect(install.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
 			}
 		}
 		const rows = discover.locator('.ash-customize-row');
@@ -1761,7 +1761,7 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		await root.getByRole('button', { name: 'writing-guide', exact: true }).click();
 		await expect(root.locator('.ash-customize-resource-details')).toContainText('Loading resources');
-		await expect(root.locator('.extension-detail-icon [data-ash-icon-id="skill"]')).toBeVisible();
+		await expect(root.locator('.extension-detail-icon [data-ash-icon-id="skill-32"]')).toBeVisible();
 		await root.getByRole('button', { name: 'Back to Skills', exact: true }).click();
 		await root.getByRole('button', { name: 'research-notes', exact: true }).click();
 		await expect(root.locator('.ash-customize-resource-details')).toContainText('Reusable research instructions.');
@@ -1823,7 +1823,7 @@ suite('Customize page', () => {
 				const { width, height, color, fontFamily, fontWeight } = getComputedStyle(element);
 				return { id: element.getAttribute('data-ash-icon-id'), width, height, color, fontFamily, fontWeight };
 			});
-			const rowIcon = await iconStyle(skill.locator('[data-ash-icon-id="skill"]'));
+			const rowIcon = await iconStyle(skill.locator('[data-ash-icon-id="skill-large"]'));
 			await skill.click();
 			const detail = root.locator('.ash-customize-resource-details');
 			await expect(detail.getByRole('heading', { name: 'writing-guide', exact: true })).toHaveCSS(
@@ -1834,7 +1834,7 @@ suite('Customize page', () => {
 			await expect(detailIcon).toHaveCSS('width', '48px');
 			await expect(detailIcon).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await expect(detailIcon).toHaveText('');
-			expect(await iconStyle(detailIcon.locator('.ash-icon'))).toEqual(rowIcon);
+			expect(await iconStyle(detailIcon.locator('.ash-icon'))).toEqual({ ...rowIcon, id: 'skill-32', width: '32px', height: '32px' });
 			await expect(detail.getByRole('tab')).toHaveText(
 				chinese ? ['概览', '说明', '诊断'] : ['Overview', 'Instructions', 'Diagnostics'],
 			);
@@ -1905,7 +1905,7 @@ suite('Customize page', () => {
 		await expect(review).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(review).toHaveCSS('padding', '12px 52px 12px 12px');
 		await expect(review).toHaveCSS('gap', '12px');
-		const icon = review.locator('[data-ash-icon-id="skill"]');
+		const icon = review.locator('[data-ash-icon-id="skill-large"]');
 		await expect(icon).toHaveCSS('width', '28px');
 		await expect(icon).toHaveCSS('height', '28px');
 		const arrow = grid.getByRole('button', { name: 'Details for pr-review', exact: true });
@@ -2010,7 +2010,7 @@ suite('Customize page', () => {
 			.toBe(0);
 		const field = root.locator('.ash-toolbar-search-field');
 		const icon = field.locator('.ash-input-box-leading-icon');
-		await expect(icon).toHaveAttribute('data-ash-icon-id', 'search');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', 'search-large');
 		await expect(icon).toHaveAttribute('aria-hidden', 'true');
 		const iconBounds = (await icon.boundingBox())!;
 		const inputBounds = (await root.getByRole('searchbox').boundingBox())!;
@@ -2404,7 +2404,7 @@ suite('Customize page', () => {
 				name: chinese ? '安装 Data explorer' : 'Install Data explorer',
 				exact: true,
 			});
-			await expect(install.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+			await expect(install.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
 			const details = root.getByRole('button', { name: 'Data explorer', exact: true });
 			const actions = root.getByRole('toolbar', { name: 'Data explorer', exact: true });
 			await expect(actions).toHaveCSS('opacity', '0');
@@ -2489,7 +2489,7 @@ suite('Customize page', () => {
 		await install.click();
 		await expect(root.getByRole('status')).toContainText('Synthetic installation failure');
 		await expect(install).toBeEnabled();
-		await expect(install.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(install.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
 		await expect(install).toBeFocused();
 		await expect(page.locator('.ash-notification')).toHaveCount(0);
 	});
@@ -2567,7 +2567,7 @@ suite('Customize page', () => {
 		await page.screenshot({ path: browser.info.outputPath('customize-zh-cn.png') });
 		const add = root.getByRole('button', { name: '添加', exact: true });
 		await expect(add.locator('.ash-icon-label-container')).toBeVisible();
-		await expect(add.locator('[data-ash-icon-id="add"]')).toHaveCount(0);
+		await expect(add.locator('[data-ash-icon-id="add-large"]')).toHaveCount(0);
 		const indicator = add.locator('.ash-dropdown-menu-indicator [data-ash-icon-id="chevron-down-compact"]');
 		await expect(indicator).toBeVisible();
 		await expect(indicator).toHaveCSS('font-size', '12px');

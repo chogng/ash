@@ -66,36 +66,30 @@ suite('appTools browser component', () => {
 			await page.goto(`/appTools.html?leadingIcons&nested&artifacts&locale=en${mode === 'Chat' ? '&chatMode' : ''}`);
 			const list = page.locator('.ash-sessions-list');
 			await list.evaluate(node => { node.style.inlineSize = '260px'; });
-			const start = (await list.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
-			for (const [name, icon, detail] of [['Task 1', 'sheet'], ['Task 2', 'git-branch'], ['Follow-up', 'fork', 'docs']]) {
+			const start = (await list.locator('[data-item="session:session-1"] .ash-sessions-list-label').boundingBox())!.x;
+			for (const [name, icon] of [['Task 1', 'sheet-large'], ['Task 2', 'chevron-down'], ['Follow-up', 'docs-large']] as const) {
 				const button = page.getByRole('button', { name, exact: true });
 				const row = list.locator('.ash-sessions-list-row').filter({ has: button });
 				const title = button.locator('.ash-sessions-list-label');
 				const trailing = row.locator('.ash-sessions-list-trailing');
-				const status = trailing.locator('.ash-sessions-list-status:not(.ash-sessions-list-secondary)');
-				const secondary = trailing.locator('.ash-sessions-list-secondary');
-				await expect(status).toHaveCSS('opacity', '1');
-				await expect(status.locator('[data-ash-icon-id]')).toHaveAttribute('data-ash-icon-id', icon);
+				const branch = name === 'Task 2';
+				const indicator = trailing.locator(branch ? '.ash-sessions-list-branch-toggle' : '.ash-sessions-list-status');
+				await expect(indicator).toHaveCSS('opacity', '1');
+				await expect(indicator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', icon);
+				await expect(indicator.locator('.ash-icon')).toHaveCSS('font-size', branch ? '16px' : '20px');
 				await expect(button.locator('[data-ash-icon-id]')).toHaveCount(0);
 				const left = (await title.boundingBox())!.x;
 				expect(left).toBeCloseTo(start + (name === 'Follow-up' ? 12 : 0), 0);
-				const bounds = (await status.boundingBox())!;
+				const bounds = (await indicator.boundingBox())!;
 				const group = (await trailing.boundingBox())!;
-				expect(group.x + group.width).toBeCloseTo(bounds.x + bounds.width, 0);
-				expect(group.width).toBeCloseTo(bounds.width * (detail ? 2 : 1), 0);
-				if (detail) {
-					await expect(secondary.locator('[data-ash-icon-id]')).toHaveAttribute('data-ash-icon-id', detail);
-					await expect(secondary).toHaveCSS('opacity', '1');
-				}
+				expect(group.width).toBeCloseTo(bounds.width * (branch ? 2 : 1), 0);
 				await button.hover();
-				await expect(status).toHaveCSS('opacity', '0');
-				if (detail) {
-					await expect(secondary).toHaveCSS('opacity', '1');
-					expect((await secondary.boundingBox())!.x).toBeCloseTo(group.x, 0);
-				}
+				await expect(indicator).toHaveCSS('opacity', branch ? '1' : '0');
 				await expect(row.locator('.ash-sessions-list-actions button')).toHaveCount(1);
-				const more = (await row.getByRole('button', { name: 'More actions', exact: true }).boundingBox())!;
-				expect(bounds.x + bounds.width / 2).toBeCloseTo(more.x + more.width / 2, 0);
+				const moreButton = row.getByRole('button', { name: 'More actions', exact: true });
+				await expect(moreButton.locator('.ash-icon:visible')).toHaveAttribute('data-ash-icon-id', 'ellipsis-large');
+				const more = (await moreButton.boundingBox())!;
+				expect(bounds.x + (branch ? bounds.width : 0)).toBeCloseTo(more.x, 0);
 				expect(bounds.y + bounds.height / 2).toBeCloseTo(more.y + more.height / 2, 0);
 				expect((await title.boundingBox())!.x).toBeCloseTo(left, 0);
 			}
@@ -128,7 +122,7 @@ suite('appTools browser component', () => {
 			await expect(toolbar).toHaveCSS('opacity', '0');
 			const trailing = row.locator('.ash-sessions-list-trailing');
 			await expect(trailing).toHaveCSS('display', 'grid');
-			await expect(secondary.locator('[data-ash-icon-id="sheet"]')).toHaveCount(1);
+			await expect(secondary.locator('[data-ash-icon-id="sheet-large"]')).toHaveCount(1);
 			await expect(secondary).toHaveCSS('opacity', '1');
 			await expect(secondary).toHaveCSS('pointer-events', 'none');
 			await expect(secondary).toHaveJSProperty('inert', true);

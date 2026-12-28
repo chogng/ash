@@ -837,14 +837,14 @@ test('Changes editor places dropdown checks after the labels and exposes review 
 	const selectedScope = scopes.getByRole('menuitemcheckbox', { name: '全部更改', checked: true });
 	const otherScope = scopes.getByRole('menuitemcheckbox', { name: '选择回合更改', checked: false });
 	const assertTrailingCheck = async (row: typeof selectedScope) => {
-		const check = row.locator('[data-ash-icon-id="check"]');
+		const check = row.locator('[data-ash-icon-id="check-large"]');
 		await expect(check).toBeVisible();
 		await expect(row.locator('.ash-menu-leading-slot')).toBeHidden();
 		const [labelBounds, checkBounds] = await Promise.all([row.locator('.ash-button-label').boundingBox(), check.boundingBox()]);
 		expect(labelBounds!.x + labelBounds!.width).toBeLessThanOrEqual(checkBounds!.x);
 	};
 	await assertTrailingCheck(selectedScope);
-	await expect(otherScope.locator('[data-ash-icon-id="check"]')).toBeHidden();
+	await expect(otherScope.locator('[data-ash-icon-id="check-large"]')).toBeHidden();
 	await page.keyboard.press('Escape');
 	await expect(scope).toBeFocused();
 	const moreActions = editor.locator('.ash-editor-title-actions').getByRole('button', { name: '更多操作', exact: true });

@@ -2,6 +2,7 @@ import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { SubmenuAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { getWindowIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IMenu } from '../../../../platform/actions/common/actions.js';
@@ -34,7 +35,7 @@ export class EditorAddTabControl extends Disposable {
 			const hasEntries = menuEntries().length > 0;
 			if (visible === hasEntries) return;
 			visible = hasEntries;
-			toolbar.setActions(visible ? [new SubmenuAction('workbench.editor.addTab', label, [], Lxicon.add)] : []);
+			toolbar.setActions(visible ? [new SubmenuAction('workbench.editor.addTab', label, [], getWindowIcon(this.element.ownerDocument, Lxicon.add, Lxicon.addLarge))] : []);
 		};
 		this._register(menu.onDidChange(render));
 		render();

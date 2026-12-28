@@ -15,7 +15,7 @@ Sources: [Lxicon definitions](../../../../src/ash/base/common/lxicons.ts), [desi
 
 ## Introduction
 
-Use an icon with a clear meaning and an accessible name. Choose the base or compact glyph for its context, not an arbitrary size.
+Use an icon with a clear meaning and an accessible name. Choose its size according to its role in the window.
 
 ## Choose a recognizable symbol
 
@@ -27,7 +27,7 @@ Reuse established product icons for familiar actions and states. Do not select a
 
 Keep an icon visually associated with the text it qualifies. Avoid making a decorative glyph compete with a primary label or appear to be a separate action.
 
-Use [size guidance](size.design.md) for base and compact glyphs. The glyph's visual size does not define the control's hit target.
+Follow the [size guidance](size.design.md) to keep the control easy to activate when the glyph is small.
 
 ## Preserve accessibility
 

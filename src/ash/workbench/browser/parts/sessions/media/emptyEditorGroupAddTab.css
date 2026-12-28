@@ -63,6 +63,10 @@
 }
 
 .ash-add-tab-submenu-indicator {
+	--ash-icon-font-size: var(
+		--ash-menu-submenu-icon-size,
+		var(--ash-lxiconFontSize-compact)
+	);
 	position: absolute;
 	inset-block: 0;
 	inset-inline-end: var(--ash-spacing-size80);

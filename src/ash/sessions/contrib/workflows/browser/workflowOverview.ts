@@ -177,10 +177,10 @@ export class WorkflowOverview extends ViewPane {
 				this.body.append(row);
 			}
 			if (paused) this.body.append(h(document, 'p', {}, localize('workflow.skipping', 'Dispatch paused. Scheduled deliveries are skipped and follow-ups wait until dispatch resumes.')));
-			else button(this.body, 'schedule', { label: localize('workflow.addSchedule', 'Add schedule'), icon: Lxicon.add, size: 'small' }, () => this.actions.schedule(record));
+			else button(this.body, 'schedule', { label: localize('workflow.addSchedule', 'Add schedule'), icon: Lxicon.addLarge, size: 'small' }, () => this.actions.schedule(record));
 		}
 		if (backend) {
-			button(this.body, 'dispatch', { enabled: !paused, label: localize('workflow.route', 'Dispatch task'), icon: Lxicon.add, size: 'small', presentation: 'secondary' }, () => this.actions.dispatch(record));
+			button(this.body, 'dispatch', { enabled: !paused, label: localize('workflow.route', 'Dispatch task'), icon: Lxicon.addLarge, size: 'small', presentation: 'secondary' }, () => this.actions.dispatch(record));
 			if (activity && (activity.pending.length || activity.proposals.length)) {
 				const section = h(document, 'section', {}, h(document, 'h3', {}, localize('workflow.suggestions', 'Awaiting confirmation')));
 				for (const item of [...activity.pending, ...activity.proposals]) {
@@ -200,7 +200,7 @@ export class WorkflowOverview extends ViewPane {
 			const heading = h(document, 'div', { className: 'ash-workflow-heading' }, h(document, 'h3', {}, localize('workflow.followUps', 'Follow-ups')));
 			this.body.append(heading);
 			button(heading, 'addStep', {
-				label: localize('workflow.addStep', 'Add follow-up'), icon: Lxicon.add, size: 'small', presentation: 'secondary',
+				label: localize('workflow.addStep', 'Add follow-up'), icon: Lxicon.addLarge, size: 'small', presentation: 'secondary',
 				enabled: !paused && tasks.some(canAccept),
 			}, () => this.actions.addStep(record, tasks));
 			for (const [index, step] of steps.entries()) {
@@ -249,7 +249,7 @@ export class WorkflowOverview extends ViewPane {
 				if (step.target) button(controls, 'target' + step.stepId, { label: localize('workflow.source', 'Open task'), size: 'small' }, () => this.actions.openTask(step.target!));
 				else if (step.status !== 'dispatching' && step.status !== 'merging') {
 					const cancel = localize('workflow.cancelStep', 'Cancel follow-up');
-					button(controls, 'cancel' + step.stepId, { label: cancel, title: cancel, icon: Lxicon.close, iconOnly: true, size: 'small' }, () => this.actions.decide(record, step, name, true));
+					button(controls, 'cancel' + step.stepId, { label: cancel, title: cancel, icon: Lxicon.closeLarge, iconOnly: true, size: 'small' }, () => this.actions.decide(record, step, name, true));
 				}
 				this.body.append(row);
 			}
@@ -273,10 +273,10 @@ export class WorkflowOverview extends ViewPane {
 				text.append(h(document, 'p', {}, detail));
 				if (backend && !paused && target.type === 'session' && !unavailable) {
 					const follow = localize('workflow.follow', 'Continue {0}', title);
-					button(row, 'append' + key, { label: follow, title: follow, icon: Lxicon.add, iconOnly: true }, () => this.actions.dispatch(record, undefined, target));
+					button(row, 'append' + key, { label: follow, title: follow, icon: Lxicon.addLarge, iconOnly: true }, () => this.actions.dispatch(record, undefined, target));
 				}
 				const remove = localize('workflow.unlink', 'Unlink {0}', title);
-				button(row, 'unlink' + key, { label: remove, title: remove, icon: Lxicon.close, iconOnly: true, size: 'small' }, () => this.actions.unlink(record, target));
+				button(row, 'unlink' + key, { label: remove, title: remove, icon: Lxicon.closeLarge, iconOnly: true, size: 'small' }, () => this.actions.unlink(record, target));
 				section.append(row);
 			}
 		}

@@ -11,7 +11,7 @@ export class SessionsSearchBox extends InputBox {
 		super(container, {
 			inputBoxStyles: defaultInputBoxStyles,
 			type: 'search',
-			...searchBoxOptions(variant),
+			...searchBoxOptions(container.ownerDocument, variant),
 			ariaLabel: label,
 			placeholder: label,
 			...options,

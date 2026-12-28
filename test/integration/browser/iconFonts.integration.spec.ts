@@ -323,12 +323,12 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 		await expect(ide).toHaveCSS('font-family', '"Ash UI Icons"');
 		await expect(ide).toHaveCSS('font-weight', '400');
 		expect(fonts.some(url => url.includes('lxicon-variable'))).toBe(true);
-		// The search glyph used to fall back to the original 1px face. Render its
-		// actual character in both faces to prove that Sessions now owns its outline.
-		const search = agents.locator('span[data-ash-icon-id="search"]').first();
+		// Verify the 20px navigation drawing, then compare the native 16px drawings in both fonts.
+		const { codepoints } = JSON.parse(readFileSync(new URL('../../../resources/icons/font/manifest.json', import.meta.url), 'utf8'));
+		const search = agents.locator('span[data-ash-icon-id="search-large"]').first();
 		await expect(search).toBeVisible();
-		const ratio = await search.evaluate(async element => {
-			const character = element.getAttribute('data-ash-icon-character')!;
+		await expect(search).toHaveAttribute('data-ash-icon-character', String.fromCodePoint(parseInt(codepoints['search-large'], 16)));
+		const ratio = await agents.evaluate(async character => {
 			await document.fonts.load('400 16px "Ash UI Variable"', character);
 			await document.fonts.load('400 16px "Ash UI Icons"', character);
 			const canvas = document.createElement('canvas');
@@ -347,7 +347,7 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 				return alpha;
 			};
 			return ink('400 16px "Ash UI Variable"') / ink('400 16px "Ash UI Icons"');
-		});
+		}, String.fromCodePoint(parseInt(codepoints.search, 16)));
 		expect(ratio).toBeGreaterThan(1.18);
 		expect(ratio).toBeLessThan(1.35);
 		const account = agents.locator('span[data-ash-icon-id="account"]').first();

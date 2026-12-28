@@ -88,7 +88,7 @@ registerAction2(class AddSymphonyProject extends Action2 {
 	constructor() {
 		super({
 			id: SymphonyProjectCommands.add, title: localize2('symphony.addProject', 'Add project'), category: title,
-			icon: Lxicon.add, f1: true, precondition: InSymphonyContext,
+			icon: Lxicon.addLarge, f1: true, precondition: InSymphonyContext,
 			menu: { id: Menus.SymphonyProjectsToolbar, group: 'navigation', order: 2, when: SymphonyCanManageScopeContext.isEqualTo(true) },
 		});
 	}
@@ -134,7 +134,7 @@ for (const [order, label, index] of [
 }
 
 MenusRegistry.appendMenuItem(Menus.SymphonyProjectRowToolbar, {
-	submenu: Menus.SymphonyProjectContext, title: localize2('symphony.moreProjectActions', 'More project actions'), icon: Lxicon.ellipsis,
+	submenu: Menus.SymphonyProjectContext, title: localize2('symphony.moreProjectActions', 'More project actions'), icon: Lxicon.ellipsisLarge,
 	group: 'navigation', order: 2, when: InSymphonyContext,
 });
 

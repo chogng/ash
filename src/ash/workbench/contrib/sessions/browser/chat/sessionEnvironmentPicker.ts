@@ -426,7 +426,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		}, { kind: ActionListItemKind.Separator, label: '' }, {
 			kind: ActionListItemKind.Action, id: 'newEnvironment', label: localize('sessions.environment.newEnvironment', 'New Environment'),
 			detail: localize('sessions.environment.newEnvironmentHelp', 'Save a reusable environment for this session.'),
-			group: { title: '', icon: Lxicon.add },
+			group: { title: '', icon: Lxicon.addLarge },
 			item: openNewEnvironment,
 		});
 		return items;

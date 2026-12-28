@@ -514,13 +514,13 @@ export class CustomizeWidget extends Disposable {
 		this.list.setItems(items.map(item => {
 			const target = item.installTarget;
 			return {
-				id: item.id, icon: item.icon ?? this.section?.icon ?? Lxicon.extensions, loadIcon: item.loadIcon, name: item.name,
+				id: item.id, icon: item.icon ?? this.section?.icon ?? Lxicon.extensionsLarge, loadIcon: item.loadIcon, name: item.name,
 				description: itemDescription(item), metadata: item.metadata, verified: item.verified,
 				open: () => { void this.run(() => this.showItemDetails(item)); },
 				action: target && {
 					id: target.update ? 'customize.updateResource' : 'customize.installResource',
 					actionViewItemProvider: target.update ? undefined : installActionViewItem,
-					icon: target.update ? Lxicon.sync : Lxicon.add,
+					icon: target.update ? Lxicon.sync : Lxicon.addLarge,
 					label: target.update
 						? localize('customize.updateResource', 'Update {0} to {1}', item.name, target.version)
 						: localize('customize.installResource', 'Install {0}', item.name),
@@ -583,7 +583,7 @@ export class CustomizeWidget extends Disposable {
 			get help() { return localize('customize.resourceDetailHelp', 'Use Tab to reach the tabs and Left or Right Arrow to move between them. Press Space on the switch to change the selected resource. Additional information moves below the content in a narrow window. Use the Back button above the details to return to the resource list and restore your focus.'); },
 			getHint: () => this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize),
 			sessionId: this.sessions.getActiveConversation()?.sessionId,
-			fallbackIcon: item && (item.icon ?? this.section?.icon ?? Lxicon.extensions),
+			fallbackIcon: item && (item.icon ?? this.section?.icon ?? Lxicon.extensionsLarge),
 			catalog: item?.packageId ? {
 				title: item.name,
 				get description() { return itemDescription(item); },

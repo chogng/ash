@@ -232,9 +232,9 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 			action('edit', localize('sessions.shortcuts.edit', 'Edit'), Lxicon.edit,
 				localize('sessions.shortcuts.editLabel', 'Edit shortcut for {0}, {1}', title, label));
 			if (binding) {
-				action('add', localize('sessions.shortcuts.add', 'Add Keybinding'), Lxicon.add);
+				action('add', localize('sessions.shortcuts.add', 'Add Keybinding'), Lxicon.addLarge);
 				menu.push({
-					id: 'shortcuts.same', label: localize('sessions.shortcuts.same', 'Show Same Keybindings'), icon: Lxicon.search, tooltip: '', enabled: true,
+					id: 'shortcuts.same', label: localize('sessions.shortcuts.same', 'Show Same Keybindings'), icon: Lxicon.searchLarge, tooltip: '', enabled: true,
 					run: () => this.showSame(binding),
 				}, new Separator());
 			}

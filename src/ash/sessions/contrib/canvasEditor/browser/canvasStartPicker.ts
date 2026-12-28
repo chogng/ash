@@ -27,7 +27,7 @@ export class CanvasStartPicker<T extends { label: ILocalizedString; description?
 			}));
 			if (preset.description) { button.element.setAttribute('aria-description', preset.description); }
 			const card = h(doc, 'span', { className: 'ash-canvas-start-preview', attributes: { 'aria-hidden': 'true' } });
-			const add = appendIcon(Lxicon.add, card);
+			const add = appendIcon(Lxicon.addLarge, card);
 			button.element.prepend(card);
 			return { button, card, add, preset };
 		});

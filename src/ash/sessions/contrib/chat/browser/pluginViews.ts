@@ -158,7 +158,7 @@ export class PluginViews extends Disposable {
 				store.add(CommandsRegistry.register(spec.id, (_accessor, source) => {
 					if (registration.value && this.mode.get() === 'chat') this.views.showCustomView(spec.id, source === pointerNavigation ? pointerNavigation : undefined);
 				}));
-				const icon = getRegisteredIcon(spec.icon, this.layout.mainContainer.ownerDocument) ?? Lxicon.extensions;
+				const icon = getRegisteredIcon(spec.icon, this.layout.mainContainer.ownerDocument) ?? Lxicon.extensionsLarge;
 				store.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 					command: { id: spec.id, title: spec.owner.title, icon, tags: spec.tags, toggled: ContextKeyExpr.equals(activeKey, spec.id) },
 					group: 'navigation', order: 46, when: AgentWindowModeContext.isEqualTo('chat'),

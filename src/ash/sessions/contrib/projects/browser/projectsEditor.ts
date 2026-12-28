@@ -606,7 +606,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			this.button(heading, {
 				label: editLabel,
 				title: editLabel,
-				icon: description ? Lxicon.edit : Lxicon.add,
+				icon: description ? Lxicon.edit : Lxicon.addLarge,
 				iconOnly: true,
 				enabled: !!edit,
 				onClick: edit,

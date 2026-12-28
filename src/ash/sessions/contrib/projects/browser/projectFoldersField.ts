@@ -172,7 +172,7 @@ export function createProjectFoldersField(
 				...defaultButtonStyles,
 				label,
 				title: label,
-				icon: Lxicon.close,
+				icon: Lxicon.closeLarge,
 				iconOnly: true,
 				presentation: 'secondary',
 				onClick: () => {

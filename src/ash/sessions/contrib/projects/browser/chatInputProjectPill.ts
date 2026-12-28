@@ -23,7 +23,7 @@ export class ChatInputProjectPill extends Disposable {
 		}));
 		this.remove.element.classList.add(chatPillButtonClassName, 'ash-chat-input-project-pill-remove');
 		this.remove.element.hidden = true;
-		appendIcon(Lxicon.close, this.remove.element);
+		appendIcon(Lxicon.closeLarge, this.remove.element);
 	}
 
 	update(appearance: ProjectAppearance | undefined, enabled: boolean): void {

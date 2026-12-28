@@ -1,4 +1,4 @@
-# Agent Window icons at 20px
+# Agent Window icons
 
 ## Design language
 
@@ -10,7 +10,7 @@ Use the six Library menu icons below as the visual reference for new and revised
 
 Start with what people expect to happen. Pick the object, gesture, or relationship that best distinguishes the action from its neighbors. Leave the finer details to the label.
 
-![Overlapping pages](../../../../resources/icons/agent-window/copy.svg) **Duplicate** and ![Interlocking links](../../../../resources/icons/agent-window/link.svg) **Copy link** both involve copying. The icons show what each action gives someone. Two overlapping pages suggest a second item, while a chain suggests a connection to the original.
+![Overlapping pages](../../../../resources/icons/agent-window/copy-large.svg) **Duplicate** and ![Interlocking links](../../../../resources/icons/agent-window/link.svg) **Copy link** both involve copying. The icons show what each action gives someone. Two overlapping pages suggest a second item, while a chain suggests a connection to the original.
 
 ### Give simple shapes a human quality
 
@@ -26,10 +26,21 @@ Give actions of equal importance equal visual weight. Leave enough open space fo
 
 ## Drawing
 
-- Draw in `resources/icons/agent-window/` with `viewBox="0 0 20 20"`. Do not scale IDE artwork, offset the canvas, or use `transform`.
+- Use a 20px canvas for standard icons. Dedicated drawings may use an 8, 12, 16, 32 or 40px square viewBox. Draw directly at the intended size with origin (0, 0) and no transforms.
 - Use a uniform stroke with round caps and joins. Standard artwork uses `stroke-width="1.25"`. Keep corners small enough to preserve the straight sides of a box.
 - Measure the visible outline including the stroke. Most icons span 14–16px. Simple marks such as Add and Close typically span 12–14px.
-- Start with the 20px master. Add a dedicated drawing only when the automatic result needs optical correction. Use the same filename in `resources/icons/agent-window/optical/16/`, `optical/32/` or `optical/40/` and draw at the target size. Each variant inherits the master’s codepoint and retains its own stroke width.
+- Follow the [artwork naming rule](../SKILL.md#图稿). For example, `slides-40.svg` generates `Lxicon.slides40` for a creation card. Its toolbar uses `Lxicon.slidesLarge`. A dedicated drawing retains its own proportions and stroke at regular weight.
+
+## Chevron artwork
+
+Choose the [size token for the control's role](../../../../.github/instructions/design-tokens.instructions.md#lxicon-size--icon-font-size) and the corresponding named glyph. CSS controls the rendered size. Changing it keeps the selected SVG. The same naming pattern applies to all four directions.
+
+| Size | Right arrow | Regular stroke |
+| --- | --- | --- |
+| 8px | `Lxicon.chevronRightMicro` | 1px |
+| 12px | `Lxicon.chevronRightCompact` | 1.25px |
+| 16px | `Lxicon.chevronRight` | 1.25px |
+| 20px | `Lxicon.chevronRightLarge` | 1.25px |
 
 ## Font configuration
 
@@ -43,9 +54,8 @@ Use [sessions.json](../../../../resources/icons/font/sessions.json) for the foll
 | --- | --- |
 | Preserve brand artwork | List brand IDs in `fixedBrands`. |
 | Adjust stroke width by optical size | Under `opticalSizes`, `strokeWidth` defaults to 1.25 CSS px. The 24px size uses 1.5 CSS px. |
-| Add a size for dedicated artwork only | Set `nativeOnly` to preserve size selection for other icons. `strokeWidth` controls how much weight the dedicated artwork gains. |
-| Substitute artwork at a given size | Use `centerlines` for redrawn strokes, `filledPaths` for solid contours and cutouts, and `aliases` to reuse compact glyphs. |
-| Share a 16px SVG with the IDE | List its ID in `opticalSizes.16.shared` to use `resources/icons/ide/<id>.svg`. Provide the matching 20px master and leave the ID out of `agent-window/optical/16/`. |
+| Substitute artwork at a given size | Use `centerlines` for redrawn strokes and `filledPaths` for solid contours and cutouts. |
+| Share a 16px SVG with the IDE | List its ID in `opticalSizes.16.shared` to use `resources/icons/ide/<id>.svg`. Provide the matching 20px master. |
 | Handle strokes drawn as filled paths | Identify paths in `outlinedFills` and record their original stroke widths in `sourceWidths`. |
 | Correct inset strokes inside masks | `insetStrokes` |
 | Convert solid shapes to outlines | `outlineShapes` |

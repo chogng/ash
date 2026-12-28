@@ -71,7 +71,7 @@ export function scheduledTaskMenu(plan: IAutomationDescriptor, automations: IAut
 			enabled: canUpdate && !options.pending.has('edit:' + id), run: () => edit(false),
 		},
 		{
-			id: 'scheduled.duplicate', label: localize('automations.duplicate', 'Duplicate'), tooltip: '', icon: Lxicon.copy,
+			id: 'scheduled.duplicate', label: localize('automations.duplicate', 'Duplicate'), tooltip: '', icon: Lxicon.copyLarge,
 			enabled: idle && automations.canCreateAutomation(plan.target.providerId) && !options.pending.has('duplicate:' + id),
 			run: () => edit(true),
 		},

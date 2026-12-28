@@ -83,7 +83,7 @@ for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
 	MenusRegistry.appendMenuItem(menu, {
 		submenu: Menus.NewArtifact,
 		title: localize2('sessions.artifacts.new', 'New artifact'),
-		icon: Lxicon.add,
+		icon: Lxicon.addLarge,
 		group: 'navigation',
 		when: ActivityBarItemContext.isEqualTo(openLibraryCommand),
 	});

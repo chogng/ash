@@ -7,7 +7,7 @@ suite('Sessions list rendering', () => {
 	const browser = useBrowserTests();
 
 	for (const mode of ['Chat', 'Code']) {
-		test(`${mode} toggles indented conversations with a compact chevron on the parent`, async () => {
+		test(`${mode} toggles indented conversations with a 16px chevron on the parent`, async () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&sideThreads&sessionMode=${mode.toLowerCase()}&locale=en`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -19,7 +19,8 @@ suite('Sessions list rendering', () => {
 			const children = tree.locator('.ash-tree-row:has([data-thread-depth])');
 			await expect(children).toHaveCount(2);
 			await expect(children.locator('.ash-tree-indent-guide:visible, .ash-tree-twistie:visible, .ash-sessions-list-branch-toggle:visible')).toHaveCount(0);
-			await expect(toggle.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
+			await expect(toggle.locator('[data-ash-icon-id="chevron-down"]')).toBeVisible();
+			await expect(toggle.locator('.ash-icon')).toHaveCSS('font-size', '16px');
 			const parentTitle = parent.locator('.ash-sessions-list-label');
 			const childTitle = children.first().locator('.ash-sessions-list-label');
 			expect((await childTitle.boundingBox())!.x).toBeGreaterThan((await parentTitle.boundingBox())!.x);
@@ -29,7 +30,8 @@ suite('Sessions list rendering', () => {
 			await toggle.click();
 			await expect(children).toHaveCount(1);
 			await expect(title).toHaveAttribute('aria-expanded', 'false');
-			await expect(toggle.locator('[data-ash-icon-id="chevron-right-compact"]')).toBeVisible();
+			await expect(toggle.locator('[data-ash-icon-id="chevron-right"]')).toBeVisible();
+			await expect(toggle.locator('.ash-icon')).toHaveCSS('font-size', '16px');
 			await toggle.click();
 			await expect(children).toHaveCount(2);
 			await expect(title).toHaveAttribute('aria-expanded', 'true');
@@ -108,8 +110,8 @@ suite('Sessions list rendering', () => {
 			const start = (await tree.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
 			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
 			expect(childStart).toBeGreaterThan(start);
-			expect((await project.locator('.ash-sessions-list-appearance-icon').boundingBox())!.x).toBeCloseTo(start, 0);
-			const icon = (await page.locator('.ash-sessions-activity-content [data-ash-icon-id="add"]:visible').first().boundingBox())!;
+			expect((await project.locator('.ash-sessions-list-appearance-icon').boundingBox())!.x).toBeCloseTo(start - 2, 0);
+			const icon = (await page.locator('.ash-sessions-activity-content [data-ash-icon-id="add-large"]:visible').first().boundingBox())!;
 			const guideCenter = await tree.locator('.ash-tree-indent-guide:visible').evaluate(guide =>
 				guide.getBoundingClientRect().left + parseFloat(getComputedStyle(guide).borderLeftWidth) / 2);
 			expect(guideCenter).toBeCloseTo(icon.x + icon.width / 2, 0);

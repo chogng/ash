@@ -25,7 +25,7 @@ export class SchedulePicker extends Disposable {
 		super();
 		const document = parent.ownerDocument;
 		const choose = this._register(new Action('automations.chooseValue', localize('automations.chooseValue', 'Choose {0}', label), '', true, () => toggle()));
-		choose.icon = type === 'time' ? Lxicon.clockface : Lxicon.calendar;
+		choose.icon = type === 'time' ? Lxicon.clockface : Lxicon.calendarLarge;
 		// Chromium renders native date segments in the host language even when the app sets lang.
 		const placeholder = type === 'date' ? localize('automations.dateFormat', 'MM/DD/YYYY')
 			: type === 'datetime-local' ? localize('automations.dateTimeFormat', 'MM/DD/YYYY HH:mm') : undefined;
@@ -184,7 +184,7 @@ export class SchedulePicker extends Disposable {
 				const label = direction < 0 ? localize('automations.previousMonth', 'Previous month') : localize('automations.nextMonth', 'Next month');
 				this.listeners.add(new Button(header, {
 					presentation: 'secondary', iconOnly: true, label, title: label,
-					icon: direction < 0 ? Lxicon.chevronLeft : Lxicon.chevronRight,
+					icon: direction < 0 ? Lxicon.chevronLeftLarge : Lxicon.chevronRightLarge,
 					onClick: () => move(direction, 0),
 				}));
 			}

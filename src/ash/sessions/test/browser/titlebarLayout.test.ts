@@ -181,9 +181,9 @@ suite('Sessions native titlebar layout', () => {
 		await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle session information', exact: true }).click();
 		const rail = conversation.getByRole('complementary', { name: 'Session information', exact: true });
 		await expect(rail).toBeVisible();
-		const indicator = rail.locator('[data-ash-icon-id="chevron-right-compact"]').first();
+		const indicator = rail.locator('[data-ash-icon-id="chevron-right"]').first();
 		await expect(indicator).toBeVisible();
-		await expect(indicator).toHaveCSS('font-size', '12px');
+		await expect(indicator).toHaveCSS('font-size', '16px');
 		await expectTitlebarSeparator(sessions, titlebar);
 		await expect.poll(separatorWidth).toBe('0px');
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
@@ -579,7 +579,7 @@ suite('Sessions native titlebar layout', () => {
 		await more.press('ArrowLeft');
 		await expect(tabs).toBeFocused();
 		await expect(tabs).toHaveAttribute('tabindex', '0');
-		await expect(more.locator('[data-ash-icon-id="chevron-down"]:visible')).toHaveCount(1);
+		await expect(more.locator('[data-ash-icon-id="chevron-down-large"]:visible')).toHaveCount(1);
 		await expectCenteredTitlebarIcon(more);
 		await expect(add).toBeInViewport({ ratio: 1 });
 		const lastTab = strip.locator('.ash-tab:visible').last();
@@ -1723,7 +1723,7 @@ suite('Sessions native titlebar layout', () => {
 		expect(leftInset).toBeCloseTo(8, 0);
 		expect(buttonBounds.x + buttonBounds.width).toBeLessThan(toolbarBounds.x);
 		expect(toolbarBounds.x + toolbarBounds.width).toBeCloseTo(contentBounds.x + contentBounds.width, 0);
-		await expect(button.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+		await expect(button.locator('[data-ash-icon-id="ellipsis-large"]')).toBeVisible();
 		await expect(title).toHaveCSS('padding', '0px 4px');
 		await expect(title).toHaveCSS('cursor', 'text');
 		const titleTextLeft = await title.evaluate(element => {

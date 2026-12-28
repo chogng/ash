@@ -204,7 +204,7 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 		});
 		const label = newProjectLabel();
 		const create: IAction = {
-			id: 'ash-project.create.new', label, tooltip: label, enabled: true, icon: Lxicon.add,
+			id: 'ash-project.create.new', label, tooltip: label, enabled: true, icon: Lxicon.addLarge,
 			run: async () => {
 				if (!isCurrent()) return;
 				try {

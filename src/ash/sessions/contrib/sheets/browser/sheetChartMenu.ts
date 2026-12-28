@@ -115,7 +115,7 @@ export function sheetChartMenu(insert: (type?: ChartType) => void, ask?: (value:
 	const [bar, line, ...more] = chartTypes.map(type => new ChartOption(type, () => insert(type)));
 	return new ToolBarMenu('sheet.chart', localize({ bundle: 'ash.artifacts', key: 'sheetChart' }, 'Chart'), [
 		...(ask ? [new ChartPrompt(ask)] : []),
-		bar, line, new SubmenuAction('sheet.chart.more', localize({ bundle: 'ash.artifacts', key: 'chartMore' }, 'More types'), more, Lxicon.ellipsis),
+		bar, line, new SubmenuAction('sheet.chart.more', localize({ bundle: 'ash.artifacts', key: 'chartMore' }, 'More types'), more, Lxicon.ellipsisLarge),
 		new Separator(),
 		{ id: 'sheet.chart.quick', label: localize({ bundle: 'ash.artifacts', key: 'chartQuick' }, 'Quick chart'), enabled: true, tooltip: '', icon: Lxicon.chartColumn, run: () => insert() },
 	], Lxicon.chartColumn, { indicator: 'automatic' });

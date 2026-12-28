@@ -37,7 +37,7 @@ registerAction2(class SearchSessionFilesAction extends Action2 {
 		super({
 			id: OPEN_SESSION_FILE_COMMAND_ID,
 			title: localize2('sessions.emptyFileEditor.openFile', 'Search Session Files'),
-			icon: Lxicon.search,
+			icon: Lxicon.searchLarge,
 			f1: true,
 			precondition: sessionFileSearchWhen,
 			menu: [
@@ -62,7 +62,7 @@ const newFile = {
 	command: {
 		id: NEW_UNTITLED_FILE_COMMAND_ID,
 		title: newUntitledFileTitle(),
-		icon: Lxicon.add,
+		icon: Lxicon.addLarge,
 		precondition: code,
 	},
 	when: code,

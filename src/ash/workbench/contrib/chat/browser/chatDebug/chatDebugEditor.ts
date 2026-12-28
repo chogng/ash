@@ -249,7 +249,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			}));
 			this.viewButtons.set(view, button);
 		}
-		const searchOptions = this.contextKeys.getValue(IsSessionsWindowContext.key) ? searchBoxOptions() : undefined;
+		const searchOptions = this.contextKeys.getValue(IsSessionsWindowContext.key) ? searchBoxOptions(this.domNode.ownerDocument) : undefined;
 		this.home = this._register(this.instantiation.createInstance(ChatDebugHomeView, this.domNode, searchOptions));
 		this._register(this.home.onNavigateToSession(resource => { void this.openResource(resource); }));
 		this.flow = this._register(new ChatDebugFlowChartView(this.domNode, this.filters, searchOptions));

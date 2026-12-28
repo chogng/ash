@@ -70,7 +70,7 @@ registerAction2(class FindInFolderAction extends Action2 {
 });
 
 MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-	command: { id: 'sessions.search', title: localize2('sessions.search.title', 'Search'), icon: Lxicon.search },
+	command: { id: 'sessions.search', title: localize2('sessions.search.title', 'Search'), icon: Lxicon.searchLarge },
 	group: 'navigation', order: 15,
 });
 
@@ -80,7 +80,7 @@ registerAction2(
 			super({
 				id: 'sessions.search',
 				title: localize2({ bundle: 'ash.sessions', key: 'sessions.search.global' }, 'Global Search'),
-				icon: Lxicon.search,
+				icon: Lxicon.searchLarge,
 				f1: true,
 				menu: {
 					id: Menus.TitleBarLeftLayout, group: 'navigation', order: 3,

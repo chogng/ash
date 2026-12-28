@@ -4,7 +4,7 @@ import { observeIntersection } from '../../../../base/browser/observer.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendIcon, getWindowIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Action } from '../../../../base/common/actions.js';
 import { cancelOnDispose, type CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -135,8 +135,11 @@ export class CustomizationListWidget extends Disposable {
 		main.classList.add('ash-customize-row');
 		const description = [item.description, item.metadata].filter(Boolean).join(' · ');
 		if (description) { main.setAttribute('aria-description', description); }
+		let fallback = item.icon;
+		if (fallback.id === Lxicon.extensions.id) fallback = getWindowIcon(main.ownerDocument, fallback, Lxicon.extensionsLarge);
+		else if (fallback.id === Lxicon.skill.id) fallback = getWindowIcon(main.ownerDocument, fallback, Lxicon.skillLarge);
 		void renderResourceIcon(main, {
-			presentation: 'customize', fallback: item.icon, source: item.loadIcon,
+			presentation: 'customize', fallback, source: item.loadIcon,
 			isCurrent: () => !token.isCancellationRequested,
 		});
 		const content = h(doc, 'span', { className: 'ash-customize-row-text' });

@@ -23,7 +23,7 @@ import { SlidesWorkspace, HasActiveSlide, SlidesEditable, SlidesPageContext } fr
 registerAction2(class AddSlideAction extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.add,
+			id: 'sessions.artifacts.slides.add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), icon: Lxicon.addLarge,
 			precondition: SlidesEditable,
 			menu: { id: Menus.ArtifactEditorToolbar, group: 'navigation', when: HasActiveSlide, order: -3 },
 		});

@@ -1424,7 +1424,7 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 	await expect(firstProject.locator('.ash-tree-twistie')).toBeHidden();
 	const chevron = projectGroup.locator('.ash-sidebar-group-chevron');
 	await page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'first-project', exact: true }).hover();
-	await expect(chevron).toHaveCSS('visibility', 'hidden');
+	await expect(chevron.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('symphony-project-board.png') });
 	await projects.press('Home');
 	await expect(chevron).toHaveCSS('visibility', 'visible');

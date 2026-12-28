@@ -34,7 +34,7 @@
 	--ash-menu-divider-inset: var(--ash-spacing-size160);
 	--ash-menu-min-width: 160px;
 	--ash-menu-trailing-icon-size: var(--ash-lxiconFontSize-large);
-	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize-large);
+	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize);
 	--ash-menu-submenu-position: absolute;
 	--ash-menu-item-padding-inline: var(--ash-spacing-size80);
 	--ash-action-widget-pointer-focus-outline-color: var(
@@ -434,6 +434,41 @@
 	}
 }
 
+/* Chevron sizes follow the control's role independently of its hit area. */
+.ash-sessions-window .ash-tree-twistie,
+.ash-sessions-window summary > .ash-icon-chevron-right-compact {
+	--ash-icon-font-size: var(--ash-lxiconFontSize);
+}
+
+.ash-sessions-window
+	.ash-button[aria-expanded]:not([aria-haspopup])
+	.ash-icon-label-icon
+	> :is(
+		.ash-icon-chevron-right,
+		.ash-icon-chevron-down,
+		.ash-icon-chevron-up,
+		.ash-icon-chevron-right-compact,
+		.ash-icon-chevron-down-compact
+	) {
+	--ash-button-icon-font-size: var(--ash-lxiconFontSize);
+}
+
+.ash-sessions-window
+	:is(.ash-dropdown-indicator, .ash-dropdown-menu-indicator)
+	> .ash-icon-chevron-down {
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.ash-sessions-window
+	.ash-button[aria-haspopup]
+	:is(.ash-icon-chevron-down, .ash-icon-chevron-down-compact) {
+	--ash-button-icon-font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.ash-sessions-window .ash-chat-citation-chevron .ash-icon {
+	font-size: var(--ash-lxiconFontSize-micro);
+}
+
 .ash-sessions-window .ash-button .ash-icon-label-icon > .ash-icon {
 	font-size: var(
 		--ash-button-icon-font-size,
@@ -806,7 +841,6 @@
 
 .ash-sessions-window .ash-menu-indicators-trailing {
 	--ash-menu-indicator-width: var(--ash-spacing-size80);
-	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize);
 }
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
@@ -1508,37 +1542,37 @@
 
 /* Match the window icons and working animations to the artifact cards. */
 .ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="docs"],
-.ash-sessions-window .ash-icon-docs {
+.ash-sessions-window .ash-icon-docs-large {
 	color: var(--ash-sessions-artifact-docsIconForeground);
 }
 
 .ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="slides"],
-.ash-sessions-window .ash-icon-slides {
+.ash-sessions-window .ash-icon-slides-large {
 	color: var(--ash-sessions-artifact-slidesIconForeground);
 }
 
 .ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="design"],
-.ash-sessions-window .ash-icon-design {
+.ash-sessions-window .ash-icon-design-large {
 	color: var(--ash-sessions-artifact-designIconForeground);
 }
 
 .ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="sheet"],
-.ash-sessions-window .ash-icon-sheet {
+.ash-sessions-window .ash-icon-sheet-large {
 	color: var(--ash-sessions-artifact-sheetIconForeground);
 }
 
 .ash-sessions-window
 	.ash-chat-working-logo-atlas[data-artifact-kind="whiteboard"],
-.ash-sessions-window .ash-icon-whiteboard {
+.ash-sessions-window .ash-icon-whiteboard-large {
 	color: var(--ash-sessions-artifact-whiteboardIconForeground);
 }
 
 .ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="data"],
-.ash-sessions-window .ash-icon-data {
+.ash-sessions-window .ash-icon-data-large {
 	color: var(--ash-sessions-artifact-dataIconForeground);
 }
 
 .ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="motion"],
-.ash-sessions-window .ash-icon-motion {
+.ash-sessions-window .ash-icon-motion-large {
 	color: var(--ash-sessions-artifact-motionIconForeground);
 }

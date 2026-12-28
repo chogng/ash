@@ -235,7 +235,7 @@ class SlideThumbnailList extends Disposable {
 		const media = this._register(new CanvasMediaPreview());
 		const footer = h(owner, 'div', { className: 'ash-slide-append' });
 		const add = this._register(new Button(footer, {
-			icon: Lxicon.add, iconOnly: true, label: '', onClick: actions.add,
+			icon: Lxicon.addLarge, iconOnly: true, label: '', onClick: actions.add,
 		}));
 		const updateBusy = () => { add.enabled = !document.isBusy; };
 		const updateLabel = () => { add.label = localize('sessions.artifacts.slides.append', 'Add slide at end'); };
@@ -319,7 +319,7 @@ class SlideThumbnailList extends Disposable {
 
 	private createThumbnailControls({ id, button, store }: IndexRailItem, actions: SlideThumbnailActions) {
 		const entry = h(button.ownerDocument, 'div', { className: 'ash-slide-entry' }, button);
-		const more = store.add(new Button(entry, { icon: Lxicon.ellipsis, iconOnly: true, label: '' }));
+		const more = store.add(new Button(entry, { icon: Lxicon.ellipsisLarge, iconOnly: true, label: '' }));
 		more.element.classList.add('ash-slide-more');
 		more.element.setAttribute('aria-haspopup', 'menu');
 		more.element.setAttribute('aria-expanded', 'false');

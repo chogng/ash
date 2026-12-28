@@ -1082,7 +1082,7 @@ suite('automations browser component', () => {
 			await expect(indicator).toHaveCSS('font-size', '12px');
 			await expect(indicator).toHaveCSS('width', '12px');
 			await expect(indicator).toHaveCSS('height', '12px');
-			await expect(create.locator('.ash-icon-add')).toHaveCount(0);
+			await expect(create.locator('.ash-icon-add-large')).toHaveCount(0);
 			await create.press('ArrowDown');
 			const menu = page.getByRole('menu');
 			await expect(menu.getByRole('menuitem')).toHaveText(zh ? ['用 Ash 创建', '手动设置'] : ['Create with Ash', 'Set up manually']);
@@ -1634,7 +1634,7 @@ suite('automations browser component', () => {
 		expect(title.height).toBe(button.height);
 		expect(title.x + title.width).toBeCloseTo(button.x);
 		await expect(more).toHaveCSS('background-color', hover);
-		await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+		await expect(more.locator('[data-ash-icon-id="ellipsis-large"]')).toBeVisible();
 		await more.click();
 		await page.mouse.move(0, 0);
 		await expect(more).toHaveAttribute('aria-expanded', 'true');
@@ -2242,7 +2242,7 @@ suite('automations browser component', () => {
 		await expect(list).not.toContainText('Archived project');
 		const rowMetrics = (row: typeof project) => row.evaluate(node => {
 			const style = getComputedStyle(node);
-			const check = node.querySelector('[data-ash-icon-id="check"]')!;
+			const check = node.querySelector('[data-ash-icon-id="check-large"]')!;
 			const checkStyle = getComputedStyle(check);
 			return [style.height, style.paddingInline, style.borderRadius, checkStyle.width, checkStyle.color,
 			node.getBoundingClientRect().right - check.getBoundingClientRect().right];
@@ -2336,7 +2336,7 @@ suite('automations browser component', () => {
 			await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-catalog.png') });
 			const checkLayout = async () => {
 				const dimensions = await viewport.evaluate(element => {
-					const check = element.querySelector('[aria-checked="true"] [data-ash-icon-id="check"]')!.getBoundingClientRect();
+					const check = element.querySelector('[aria-checked="true"] [data-ash-icon-id="check-large"]')!.getBoundingClientRect();
 					return {
 						overflow: element.scrollWidth - element.clientWidth,
 						scrolls: element.scrollHeight > element.clientHeight,

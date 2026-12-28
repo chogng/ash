@@ -22,30 +22,20 @@
   ],
   "opticalSizes": {
     "12": {
-      "aliases": {
-        "chevron-down": "chevron-down-compact",
-        "chevron-left": "chevron-left-compact",
-        "chevron-right": "chevron-right-compact"
-      },
       "centerlines": {
-        "add": "M2.5 6.5h8m-4-4v8",
-        "ask-permission": "M3.625 6.625V3a.875.875 0 0 1 1.75 0v2M5.375 3V2.125a.875.875 0 0 1 1.75 0V5M7.125 2.75a.875.875 0 0 1 1.75 0v2.625M8.875 4a.875.875 0 0 1 1.75 0v3c0 2.125-1.5 3.75-3.75 3.75-1.625 0-2.75-.75-3.625-2L1.5 6.75C.625 5.625 2 4.5 2.875 5.625L3.625 6.625",
-        "check": "m2.5 6.5 2 2L9.5 3.5",
-        "chevron-down-compact": "M2.5 4.5 6 8l3.5-3.5",
-        "chevron-left-compact": "M7.5 2.5 4 6l3.5 3.5",
-        "chevron-right-compact": "M4.5 2.5 8 6l-3.5 3.5",
-        "chevron-up": "m2.5 7.5 3.5-3.5 3.5 3.5",
-        "close": "m3 3 6 6m0-6-6 6",
+        "add-large": "M2.5 6.5h8m-4-4v8",
+        "ask-permission-large": "M3.625 6.625V3a.875.875 0 0 1 1.75 0v2M5.375 3V2.125a.875.875 0 0 1 1.75 0V5M7.125 2.75a.875.875 0 0 1 1.75 0v2.625M8.875 4a.875.875 0 0 1 1.75 0v3c0 2.125-1.5 3.75-3.75 3.75-1.625 0-2.75-.75-3.625-2L1.5 6.75C.625 5.625 2 4.5 2.875 5.625L3.625 6.625",
+        "check-large": "m2.5 6.5 2 2L9.5 3.5",
+        "close-large": "m3 3 6 6m0-6-6 6",
         "database": "M2.25 3v6a3.75 1.5 0 0 0 7.5 0V3M2.25 3a3.75 1.5 0 1 0 7.5 0 3.75 1.5 0 1 0-7.5 0ZM2.25 5.0625a3.75 1.5 0 0 0 7.5 0M2.25 7.125a3.75 1.5 0 0 0 7.5 0",
-        "menu": "M2.5 3.5h7m-7 3h7m-7 3h7",
-        "search": "M8.5 5.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-.9 2.1 2.4 2.4"
+        "menu-large": "M2.5 3.5h7m-7 3h7m-7 3h7",
+        "search-large": "M8.5 5.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-.9 2.1 2.4 2.4"
       }
     },
     "16": { "shared": ["simple-edit"] },
     "24": { "strokeWidth": 1.5 },
     "28": {},
     "32": {},
-    "40": { "nativeOnly": true, "strokeWidth": 2.4 },
     "56": {}
   }
 }

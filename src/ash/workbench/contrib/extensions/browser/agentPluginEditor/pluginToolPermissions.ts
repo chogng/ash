@@ -1,7 +1,7 @@
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
-import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendIcon, getWindowIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { SegmentedControl, type SegmentedControlItem } from '../../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -16,14 +16,9 @@ import { defaultButtonStyles } from '../../../../../platform/theme/browser/defau
 import type { ExtensionFeatureContext } from '../extensionFeatures.js';
 import type { BuiltInAgentPlugin, PluginToolModel } from './agentPluginItems.js';
 
-const choices: readonly SegmentedControlItem<PluginToolPermission>[] = [
-	{ id: 'allow', label: localize({ bundle: 'ash.extensions', key: 'toolAllow' }, 'Always allow'), icon: Lxicon.pass },
-	{ id: 'ask', label: localize({ bundle: 'ash.extensions', key: 'toolAsk' }, 'Ask every time'), icon: Lxicon.askPermission },
-	{ id: 'deny', label: localize({ bundle: 'ash.extensions', key: 'toolDeny' }, 'Disable'), icon: Lxicon.prohibit },
-];
-
 /** The server returns the entire group in one revision. Keep the focused controls mounted across saves. */
 export class PluginToolPermissions extends Disposable {
+	private readonly choices: readonly SegmentedControlItem<PluginToolPermission>[];
 	private readonly controls = new Map<string, SegmentedControl<PluginToolPermission>>();
 	private readonly groups = new Map<boolean, Button>();
 	private readonly root: HTMLElement;
@@ -41,6 +36,11 @@ export class PluginToolPermissions extends Disposable {
 	) {
 		super();
 		const doc = parent.ownerDocument;
+		this.choices = [
+			{ id: 'allow', label: localize({ bundle: 'ash.extensions', key: 'toolAllow' }, 'Always allow'), icon: Lxicon.pass },
+			{ id: 'ask', label: localize({ bundle: 'ash.extensions', key: 'toolAsk' }, 'Ask every time'), icon: getWindowIcon(doc, Lxicon.askPermission, Lxicon.askPermissionLarge) },
+			{ id: 'deny', label: localize({ bundle: 'ash.extensions', key: 'toolDeny' }, 'Disable'), icon: Lxicon.prohibit },
+		];
 		this.root = h(doc, 'div', { className: 'plugin-tool-permissions' });
 		parent.append(this.root);
 		this._register(toDisposable(() => this.root.remove()));
@@ -80,7 +80,7 @@ export class PluginToolPermissions extends Disposable {
 					menuTarget: { element: apply.element, getExpandedTrigger: () => apply.element },
 					anchorAlignment: AnchorAlignment.Right,
 					getCheckedActionsRepresentation: () => 'radio',
-					getActions: () => choices.map(choice => ({
+					getActions: () => this.choices.map(choice => ({
 						...choice, tooltip: choice.label, enabled: !this.saving,
 						checked: members.every(tool => tool.permission === choice.id),
 						run: () => this.save(members, choice.id),
@@ -107,7 +107,7 @@ export class PluginToolPermissions extends Disposable {
 		this._register(this.hovers.setupDelayedHover(name, { content: label }));
 		const control = this._register(new SegmentedControl<PluginToolPermission>(row, {
 			ariaLabel: label, selectedId: tool.permission, presentation: 'icon',
-			items: this.backend.canChangeEnablement ? choices : choices.map(item => ({ ...item, disabled: true })),
+			items: this.backend.canChangeEnablement ? this.choices : this.choices.map(item => ({ ...item, disabled: true })),
 			onActivate: permission => void this.save([tool], permission),
 		}));
 		this.controls.set(tool.name, control);
@@ -168,7 +168,7 @@ export class PluginToolPermissions extends Disposable {
 		for (const tool of tools) { this.controls.get(tool.name)?.setSelection(tool.permission); }
 		for (const [readOnly, button] of this.groups) {
 			const members = tools.filter(tool => tool.readOnly === readOnly);
-			const selected = choices.find(choice => members.every(tool => tool.permission === choice.id));
+			const selected = this.choices.find(choice => members.every(tool => tool.permission === choice.id));
 			button.label = selected?.label ?? localize({ bundle: 'ash.extensions', key: 'toolMixed' }, 'Mixed');
 			button.icon = selected?.icon;
 		}

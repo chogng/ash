@@ -313,7 +313,7 @@ export class DiscussionView extends Disposable {
 				await this.sessions.openThread(job.target!.sessionId, job.target!.threadId);
 			}, undefined, this.jobControls);
 			if (job.result) this.button(row, localize('sessions.discussions.publish', 'Share Reply'), () => this.turns.publish(job), undefined, this.jobControls).enabled = !job.publishing;
-			if (job.result || job.error) this.button(row, localize('sessions.discussions.dismiss', 'Dismiss'), () => this.turns.dismiss(job), Lxicon.close, this.jobControls);
+			if (job.result || job.error) this.button(row, localize('sessions.discussions.dismiss', 'Dismiss'), () => this.turns.dismiss(job), Lxicon.closeLarge, this.jobControls);
 			if (job.result) row.append(h(document, 'p', {}, job.result));
 			this.jobs.append(row);
 		}

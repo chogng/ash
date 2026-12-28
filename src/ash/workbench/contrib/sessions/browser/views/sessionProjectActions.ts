@@ -58,12 +58,12 @@ export function sessionListProjectActions(
 	if (project.localSessionId) {
 		const label = newProjectLabel();
 		create.push({
-			id: 'sessions.list.createProject.new', label, tooltip: label, icon: Lxicon.add, enabled: true,
+			id: 'sessions.list.createProject.new', label, tooltip: label, icon: Lxicon.addLarge, enabled: true,
 			run: () => run(() => commands.executeCommand<void>('agentSession.addToProject', project.localSessionId, { choice: 'new', from: project.current })),
 		});
 	} else if (createProject) {
 		create.push({
-			id: 'sessions.list.createProjectAndMove', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.add, enabled: true,
+			id: 'sessions.list.createProjectAndMove', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.addLarge, enabled: true,
 			run: createProject,
 		});
 	}

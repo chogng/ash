@@ -4,6 +4,7 @@ import errno
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from xml.etree import ElementTree
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.misc.transform import Transform
@@ -26,7 +28,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from build_font import UPM, build, normalize_svg
 from build_sidebar_variable import outlines
 from build_sessions_font import build_sessions, merge_sessions, prepare_svg
-from build_product_font import ROOT, compile_directory, optical_artwork, publish, rebuild, validate_layers, write_manifest
+from build_product_font import ROOT, compile_directory, publish, rebuild, validate_layers, write_manifest
 
 
 class SvgFontTests(unittest.TestCase):
@@ -376,49 +378,48 @@ glyphs:
         self.assertEqual(build(manifest, self.root / "ide-again")["woff2Sha256"], ide["woff2Sha256"])
 
     def test_only_selected_ide_artwork_is_shared_with_the_agent_window(self):
+        source = self.svg('<rect width="8" height="8"/>', "simple-edit")
         ide = self.root / "ide"
         ide.mkdir()
-        for name in ("edit", "simple-edit"):
-            (ide / f"{name}.svg").write_text('<svg viewBox="0 0 16 16"/>')
-        profile = {"opticalSizes": {"16": {"shared": ["simple-edit"]}}}
-        self.assertEqual(optical_artwork(self.root, profile)["16"], {"simple-edit": ide / "simple-edit.svg"})
-        (ide / "simple-edit.svg").unlink()
-        with self.assertRaisesRegex(ValueError, "simple-edit"):
-            optical_artwork(self.root, profile)
+        (ide / source.name).write_text(source.read_text().replace('width="8"', 'width="4"'))
+        manifest = self.manifest([{"id": "simple-edit", "unicode": "E001", "source": source.name}])
+        profile = self.root / "font/sessions.json"
+        profile.parent.mkdir()
+        profile.write_text(json.dumps({"strokeWidth": 1.25, "opticalSizes": {"16": {"shared": ["simple-edit"]}}}))
+        report = build_sessions(manifest, profile, self.root / "sessions")
+        self.assertAlmostEqual(self.glyph_area(report, "simple-edit.size16"), 32)
+        (ide / source.name).unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "simple-edit"):
+            build_sessions(manifest, profile, self.root / "sessions")
 
-    def test_agent_16px_artwork_is_separate_from_ide_and_shared_drawings(self):
-        ide = self.root / "ide"
-        agent = self.root / "agent-window/optical/16"
-        ide.mkdir()
-        agent.mkdir(parents=True)
-        for path in (ide / "copy.svg", agent / "copy.svg", ide / "simple-edit.svg"):
-            path.write_text('<svg viewBox="0 0 16 16"/>')
-        profile = {"opticalSizes": {"16": {"shared": ["simple-edit"]}}}
-        self.assertEqual(optical_artwork(self.root, profile)["16"], {
-            "copy": agent / "copy.svg", "simple-edit": ide / "simple-edit.svg",
-        })
-        profile["opticalSizes"]["16"]["shared"].append("copy")
-        with self.assertRaisesRegex(ValueError, "copy"):
-            optical_artwork(self.root, profile)
+    def test_agent_window_drawing_names_match_their_native_sizes(self):
+        suffixes = {8: "-micro", 12: "-compact", 16: "", 20: "-large", 32: "-32", 40: "-40"}
+        families = {}
+        for path in (ROOT / "resources/icons/agent-window").glob("*.svg"):
+            size = int(ElementTree.parse(path).getroot().attrib["viewBox"].split()[2])
+            family = re.sub(r"-(micro|compact|large|8|12|16|20|32|40)$", "", path.stem)
+            families.setdefault(family, {})[path.stem] = size
+        for family, drawings in families.items():
+            if len(set(drawings.values())) < 2:
+                continue
+            for name, size in drawings.items():
+                with self.subTest(name=name):
+                    self.assertEqual(name, family + suffixes[size])
 
-    def test_sessions_native_optical_svg_keeps_its_own_stroke_and_codepoint(self):
+    def test_named_native_svg_keeps_its_own_stroke_and_codepoint(self):
         source = self.svg('<rect width="8" height="8"/>', "sample")
-        native = self.root / "agent-window/optical/32/sample.svg"
-        native.parent.mkdir(parents=True)
+        native = self.root / "sample-32.svg"
         native.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
                           '<path d="M4 16H28" fill="none" stroke="#000" stroke-width="3"/></svg>')
-        manifest = self.manifest([{"id": "sample", "unicode": "E001", "source": source.name}])
+        manifest = self.manifest([{"id": "sample", "unicode": "E001", "source": source.name},
+                                  {"id": "sample-32", "unicode": "E002", "source": native.name}])
         profile = self.root / "sessions.json"
         profile.write_text(json.dumps({"strokeWidth": 1.25, "opticalSizes": {"32": {}}}))
-        sources = {"32": {"sample": native}}
-        report = build_sessions(manifest, profile, self.root / "sessions", optical_sources=sources)
-        self.assertEqual(report["opticalSizes"][32], {"sample": "sample.size32"})
-        self.assertAlmostEqual(self.glyph_area(report, "sample.size32"), 24 * 3 / 4, delta=0.1)
+        report = build_sessions(manifest, profile, self.root / "sessions", native_widths={"sample-32": 3 * 20 / 32})
+        self.assertNotIn("sample-32", report["opticalSizes"][32])
+        self.assertAlmostEqual(self.glyph_area(report, "sample-32"), 24 * 3 / 4, delta=0.1)
         with TTFont(report["woff2"]) as font:
-            self.assertEqual(font.getBestCmap(), {0xE001: "sample"})
-        profile.write_text(json.dumps({"strokeWidth": 1.25, "opticalSizes": {"32": {"filledPaths": {"sample": "M0 0"}}}}))
-        with self.assertRaisesRegex(ValueError, "Invalid Sessions artwork"):
-            build_sessions(manifest, profile, self.root / "sessions", optical_sources=sources)
+            self.assertEqual(font.getBestCmap(), {0xE001: "sample", 0xE002: "sample-32"})
 
     def test_sessions_merge_keeps_distinct_outline_and_filled_semantic_glyphs(self):
         outline = self.svg('<rect x="2" y="2" width="12" height="12" fill="none" stroke="currentColor"/>', "shape")
@@ -499,9 +500,9 @@ glyphs:
             self.assertEqual(next(axis.defaultValue for axis in font["fvar"].axes if axis.axisTag == "wght"), 400)
             instance = instantiateVariableFont(font, {"wght": 400, "opsz": 20})
             glyphs = instance.getGlyphSet()
-            for name, width, height in (("add", 14, 14), ("close", 12, 12), ("search", 15, 15),
+            for name, width, height in (("add-large", 14, 14), ("close-large", 12, 12), ("search-large", 15, 15),
                                         ("openai", 16, 16), ("gemini", 16, 16), ("meta", 16, 16 * 2 / 3),
-                                        ("copy", 14, 14), ("edit", 13.95, 13.95), ("simple-edit", 13.95, 13.95),
+                                        ("copy-large", 14, 14), ("edit", 13.95, 13.95), ("simple-edit", 13.95, 13.95),
                                         ("folder", 16, 13.25), ("mic", 14, 16),
                                         ("hourglass", 14, 15.5), ("projects", 14, 16), ("projects-filled", 14, 16),
                                         ("artifacts", 16, 16), ("artifacts-filled", 16, 16),
@@ -539,7 +540,7 @@ glyphs:
                     with self.subTest(name=name, weight=weight):
                         # A wide screen above thin legs can have centered bounds but top-heavy ink.
                         pen = StatisticsPen(glyphs)
-                        glyphs[name].draw(pen)
+                        glyphs[f"{name}-large"].draw(pen)
                         self.assertAlmostEqual(pen.meanX * 20 / UPM, 10, delta=0.75)
                         self.assertAlmostEqual(pen.meanY * 20 / UPM, 10, delta=0.75)
 
@@ -554,7 +555,7 @@ glyphs:
                     glyphs = font.getGlyphSet(location={"wght": weight, "opsz": size})
                     expected = width * (1 + (weight - 400) / 1500)
                     for kind, edges in left_edges.items():
-                        name = kind if size == 20 else f"{kind}.size40"
+                        name = f"{kind}-large" if size == 20 else f"{kind}-40"
                         with self.subTest(name=name, weight=weight):
                             self.assertEqual(paints[name].Paint.PaletteIndex, 0xFFFF)
                             pen = BoundsPen(glyphs)
@@ -566,7 +567,7 @@ glyphs:
         path = ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2"
         with TTFont(path) as source:
             base = source.getBestCmap()
-            for size in (12, 16, 20, 24, 28, 32, 40, 46, 56):
+            for size in (8, 12, 16, 20, 24, 28, 32, 40, 46, 56):
                 with self.subTest(size=size):
                     stroke = 1.5 if size == 24 else 1.25
                     instance = instantiateVariableFont(source, {"opsz": size, "wght": 400})
@@ -583,17 +584,31 @@ glyphs:
                     def glyph(name):
                         return instance["glyf"][substitutions.get(name, name)]
 
+                    if size in (8, 12, 16, 20):
+                        span = {8: 5, 12: 7, 16: 9, 20: 10}[size]
+                        for direction in ("down", "up", "left", "right"):
+                            suffix = {8: "-micro", 12: "-compact", 16: "", 20: "-large"}[size]
+                            name = f"chevron-{direction}{suffix}"
+                            self.assertNotIn(name, substitutions)
+                            outline = glyph(name)
+                            extent = max(outline.xMax - outline.xMin, outline.yMax - outline.yMin)
+                            self.assertAlmostEqual(extent * size / UPM, span + (1 if size == 8 else stroke),
+                                                   delta=1.5 * size / UPM, msg=name)
+                        if size == 8:
+                            self.assertEqual(substitutions["add-large"], "add-large.size12")
+                            continue
+
                     if size in (40, 46):
-                        # Only the creation glyphs have a 40px drawing. Other glyphs
-                        # still switch from 32 to 56 at the original 44px midpoint.
+                        # The separate 40px drawings never replace the toolbar icons.
                         for name in ("docs", "slides", "design", "sheet", "whiteboard", "data", "motion"):
-                            self.assertEqual(substitutions[name], f"{name}.size40")
-                        self.assertEqual(substitutions["add"], "add.size32" if size == 40 else "add.size56")
+                            self.assertNotIn(f"{name}-40", substitutions)
+                            self.assertNotEqual(substitutions.get(f"{name}-large"), f"{name}-40")
+                        self.assertEqual(substitutions["add-large"], "add-large.size32" if size == 40 else "add-large.size56")
                         continue
 
                     # Compare the distance between stroke centerlines to the ink bounds.
                     for name, span in (("briefcase", 14.25 * size / 20), ("clockface", 14.75 * size / 20),
-                                       ("add", {12: 8, 16: 10}.get(size, 12.75 * size / 20))):
+                                       ("add" if size == 16 else "add-large", {12: 8, 16: 10}.get(size, 12.75 * size / 20))):
                         outline = glyph(name)
                         width = (outline.xMax - outline.xMin) * size / UPM
                         self.assertAlmostEqual(width - span, stroke, delta=1.5 * size / UPM, msg=name)
@@ -621,11 +636,10 @@ glyphs:
                         # Sample the diagonals away from the joins and round caps.
                         glyphs = instance.getGlyphSet()
                         for name, x, y in (("chevron-down", 4, 6), ("chevron-right", 6, 4), ("chevron-left", 6, 4)):
-                            self.assertEqual(substitutions[name], substitutions[f"{name}-compact"])
                             for distance in (-0.67, -0.58, 0.58, 0.67):
                                 point = (x * UPM / size, (size - y - distance * math.sqrt(2)) * UPM / size)
                                 pen = PointInsidePen(glyphs, point)
-                                glyphs[substitutions[name]].draw(pen)
+                                glyphs[f"{name}-compact"].draw(pen)
                                 self.assertEqual(pen.getResult(), abs(distance) < stroke / 2, msg=name)
 
     def test_product_fonts_only_encode_their_own_artwork_and_layers(self):
@@ -633,10 +647,13 @@ glyphs:
         manifest = json.loads((icons / "font/manifest.json").read_text())
         for directory, filename in (("ide", "lxicon.woff2"), ("agent-window", "lxicon-variable.woff2")):
             with self.subTest(directory=directory), TTFont(ROOT / "src/ash/base/browser/ui/lxicons" / filename) as font:
-                sources = {path.stem for path in (icons / directory).glob("*.svg")}
+                artwork = icons / directory
+                self.assertEqual(set(artwork.rglob("*.svg")), set(artwork.glob("*.svg")))
+                sources = {path.stem for path in artwork.glob("*.svg")}
                 self.assertEqual(sources, set(manifest["sources"][directory]))
                 layers = {layer["glyph"] for name in sources for layer in manifest["layers"].get(name, [])}
                 expected = {int(manifest["codepoints"][name], 16): name for name in sources | layers}
+                self.assertEqual(len(expected), len(sources | layers))
                 self.assertEqual(font.getBestCmap(), expected)
 
     def test_sessions_default_and_optical_drawings_use_the_foreground_color(self):
@@ -646,7 +663,7 @@ glyphs:
             sessions_names = set(sessions.getBestCmap().values())
             optical_names = {name for name in sessions.getGlyphOrder() if ".size" in name and ".paint" not in name}
             self.assertTrue(sessions_names | optical_names <= paints.keys())
-            for name in ("add", "add.size12", "add.size16", "briefcase.size24", "chevron-down-compact.size12"):
+            for name in ("add-large", "add-large.size12", "add-large.size16", "briefcase.size24", "chevron-down-compact"):
                 with self.subTest(glyph=name):
                     paint = paints[name]
                     self.assertEqual(paint.Format, otTables.PaintFormat.PaintGlyph)
@@ -676,7 +693,7 @@ glyphs:
                     rims = tuple(y * size / 20 for y in (2.5, 8, 12.75, 17.5))
                 # Offset gap samples so the ray misses the top ellipse's side vertices.
                 samples = [(y, True) for y in rims] + [((a + b) / 2 + 0.125, False) for a, b in zip(rims, rims[1:])]
-                name = {20: "data", 40: "data.size40"}.get(size, f"database.size{size}")
+                name = {20: "data-large", 40: "data-40"}.get(size, f"database.size{size}")
                 for y, filled in samples:
                     with self.subTest(size=size, y=y):
                         position = y / size

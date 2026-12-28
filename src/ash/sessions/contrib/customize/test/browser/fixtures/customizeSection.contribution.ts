@@ -57,7 +57,7 @@ customizeSectionRegistry.register({
 			getAddActions: () => [
 				host.browse,
 				{
-					id: 'duplicate', label: 'Duplicate template', icon: Lxicon.add,
+					id: 'duplicate', label: 'Duplicate template', icon: Lxicon.addLarge,
 					run: () => {
 						items.push({ ...template, id: 'copy', name: 'Template copy' });
 						host.refresh();

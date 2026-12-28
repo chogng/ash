@@ -111,7 +111,7 @@ export class ChatPromptStarters extends Disposable {
 		this.panel.add(toDisposable(() => panel.remove()));
 		this.panel.add(new Button(heading, {
 			...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.chat.starters.close', 'Close chat starters'),
-			icon: Lxicon.close, iconOnly: true, size: 'small', onClick: () => this.closeCategory(true),
+			icon: Lxicon.closeLarge, iconOnly: true, size: 'small', onClick: () => this.closeCategory(true),
 		}));
 		this.panel.add(addDisposableListener(panel, 'keydown', event => {
 			if (event.key === 'Escape') {

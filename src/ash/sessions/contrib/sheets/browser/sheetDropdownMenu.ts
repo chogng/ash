@@ -52,7 +52,7 @@ export function showDropdown(menus: IContextMenuService, anchor: HTMLTextAreaEle
 	const canAdd = list.options.length < maxDropdownOptions;
 	const root: IAction[] = [
 		...options, new Separator(),
-		{ id: 'sheet.dropdown.add', label: addOption, icon: Lxicon.add, tooltip: '', enabled: canAdd, run: () => actions.edit(true) },
+		{ id: 'sheet.dropdown.add', label: addOption, icon: Lxicon.addLarge, tooltip: '', enabled: canAdd, run: () => actions.edit(true) },
 		presets, ...dropdownCommands(actions),
 	];
 	const search = new SheetMenuSearch('sheet.dropdown.search',
@@ -62,7 +62,7 @@ export function showDropdown(menus: IContextMenuService, anchor: HTMLTextAreaEle
 			if (canAdd && validOptionName(query) && !matches.some(item => item.label.toLowerCase() === query.toLowerCase())) {
 				matches.push({
 					id: 'sheet.dropdown.create', label: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownCreate' }, 'Add “{0}”', query),
-					icon: Lxicon.add, tooltip: '', enabled: true, run: () => actions.choose(list.multiple ? joinDropdownValues([...selected.get(), query]) : query,
+					icon: Lxicon.addLarge, tooltip: '', enabled: true, run: () => actions.choose(list.multiple ? joinDropdownValues([...selected.get(), query]) : query,
 						{ label: query, color: dropdownColors[list.options.length % dropdownColors.length].text }),
 				});
 			}

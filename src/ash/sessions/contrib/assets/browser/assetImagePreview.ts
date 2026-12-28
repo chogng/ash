@@ -55,11 +55,11 @@ export class AssetImagePreview extends Disposable {
 		const index = imageIds.indexOf(image.id);
 		if (index !== -1 && imageIds.length > 1) {
 			const move = (step: number) => navigate(imageIds[(index + step + imageIds.length) % imageIds.length]!);
-			this.createButton(navigation, Lxicon.chevronLeft, localize('sessions.assets.previousImage', 'Previous image'), () => move(-1));
+			this.createButton(navigation, Lxicon.chevronLeftLarge, localize('sessions.assets.previousImage', 'Previous image'), () => move(-1));
 			const position = h(doc, 'span', { attributes: { role: 'status' } });
 			position.textContent = `${index + 1} / ${imageIds.length}`;
 			navigation.append(position);
-			this.createButton(navigation, Lxicon.chevronRight, localize('sessions.assets.nextImage', 'Next image'), () => move(1));
+			this.createButton(navigation, Lxicon.chevronRightLarge, localize('sessions.assets.nextImage', 'Next image'), () => move(1));
 			this._register(addDisposableListener(owner, 'keydown', event => {
 				if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -80,13 +80,13 @@ export class AssetImagePreview extends Disposable {
 			this.scale.label = label;
 			this.scale.element.setAttribute('aria-description', localize('media.image.zoomValue', 'Zoom: {0}', label));
 		}));
-		const zoomIn = this.createButton(zoom, Lxicon.add, localize('media.image.zoomIn', 'Zoom in'), () => this.viewer.zoomIn());
+		const zoomIn = this.createButton(zoom, Lxicon.addLarge, localize('media.image.zoomIn', 'Zoom in'), () => this.viewer.zoomIn());
 		const fit = this.createButton(zoom, Lxicon.screenFull, localize('media.image.fit', 'Fit to window'), () => this.viewer.setScale('fit'));
 		this.chat = this.createButton(actions, Lxicon.chatSession, localize('sessions.assets.source', 'Open source chat'), async () => {
 			const origin = this.image.origin;
 			if (origin) await this.sessions.openSession(origin.sessionId, origin.threadId);
 		});
-		const copy = this.createButton(actions, Lxicon.copy, localize('media.image.copy', 'Copy image'), async () => {
+		const copy = this.createButton(actions, Lxicon.copyLarge, localize('media.image.copy', 'Copy image'), async () => {
 			await this.viewer.copyImage();
 			if (!this.isDisposed) this.feedback.textContent = localize('sessions.assets.imageCopied', 'Image copied');
 		});

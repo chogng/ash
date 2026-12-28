@@ -289,7 +289,7 @@ export class SessionsSearchModel extends Disposable {
 			for (const result of contributed) {
 				if (result.category === 'bots') addResult(chat && result.icon.id === Lxicon.codeReview.id ? { ...result, icon: Lxicon.bot } : result);
 			}
-			addResult({ id: 'action:newSession', category: 'actions', title: localize('chat.sessions.new', 'New Session'), icon: Lxicon.add, target: { kind: 'newSession' } });
+			addResult({ id: 'action:newSession', category: 'actions', title: localize('chat.sessions.new', 'New Session'), icon: Lxicon.addLarge, target: { kind: 'newSession' } });
 			return {
 				query, category, scope,
 				results: [...results, ...archived.map((result, index) => index === 0 ? { ...result, startsArchivedSection: true as const } : result)],

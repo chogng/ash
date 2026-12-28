@@ -82,7 +82,7 @@ export const sidebarProjectActions = [
 	{ key: 'pin', group: '2_organize', order: 0, icon: Lxicon.pin, title: localize2('sessions.list.pinProject', 'Pin') },
 	unpinProjectAction,
 	{ key: 'rename', group: '2_organize', order: 1, icon: Lxicon.edit, title: localize2('sessions.list.rename', 'Rename') },
-	{ key: 'copy', group: '2_organize', order: 2, icon: Lxicon.copy, title: localize2('projects.copy', 'Duplicate') },
+	{ key: 'copy', group: '2_organize', order: 2, icon: Lxicon.copyLarge, title: localize2('projects.copy', 'Duplicate') },
 	{ key: 'edit', group: '2_organize', order: 3, icon: Lxicon.gear, title: localize2({ bundle: 'ash.menu', key: 'edit' }, 'Edit') },
 	{ key: 'manageBots', group: '2_organize', order: 4, icon: Lxicon.bot, title: localize2('sessions.projectBots.manage', 'Manage Bots') },
 	{ key: 'schedule', group: '3_schedule', order: 1, icon: Lxicon.kanban, title: localize2('projects.addToSymphony', 'Add to Symphony') },

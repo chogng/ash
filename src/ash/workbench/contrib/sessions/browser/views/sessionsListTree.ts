@@ -102,8 +102,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
 			},
 			dnd,
-			rowClassName: element => element.section === undefined ? undefined
-				: 'ash-sessions-list-section-row',
+			rowClassName: element => element.section === undefined ? undefined : 'ash-sidebar-tree-group',
 			renderTwistie: (element, state) => {
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
 			},

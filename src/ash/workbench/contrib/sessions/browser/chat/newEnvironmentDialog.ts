@@ -7,6 +7,7 @@ import { getHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDele
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../../base/browser/ui/dialog/dialog.js';
+import { appendDropdownIndicator } from '../../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -76,7 +77,7 @@ export class NewEnvironmentDialog extends Disposable {
 				label, ariaLabel,
 				buttonOptions: { presentation: 'secondary', size: 'standard' },
 				labelRenderer: element => {
-					appendIcon(Lxicon.chevronDown, element);
+					appendDropdownIndicator(element, { compactIndicator: true });
 					return null;
 				},
 				onOpen: () => dropdown.showItems({ load, select, restoreFocusOnSelect: true }),

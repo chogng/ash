@@ -58,7 +58,7 @@ CommandsRegistry.register(createFromCatalog, async accessor => {
 });
 
 MenusRegistry.appendMenuItem(Menus.ActivityBarItemToolbar, {
-	command: { id: createFromCatalog, title: localize2('projects.newProject', 'New project'), icon: Lxicon.add },
+	command: { id: createFromCatalog, title: localize2('projects.newProject', 'New project'), icon: Lxicon.addLarge },
 	group: 'navigation',
 	when: ActivityBarItemContext.isEqualTo(openProjectsCommand),
 });
@@ -119,7 +119,7 @@ MenusRegistry.appendMenuItems(projectFileActions.map(({ key, group, menuShortcut
 })));
 
 MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
-	command: { id: ProjectCatalogCommands.search, title: localize2('projects.search', 'Search projects'), icon: Lxicon.search },
+	command: { id: ProjectCatalogCommands.search, title: localize2('projects.search', 'Search projects'), icon: Lxicon.searchLarge },
 	group: 'navigation', order: 1,
 });
 MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {

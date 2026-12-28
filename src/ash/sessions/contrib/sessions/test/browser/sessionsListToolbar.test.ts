@@ -21,6 +21,7 @@ suite('Sessions list toolbar', () => {
 			const row = list.getByRole('treeitem').filter({ has: page.locator('[data-section="recent"]') });
 			const idle = await row.evaluate(element => getComputedStyle(element).backgroundColor);
 			await recents.hover();
+			await expect(row).toHaveCSS('background-color', idle);
 			await more.click();
 			await expect(page.getByRole('menuitem', { name: 'Group by Projects & groups', exact: true })).toBeVisible();
 			const sidebar = (await page.locator('[data-part="sidebar"]').boundingBox())!;
@@ -57,7 +58,7 @@ suite('Sessions list toolbar', () => {
 					expect((await title.boundingBox())!.x).toBeGreaterThan(start);
 				} else {
 					await expect(icon).toHaveCount(0);
-					expect((await title.boundingBox())!.x).toBeCloseTo(start, 0);
+					expect((await title.boundingBox())!.x).toBeCloseTo(start - 2, 0);
 				}
 				await chat.hover();
 				const toolbar = chat.locator('.ash-sessions-list-actions');
@@ -240,11 +241,13 @@ suite('Sessions list toolbar', () => {
 			const more = row.getByRole('button', { name, exact: true });
 			const idle = await row.evaluate(node => getComputedStyle(node).backgroundColor);
 			await row.hover();
-			await expect(row).not.toHaveCSS('background-color', idle);
-			const highlight = await row.evaluate(node => getComputedStyle(node).backgroundColor);
+			if (row === project) await expect(row).toHaveCSS('background-color', idle);
+			else await expect(row).not.toHaveCSS('background-color', idle);
 			await more.click();
 			const menu = page.getByRole('menu');
 			await expect(menu).toBeFocused();
+			await expect(row).not.toHaveCSS('background-color', idle);
+			const highlight = await row.evaluate(node => getComputedStyle(node).backgroundColor);
 			const popup = (await menu.locator('..').boundingBox())!;
 			const trigger = (await more.boundingBox())!;
 			expect(popup.y).toBeCloseTo(trigger.y + trigger.height + 4, 0);
@@ -355,7 +358,7 @@ suite('Sessions list toolbar', () => {
 				const create = navigation.getByRole('button', { name: mode === 'chat' ? chat : session, exact: true });
 				await expect(navigation.getByRole('button', { name: mode === 'chat' ? session : chat, exact: true })).toHaveCount(0);
 				await expect(list.locator('.ash-sessions-list-items').getByRole('treeitem', { name: mode === 'chat' ? chat : session, exact: true })).toHaveCount(0);
-				const icon = create.locator('[data-ash-icon-id="add"]');
+				const icon = create.locator('[data-ash-icon-id="add-large"]');
 				await expect(icon).toBeVisible();
 				await expect(icon).toHaveCSS('font-size', '20px');
 				await expect(list.locator('[data-project-id="search-project"] .ash-sidebar-group-chevron')).toBeHidden();
@@ -412,11 +415,16 @@ suite('Sessions list toolbar', () => {
 			const collapse = page.getByRole('menuitem', { name: chinese ? '收起所有项目' : 'Collapse All Projects', exact: true });
 			const expand = page.getByRole('menuitem', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });
 			await expect(conversation).toHaveCount(1);
-			await expect(project.locator('.ash-sessions-list-project-icon > .ash-icon:visible')).toHaveCSS('font-size', '12px');
+			const chevron = project.locator('.ash-sidebar-group-chevron');
+			await expect(chevron.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
+			await project.hover();
+			await expect(chevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
+			await page.mouse.move(0, 0);
 			await more.press('Enter');
 			await collapse.press('Enter');
 			await expect(more).toBeFocused();
 			await expect(project).toHaveAttribute('aria-expanded', 'false');
+			await expect(chevron).toBeVisible();
 			await expect(conversation).toHaveCount(0);
 			await more.press('Enter');
 			await expand.press('Enter');
@@ -457,7 +465,7 @@ suite('Sessions list toolbar', () => {
 					await expect(toolbar.getByRole('button').first()).toHaveAccessibleName(chinese ? '取消置顶项目' : 'Unpin project');
 					await expect(toolbar.getByRole('button').nth(1)).toHaveAccessibleName(moreName);
 					await expect(toolbar.getByRole('button').last()).toHaveAccessibleName(newName);
-					await expect(start.locator('[data-ash-icon-id="add"]')).toBeVisible();
+					await expect(start.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
 					await expect(start).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 					await start.hover();
 					await expect(start).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -500,7 +508,7 @@ suite('Sessions list toolbar', () => {
 					await list.locator('[data-section="recent"]').hover();
 					await expect(toolbar).toHaveCSS('opacity', '1');
 					await expect(toolbar).toHaveCSS('pointer-events', 'auto');
-					await expect(start.locator('[data-ash-icon-id="add"]')).toBeVisible();
+					await expect(start.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
 					await expect(toolbar.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
 					await expect(more.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 
@@ -531,7 +539,7 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
-				test('the grouping menu keeps Ungrouped highlighted while shielding it from hover and dismissal clicks', async () => {
+				test('Ungrouped highlights only while its menu is open and ignores the dismissal click', async () => {
 					const { page } = browser;
 					await page.goto(`/sessions.html?multiHost&sessionMode=${mode}&sidebarGroups&projectPicker&pinnedProject=search-project&locale=${locale}`);
 					await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -542,16 +550,20 @@ suite('Sessions list toolbar', () => {
 					const more = ungrouped.getByRole('button', { name: moreName, exact: true });
 					const menu = page.getByRole('menu');
 
-					const background = await ungrouped.evaluate(row => getComputedStyle(row).backgroundColor);
+					const chevron = toggle.locator('.ash-sidebar-group-chevron');
+					await expect(chevron.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
+					await expect(toggle).toHaveCSS('column-gap', '6px');
 					await toggle.hover();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-					await expect(ungrouped).not.toHaveCSS('background-color', background);
-					const highlight = await ungrouped.evaluate(row => getComputedStyle(row).backgroundColor);
+					await expect(chevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
+					const transparent = 'rgba(0, 0, 0, 0)';
+					await expect(ungrouped).toHaveCSS('background-color', transparent);
 					const { x, y, width, height } = (await toggle.boundingBox())!;
 					await more.click();
 					await expect(menu).toBeFocused();
 					expect(await more.evaluate(button => button.matches(':hover'))).toBe(true);
-					await expect(ungrouped).toHaveCSS('background-color', highlight);
+					await expect(ungrouped).not.toHaveCSS('background-color', transparent);
+					const highlight = await ungrouped.evaluate(row => getComputedStyle(row).backgroundColor);
 					await menu.getByRole('menuitem', { name: chinese ? '分组方式 项目和自定义分组' : 'Group by Projects & groups', exact: true }).hover();
 					await expect(page.getByRole('menuitemradio', { name: chinese ? '状态' : 'Status', exact: true })).toBeVisible();
 					await page.mouse.move(x + width / 2, y + height / 2);
@@ -561,9 +573,15 @@ suite('Sessions list toolbar', () => {
 					await page.mouse.down();
 					await page.mouse.up();
 					await expect(menu).toHaveCount(0);
+					await expect(ungrouped).toHaveCSS('background-color', transparent);
 					await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 					await toggle.click();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+					await page.mouse.move(0, 0);
+					await expect(chevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
+					await toggle.press('Enter');
+					await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+					await expect(chevron).toBeVisible();
 				});
 
 				test('expands and collapses the addressed section without moving focus', async () => {
@@ -610,7 +628,7 @@ suite('Sessions list toolbar', () => {
 					const searchDialog = page.locator('.ash-sessions-search-dialog');
 					const globalSearchField = searchDialog.getByRole('combobox');
 
-					await expect(sidebarTitle.locator('[data-ash-icon-id="search"]')).toHaveCount(0);
+					await expect(sidebarTitle.locator('[data-ash-icon-id="search-large"]')).toHaveCount(0);
 					await expect(globalSearch).toHaveCount(0);
 					await expect(projectRow).toBeVisible();
 					await trigger.press('ControlOrMeta+f');
@@ -677,7 +695,7 @@ suite('Sessions list toolbar', () => {
 					expect(submenu.left - parent.right).toBeCloseTo(2, 0);
 					expect(submenu.top).toBeCloseTo(parent.top, 0);
 					const label = (await selected.locator('.ash-button-label').boundingBox())!;
-					const check = (await selected.locator('.ash-menu-trailing-slot [data-ash-icon-id="check"]').boundingBox())!;
+					const check = (await selected.locator('.ash-menu-trailing-slot [data-ash-icon-id="check-large"]').boundingBox())!;
 					const inset = await selected.evaluate(row => parseFloat(getComputedStyle(row).paddingInlineStart));
 					expect(label.x - (await selected.boundingBox())!.x).toBeCloseTo(inset);
 					expect(check.x).toBeGreaterThan(label.x + label.width);

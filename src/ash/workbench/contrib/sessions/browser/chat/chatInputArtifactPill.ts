@@ -39,7 +39,7 @@ class CreationActionItem extends ButtonActionViewItem {
 		container.classList.add('ash-chat-input-artifact-pill', 'ash-artifact-type');
 		this.button.element.classList.add('ash-chat-input-action');
 		this.update(this.kind);
-		appendIcon(Lxicon.close, this.button.element);
+		appendIcon(Lxicon.closeLarge, this.button.element);
 	}
 
 	update(kind: ChatCreationKind): void {

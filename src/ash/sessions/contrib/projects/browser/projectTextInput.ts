@@ -172,7 +172,7 @@ export class ProjectTextInput extends Disposable {
 		this.linkInput.inputElement.inputMode = 'url';
 		const applyLink = localize('projects.applyLink', 'Apply link');
 		const confirmLink = this._register(new Button(this.linkField, {
-			...defaultButtonStyles, presentation: 'secondary', label: applyLink, title: applyLink, icon: Lxicon.check, iconOnly: true,
+			...defaultButtonStyles, presentation: 'secondary', label: applyLink, title: applyLink, icon: Lxicon.checkLarge, iconOnly: true,
 			enabled: false, onClick: () => this.applyLink(),
 		}));
 		this._register(this.linkInput.onDidChange(value => {

@@ -194,7 +194,7 @@ export function registerSessionsViewActions(): void {
 			super({
 				id: NEW_CODE_SESSION_IN_PROJECT_COMMAND,
 				title: localize2('sessions.list.newProjectSession', 'New session in this project'),
-				icon: Lxicon.add,
+				icon: Lxicon.addLarge,
 			});
 		}
 

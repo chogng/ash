@@ -27,7 +27,7 @@ const pasteKey = tableShortcut('v');
 export function tableClipboardActions(editable: boolean, run: (operation: TableClipboardAction) => Promise<void>): IAction[] {
 	return [
 		{ id: 'sheet.cut', label: localize({ bundle: 'ash.artifacts', key: 'sheetCut' }, 'Cut'), icon: Lxicon.cut, keybinding: cutKey, tooltip: '', enabled: editable, run: () => run('cut') },
-		{ id: 'sheet.copy', label: localize({ bundle: 'ash.artifacts', key: 'sheetCopy' }, 'Copy'), icon: Lxicon.copy, keybinding: copyKey, tooltip: '', enabled: true, run: () => run('copy') },
+		{ id: 'sheet.copy', label: localize({ bundle: 'ash.artifacts', key: 'sheetCopy' }, 'Copy'), icon: Lxicon.copyLarge, keybinding: copyKey, tooltip: '', enabled: true, run: () => run('copy') },
 		{ id: 'sheet.paste', label: localize({ bundle: 'ash.artifacts', key: 'sheetPaste' }, 'Paste'), icon: Lxicon.paste, keybinding: pasteKey, tooltip: '', enabled: editable, run: () => run('paste') },
 	];
 }
@@ -96,5 +96,5 @@ export function sheetLineActions(editor: SheetEditorWidget): SheetLineActions {
 export function tableInsertMenu(lines: SheetLineActions, target: 'cell' | 'row' | 'column'): IAction[] {
 	if (target !== 'cell') return [...(target === 'row' ? lines.rows : lines.columns).actions];
 	return [new SubmenuAction('sheet.insertLines', localize({ bundle: 'ash.artifacts', key: 'insertLines' }, 'Insert rows or columns'),
-		Separator.join([...lines.rows.actions], [...lines.columns.actions]), Lxicon.add)];
+		Separator.join([...lines.rows.actions], [...lines.columns.actions]), Lxicon.addLarge)];
 }

@@ -482,7 +482,7 @@ export class SymphonyDialogs extends Disposable {
 		fields.append(field, panel);
 		const empty = localize('symphony.chooseLabels', 'Select labels');
 		const toggle = resources.add(new Button(field, {
-			...defaultButtonStyles, label: empty, presentation: 'secondary', size: 'small', icon: Lxicon.chevronDown,
+			...defaultButtonStyles, label: empty, presentation: 'secondary', size: 'small', icon: Lxicon.chevronDownCompact,
 			onClick: () => {
 				panel.hidden = !panel.hidden;
 				toggle.element.setAttribute('aria-expanded', String(!panel.hidden));

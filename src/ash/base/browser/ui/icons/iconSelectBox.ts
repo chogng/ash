@@ -60,7 +60,7 @@ export class IconSelectBox extends Disposable {
 			ariaAutoComplete: 'list',
 			ariaControls: `${this.domId}-icons`,
 			ariaExpanded: true,
-			...(options.searchVariant ? searchBoxOptions(options.searchVariant) : { presentation: 'field' as const }),
+			...(options.searchVariant ? searchBoxOptions(ownerDocument, options.searchVariant) : { presentation: 'field' as const }),
 		}));
 		const help = h(ownerDocument, 'span');
 		help.id = `${this.domId}-help`;

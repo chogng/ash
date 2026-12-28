@@ -20,6 +20,16 @@ import { createLibraryMenuButton } from '../../library/browser/libraryWidgets.js
 import type { ArtifactFolders } from './artifactFolders.js';
 import './newArtifactWidget.css';
 
+const creationCardIcons: typeof creationIcons = {
+	docs: Lxicon.docs40,
+	slides: Lxicon.slides40,
+	design: Lxicon.design40,
+	sheet: Lxicon.sheet40,
+	whiteboard: Lxicon.whiteboard40,
+	data: Lxicon.data40,
+	motion: Lxicon.motion40,
+};
+
 const pinnedKey = 'sessions.library.creationPinned';
 
 /** The shortcut row and the New menu share draft actions. */
@@ -66,7 +76,7 @@ export class NewArtifactWidget extends Disposable {
 			const more = chatCreationKinds.filter(kind => !primary.includes(kind)).map(draft);
 			const actions: IAction[] = [
 				...primary.map(draft),
-				new SubmenuAction('sessions.library.moreTypes', localize('sessions.library.moreTypes', 'More types'), more, Lxicon.ellipsis),
+				new SubmenuAction('sessions.library.moreTypes', localize('sessions.library.moreTypes', 'More types'), more, Lxicon.ellipsisLarge),
 				new Separator(),
 				folders.createAction(),
 			];
@@ -76,7 +86,7 @@ export class NewArtifactWidget extends Disposable {
 					id: 'sessions.library.toggleShortcuts', tooltip: '', enabled: true,
 					label: show ? localize('sessions.library.showShortcuts', 'Show creation shortcuts')
 						: localize('sessions.library.hideShortcuts', 'Hide creation shortcuts'),
-					icon: show ? Lxicon.chevronDown : Lxicon.chevronUp,
+					icon: show ? Lxicon.chevronDownLarge : Lxicon.chevronUpLarge,
 					run: () => {
 						storage.store(pinnedKey, show, StorageScope.PROFILE, StorageTarget.USER);
 						trigger.focus();
@@ -101,7 +111,7 @@ export class NewArtifactWidget extends Disposable {
 				className: 'ash-new-artifact-illustration ash-artifact-type',
 				attributes: { 'aria-hidden': 'true', 'data-artifact-kind': kind },
 			});
-			appendIcon(creationIcons[kind], illustration);
+			appendIcon(creationCardIcons[kind], illustration);
 			button.element.prepend(illustration);
 		}
 		this._register(storage.onDidChangeValue(event => {

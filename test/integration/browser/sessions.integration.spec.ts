@@ -309,8 +309,8 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(forward).toBeVisible();
 		await expect(history).toHaveAccessibleName(locale === 'zh-CN' ? '后退' : 'Back');
 		await expect(forward).toHaveAccessibleName(locale === 'zh-CN' ? '前进' : 'Forward');
-		await expect(history.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-left');
-		await expect(forward.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-right');
+		await expect(history.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-left-large');
+		await expect(forward.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-right-large');
 		await expect(history).toBeDisabled();
 		await expect(forward).toBeDisabled();
 		const sashes = await page.getByRole('separator').all();
@@ -1201,7 +1201,7 @@ test('the new Session composer keeps its pickers and dictation in keyboard navig
 	const active = page.locator('.ash-sessions-chat-slot.active');
 	const add = active.getByRole('button', { name: 'Add context', exact: true });
 	const permission = page.getByRole('menuitem', { name: 'Permission mode', exact: true });
-	const plus = add.locator('[data-ash-icon-id="add"]');
+	const plus = add.locator('[data-ash-icon-id="add-large"]');
 	const hand = add.locator('[data-ash-icon-id="hand"]');
 	await expect(active.locator('.ash-sessions-permission-mode, .ash-chat-input-permission-picker')).toHaveCount(0);
 	await expect(add).toHaveAccessibleDescription('Permissions: Manual');
@@ -1586,8 +1586,7 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(page.locator('[data-part="sidebar"]').getByRole('button', { name: chinese ? '分组和排序' : 'Group and sort', exact: true })).toBeVisible();
 		const projectToggle = projects.locator(':scope > h3 button');
 		const projectChevron = projectToggle.locator('.ash-sidebar-group-chevron');
-		await expect(projectChevron).toHaveCSS('width', '20px');
-		await expect(projectChevron).toHaveCSS('height', '20px');
+		await expect(projectChevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
 		await expect(projectChevron).toHaveCSS('visibility', 'visible');
 		await projectToggle.hover();
 		await expect(projectChevron).toHaveCSS('visibility', 'visible');

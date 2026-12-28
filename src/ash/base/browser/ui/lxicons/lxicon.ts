@@ -34,6 +34,11 @@ function windowIconSize(document: Document): 16 | 20 {
 	return document.querySelector('.ash-sessions-window') ? 20 : 16;
 }
 
+/** Shared controls choose an explicit drawing for each window. */
+export function getWindowIcon(document: Document, ide: Icon, agent: Icon): Icon {
+	return windowIconSize(document) === 20 ? agent : ide;
+}
+
 // Check the resolved glyph so that aliases and product theme overrides work in both windows.
 function availableInWindow(definition: IconDefinition, target: Document | 16 | 20): boolean {
 	const size = definition.font ? undefined : singleFaceCodepoints.get(definition.fontCharacter.codePointAt(0)!);

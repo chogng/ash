@@ -1198,7 +1198,7 @@ test('Sessions permissions show only the selected check at the trailing edge', a
 	await expect(rows).toHaveCount(3);
 	await expect(menu.getByRole('menuitem')).toHaveCount(0);
 	await expect(menu.locator('kbd, [aria-keyshortcuts]')).toHaveCount(0);
-	const checks = menu.locator('.ash-menu-trailing-check [data-ash-icon-id="check"]:visible');
+	const checks = menu.locator('.ash-menu-trailing-check [data-ash-icon-id="check-large"]:visible');
 	await expect(checks).toHaveCount(1);
 	const manualRow = rows.filter({ hasText: 'Manual' });
 	const label = manualRow.locator('.ash-icon-label-text');
@@ -1214,7 +1214,7 @@ test('Sessions permissions show only the selected check at the trailing edge', a
 	await expect(menu.locator('.ash-menu-leading-slot:visible')).toHaveCount(0);
 	const expectCheckBesideTitle = async (name: string) => {
 		const row = menu.getByRole('menuitemradio', { name, checked: true, exact: true });
-		const check = row.locator('.ash-menu-trailing-check [data-ash-icon-id="check"]');
+		const check = row.locator('.ash-menu-trailing-check [data-ash-icon-id="check-large"]');
 		await expect(check).toBeVisible();
 		const checkBounds = (await check.boundingBox())!;
 		const title = (await row.locator('.ash-icon-label-text').boundingBox())!;
@@ -1235,7 +1235,7 @@ test('Sessions permissions show only the selected check at the trailing edge', a
 	await page.keyboard.press('Enter');
 	await expect(add).toHaveAccessibleDescription('Permissions: Manual');
 	await expect(add).toBeFocused();
-	await expect(add.locator('[data-ash-icon-id="add"]')).toBeVisible();
+	await expect(add.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
 	await expect(manual).toBeHidden();
 	await openCodePermissionMenu(composer);
 	const trigger = page.getByRole('menuitem', { name: 'Permission mode', exact: true });
@@ -1456,7 +1456,7 @@ test('Code image preview zooms, saves, opens in the system viewer, and attaches 
 			await expect(openMenu.getByRole('menuitemradio').first()).toHaveText(defaultName);
 			await expect(openImage).toHaveAccessibleName(`Open with ${defaultName}`);
 			await expect(defaultApp.locator('.ash-menu-leading-slot img')).toBeVisible();
-			await expect(defaultApp.locator('.ash-menu-trailing-slot .ash-icon-check')).toBeVisible();
+			await expect(defaultApp.locator('.ash-menu-trailing-slot .ash-icon-check-large')).toBeVisible();
 			await expect(openMenu.getByRole('menuitemradio', { name: /^(Default application|Claude|LibreOffice(?:Dev)?)$/iu })).toHaveCount(0);
 			const alternative = openMenu.locator('[role="menuitemradio"][aria-checked="false"]').last();
 			await expect(alternative).toBeVisible();
@@ -2121,11 +2121,11 @@ test('Code Sessions opens its environment picker and restores focus', async ({ t
 	const local = environmentMenu.getByRole('menuitemradio', { name: 'This Computer', exact: true });
 	await expect(local).toHaveAttribute('aria-checked', 'true');
 	await expect(local.locator('.ash-menu-leading-slot [data-ash-icon-id="local"]')).toBeVisible();
-	const check = local.locator('.ash-menu-trailing-slot > [data-ash-icon-id="check"]');
+	const check = local.locator('.ash-menu-trailing-slot > [data-ash-icon-id="check-large"]');
 	await expect(check).toBeVisible();
 	if (target.kind === 'electron') {
 		const remote = environmentMenu.getByRole('menuitem', { name: 'Remote', exact: true });
-		const arrow = remote.locator('.ash-menu-trailing-slot > [data-ash-icon-id="menu-submenu"]');
+		const arrow = remote.locator('.ash-menu-trailing-slot > [data-ash-icon-id="chevron-right"]');
 		await expect(arrow).toBeVisible();
 		const checkBounds = (await check.boundingBox())!;
 		const arrowBounds = (await arrow.boundingBox())!;

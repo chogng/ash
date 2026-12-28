@@ -440,9 +440,14 @@ export class ExtensionDetailWidget extends Disposable {
 	private renderIcon(icon: ExtensionDetailIcon | null | undefined, signal: AbortSignal): void {
 		this.icon.replaceChildren();
 		if (icon === null) return;
+		let fallback = this.navigation.fallbackIcon ?? icon?.glyph ?? Lxicon.extensions;
+		if (this.navigation.target === ExtensionUiTarget.Agents) {
+			if (fallback.id === Lxicon.skill.id || fallback.id === Lxicon.skillLarge.id) fallback = Lxicon.skill32;
+			else if (fallback.id === Lxicon.extensions.id || fallback.id === Lxicon.extensionsLarge.id) fallback = Lxicon.extensions32;
+		}
 		void renderResourceIcon(this.icon, {
 			presentation: 'detail',
-			fallback: this.navigation.fallbackIcon ?? icon?.glyph ?? Lxicon.extensions,
+			fallback,
 			source: icon?.uri ?? icon?.loadRegistryIcon,
 			isCurrent: () => !signal.aborted && this.details?.icon === icon,
 			onError: icon?.onError,

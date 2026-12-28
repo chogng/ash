@@ -20,7 +20,7 @@ export function getSessionListStatus(management: SessionManagementInfo | undefin
 		// Ordinary replies also reach this state, even when there is no code to review.
 		case 'readyForReview': return { statusLabel: label };
 		case 'working': return { status: { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 } };
-		case 'completed': return { status: { label, kind: 'static', icon: Lxicon.check, priority: 0 } };
+		case 'completed': return { status: { label, kind: 'static', icon: Lxicon.checkLarge, priority: 0 } };
 		default: return mode === 'code' ? { statusLabel: label } : {};
 	}
 }

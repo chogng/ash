@@ -152,7 +152,7 @@ for (const [title, when, page] of [
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 		command: {
-			id: 'sessions.newSession', title, icon: Lxicon.add,
+			id: 'sessions.newSession', title, icon: Lxicon.addLarge,
 			toggled: ContextKeyExpr.and(page.isEqualTo(true), IsNewChatSessionContext.isEqualTo(true)),
 		},
 		group: 'navigation', order: 10,
@@ -161,7 +161,7 @@ for (const [title, when, page] of [
 }
 
 MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-	command: { id: CUSTOMIZE_SIDEBAR_COMMAND_ID, title: localize2('sessions.activity.more', 'More'), icon: Lxicon.ellipsis },
+	command: { id: CUSTOMIZE_SIDEBAR_COMMAND_ID, title: localize2('sessions.activity.more', 'More'), icon: Lxicon.ellipsisLarge },
 	group: 'navigation', order: 100,
 });
 

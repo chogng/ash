@@ -20,7 +20,7 @@ export function renderSearchHeader(content: HTMLElement, resources: DisposableSt
 	resources.add(new Button(header, {
 		...defaultButtonStyles,
 		label: localize('sessions.search.close', 'Close'),
-		icon: Lxicon.close,
+		icon: Lxicon.closeLarge,
 		iconOnly: true,
 		presentation: 'secondary',
 		onClick: close,

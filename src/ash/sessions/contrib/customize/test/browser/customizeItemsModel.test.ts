@@ -38,7 +38,7 @@ test('related sections share pending reads only within the same session', async 
 		...Disposable.None,
 	};
 	const contribution: CustomizeSectionContribution = {
-		id: 'skills', label: 'Skills', title: 'Skills', description: '', icon: Lxicon.skill,
+		id: 'skills', label: 'Skills', title: 'Skills', description: '', icon: Lxicon.skillLarge,
 		sessionScoped: true, create: () => section,
 	};
 	using model = new CustomizeItemsModel(() => section, () => session);
@@ -53,7 +53,7 @@ test('related sections share pending reads only within the same session', async 
 
 test('Yours retains resources with matching IDs from different sections', async () => {
 	const sections = ['plugins', 'skills'].map(id => ({
-		id, label: id, title: id, description: '', icon: id === 'skills' ? Lxicon.skill : Lxicon.extensions,
+		id, label: id, title: id, description: '', icon: id === 'skills' ? Lxicon.skillLarge : Lxicon.extensionsLarge,
 		create: () => assert.fail('unexpected section construction'),
 	}));
 	using model = new CustomizeItemsModel(section => ({
@@ -68,7 +68,7 @@ test('Yours retains resources with matching IDs from different sections', async 
 
 test('Discover merges independent cursors by install target and ranks matches ahead of recommendations', async () => {
 	const sections = ['plugins', 'skills'].map(id => ({
-		id, label: id, title: id, description: '', icon: Lxicon.extensions,
+		id, label: id, title: id, description: '', icon: Lxicon.extensionsLarge,
 		create: () => assert.fail('unexpected section construction'),
 	}));
 	const calls: string[] = [];

@@ -481,7 +481,7 @@ suite('Projects toolbar', () => {
 				await expect(button).toHaveCSS('height', '28px');
 			}
 			await expect(switcher.locator('[data-ash-icon-id="chevron-right-compact"]')).toHaveCSS('font-size', '12px');
-			await expect(toggle.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+			await expect(toggle.locator('[data-ash-icon-id="ellipsis-large"]')).toBeVisible();
 			const titleBounds = (await current.boundingBox())!;
 			const menuBounds = (await toggle.boundingBox())!;
 			expect(menuBounds.x).toBeCloseTo(titleBounds.x + titleBounds.width);

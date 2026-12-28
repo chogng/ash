@@ -83,7 +83,7 @@ function renderCitations(part: Extract<ChatMarkdownRichPart, { kind: 'citations'
 			+ `<span class="ash-chat-citation-title">${escapeHTML(escapeIcons(shortTitle))}</span></span>$(${Lxicon.linkExternal.id})`;
 		return renderAnchor(entry.url, content, preview, chatCitationLinkClass);
 	}).join('');
-	return `<span class="${chatCitationClass}"><span class="ash-chat-citation-label">$(${Lxicon.link.id})${escapeHTML(label)}<span class="ash-chat-citation-chevron">$(${Lxicon.chevronDown.id})</span></span><span class="ash-chat-citation-list">${entries}</span></span>`;
+	return `<span class="${chatCitationClass}"><span class="ash-chat-citation-label">$(${Lxicon.link.id})${escapeHTML(label)}</span><span class="ash-chat-citation-list">${entries}</span></span>`;
 }
 
 function renderPart(part: ChatMarkdownRichPart, index: number, body: string, inLink: boolean, textOnly: boolean, clipboardImages?: ReadonlyMap<string, string>): string {

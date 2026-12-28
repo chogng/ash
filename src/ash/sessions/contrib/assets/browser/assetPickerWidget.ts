@@ -71,7 +71,7 @@ export class AssetPickerWidget extends Disposable {
 		this.domNode = h(doc, 'aside', { className: 'ash-asset-picker', attributes: { 'aria-label': title } });
 		const header = h(doc, 'div', { className: 'ash-asset-picker-heading' }, h(doc, 'h2', {}, title));
 		this._register(new Button(header, {
-			...defaultButtonStyles, presentation: 'quiet', iconOnly: true, icon: Lxicon.close,
+			...defaultButtonStyles, presentation: 'quiet', iconOnly: true, icon: Lxicon.closeLarge,
 			label: localize('sessions.assets.close', 'Close assets'), onClick: () => this.closeRequested.fire(),
 		}));
 
@@ -262,7 +262,7 @@ export class AssetPickerWidget extends Disposable {
 			: localize('sessions.assets.insert', 'Insert {0}', asset.title);
 		const open = this.tiles.add(new Button(card, {
 			...defaultButtonStyles, presentation: 'quiet', label: asset.title, ariaLabel: label,
-			icon: copyOnly ? Lxicon.copy : undefined, title: label,
+			icon: copyOnly ? Lxicon.copyLarge : undefined, title: label,
 			onClick: () => void this.activate(asset),
 		}));
 		const preview = h(doc, 'span', { className: 'ash-asset-preview' });

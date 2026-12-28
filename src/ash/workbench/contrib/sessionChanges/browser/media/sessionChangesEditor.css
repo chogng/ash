@@ -109,7 +109,7 @@
 }
 
 .ash-session-changes-editor .stanza-multi-diff-editor-chevron {
-	--ash-icon-font-size: 16px;
+	--ash-icon-font-size: var(--ash-lxiconFontSize);
 	align-items: center;
 	justify-content: center;
 }

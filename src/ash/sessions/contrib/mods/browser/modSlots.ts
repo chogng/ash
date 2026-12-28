@@ -75,7 +75,7 @@ export class ModSlots extends Disposable {
 		}
 		if (slot !== 'underlay') {
 			store.add(new Button(compact ? element : header, {
-				label: localize('mod.close', 'Close {0}', view.title), icon: Lxicon.close, iconOnly: true, presentation: 'quiet', size: 'small', onClick: close,
+				label: localize('mod.close', 'Close {0}', view.title), icon: Lxicon.closeLarge, iconOnly: true, presentation: 'quiet', size: 'small', onClick: close,
 			}));
 			store.add(addDisposableListener(element, 'keydown', event => {
 				if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;

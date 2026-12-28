@@ -203,14 +203,15 @@
 	height: var(--ash-icon-paint-size);
 	flex: none;
 }
-:is(.ash-menu-leading-slot, .ash-menu-trailing-slot) > .ash-icon-check {
+:is(.ash-menu-leading-slot, .ash-menu-trailing-slot)
+	> :is(.ash-icon-check, .ash-icon-check-large) {
 	color: var(--ash-menu-check-foreground, currentColor);
 }
 /* Hide only the inactive glyph so the visible one keeps its own layout. */
 .ash-menu
 	.ash-button:not(.checked)
 	> :is(.ash-menu-leading-check, .ash-menu-trailing-check)
-	> .ash-icon-check,
+	> :is(.ash-icon-check, .ash-icon-check-large),
 .ash-menu
 	.ash-button.checked
 	> :is(.ash-menu-leading-check, .ash-menu-trailing-check)

@@ -58,7 +58,7 @@ export class NewSearchTabAction extends Action2 {
 		super({
 			id: NEW_SEARCH_TAB_COMMAND_ID,
 			title: localize2('sessions.search.title', 'Search'),
-			icon: Lxicon.search,
+			icon: Lxicon.searchLarge,
 			precondition: canSearchFiles,
 			menu: { id: Menus.EditorAddTab, when: canSearchFiles, group: 'navigation', order: 2.5 },
 		});

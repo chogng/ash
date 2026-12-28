@@ -116,13 +116,16 @@ Choose the weight assigned to the text role.
 
 ## Lxicon size — icon `font-size`
 
-Choose the token by component role. Keep the base token at 16px in both windows. Agent Window sets the large token locally and uses it by default. See [Agent Window icon guidance](../../.agents/skills/agent-window-design/SKILL.md#icons-and-targets) and the [Ash icon skill](../../.agents/skills/svg-icon-font/SKILL.md) for artwork and optical sizing.
+Both windows share the 16px base token. [Agent Window](../../src/ash/sessions/browser/media/style.css) uses `large` as its default icon size so primary actions can use 20px while shared controls keep the 16px base. The standalone IDE keeps its 18px `large` value.
 
-| Variable | IDE | Agent Window |
-| --- | --- | --- |
-| `--ash-lxiconFontSize` | 16px | 16px |
-| `--ash-lxiconFontSize-compact` | 12px | 12px |
-| `--ash-lxiconFontSize-large` | 18px | 20px |
+| CSS variable | IDE | Agent Window | Chevron role in Agent Window |
+| --- | --- | --- | --- |
+| `--ash-lxiconFontSize-large` | 18px | 20px | Primary navigation, such as Back and Forward |
+| `--ash-lxiconFontSize` | 16px | 16px | Submenu arrows and list item expanders |
+| `--ash-lxiconFontSize-compact` | 12px | 12px | Sidebar group headings, dropdown indicators on buttons and breadcrumb separators |
+| `--ash-lxiconFontSize-micro` | 8px | 8px | Small indicators inside chat citations and spreadsheet dropdown chips |
+
+Size the glyph independently of the [control's hit target](../../.agents/skills/agent-window-design/SKILL.md#icons-and-targets). See [chevron artwork](../../.agents/skills/svg-icon-font/references/agent-window.md#chevron-artwork) to choose the matching Lxicon name.
 
 ## Stroke — border width
 

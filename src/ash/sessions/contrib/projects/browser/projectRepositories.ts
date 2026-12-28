@@ -20,7 +20,7 @@ export function createProjectRepositories(form: HTMLFormElement, resources: Disp
 	const rows: { input: InputBox; remove: Button; }[] = [];
 	const addLabel = localize('symphony.addRepositoryUrl', 'Add repository URL');
 	const add = resources.add(new Button(group, {
-		...defaultButtonStyles, label: addLabel, icon: Lxicon.add, presentation: 'secondary',
+		...defaultButtonStyles, label: addLabel, icon: Lxicon.addLarge, presentation: 'secondary',
 		onClick: () => {
 			const input = appendRow('');
 			updateRows();
@@ -48,7 +48,7 @@ export function createProjectRepositories(form: HTMLFormElement, resources: Disp
 		input.inputElement.inputMode = 'url';
 		input.inputElement.setAttribute('aria-describedby', hint.id);
 		const remove = store.add(new Button(row, {
-			...defaultButtonStyles, label: '', icon: Lxicon.close, iconOnly: true, presentation: 'secondary',
+			...defaultButtonStyles, label: '', icon: Lxicon.closeLarge, iconOnly: true, presentation: 'secondary',
 			onClick: () => {
 				const index = rows.findIndex(entry => entry.input === input);
 				rows.splice(index, 1);

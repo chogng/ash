@@ -35,7 +35,7 @@ function statusLabel(value: SymphonyStatus): string {
 
 const date = safeIntl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium' });
 const propertyIcons: Partial<Record<SymphonyDisplayProperty, Icon>> = {
-	assignee: Lxicon.account, creator: Lxicon.editWrite, project: symphonyIcon, dueDate: Lxicon.calendar,
+	assignee: Lxicon.account, creator: Lxicon.editWrite, project: symphonyIcon, dueDate: Lxicon.calendarLarge,
 	milestone: Lxicon.target, labels: Lxicon.tag, links: Lxicon.link, timeInStatus: Lxicon.clockface,
 	pullRequests: Lxicon.gitPullRequest,
 };
@@ -156,7 +156,7 @@ function columnButton(document: Document, className: string, icon: Icon, label: 
 }
 
 function createButton(document: Document, column: string): HTMLButtonElement {
-	const button = columnButton(document, 'ash-symphony-create', Lxicon.add, localize('symphony.board.create', 'Create issue'));
+	const button = columnButton(document, 'ash-symphony-create', Lxicon.addLarge, localize('symphony.board.create', 'Create issue'));
 	button.dataset.column = column;
 	button.setAttribute('aria-haspopup', 'dialog');
 	return button;
@@ -321,7 +321,7 @@ export class SymphonyBoard extends Disposable {
 					summary.append(name, h(document, 'span', { className: 'ash-symphony-column-count' }));
 					if (controls) {
 						heading.classList.add('has-actions');
-						const menu = columnButton(document, 'ash-symphony-column-menu', Lxicon.ellipsis, localize('symphony.board.actions', '{0} column actions', label));
+						const menu = columnButton(document, 'ash-symphony-column-menu', Lxicon.ellipsisLarge, localize('symphony.board.actions', '{0} column actions', label));
 						menu.dataset.menu = block.group.id;
 						resources.add(this.actions.columnMenu(menu, block.group.id));
 						heading.append(menu, createButton(document, block.group.id));

@@ -968,7 +968,7 @@ suite('chatTranscript browser component', () => {
 				const message = page.locator(`[data-item-id="${id}"]`);
 				const toolbar = message.getByRole('toolbar');
 				const copy = toolbar.getByRole('button', { name: 'Copy message', exact: true });
-				await expect(copy).toBeVisible();
+				await expect(copy.locator('[data-ash-icon-id="copy"]')).toBeVisible();
 				if (id === 'following-answer') {
 					// At desktop density the first glyph, including its 2px inset, aligns with the text.
 					const start = (await message.boundingBox())!.x;
@@ -1065,6 +1065,8 @@ suite('chatTranscript browser component', () => {
 		const read = footer.getByRole('button', { name: 'Read aloud' });
 		await row.hover();
 		await expect(read).toBeEnabled();
+		await expect(read.locator('[data-ash-icon-id="unmute"]')).toBeVisible();
+		await expect(footer.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
 		await expect(footer.getByRole('button').nth(1)).toHaveAccessibleName('Read aloud');
 		await footer.getByRole('button', { name: 'More Actions' }).click();
 		await page.getByText('Good response', { exact: true }).hover();
@@ -1078,6 +1080,7 @@ suite('chatTranscript browser component', () => {
 		await expect(footer).toHaveCSS('opacity', '1');
 		const stop = footer.getByRole('button', { name: 'Stop reading aloud' });
 		await expect(stop).toBeFocused();
+		await expect(stop.locator('[data-ash-icon-id="mute"]')).toBeVisible();
 		expect(await stop.boundingBox()).toEqual(bounds);
 		await stop.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.readAloudState().open)).toBe(0);

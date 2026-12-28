@@ -237,7 +237,7 @@ export class ChatModelsWidget extends Disposable {
 		const input = this._register(new InputBox(this.searchRow, {
 			inputBoxStyles: defaultInputBoxStyles,
 			type: 'search',
-			...(this.host.sessions ? searchBoxOptions() : { presentation: 'field' as const }),
+			...(this.host.sessions ? searchBoxOptions(document) : { presentation: 'field' as const }),
 			ariaLabel: localize('models.catalog.search', 'Search models'),
 			placeholder: localize('models.catalog.searchPlaceholder', 'Search model name or ID'),
 		}));

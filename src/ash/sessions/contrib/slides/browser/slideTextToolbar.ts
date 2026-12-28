@@ -27,7 +27,7 @@ const alignments = [
 	['left', localize('sessions.design.textLeft', 'Left'), Lxicon.alignLeft],
 	['center', localize('sessions.design.textCenter', 'Center'), Lxicon.alignCenter],
 	['right', localize('sessions.design.textRight', 'Right'), Lxicon.alignRight],
-	['justify', localize('sessions.design.textJustify', 'Justify'), Lxicon.menu],
+	['justify', localize('sessions.design.textJustify', 'Justify'), Lxicon.menuLarge],
 ] as const;
 const colorLabel = localize('sessions.design.textColor', 'Text color');
 

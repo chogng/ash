@@ -267,7 +267,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			...defaultButtonStyles,
 			presentation: 'secondary',
 			size: 'small',
-			icon: Lxicon.ellipsis,
+			icon: Lxicon.ellipsisLarge,
 			iconOnly: true,
 			label: more(mode.get()),
 		}));

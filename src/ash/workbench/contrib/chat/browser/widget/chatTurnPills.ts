@@ -4,7 +4,7 @@ import type { Button, IButtonOptions } from '../../../../../base/browser/ui/butt
 import { AnchorPosition } from '../../../../../base/browser/ui/contextview/contextview.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../../base/common/lxicons.js';
+import type { Icon } from '../../../../../base/common/icon.js';
 import { getNLSLanguage, localize } from '../../../../../nls.js';
 import type { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { ChatPillActionViewItemBase } from '../../../../browser/chatPills.js';
@@ -16,13 +16,13 @@ export class ChatLoadedSkillsActionViewItem extends ChatPillActionViewItemBase {
 	private readonly count: string;
 	private readonly popup = this._register(new MutableDisposable());
 
-	constructor(action: IAction, options: ActionViewItemOptions, count: number) {
+	constructor(action: IAction, options: ActionViewItemOptions, count: number, private readonly icon: Icon) {
 		super(undefined, action, options);
 		this.count = new Intl.NumberFormat(getNLSLanguage()).format(count);
 	}
 
 	protected override get buttonOptions(): IButtonOptions {
-		return { label: this.count, icon: Lxicon.skill };
+		return { label: this.count, icon: this.icon };
 	}
 
 	protected override getTooltip(): string {

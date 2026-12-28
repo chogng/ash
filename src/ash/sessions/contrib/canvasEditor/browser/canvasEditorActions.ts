@@ -88,7 +88,7 @@ export function canvasModeHelp(): string {
 }
 
 registerCanvasModeAction(CanvasEditorMode.Draw, { title: localize2('sessions.design.drawMode', 'Draw'), icon: Lxicon.pen });
-registerCanvasModeAction(CanvasEditorMode.Design, { title: localize2('sessions.design.designMode', 'Design'), icon: Lxicon.design });
+registerCanvasModeAction(CanvasEditorMode.Design, { title: localize2('sessions.design.designMode', 'Design'), icon: Lxicon.designLarge });
 
 MenusRegistry.appendMenuItems([
 	{ id: toolbar, item: { submenu: pointers, title: localize2('sessions.design.pointerTools', 'Selection tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 0 } },
@@ -128,7 +128,7 @@ registerAction2(class AddCanvasFrame extends Action2 {
 registerAction2(class ImportCanvasImage extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.design.importImage', title: localize2('sessions.design.importImage', 'Import image'), icon: Lxicon.add,
+			id: 'sessions.design.importImage', title: localize2('sessions.design.importImage', 'Import image'), icon: Lxicon.addLarge,
 			precondition: canEditCanvas.isEqualTo(true), menu: { id: toolbar, group: 'navigation_1', order: 5, when: standard },
 		});
 	}

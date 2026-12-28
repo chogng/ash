@@ -60,11 +60,11 @@ export class DynamicSheetPanel extends Disposable {
 			this.update(this.active);
 		};
 		this.previous = this._register(new Button(header, {
-			...options, iconOnly: true, icon: Lxicon.chevronLeft,
+			...options, iconOnly: true, icon: Lxicon.chevronLeftLarge,
 			label: localize({ bundle: 'ash.artifacts', key: 'dynamicPrevious' }, 'Previous inputs'), onClick: () => page(-2)
 		}));
 		this.next = this._register(new Button(header, {
-			...options, iconOnly: true, icon: Lxicon.chevronRight,
+			...options, iconOnly: true, icon: Lxicon.chevronRightLarge,
 			label: localize({ bundle: 'ash.artifacts', key: 'dynamicNext' }, 'Next inputs'), onClick: () => page(2)
 		}));
 		this.fields = Array.from({ length: 2 }, () => {

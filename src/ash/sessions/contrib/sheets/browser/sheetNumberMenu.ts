@@ -90,7 +90,7 @@ function iconFor(kind?: CellNumberFormat['kind']): Icon {
 		case 'scientific': return Lxicon.scientific;
 		case 'duration':
 		case 'time': return Lxicon.clockface;
-		default: return dateFormats.some(date => date === kind) ? Lxicon.calendar : Lxicon.numberFormat;
+		default: return dateFormats.some(date => date === kind) ? Lxicon.calendarLarge : Lxicon.numberFormat;
 	}
 }
 
@@ -171,7 +171,7 @@ export function sheetNumberMenu(options: NumberMenuOptions): ToolBarMenu {
 	const otherCurrencies = new SheetValueMenu('sheet.numbers.currencies',
 		localize({ bundle: 'ash.artifacts', key: 'sheetOtherCurrencies' }, 'Other currencies'), Lxicon.currencyDollar, currency,
 		currencies.map(({ label, spec }) => choice(spec.currency, spec, label)));
-	const pick = new NumberRow('sheet.numbers.datePicker', numberDialogs.date, Lxicon.calendar, '', () => edit('date'));
+	const pick = new NumberRow('sheet.numbers.datePicker', numberDialogs.date, Lxicon.calendarLarge, '', () => edit('date'));
 	const custom = new NumberRow('sheet.numbers.custom', numberLabels.custom, Lxicon.edit, current?.kind === 'custom' ? current.pattern : '', () => edit('custom'));
 	const region = new NumberRow('sheet.numbers.locale', numberDialogs.locale, Lxicon.translate, locale, () => edit('locale'));
 	const zone = new NumberRow('sheet.numbers.timeZone', numberDialogs.timeZone, Lxicon.clockface, options.timeZone.replaceAll('_', ' '), () => edit('timeZone'));

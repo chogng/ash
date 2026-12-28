@@ -85,10 +85,10 @@ export class DiffEditorItemTemplate extends Disposable {
 		this.toggleDomNode.setAttribute('aria-keyshortcuts', 'ArrowDown ArrowUp Home End');
 		const collapsedIconDomNode = h(ownerDocument, 'span');
 		collapsedIconDomNode.className = 'stanza-multi-diff-editor-chevron collapsed-icon';
-		appendIcon(workbenchUIElementFactory?.compactFileHeader ? Lxicon.chevronRightCompact : Lxicon.chevronRight, collapsedIconDomNode);
+		appendIcon(Lxicon.chevronRight, collapsedIconDomNode);
 		const expandedIconDomNode = h(ownerDocument, 'span');
 		expandedIconDomNode.className = 'stanza-multi-diff-editor-chevron expanded-icon';
-		appendIcon(workbenchUIElementFactory?.compactFileHeader ? Lxicon.chevronDownCompact : Lxicon.chevronDown, expandedIconDomNode);
+		appendIcon(Lxicon.chevronDown, expandedIconDomNode);
 		const titleDomNode = h(ownerDocument, 'span');
 		titleDomNode.className = 'stanza-multi-diff-editor-title';
 		if (workbenchUIElementFactory?.createResourceLabel) {

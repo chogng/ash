@@ -309,7 +309,7 @@ export class DocsEditorPane extends EditorPane {
 		const actions = this.editor.getActions().filter(action => !editing.some(edit => edit.id === action.id));
 		const copy = this.workingCopy;
 		if (copy instanceof DocsWorkingCopy) {
-			const action = (id: string, label: string, icon: typeof Lxicon.copy, run: () => Promise<void>): IAction =>
+			const action = (id: string, label: string, icon: typeof Lxicon.copyLarge, run: () => Promise<void>): IAction =>
 				({ id: 'sessions.docs.' + id, label, tooltip: label, icon, enabled: true, run });
 			actions.push(action('preview', this.preview.hidden ? localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout') : localize({ bundle: 'ash.docs', key: 'closeLayout' }, 'Close Word preview'), Lxicon.preview, () => this.togglePreview(copy)));
 			if (copy.hasExternalChange) {

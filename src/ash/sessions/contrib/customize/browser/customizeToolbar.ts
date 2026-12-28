@@ -65,7 +65,7 @@ export class CustomizeToolbar extends Disposable {
 			this.searchItem.setExpanded(true);
 			this.search.focus();
 		}));
-		this.searchAction.icon = Lxicon.search;
+		this.searchAction.icon = Lxicon.searchLarge;
 		this.searchAction.tooltip = label;
 		this.filter.icon = Lxicon.listFilter;
 		this.filter.checked = false;

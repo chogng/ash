@@ -340,7 +340,7 @@ export class ProjectMaterials extends Disposable {
 			? content.add(new Button(actions, {
 				...defaultButtonStyles,
 				presentation: 'secondary',
-				label: addLabel, title: addLabel, icon: Lxicon.add, iconOnly: true,
+				label: addLabel, title: addLabel, icon: Lxicon.addLarge, iconOnly: true,
 			})) : undefined;
 		if (addButton) {
 			addButton.element.dataset.projectControl = 'add-materials';
@@ -494,7 +494,7 @@ export class ProjectMaterials extends Disposable {
 					checkbox.input.dataset.projectControl = `select:${material.id}`;
 					const removeLabel = localize('projects.removeMaterial', 'Remove {0} from project', material.name);
 					const removeButton = this.action(content, row, `remove:${material.id}`, {
-						label: removeLabel, title: removeLabel, icon: Lxicon.close, iconOnly: true,
+						label: removeLabel, title: removeLabel, icon: Lxicon.closeLarge, iconOnly: true,
 					}, () => removeRows([material]));
 					removeButton.element.classList.add('ash-projects-material-card-remove');
 					content.add(autorun(reader => {
@@ -514,7 +514,7 @@ export class ProjectMaterials extends Disposable {
 			if (!isFile && remove) {
 				this.action(content, row, `remove:${material.id}`, {
 					label: localize('projects.removeMaterial', 'Remove {0} from project', material.name),
-					icon: Lxicon.close, iconOnly: true, enabled: !model.busy,
+					icon: Lxicon.closeLarge, iconOnly: true, enabled: !model.busy,
 				}, async () => {
 					const confirmation = await this.dialogs.confirm({
 						message: localize('projects.confirmRemoveMaterial', 'Remove {0} from this project?', material.name),

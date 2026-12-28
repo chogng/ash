@@ -9,7 +9,7 @@ import type { IContextMenuDelegate, IContextMenuProvider } from '../../contextme
 import { addDisposableListener, stopEvent, h } from '../../dom.js';
 import { setAriaAttribute } from '../aria/aria.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
-import { appendIcon } from '../lxicons/lxicon.js';
+import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
 import './dropdown.css';
 
 export type DropdownContent = HTMLElement | (() => HTMLElement);
@@ -27,8 +27,9 @@ export interface DropdownIndicatorOptions {
 
 /** Custom triggers can render the same indicator without taking on popup behavior. */
 export function appendDropdownIndicator(container: HTMLElement, { compactIndicator, indicator }: Pick<DropdownOptions, 'compactIndicator' | 'indicator'>): HTMLSpanElement {
-	const icon = appendIcon(indicator ?? (compactIndicator ? Lxicon.chevronDownCompact : Lxicon.chevronDown), container);
-	if (compactIndicator) icon.classList.add('ash-dropdown-indicator-compact');
+	const drawing = indicator ?? (compactIndicator ? Lxicon.chevronDownCompact : getWindowIcon(container.ownerDocument, Lxicon.chevronDown, Lxicon.chevronDownCompact));
+	const icon = appendIcon(drawing, container);
+	if (compactIndicator || drawing === Lxicon.chevronDownCompact) icon.classList.add('ash-dropdown-indicator-compact');
 	return icon;
 }
 

@@ -87,7 +87,7 @@
 }
 
 .ash-session-info-chevron {
-	font-size: var(--ash-lxiconFontSize-compact);
+	font-size: var(--ash-lxiconFontSize);
 	color: var(--ash-description-foreground);
 }
 

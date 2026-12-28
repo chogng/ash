@@ -89,6 +89,12 @@ export const lxiconFontSizeCompact = length(
 );
 
 length(
+	'lxiconFontSize.micro',
+	8,
+	localize('size.lxiconFontSize.micro', 'Micro Lxicon glyph size.'),
+);
+
+length(
 	'lxiconFontSize.large',
 	18,
 	localize('size.lxiconFontSize.large', 'Large Lxicon glyph size.'),

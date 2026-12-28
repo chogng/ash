@@ -5,7 +5,7 @@ import { format } from '../../format.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { artworkDirectories, opticalArtwork } from './artwork.ts';
+import { artworkDirectories } from './artwork.ts';
 import { checkIcons, generateIcons, type IconOutputs } from './generate.ts';
 
 const addSvg = '<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path stroke="black" d="M2.5 8h11M8 2.5v11"/></svg>\n';
@@ -121,26 +121,24 @@ test('runtime generation rejects missing or stale font inputs instead of emittin
 	await assert.rejects(readFile(options.outputs.typescriptFile!), { code: 'ENOENT' });
 });
 
-for (const { directory, size } of opticalArtwork) {
-	test(`${size}px artwork reuses the Agent glyph and participates in font freshness checks`, async t => {
+for (const size of [8, 12, 16, 32, 40]) {
+	test(`${size}px artwork has its own Agent icon ID, glyph and source fingerprint`, async t => {
 		const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
 		t.after(() => rm(root, { recursive: true, force: true }));
 		const sourceDirectory = join(root, 'icons');
 		const options = { sourceDirectory, outputs: outputs(root) };
 		await createSources(sourceDirectory);
 		await writePair(sourceDirectory, 'add.svg', addSvg);
-		const path = join(sourceDirectory, directory, 'add.svg');
-		await writeFile(path, agentSvg);
-		await assert.rejects(generateIcons(options), new RegExp(`viewBox="0 0 ${size} ${size}"`));
+		const path = join(sourceDirectory, 'agent-window/add-detail.svg');
 		const svg = agentSvg.replaceAll('20', String(size));
 		await writeFile(path, svg);
-		await prepareFont(sourceDirectory, { add: 'E004' });
-		assert.equal((await generateIcons(options)).count, 1);
+		await prepareFont(sourceDirectory, { add: 'E004', 'add-detail': 'E005' });
+		assert.equal((await generateIcons(options)).count, 2);
+		const generated = await readFile(options.outputs.typescriptFile!, 'utf8');
+		assert.match(generated, /addDetail: registerLxicon\("add-detail", 0xe005\)/);
+		assert.match(generated, /\[0xe005, 20\]/);
 		await writeFile(path, svg.replace('M4', 'M5'));
-		await assert.rejects(generateIcons(options), new RegExp(`stale for 'add' at ${size}px`));
-		await unlink(join(sourceDirectory, 'agent-window/add.svg'));
-		await writePair(sourceDirectory, 'close.svg', addSvg);
-		await assert.rejects(generateIcons(options), new RegExp(`Missing 20px source for ${directory}/add.svg`));
+		await assert.rejects(generateIcons(options), /stale for 'add-detail'/);
 	});
 }
 
@@ -159,7 +157,7 @@ test('Agent Window artwork requires native coordinates and can omit IDE-only gly
 	const options = { sourceDirectory: root, outputs: outputs(root) };
 	await writePair(root, 'add.svg', addSvg);
 	await writePair(root, 'close.svg', addSvg);
-	for (const svg of [addSvg, addSvg.replace('0 0 16 16', '-1 -1 18 18'), agentSvg.replace('<path', '<path transform="scale(1.25)"')]) {
+	for (const svg of [addSvg.replace('0 0 16 16', '0 0 16 20'), addSvg.replace('0 0 16 16', '-1 -1 18 18'), agentSvg.replace('<path', '<path transform="scale(1.25)"')]) {
 		await writeFile(join(root, 'agent-window/add.svg'), svg);
 		await assert.rejects(generateIcons(options), /must be drawn directly/);
 	}

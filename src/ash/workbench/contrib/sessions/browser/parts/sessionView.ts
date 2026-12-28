@@ -102,7 +102,7 @@ export class SessionView<TSelection, TChat extends ISessionPane> extends Disposa
 		this._register(new Button(this.closeAction, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
-			icon: Lxicon.close,
+			icon: Lxicon.closeLarge,
 			iconOnly: true,
 			label: closeLabel,
 			title: closeLabel,

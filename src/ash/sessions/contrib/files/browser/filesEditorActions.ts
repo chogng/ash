@@ -159,7 +159,7 @@ export function registerFilesEditorActions(
 					command: {
 						id: 'ash.sessions.closeDetails',
 						title: localize2({ bundle: 'ash', key: 'sessions.layout.closeDetails' }, 'Close details'),
-						icon: Lxicon.close,
+						icon: Lxicon.closeLarge,
 					},
 					when: codeWhen,
 					group: 'navigation',

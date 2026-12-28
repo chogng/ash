@@ -10,33 +10,25 @@ presentation: "foundations"
 
 ## Introduction
 
-Keep actions recognizable by choosing icon dimensions for their context while preserving usable targets. This topic covers shared glyph sizes, not component, pane, or text sizing.
+Choose a glyph size that makes the action recognizable in its window. Keep the control's hit target large enough to use even when the glyph is small.
 
 <a id="size-glyphs"></a>
 ## Choose a glyph size
 
-Match the density of equivalent actions in the same host. Reuse the component's existing icon and target treatment first.
+Match equivalent actions in the same host. Start with the component's existing presentation and choose the [size token for the control's role](../../../../.github/instructions/design-tokens.instructions.md#lxicon-size--icon-font-size).
 
-| Context | Choice |
-| --- | --- |
-| Standalone IDE action | Base glyph size |
-| Agent Window action | [Size by visual role](../../agent-window-design/SKILL.md#icons-and-targets) |
-| Dense text or compact context | Compact glyph size with a matching compact glyph when available |
-
-Glyph size is not a hit target. A smaller icon must not shrink its component's interactive area.
-
-Compact CSS dimensions alone do not select the optically tuned glyph. Use the registered `*Compact` variant when available, and update any selectors that depend on the original glyph class. If no compact variant exists, retain the regular glyph at the compact size. Follow [Lxicon size guidance](../../../../.github/instructions/design-tokens.instructions.md#lxicon-size--icon-font-size) for dependent selectors.
+A glyph ID and its rendered size are separate choices. Check the [font used by the window](../../ux-css-layout/SKILL.md#lxicon-size--icon-font-size) before switching to a compact variant.
 
 <a id="size-reference"></a>
 ## Size reference
 
-The specimens resolve base and compact dimensions from [baseSizes.ts](../../../../src/ash/platform/theme/common/sizes/baseSizes.ts). Use [Lxicon definitions](../../../../src/ash/base/common/lxicons.ts) to check which compact variants exist.
+The [size registry](../../../../src/ash/platform/theme/common/sizes/baseSizes.ts) defines the shared defaults. The [Lxicon library](../../../../src/ash/base/common/lxiconsLibrary.ts) lists the registered glyphs.
 
 <a id="size-guidance"></a>
 ## Build and review
 
 - Equivalent actions use the same icon density.
-- Compact contexts use a matching compact glyph when one exists.
+- The glyph remains clear at its rendered size.
 - Labels remain readable beside the icon at zoom and narrow widths.
 - Keyboard focus and the component's hit target remain intact.
 

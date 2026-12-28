@@ -25,15 +25,15 @@ export async function pickSessionGroup(container: HTMLElement, host: WorkbenchDi
 		ariaLabel: title, sizing: 'fit-content', scrollbarTabStop: false,
 		renderItem: item => {
 			const row = h(document, 'div', { className: 'ash-session-group-choice' });
-			if (item.sectionId === undefined) appendIcon(Lxicon.add, row);
+			if (item.sectionId === undefined) appendIcon(Lxicon.addLarge, row);
 			row.append(h(document, 'span', {}, item.label));
-			if (item.sectionId === current) appendIcon(Lxicon.check, row);
+			if (item.sectionId === current) appendIcon(Lxicon.checkLarge, row);
 			return row;
 		},
 	}));
 	const label = localize('sessions.list.searchGroups', 'Search groups');
 	const search = store.add(new InputBox(body, {
-		...searchBoxOptions(), inputBoxStyles: defaultInputBoxStyles, type: 'search',
+		...searchBoxOptions(body.ownerDocument), inputBoxStyles: defaultInputBoxStyles, type: 'search',
 		ariaLabel: label, placeholder: label, role: 'combobox', ariaControls: list.element.id, ariaExpanded: true, ariaAutoComplete: 'list',
 	}));
 	body.prepend(search.element);

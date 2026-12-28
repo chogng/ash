@@ -13,6 +13,7 @@ import type { AnchorPosition } from '../contextview/contextview.js';
 import { getHoverDelegate, type IManagedHover } from '../hover/hoverDelegate.js';
 import { IconLabel } from '../iconlabel/iconlabel.js';
 import { DropdownMenu, type IActionProvider } from '../dropdown/dropdown.js';
+import { getWindowIcon } from '../lxicons/lxicon.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import { localize } from '../../../../nls.js';
 
@@ -292,7 +293,7 @@ export class ButtonWithDropdown extends Disposable {
 			label: menuLabel,
 			ariaLabel: menuLabel,
 			title: menuLabel,
-			icon: Lxicon.chevronDown,
+			icon: getWindowIcon(container.ownerDocument, Lxicon.chevronDown, Lxicon.chevronDownCompact),
 			iconOnly: true,
 			contentAlignment: 'groupCentered',
 			checked: undefined,

@@ -90,7 +90,7 @@ export class RoleConversation extends Disposable {
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.newConversation', label: localize2('sessions.bots.newUserBotConversation', 'New Session'), icon: Lxicon.add, group: 'navigation', order: 1,
+	id: 'sessions.bots.newConversation', label: localize2('sessions.bots.newUserBotConversation', 'New Session'), icon: Lxicon.addLarge, group: 'navigation', order: 1,
 	appliesTo: () => true,
 	run: (services, context) => {
 		services.get(IStorageService).store(roleConversationKey(context.bot), '', StorageScope.PROFILE, StorageTarget.MACHINE);

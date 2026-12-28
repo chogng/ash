@@ -481,8 +481,7 @@
     {
       "id": "design",
       "files": {
-        "16": "ide/design.svg",
-        "20": "agent-window/design.svg"
+        "16": "ide/design.svg"
       },
       "rendering": "symbolic"
     },
@@ -609,8 +608,7 @@
     {
       "id": "extensions",
       "files": {
-        "16": "ide/extensions.svg",
-        "20": "agent-window/extensions.svg"
+        "16": "ide/extensions.svg"
       },
       "rendering": "symbolic"
     },
@@ -1052,14 +1050,6 @@
       "rendering": "symbolic"
     },
     {
-      "id": "menu-submenu",
-      "files": {
-        "16": "ide/menu-submenu.svg",
-        "20": "agent-window/menu-submenu.svg"
-      },
-      "rendering": "symbolic"
-    },
-    {
       "id": "mic",
       "files": {
         "16": "ide/mic.svg",
@@ -1438,8 +1428,7 @@
     {
       "id": "skill",
       "files": {
-        "16": "ide/skill.svg",
-        "20": "agent-window/skill.svg"
+        "16": "ide/skill.svg"
       },
       "rendering": "symbolic"
     },
@@ -1716,6 +1705,13 @@
       "rendering": "multicolor"
     },
     {
+      "id": "add-large",
+      "files": {
+        "20": "agent-window/add-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "agent-window",
       "files": {
         "20": "agent-window/agent-window.svg"
@@ -1761,6 +1757,13 @@
       "id": "artifacts-filled",
       "files": {
         "20": "agent-window/artifacts-filled.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "ask-permission-large",
+      "files": {
+        "20": "agent-window/ask-permission-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -1856,6 +1859,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "calendar-large",
+      "files": {
+        "20": "agent-window/calendar-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "chart",
       "files": {
         "20": "agent-window/chart.svg"
@@ -1877,9 +1887,79 @@
       "rendering": "symbolic"
     },
     {
+      "id": "check-large",
+      "files": {
+        "20": "agent-window/check-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-down-large",
+      "files": {
+        "20": "agent-window/chevron-down-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-down-micro",
+      "files": {
+        "20": "agent-window/chevron-down-micro.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "chevron-left-compact",
       "files": {
         "20": "agent-window/chevron-left-compact.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-left-large",
+      "files": {
+        "20": "agent-window/chevron-left-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-left-micro",
+      "files": {
+        "20": "agent-window/chevron-left-micro.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-right-large",
+      "files": {
+        "20": "agent-window/chevron-right-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-right-micro",
+      "files": {
+        "20": "agent-window/chevron-right-micro.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-up-compact",
+      "files": {
+        "20": "agent-window/chevron-up-compact.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-up-large",
+      "files": {
+        "20": "agent-window/chevron-up-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-up-micro",
+      "files": {
+        "20": "agent-window/chevron-up-micro.svg"
       },
       "rendering": "symbolic"
     },
@@ -1894,6 +1974,13 @@
       "id": "clock-pause",
       "files": {
         "20": "agent-window/clock-pause.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "close-large",
+      "files": {
+        "20": "agent-window/close-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -1926,6 +2013,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "copy-large",
+      "files": {
+        "20": "agent-window/copy-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "currency-dollar",
       "files": {
         "20": "agent-window/currency-dollar.svg"
@@ -1947,9 +2041,9 @@
       "rendering": "symbolic"
     },
     {
-      "id": "data",
+      "id": "data-40",
       "files": {
-        "20": "agent-window/data.svg"
+        "20": "agent-window/data-40.svg"
       },
       "rendering": "symbolic"
     },
@@ -1957,6 +2051,13 @@
       "id": "data-bar",
       "files": {
         "20": "agent-window/data-bar.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "data-large",
+      "files": {
+        "20": "agent-window/data-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -1996,6 +2097,20 @@
       "rendering": "symbolic"
     },
     {
+      "id": "design-40",
+      "files": {
+        "20": "agent-window/design-40.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "design-large",
+      "files": {
+        "20": "agent-window/design-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "desktop",
       "files": {
         "20": "agent-window/desktop.svg"
@@ -2010,9 +2125,16 @@
       "rendering": "symbolic"
     },
     {
-      "id": "docs",
+      "id": "docs-40",
       "files": {
-        "20": "agent-window/docs.svg"
+        "20": "agent-window/docs-40.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "docs-large",
+      "files": {
+        "20": "agent-window/docs-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2027,6 +2149,13 @@
       "id": "edit-write",
       "files": {
         "20": "agent-window/edit-write.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "ellipsis-large",
+      "files": {
+        "20": "agent-window/ellipsis-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2055,6 +2184,20 @@
       "id": "export-tray",
       "files": {
         "20": "agent-window/export-tray.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "extensions-32",
+      "files": {
+        "20": "agent-window/extensions-32.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "extensions-large",
+      "files": {
+        "20": "agent-window/extensions-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2104,6 +2247,13 @@
       "id": "font-size",
       "files": {
         "20": "agent-window/font-size.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "fork-large",
+      "files": {
+        "20": "agent-window/fork-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2325,6 +2475,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "menu-large",
+      "files": {
+        "20": "agent-window/menu-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "merge-cells",
       "files": {
         "20": "agent-window/merge-cells.svg"
@@ -2353,9 +2510,16 @@
       "rendering": "symbolic"
     },
     {
-      "id": "motion",
+      "id": "motion-40",
       "files": {
-        "20": "agent-window/motion.svg"
+        "20": "agent-window/motion-40.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "motion-large",
+      "files": {
+        "20": "agent-window/motion-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2363,6 +2527,13 @@
       "id": "move-to",
       "files": {
         "20": "agent-window/move-to.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "mute-large",
+      "files": {
+        "20": "agent-window/mute-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2451,9 +2622,23 @@
       "rendering": "symbolic"
     },
     {
+      "id": "retry-large",
+      "files": {
+        "20": "agent-window/retry-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "scientific",
       "files": {
         "20": "agent-window/scientific.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "search-large",
+      "files": {
+        "20": "agent-window/search-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2465,9 +2650,16 @@
       "rendering": "symbolic"
     },
     {
-      "id": "sheet",
+      "id": "sheet-40",
       "files": {
-        "20": "agent-window/sheet.svg"
+        "20": "agent-window/sheet-40.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "sheet-large",
+      "files": {
+        "20": "agent-window/sheet-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2486,9 +2678,30 @@
       "rendering": "symbolic"
     },
     {
-      "id": "slides",
+      "id": "skill-32",
       "files": {
-        "20": "agent-window/slides.svg"
+        "20": "agent-window/skill-32.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "skill-large",
+      "files": {
+        "20": "agent-window/skill-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "slides-40",
+      "files": {
+        "20": "agent-window/slides-40.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "slides-large",
+      "files": {
+        "20": "agent-window/slides-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -2577,6 +2790,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "unmute-large",
+      "files": {
+        "20": "agent-window/unmute-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "upload",
       "files": {
         "20": "agent-window/upload.svg"
@@ -2584,9 +2804,16 @@
       "rendering": "symbolic"
     },
     {
-      "id": "whiteboard",
+      "id": "whiteboard-40",
       "files": {
-        "20": "agent-window/whiteboard.svg"
+        "20": "agent-window/whiteboard-40.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "whiteboard-large",
+      "files": {
+        "20": "agent-window/whiteboard-large.svg"
       },
       "rendering": "symbolic"
     },

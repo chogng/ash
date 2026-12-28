@@ -61,7 +61,7 @@ export const sourceOptions = new MenuId('data.sourceOptions');
 // Keep the view and source controls together before the shared artifact actions.
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: -5, when: data });
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: -4, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsis, group: 'navigation', order: -2, when: data });
+MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsisLarge, group: 'navigation', order: -2, when: data });
 
 const selectedType = new RawContextKey<string>('sessions.data.selectedType', '');
 const hasCard = ContextKeyExpr.has(selectedType.key);
@@ -76,13 +76,13 @@ const canReset = new RawContextKey<boolean>('sessions.data.canReset', false);
 const query = hasQuery.isEqualTo(true);
 const group = grouped.isEqualTo(true);
 const visualMenus = [
-	['add', labels.add, Lxicon.add, 'navigation_1', 0, undefined],
+	['add', labels.add, Lxicon.addLarge, 'navigation_1', 0, undefined],
 	['type', labels.type, Lxicon.chart, 'navigation_2', 0, query],
 	['group', labels.group, Lxicon.listUnordered, 'navigation_2', 1, ContextKeyExpr.and(query, ContextKeyExpr.notEquals(selectedType.key, 'metric'))],
 	['field', labels.field, Lxicon.splitHorizontal, 'navigation_2', 2, query],
 	['aggregate', labels.aggregate, Lxicon.listOrdered, 'navigation_2', 3, query],
 	['sourceForItem', labels.sourceForItem, Lxicon.database, 'more_1', 0, ContextKeyExpr.and(query, multipleSources.isEqualTo(true))],
-	['grain', labels.grain, Lxicon.calendar, 'more_1', 1, timeSeries.isEqualTo(true)],
+	['grain', labels.grain, Lxicon.calendarLarge, 'more_1', 1, timeSeries.isEqualTo(true)],
 	['series', labels.series, Lxicon.chart, 'more_1', 2, group],
 	['comparison', labels.comparison, Lxicon.chartColumn, 'more_1', 3, group],
 	['sort', labels.sort, Lxicon.sort, 'more_1', 4, group],
@@ -254,12 +254,12 @@ export class DataEditorWidget extends Disposable {
 			});
 		}
 		const addSource = (order: number) => [sourcesMenu, sourceOptions].map(id => ({ id, group: '1_add', order }));
-		register({ id: 'data.addFile', title: labels.addFile, icon: Lxicon.add, menu: addSource(0) }, widget => widget.importData('file', undefined, 'add'));
+		register({ id: 'data.addFile', title: labels.addFile, icon: Lxicon.addLarge, menu: addSource(0) }, widget => widget.importData('file', undefined, 'add'));
 		register({ id: 'data.addClipboard', title: labels.addClipboard, icon: Lxicon.paste, menu: addSource(1) }, widget => widget.importData('clipboard', undefined, 'add'));
 		const options = { id: sourceOptions, group: '2_edit' };
 		register({ id: 'data.renameSource', title: labels.renameSource, icon: Lxicon.edit, menu: { ...options, order: 0 } }, widget => widget.renameSource());
 		register({ id: 'data.relink', title: labels.relink, icon: Lxicon.link, menu: { ...options, order: 1 } }, widget => widget.importData('file', undefined, 'relink'));
-		register({ id: 'data.detach', title: labels.detach, icon: Lxicon.close, menu: { ...options, when: linked.isEqualTo(true), order: 2 } }, widget => {
+		register({ id: 'data.detach', title: labels.detach, icon: Lxicon.closeLarge, menu: { ...options, when: linked.isEqualTo(true), order: 2 } }, widget => {
 			const link = widget.source.current.source;
 			if (link?.uri) widget.source.updateSource({ name: link.name, kind: 'snapshot', updatedAt: link.updatedAt });
 		});
@@ -470,7 +470,7 @@ export class DataEditorWidget extends Disposable {
 					if (this.visuals) this.openMenu(owner, this.visuals.menu, event);
 				};
 				const edit = this.content.add(new Button(heading, {
-					...defaultButtonStyles, label: labels.edit, title: labels.edit, icon: Lxicon.ellipsis, iconOnly: true, presentation: 'quiet',
+					...defaultButtonStyles, label: labels.edit, title: labels.edit, icon: Lxicon.ellipsisLarge, iconOnly: true, presentation: 'quiet',
 					onClick: () => show(edit.element),
 				}));
 				edit.element.setAttribute('aria-haspopup', 'menu');

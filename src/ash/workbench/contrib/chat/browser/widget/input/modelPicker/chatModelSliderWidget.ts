@@ -419,7 +419,7 @@ export class ChatModelSliderWidget extends Disposable {
 				if (catalog) drawer.append(catalog);
 				const searchLabel = localize('chat.modelPicker.search', 'Search models');
 				search = catalog && rendered.add(new InputBox(catalog, {
-					type: 'search', ...searchBoxOptions('embedded'), inputBoxStyles: defaultInputBoxStyles,
+					type: 'search', ...searchBoxOptions(document, 'embedded'), inputBoxStyles: defaultInputBoxStyles,
 					ariaLabel: searchLabel, placeholder: searchLabel,
 				}));
 				if (catalog && !delegate.menuOnly && canSelectAutomatic) {

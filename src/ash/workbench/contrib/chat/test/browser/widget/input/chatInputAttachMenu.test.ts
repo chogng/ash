@@ -170,8 +170,10 @@ suite('ChatInputAttachMenu', () => {
 			const trigger = menuItem(menu, label);
 			assert.equal(trigger.getAttribute('aria-haspopup'), 'menu');
 			assert.ok(trigger.querySelector('.ash-menu-leading-slot [data-ash-icon-id]'));
-			assert.ok(trigger.querySelector('.ash-menu-trailing-slot.ash-submenu-indicator [data-ash-icon-id="menu-submenu"]'));
+			assert.ok(trigger.querySelector('.ash-menu-trailing-slot.ash-submenu-indicator [data-ash-icon-id="chevron-right"]'));
 		}
+		assert.ok(menuItem(menu, 'Skills').querySelector('[data-ash-icon-id="skill-large"]'));
+		assert.ok(menuItem(menu, 'Design system').querySelector('[data-ash-icon-id="design-large"]'));
 		assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null);
 		assert.equal(menu.querySelector('[aria-label="Web search"], [aria-label="Memory"]'), null);
 	});

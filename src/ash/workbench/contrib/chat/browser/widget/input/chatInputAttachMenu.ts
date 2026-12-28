@@ -4,6 +4,7 @@ import { ContextViewHideReason } from '../../../../../../base/browser/ui/context
 import { type IAction, Separator, SubmenuAction } from '../../../../../../base/common/actions.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../../../base/common/keybindings.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
+import { getWindowIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../../nls.js';
 import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
@@ -169,7 +170,7 @@ export class ChatInputAttachMenu extends Disposable {
 			attachments.push({
 				id: 'searchAttachments',
 				label: localize('chat.context.searchAttachments', 'Search attachments'),
-				icon: Lxicon.search,
+				icon: getWindowIcon(this.options.anchor.ownerDocument, Lxicon.search, Lxicon.searchLarge),
 				run: onSearchAttachments,
 			});
 		}
@@ -177,13 +178,13 @@ export class ChatInputAttachMenu extends Disposable {
 		const skills: MenuItemDef = {
 			id: 'skills',
 			label: localize('chat.attach.skills', 'Skills'),
-			icon: Lxicon.skill,
+			icon: getWindowIcon(this.options.anchor.ownerDocument, Lxicon.skill, Lxicon.skillLarge),
 			getSubmenuItems: () => this.getSkillsSubmenuItems(!host || !!host.mode),
 		};
 		const design: MenuItemDef = {
 			id: 'design',
 			label: localize('chat.attach.designSystem', 'Design system'),
-			icon: Lxicon.design,
+			icon: getWindowIcon(this.options.anchor.ownerDocument, Lxicon.design, Lxicon.designLarge),
 			getSubmenuItems: () => this.getDesignSystemSubmenuItems(),
 		};
 		const plugins: MenuItemDef = {
@@ -277,7 +278,7 @@ export class ChatInputAttachMenu extends Disposable {
 			items.push({
 				id: `skill:${def.name}`,
 				label: def.displayName ?? def.name,
-				icon: Lxicon.skill,
+				icon: getWindowIcon(this.options.anchor.ownerDocument, Lxicon.skill, Lxicon.skillLarge),
 				run: () => {
 					if (def.skill && this.options.onAttachSkill) {
 						this.options.onAttachSkill(def.skill);
@@ -294,7 +295,7 @@ export class ChatInputAttachMenu extends Disposable {
 		items.push({
 			id: 'browse-skills',
 			label: localize('chat.attach.browseSkills', 'Browse skills…'),
-			icon: Lxicon.search,
+			icon: getWindowIcon(this.options.anchor.ownerDocument, Lxicon.search, Lxicon.searchLarge),
 			run: () => void this.commandService.executeCommand('sessions.open.customize', { category: 'skills', collection: 'discover' }).catch(() => undefined),
 		});
 
@@ -305,7 +306,7 @@ export class ChatInputAttachMenu extends Disposable {
 		return {
 			id: 'browse-plugins',
 			label: localize('chat.attach.browsePlugins', 'Browse plugins…'),
-			icon: Lxicon.search,
+			icon: getWindowIcon(this.options.anchor.ownerDocument, Lxicon.search, Lxicon.searchLarge),
 			run: () => void this.commandService.executeCommand('sessions.open.customize', { category: 'plugins', collection: 'discover' }).catch(() => undefined),
 		};
 	}
@@ -350,7 +351,7 @@ export class ChatInputAttachMenu extends Disposable {
 			...(!this.options.host || CommandsRegistry.hasCommand('workbench.action.openThemeEditor') ? [{
 				id: 'theme-editor',
 				label: localize('chat.attach.themeEditor', 'Theme editor'),
-				icon: Lxicon.design,
+				icon: getWindowIcon(this.options.anchor.ownerDocument, Lxicon.design, Lxicon.designLarge),
 				run: () => void this.commandService.executeCommand('workbench.action.openThemeEditor').catch(() => undefined),
 			}] : []),
 		];
