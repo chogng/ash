@@ -4,7 +4,7 @@
 > crates 是已接受契约的 owner，并据此实现 Rust 协议、handler、typed client、生成类型和测试。
 
 当前已经接受的产品契约见
-[`app-server-api.md`](app-server-api.md)。
+[`api.md`](api.md)。
 
 ## 快速理解
 
@@ -284,86 +284,7 @@ API 被视为完成，必须同时具备：
 
 缺少其中任何一项，接口状态仍是 `draft` 或 `review`，不能标记为 `accepted`。
 
-## 15. 可复制模板
+## 15. Starting a proposal
 
-建议从独立文件
-[`app-server-api-template.md`](app-server-api-template.md)
-复制一份作为新接口文档。以下内容与该模板的要求一致：
-
-````markdown
-# <Capability / Domain> API
-
-## Metadata
-
-- Status:
-- Capability version:
-- Owner:
-- Rust owner:
-- Requested by:
-- Consumers:
-- Last updated:
-
-## Scope
-
-### In scope
-
-### Out of scope
-
-### State owner
-
-## Method inventory
-
-| Method | Direction | Consumers | Side effect | Idempotent | Capability | Summary |
-
-## `<method/name>`
-
-### Semantics
-
-### Preconditions
-
-### Params
-
-| Field | Type | Required | Nullable | Constraints | Meaning |
-
-### Result
-
-| Field | Type | Required | Nullable | Constraints | Meaning |
-
-### Errors
-
-| Error | Retryable | Client action | Data |
-
-### Routing and ownership
-
-### Idempotency
-
-### Deadline and cancellation
-
-### Ordering
-
-### Security
-
-### Request fixture
-
-```json
-{}
-```
-
-### Success fixture
-
-```json
-{}
-```
-
-### Error fixtures
-
-```json
-{}
-```
-
-## State machine
-
-## Compatibility
-
-## Acceptance tests
-````
+Copy the [API template](../templates/app-server-api.md). Keep its method inventory,
+fixtures and acceptance tests together while reviewing the proposed contract.

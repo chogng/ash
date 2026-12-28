@@ -72,7 +72,7 @@ the identity and digest recorded for the Turn.
 
 The host also determines which sources may contribute automatically. Chat
 defaults to personal sources. Code can include workspace instructions, Skills,
-environment and [memory](app-server-api.md#memory) for the execution target.
+environment and [memory](app-server/api.md#memory) for the execution target.
 Explicitly attached context travels with the user's input. The assembler
 escapes its contents and labels it as untrusted data.
 
@@ -157,7 +157,7 @@ checkpoint or earlier Turns, `prompt_cache_prefix_end` marks the last input
 before the current Turn additions. Otherwise it marks the last input before
 the environment and trailing assistant fragments. A same-Session fork can
 reuse the key. A changed role, tool catalog or instruction can still change
-the prefix. [Provider adapters](model-api.md#9-prompt上下文缓存) translate the
+the prefix. [Provider adapters](models/model-api.md#9-prompt上下文缓存) translate the
 cache hints for their endpoints.
 
 The [assembly tests](../crates/core/src/context/assembler_tests.rs) cover

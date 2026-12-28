@@ -106,4 +106,4 @@ cargo test -p ash-core context
 必须同步检查所有 provider adapter、诊断字段和 estimator revision。新增 provider 能力时
 应实现 adapter，不应向本 crate 添加 provider 名称分支。
 
-预检覆盖范围见[模型供应商的输入计量矩阵](../../docs/model-provider.md#52-输入-token-计量矩阵)。
+预检覆盖范围见[模型供应商的输入计量矩阵](../../docs/models/model-provider.md#52-输入-token-计量矩阵)。

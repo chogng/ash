@@ -5,7 +5,7 @@
 > - 层次：Ash API operation client、retry 与 stream framing
 > - 当前状态：typed unary request/response、安全 retry loop、增量 SSE framer 和 telemetry wrapper
 >   已实现；底层 HTTP port 与 production backend 已在 `ash-http-client`
-> - 底层网络：[`ash-http-client` README](../crates/http-client/README.md)
+> - 底层网络：[`ash-http-client` README](../../crates/http-client/README.md)
 > - API 协议层：[`model-api.md`](model-api.md)
 > - Provider runtime：[`model-provider.md`](model-provider.md)
 
@@ -28,7 +28,7 @@
 - operation、attempt 和 stream telemetry。
 
 它不创建 HTTP backend，也不拥有 proxy、TLS、证书、redirect、连接池或 transport logging。
-这些能力统一属于 [`ash-http-client`](../crates/http-client/README.md)，本文件不重复其规则。
+这些能力统一属于 [`ash-http-client`](../../crates/http-client/README.md)，本文件不重复其规则。
 
 它也不知道 OpenAI、ChatGPT、Codex、Anthropic 或任何 `ModelRequest`。Provider JSON、event 和
 error 语义属于 `ash-api`。
@@ -231,7 +231,7 @@ classifier hook；hook 只能返回 retry decision 和低敏感 evidence，不�
 - cancellation 立即中止 backoff 并传递给活跃 transport attempt；
 - 测试使用 fake clock，不真实 sleep。
 
-[`ash-client`](../crates/ash-client/src/lib.rs) 保留底层错误类型。参数、配置、网络权限、证书验证器初始化、
+[`ash-client`](../../crates/ash-client/src/lib.rs) 保留底层错误类型。参数、配置、网络权限、证书验证器初始化、
 响应或重定向超限均不重试。绑定凭据的目标拒绝重定向，发送前检查来源、用途和请求头冲突。
 流消费者拒绝数据时只取消该次尝试，Reqwest 关闭活跃 I/O，不取消调用方或其他操作。
 `operation_tests.rs` 使用本地 HTTPS 服务检查连接关闭和取消范围，`target_tests.rs` 检查目标绑定与脱敏。
@@ -359,7 +359,7 @@ provider.kind = openai | anthropic | custom
 
 禁止把 exact model ID、URL、header value、credential、prompt、tool arguments/output、reasoning、
 raw response body 或 stream payload 放进 operation log/label。底层完整规则以
-[`ash-http-client` README](../crates/http-client/README.md#遥测) 为准。
+[`ash-http-client` README](../../crates/http-client/README.md#遥测) 为准。
 
 ## 8. 错误
 

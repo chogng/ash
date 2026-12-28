@@ -101,9 +101,16 @@ Find 入口优先选择当前聚焦且具有 Find controller 的可见 Chat，�
 
 图片引用的编辑器预览由 `editor/chatInputEditorHover.ts` 的 `ChatAttachmentReferenceHoverParticipant` 读取同一引用装饰和捕获 resolver，支持鼠标悬停与 Show or focus hover。预览只解码已捕获的 raster data URL，显示加载／失败状态；关闭只释放展示，不取消附件捕获。移除引用或切换草稿会退休迟到结果；Tab 到关闭按钮、Escape 返回输入，并沿原 Chat Accessible View 读取名称、尺寸和状态。点击引用的原生预览仍由 `ImageAttachmentWidget` 拥有。Editor 的 `suggestHoverAnchor` 将内联控件映射回模型位置，弹层布局后指针回到原引用不会误触关闭计时器。
 
-正文中的引用位置用于表达材料顺序及其与前后说明的关系，设计缘由见[为什么 Ash 把上下文放进正文](blog/inline-context-references.md)。`resolveChatContextAttachment` 将正文引用偏移与保存的快照一起传给发送模型；Code 和 Cowork 保留未经裁剪的原始正文，`ChatService` 在普通发送、排队和 steering 中按引用位置拆分文字，将标签替换成相应的上下文或图片输入。同名引用保留各自快照，附件读取完成的先后不影响顺序。没有位置的旧草稿附件和来源上下文保持前置；空白片段不单独生成后端不接受的空文本输入，有效文字片段保留原有空白。越界或重叠的引用在提交前报错并保留草稿。Rust 的输入规范化、持久化与模型消息组装沿用输入顺序。
+正文中的引用位置用于表达材料顺序及其与前后说明的关系，设计缘由见[为什么 Ash 把上下文放进正文](https://chogng.github.io/ash-docs/docs/blog/inline-context-references.html)。`resolveChatContextAttachment` 将正文引用偏移与保存的快照一起传给发送模型；Code 和 Cowork 保留未经裁剪的原始正文，`ChatService` 在普通发送、排队和 steering 中按引用位置拆分文字，将标签替换成相应的上下文或图片输入。同名引用保留各自快照，附件读取完成的先后不影响顺序。没有位置的旧草稿附件和来源上下文保持前置；空白片段不单独生成后端不接受的空文本输入，有效文字片段保留原有空白。越界或重叠的引用在提交前报错并保留草稿。Rust 的输入规范化、持久化与模型消息组装沿用输入顺序。
 
-Profile 输入历史沿 `platform/messageHistory` 领域服务 → App Server → `SqliteMessageHistory`，普通 Workbench 与 Sessions 共用。仅主动提交文本追加历史；上下键导航、Ctrl+R 搜索／分页和确认只回填，Escape 恢复文本、光标、附件及 Skill 版本。远端 Thread 不改变本机 Profile 归属；取消、过期回包和连接替换不能改写新草稿，失败写入不自动重试。详见[输入历史](chat-input-history.md)。
+The [reference model](../src/ash/workbench/contrib/chat/browser/attachments/chatDynamicVariables.ts)
+binds ranges to snapshots across edits and undo. The
+[input editor](../src/ash/workbench/contrib/chat/browser/widget/input/chatInputEditor.ts)
+renders those ranges. The 2026-10-23 comparison with VS Code covered both
+[inline decorations](https://github.com/microsoft/vscode/blob/818341a41f15dd781888645df4915cbac604c5f6/src/vs/workbench/contrib/chat/browser/widget/input/editor/chatInputReferenceDecorations.ts)
+and the separate attachment area. Ash keeps the source order through
+[context assembly](../src/ash/workbench/services/chat/common/chatContextService.ts)
+and the ordered Rust inputs.
 
 已接受请求的“编辑消息”沿 `ChatListWidget` → `workbench.action.chat.resendRequest` → `IChatService.rewriteRequest` → `RewriteThread`，从原请求前创建新聊天并提交修改后的文本，保留原上下文、图片和音频。Enter 换行，Ctrl／Command+Enter 发送，Escape 取消；失败保留编辑内容，同一内容重试复用命令身份。原聊天与未发送草稿仍可恢复，后续 steering 和工具输出不会重放。
 
@@ -131,6 +138,34 @@ Ash Code TUI、IDE 和 Agents Window Code 共用三个触发符。候选取自�
 
 菜单与旧预览退出合成后捕获，在冻结原图上按图片像素裁切。鼠标、坐标输入、方向键移动和 Shift+方向键改尺寸共用同一区域；可恢复整图或重新截图。Escape／取消恢复消息焦点，切换草稿或释放输入取消流程，迟到图像不进入新草稿。无障碍帮助提供尺寸、坐标、真实快捷键与 verbosity 控制。
 
+### Input history
+
+[Recall and search](https://chogng.github.io/ash-docs/docs/agents/sessions.html#搜索和复用已发送的输入)
+operate on submitted text. Only explicit submission appends a record. Recalling,
+restoring, branching and replaying leave history unchanged. Completion takes
+priority over history at line boundaries. Accepting a search result fills the
+composer without sending. Escape restores the draft until editing resumes.
+
+[ChatWidgetHistoryService](../src/ash/workbench/contrib/chat/common/widget/chatWidgetHistoryService.ts)
+owns each composer's cursor and temporary draft, including selection, attachments
+and Skill version bindings. Edits, attachment changes, connection replacement
+and disposal invalidate pending reads. A late response cannot overwrite a
+new draft. A failed write reports an error without blocking submission or retrying.
+
+The [message history port](../src/ash/platform/messageHistory/common/messageHistory.ts)
+maps append, read and clear through App Server to the local profile, including
+for SSH threads. Extension clients have no access. Code scopes recall to the
+current session by default through [the shared composer](../src/ash/workbench/contrib/sessions/browser/chat/sharedChatInputComposer.ts).
+Clearing history applies to the whole profile. Thread events and context survive it.
+
+[Storage](../crates/state/src/message_history.rs) serializes operations and
+drains accepted writes on shutdown. Reads run newest first with an exclusive
+`next_before` cursor. Search matches literal substrings after Unicode lowercasing,
+including literal `%` and `_`. Pages hold up to 128 entries or 64 KiB, with an
+oversize record on its own page. The [retention policy](../crates/message-history/src/lib.rs)
+defaults to 10,000 entries and 8 MiB, preserving the newest entry. IDs continue
+to increase after a clear.
+
 ## 响应与工具
 
 `ChatListWidget` 将提示和回复交给 `WorkbenchObjectTree`。列表负责滚动容器、动态行高、选区保留、跨行 Tab 和阅读位置恢复。树根据提示行的位置计算吸顶状态。Chat 决定何时跟随新回复、何时保留阅读位置，并渲染提示摘要、时间线和工具内容。屏幕阅读器模式保留所有已加载行。
@@ -143,7 +178,7 @@ Markdown 沿 `ChatListWidget` → `ChatMarkdownContentPart` → `MarkdownElement
 
 持久图片／音频经已有来源授权取得 bytes。独立只读预览沿 `ChatAttachmentsContentPart` → response resource provider 的 exact bytes association → `IEditorService`／MediaPreview。来源更换即撤回旧 action；音频移交前暂停原行播放，不从任意 URL 抓取宿主文件。隐藏 retained Chat／Cowork 停止自身 Voice、暂停自身 HTMLAudioElement，保留草稿／快照／媒体字节，重显不自动播放；其他 Widget 的媒体不受影响。详见[媒体交付](media-delivery.md)。
 
-工具状态和输出分别由 `ChatToolProgressSubPart` 与 `ChatToolOutputSubPart` 拥有，并直接消费公共 `IChatToolInvocation` 只读快照。普通审批与命令审批分别由 `ToolConfirmationSubPart` 和 `ChatTerminalToolConfirmationSubPart` 呈现，共享 `AbstractToolConfirmationSubPart` 的能力范围和动作生命周期。命令确认保留后端沙箱拒绝证据、精确 argv、输出及退出状态；安全重试仍属执行前授权。输入 owner 保留请求身份和允许决策校验，按钮与快捷键采用同一提交门禁。工具可显式请求执行后结果复核，由 `ChatToolPostExecuteConfirmationPart` 预览已捕获的输出；分享交付原结果，跳过不分享且不撤销修改。Core 持久保留候选结果，恢复不重新执行；未请求复核的结果正常交付。完整目录对应、公开契约缺口及验证边界见[工具调用组件对应](chat-tool-invocation-alignment.md)。
+工具状态和输出分别由 `ChatToolProgressSubPart` 与 `ChatToolOutputSubPart` 拥有，并直接消费公共 `IChatToolInvocation` 只读快照。普通审批与命令审批分别由 `ToolConfirmationSubPart` 和 `ChatTerminalToolConfirmationSubPart` 呈现，共享 `AbstractToolConfirmationSubPart` 的能力范围和动作生命周期。命令确认保留后端沙箱拒绝证据、精确 argv、输出及退出状态；安全重试仍属执行前授权。输入 owner 保留请求身份和允许决策校验，按钮与快捷键采用同一提交门禁。工具可显式请求执行后结果复核，由 `ChatToolPostExecuteConfirmationPart` 预览已捕获的输出；分享交付原结果，跳过不分享且不撤销修改。Core 持久保留候选结果，恢复不重新执行；未请求复核的结果正常交付。完整目录对应、公开契约缺口及验证边界见[工具调用组件对应](research/chat-tool-invocation-alignment.md)。
 
 图片生成由列表识别原生 `imagegen`，或 MCP 来源明确声明的同名远程工具。列表拥有稳定的 `ChatImageGenerationBatchPart`，按存活的调用成员关联同一 Turn 内连续的图片批次，统一管理 `ChatImageGenerationProgressPart` 动画和 `ChatGeneratedImageResultSubPart` 画廊，在最后一个工具行的可折叠详情之外显示。追加调用或移除原行不会重新读取已有图片；重挂载后只恢复原画廊内部的焦点，不抢占外部控件。失败或轮次停止结束进度，不从轮次结束推断生成成功。恢复已完成历史直接显示图片，不重播生成动画。
 
@@ -267,6 +302,19 @@ IDE 与 Agent Window 均可从命令面板运行“开发人员：导出 Agent H
 ZIP 的 `manifest.json` 格式为 2，记录目标、来源、正文索引、录制状态及读取失败、未录制、截断和分页上限。每个文件最多 16 MiB，最多 1,000 个文件、64 MiB，每类会话证据最多 64 页；正文索引最多 1,000 项，完整原引用仍在诊断分页中。daemon 每次只读取该 profile 的最多 32 个日志文件，共最多 64 MiB，不修改生产日志。超过限额的来源和宿主尾读缺口均有标记，不再因旧的 1 MiB 单文件限制丢弃正文。部分来源失败仍导出已有证据并通知用户。取消等待当前有界读取结束后停止并释放尚未读取的资源，不下载半成品；后端连接或 capture 变化拒绝迟到证据，不向新代次续读。复测入口为 `exportAgentHostDebugLogs.test.ts`、`appServerAgentService.test.ts` 和 `test/smoke/areas/chat/chat-debug-logs.spec.ts`。
 
 ## 历史验证与复测入口
+
+<details>
+<summary>Input history verification</summary>
+
+- 前端导航单元测试覆盖分页、原草稿身份、过期读取、进行中和排队操作的释放，以及搜索确认不追加记录。共享输入回归测试合计 21 项通过。
+- 5 项 Chromium integration 覆盖光标、附件、Skill 原版本恢复，分页，中英文搜索、确认不发送、取消、搜索竞态、释放及查询期间继续编辑。
+- 真实 Browser / Electron App Server 共 4 项 smoke 覆盖实际提交、窗口重开后读取、搜索确认不发送和清空命令，以及侧栏和 Agents 共享历史但保持草稿独立；Electron 多窗口遵循既有草稿移交流程。
+- 3 项 Rust 测试使用实际 SQLite 验证跨连接复用、数据库重新打开后的持久化、字面搜索与稳定游标、清空、权限与参数边界；gateway 测试验证远程 Thread 来源仍使用本机 Profile。
+- 协议生成、126 项协议测试、协议及 Renderer 类型检查、Web/Electron 构建、Rust warnings 与依赖检查通过。
+
+窗口重开测试复用同一个 Profile；SQLite 重开测试验证后端持久化。尚未单独跑真实 SSH 主机或在 UI 测试途中强杀 daemon 的场景。
+
+</details>
 
 ### 2026-12-02 Widget 复验
 

@@ -3,8 +3,8 @@
 > 本文拥有 Git 跨进程 ownership、用户可见语义和演进状态。`ash-git` 的命令、解析、
 > timeout 与失败细节以 [`crates/git/README.md`](../crates/git/README.md) 为准；
 > 目录绑定和清理见[受管工作目录与恢复](#受管工作目录与恢复)。
-> 能力划分与 Session 文件选择提交见 [`git-capabilities.md`](git-capabilities.md)；
-> external wire shape 以 [`app-server-api.md`](app-server-api.md) 为准。
+> [Turn commits](#turn-commits) use a separate publication path.
+> external wire shape 以 [`app-server/api.md`](app-server/api.md) 为准。
 
 ## 快速理解
 
@@ -180,7 +180,7 @@ History 提交行的右侧使用浮层，包含分支标签（例如 `main`）�
 比较编辑器和各文件保留已解析的基准提交 ID，分支后续移动不会改变已打开的内容。菜单读取分支与
 catalog，不重启 `git/graph`，保留正在消费的分页。Git 命令、引用解析、路径过滤及写授权由 Rust Git
 服务执行；SCM 消费通用 history/ref 能力，Git contribution 注册 Git 操作。协议语义见
-[`app-server-api.md` 的 Git SCM](app-server-api.md#git-scm)。
+[Git SCM API](app-server/api.md#git-scm)。
 
 ## SCM 与 Git 的分层决策
 
@@ -282,18 +282,28 @@ Git 操作的接入位置：
 
 取消选择器或确认框会释放 UI 资源且不发送修改请求；修改请求发出后沿用后端的有限 Git 操作，不把关闭输入框当作取消执行。连接关闭仍由 protocol client 拒绝该连接的未完成请求，并取消正在处理的服务端请求；监听订阅由前端 service 释放，重新连接时重新发现仓库。脏 worktree 的删除由 Rust 拒绝；打开目录继续走工作区切换服务，编辑器未保存内容继续由 working copy 处理。会话持有的 worktree 仍由会话生命周期管理。
 
-Thread 提交不走普通 `git/commit`。`git-turn-changes` 保存每轮不可变 before/after tree，
-用户从同一 Session / Thread 选择一轮或多轮的部分文件。Git 对象能力按捕获顺序重放选中 delta，
-随后 `ash-git` 的 `GitTransactions` 准备固定目标 HEAD 与最终 commit 的预览。确认只发布这份准备结果，
-目标在预览期间移动时必须重新预览。
+### Turn commits
 
-每个 Thread 使用独立受管目录；提交读取保留对象，不读取或改写正在执行的 Thread 内容。
-目标 checkout 原有 staged / unstaged / untracked 内容分别保留，目标 ref 使用条件更新，
-安装 checkout 前再次比较 tree。Git 成功后原子保存精确文件选择的回执，随后确认并清理事务日志；
-重启恢复原事务身份，避免已发布却未记账造成重复提交。部分提交的 Turn 保留全部历史并可提交剩余文件。
+[Selecting files across turns](https://chogng.github.io/ash-docs/docs/sourcecontrol/overview.html#按执行轮选择文件提交)
+uses retained Git objects from a single thread and repository. Ordinary SCM
+commits use the working tree and index. Keep partial staging in the latter
+path. Publication targets a local branch using the repository's author and
+committer settings. Object commits do not run commit hooks or push.
 
-捕获完整性和实际文本冲突决定可提交性；工具读范围作为审阅提示，不强制整轮提交。跨 Session / Thread
-组合和行/块级 Turn 选择不属于本次能力。普通 SCM 的行/块暂存仍由工作区能力提供。
+| Owner                                                       | Responsibility                                                                                                       |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [Turn ledger](chat-session-inspector.md#选择文件预览和提交) | Check ownership, freeze the exact selection and derive progress from durable receipts.                               |
+| [Git objects](../crates/git/src/objects.rs)                 | Apply selected changes to the target in capture order. Preserve both sides of a rename, modes and binary data.       |
+| [Transaction](../crates/git/src/transaction.rs)             | Prepare the commit, lock the repository, conditionally update the ref, install the checkout and recover publication. |
+| [State](../crates/state/src/sqlite/git_turn_commits.rs)     | Persist the request, reservations, frozen message, command receipt and publication result.                           |
+| [Worktree](../crates/worktree/src/lib.rs)                   | Bind and clean the execution directory independently of capture and publication.                                     |
+
+The target checkout keeps its staged, unstaged and untracked edits.
+The repository lock coordinates Ash writers. External Git can still change
+the ref or checkout, so the transaction compares both before installation.
+The caller acknowledges the journal only after recording publication and the
+exact file selection atomically. See [conditional publication and recovery](../crates/git/README.md#条件提交与恢复)
+and the [October 2026 validation](archive/turn-commits-2026-10-05.md).
 
 ## 当前状态
 

@@ -1,7 +1,7 @@
 # `ash-models-manager`
 
 > 本 README 是 crate 当前实现的权威说明。跨 crate 的目录语义、provider 调研和分阶段演进见
-> [`docs/models-manager.md`](../../docs/models-manager.md)；provider declaration 见
+> [`docs/models/models-manager.md`](../../docs/models/models-manager.md)；provider declaration 见
 > [`ash-model-provider-info`](../model-provider-info/README.md)，调用 runtime 见
 > [`ash-model-provider`](../model-provider/README.md)。
 
@@ -35,7 +35,7 @@ scope。晚到的旧请求只可能提交到旧 scope。
 
 订阅目录的展示排序由来源负责：有明确优先级时稳定排序，没有时保留返回顺序。Manager 合并与
 持久缓存保留该顺序，App Server 的发现列表按顺序显示；它不参与自动选模。各订阅来源的现行
-规则见[列表展示顺序](../../docs/models-manager.md#104-列表展示顺序)。
+规则见[列表展示顺序](../../docs/models/models-manager.md#104-列表展示顺序)。
 
 ## 模块与内部所有权
 
@@ -159,7 +159,7 @@ App Server DTO/schema fixture。
 
 当前实现有 per-scope 进程内缓存及按供应商文件、账户 scope 隔离的持久发现记录；尚无全局/per-provider 并发上限、退避抖动或用户 trust/policy override。Ollama、ChatGPT、xAI、Kimi 和部分 API 连接已接入动态目录；不支持发现的供应商在 TUI 中没有发现条目。App Server 的 `model/list` DTO 投影 identity、display name、access、context、capabilities、settings 与 defaults；本 crate 的 availability、generation、freshness 和 warnings 都不进入产品模型列表，也不作为发送消息的门禁。`model/list.catalog_scopes` 返回与外部缓存行同次捕获的无秘密身份；`provider/models/updated` 通过订阅账户或外部凭证范围区分 authority，变化后消费者重新读取目录。显式刷新继续使用 `provider/models/list`。
 
-跨 provider 模型选择同样尚未实现：当前 `ModelsManager::resolve` 只校验一个准确 `ModelRef`，没有候选排序、`ModelSelectionDecision`、替换原因或客户端警告。计划实现必须复用本 crate 的同一批 snapshot 与 `ModelRequirements`，只在 Agent 或工作流运行创建前选择一次；准确模型不可用时先检查同 catalog scope 的已验证兼容候选，再检查同 provider 的其他允许 scope，最后检查其他允许 provider。选择结果冻结后，catalog refresh 或真实调用失败都不能触发后台换模型。完整行为与类型边界见 [`docs/models-manager.md`](../../docs/models-manager.md#103-模型选择与替换)。
+跨 provider 模型选择同样尚未实现：当前 `ModelsManager::resolve` 只校验一个准确 `ModelRef`，没有候选排序、`ModelSelectionDecision`、替换原因或客户端警告。计划实现必须复用本 crate 的同一批 snapshot 与 `ModelRequirements`，只在 Agent 或工作流运行创建前选择一次；准确模型不可用时先检查同 catalog scope 的已验证兼容候选，再检查同 provider 的其他允许 scope，最后检查其他允许 provider。选择结果冻结后，catalog refresh 或真实调用失败都不能触发后台换模型。完整行为与类型边界见 [`docs/models/models-manager.md`](../../docs/models/models-manager.md#103-模型选择与替换)。
 
 ## 有效模型信息与职责
 

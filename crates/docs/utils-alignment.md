@@ -81,7 +81,7 @@ Codex 的 ASCII 白名单由其 `otel/src/metrics/validation.rs` 明确执行，
 
 `utils/cli` 共享 Clap 的帮助、版本、参数错误退出路径，以及恢复命令的参数格式化。产品参数、执行模式与配置语义仍由 `ash-cli` 和 `config` 负责。未引入没有 Ash 调用方的 Codex 配置别名、权限枚举或恢复参数。
 
-这次补齐没有证明 `just build-code` 提速；参数库独立编译实验已撤回。构建对照与验证范围记录在 [构建文档](../../docs/build.md#历史测量与适用范围)。
+这次补齐没有证明 `just build-code` 提速；参数库独立编译实验已撤回。构建对照与验证范围记录在 [构建文档](../../docs/archive/build-measurements.md#历史测量与适用范围)。
 
 ### 本地 HTTPS 测试服务
 

@@ -336,6 +336,9 @@ Base `Menu` 负责导航和焦点呈现，`ContextMenuHandler`、`ActionList` �
 
 ## 当前实现状态
 
+The [menu audit](research/menu-vscode-alignment-audit.md) records the upstream
+revision, intentional differences and coverage of keyboard and pointer behavior.
+
 | 能力                                                     | 状态     |
 | -------------------------------------------------------- | -------- |
 | 一个 Action 统一注册 Command、Menu、Keybinding 和 F1     | ✅       |

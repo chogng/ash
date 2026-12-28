@@ -1,6 +1,6 @@
 # Kimi Code 连接
 
-Ash 将自己的 Kimi Code 登录与本机 Kimi Desktop、Kimi Code CLI 的连接分开。三者的模型分别使用 `kimi/<型号>`、`kimi-desktop/<型号>` 和 `kimi-cli/<型号>`；凭据各自独立。其他订阅的对比见[订阅计划接入与额度](../subscriptions.md)，套餐名称见[订阅套餐一览](plans-and-pricing.md)。
+Ash 将自己的 Kimi Code 登录与本机 Kimi Desktop、Kimi Code CLI 的连接分开。三者的模型分别使用 `kimi/<型号>`、`kimi-desktop/<型号>` 和 `kimi-cli/<型号>`；凭据各自独立。其他订阅的对比见[订阅计划接入与额度](subscriptions.md)，套餐名称见[订阅套餐一览](plans-and-pricing.md)。
 
 ## 登录与凭据
 

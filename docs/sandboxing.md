@@ -54,6 +54,10 @@ Windows 先检查 `mxc`，离线服务显式接受容器隔离时再检查 `appc
 
 ## 权限契约
 
+The [model context comparison](research/sandbox-model-context.md) examines
+how clients describe sandbox restrictions to a model. The execution backend
+enforces these restrictions independently.
+
 以下规则描述权限契约；各节同时列出当前能力限制。
 
 - `ReadOnly` 将授权目录设为只读；`DirectoryWrite` 开放授予的可写目录，并保护已存在的目录元数据。macOS 还按名称保护尚未创建的 `.git`、`.agents`、`.codex`、`.ash`。

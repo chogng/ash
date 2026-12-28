@@ -75,7 +75,7 @@ Rust 同时使在途 stackTrace/scopes/variables/setVariable 在恢复执行、�
 
 `inspection.rs` 已拥有 threads → stack、scopes → variables、子变量和批量 Watch 求值。每次查询携带显式线程/帧及 inspectionRevision，Rust 在发送前拒绝旧暂停代次，并使迟到的中间步骤和终态失效。帧检查默认只加载首个非昂贵作用域，其余通过 `variablesLoaded` 区分未加载与空结果，Variables 展开后再读取；复制状态和添加 Chat 上下文显式读取全部作用域。Watch 单个表达式、scope 单个变量请求失败不会抹掉其他结果；任务数量、期限与结果内存都有界，终态只消费一次。Variables、Watch 和 Call Stack 独立注册并分别请求领域结果；DebugService 选择默认暂停帧并打开源码，Call Stack 提交显式线程／帧选择，不再依赖视图创建。前端不再编排这些 DAP 请求链。共享 [debug-contract](../crates/debug-contract/src/lib.rs) 定义领域值，RPC/生成 decoder 仍归 App Server protocol。
 
-工作区定义/持久化、实时异常过滤器、父子关系和结构化输出现均由 Rust 拥有。Workbench 的 REPL 模型只保留会话选择、标签和带修订的只读快照；过滤和输入历史归 UI，补全经领域会话调用 Rust 的请求 owner。`rawDebugSession.ts` 保留领域调用、inline IO 桥接和释放确认。协议端口见 [App Server DAP 会话](app-server-api.md#dap-会话与请求调度)。
+工作区定义/持久化、实时异常过滤器、父子关系和结构化输出现均由 Rust 拥有。Workbench 的 REPL 模型只保留会话选择、标签和带修订的只读快照；过滤和输入历史归 UI，补全经领域会话调用 Rust 的请求 owner。`rawDebugSession.ts` 保留领域调用、inline IO 桥接和释放确认。协议端口见 [App Server DAP 会话](app-server/api.md#dap-会话与请求调度)。
 
 实时异常选择按版本串行应用。迟到确认不覆盖新编辑，适配器拒绝实时修改保留已确认选择且不会结束整个会话，动态能力会收敛不再支持的选择。初始省略选择才使用默认值，显式空数组保持清空；noDebug 抑制发送的过滤器而保留偏好，避免持久化时丢失正常调试设置。通用 DAP 入口禁止绕过此 owner。
 

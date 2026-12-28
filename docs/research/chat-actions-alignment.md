@@ -98,7 +98,7 @@ Ash 在 macOS 桌面用同一会话复测。IDE 覆盖浅色、深色和两种�
 | `code/electron-main/app.ts`，双方都有                                                                                                        | 系统快捷键在 Ash 失焦时选择最后活动窗口；各窗口租约仍由平台 registry 管理。                          |
 | 原测试替身、中文语言包与 Chat 无障碍帮助                                                                                                     | 同批补齐 Native Host 依赖，覆盖权限、取消、草稿退役、目标会话、图片传递和中文命令。                  |
 
-`screenshot.globalShortcut` 控制同一个截图快捷键能否在其他应用中使用。AI 开关只控制聊天附件入口。macOS 使用 Core Graphics 窗口顺序，其他桌面平台使用 Electron 枚举和单窗口媒体流。Wayland 由系统选窗。窗口图标只在手动选窗时请求。配置、快捷键和交互见[内置截图](../src/ash/workbench/contrib/screenshotTool/README.md)。
+`screenshot.globalShortcut` 控制同一个截图快捷键能否在其他应用中使用。AI 开关只控制聊天附件入口。macOS 使用 Core Graphics 窗口顺序，其他桌面平台使用 Electron 枚举和单窗口媒体流。Wayland 由系统选窗。窗口图标只在手动选窗时请求。配置、快捷键和交互见[内置截图](../../src/ash/workbench/contrib/screenshotTool/README.md)。
 
 首次提示只响应当前输入框实际接收的图片粘贴或拖入，不响应草稿恢复。提示使用现有 Tip 通知层，向更高优先级内容让位；图片移除、草稿退役、禁用功能或已成功捕获后关闭。应用级共享存储 writer 原子认领一次显示，IDE 和 Agents Window 不各自持有一次性状态；未显示就失效的认领可释放。
 
@@ -136,4 +136,4 @@ macOS 权限不足时打开 Setup。允许设置跳转、只读复查、返回�
 
 内置界面测试同时注册两个冲突的扩展默认 Provider，仍通过截图、代码图片、标注与取消场景；外部 Provider 的惰性激活、资源约束和撤销测试继续通过。分层检查覆盖七种运行环境，未发现反向依赖。
 
-全桌面框选是 Ash 增强入口。权限卡片已退出图片标注与通用图片 IPC；权限不足由 Native 返回，`NativeScreenshotToolService` 和 `captureAppWindowImage()` 共用 `ScreenCaptureSetupService`。全局快捷键在授权不足时回到 Workbench 命令。授权后结束本次操作，不自动续截。完整取像范围与生命周期见 [截图说明](../src/ash/workbench/contrib/screenshotTool/README.md#取像范围与权限)。
+全桌面框选是 Ash 增强入口。权限卡片已退出图片标注与通用图片 IPC；权限不足由 Native 返回，`NativeScreenshotToolService` 和 `captureAppWindowImage()` 共用 `ScreenCaptureSetupService`。全局快捷键在授权不足时回到 Workbench 命令。授权后结束本次操作，不自动续截。完整取像范围与生命周期见 [截图说明](../../src/ash/workbench/contrib/screenshotTool/README.md#取像范围与权限)。

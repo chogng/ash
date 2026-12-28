@@ -254,7 +254,7 @@ Recommended 读取各工作区文件夹的 `.ash/extensions.json`，以及多根
 
 扩展清单是窗口适用范围的唯一来源。根目录 `plugin.json` 的市场字段 `extensions["io.github.chogng.extensions"]` 和本地字段 `extensions["io.github.chogng.ash"]` 可声明非空 `uiTargets` 数组，值为 `["ide"]`、`["agents"]` 或 `["ide", "agents"]`；重复项和未知值被拒绝。扩展源码 `package.json` 使用 `ashUiTargets`，打包工具将作者声明原样写入市场清单的 `uiTargets`。市场摘要、包详情和推荐读取同一声明，分别显示 IDE、Agent Window、两者或“未声明”；旧包缺少字段时保留未知，不按技术类型、能力列表或产品推荐规则猜测。混合能力包由作者明确声明两者，不自动按能力取并集。字段描述面向的产品窗口，不替代运行时、平台、启用和授权契约，也不增加另一份安装状态。
 
-IDE 和 Agent Window 分别在窗口组合入口为 `IExtensionRecommendationsService` 指定当前场景，列表和通知消费同一份已过滤结果。推荐规则只描述触发依据，不能重新定义包的 `uiTargets`。缺少声明的包可在市场和显式工作区声明中查看，但不自动提示；已声明的推荐按当前窗口过滤。安装、更新、启用、授权和全局忽略继续由原有唯一 owner 管理。 全部产品扩展的逐项核对见[适用窗口清单](extension-ui-targets-audit.md)。
+IDE 和 Agent Window 分别在窗口组合入口为 `IExtensionRecommendationsService` 指定当前场景，列表和通知消费同一份已过滤结果。推荐规则只描述触发依据，不能重新定义包的 `uiTargets`。缺少声明的包可在市场和显式工作区声明中查看，但不自动提示；已声明的推荐按当前窗口过滤。安装、更新、启用、授权和全局忽略继续由原有唯一 owner 管理。 全部产品扩展的逐项核对见[适用窗口清单](research/extension-ui-targets-audit.md)。
 
 Agent Window 不用项目配置、系统工具或后台文档模型推断编辑器需求；用户实际打开的编辑器或明确的编辑器请求可以在该窗口建立文件与语言推荐依据。Agent 执行任务时读取或修改 Python 文件，不等同于用户打开 Python 编辑器。两个窗口的近期文件推荐分别保存，IDE 保留原有历史键，Agent Window 使用独立历史键，防止旧 IDE 历史进入 Agent 推荐。
 

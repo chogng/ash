@@ -5,7 +5,7 @@ description: Diagnose and improve Rust/Cargo compile and rebuild times. Use for 
 
 # Rust build performance
 
-Improve the build loop the developer actually uses. Establish which command, package or executable, profile, target, features, and edit pattern are slow before changing code or Cargo settings. Keep measurement history in [the build document](../../../docs/build.md#历史测量与适用范围); this skill is the repeatable investigation procedure.
+Improve the build loop the developer actually uses. Establish which command, package or executable, profile, target, features, and edit pattern are slow before changing code or Cargo settings. Keep measurement history in the [build archive](../../../docs/archive/build-measurements.md#历史测量与适用范围).
 
 Measure whether the change helped. Follow the [measurement limits](../../../docs/build.md#rust-依赖检查与构建测量). Do not relax CI thresholds to hide regressions.
 
@@ -32,4 +32,4 @@ For Ash's function-level compiler, analysis bridge, dependency-check reuse, or r
 
 ## Example
 
-If a protocol package imports a service only for one data type, and that service brings HTTP/TLS into the compile path, move the type to an appropriate contract crate. If the hotspot is repeated generic instantiation, share the type-independent work instead. These causes call for different changes; neither alone justifies a global Cargo profile change. See the [measured examples and their limits](../../../docs/build.md#历史测量与适用范围).
+If a protocol package imports a service only for one data type, and that service brings HTTP/TLS into the compile path, move the type to an appropriate contract crate. If the hotspot is repeated generic instantiation, share the type-independent work instead. These causes call for different changes; neither alone justifies a global Cargo profile change. See the [measured examples and their limits](../../../docs/archive/build-measurements.md#历史测量与适用范围).

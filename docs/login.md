@@ -4,10 +4,10 @@
 > Rust crate：`ash_login`
 > 订阅后台观察：`crates/subscriptions/`
 > 当前状态：多 Provider 控制面、App Server RPC、ChatGPT/Kimi/Super Grok/BigModel/Z.AI 订阅认证、GitHub 账户连接与本地模型执行已实现
-> 订阅接入与额度：[`subscriptions.md`](subscriptions.md)
+> 订阅接入与额度：[`subscriptions.md`](models/subscriptions.md)
 > Kimi OAuth owner：`crates/kimi/`
 > Super Grok 登录 owner：`crates/supergrok/`
-> Provider runtime：[`model-provider.md`](model-provider.md)
+> Provider runtime：[`model-provider.md`](models/model-provider.md)
 > Secret persistence：[`secrets.md`](secrets.md)
 
 ## 快速理解
@@ -29,7 +29,7 @@
 
 ### 订阅入口与 API 入口
 
-Ash Code 的“配置 → 提供商”把订阅接入和开发者 API 分组展示。名称用于帮助用户选对凭据与服务端点，不代表 Ash 已核实账户购买的具体套餐、额度或服务权限。实际等级来自哪里、外部登录文件与 Ash 凭据各由谁维护，见[入口名称、实际套餐与凭据归属](subscriptions.md#入口名称实际套餐与凭据归属)。
+Ash Code 的“配置 → 提供商”把订阅接入和开发者 API 分组展示。名称用于帮助用户选对凭据与服务端点，不代表 Ash 已核实账户购买的具体套餐、额度或服务权限。实际等级来自哪里、外部登录文件与 Ash 凭据各由谁维护，见[入口名称、实际套餐与凭据归属](models/subscriptions.md#入口名称实际套餐与凭据归属)。
 
 | 订阅区名称          | 订阅 ID                | 对应 API 入口与 ID   | 订阅区的接入方式                                                               |
 | ------------------- | ---------------------- | -------------------- | ------------------------------------------------------------------------------ |
@@ -43,7 +43,7 @@ Ash Code 的“配置 → 提供商”把订阅接入和开发者 API 分组展�
 
 订阅区与 API 区均显示 `BigModel`、`Z.AI`，由分组区分入口；内部连接 ID、凭据和端点仍独立。Google 目前只在 API 区显示为 `Google`。API 区的 `OpenAI`、`xAI` 等名称不追加“API 密钥”，但进入后仍按各供应商的凭据要求录入密钥。已有 `zai` API 密钥继续属于 Z.AI API，不自动归入任一 Coding Plan。
 
-四个 GLM 订阅的账户状态表示已完成授权并取得内部请求凭据；它不验证上游套餐资格；Start Plan 在模型发现及请求前检查当前有效权益。订阅凭据不能当作开发者 API key；一次订阅请求失败不会在同一请求中改走 API。运行时选择见[供应商凭据边界](model-provider.md#6-供应商凭据边界)。
+四个 GLM 订阅的账户状态表示已完成授权并取得内部请求凭据；它不验证上游套餐资格；Start Plan 在模型发现及请求前检查当前有效权益。订阅凭据不能当作开发者 API key；一次订阅请求失败不会在同一请求中改走 API。运行时选择见[供应商凭据边界](models/model-provider.md#6-供应商凭据边界)。
 
 ## 1. 结论
 
@@ -106,7 +106,7 @@ can return `Unavailable` for that account alongside the other accounts.
 
 ## 3. 与 ChatGPT 订阅的关系
 
-`ash-login` dispatches the [account RPC](app-server-api.md#11-account-与登录)
+`ash-login` dispatches the [account RPC](app-server/api.md#11-account-与登录)
 to the driver for the requested connection. The login method names on the
 wire also cover older clients.
 

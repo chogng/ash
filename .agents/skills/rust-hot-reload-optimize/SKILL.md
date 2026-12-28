@@ -5,7 +5,7 @@ description: 优化或扩展 Ash 的 Rust 函数级增量编译与 App Server �
 
 # Rust 函数级编译与热更新
 
-从已经验证的真实链路继续工作：未修改的上游 rust-analyzer 分析库 → Ash 标量 IR → Cranelift → 注册入口的运行中替换。先读[当前能力和正确性边界](../../../docs/rust-analysis.md)及[最近的 App Server 实测](../../../docs/build.md#2026-10-21路径依赖检查复用与-app-server-真实热更新)。实现、协议版本、支持范围与历史数字由这些文档维护，不把历史预热结果当作本次基线。
+从已经验证的真实链路继续工作：未修改的上游 rust-analyzer 分析库 → Ash 标量 IR → Cranelift → 注册入口的运行中替换。先读[当前能力和正确性边界](../../../docs/rust-analysis.md)及[最近的 App Server 实测](../../../docs/archive/build-measurements.md#2026-10-21路径依赖检查复用与-app-server-真实热更新)。实现、协议版本、支持范围与历史数字由这些文档维护，不把历史预热结果当作本次基线。
 
 默认保持上游 rust-analyzer 不变；能力缺口先在桥接和自有 IR 中验证。路径／Git 依赖的**检查上下文复用**不代表已经支持跨 crate JIT；标量执行宿主的业务调用也不代表整个 App Server 已自动插桩。
 

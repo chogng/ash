@@ -177,7 +177,7 @@ Cloud 执行环境随 Cloud Sandbox 暂缓，待确定服务端后接入目标�
 
 ## Chat / Speech · TODO
 
-- [ ] **验收前置 · 上游同场景对照** · Ash 当前命令提示、补全、链接及快照已取得 86 项定向回归、2 项链接补验和 Windows Desktop 两个自托管场景的通过证据，范围见 `docs/chat.md`。Actions 的移动命令、工作区选择入口及四个内置 context 来源已完成本地迁移，128 项上下文界面回归、36 项最终定向测试和 macOS Electron 键盘流程通过。后续听写显式注册、New Chat／Helpful 命令契约与 Find 行为已通过本地定向测试，新的 New Chat ID 及附件键盘流程也通过 macOS Electron 自托管。 本轮三个诊断命令、Agent 窗口目录服务装配及日志导出共享入口已通过 IDE／Agent Window 两个 Electron/App Server 场景。本轮插件管理入口及 New Chat 的共享注册／窗口焦点委派通过 89 项定向测试和两个 Desktop 场景。只读 VS Code 源码的测试产物已由其原编译工具补齐，官方 Chromium runner 的 105 项 actions／插件入口测试通过；上游真实桌面的 Plugins 查询、重复打开、搜索焦点及未发送草稿四项语义也已补验。其内置 GitHub／Emmet／Git 扩展产物仍不齐，这组通过结果不覆盖插件安装、授权或 marketplace。Find 的匹配顺序、代码与正文高亮、循环导航、Escape 归焦及草稿保留见 [同场景验收记录](docs/chat-actions-alignment.md#验证边界)。剩余的双端界面验收包括 Find 的选区与换行，以及 `chatMoveActions`、`chatExecuteActions`、`chatContext`、`chatNewActions`、`chatTitleActions`、`chatSpeechToTextActions`、`chatDeveloperActions` 的输入、焦点、选区、换行与主题。
+- [ ] **验收前置 · 上游同场景对照** · Ash 当前命令提示、补全、链接及快照已取得 86 项定向回归、2 项链接补验和 Windows Desktop 两个自托管场景的通过证据，范围见 `docs/chat.md`。Actions 的移动命令、工作区选择入口及四个内置 context 来源已完成本地迁移，128 项上下文界面回归、36 项最终定向测试和 macOS Electron 键盘流程通过。后续听写显式注册、New Chat／Helpful 命令契约与 Find 行为已通过本地定向测试，新的 New Chat ID 及附件键盘流程也通过 macOS Electron 自托管。 本轮三个诊断命令、Agent 窗口目录服务装配及日志导出共享入口已通过 IDE／Agent Window 两个 Electron/App Server 场景。本轮插件管理入口及 New Chat 的共享注册／窗口焦点委派通过 89 项定向测试和两个 Desktop 场景。只读 VS Code 源码的测试产物已由其原编译工具补齐，官方 Chromium runner 的 105 项 actions／插件入口测试通过；上游真实桌面的 Plugins 查询、重复打开、搜索焦点及未发送草稿四项语义也已补验。其内置 GitHub／Emmet／Git 扩展产物仍不齐，这组通过结果不覆盖插件安装、授权或 marketplace。Find 的匹配顺序、代码与正文高亮、循环导航、Escape 归焦及草稿保留见 [同场景验收记录](docs/research/chat-actions-alignment.md#验证边界)。剩余的双端界面验收包括 Find 的选区与换行，以及 `chatMoveActions`、`chatExecuteActions`、`chatContext`、`chatNewActions`、`chatTitleActions`、`chatSpeechToTextActions`、`chatDeveloperActions` 的输入、焦点、选区、换行与主题。
 - [ ] **PromptSyntax 剩余能力（用户已确认六类均需要）** · 已实现 Skill／Agent／Instructions 的原生 schema 编辑、引用补全与跳转、正文原生文件引用补全、Quick Fix、Agent／Instructions 文件创建与角色管理、保留来源及 digest 的 Skill 执行、从当前已保存 Agent 打开草稿并正常发送，以及项目 Instructions 的审阅导入与后续加载；这些链路已有中英文 Ash 自举与定向回归。已接入用户级 Claude／Codex Instructions 导入、Agent 工具列表 CodeLens 和新聊天浮层。Claude 同步 POSIX PreToolUse 命令可审阅后导入为禁用，重复来源可识别，后端执行继续使用原 Hook 权限。本轮按 Ash 原生范围继续，第三方 harness Hook 兼容与迁移暂缓。原生剩余项包括扩展来源作者契约、模型引用的目录校验（已接入目录补全和引用格式校验）、工具集编辑、通用改写和 URL 入口。当前 Markdown 已可另存为原生 Agent 或 Instructions；逐条沿原 owner 实现并验收，不能以补文件计完成。范围与现状见 [promptSyntax 目录对应](docs/chat.md#promptsyntax-目录对应)，跨产品同场景复核仍待执行。
 
 - [ ] **后端前置** · MCP App sampling、media context 与双向 App tools 按原 Core 权限和能力契约逐项补齐；现有 tools/call、资源、消息/context、CSP、导出、诊断和 fullscreen 保持回归，缺失 capability 不宣告。
@@ -209,7 +209,7 @@ Cloud 执行环境随 Cloud Sandbox 暂缓，待确定服务端后接入目标�
 
 - [ ] **Windows 首启** · Setup 已预置后端包，本地 Code 工作台已拆分协议协商和服务就绪。冷启动复用安装时的 Electron 验证结果，扩展和语言服务在启动子进程时仍校验文件摘要。打包版已授权工作区各五轮，身份检查中位数从 647 降至 347 毫秒，目录准备从 1.11 降至 0.73 秒，端口到完整初始化从 1.54 降至 0.93 秒，启动到首次保存从 5.53 降至 4.78 秒。Windows 打包已预先合并主进程模块。原生安装对照各一次，主进程应用模块加载从 4.14 降至 1.46 秒。重新编译 Setup 后的原生新安装验证中，首个窗口在 2.95 秒创建，空工作台在 8.75 秒就绪，之后打开新工作区到首次保存为 6.34 秒。后续已并行启动渲染端连接和贡献注册，并将远程 Agent Host 实现和探测移出初始加载。同一路径的打包版对照使用预置配置并逐轮重启后端，各五轮首个命令中位数从 2.22 降至 2.12 秒。新配置对照各两轮，改动后首个命令为 4.07–4.27 秒，其中端口到完整初始化为 2.57–2.66 秒。本地 F1 和原生目录选择已从完整 `initialize` 中解耦。暂停初始化时验证了选择目录，恢复后在原窗口授权和保存。新版 Setup 原生首装一轮，首窗 2.88 秒、F1 搜到打开文件夹 5.53 秒、App Server 完整初始化 8.13 秒、工作台恢复 9.16 秒。剩余工作是缩短首次开窗后的本地贡献加载和后台冷初始化。该轮贡献导入耗时 1.92 秒，端口到完整初始化耗时 3.22 秒。原始数据在 `.build/startup-trace/windows-installed-20261105/` 的 `ready-{baseline,candidate,native-install}.json`、`empty-native-{modules,bundle}-probe.json`、`empty-final-native.json`、`renderer-progressive-matched{,-fresh}.json` 和 `local-startup-native.json`。
 - [ ] **评估** · 基于已采集的入口清单和四组 CPU 证据，验证选定语言资源的惰性加载生命周期；候选需比较静态 JS、首次功能成本及四组重复启动，不凭 87.6% 静态语言资源占比宣称启动收益。
-- [ ] **复核** · 旧启动诊断的部分 F1 失败仍未复现、未归因。当前 macOS 激活原生窗口的 F1／命令列表／Escape 焦点恢复回归已通过；名义 hidden 对照在观测时也实际可见且有焦点，不能据此认定隐藏窗口导致旧故障。保留历史失败产物及新的焦点／键盘到达记录，继续核对旧批次的条件；范围见[启动复核](docs/desktop-startup.md#2026-10-18-f1-本机复核)。
+- [ ] **复核** · 旧启动诊断的部分 F1 失败仍未复现、未归因。当前 macOS 激活原生窗口的 F1／命令列表／Escape 焦点恢复回归已通过；名义 hidden 对照在观测时也实际可见且有焦点，不能据此认定隐藏窗口导致旧故障。保留历史失败产物及新的焦点／键盘到达记录，继续核对旧批次的条件；范围见[启动复核](docs/archive/desktop-startup-measurements.md#2026-10-18-f1-本机复核)。
 
 ### Windows 首用基线与 Zed 对照
 
@@ -255,7 +255,7 @@ Git 首次发现已由 watcher 或首个 Git 查询接手。使用同一 Electro
 
 - [ ] **Windows 首窗阶段测量** · 拆分系统加载、Main 入口及 Renderer 首批脚本的耗时。
 - [ ] **首文件与首次保存尾段** · 配对记录启动文件交付、首读 RPC、编辑器构造、焦点到首个输入、备份检查点、首写 RPC 和落盘确认。分开队列等待、后端处理和测试轮询。保留曾拒绝草稿写入的 `ServerOverloaded` 样本，记录请求阶段和并发负载后复现。
-- [ ] **统一基准探针** · 两个应用用同一个 Windows 输入与磁盘观察器跑同一份本地文本，记录首窗、首个被接受的键盘输入、首次落盘。Ash 另测首个 F1 命令和授权后打开目录。原生新装、新配置首次授权、已授权停后端、复用后端、Git 工作区分组，基线和候选各至少五轮，保留每轮数据和失败。2026-11-14 已完成 Ash／VS Code 各五轮 CDP 输入与落盘对照；原生对照仍受阻：VS Code 窗口无法获得前台，Zed 冷启动轮没有输入落盘证据。待在能完成原生交互的会话中复核，不与历史 Zed 探针混合排名；范围与有效样本见[安装准备复核](docs/desktop-startup.md#2026-11-14-安装准备与进程冷启动复核)。
+- [ ] **统一基准探针** · 两个应用用同一个 Windows 输入与磁盘观察器跑同一份本地文本，记录首窗、首个被接受的键盘输入、首次落盘。Ash 另测首个 F1 命令和授权后打开目录。原生新装、新配置首次授权、已授权停后端、复用后端、Git 工作区分组，基线和候选各至少五轮，保留每轮数据和失败。2026-11-14 已完成 Ash／VS Code 各五轮 CDP 输入与落盘对照；原生对照仍受阻：VS Code 窗口无法获得前台，Zed 冷启动轮没有输入落盘证据。待在能完成原生交互的会话中复核，不与历史 Zed 探针混合排名；范围与有效样本见[安装准备复核](docs/archive/desktop-startup-measurements.md#2026-11-14-安装准备与进程冷启动复核)。
 
 复测命令与基线见[启动测量](docs/desktop-startup.md)；新优化先证明收益，再决定是否保留。
 

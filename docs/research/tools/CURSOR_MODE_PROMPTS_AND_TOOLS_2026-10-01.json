@@ -1126,7 +1126,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:CREATE_PLAN_V2:7308826",
@@ -1339,7 +1339,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:ASK_QUESTION:6860061",
@@ -1583,7 +1583,7 @@
         "pendingConstructionSymbols": ["n", "o", "xV"],
         "constructionDependenciesComplete": false
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:TODO_WRITE:7602454",
@@ -1826,7 +1826,7 @@
         "unresolvedReason": "r is not defined",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:TASK:7133188",
@@ -2172,7 +2172,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:CREATE_TASK:7673710",
@@ -2367,7 +2367,7 @@
         "pendingConstructionSymbols": [],
         "constructionDependenciesComplete": true
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:SEND_TO_TASK:7681189",
@@ -2527,7 +2527,7 @@
         "pendingConstructionSymbols": [],
         "constructionDependenciesComplete": true
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:SEND_MESSAGE:7678906",
@@ -2668,7 +2668,7 @@
         "pendingConstructionSymbols": [],
         "constructionDependenciesComplete": true
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:SEND_TO_USER:7724874",
@@ -2766,7 +2766,7 @@
         "pendingConstructionSymbols": [],
         "constructionDependenciesComplete": true
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:AWAIT:7245570",
@@ -2964,7 +2964,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:READ:7455378",
@@ -3272,7 +3272,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:DELETE:7318437",
@@ -3421,7 +3421,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:STR_REPLACE:7349194",
@@ -3643,7 +3643,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:APPLY_PATCH:7326875",
@@ -3751,7 +3751,7 @@
         "pendingConstructionSymbols": [],
         "constructionDependenciesComplete": true
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:WRITE:7356599",
@@ -3931,7 +3931,7 @@
         "pendingConstructionSymbols": ["l"],
         "constructionDependenciesComplete": false
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:SHELL:7578710",
@@ -4463,7 +4463,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:GREP:7421899",
@@ -4770,7 +4770,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:GLOB:7399130",
@@ -4917,7 +4917,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:SEMANTIC_SEARCH:7497043",
@@ -5061,7 +5061,7 @@
         "unresolvedReason": "Not a Zod schema",
         "method": "Dynamic construction preserved as source expressions and scoped bindings; no placeholder schema invented."
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-exec:RECORD_SCREEN:7205986",
@@ -5196,7 +5196,7 @@
         "pendingConstructionSymbols": [],
         "constructionDependenciesComplete": true
       },
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-host:COMMUNICATE_UPDATE:7265779",
@@ -5323,7 +5323,7 @@
         "error",
         "Unknown error"
       ],
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     },
     {
       "id": "cursor-agent-host:SEND_FINAL_SUMMARY:7256881",
@@ -5416,7 +5416,7 @@
         "error",
         "Unknown error"
       ],
-      "referenceSourceArtifact": "/Volumes/1t/ash/docs/tools/CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
+      "referenceSourceArtifact": "CURSOR_ALL_TOOL_DEFINITIONS_2026-10-01.json"
     }
   ],
   "toolSymbols": {

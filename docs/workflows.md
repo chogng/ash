@@ -1,22 +1,28 @@
-# 工作流
+# Workflow execution
 
-> 本机 Agent Window 已接入主对话、任务概览、确认派工、计划投递、结果回报、联合验收、限次修复、复测和验收后派工。单纯关联已有任务不会触发执行、创建团队或改变项目归属。
+The [team and dispatch guide](https://chogng.github.io/ash-docs/docs/agents/workflows.html)
+covers task setup, schedules and acceptance. A workflow coordinates references
+to existing sessions, [teams](teams.md), issues and automation runs. Each
+owner retains its own execution history and permissions.
 
-## 对话里的自动任务
+## Background tasks
 
 用户直接描述需求。进入项目、打开对话和普通问答都不会创建工作流。模型根据交付物判断是否需要独立执行。短任务在当前轮次完成。需要独立历史或持续跟进的任务可调用 [`start_background_task`](../crates/ext/app-tools/src/tools/projects/tools.yaml)。普通 Chat、项目 Chat 和本机 Code 主对话都支持此路径。
 
 [宿主](../crates/app-server/src/server/workflow_background.rs)只接受任务说明。首次调用把当前主线程登记为协调对话，后续调用复用这条记录。宿主核对发起窗口、当前轮次、工具范围和项目归属，从会话登记的目录创建独立执行会话。没有目录的对话不会因此获得目录权限。每次派发沿用主轮次的模型、审批模式和工具权限上限。相同调用按回执去重，子任务无法递归派发。
 
-派发本身无需确认。用户在原对话看到结果摘录，遇到授权或输入请求时可打开任务处理。任务详情保留完整结果和操作记录。后台任务默认不单列在最近对话，也不会展开管理面板。下次提问时模型可以读取已返回的结果。任务启动回执只表示执行已开始。
+Background dispatch starts without a separate confirmation. The start
+receipt acknowledges launch. Pending approvals and full results belong to
+the task. The main conversation receives a summary. Background tasks do not
+automatically expose the explicit workflow overview or a second recent item.
 
-下文的任务概览、建议确认、团队和 Symphony 派工适用于已有的显式工作流。
+## Task links
 
-## 已有工作流如何跟进任务
-
-1. 已有主对话可以从最近对话打开。
-2. 在右侧「任务概览」里选择「关联任务」。一次可选多个本机 Chat、Code 会话和有明确项目归属的交响曲 Issue。原会话的根线程和原 Issue 保留各自的入口。Issue 启动后的执行会话不再单列。
-3. 标题栏可以收起、展开概览。解除关联保留原任务。已经删除、归档或当前无法访问的会话仍可解除关联。主对话自身被删除时，当前版本不会擅自生成替代对话。
+An explicit workflow can link local Chat and Code sessions and project-bound
+Symphony issues. Opening an issue uses its original detail view. The execution
+session behind it does not become a second item. A link does not start a run.
+Unlinking preserves the source and works even when it is unavailable. Losing
+the main session does not implicitly create a replacement.
 
 每轮主对话会读取目标、关联项目名、任务标题和当前状态。上下文限于主线程，最多 16 KiB。仅关联的会话和 Issue 不会回传消息正文。派工后的结果摘录按下文规则提供。
 
@@ -26,7 +32,7 @@
 
 [桌面端测试](../test/smoke/areas/sessions/workflows.spec.ts)在独立 profile 中创建两个项目、两条已有会话和一个尚无执行会话的 Issue。测试通过宿主创建记录，从最近对话打开主对话，检查本地模型收到的上下文，再逐项打开原任务，重开窗口并解除关联。[存储测试](../crates/projects/src/project_store_tests.rs)另行覆盖数据库重开与命令重放。[概览测试](../src/ash/sessions/contrib/workflows/test/browser/workflow.test.ts)用发布前后的两个快照核对同一 Job 的显示，测试不会向 GitHub 发布内容。
 
-## 已有工作流如何派工
+## Dispatch and receipts
 
 每个工作流有自己的协调会话。它是一条普通的 Profile 主线程，关闭窗口后没有专属模型进程常驻。在代码里，[App Server](../crates/app-server/src/server/workflow_dispatch.rs)负责跨服务协调。工作流目录和项目目录共用数据库，业务依赖从工作流指向项目、会话、团队和 Symphony。项目和 Symphony 都可以单独运行。一个项目可供多个工作流使用。
 
@@ -43,7 +49,12 @@
 | 需要多人分工和共享决定         | 选择 Team，在新会话固定本次 TeamRun 的负责人和成员            | 负责人汇总后回报，成员保持在该次运行里      |
 | 需要排队、计划审批、审查或重试 | 向关联项目提交本地 Symphony Issue，选择维护或开发、待办或排队 | 看板负责状态，计划或结果来自 Job 对应的轮次 |
 
-主对话可以对一次输入多次调用 [`propose_workflow_task`](../crates/ext/app-tools/src/tools/projects/tools.yaml)。[宿主](../crates/app-server/src/server/request_processors/app_tools.rs)核对会话和线程，以轮次和调用身份去重。建议只能给出路线和任务说明。用户从「查看待派任务」进入概览，逐条确认、改选路线或忽略。也可直接点击「派工」。新建普通会话默认单个智能体，选「团队任务」时明确选择团队。Issue 的团队仍由 Symphony 在实际调度时决定。选择已有 Issue 会打开原详情。工作流不会发布到 GitHub、代批计划或代替验收。
+The main thread can call [`propose_workflow_task`](../crates/ext/app-tools/src/tools/projects/tools.yaml)
+several times in one turn. The [host](../crates/app-server/src/server/request_processors/app_tools.rs)
+checks session and thread identity and deduplicates by turn and call. A proposal
+only carries a route and objective. Explicit confirmation binds the actual
+execution location and team. Symphony resolves its own team at dispatch.
+No proposal grants approval, publishes to GitHub or accepts a result.
 
 完整产品宿主通过 `workflowDispatch` v1 使用 `workflow/activity`、`workflow/dispatch` 和 `workflow/dismiss`。[派工记录](../crates/projects/migrations/workflows/0002_dispatch.sql)先持久化确认参数。每一步使用派生的命令标识，结束时在一个事务中保存回执和引用。未完成请求显示「重试」，重试沿用原参数。工作流内新建目录任务时，如果同一目录已有进行中或等待输入的关联会话，需等待或改选目录。这项检查不管理工作流以外的写入。
 
@@ -51,9 +62,11 @@
 
 [桌面派工测试](../test/smoke/areas/sessions/workflows.spec.ts)使用本地测试模型验证子智能体交回结果、建议确认、工作目录、追加轮次和团队成员快照。[交响曲测试](../test/smoke/areas/sessions/symphony.spec.ts)从工作流提交开发 Issue，在主对话打开原任务并批准计划，再核对同一 Issue 的实施结果替换待审批回报。
 
-## 第三阶段如何定时派工
+## Scheduled dispatch
 
-在主对话的「任务概览」中选择「添加计划」。先明确每次触发的去向，再填写指令和时间。选定的目标在保存时确认，执行时无需模型重新决定路由。独立的 Chat、Code 和 PR 跟进计划保留原行为。
+The schedule persists its destination at confirmation time. A trigger reuses
+those parameters without another model decision. Standalone Chat, Code and PR
+schedules keep their own routing.
 
 | 场景                           | 保存的去向 | 触发后                                                         | 回到主对话的内容                                            |
 | ------------------------------ | ---------- | -------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -73,9 +86,11 @@
 
 [桌面测试](../test/smoke/areas/sessions/symphony.spec.ts)覆盖从概览创建计划、历史导航、重复请求、两种直接派工、暂停、PR 条件互斥和关窗后定时唤醒。[存储测试](../crates/automation/src/store_tests.rs)覆盖交接与停止、修改、重启的顺序。
 
-## 第四阶段如何在验收后推进
+## Follow-up rules
 
-在「任务概览」选择「添加后续任务」。选定已关联的上游任务、验收条件、下游交付内容和执行方。默认选项是「派工前确认」。每条规则只启动一个后续任务。任务回报后也可成为另一条规则的上游。
+A rule binds linked inputs, acceptance criteria, one objective and one
+destination. Confirmation is the default. Each rule dispatches at most once.
+Its result can serve as the source of another rule.
 
 | 上游情况                         | 工作流的处理                                                                                                                                      |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -86,23 +101,26 @@
 | 已满足条件且需要确认             | 唤醒主对话一次，忙时排队。用户通过「查看后续任务」核对去向和证据，选择确认派工或取消。模型回复无法代替按钮确认。唤醒失败时概览仍可操作            |
 | 上游重开、结果变化或解除关联     | 旧验收失效。尚未派工的规则需要重新设置，已派出的任务保留并提示复核。重新关联不会恢复已解除的授权                                                  |
 
-例如，修复冷启动回归后，文档团队要更新性能说明。只批准开发计划不会派工。用户验收实现并录入 1,501 毫秒的复测报告，超过 1,500 毫秒的上限，任务仍然等待。同一版本复测为 1,420 毫秒后，已授权的规则直接派给文档团队。若发布检查需要用户判断，下一条规则可在文档验收后请求确认，再交给 Symphony。
-
 ### 版本、重放和结果回报
 
 - [工作流接口](../crates/app-server-protocol/src/protocol/workflows.rs)通过 `workflowSteps` v1 向产品宿主提供 `workflow/step`。创建、验收、确认、重试和取消均在服务端校验。执行结果与下一步决定在 [主对话](../src/ash/sessions/contrib/workflows/browser/workflowInbox.ts) 分开显示。普通进度更新只刷新视图。
 - [验收判断](../crates/app-server/src/server/workflow_steps.rs)核对来源、线程、轮次、结束时间和最终答复指纹。Symphony 还必须提供[原任务记录的验收轮次](../crates/symphony/src/store.rs)。确认时和派工前重读当前状态。派工只发送预先确认的任务说明，不会把上游全文或报告内容复制到下游。
 - [工作流存储](../crates/projects/src/workflow_steps.rs)按工作流、来源、去向和任务说明防止重复建规则。变更时比较规则版本和工作流版本。派工前保存参数，按规则生成固定命令标识，重启后复用[派工回执](../crates/app-server/src/server/workflow_dispatch.rs)。投递失败时由用户重试。已交给执行方的任务沿用原任务的重试机制。
-- [后台宿主](../crates/app-server/src/managed/registry.rs)在启动和授权变化时检查待处理规则。暂停派工期间不启动新任务，恢复后重新核对验收结果。直接派工不唤醒主对话。结果通过已有任务关联回到主对话，沿用第二阶段的查看和回报方式。
+- [后台宿主](../crates/app-server/src/managed/registry.rs)在启动和授权变化时检查待处理规则。暂停派工期间不启动新任务，恢复后重新核对验收结果。直接派工不唤醒主对话。结果通过已有任务关联回到主对话，沿用[任务回报契约](#dispatch-and-receipts)。
 
-## 第五阶段如何联合验收
+## Joint acceptance
 
-在「任务概览」选择「添加后续任务 → 联合验收多个任务…」。从已经关联的任务中选择最多 16 个上游。一个上游也能使用相同的机器检查。旧规则保留原来的单项验收和手工复测方式。
+A rule checks up to 16 linked sources. Session and Team inputs require
+a successful latest turn, a final response and an empty queue. The user
+accepts their contents together. Local Symphony issues must already have
+accepted the current implementation in Symphony. External issues support
+tracking only. Existing single-source rules retain manual retest support.
 
-1. **等齐结果。** 概览显示每个来源和已就绪的数量。普通会话和 Team 的最新轮次必须成功结束、有最终答复且没有待发送的输入。本地 Symphony 必须在原 Issue 验收当前实施轮次。外部 Issue 可以跟踪进度。
-2. **选择检查。** 可以要求 GitHub CI、JSON 复测或两者。只为需要 CI 的任务勾选 GitHub 检查。文档会话等其他任务仍然参加联合验收。所有已选条件都要通过。
-3. **验收内容。** 只要包含普通会话或 Team，用户就需要核对上游并点击一次「联合验收」。全部上游均已在 Symphony 验收时，工作流直接采用各自的验收记录。CI 通过只代表代码检查已通过，无法代替用户对任务内容的判断。
-4. **决定派工。** 预先授权自动派工时，全部条件通过就直接提交给指定 Team 或本地 Symphony。默认的「派工前确认」在结果验收和检查都通过后唤醒主对话一次。用户可从「查看后续任务」定位到对应规则。检查等待、失败或报告有误时，界面显示原因，后台不会反复唤醒模型。修复后可以等待复查或点击「重新检查」。
+All selected checks are conjunctive. Only selected inputs require GitHub CI.
+A failed or pending check blocks dispatch without waking the model in a loop.
+After acceptance and verification, the host either dispatches to the bound
+destination or wakes the main thread once for confirmation. Rechecking must
+validate the same source versions.
 
 ### 哪些证据能自动通过
 
@@ -116,7 +134,9 @@
 
 ### 复测报告怎样生成
 
-选择已关联项目的本地目录，输入相对路径，例如 `reports/startup.json`。结果齐备后，在后续任务中点击「复制报告模板」。模板带有当前轮次、提交列表和空的 `p95Ms`。复测程序使用实际测量值替换空值并写入文件。下例有两个任务，只有第一项需要 CI。
+The generated template binds the report to the selected turns and CI commits.
+The producer supplies the measured `p95Ms`. In this example only the first
+source requires CI.
 
 ```json
 {
@@ -133,15 +153,21 @@
 
 [存储层](../crates/projects/src/workflow_steps.rs)将上游集合排序后与执行目标、任务说明一起去重。调换顺序无法重复派工。每份授权绑定整组结果和已核对的检查记录。在验收后替换报告、重开某个上游或移除报告项目时，旧授权无法启动新工作。
 
-## 第六阶段如何修复和复测
+## Repair and retest
 
-在「任务概览 → 添加后续任务」选择 GitHub CI、JSON 复测或 GitHub 复测。选好后续任务和执行方后，直接选择派工方式会保留原来的只读检查。选择「修复并复测…」可以指定一个上游和 1 至 3 次修复机会，再分别选择「派工前确认」或「自动派工」。界面只在宿主支持 `workflowRepair` 时提供这两个新能力。派工前确认仅约束后续任务，已授权的修复可在后台执行。
+The `workflowRepair` capability allows one designated source and a repair
+budget of one to three attempts. Checks remain read-only unless repair is
+authorized. Follow-up dispatch confirmation does not gate an authorized repair.
+See [check setup and recovery](https://chogng.github.io/ash-docs/docs/agents/workflows.html#配置检查和失败后的处理).
 
 ### GitHub 检查和复测报告
 
 每个选择 CI 的任务都需要在原会话关联一个打开的 PR。宿主用 Ash 当前 GitHub 账号读取 PR、检查汇总和分支要求，读取后重新核对 PR 和账号。只有一个 CI 来源时，可以指定该来源负责修复。多个 CI 来源仍可联合验收，失败时由用户指定下一步。只检查本地报告时，可以从多个上游中选择一个负责修复。
 
-选择 GitHub 复测时，用户填写完整检查名和可信 GitHub App 的短名称。上游的测试程序在 PR 当前提交上发布一个同名 Check Run，将下列 JSON 作为 `output.summary` 的完整内容。示例数值应替换为实测值。检查成功表示测量完成，是否达标由工作流计算。
+A GitHub retest requires a unique check name and trusted GitHub App slug.
+The producer writes the JSON below as the entire Check Run `output.summary`
+for the PR head. Check success records measurement completion. The verifier
+compares the measured p95 with the configured limit.
 
 ```json
 {
@@ -164,7 +190,7 @@
 | 修复未送达、执行中断、达到上限、其他上游变化、验收依据变化 | 停止自动推进，在主对话和概览显示原因。修复开始后 60 分钟内没有合格的新结果或新提交也会停止                                   |
 | 新证据全部通过                                             | 按原规则验收或派工。自动派工只提交一次，选择派工前确认时仍由用户决定                                                         |
 
-[修复流程](../crates/app-server/src/server/workflow_steps/repair.rs)要求重验时账号、PR 关联、源分支和基线保持一致。开启 CI 的修复需要新的 PR 头提交，回到之前失败过的提交也无法通过。第六阶段的规则不代为推送、合并、触发远程重跑或执行报告中的命令。上游在已有权限内运行测试，GitHub 根据仓库自己的触发条件执行 CI。缺少推送权限或需要外部批准时由用户处理。
+[修复流程](../crates/app-server/src/server/workflow_steps/repair.rs)要求重验时账号、PR 关联、源分支和基线保持一致。开启 CI 的修复需要新的 PR 头提交，回到之前失败过的提交也无法通过。仅启用修复的规则不代为推送、合并、触发远程重跑或执行报告中的命令。上游在已有权限内运行测试，GitHub 根据仓库自己的触发条件执行 CI。缺少推送权限或需要外部批准时由用户处理。
 
 本地报告生产方可以在修复轮次内直接使用修复指令携带的 `repairId`。下例未要求 CI。要求 CI 时，`heads` 填入新提交的完整 SHA。
 
@@ -189,9 +215,10 @@
 ASH_WORKFLOW_GITHUB_PR='owner/repo#123' just test ash-github-extension --lib live_workflow_checks -- --ignored --nocapture
 ```
 
-## 第七阶段如何推送修复、读取 Actions 制品并合并 PR
+## Push, Actions artifacts and merge authorization
 
-在任务概览添加后续任务，选择「验收通过、GitHub CI 通过且 Actions 复测制品达标」。多个结果联合验收时，选一个负责 PR 和复测的上游。填写 p95 上限、工作流文件名和制品名称。宿主提供 `workflowActions` 时才显示此入口。
+The `workflowActions` capability binds a single upstream PR owner, workflow
+file, artifact name and p95 limit to the acceptance rule.
 
 ### 仓库如何交回复测结果
 
@@ -220,7 +247,7 @@ ASH_WORKFLOW_GITHUB_PR='owner/repo#123' ASH_WORKFLOW_ACTIONS_FILE=retest.yml ASH
 
 ### 推送和合并如何授权
 
-推送、合并和后续派工分别决定。默认等待手动推送并保持 PR 打开。开启写入后，用户需要在任务概览核对仓库、PR 编号、分支、提交和权限。写入仅适用于原任务在 github.com 记录的同仓库 PR。通过链接附加的 PR 只可读取。切换账号、替换记录或改分支会中止原授权。第七阶段的规则在基线提交变化时也会停止。
+推送、合并和后续派工分别决定。默认等待手动推送并保持 PR 打开。开启写入后，用户需要在任务概览核对仓库、PR 编号、分支、提交和权限。写入仅适用于原任务在 github.com 记录的同仓库 PR。通过链接附加的 PR 只可读取。切换账号、替换记录或改分支会中止原授权。启用远端写入的规则在基线提交变化时也会停止。
 
 1. 选择「修复并复测…」及次数上限后，可允许宿主推送。原上游在自己的本地工作区产生一个提交。Symphony 的替换结果仍需验收。宿主检查工作区路径、清洁状态、分支、origin、直接父提交和远程 PR。修改 `.github/workflows` 的提交不能自动推送。
 2. [推送](../crates/git/src/remote.rs)仅更新原 PR 分支，并要求远端仍指向失败时的提交。由仓库原有的推送或 PR 更新事件启动 CI 和复测，宿主不再发送额外的 `workflow_dispatch`。只配置手动触发的工作流不会自动运行。复测缺失时等待新证据，达到时限后提醒主对话。
@@ -234,9 +261,12 @@ ASH_WORKFLOW_GITHUB_PR='owner/repo#123' ASH_WORKFLOW_ACTIONS_FILE=retest.yml ASH
 | 草稿、冲突、分支保护未通过、仍有有效的未解决评审或修改请求、已开启原生自动合并或其他 Agent Merge、无法压缩合并 | 停止并提醒主对话。处理阻塞后可重新检查                                                                                                      |
 | 写入结果不明、身份或结果改变                                                                                   | 停止，保留操作记录，要求核对远端结果。刷新和重启不重发未知结果的写入                                                                        |
 
-## 第八阶段如何用 Ash 实测报告跟进 PR
+## Ash pull request reports
 
-在任务概览添加后续任务，选择「Ash CI、workflow/list 复测和 PR 评审」，填写 p95 上限。多任务联合验收仍只指定一个 PR 负责人。其他仓库可选「自定义 Actions 复测和 PR 评审」，沿用第七阶段的报告格式。两项均要求宿主提供 `workflowPrGate`，保存为 `actions.prGate`。已有规则保持原有权限。
+The `workflowPrGate` capability adds `actions.prGate` for the Ash CI preset
+and custom Actions reports. Both select one PR owner even for joint acceptance
+and use the [Actions report format](#仓库如何交回复测结果). Existing rules
+retain their original permissions.
 
 ### Ash 仓库的报告来自哪里
 
@@ -269,7 +299,7 @@ ASH_WORKFLOW_GITHUB_PR='chogng/ash#123' ASH_WORKFLOW_PR_GATE=1 \
 
 宿主通过 [GitHub 提交比较接口](https://docs.github.com/en/rest/commits/commits#compare-two-commits)验证基线快进和修复提交的祖先关系。尚未派工时，验收依据改变会撤销旧验收与合并确认。修复领取记录先落盘，再投递到原会话或原 Symphony Issue。重启和重复轮询只核对回执。新结果必须属于该次修复，且 PR 头提交必须更新。CI、复测、评审和结果验收全部满足后才能继续。自动合并仍要求当前提交已获有效批准。已派工的下游不会因 PR 再次变化而重复创建。
 
-## 第九阶段 · 修复后的复审和合并
+## Review after repair
 
 ### 报告和 CI 分开判定
 
@@ -296,19 +326,17 @@ ASH_WORKFLOW_GITHUB_PR='chogng/ash#64' ASH_WORKFLOW_EXPECT_HEAD="$(gh pr view 64
 
 ## Team workflow
 
-`/team <task>` starts one assignment in the current Session's root Thread.
-The built-in [coordinator](agents.md#5-内置-agent-清单) can delegate to
-`team/implementer` and `team/reviewer`. They use the same
-[Agent tree](core-multi-agent.md) and [discussion board](../crates/docs/extensions.md#agent-共享讨论板).
-The assignment requires no [persistent Team](teams.md).
+The [`/team` commands](https://chogng.github.io/ash-docs/docs/agents/workflows.html#只在这次对话中分工)
+operate on one assignment in the current Session's root Thread. The
+[coordinator](agents.md#5-内置-agent-清单) delegates to `team/implementer` and
+`team/reviewer` through the existing [Agent tree](core-multi-agent.md) and
+[discussion board](../crates/docs/extensions.md#agent-共享讨论板). These
+assignments have no dependency on a [persistent Team](teams.md).
 
-- `/team` resumes the current assignment. With no recorded assignment it
-  uses the latest user message that does not start with a slash.
-- `/team status` reads progress or the final report without invoking a model.
-- `/team resume [instructions]` reuses the active attempt. If the coordinator
-  failed or returned no report, it starts another attempt with the optional
-  instructions.
-- `/team cancel` cancels the active assignment and its descendants.
+With no assignment, a bare command uses the latest non-slash user message.
+Status reads never invoke a model. Resume reuses an active attempt and creates
+a new attempt after failure or a missing report. Cancellation includes all
+descendants.
 
 Only one assignment can be active on a Thread. Completed or cancelled work
 requires a new task. The [workflow extension](../crates/ext/workflows/src/lib.rs)
@@ -325,24 +353,13 @@ check and acceptance results with version checks and receipts.
 requires a recorded delegation intent bound to a frozen Git tree.
 Dedicated scheduling, check execution and integration are still pending.
 
-## 交响曲、团队和多智能体怎样分工
+## Coordination model
 
-以「发布桌面版」为例。主对话跟进整体目标，文档项目提供发布说明，桌面项目提供代码。打包失败只需要一个 Issue。交响曲负责它的排队、重试和验收，工作流显示进展。需要并行排查时，这个 Issue 可以按现有规则使用一次 TeamRun。重复使用的角色与职责保存在 Team 中，临时查日志可以交给子智能体。用户只需要在原 Issue 审批一次。
-
-| 用户要做的事                                   | 日常入口         | 保存或运行的位置                 |
-| ---------------------------------------------- | ---------------- | -------------------------------- |
-| 追问多个项目的共同进度                         | 主对话和任务概览 | Workflow 保存目标和引用          |
-| 调整项目资料、目录、默认成员                   | 项目设置         | Project                          |
-| 整理所有 Issue、设置同步与派发、处理重试和验收 | 交响曲看板       | Symphony 的来源、Job 和原会话    |
-| 管理可复用的人员和职责                         | 团队设置         | Team 和 Agent                    |
-| 查看某项工作的分工、讨论和结果                 | 该任务的会话     | TeamRun、Thread 和成员消息       |
-| 按时间或事件重复发起工作                       | 自动化           | 触发条件、每次运行记录和投递回执 |
-
-以下是完整方案。工作流归档等尚未开放的行为属于后续阶段。
-
-**一个工作流有一个持续接收需求的主对话。** 协调者负责回答、分派、跟进和汇总。用户离开后，各任务仍按原有规则推进。用户回来先看到需要决定的事，再按需打开原任务。最后一个任务完成后，工作流仍可接收新需求。
-
-一个项目可以同时开展「冷启动性能」「日常维护」「版本发布」。一个「版本发布」也可以涉及 Ash、扩展和文档三个项目。工作流按目标命名，项目继续按资源组织。只做一次的任务仍可直接开会话，独立的定时报告仍可直接建自动化。
+A project groups resources. A workflow follows a goal across projects. The
+coordinator retains one conversation for dispatch, decisions and results.
+The following design also describes proposed capabilities, including workflow
+archival. Use the contracts above for current behavior and the
+[comparison notes](research/workflow-coordination.md) for the reference systems.
 
 ## 一次完整的工作
 
@@ -500,36 +517,3 @@ flowchart LR
 
 5. **联合验收和自动检查。** 验证部分结果、必需检查缺失、报告轮次不符、阈值边界、多个上游顺序变化和派工前复查。
 6. **限次修复与复测。** 验证真实 GitHub 读取、报告发布方和提交匹配、原任务修复、新结果验收、重启回放、修复上限和主对话介入。
-
-## 参考与适用范围
-
-[Claude Projects 官方说明](https://code.claude.com/docs/en/claude-projects)展示了持续对话、任务分流和集中处理待决事项。Ash 保留独立项目、团队和本机调度边界，尤其是暂停范围与 Claude 的云端线程不同。
-
-本次静态核对使用 macOS Claude Desktop 20.3155.1 的 `ion-dist.asar`。可按 `assets/v1/` 下的模块定位以下行为。客户端代码能说明界面如何读取和组合事实，无法确认云端拆分算法、调度事务或存储结构。
-
-| 客户端代码                                     | 观察到的行为                                                 | 对 Ash 的启发                |
-| ---------------------------------------------- | ------------------------------------------------------------ | ---------------------------- |
-| `cefd2d05f` 的 `sn`、`nV`、`wj`                | 项目携带协调会话引用，计划可以通过项目、Agent 或持久会话关联 | 显式保存主对话和投递目标     |
-| `caa0fadae` 的 `r3`、`c017fa47e` 的 `M9`、`xa` | 线程根、绑定会话列表和待决项分别处理                         | 任务可先出现，执行会话后绑定 |
-| `cee10d3c9` 的 `gK`、`_Y`                      | 由执行、阻塞、审查、解决等事实计算显示分组                   | 概览读取现有状态             |
-| `c6444bd9b` 的 `JD`、`td`                      | 计划暂挂、最近运行和关联会话分别参与展示                     | 投递结果和执行结果分开呈现   |
-
-第四阶段沿用上述客户端的状态区分。`c017fa47e` 单独读取待决定项和绑定会话，`caa0fadae` 分别记录决定的答复关联、解决时间、账户和会话。Ash 的验收指纹、用户授权和派工去重由本地存储与执行服务实现。
-
-第五阶段还核对了本机 `shared-1-ocX01mgy.js` 的 `av` 与 `merge_verdict_head_sha`，以及 `c44e31986` 的 `ci_rollup_state` 和 `review_decision`。客户端区分 CI 等待、失败和通过，单独展示审阅决定，并核对判定所对应的提交。联合条件、报告格式和授权范围由 Ash 定义。
-
-第六阶段重点复核 `c44e31986` 中 `checks_stewarded`、`approval_check_failed` 和 `ci_rollup_state` 的分支。Claude 客户端会区分正在跟进的检查和等待处理的审批。Ash 据此分开呈现修复、复测和介入。修复次数、超时、报告格式和自动重开范围均为 Ash 的本地设计。
-
-第七阶段复核了同一客户端中 `auto_merge_enabled`、`landing`、`reviewDecision` 和 `merge_verdict_head_sha` 的展示条件。Ash 分开记录检查、批准、合并中和合并回执。制品契约、推送范围、审批要求和压缩合并策略是 Ash 的实现选择。
-
-第八阶段再次核对 `c44e31986` 的 `changes_requested` 和 `approval_check_failed`，以及 `shared-1-ocX01mgy.js` 按 `merge_verdict_head_sha` 丢弃过期合并判定的逻辑。Ash 将评审决定、合并状态和 CI 分开记录。基线祖先校验、修复预算和实测制品由 Ash 实现。
-
-第九阶段复核了 Claude 客户端对修改请求、批准不足和过期合并判定的区分。客户端代码未说明服务端如何请求复审。收件人、等待时间、授权和防重规则由 Ash 定义。
-
-静态核对范围为表中五个打包模块。未运行 Claude 服务端或验证其内部实现。
-
-Claude Code 2.1.332 本机包也能看到负责人协调、子智能体回报和脚本编排各自的提示。公开文档进一步区分了三种执行范围。
-
-- [Projects](https://code.claude.com/docs/en/claude-projects#how-projects-relate-to-other-claude-code-features) 的任务线程是独立会话，可以再使用子智能体并向项目主对话汇报。对应 Ash 的工作流及其关联任务。
-- [Agent Teams](https://code.claude.com/docs/en/agent-teams#architecture) 的负责人为一项工作组织队友会话。队友可互发消息，具备任务工具时可以共享任务清单。负责人正常退出会清理团队运行配置。可复用的角色定义与当次运行分开。Ash 持久 Team 的职责更接近角色组合，一次 TeamRun 才对应这次协作。
-- [Dynamic Workflows](https://code.claude.com/docs/en/workflows) 把分支、循环和结果归并写在可重跑的脚本中，适合大批量任务。它可以作为未来单项任务的执行方式。当前没有证据表明 Claude Projects 为每个目标常驻一个 CLI Agent Team。

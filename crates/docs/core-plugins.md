@@ -7,7 +7,7 @@
 > Localization
 > 和可选 executable Editor Extension 都从同一个 ExtensionPackageManager artifact/installation 入口进入各自领域；
 > 旧 Plugin/Language 专用远端分发与安装链路均已删除。
-> 客户端的连接与关闭流程见 [App Server 客户端](../../docs/app-server-client.md)。
+> 客户端的连接与关闭流程见 [App Server 客户端](../../docs/app-server/client.md)。
 
 ## CLI 插件
 

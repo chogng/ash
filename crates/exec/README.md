@@ -2,7 +2,7 @@
 
 > 本 README 维护无界面 Agent runner 的当前实现契约。跨进程调度、远程执行平面与阶段规划由
 > [`docs/exec.md`](../../docs/exec.md) 统一维护；App Server 连接契约见
-> [`docs/app-server-client.md`](../../docs/app-server-client.md)。
+> [`../../docs/app-server/client.md`](../../docs/app-server/client.md)。
 
 本 crate 把一次 new、resume 或 fork 意图转换成类型化的 Session/Thread/Turn 请求，观察
 canonical Turn 终态，并输出版本化事件。它不执行 shell process，不拥有 Agent loop，也不直接读取

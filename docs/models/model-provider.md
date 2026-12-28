@@ -8,16 +8,16 @@
 >   Completions、Anthropic Messages 已使用原生 wire streaming；semantic OpenAI API-key
 >   materialization 已有 host-injected `SecretStore` 路径；独立 WebSocket transport 与显式 provider
 >   capability 已落地，Responses WebSocket 和公共 Realtime GA 已提供显式 runtime 会话入口
-> - Crate 实现与 adapter 调用图：[`crates/model-provider/README.md`](../crates/model-provider/README.md)
-> - 声明配置层：[`model-provider-info.md`](../crates/model-provider-info/docs/model-provider-info.md)
+> - Crate 实现与 adapter 调用图：[`crates/model-provider/README.md`](../../crates/model-provider/README.md)
+> - 声明配置层：[`model-provider-info.md`](../../crates/model-provider-info/docs/model-provider-info.md)
 > - API 协议层：[`model-api.md`](model-api.md)
 > - Operation client：[`model-client.md`](model-client.md)
-> - 底层网络：[`ash-http-client` README](../crates/http-client/README.md)
+> - 底层网络：[`ash-http-client` README](../../crates/http-client/README.md)
 > - WebSocket transport：[握手与消息传输](model-api.md#46-端点归属与-websocket-实现)
-> - Secret persistence：[`secrets.md`](secrets.md)
-> - Interactive login control plane：[`login.md`](login.md)
+> - Secret persistence：[`secrets.md`](../secrets.md)
+> - Interactive login control plane：[`login.md`](../login.md)
 > - 订阅接入方式：[`subscriptions.md`](subscriptions.md)
-> - 请求字段、消息顺序与提示词校验：[多 provider 核对](../crates/model-provider-info/docs/model-template.md#11-远端请求校验2026-10-06-核对)
+> - 请求字段、消息顺序与提示词校验：[多 provider 核对](../../crates/model-provider-info/docs/model-template.md#11-远端请求校验2026-10-06-核对)
 
 ## 快速理解
 
@@ -291,7 +291,7 @@ pub struct OpenAiExecutionBinding {
 
 ChatGPT 订阅不是 `OpenAiCompatibleAdapter` 的用户自定义 base URL 选项。Platform API key、custom-compatible credential 与 ChatGPT 订阅运行时彼此不能复用或降级转换。
 
-ChatGPT 订阅由 [`ash-chatgpt`](models/chatgpt.md) 构造固定 `ResolvedApiTarget + OAuth headers` binding。`ash-model-provider` 使用同一个 OpenAI Responses adapter 执行单次模型 operation，Ash Core 继续执行 Agent loop。
+ChatGPT 订阅由 [`ash-chatgpt`](chatgpt.md) 构造固定 `ResolvedApiTarget + OAuth headers` binding。`ash-model-provider` 使用同一个 OpenAI Responses adapter 执行单次模型 operation，Ash Core 继续执行 Agent loop。
 
 ## 6. 供应商凭据边界
 
@@ -307,7 +307,7 @@ ash-app-server → ash-login → ash-chatgpt → Codex 只读复用 / Ash 独立
 Ash TurnExecutor → ash-model-provider → OpenAI Responses codec → ChatGPT subscription service
 ```
 
-ChatGPT 两条订阅连接与 OpenAI API 模型都属于 `openai`。自动选择按有效本机 Codex 登录（`chatgpt-subscription`）、Ash 独立授权（`chatgpt-plan`）、Platform API key 排序；显式连接配置直接绑定对应路径。凭据、刷新锁、断开状态及目录范围彼此隔离。运行时绑定连接和账号，优先级变化只影响后来创建的绑定；请求失败不切换连接或改用 API key。详见[ChatGPT 账户边界](models/chatgpt.md)。
+ChatGPT 两条订阅连接与 OpenAI API 模型都属于 `openai`。自动选择按有效本机 Codex 登录（`chatgpt-subscription`）、Ash 独立授权（`chatgpt-plan`）、Platform API key 排序；显式连接配置直接绑定对应路径。凭据、刷新锁、断开状态及目录范围彼此隔离。运行时绑定连接和账号，优先级变化只影响后来创建的绑定；请求失败不切换连接或改用 API key。详见[ChatGPT 账户边界](chatgpt.md)。
 
 Kimi Code 订阅使用本地 Agent loop：
 
@@ -325,11 +325,11 @@ ash-model-provider → KimiAdapter → ash-api OpenAI Chat Completions → Kimi 
 
 Ash Code 将 xAI 订阅入口显示为 Super Grok，将开发者 API 入口显示为 xAI。前者使用设备授权和固定的 Grok 订阅代理，后者使用 xAI API key 与 Platform 端点；两者保留 `xai` 供应商 ID，但凭据和请求目标不互换。
 
-BigModel Coding Plan、Z.AI Coding Plan、BigModel Start Plan、Z.AI Start Plan、BigModel API、Z.AI API 分别使用 `bigmodel-coding-plan`、`zai-coding-plan`、`bigmodel-start-plan`、`zai-start-plan`、`bigmodel`、`zai` 连接 ID，模型供应商分别为 `bigmodel` 和 `zai`。每家独立选择已就绪的连接，优先级见[登录与账户系统](login.md)。两个订阅只读复用 ZCode 个人版 Coding Plan 的完整可用凭据；ZCode 没有可复用凭据时，使用 Ash 自己保存的登录，未登录则可通过 Ash 浏览器授权。单个订阅凭据读取失败不会阻止其他连接初始化。它们连接 `https://open.bigmodel.cn/api/coding/paas/v4` 与 `https://api.z.ai/api/coding/paas/v4`；API 连接使用各自手填的开发者密钥与标准端点。每次请求使用同一次读取的账号和密钥，账号在模型绑定后变化则拒绝请求。Ash 登录的订阅可在 Ash 退出；复用 ZCode 的账号须在 ZCode 退出。登录就绪不能证明上游套餐权限。Start Plan 使用账户匹配的 ZCode JWT，模型权益来自 billing balance，请求走 Anthropic Messages，并在发送前检查验证码策略；BigModel 的额度、流式生成、工具往返和多轮会话均已实测通过，Z.AI 尚未使用真实账号验证。请求需要两个独立的兼容系统文本块，选择与编码归属见 [GLM 接入](models/glm.md#start-plan)。完整的入口与名称对照见[订阅入口与 API 入口](login.md#订阅入口与-api-入口)。
+BigModel Coding Plan、Z.AI Coding Plan、BigModel Start Plan、Z.AI Start Plan、BigModel API、Z.AI API 分别使用 `bigmodel-coding-plan`、`zai-coding-plan`、`bigmodel-start-plan`、`zai-start-plan`、`bigmodel`、`zai` 连接 ID，模型供应商分别为 `bigmodel` 和 `zai`。每家独立选择已就绪的连接，优先级见[登录与账户系统](../login.md)。两个订阅只读复用 ZCode 个人版 Coding Plan 的完整可用凭据；ZCode 没有可复用凭据时，使用 Ash 自己保存的登录，未登录则可通过 Ash 浏览器授权。单个订阅凭据读取失败不会阻止其他连接初始化。它们连接 `https://open.bigmodel.cn/api/coding/paas/v4` 与 `https://api.z.ai/api/coding/paas/v4`；API 连接使用各自手填的开发者密钥与标准端点。每次请求使用同一次读取的账号和密钥，账号在模型绑定后变化则拒绝请求。Ash 登录的订阅可在 Ash 退出；复用 ZCode 的账号须在 ZCode 退出。登录就绪不能证明上游套餐权限。Start Plan 使用账户匹配的 ZCode JWT，模型权益来自 billing balance，请求走 Anthropic Messages，并在发送前检查验证码策略；BigModel 的额度、流式生成、工具往返和多轮会话均已实测通过，Z.AI 尚未使用真实账号验证。请求需要两个独立的兼容系统文本块，选择与编码归属见 [GLM 接入](glm.md#start-plan)。完整的入口与名称对照见[订阅入口与 API 入口](../login.md#订阅入口与-api-入口)。
 
 The credential owner handles authentication failures. Direct providers can
 perform one bounded refresh or rebuild. `ash-kimi` refreshes before expiry.
-[ChatGPT recovery](models/chatgpt.md) depends on the connection. The Codex
+[ChatGPT recovery](chatgpt.md) depends on the connection. The Codex
 driver may reread externally updated credentials before any events have been
 delivered. Only the Ash registration can refresh its own tokens. `ash-client`
 has no access to secrets or authentication retries.
@@ -373,7 +373,7 @@ Inference 通常是 POST，不能仅因“尚未收到 token”就假定安全�
 - catalog GET 可以使用有上限的 `SafeRead`；
 - 已产生 semantic output 后禁止透明 retry；
 - direct-provider credential error、validation error 不重试；
-- [ChatGPT credential recovery](models/chatgpt.md) runs outside inference HTTP retries.
+- [ChatGPT credential recovery](chatgpt.md) runs outside inference HTTP retries.
 - 模型替换由 `ash-models-manager` 在运行创建前依据 Agent、Session 或工作流策略完成，不是 client retry；
 - runtime 只选择 typed policy，不自己 sleep 或写 attempt loop。
 
@@ -412,7 +412,7 @@ App Server 将声明传给模型目录，Desktop 不按供应商名称或协议�
 `OpenAiResponses`。它不替 ChatGPT subscription target 或自定义 compatible endpoint 作保证。
 产品 API key 由 App Server 接收并保存在 profile SecretStore 中，模型 runtime 在握手时注入；
 Responses 连接每次调用前检查凭据变化，变更时丢弃旧连接历史。Realtime 和 Live 在建连时读取
-凭据，现有会话由调用方管理关闭。平台实机验收状态见[凭据边界](secrets.md#12-模型-api-key-的进程边界)。
+凭据，现有会话由调用方管理关闭。平台实机验收状态见[凭据边界](../secrets.md#12-模型-api-key-的进程边界)。
 
 DeepSeek `: keep-alive` 的 frame 边界由 client 识别，作为无 payload 的 SSE comment 交给协议层；
 协议层确认它不形成 model output。Anthropic `event: ping` 同样由协议层过滤。Runtime 不解析
@@ -538,7 +538,7 @@ Provider adapter trait 默认 crate-private。新 public trait 必须写 doc com
 credential、cancellation、retry 和 secret redaction 责任。
 
 Public API 不导出 ChatGPT token、PKCE verifier、通用 secret header map 或 `SecretStore`。登录账户
-projection 由 [`ash-login`](login.md) 提供；App Server 只读取该 redacted projection。
+projection 由 [`ash-login`](../login.md) 提供；App Server 只读取该 redacted projection。
 
 ## 14. 新能力的接入边界
 

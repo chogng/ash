@@ -28,9 +28,9 @@ Agent Host 的 Copilot 自定义 shell 在 `src/vs/platform/agentHost/node/copil
 
 ### Ash 在命令工具描述中提供沙箱边界
 
-[上下文组装](../crates/core/src/context/instructions.rs)把通用工具权限说明和本轮审批模式放进系统指令。[权限模板](../crates/prompts/templates/permissions/actions.md)说明宿主按工具调用检查权限。这条组装路径的输入只有审批模式，模型从这里得不到当前命令的可写目录和网络边界。
+[上下文组装](../../crates/core/src/context/instructions.rs)把通用工具权限说明和本轮审批模式放进系统指令。[权限模板](../../crates/prompts/templates/permissions/actions.md)说明宿主按工具调用检查权限。这条组装路径的输入只有审批模式，模型从这里得不到当前命令的可写目录和网络边界。
 
-[权限配置](../crates/config/src/permissions.rs)负责解析权限档案。[本地工具执行](../crates/app-server/src/local_tools.rs)会构造实际的沙箱策略，例如在有网络目标规则时使用受管代理。仅拿前端设置里的网络开关来描述模型能做什么，会漏掉这种差异。
+[权限配置](../../crates/config/src/permissions.rs)负责解析权限档案。[本地工具执行](../../crates/app-server/src/local_tools.rs)会构造实际的沙箱策略，例如在有网络目标规则时使用受管代理。仅拿前端设置里的网络开关来描述模型能做什么，会漏掉这种差异。
 
 `shell-command` 和 `shell-session` 从执行端已解析的同一份基础策略生成工具描述，说明文件写入边界以及网络是阻止、允许还是经代理检查。临时授权继续通过 `request_permissions` 的工具结果返回具体权限及作用域。命令执行时仍会检查该次调用适用的授权和限制。
 

@@ -6,9 +6,9 @@
 > - 当前实现：typed key/value、availability 与 `load/store/delete` port、profile 加密文件、OS keyring、ephemeral memory 与 unavailable backend
 > - Crate 实现、安全义务与测试：[`crates/secrets/README.md`](../crates/secrets/README.md)
 > - OS keyring adapter：[`crates/keyring-store/README.md`](../crates/keyring-store/README.md)
-> - Direct-provider credential：[`model-provider.md`](model-provider.md#6-供应商凭据边界)
+> - Direct-provider credential：[`model-provider.md`](models/model-provider.md#6-供应商凭据边界)
 > - Interactive login control plane：[`login.md`](login.md)
-> - App Server 登录控制面：[`app-server-api.md`](app-server-api.md#11-account-与登录)
+> - App Server 登录控制面：[`app-server/api.md#11-account-与登录`](app-server/api.md#11-account-与登录)
 
 ## 快速理解
 
@@ -122,7 +122,7 @@ For `chatgpt-subscription`, the profile stores the disconnect flag at
 For `chatgpt-plan`, the profile SecretStore holds the Ash registration and
 tokens under `provider/chatgpt-plan/registrations-v1`.
 
-Kimi 的凭据和刷新由本机适配器及 profile SecretStore 负责。xAI 的 Ash 登录凭据也由其适配器保存在 profile SecretStore；只读复用 Grok 登录时，不复制其 token 到 Ash 存储，抓取的账户等级仅按当前令牌保留在内存中。各订阅的来源、等级和刷新规则见[订阅计划接入与额度](subscriptions.md#入口名称实际套餐与凭据归属)。
+Kimi 的凭据和刷新由本机适配器及 profile SecretStore 负责。xAI 的 Ash 登录凭据也由其适配器保存在 profile SecretStore；只读复用 Grok 登录时，不复制其 token 到 Ash 存储，抓取的账户等级仅按当前令牌保留在内存中。各订阅的来源、等级和刷新规则见[订阅计划接入与额度](models/subscriptions.md#入口名称实际套餐与凭据归属)。
 MCP/Connector 使用自己的 namespace，不能把 Provider key schema 当成通用 credential schema。
 
 ## 5. Backend 策略

@@ -103,7 +103,7 @@ automation 通过窄的执行请求和结果契约与现有 Agent 能力协作�
 
 Chat 和 Code 共用 Scheduled 的管理界面、对话工具、profile 调度器与存储。对话工具沿用发起连接的计划访问范围，内置 CLI 只访问 Code 计划。计划的会话目标在保存后不能跨 Chat 和 Code 切换，运行记录保留触发时的目标。既有的 `new` 和 `continue` 计划归 Code，`newChat` 计划由 profile 宿主以 Chat 的默认审批策略执行。初始化契约 `chatSchedules` 版本 1 表示支持此目标；`automation/list` 只有在客户端指定 `includeChat` 时才包含 Chat 计划，以兼容旧版 Code 客户端。
 
-完整产品宿主支持 `workflowSchedules` v1 时，可以保存 `workflow` 目标。计划引用工作流，去向为空时向主线程发送指令，指定团队或本地 Issue 时直接复用已确认的派工路径。读取和管理这类计划需要显式请求 `includeWorkflows`，旧客户端和对话工具沿用原范围。该目标与 PR 条件互斥。运行完成代表已投递，实际执行结果从原任务读取。详见[定时派工](../../docs/workflows.md#第三阶段如何定时派工)。
+完整产品宿主支持 `workflowSchedules` v1 时，可以保存 `workflow` 目标。计划引用工作流，去向为空时向主线程发送指令，指定团队或本地 Issue 时直接复用已确认的派工路径。读取和管理这类计划需要显式请求 `includeWorkflows`，旧客户端和对话工具沿用原范围。该目标与 PR 条件互斥。运行完成代表已投递，实际执行结果从原任务读取。详见[定时派工](../../docs/workflows.md#scheduled-dispatch)。
 
 自然语言由 Agent 转换为结构化计划，再由后端验证。`chrono` 不承担“明天早上”的自然语言理解。存在歧义时向用户展示或澄清具体日期、时区与重复规则；不得在后台把含糊文本直接当成可执行规则。
 
