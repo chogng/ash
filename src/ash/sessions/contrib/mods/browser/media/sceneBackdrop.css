@@ -1,6 +1,6 @@
 .ash-sessions-window.ash-has-scene,
 .ash-theme-thumbnail,
-.ash-sessions-chat-slot:has(> .ash-mod-home-canvas),
+.ash-sessions-chat-slot:has(> .ash-mod-home-effect),
 .ash-sessions-chat-slot.ash-has-scene {
 	isolation: isolate;
 }
@@ -66,7 +66,7 @@
 		.ash-inherit-window-scene,
 		.ash-sessions-chat-slot:has(
 			> [data-mod-slot="underlay"],
-			> .ash-mod-home-canvas
+			> .ash-mod-home-effect
 		)
 	)
 	:is(.ash-sessions-chat-content, .ash-session-pane, .ash-compact-chat-view)
@@ -81,8 +81,7 @@
 .ash-sessions-window.ash-has-scene
 	.ash-workbench-sessions
 	.ash-inherit-window-scene,
-.ash-sessions-window.ash-has-scene
-	.ash-workbench-editor.ash-desktop-editor,
+.ash-sessions-window.ash-has-scene .ash-workbench-editor.ash-desktop-editor,
 .ash-sessions-window.ash-has-scene .ash-workbench-editor.ash-code-editor-groups,
 .ash-sessions-window.ash-has-scene
 	.ash-workbench-sidebar

@@ -798,7 +798,7 @@ Use **Select New Chat Effect** to choose the provider for the active new chat. A
 
 ### Virtual scenes
 
-`surface.scene()` lets Ash paint a list of layers in submission order. [Snow](../../extensions/snow/browser/extension.ts) fills the current viewport, so it submits a dense batch of dots and a few solid shapes. A world larger than its viewport can also declare a grid. The following scene has a million possible tiles. It only creates state for visible tiles and a small margin.
+`surface.scene()` lets Ash paint a list of layers in submission order. [Snow](../../extensions/snow/browser/extension.ts) batches falling flakes as dots and paints accumulated snow on its own canvases. A world larger than its viewport can also declare a grid. The following scene has a million possible tiles. It only creates state for visible tiles and a small margin.
 
 ```ts
 import type { HomeEffectSurface } from '@ash/sdk';
@@ -841,6 +841,12 @@ Ash keeps up to one additional viewport of recently used tile state. It calls `g
 Use `#RRGGBB` colors and reuse arrays or `Float32Array` buffers between updates. Each frame supports up to 128 submitted layers and 65,536 numeric coordinates. Layer bounds allow Ash to skip offscreen and fully masked geometry. Report the logical `particleCount` when one particle contains multiple dots. The renderer normally counts dots, chooses WebGL2 at 512 and returns to Canvas 2D at 384. Reduced motion uses a static Canvas 2D frame.
 
 Set `accelerateOnHighRefresh: true` to prefer WebGL2 at lower particle counts on fast displays. Snow opts in to keep a steady stream of compositor frames while editing. The Worker infers `frame.highRefresh` from the smoothed interval between active frame callbacks. It enters below 10 ms, exits at 12.5 ms or longer and ignores idle timers. A single edit does not trigger a backend swap. Particle density thresholds still apply independently. If acceleration fails, the effect continues on Canvas 2D.
+
+### Built-in mounts
+
+The Agent Window supplies an empty, pointer-transparent mount point. A built-in effect can provide a trusted [mount/index.ts](../../extensions/snow/mount/index.ts) alongside its Worker entry. Only in-tree Ash packages can contribute this module at build time. The renderer never loads mount code from the runtime catalog.
+
+Export `mountHomeEffect` with the [HomeEffectMount](../builtin-mod/homeEffect.ts) signature. The Mod owns its DOM layers, styles, layout and cleanup. The shared `mountScene` helper connects a background canvas to the Worker and handles renderer switches. Worker-only effects use this helper by default. [Snow](../../extensions/snow/browser/snowPattern.ts) chooses terrain and grain seeds once per mount. Its Worker reuses the same grain tile for the composer and ground, keeping both stable across theme and size changes. The Mod creates the composer canvas on its first visible layout with motion enabled and adds the ground layer only after ten minutes of animation.
 
 ### Resource scheduling
 

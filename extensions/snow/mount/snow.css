@@ -1,0 +1,22 @@
+.ash-snow-bank {
+	position: absolute;
+}
+
+.ash-snow-ground {
+	position: absolute;
+	z-index: -1;
+	inset: auto 0 0;
+	width: 100%;
+	height: auto;
+}
+
+/* Keep the input stationary when the snow is toggled. */
+@media (min-height: 560px) {
+	.ash-sessions-chat-slot:has(
+			> .ash-mod-home-effect > .ash-snow-bank:not([hidden])
+		)
+		.ash-sessions-native-chat-welcome-heading {
+		position: relative;
+		inset-block-end: var(--ash-spacing-size160);
+	}
+}

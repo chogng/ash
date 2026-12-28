@@ -110,6 +110,25 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		assert.deepEqual(Object.keys(bundle.resources['test.git']).sort(), ['package.json', 'package.nls.zh-CN.json']);
 		assert.deepEqual(Object.keys(bundle.resources['test.language']).sort(), ['package.json', 'queries/LICENSE.txt', 'queries/highlights.scm', 'tree-sitter/grammars.json', 'tree-sitter/nested/parser.wasm', 'tree-sitter/parser.wasm']);
 		assert.equal(bundle.resources['test.language-pack'], undefined, 'stale language pack artifacts must not enter the built-in snapshot');
+		const effect = join(directory, 'extensions/test-effect');
+		const mounts = join(directory, '.build/builtin/agentHomeEffects.ts');
+		await symlink(resolve(import.meta.dirname, '../node_modules'), join(directory, 'build/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+		await mkdir(join(effect, 'mount'), { recursive: true });
+		await writeFile(join(effect, 'package.json'), JSON.stringify({
+			publisher: 'ash', name: 'test-effect', version: '1.0.0', browser: 'worker.ts', ashUiTargets: ['agents'],
+			contributes: { mods: [{ id: 'test-effect', apiVersion: 1, homeEffect: {} }] },
+		}));
+		await writeFile(join(effect, 'worker.ts'), 'export function createHomeEffect() {}');
+		await writeFile(join(effect, 'mount/index.ts'), 'export function mountHomeEffect() {}');
+		const mounted = run();
+		assert.equal(mounted.status, 0, mounted.stderr);
+		assert.ok((await readFile(mounts, 'utf8')).includes('../../extensions/test-effect/mount/index.js'));
+		const resources = JSON.parse(await readFile(join(directory, '.build/builtin/fixture.json'), 'utf8')).resources;
+		assert.deepEqual(Object.keys(resources['ash.test-effect']).sort(), ['package.json', 'worker.ts']);
+		const externalEffect = run(effect);
+		assert.notEqual(externalEffect.status, 0);
+		assert.match(externalEffect.stderr, /Expected a standalone built-in home effect/u);
+		await rm(effect, { recursive: true });
 		const editor = join(directory, 'extensions/test-preview');
 		const registry = join(directory, '.build/builtin/agentEditors.ts');
 		await mkdir(join(editor, 'browser'), { recursive: true });
@@ -122,6 +141,7 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		const added = run();
 		assert.equal(added.status, 0, added.stderr);
 		assert.ok((await readFile(registry, 'utf8')).includes('../../extensions/test-preview/browser/editor.js'));
+		assert.doesNotMatch(await readFile(mounts, 'utf8'), /test-effect/u);
 		assert.match(await readFile(metadata, 'utf8'), /writableProjectFileExtensions.*\["\.test"\]/u);
 		const preview = JSON.parse(await readFile(join(directory, '.build/builtin/fixture.json'), 'utf8'));
 		assert.deepEqual(Object.keys(preview.resources['ash.test-preview']), ['package.json']);

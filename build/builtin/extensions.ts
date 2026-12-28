@@ -16,6 +16,7 @@ export const browserExtensionRoots = [resolve(root, 'extensions'), ...String(pro
 
 const prepared = new PreparedInputs(resolve(root, '.build/browser-extension-inputs.json'));
 const declarationIndexPath = resolve(root, '.build/builtin/extensionDeclarations.json');
+const agentHomeEffectsPath = resolve(root, '.build/builtin/agentHomeEffects.ts');
 const agentEditorsPath = resolve(root, '.build/builtin/agentEditors.ts');
 const agentEditorMetadataPath = resolve(root, '.build/builtin/agentEditorMetadata.ts');
 const manifestMessagesPath = /^package\.nls(?:\.[a-z0-9-]+)?\.json$/iu;
@@ -53,6 +54,7 @@ async function extensionOutputFingerprint(): Promise<string> {
 	return fingerprintPaths([
 		resolve(root, '.build/builtin/fixture.json'),
 		declarationIndexPath,
+		agentHomeEffectsPath,
 		agentEditorsPath,
 		agentEditorMetadataPath,
 		resolve(root, '.build/builtin/current.json'),
@@ -104,6 +106,7 @@ async function preparePackages(): Promise<boolean> {
 	const extensions = [];
 	const declarations: Record<string, BuiltinExtensionDeclaration> = Object.create(null);
 	const agentEditors: string[] = [];
+	const homeEffectMounts: { name: string; key: string; }[] = [];
 	const writableProjectFileExtensions = new Set<string>();
 	const bundledResources: Record<string, Record<string, string>> = {};
 	const packageNames: Record<string, string> = Object.create(null);
@@ -123,6 +126,15 @@ async function preparePackages(): Promise<boolean> {
 		}
 		// Only source packages in this checkout can contribute code to the trusted
 		// renderer. Never interpret a runtime manifest as a module path.
+		if (homeEffect && (await readdir(packageRoot)).includes('mount')) {
+			const name = basename(packageRoot);
+			if (manifest.publisher !== 'ash' || manifest.name !== name || !/^[a-z][a-z0-9-]*$/u.test(name)
+				|| !(await lstat(resolve(packageRoot, 'mount'))).isDirectory()
+				|| !(await lstat(resolve(packageRoot, 'mount/index.ts'))).isFile()) {
+				throw new TypeError(`Invalid built-in home effect mount: ${id}`);
+			}
+			homeEffectMounts.push({ name, key: JSON.stringify([id, mods[0].id]) });
+		}
 		if (manifest.ashBuiltinEditor !== undefined) {
 			const name = basename(packageRoot);
 			const editor = manifest.ashBuiltinEditor;
@@ -171,6 +183,7 @@ async function preparePackages(): Promise<boolean> {
 		async function collect(resourceDirectory: string): Promise<void> {
 			for (const entry of (await readdir(resourceDirectory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 				if (entry.name.startsWith('.') || ['node_modules', 'test'].includes(entry.name)) { continue; }
+				if (homeEffect && resourceDirectory === packageRoot && entry.name === 'mount') continue;
 				if (manifest.ashBuiltinEditor && resourceDirectory === packageRoot && entry.name === 'browser') continue;
 				if (rustPackage && entry.isFile() && entry.name.endsWith('.ts')) { continue; }
 				if (rustPackage && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
@@ -389,6 +402,14 @@ async function preparePackages(): Promise<boolean> {
 	// This JSON is a test fixture; product hosts discover and read the prepared directories in Rust.
 	const fixtureChanged = await publish(resolve(root, '.build/builtin/fixture.json'), { catalog: { generation: 1, diagnostics: [], extensions }, resources: bundledResources });
 	const declarationsChanged = await publish(declarationIndexPath, declarations);
+	const mountsChanged = await publishText(agentHomeEffectsPath, [
+		"import type { HomeEffectMount } from '../../sdk/builtin-mod/homeEffect.js';",
+		...homeEffectMounts.map(({ name }, i) => `import { mountHomeEffect as mount${i} } from '../../extensions/${name}/mount/index.js';`),
+		'export const agentHomeEffects = new Map<string, HomeEffectMount>([',
+		...homeEffectMounts.map(({ key }, i) => `	[${JSON.stringify(key)}, mount${i}],`),
+		']);',
+		'',
+	].join('\n'));
 	const editorsChanged = await publishText(agentEditorsPath, [
 		...agentEditors.map((name, index) => `import { contributionIds as editor${index} } from '../../extensions/${name}/browser/editor.js';`),
 		`export const agentEditorContributionIds: readonly string[] = [${agentEditors.map((_, index) => `...editor${index}`).join(', ')}];`,
@@ -401,7 +422,7 @@ async function preparePackages(): Promise<boolean> {
 		'',
 	].join('\n'));
 	const packagesChanged = await publishPackages(extensions, bundledResources, packageNames);
-	return fixtureChanged || declarationsChanged || editorsChanged || metadataChanged || packagesChanged;
+	return fixtureChanged || declarationsChanged || mountsChanged || editorsChanged || metadataChanged || packagesChanged;
 }
 
 interface BuiltinExtensionDeclaration {

@@ -105,7 +105,10 @@ registration callbacks, and command execution.
 An Agent Window package whose sole contribution is a single `mods[].homeEffect` uses a restricted
 browser entry. The module exports `createHomeEffect(surface)` and can import types from `@ash/sdk`.
 It receives no workspace initialization or Ash client bridge. The workbench owns the right-hand
-titlebar toggle and transfers an `OffscreenCanvas` and a private port once per mount. The [managed renderer](../../api/worker/homeEffectAnimation.ts)
+titlebar toggle and provides a pointer-transparent mount point. A trusted [built-in mount](../../../../../sdk/typescript/README.md#built-in-mounts)
+owns the DOM layers, layout and cleanup. The build registers only in-tree mounts and excludes
+their source from Worker packages. The shared Mod helper transfers an `OffscreenCanvas` and a
+private port once per mount. The [managed renderer](../../api/worker/homeEffectAnimation.ts)
 owns the frame clock, drawing budget, canvas sizing, composer mask and optional WebGL2 fallback.
 Each window mounts only the selected provider. [Virtual scenes](../../../../../sdk/typescript/README.md#virtual-scenes)
 supply ordered geometry through `surface.scene`. The Worker handles tile residency and renderer selection.
@@ -113,7 +116,7 @@ A full-screen simulation can skip the grid. `surface.animate` accepts custom dra
 A custom renderer can also use the low-level canvas and lifecycle hooks. The host sends a
 rate-limited editing hint without text, keys or selection data. Frame callbacks stay in the Worker.
 A renderer can request one additional canvas for a different context type. The private port
-transfers it once, then the workbench swaps the displayed element only when the renderer
+transfers it once, then the Mod helper swaps the displayed element only when the renderer
 switches canvases. Other replies are limited to bounded drag regions. This interface is for trusted
 built-ins. It does not restrict the browser's own Worker APIs.
 

@@ -253,7 +253,7 @@ suite('Agent Window conversation scenes', () => {
 		await page.keyboard.press('Enter');
 	}
 
-	test('the selected home effect owns the only canvas, survives reload and releases its virtual tiles', async () => {
+	test('only the selected home effect mounts its layers, survives reload and releases its virtual tiles', async () => {
 		const { page } = browser;
 		await page.route(/\/fixture(?:-[^/]+)?\.json$/, async route => {
 			const response = await route.fetch();
@@ -284,13 +284,19 @@ suite('Agent Window conversation scenes', () => {
 			await route.fulfill({ response, json: fixture });
 		});
 		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
-		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-effect > .ash-mod-home-canvas');
 		const toggle = page.locator('.ash-sessions-titlebar-right [data-action-id="sessions.homeEffect"] button');
 		await expect(toggle).toHaveAccessibleName('Turn snow off');
+		const layers = page.locator('.ash-mod-home-effect > canvas');
+		const bank = page.locator('.ash-mod-home-effect > .ash-snow-bank');
+		await expect(layers).toHaveCount(2);
+		await expect(bank).toBeVisible();
 		const picker = new QuickAccess(page);
 		await picker.runCommand('sessions.selectHomeEffect');
 		await picker.select('Firefly');
 		await expect(toggle).toHaveAccessibleName('Turn firefly off');
+		await expect(layers).toHaveCount(1);
+		await expect(bank).toHaveCount(0);
 		await expect(canvas).toHaveCount(1);
 		await page.reload();
 		await expect(toggle).toHaveAccessibleName('Turn firefly off');
@@ -299,6 +305,8 @@ suite('Agent Window conversation scenes', () => {
 		await picker.runCommand('sessions.selectHomeEffect');
 		await picker.items.filter({ hasText: /snow/i }).click();
 		await expect(toggle).toHaveAccessibleName('Turn snow off');
+		await expect(layers).toHaveCount(2);
+		await expect(bank).toBeVisible();
 		await expect(canvas).toHaveCount(1);
 		await expect.poll(async () => (await workers()).every(count => count === 0)).toBe(true);
 	});
@@ -307,9 +315,11 @@ suite('Agent Window conversation scenes', () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-effect > .ash-mod-home-canvas');
 		const toggle = page.locator('.ash-sessions-titlebar-right [data-action-id="sessions.homeEffect"] button');
 		await expect(canvas).toBeVisible();
+		const edge = page.locator('.ash-snow-bank');
+		await expect(edge).toBeVisible();
 		await expect(toggle).toHaveAccessibleName('Turn snow off');
 		await expect(toggle.locator('[data-ash-icon-id="snowflake"]')).toBeVisible();
 		const worker = page.workers().find(w => w.url().includes('extensionHostWorker'))!;
@@ -329,13 +339,20 @@ suite('Agent Window conversation scenes', () => {
 		await expect.poll(pixels).toBeGreaterThan(80);
 		await browser.info.attach('home.png', { body: await page.screenshot(), contentType: 'image/png' });
 		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect(edge).toBeHidden();
 		await expect.poll(pixels).toBeGreaterThan(80);
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-high-contrast-dark'));
 		await expect(canvas).toHaveCount(0);
+		await expect(edge).toHaveCount(0);
 		await expect(toggle).toHaveCount(0);
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-dark'));
 		await expect.poll(pixels).toBeGreaterThan(80);
+		await expect(edge).toHaveCount(0);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await expect(edge).toBeVisible();
 		await toggle.click();
+		await expect(page.locator('.ash-mod-home-effect')).toHaveCount(0);
+		await expect(edge).toHaveCount(0);
 		await expect(canvas).toHaveCount(0);
 		await expect(toggle.locator('[data-ash-icon-id="snowflake-off"]')).toBeVisible();
 		await expect(toggle).toHaveAccessibleName('Turn snow on');
@@ -352,6 +369,124 @@ suite('Agent Window conversation scenes', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await expect(toggle).toHaveCount(0);
 		await expect(canvas).toHaveCount(0);
+	});
+
+	test('the snow home effect wraps the composer edge with shaded grains and leaves the editor clear', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-dark'));
+		const edge = page.locator('.ash-snow-bank');
+		await expect(edge).toBeVisible();
+		const worker = page.workers().find(w => w.url().includes('extensionHostWorker'))!;
+		// Advance the actual Worker clock in small batches to reach a deep bank.
+		await worker.evaluate(() => {
+			const frame = requestAnimationFrame;
+			let time = performance.now(), remaining = 1200;
+			globalThis.requestAnimationFrame = callback => {
+				if (remaining-- > 0 && remaining % 32) {
+					callback(time += 250);
+					return 0;
+				}
+				return frame(() => callback(time += 250));
+			};
+		});
+		const sample = () => edge.evaluate(node => {
+			const source = node as HTMLCanvasElement;
+			const card = node.closest('.ash-sessions-chat-slot')!.querySelector('form.ash-sessions-chat-input-card')!;
+			const bounds = node.getBoundingClientRect(), box = card.getBoundingClientRect();
+			const copy = document.createElement('canvas');
+			copy.width = bounds.width;
+			copy.height = bounds.height;
+			const ctx = copy.getContext('2d')!;
+			ctx.drawImage(source, 0, 0, copy.width, copy.height);
+			const y = Math.round(box.top - bounds.top);
+			const pixels = ctx.getImageData(32, y - 6, copy.width - 64, 8).data;
+			const colors = new Set<number>();
+			for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] === 255) colors.add(pixels[i]);
+			return {
+				shades: colors.size,
+				overlap: ctx.getImageData(32, y + 1, copy.width - 64, 1).data.some((v, i) => i % 4 === 3 && v > 128),
+				clear: bounds.bottom <= box.top + parseFloat(getComputedStyle(card).paddingTop) && getComputedStyle(node).pointerEvents === 'none',
+			};
+		});
+		await expect.poll(sample).toMatchObject({ overlap: true, clear: true });
+		await expect.poll(async () => (await sample()).shades).toBeGreaterThan(4);
+		const original = await edge.elementHandle();
+		await page.setViewportSize({ width: 720, height: 660 });
+		await expect.poll(sample).toMatchObject({ overlap: true, clear: true });
+		await expect.poll(() => edge.evaluate(node => {
+			const card = node.closest('.ash-sessions-chat-slot')!.querySelector('form.ash-sessions-chat-input-card')!;
+			return node.getBoundingClientRect().width - card.getBoundingClientRect().width;
+		})).toBe(8);
+		assert.ok(await original!.evaluate(node => node.isConnected));
+	});
+
+	test('resetting Snow replaces both snow profiles and releases the delayed ground layer', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
+		const toggle = page.locator('[data-action-id="sessions.homeEffect"] button');
+		const bank = page.locator('.ash-mod-home-effect > .ash-snow-bank');
+		const ground = page.locator('.ash-mod-home-effect > .ash-snow-ground');
+		const sample = async () => {
+			await expect(bank).toBeVisible();
+			await expect(ground).toHaveCount(0);
+			const worker = page.workers().find(w => w.url().includes('extensionHostWorker'))!;
+			// Advance the same amount on each mount, then let the normal clock resume.
+			await worker.evaluate(() => new Promise<void>(resolve => {
+				const frame = requestAnimationFrame;
+				let time = performance.now(), remaining = 3460;
+				globalThis.requestAnimationFrame = callback => {
+					if (!remaining--) {
+						globalThis.requestAnimationFrame = frame;
+						resolve();
+						return frame(callback);
+					}
+					if (remaining % 48 === 0) return frame(() => callback(time += 250));
+					callback(time += 250);
+					return 0;
+				};
+			}));
+			await expect(ground).toBeVisible();
+			const profile = (layer: typeof ground) => layer.evaluate(node => {
+				const root = node.parentElement!.getBoundingClientRect();
+				const rect = node.getBoundingClientRect();
+				const copy = document.createElement('canvas');
+				copy.width = rect.width;
+				copy.height = rect.height;
+				const ctx = copy.getContext('2d')!;
+				ctx.drawImage(node as HTMLCanvasElement, 0, 0, copy.width, copy.height);
+				const pixels = ctx.getImageData(0, 0, copy.width, copy.height).data;
+				const shades = new Set<number>();
+				const depths: number[] = [];
+				for (let x = 0; x < copy.width; x += 4) {
+					let height = 0;
+					for (let y = 0; y < copy.height; y++) {
+						const i = 4 * (y * copy.width + x);
+						if (pixels[i + 3] < 128) continue;
+						shades.add(pixels[i]);
+						height++;
+					}
+					depths.push(height);
+				}
+				return { depths, shades: shades.size, aligned: rect.width === root.width && Math.abs(rect.bottom - root.bottom) < 1 };
+			});
+			await expect.poll(async () => (await profile(ground)).shades).toBeGreaterThan(4);
+			const bottom = await profile(ground);
+			assert.ok(bottom.aligned);
+			return { bank: (await profile(bank)).depths, ground: bottom.depths };
+		};
+		const first = await sample();
+		await toggle.click();
+		await expect(ground).toHaveCount(0);
+		await toggle.click();
+		const second = await sample();
+		assert.notDeepEqual(first.ground, second.ground);
+		assert.notDeepEqual(first.bank, second.bank);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect(ground).toBeHidden();
+		await toggle.click();
+		await expect(ground).toHaveCount(0);
 	});
 
 	test('a Canvas 2D home effect animates and masks the composer without its own frame loop', async () => {
@@ -380,10 +515,10 @@ suite('Agent Window conversation scenes', () => {
 			await route.fulfill({ response, json: fixture });
 		});
 		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
-		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-effect > .ash-mod-home-canvas');
 		const sample = () => canvas.evaluate(node => {
 			const source = node as HTMLCanvasElement;
-			const box = source.parentElement!.querySelector('form.ash-sessions-chat-input-card')!.getBoundingClientRect();
+			const box = source.closest('.ash-sessions-chat-slot')!.querySelector('form.ash-sessions-chat-input-card')!.getBoundingClientRect();
 			const bounds = source.getBoundingClientRect();
 			const copy = document.createElement('canvas');
 			copy.width = source.clientWidth;
@@ -411,7 +546,7 @@ suite('Agent Window conversation scenes', () => {
 		await page.goto('/sessions.html?homeEffect&catalog&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-light'));
-		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-canvas');
+		const canvas = page.locator('.ash-sessions-chat-slot.active > .ash-mod-home-effect > .ash-mod-home-canvas');
 		await expect(canvas).toBeVisible();
 		const primary = await canvas.elementHandle();
 		const worker = page.workers().find(w => w.url().includes('extensionHostWorker'))!;

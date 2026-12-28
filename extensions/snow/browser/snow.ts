@@ -1,4 +1,7 @@
-import type { HomeEffectBounds, HomeEffectLayer as Layer, HomeEffectLayout, HomeEffectPointer } from '@ash/sdk';
+import type { HomeEffectBounds, HomeEffectLayer as Layer, HomeEffectPointer } from '@ash/sdk';
+import { groundDelay, SnowGround } from './snowGround.js';
+import { SnowPattern } from './snowPattern.js';
+import { type SnowLayout, SnowSurface } from './snowSurface.js';
 
 type Point = { x: number; y: number; };
 type Velocity = { vx: number; vy: number; };
@@ -8,30 +11,44 @@ type Flake = Point & Velocity & { phase: number; depth: number; };
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
 // Heights are sampled in CSS pixels. Keep the snow on the composer when its height changes.
-const spacing = 3;
+const spacing = 2;
 
 class SnowDrift {
 	depths = new Float32Array(0);
-	targets = new Float32Array(0);
+	private powder = new Float32Array(0);
+	private bank = new Float32Array(0);
+	private settled = new Float32Array(0);
+	private peak = 0;
+	private powderScale = 0;
+	private bankScale = 0;
 	balls: Ball[] = [];
 	spray: (Point & Velocity & { life: number; })[] = [];
 	held?: Ball;
 	pointer?: Point;
 	width = 0;
-	age = 0;
+
+	constructor(private readonly pattern: SnowPattern) { }
 
 	resize(width: number) {
-		if (width === this.width) return;
+		if (!width || width === this.width) return;
 		const scale = this.width ? width / this.width : 1;
 		this.width = width;
 		const count = Math.ceil(width / spacing) + 1;
-		const previous = this.depths;
-		this.depths = Float32Array.from({ length: count }, (_, i) => previous[Math.round(i / scale)] ?? 0);
-		this.targets = Float32Array.from({ length: count }, (_, i) => {
-			const x = i * spacing;
-			const edge = clamp((Math.min(x, width - x) - 4) / 24, 0, 1);
-			return Math.sqrt(edge) * (7 + 1.6 * Math.sin(x / 32) + Math.sin(x / 12 + 2) + .3 * Math.sin(x / 5));
-		});
+		const resize = (values: Float32Array) => Float32Array.from({ length: count }, (_, i) => values[Math.round(i / scale)] ?? 0);
+		this.depths = resize(this.depths);
+		this.settled = resize(this.settled);
+		this.powder = new Float32Array(count);
+		this.bank = new Float32Array(count);
+		this.peak = 0;
+		const { phase } = this.pattern;
+		for (let i = 0; i < count; i++) {
+			const x = Math.min(i * spacing, width);
+			const edge = clamp(Math.min(x, width - x) / 24, 0, 1);
+			const taper = Math.sqrt(edge * (2 - edge));
+			this.powder[i] = taper * (7 + 1.45 * Math.sin(x / 32 + phase) + Math.sin(x / 12 + 2 * phase) + .22 * Math.sin(x / 5 - phase));
+			this.bank[i] = taper * this.pattern.bankHeight(x / width);
+			this.peak = Math.max(this.peak, this.bank[i]);
+		}
 		for (const ball of this.balls) ball.x *= scale;
 	}
 
@@ -89,6 +106,7 @@ class SnowDrift {
 				const height = Math.max(0, -y - Math.sqrt(Math.max(0, radius ** 2 - (i * spacing - x) ** 2)));
 				const cut = Math.max(0, this.depths[i] - height);
 				this.depths[i] -= cut;
+				this.settled[i] = Math.min(this.settled[i], this.depths[i]);
 				area += cut * spacing;
 			}
 			if (ball) ball.radius = Math.min(26, Math.sqrt(ball.radius ** 2 + area / (1.6 * Math.PI)));
@@ -102,12 +120,20 @@ class SnowDrift {
 	}
 
 	step(seconds: number, headroom: number) {
-		this.age += seconds;
 		const growth = 1 - Math.exp(-seconds / 38);
-		const deep = 1 - Math.exp(-this.age / 360);
+		const deep = 1 - Math.exp(-seconds / 360);
+		const powderScale = Math.min(headroom / 10, 1);
+		const bankScale = Math.max(0, headroom - 10) / (this.peak || 1);
+		const resizePowder = this.powderScale ? powderScale / this.powderScale : 1;
+		const resizeBank = this.bankScale ? bankScale / this.bankScale : 1;
+		this.powderScale = powderScale;
+		this.bankScale = bankScale;
 		for (let i = 0; i < this.depths.length; i++) {
-			const target = Math.min(headroom, this.targets[i] * (1 + 6 * deep));
-			this.depths[i] = Math.min(headroom, this.depths[i] + (target - this.depths[i]) * growth);
+			// A shallow cut removes loose powder first. A deep cut refills much more slowly.
+			const powder = (this.depths[i] - this.settled[i]) * resizePowder;
+			const base = this.settled[i] * resizeBank;
+			this.settled[i] = base + (this.bank[i] * bankScale - base) * deep;
+			this.depths[i] = this.settled[i] + powder + (this.powder[i] * powderScale - powder) * growth;
 		}
 		for (let i = this.spray.length - 1; i >= 0; i--) {
 			const grain = this.spray[i];
@@ -146,26 +172,22 @@ class SnowDrift {
 		}
 	}
 
-	draw(layers: Layer[], handles: HomeEffectBounds[], box: HomeEffectBounds, dark: boolean) {
+	draw(layers: Layer[], handles: HomeEffectBounds[], box: HomeEffectBounds, dark: boolean, painted: boolean) {
 		const shade = dark ? '#c0c9d5' : '#d8e5f7';
 		const body = dark ? '#e9e9e8' : '#ffffff';
 		const dots = (color: string, points: number[]) => layers.push({ kind: 'dots', color, points });
 		const x = box.x, y = box.y;
-		const edge = [x, y];
 		let peak = 0;
-		for (let i = 0; i < this.depths.length; i++) {
-			peak = Math.max(peak, this.depths[i]);
-			edge.push(x + i * spacing, y - round(this.depths[i]));
-		}
-		edge.push(x + box.width, y);
-		layers.push({ kind: 'area', color: shade, points: edge });
+		for (const depth of this.depths) peak = Math.max(peak, depth);
 		if (peak > 1.5) {
 			const height = Math.ceil(peak) + 7;
 			handles.push({ x: x + 10, y: y - height, width: Math.max(0, box.width - 20), height });
-			const cap = [x, y - 1];
-			for (let i = 0; i < this.depths.length; i++) cap.push(x + i * spacing, y - Math.max(1, round(this.depths[i] - 1)));
-			cap.push(x + box.width, y - 1);
-			layers.push({ kind: 'area', color: body, points: cap });
+			if (!painted) {
+				const edge = [x, y];
+				for (let i = 0; i < this.depths.length; i++) edge.push(x + i * spacing, y - round(this.depths[i]));
+				edge.push(x + box.width, y);
+				layers.push({ kind: 'area', color: body, points: edge });
+			}
 		}
 		for (const ball of this.balls) {
 			const cx = x + ball.x, cy = y + ball.y, r = ball.radius;
@@ -187,14 +209,17 @@ const windGain = 2;
 const windRadiusSquared = 60 ** 2;
 const windDecaySeconds = .25;
 
-export function createSnow() {
-	const drift = new SnowDrift();
+export function createSnow(pattern = new SnowPattern()) {
+	const drift = new SnowDrift(pattern);
+	const cover = new SnowSurface(pattern);
+	const ground = new SnowGround(pattern);
 	const flakes: Flake[] = [];
 	let points = new Float32Array(0);
 	let wind: (Point & Velocity & { energy: number; })[] = [];
 	let age = 0, idle = 0, lastHeight = Infinity;
 	let lastPointer: (Point & { time: number; }) | undefined;
-	return ({ width, height, composer, dark, reducedMotion }: HomeEffectLayout, delta: number, pointers: readonly HomeEffectPointer[], maxParticles = 1800) => {
+	const step = (layout: SnowLayout, delta: number, pointers: readonly HomeEffectPointer[], maxParticles = 1800, scale = layout.pixelRatio) => {
+		const { width, height, composer, bank, dark, reducedMotion } = layout;
 		const layers: Layer[] = [], handles: HomeEffectBounds[] = [];
 		const dt = reducedMotion ? 0 : delta;
 		age += dt;
@@ -264,7 +289,7 @@ export function createSnow() {
 				continue;
 			}
 			if (above && y > composer.y && y < composer.y + composer.height + 34) continue;
-			const opacity = clamp(Math.min((y - 36) / 60, (height - y) / (height * .4) + clamp((age - 600) / 5, 0, 1)), 0, 1);
+			const opacity = clamp(Math.min((y - 36) / 60, (height - y) / (height * .4) + clamp((age - groundDelay) / 5, 0, 1)), 0, 1);
 			if (opacity > 0) {
 				const radius = (.92 + depth * .63) * (dark ? 1 : 1.26);
 				const alpha = opacity * (dark ? .4 + .27 * depth : 1);
@@ -281,21 +306,18 @@ export function createSnow() {
 			}
 		}
 		layers.push({ kind: 'dots', color: dark ? '#ffffff' : '#aac5e6', points: points.subarray(0, offset) });
+		let collapsing = false;
 		if (!reducedMotion) {
-			drift.step(dt, clamp(composer.y - 22, 0, 18));
-			drift.draw(layers, handles, composer, dark);
-			if (age > 600) {
-				const depth = Math.min(width, height) * .23 * (1 - Math.exp(-(age - 600) / 1080));
-				const ground = [0, height];
-				for (let i = 0; i <= 96; i++) {
-					const x = width * i / 96;
-					ground.push(round(x), round(height - depth * (.6 + .19 * Math.cos(i / 8) + .08 * Math.cos(i / 3))));
-				}
-				ground.push(width, height);
-				layers.push({ kind: 'area', color: dark ? '#e9e9e8' : '#ddeaf9', points: ground });
+			const ceiling = bank ? bank.y + 1 : 22;
+			drift.step(dt, clamp(composer.y - ceiling, 0, 64));
+			const painted = !!bank && cover.draw(drift.depths, spacing, layout, bank, scale);
+			drift.draw(layers, handles, composer, dark, painted);
+			if (age > groundDelay) {
+				collapsing = ground.step(layout, age, dt, pointers, scale, layers, (x, y, count) => drift.scatter(x - composer.x, y - composer.y, count));
 			}
 		}
-		const moving = wind.length > 0 || drift.spray.length > 0 || !!drift.held || drift.balls.some(ball => ball.vy !== 0);
+		const moving = collapsing || wind.length > 0 || drift.spray.length > 0 || !!drift.held || drift.balls.some(ball => ball.vy !== 0);
 		return { layers, handles, particleCount: count, moving };
 	};
+	return { step, cover, ground };
 }

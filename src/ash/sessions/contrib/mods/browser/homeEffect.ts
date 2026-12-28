@@ -1,4 +1,6 @@
-import type { HomeEffectBounds, HomeEffectPointer } from '@ash/sdk';
+import type { HomeEffectBounds, HomeEffectPointer, HomeEffectRenderer } from '@ash/sdk';
+import { agentHomeEffects } from '../../../../../../.build/builtin/agentHomeEffects.js';
+import { mountScene } from '../../../../../../sdk/builtin-mod/homeEffect.js';
 import './media/homeEffect.css';
 import { addDisposableListener, h, isElement } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
@@ -9,7 +11,6 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import type { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
-import type { HomeEffectEvent, HomeEffectReply } from '../../../../workbench/services/extensions/browser/homeEffectProtocol.js';
 import type { ModHomeEffect } from '../../../../workbench/services/extensions/browser/modSurface.js';
 import type { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
 
@@ -17,7 +18,7 @@ import type { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
 export class HomeEffect extends Disposable {
 	static preferenceKey(provider: ModHomeEffect): string { return 'sessions.homeEffect.' + provider.key; }
 
-	private readonly drawing = this._register(new MutableDisposable<HomeCanvas>());
+	private readonly drawing = this._register(new MutableDisposable<MountedEffect>());
 	private readonly ownerDocument: Document;
 	private readonly action: Action;
 	private readonly preference: string;
@@ -91,16 +92,16 @@ export class HomeEffect extends Disposable {
 		}
 		if (!visible || !enabled) this.drawing.clear();
 		else {
-			this.drawing.value ??= new HomeCanvas(slot, card, provider);
+			this.drawing.value ??= new MountedEffect(slot, card, provider);
 			this.drawing.value.update(this.dark, this.reduced);
 		}
 	}
 }
 
-/** Transfer ownership once. The workbench has no frame loop or rendering context. */
-class HomeCanvas extends Disposable {
-	private canvas: HTMLCanvasElement;
-	private readonly port: MessagePort;
+/** The host owns the mount point and routes bounded input to the active Mod. */
+class MountedEffect extends Disposable {
+	private readonly root: HTMLElement;
+	private readonly effect: HomeEffectRenderer;
 	private handles: readonly HomeEffectBounds[] = [];
 	private captured?: number;
 	private dark = false;
@@ -111,47 +112,22 @@ class HomeCanvas extends Disposable {
 		super();
 		const doc = slot.ownerDocument;
 		const win = doc.defaultView!;
-		const createCanvas = () => h(doc, 'canvas', { className: 'ash-mod-home-canvas', attributes: { 'aria-hidden': 'true' } });
-		const primary = createCanvas();
-		this.canvas = primary;
-		let alternate: HTMLCanvasElement | undefined;
-		const { port1, port2 } = new MessageChannel();
-		this.port = port1;
-		port1.onmessage = ({ data }: MessageEvent<HomeEffectReply>) => {
-			if (this.isDisposed) return;
-			if (data?.type === 'requestAlternateCanvas') {
-				if (alternate) return;
-				const next = createCanvas();
-				try {
-					const canvas = next.transferControlToOffscreen();
-					port1.postMessage({ type: 'alternateCanvas', canvas } satisfies HomeEffectEvent, [canvas]);
-					alternate = next;
-				} catch {
-					this.post({ type: 'alternateCanvas' });
-				}
-				return;
-			}
-			if (data?.type === 'showAlternateCanvas') {
-				const next = data.active ? alternate : primary;
-				if (next && next !== this.canvas) {
-					this.canvas.replaceWith(next);
-					this.canvas = next;
-				}
-				return;
-			}
-			const handles = data?.handles;
-			this.handles = Array.isArray(handles) && handles.length <= 48 && handles.every(box => box
-				&& [box.x, box.y, box.width, box.height].every(Number.isFinite)
-				&& box.width > 0 && box.height > 0 && box.height <= 80) ? handles : [];
-		};
+		this.root = h(doc, 'div', { className: 'ash-mod-home-effect', attributes: { 'aria-hidden': 'true' } });
+		const mount = agentHomeEffects.get(provider.key) ?? mountScene;
+		slot.append(this.root);
 		try {
-			provider.attach(this.canvas.transferControlToOffscreen(), port2);
+			this.effect = mount(this.root, {
+				attach: provider.attach.bind(provider),
+				setHandles: handles => {
+					this.handles = Array.isArray(handles) && handles.length <= 48 && handles.every(box => box
+						&& [box.x, box.y, box.width, box.height].every(Number.isFinite)
+						&& box.width > 0 && box.height > 0 && box.height <= 80) ? handles : [];
+				},
+			});
 		} catch (error) {
-			port1.close();
-			port2.close();
+			this.root.remove();
 			throw error;
 		}
-		slot.append(this.canvas);
 		const resize = () => this.update(this.dark, this.reduced);
 		this._register(addDisposableListener(doc, 'visibilitychange', resize));
 		this._register(addDisposableListener(win, 'resize', resize));
@@ -162,39 +138,32 @@ class HomeCanvas extends Disposable {
 		}
 		this._register(toDisposable(() => {
 			this.release();
-			this.post({ type: 'dispose' });
-			port1.close();
-			this.canvas.remove();
+			try { this.effect.dispose(); }
+			finally { this.root.remove(); }
 		}));
 	}
 
 	inputActivity(): void {
-		this.post({ type: 'inputActivity' });
-	}
-
-	private post(event: HomeEffectEvent): void {
-		this.port.postMessage(event);
+		this.effect.inputActivity?.();
 	}
 
 	update(dark: boolean, reduced: boolean): void {
 		this.dark = dark;
 		this.reduced = reduced;
 		const doc = this.slot.ownerDocument;
-		const { width, height, left, top } = this.canvas.getBoundingClientRect();
+		const { width, height, left, top } = this.root.getBoundingClientRect();
 		const box = this.card.getBoundingClientRect();
 		const visible = !!width && !!height && !doc.hidden;
 		if (reduced || !visible) this.leave();
-		this.post({
-			type: 'layout', layout: {
-				width, height, composer: { x: box.left - left, y: box.top - top, width: box.width, height: box.height },
-				pixelRatio: doc.defaultView!.devicePixelRatio, dark, reducedMotion: reduced, visible,
-			}
+		this.effect.layout({
+			width, height, composer: { x: box.left - left, y: box.top - top, width: box.width, height: box.height },
+			pixelRatio: doc.defaultView!.devicePixelRatio, dark, reducedMotion: reduced, visible,
 		});
 	}
 
 	private leave(): void {
 		this.release();
-		if (!this.outside) this.post({ type: 'pointer', pointer: { kind: 'leave', x: 0, y: 0 } });
+		if (!this.outside) this.effect.pointer({ kind: 'leave', x: 0, y: 0 });
 		this.outside = true;
 	}
 
@@ -207,7 +176,7 @@ class HomeCanvas extends Disposable {
 
 	private pointer(event: PointerEvent): void {
 		if (this.reduced || !event.isPrimary || this.captured !== undefined && this.captured !== event.pointerId) return;
-		const bounds = this.canvas.getBoundingClientRect();
+		const bounds = this.root.getBoundingClientRect();
 		const x = Math.round(event.clientX - bounds.left), y = Math.round(event.clientY - bounds.top);
 		const drag = this.captured !== undefined;
 		const target = drag ? this.slot.ownerDocument.elementFromPoint(event.clientX, event.clientY) : event.target;
@@ -235,6 +204,6 @@ class HomeCanvas extends Disposable {
 			}
 		}
 		this.outside = false;
-		this.post({ type: 'pointer', pointer: { kind, x, y } });
+		this.effect.pointer({ kind, x, y });
 	}
 }
