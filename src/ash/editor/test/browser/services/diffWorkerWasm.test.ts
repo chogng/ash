@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { suite, test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { createDiffWorkerHandler, diffWorkerHandler, type LineMatcher, readDiffResult } from '../../../common/diff/diffWorker.js';
+import { LinesDiff } from '../../../common/diff/linesDiffComputer.js';
 import type { DiffComputationRequest } from '../../../common/diff/diffComputationService.js';
 
 function request(before: string, after: string, options: Partial<DiffComputationRequest['options']> = {}): DiffComputationRequest {
@@ -168,6 +169,115 @@ suite('Editor diff Wasm', () => {
 			assert.deepEqual(await handler.handleRequest({ request: input }, signal), await diffWorkerHandler.handleRequest({ request: input }, signal));
 			assert.equal(loaded, true);
 		}
+	});
+
+	test('live edits reuse untouched character ranges and recompute merged or split replacements', async () => {
+		const signal = new AbortController().signal;
+		const original = ['const a = 1;', 'const b = 2;', 'const c = 3;', 'tail', 'const e = 5;'];
+		const modified = ['const a = 4;', original[1]!, 'const c = 6;', 'tail', 'const e = 7;'];
+		const input = () => request(original.join('\n'), modified.join('\n'));
+		let calls = 0;
+		const worker = createDiffWorkerHandler(async () => () => { calls++; return undefined; });
+		let id = 1;
+		const seed = await worker.handleRequest({ requestId: id, remember: true, request: input() }, signal);
+		assert.ok(seed instanceof LinesDiff);
+		const replace = async (side: 'original' | 'modified', line: number, text: string) => {
+			const rows = side === 'original' ? original : modified;
+			const edit = [line, 0, line, rows[line]!.length, text];
+			rows[line] = text;
+			const delta = { base: id, original: [], modified: [], [side]: [edit] };
+			const result = await worker.handleRequest({ requestId: ++id, delta, options: input().options }, signal);
+			assert.deepEqual(result, await diffWorkerHandler.handleRequest({ request: input() }, signal));
+			assert.ok(result instanceof LinesDiff);
+			return result.changes;
+		};
+		const updated = await replace('modified', 2, 'const c = "👩‍💻";');
+		assert.equal(updated[0], seed.changes[0]);
+		assert.notEqual(updated[1], seed.changes[1]);
+		assert.equal(updated[2], seed.changes[2]);
+		const merged = await replace('original', 1, 'const b = 8;');
+		assert.equal(merged.length, 2);
+		assert.equal(merged[1], seed.changes[2]);
+		const split = await replace('original', 1, modified[1]!);
+		assert.equal(split.length, 3);
+		assert.equal(split[2], seed.changes[2]);
+		await replace('modified', 0, original[0]!);
+		assert.equal(calls, 1, 'only the initial comparison needs general line matching');
+	});
+
+	test('live matching defers to Myers when an edit creates a competing match', async () => {
+		const signal = new AbortController().signal;
+		const input = request('a\nb\nc\nd', 'x\nb\nc\nd');
+		const calls: [string, string][] = [];
+		const worker = createDiffWorkerHandler(async () => (left, right) => { calls.push([left, right]); return undefined; });
+		await worker.handleRequest({ requestId: 1, remember: true, request: input }, signal);
+		const current = request(input.original.text, 'x\nb\na\nd');
+		const result = await worker.handleRequest({
+			requestId: 2, options: input.options, delta: { base: 1, original: [], modified: [[2, 0, 2, 1, 'a']] },
+		}, signal);
+		assert.deepEqual(calls.at(-1), ['a\nb\nc', 'x\nb\na']);
+		assert.deepEqual(result, await diffWorkerHandler.handleRequest({ request: current }, signal));
+	});
+
+	test('shared edges respect prefix-first ties, two-sided line shifts and trim changes', async () => {
+		const signal = new AbortController().signal;
+		const input = request('  a\nb\nb\nb\nc\n', 'a\nx\nb\nb\nc\n', { ignoreTrimWhitespace: true });
+		const calls: [string, string][] = [];
+		const worker = createDiffWorkerHandler(async () => (left, right) => {
+			calls.push([left, right]);
+			return left === 'b' && right === 'x' ? Uint32Array.of(0, 1, 0, 1) : undefined;
+		});
+		await worker.handleRequest({ requestId: 1, remember: true, request: input }, signal);
+		const restored = await worker.handleRequest({
+			requestId: 2, options: input.options,
+			delta: { base: 1, original: [], modified: [[1, 0, 1, 1, 'b\nb']] },
+		}, signal);
+		const extended = 'a\nb\nb\nb\nb\nc\n';
+		assert.deepEqual(restored, await diffWorkerHandler.handleRequest({ request: request(input.original.text, extended, input.options) }, signal));
+		assert.deepEqual(calls, [['b', 'x']]);
+		const strict = request('  a\nb\nb\nb\nc\n', extended);
+		const visible = await worker.handleRequest({ requestId: 3, options: strict.options, delta: { base: 2, original: [], modified: [] } }, signal);
+		assert.deepEqual(visible, await diffWorkerHandler.handleRequest({ request: strict }, signal));
+		assert.deepEqual(calls.at(-1), ['  a', 'a\nb']);
+		const joined = request('  a\nb\nb\nb\nb\nc\n', '  a\nb\nb\nb\nc\n', { computeMoves: true });
+		const shifted = await worker.handleRequest({
+			requestId: 4, options: joined.options,
+			delta: { base: 3, original: [[2, 0, 2, 0, 'b\n']], modified: [[1, 0, 2, 0, ''], [0, 0, 0, 0, '  ']] },
+		}, signal);
+		assert.deepEqual(shifted, await diffWorkerHandler.handleRequest({ request: joined }, signal));
+	});
+
+	test('live option changes invalidate earlier character mappings and recompute moves', async () => {
+		const signal = new AbortController().signal;
+		const input = request('a-b\nmiddle\nc-d', 'x-y\nmiddle\nz-w');
+		const worker = createDiffWorkerHandler();
+		const seed = await worker.handleRequest({ requestId: 1, remember: true, request: input }, signal);
+		assert.ok(seed instanceof LinesDiff);
+		let id = 1;
+		for (const settings of [{ languageId: 'css' }, { computeRawChanges: true }, { computeMoves: true }]) {
+			const options = { ...input.options, ...settings };
+			const delta = { base: id, original: [], modified: [] };
+			const result = await worker.handleRequest({ requestId: ++id, delta, options }, signal);
+			assert.deepEqual(result, await diffWorkerHandler.handleRequest({ request: { ...input, options } }, signal));
+			assert.ok(result instanceof LinesDiff);
+			assert.notEqual(result.changes[0], seed.changes[0]);
+		}
+	});
+
+	test('a timed out edit never becomes the source of reused ranges', async () => {
+		const signal = new AbortController().signal;
+		const input = request('a\nb\nc', 'x\nb\nc');
+		const worker = createDiffWorkerHandler();
+		await worker.handleRequest({ requestId: 1, remember: true, request: input }, signal);
+		const expired = await worker.handleRequest({
+			requestId: 2, options: { ...input.options, maxComputationTimeMs: Number.MIN_VALUE },
+			delta: { base: 1, original: [], modified: [[2, 0, 2, 1, 'z']] },
+		}, signal);
+		assert.ok(expired instanceof LinesDiff && expired.hitTimeout);
+		const result = await worker.handleRequest({
+			requestId: 3, options: input.options, delta: { base: 2, original: [], modified: [[0, 0, 0, 1, 'y']] },
+		}, signal);
+		assert.deepEqual(result, await diffWorkerHandler.handleRequest({ request: request(input.original.text, 'y\nb\nz') }, signal));
 	});
 
 	test('transferred snapshots reject truncated records and out-of-bounds ranges', () => {

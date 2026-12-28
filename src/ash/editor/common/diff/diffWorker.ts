@@ -6,7 +6,7 @@ import { decodeSnapshot, encodeSnapshot } from './diffSnapshotTransfer.js';
 import { Range } from '../core/range.js';
 import { type DiffComputationRequest } from './diffComputationService.js';
 import { DefaultLinesDiffComputer, type Span } from './defaultLinesDiffComputer/defaultLinesDiffComputer.js';
-import { LinesDiff, MovedText } from './linesDiffComputer.js';
+import { type ILinesDiffComputerOptions, LinesDiff, MovedText } from './linesDiffComputer.js';
 import { DetailedLineRangeMapping, LineRangeMapping, RangeMapping } from './rangeMapping.js';
 
 export const diffWorkerChannel = { protocol: 'ash.editor.diff', version: 3 };
@@ -22,6 +22,25 @@ interface LiveDiffLines {
 	readonly id: number;
 	readonly original: string[];
 	readonly modified: string[];
+	completed?: LiveDiffResult;
+}
+
+interface LiveDiffResult {
+	readonly options: ILinesDiffComputerOptions;
+	readonly prefix: number;
+	readonly suffix: number;
+	readonly replacements?: readonly DetailedLineRangeMapping[];
+}
+
+interface LiveUpdate {
+	prefix: number;
+	suffix: number;
+	local?: LocalReplacements;
+}
+
+interface LocalReplacements {
+	readonly changes: readonly DetailedLineRangeMapping[];
+	readonly edited: Set<number>;
 }
 
 /** Replace the active pair before awaiting work. Older requests keep immutable arrays. */
@@ -29,12 +48,21 @@ export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebW
 	const accelerator = load && new WorkerLineMatcher(load);
 	let live: LiveDiffLines | undefined;
 
-	async function compareLive(pair: LiveDiffLines, options: DiffComputationRequest['options'], signal: AbortSignal) {
+	async function compareLive(pair: LiveDiffLines, options: ILinesDiffComputerOptions, signal: AbortSignal, update?: LiveUpdate) {
 		live = pair;
 		const { original, modified } = pair;
 		const started = performance.now();
-		const spans = await accelerator?.compute(original, modified, options, signal);
-		const result = await new DefaultLinesDiffComputer().computeDiffAsync(original, modified, options, signal, spans, started);
+		const local = update?.local && localReplacements(original, modified, update.local, options.ignoreTrimWhitespace);
+		const spans = local?.spans ?? await accelerator?.compute(original, modified, options, signal, undefined, update);
+		let result = await new DefaultLinesDiffComputer().computeDiffAsync(original, modified, options, signal, spans, started);
+		if (!result.hitTimeout) {
+			if (local?.kept.length) {
+				const changes = [...local.kept, ...result.changes].sort((a, b) => a.original.startLineNumber - b.original.startLineNumber);
+				result = new LinesDiff(changes, [], false);
+			}
+			if (live === pair) pair.completed = rememberResult(original.length, result.changes, options);
+			if (!result.changes.length && !options.ignoreTrimWhitespace) return 'identical';
+		}
 		// A timeout reports a placeholder change. An empty trim-insensitive result
 		// can hide whitespace differences. Only exact equality means identical.
 		if ((result.hitTimeout || !result.changes.length) && original.length === modified.length && original.every((line, i) => line === modified[i])) return 'identical';
@@ -50,9 +78,10 @@ export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebW
 				}
 				signal.throwIfAborted();
 				if (!live || live.id !== delta.base) return 'resync';
-				const original = updateLines(live.original, delta.original);
-				const modified = updateLines(live.modified, delta.modified);
-				return compareLive({ id: requestId, original, modified }, options, signal);
+				const update = live.completed && prepareUpdate(live.completed, options);
+				const original = updateLines(live.original, delta.original, update);
+				const modified = updateLines(live.modified, delta.modified, update);
+				return compareLive({ id: requestId, original, modified }, options, signal, update);
 			}
 			const request = message.request;
 			if (!isRecord(request) || !isDocument(request.original) || !isDocument(request.modified) || !isOptions(request.options)) {
@@ -125,7 +154,37 @@ function seedLines(id: number, left: string, right: string, start: number, suffi
 	};
 }
 
-function updateLines(previous: string[], edits: unknown): string[] {
+const maxLocalLines = 64;
+
+function rememberResult(length: number, changes: readonly DetailedLineRangeMapping[], options: ILinesDiffComputerOptions): LiveDiffResult {
+	const prefix = changes.length ? changes[0]!.original.startLineNumber - 1 : length;
+	const suffix = changes.length ? length + 1 - changes.at(-1)!.original.endLineNumberExclusive : length;
+	// Keep only bounded, position-preserving replacements. The matching edges
+	// are still useful after insertions, moves or a much larger rewrite.
+	let lines = 0;
+	let ranges = 0;
+	for (const change of changes) {
+		lines += change.original.length;
+		ranges += change.innerChanges?.length ?? 0;
+		if (change.original.length !== change.modified.length || lines > maxLocalLines || ranges > 1024) {
+			return { prefix, suffix, options };
+		}
+	}
+	return { prefix, suffix, options, replacements: changes };
+}
+
+function prepareUpdate(previous: LiveDiffResult, options: ILinesDiffComputerOptions): LiveUpdate | undefined {
+	const old = previous.options;
+	if (old.ignoreTrimWhitespace && !options.ignoreTrimWhitespace) return undefined;
+	const update: LiveUpdate = { prefix: previous.prefix, suffix: previous.suffix };
+	if (previous.replacements && !options.computeMoves && old.ignoreTrimWhitespace === options.ignoreTrimWhitespace
+		&& old.languageId === options.languageId && old.computeRawChanges === options.computeRawChanges && old.extendToSubwords === options.extendToSubwords) {
+		update.local = { changes: previous.replacements, edited: new Set() };
+	}
+	return update;
+}
+
+function updateLines(previous: string[], edits: unknown, update?: LiveUpdate): string[] {
 	if (!Array.isArray(edits) || edits.length > maxLiveEdits) throw new TypeError('Invalid live diff edits');
 	if (!edits.length) return previous;
 	const lines = previous.slice();
@@ -137,11 +196,74 @@ function updateLines(previous: string[], edits: unknown): string[] {
 			|| from > lines[start]!.length || to > lines[end]!.length || (start === end && from > to)
 			|| typeof text !== 'string' || text.length > remaining || text.includes('\r')) throw new RangeError('Invalid live diff range');
 		remaining -= text.length;
+		const singleLine = start === end && !text.includes('\n');
+		if (update) {
+			// Each edit uses the line numbers of the preceding version. Counts
+			// from the two ends remain valid even when the middle changes size.
+			update.prefix = Math.min(update.prefix, start);
+			update.suffix = Math.min(update.suffix, lines.length - end - 1);
+			if (singleLine) update.local?.edited.add(start);
+			else update.local = undefined;
+		}
 		const replacement = lines[start]!.slice(0, from) + text + lines[end]!.slice(to);
-		if (start === end && !text.includes('\n')) lines[start] = replacement;
+		if (singleLine) lines[start] = replacement;
 		else lines.splice(start, end - start + 1, ...replacement.split('\n'));
 	}
 	return lines;
+}
+
+/**
+ * All rows outside the old replacements and this edit still match on the
+ * diagonal. With k mismatches an LCS has at least n-k pairs, so a match
+ * cannot move more than k rows from the diagonal. If no mismatching row
+ * can match either way in that band, every other pair is forced. Otherwise
+ * let the general matcher decide, including its tie-breaking for duplicates.
+ */
+function localReplacements(original: string[], modified: string[], local: LocalReplacements, trim: boolean) {
+	const { changes, edited } = local;
+	const candidates = new Set(edited);
+	for (const change of changes) {
+		for (let i = change.original.startLineNumber - 1; i < change.original.endLineNumberExclusive - 1; i++) candidates.add(i);
+	}
+	if (candidates.size > maxLocalLines) return undefined;
+	const key = (line: string) => trim ? line.trim() : line;
+	const dirty = [...candidates].filter(i => key(original[i]!) !== key(modified[i]!)).sort((a, b) => a - b);
+	const k = dirty.length;
+	// One mismatch is isolated by the matcher's greedy prefix and suffix.
+	if (k > 1) {
+		// Bound repeated comparisons and trimming of unusually long lines.
+		let budget = 1024 * 1024;
+		for (const i of dirty) {
+			const a = key(original[i]!);
+			const b = key(modified[i]!);
+			const end = Math.min(original.length, i + k + 1);
+			for (let j = Math.max(0, i - k); j < end; j++) {
+				budget -= original[j]!.length + modified[j]!.length;
+				if (budget < 0 || a === key(modified[j]!) || b === key(original[j]!)) return undefined;
+			}
+		}
+	}
+
+	const spans: Span[] = [];
+	const kept: DetailedLineRangeMapping[] = [];
+	let previous = 0;
+	for (let i = 0; i < k;) {
+		const start = dirty[i]!;
+		let touched = edited.has(start);
+		let end = start + 1;
+		while (++i < k && dirty[i] === end) {
+			if (edited.has(end)) touched = true;
+			end++;
+		}
+		while (previous < changes.length && changes[previous]!.original.startLineNumber < start + 1) previous++;
+		const prior = changes[previous];
+		if (!touched && prior && prior.original.startLineNumber === start + 1 && prior.original.endLineNumberExclusive === end + 1) {
+			kept.push(prior);
+		} else {
+			spans.push([start, end, start, end]);
+		}
+	}
+	return { spans, kept };
 }
 
 function readAlignment(value: unknown, lengths: unknown, before: number, after: number, moves: boolean | undefined) {
@@ -178,13 +300,13 @@ class WorkerLineMatcher {
 	constructor(private readonly load: () => Promise<LineMatcher>) { }
 
 	async compute(original: string[], modified: string[], options: DiffComputationRequest['options'],
-		signal: AbortSignal, text?: readonly [string, string]): Promise<Span[] | undefined> {
+		signal: AbortSignal, text?: readonly [string, string], update?: LiveUpdate): Promise<Span[] | undefined> {
 		// Larger inputs stay on the cooperatively cancellable path.
 		if (original.length > 200_000 || modified.length > 200_000) return undefined;
 		const started = performance.now();
 		const trim = options.ignoreTrimWhitespace;
 		const same = (a: string, b: string) => a === b || trim && a.trim() === b.trim();
-		let start = 0;
+		let start = update?.prefix ?? 0;
 		let end = original.length;
 		let otherEnd = modified.length;
 		let left = 0;
@@ -199,6 +321,12 @@ class WorkerLineMatcher {
 				right += modified[start]!.length + 1;
 			}
 			start++;
+		}
+		// Prefix wins ties. It may have consumed some of the known suffix.
+		if (update) {
+			const skip = Math.min(update.suffix, end - start, otherEnd - start);
+			end -= skip;
+			otherEnd -= skip;
 		}
 		while (start < end && start < otherEnd && same(original[end - 1]!, modified[otherEnd - 1]!)) {
 			end--;
