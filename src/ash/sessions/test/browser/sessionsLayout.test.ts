@@ -8216,13 +8216,15 @@ suite('sessions browser component', () => {
 		});
 		expect(await centerX(fileActions.last())).toBe(await centerX(more));
 		await expect(menu.getByText(/^(Collapse|Expand) All Files$/)).toHaveCount(0);
-		await expect(menu.getByText('Show File List', { exact: true })).toHaveCount(0);
+		const showFileList = menu.getByRole('menuitemcheckbox', { name: 'Show File List', exact: true });
+		await expect(showFileList).not.toBeChecked();
+		await expect(showFileList.locator('.ash-menu-keybinding')).toHaveText(process.platform === 'darwin' ? '⇧⌘Y' : 'Ctrl+Shift+Y');
 		for (const label of ['Go to File', 'File List Position', 'Find in Changes', 'Diff View', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
 			await expect(menu.getByText(label, { exact: true })).toBeVisible();
 		}
 		const expectAlignedShortcuts = async () => {
 			const edges = await menu.locator('.ash-menu-keybinding').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().right));
-			expect(edges).toHaveLength(2);
+			expect(edges).toHaveLength(3);
 			expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
 		};
 		await expectAlignedShortcuts();
@@ -8265,9 +8267,10 @@ suite('sessions browser component', () => {
 		await menu.getByText('Group Files by Folder', { exact: true }).click();
 		const toggleSelector = '[data-action-id="ash.sessions.changes.showFileList"] button';
 		const toggleList = header.locator(toggleSelector);
-		await toggleList.click();
+		await choose('Show File List');
 		const list = page.locator('.ash-session-changes-editor .ash-multi-diff-file-list');
 		await expect(list).toBeVisible();
+		await expect(toggleList).toHaveAttribute('aria-pressed', 'true');
 		await expect.poll(async () => (await list.boundingBox())!.x > (await comparison.boundingBox())!.x).toBe(true);
 		await expect(page.locator('[data-part="titlebar"]').locator(toggleSelector)).toHaveCount(0);
 		await expect(toggleList).toBeVisible();
@@ -8276,6 +8279,7 @@ suite('sessions browser component', () => {
 		await toggleList.hover();
 		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/Toggle File List.*Shift.*Y/i);
 		await more.click();
+		await expect(showFileList).toBeChecked();
 		await expectAlignedShortcuts();
 		await page.keyboard.press('Escape');
 		const listBounds = (await toggleList.boundingBox())!;

@@ -62,6 +62,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 	const showFileListId = 'ash.sessions.changes.showFileList';
 	add({
 		id: showFileListId, title: localize2('sessions.changes.showFileList', 'Show File List'),
+		menu: menu('2_files', 1),
 		toggled: ChangesShowFileList.isEqualTo(true), keybinding: shortcut('y', true),
 	}, accessor => toggleMultiDiffEditorFileList(accessor.get(IStorageService)));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
