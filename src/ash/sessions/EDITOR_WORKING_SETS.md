@@ -9,7 +9,7 @@
 | [ConfigurationService](services/configuration/browser/configurationService.ts)                              | Completion of the current workspace projection                                        |
 | [BaseLayoutController](contrib/layout/browser/baseSessionLayoutController.ts)                               | Chat and Code snapshots, shared restore queue and retained-editor leases              |
 | [EditorParts](browser/parts/editorParts.ts)                                                                 | Input routing and eligible groups in the current working set                          |
-| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                                 | One Workbench Grid and the shared docked auxiliary bar                                               |
+| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                                 | One Workbench Grid and the shared docked auxiliary bar                                |
 | [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                                       | Window Grid, Part sizes and visibility                                                |
 
 [DesktopLayoutController](contrib/layout/browser/desktopLayoutController.ts) restores desktop visibility after the working set is ready. Chat supplies a conversation key. Code supplies a session and thread selection and waits for workspace directories.

@@ -20,7 +20,7 @@ export function renderAssetForm(
 	close: (saved: boolean) => void,
 	initial = '',
 	collectionId?: string,
-): { focus(): void } {
+): { focus(): void; } {
 	const doc = form.ownerDocument;
 	const library = accessor.get(IAssetLibraryService);
 	const notifications = accessor.get(INotificationService);

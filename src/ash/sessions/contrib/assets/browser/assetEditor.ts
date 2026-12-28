@@ -81,7 +81,7 @@ class AssetEditor extends EditorPane {
 	readonly id = assetEditorId;
 	private readonly content = this._register(new DisposableStore());
 	private root!: HTMLElement;
-	private control: { focus(): void } | undefined;
+	private control: { focus(): void; } | undefined;
 
 	constructor(
 		@IThemeService theme: IThemeService,

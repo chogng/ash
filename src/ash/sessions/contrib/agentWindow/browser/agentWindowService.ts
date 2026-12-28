@@ -682,7 +682,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	}
 
 	/** Switching artifact tabs preserves the active conversation and layout. */
-	private selectArtifactTab(current: ActiveEntry & { readonly agentWindowMode: AgentWindowMode }, tab: IAgentWindowEntry): void {
+	private selectArtifactTab(current: ActiveEntry & { readonly agentWindowMode: AgentWindowMode; }, tab: IAgentWindowEntry): void {
 		if (!tab.editorInput) return;
 		this.saveVisibility();
 		this.isChangingContent = true;
@@ -770,8 +770,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				const editorEntry = entry;
 				// Restoring a tab beside Chat must preserve the active conversation.
 				if (besideChat) {
-					entry = { ...entry, sessionsVisibility: 'visible', prepareSession: undefined,
-						chatSource: undefined, conversationKind: undefined, focus: 'editor' };
+					entry = {
+						...entry, sessionsVisibility: 'visible', prepareSession: undefined,
+						chatSource: undefined, conversationKind: undefined, focus: 'editor'
+					};
 				}
 				const sessionActivityContext = entry.prepareSession ? await entry.prepareSession() : undefined;
 				if (sessionActivityContext === false) {

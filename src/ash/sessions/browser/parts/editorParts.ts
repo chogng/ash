@@ -86,7 +86,7 @@ export class EditorParts extends WorkbenchEditorParts {
 	}
 	public get hasDocumentEditors(): boolean { return this.documentInputs.some(input => !(input instanceof DockedEditorInput)); }
 
-	public async openCoveringPage(input: IResourceEditorInput, restoreTitle: () => boolean): Promise<{ readonly pane: IEditorPane; close(): Promise<void> }> {
+	public async openCoveringPage(input: IResourceEditorInput, restoreTitle: () => boolean): Promise<{ readonly pane: IEditorPane; close(): Promise<void>; }> {
 		const part = this.mainPart;
 		const covered = part.hasProductPage;
 		part.retainPage(input);

@@ -36,7 +36,7 @@ export class MainEditorPart extends WorkbenchEditorPart {
 	private readonly pages = new WeakSet<IResourceEditorInput>();
 	private readonly lastDocument = new WeakMap<IEditorGroupView, IResourceEditorInput>();
 	private readonly toolKeys = new WeakMap<IEditorGroupView, IContextKey<DesktopEditorTool>>();
-	private covered: { readonly active: IEditorGroupView; readonly visible: ReadonlySet<IEditorGroupView>; readonly state: EditorWorkingSet } | undefined;
+	private covered: { readonly active: IEditorGroupView; readonly visible: ReadonlySet<IEditorGroupView>; readonly state: EditorWorkingSet; } | undefined;
 
 	constructor(
 		container: HTMLElement,
@@ -171,9 +171,11 @@ export class MainEditorPart extends WorkbenchEditorPart {
 				const tabs = groups.flatMap(item => item.editors);
 				const preview = active?.preview ? active : tabs.find(tab => tab.preview);
 				const editors = tabs.map(tab => tab.preview && tab !== preview ? { ...tab, preview: false } : tab);
-				target = editors.length ? { id: state.id, activeGroupIndex: 0, groups: [{
-					id: this.activeGroup.id, size: 1, editors, activeEditorIndex: Math.max(0, active ? tabs.indexOf(active) : 0),
-				}] } : 'empty';
+				target = editors.length ? {
+					id: state.id, activeGroupIndex: 0, groups: [{
+						id: this.activeGroup.id, size: 1, editors, activeEditorIndex: Math.max(0, active ? tabs.indexOf(active) : 0),
+					}]
+				} : 'empty';
 			} else {
 				target = { id: state.id, groups: groups.map(group => ({ ...group, size: 1 / groups.length })), activeGroupIndex: Math.max(0, groups.indexOf(selected!)) };
 			}
