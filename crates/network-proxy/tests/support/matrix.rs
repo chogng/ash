@@ -59,7 +59,11 @@ impl Matrix {
                                 if stream.read_exact(&mut byte).is_err() { break; }
                                 headers.push(byte[0]);
                             }
-                            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\napproved");
+                            if headers.starts_with(b"GET /events HTTP/1.1\r\n") {
+                                let _ = serve_websocket(stream);
+                            } else {
+                                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\napproved");
+                            }
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
                         Err(error) => panic!("origin failed: {error}"),
@@ -217,18 +221,33 @@ impl Matrix {
         for host in ["127.0.0.1", "::1", "localhost", "blocked.invalid"] {
             for protocol in [
                 network_proxy::NetworkProtocol::Http,
+                network_proxy::NetworkProtocol::WebSocket,
                 network_proxy::NetworkProtocol::HttpsConnect,
                 network_proxy::NetworkProtocol::Socks5Tcp,
             ] {
                 assert!(
-                    requests
-                        .iter()
-                        .any(|r| r.host() == host && r.protocol() == protocol),
+                    requests.iter().any(|r| r.host() == host
+                        && r.protocol() == protocol
+                        && (protocol != network_proxy::NetworkProtocol::WebSocket
+                            || r.method() == Some("GET"))),
                     "missing policy decision {host}, {protocol:?}: {requests:?}"
                 );
             }
         }
     }
+}
+
+fn serve_websocket(mut stream: std::net::TcpStream) -> std::io::Result<()> {
+    stream.write_all(
+        b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+          Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n",
+    )?;
+    let mut ping = [0; 7];
+    stream.read_exact(&mut ping)?;
+    if ping[..2] == [0x89, 0x81] {
+        stream.write_all(&[0x8a, 1, ping[6] ^ ping[2]])?;
+    }
+    Ok(())
 }
 
 impl Drop for Matrix {

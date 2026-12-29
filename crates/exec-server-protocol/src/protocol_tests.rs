@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn network_requests_keep_the_execution_protocol_wire_format() {
+    use network_policy_types::NetworkProtocol;
+
+    for (protocol, name, method) in [
+        (NetworkProtocol::Http, "http", Some("GET")),
+        (NetworkProtocol::WebSocket, "ws", Some("GET")),
+        (NetworkProtocol::HttpsConnect, "https_connect", None),
+        (NetworkProtocol::Socks5Tcp, "socks5_tcp", None),
+    ] {
+        let frame = serde_json::json!({
+            "requestId": "req-9",
+            "protocol": name,
+            "host": "api.test",
+            "port": 8443,
+            "method": method,
+        });
+        let request: ProcessNetworkRequest = serde_json::from_value(frame.clone()).unwrap();
+        assert_eq!(request.protocol, protocol);
+        assert_eq!(request.protocol.as_str(), name);
+        assert_eq!(serde_json::to_value(request).unwrap(), frame);
+    }
+}
+
+#[test]
 fn terminal_display_metadata_round_trips_without_credentials_in_debug_output() {
     let event = terminal::TerminalShellIntegrationEvent::Environment {
         values: Some(std::collections::BTreeMap::from([

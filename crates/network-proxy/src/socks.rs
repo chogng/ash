@@ -1,5 +1,6 @@
 use crate::NetworkProtocol;
 use crate::NetworkRequest;
+use crate::decision::ConnectError;
 use crate::server::Context;
 use crate::server::HANDSHAKE_TIMEOUT;
 use std::io;
@@ -13,16 +14,35 @@ use tokio::time::timeout;
 
 pub(crate) async fn serve(mut stream: TcpStream, context: Arc<Context>) -> io::Result<()> {
     let request = timeout(HANDSHAKE_TIMEOUT, handshake(&mut stream)).await??;
-    let upstream = match context.connect(request).await {
+    let result = {
+        let mut pending = std::pin::pin!(context.connect(&request));
+        let mut byte = [0];
+        tokio::select! {
+            biased;
+            read = stream.peek(&mut byte) => {
+                if read? == 0 {
+                    return Ok(());
+                }
+                // Leave pipelined tunnel bytes in the socket until authorization completes.
+                pending.await
+            }
+            result = pending.as_mut() => result,
+        }
+    };
+    context.cancellation.check().map_err(io::Error::other)?;
+    let upstream = match result {
         Ok(upstream) => upstream,
         Err(error) => {
-            let code = if error.kind() == io::ErrorKind::PermissionDenied {
-                2
-            } else {
-                4
+            let code = match error {
+                ConnectError::Blocked(_) => 2,
+                ConnectError::Upstream(error) => match error.kind() {
+                    io::ErrorKind::ConnectionRefused => 5,
+                    io::ErrorKind::TimedOut => 6,
+                    _ => 4,
+                },
             };
             stream.write_all(&[5, code, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-            return Err(error);
+            return Ok(());
         }
     };
     stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
@@ -66,9 +86,16 @@ async fn handshake(stream: &mut TcpStream) -> io::Result<NetworkRequest> {
             stream.read_exact(&mut bytes).await?;
             format!("[{}]", Ipv6Addr::from(bytes))
         }
-        _ => return Err(invalid()),
+        _ => {
+            stream.write_all(&[5, 8, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+            return Err(invalid());
+        }
     };
-    NetworkRequest::new(NetworkProtocol::Socks5Tcp, &host, stream.read_u16().await?)
+    let target = NetworkRequest::new(NetworkProtocol::Socks5Tcp, &host, stream.read_u16().await?);
+    if target.is_err() {
+        stream.write_all(&[5, 4, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+    }
+    target
 }
 
 fn invalid() -> io::Error {

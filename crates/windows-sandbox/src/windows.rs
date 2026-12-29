@@ -356,15 +356,14 @@ fn spawn(request: &Execution) -> Result<Process, String> {
         environment.insert(name.to_owned(), directory.0.to_string_lossy().into_owned());
     }
     if mode == NetworkMode::Managed {
-        let http = format!("http://127.0.0.1:{}", lease.account.proxy_port);
-        for name in ["HTTP_PROXY", "HTTPS_PROXY", "WS_PROXY", "WSS_PROXY"] {
-            environment.insert(name.into(), http.clone());
+        let port = lease
+            .account
+            .proxy_port
+            .try_into()
+            .map_err(|_| "missing proxy port")?;
+        for (name, value) in network_proxy::ProxyEnvironment::new(port).variables() {
+            environment.insert(name.to_ascii_uppercase(), value);
         }
-        environment.insert(
-            "ALL_PROXY".into(),
-            format!("socks5h://127.0.0.1:{}", lease.account.proxy_port),
-        );
-        environment.insert("NO_PROXY".into(), String::new());
     }
     let worker = process::Request {
         version: process::WORKER_VERSION,

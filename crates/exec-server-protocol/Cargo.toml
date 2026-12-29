@@ -13,7 +13,7 @@ doctest = false
 serde = { workspace = true }
 ash-file-access = { workspace = true }
 ash-protocol = { workspace = true }
-network-proxy = { workspace = true }
+network-policy-types.workspace = true
 
 [dev-dependencies]
 serde_json = { workspace = true }

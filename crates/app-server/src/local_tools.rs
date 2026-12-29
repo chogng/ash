@@ -97,7 +97,7 @@ pub(crate) use suite::PluginFileOperation;
 pub(crate) use suite::suite_file_permission;
 
 const LOCAL_GRANT_SNAPSHOT_REVISION: &str = "local-static-grants-v1";
-const LOCAL_REVIEWER_POLICY_REVISION: &str = "local-execution-review-v7";
+const LOCAL_REVIEWER_POLICY_REVISION: &str = "local-execution-review-v8";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_OUTPUT_BYTES: usize = 256 * 1024;
 

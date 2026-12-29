@@ -496,7 +496,7 @@ fn network_authorities_keep_ports_and_normalize_literal_addresses() {
     ] {
         assert!(parse_network_rule_host(raw).is_err(), "{raw}");
     }
-    for canonical in ["http", "https", "socks5_tcp", "socks5_udp"] {
+    for canonical in ["http", "ws", "https", "socks5_tcp", "socks5_udp"] {
         assert_eq!(
             NetworkRuleProtocol::parse(canonical)
                 .unwrap()

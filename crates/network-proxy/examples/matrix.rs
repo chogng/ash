@@ -72,13 +72,7 @@ fn socks(endpoint: SocketAddr, host: &str, port: u16, expected: Expected) {
     }
 }
 
-fn tunnel(endpoint: SocketAddr, authority: &str, expected: Expected) {
-    let mut stream = connect(endpoint).unwrap();
-    write!(
-        stream,
-        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n"
-    )
-    .unwrap();
+fn read_headers(stream: &mut TcpStream) -> String {
     let mut header = Vec::new();
     let mut byte = [0];
     while !header.ends_with(b"\r\n\r\n") {
@@ -86,12 +80,51 @@ fn tunnel(endpoint: SocketAddr, authority: &str, expected: Expected) {
         header.push(byte[0]);
         assert!(header.len() < 8192);
     }
+    String::from_utf8(header).unwrap()
+}
+
+fn websocket(endpoint: SocketAddr, authority: &str, expected: Expected) {
+    let mut stream = connect(endpoint).unwrap();
+    write!(
+        stream,
+        "GET ws://{authority}/events HTTP/1.1\r\nHost: {authority}\r\n\
+         Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    )
+    .unwrap();
+    let response = read_headers(&mut stream);
+    if matches!(expected, Expected::Denied) {
+        assert!(
+            response.starts_with("HTTP/1.1 403"),
+            "ws {authority}: {response}"
+        );
+        return;
+    }
+    assert!(
+        response.starts_with("HTTP/1.1 101"),
+        "ws {authority}: {response}"
+    );
+    assert!(response.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+    // A masked ping followed by the origin's unmasked pong.
+    stream
+        .write_all(&[0x89, 0x81, 1, 2, 3, 4, b'a' ^ 1])
+        .unwrap();
+    let mut reply = [0; 3];
+    stream.read_exact(&mut reply).unwrap();
+    assert_eq!(reply, [0x8a, 1, b'a']);
+}
+
+fn tunnel(endpoint: SocketAddr, authority: &str, expected: Expected) {
+    let mut stream = connect(endpoint).unwrap();
+    write!(
+        stream,
+        "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n"
+    )
+    .unwrap();
     let allowed = matches!(expected, Expected::Allowed);
     let code = if allowed { "200" } else { "403" };
     assert!(
-        String::from_utf8(header)
-            .unwrap()
-            .starts_with(&format!("HTTP/1.1 {code}")),
+        read_headers(&mut stream).starts_with(&format!("HTTP/1.1 {code}")),
         "CONNECT {authority}"
     );
     if allowed {
@@ -180,6 +213,7 @@ fn main() {
     }
     if mode == "managed" {
         let proxy = proxy::endpoint(&std::env::var("HTTP_PROXY").unwrap(), "http");
+        let ws = proxy::endpoint(&std::env::var("WS_PROXY").unwrap(), "http");
         let socks_proxy = proxy::endpoint(&std::env::var("ALL_PROXY").unwrap(), "socks5h");
         for authority in [
             v4.to_string(),
@@ -191,6 +225,7 @@ fn main() {
                 "{authority}"
             );
             tunnel(proxy, &authority, Expected::Allowed);
+            websocket(ws, &authority, Expected::Allowed);
         }
         for (host, port) in [
             ("127.0.0.1", v4.port()),
@@ -202,17 +237,20 @@ fn main() {
         let authority = format!("blocked.invalid:{}", v4.port());
         assert!(http(connect(proxy).unwrap(), &authority).starts_with("HTTP/1.1 403"));
         tunnel(proxy, &authority, Expected::Denied);
+        websocket(ws, &authority, Expected::Denied);
         socks(socks_proxy, "blocked.invalid", v4.port(), Expected::Denied);
         // Also deny a numeric IPv6 destination with the same reachable origin.
         let authority = format!("[::1]:{}", v4.port());
         assert!(http(connect(proxy).unwrap(), &authority).starts_with("HTTP/1.1 403"));
         tunnel(proxy, &authority, Expected::Denied);
+        websocket(ws, &authority, Expected::Denied);
         socks(socks_proxy, "::1", v4.port(), Expected::Denied);
         if let Some(address) = public_ipv6 {
             assert!(
                 http(connect(proxy).unwrap(), &address.to_string()).starts_with("HTTP/1.1 403")
             );
             tunnel(proxy, &address.to_string(), Expected::Denied);
+            websocket(ws, &address.to_string(), Expected::Denied);
             socks(
                 socks_proxy,
                 &address.ip().to_string(),

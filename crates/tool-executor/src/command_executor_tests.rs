@@ -123,7 +123,11 @@ fn assert_managed_command(backend: impl SandboxBackend) {
     let dir = TestDir::new();
     let executor = CommandExecutor::new(dir.root(), backend, AllowAll, test_limits());
     let script = format!(
-        "/usr/bin/curl -fsS --max-time 3 http://127.0.0.1:{allowed_port}/ || exit 10\n\
+        "test \"$PIP_PROXY\" = \"$HTTP_PROXY\" || exit 16\n\
+         test \"$npm_config_https_proxy\" = \"$HTTPS_PROXY\" || exit 17\n\
+         test \"$NODE_USE_ENV_PROXY\" = 1 || exit 18\n\
+         test -z \"$npm_config_noproxy$No_Proxy$Pip_Proxy\" || exit 19\n\
+         /usr/bin/curl -fsS --max-time 3 http://127.0.0.1:{allowed_port}/ || exit 10\n\
          if /usr/bin/curl -fsS --max-time 3 http://127.0.0.1:{denied_port}/; then exit 11; fi\n\
          if NO_PROXY='*' /usr/bin/curl -fsS --max-time 3 http://127.0.0.1:{denied_port}/; then exit 12; fi\n\
          if /usr/bin/curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:{denied_port}/; then exit 13; fi\n\
@@ -138,7 +142,15 @@ fn assert_managed_command(backend: impl SandboxBackend) {
                 arguments: vec!["-c".into(), script],
                 working_directory: ".".into(),
                 input: CommandInput::Closed,
-                environment: Default::default(),
+                environment: CommandEnvironment::new(
+                    [
+                        ("Pip_Proxy".into(), "stale".into()),
+                        ("No_Proxy".into(), "*".into()),
+                        ("npm_config_noproxy".into(), "*".into()),
+                        ("NODE_USE_ENV_PROXY".into(), "0".into()),
+                    ]
+                    .into(),
+                ),
             },
             CommandExecutionAuthority::Sandboxed(SandboxPolicy::new(
                 FileSystemAccess::ReadOnly,

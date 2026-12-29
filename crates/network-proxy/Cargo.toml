@@ -11,15 +11,31 @@ doctest = false
 
 [features]
 default = []
-server = ["dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:tokio"]
+server = [
+    "dep:base64",
+    "dep:bytes",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:regex",
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:tokio-tungstenite",
+    "dep:tokio-util",
+]
 
 [dependencies]
-serde = { workspace = true }
+network-policy-types.workspace = true
+base64 = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 http-body-util = { workspace = true, optional = true }
 hyper = { workspace = true, features = ["http1", "client", "server"], optional = true }
 hyper-util = { workspace = true, features = ["tokio"], optional = true }
+regex = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["io-util", "macros", "sync"], optional = true }
+tokio-tungstenite = { workspace = true, optional = true }
+tokio-util = { workspace = true, optional = true }
 url = { workspace = true }
 ash-async-utils = { workspace = true }
 

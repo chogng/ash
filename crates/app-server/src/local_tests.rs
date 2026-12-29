@@ -2064,6 +2064,22 @@ async fn windows_shell_turn_enforces_isolation_through_rpc(backend: WindowsShell
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
+    assert_managed_shell_approval(network_proxy::NetworkProtocol::Http, "").await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_websocket_approval_resumes_the_same_shell_process_through_rpc() {
+    assert_managed_shell_approval(
+        network_proxy::NetworkProtocol::WebSocket,
+        "-H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+         -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='",
+    )
+    .await;
+}
+
+#[cfg(target_os = "macos")]
+async fn assert_managed_shell_approval(protocol: network_proxy::NetworkProtocol, headers: &str) {
     use std::io::Read;
     use std::io::Write;
     use std::net::TcpListener;
@@ -2127,7 +2143,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         serde_json::json!({
             "jsonrpc":"2.0","id":2,"method":"execPolicy/rule/upsert","params":{
                 "commandId":"ask-network","expectedRevision":0,
-                "rule":{"id":"ask-network","selector":{"type":"network","protocol":"http","host":{"type":"exact","value":"127.0.0.1"},"port":port},"effect":{"type":"requireApproval"}}
+                "rule":{"id":"ask-network","selector":{"type":"network","protocol":protocol.as_str(),"host":{"type":"exact","value":"127.0.0.1"},"port":port},"effect":{"type":"requireApproval"}}
             }
         }),
     ).await;
@@ -2224,7 +2240,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
                 "jsonrpc":"2.0","id":10+index,"method":"session/request","params":{
                     "commandId":format!("network-turn-{index}"),"sessionId":session_id,
                     "request":{"type":"startShellTurn","threadId":thread_id,"expectedSequence":before.sequence,
-                        "approvalMode":"manual","command":format!("printf run >> attempts-{index}.txt; /usr/bin/curl -fsS --max-time 10 http://127.0.0.1:{port}/; printf '|status=%s|attempts=' $?; cat attempts-{index}.txt; /usr/bin/curl -fsS --max-time 3 http://127.0.0.1:{denied_port}/; printf '|denied=%s' $?"),"workingDirectory":"."}
+                        "approvalMode":"manual","command":format!("printf run >> attempts-{index}.txt; /usr/bin/curl -fsS --max-time 10 {headers} http://127.0.0.1:{port}/; printf '|status=%s|attempts=' $?; cat attempts-{index}.txt; /usr/bin/curl -fsS --max-time 3 http://127.0.0.1:{denied_port}/; printf '|denied=%s' $?"),"workingDirectory":"."}
                 }
             }),
         ).await;
@@ -2260,7 +2276,7 @@ async fn managed_network_approval_resumes_the_same_shell_process_through_rpc() {
         );
         assert_eq!(
             request.capabilities[0].scope,
-            format!("http://127.0.0.1:{port}")
+            format!("{}://127.0.0.1:{port}", protocol.as_str())
         );
         assert!(request.sandbox_denial.is_none());
         digests.push(request.action_digest.clone());

@@ -283,7 +283,7 @@ Windows 本地工具使用 `HostAclChanges::ScopedWithTraversal`：在范围内 
 本地 Shell 配置中出现网络目标、网络动作或 `network` capability selector 时启用受管网络；未配置时仍断网，
 `rg` 保持只读断网。代理在 DNS 和连接前调用最终 action policy，`Deny`、`RequireApproval`
 与显式允许规则都作用于真实目标。具体配置格式及平台支持见
-[`network-proxy`](../crates/docs/network-proxy.md#命令的网络规则)。
+[`network-proxy`](../crates/docs/network-proxy.md#command-network-rules)。
 
 运行中的网络审批绑定当前执行、请求序号、目标和策略版本，复用现有持久审批协议。
 批准只继续该请求，Shell 及文件系统限制继续有效；拒绝或取消关闭请求，不重跑已经开始的命令。
@@ -427,7 +427,7 @@ Ash 的 `ExecPolicySelector` 复用该库的参数模型和网络目标规范化
 - `command_prefix` 按 argv 逐项精确匹配。`one_of` 可用于任意位置，包括程序名。
   配置中的 `git` 不会自动匹配 `GIT` 或 `/other/git`。只有宿主确认可用前缀授权且同一条规则覆盖
   所有子命令时，组合命令才能获得前缀授权。任一子命令命中限制就会触发该限制。
-- 网络规则支持 `http`、`https`、`socks5_tcp` 和 `socks5_udp`。`https_connect` 和
+- 网络规则支持 `http`、[`ws`](../crates/docs/network-proxy.md#websocket-approvals)、`https`、`socks5_tcp` 和 `socks5_udp`。`https_connect` 和
   `http-connect` 归入 `https`。DNS 后缀按标签边界匹配。主机可以包含端口或使用带方括号的 IPv6。
   显式端口与主机内的端口必须一致。通配符、URL、无效端口和未知协议会使快照构造失败。
 - 在所有命中的规则中，优先级从高到低为 `Deny`、`RequireSandbox`、`RequireApproval`、

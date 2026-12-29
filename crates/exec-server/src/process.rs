@@ -94,6 +94,7 @@ impl Processes {
         network: NetworkAccess,
         backend: Arc<dyn SandboxBackend>,
         requirements: ash_config::PermissionRequirements,
+        tcp_upstream_proxy: Option<network_proxy::TcpUpstreamProxy>,
     ) -> Self {
         let policy = SandboxPolicy::new(
             match access {
@@ -106,14 +107,17 @@ impl Processes {
                 NetworkAccess::Managed => ash_sandboxing::NetworkAccess::Managed,
             },
         );
-        let executor = Arc::new(ProcessExecutor::new(
-            grant.dir().clone(),
-            SandboxBackends::new(vec![("host", backend)]),
-            ExecutionLimits {
-                timeout: Duration::from_secs(60),
-                max_output_bytes: exec_server_protocol::MAX_OUTPUT_BYTES,
-            },
-        ));
+        let executor = Arc::new(
+            ProcessExecutor::new(
+                grant.dir().clone(),
+                SandboxBackends::new(vec![("host", backend)]),
+                ExecutionLimits {
+                    timeout: Duration::from_secs(60),
+                    max_output_bytes: exec_server_protocol::MAX_OUTPUT_BYTES,
+                },
+            )
+            .with_tcp_upstream_proxy(tcp_upstream_proxy),
+        );
         Self {
             requirements,
             grant,

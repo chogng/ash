@@ -26,7 +26,6 @@ use network_proxy::NetworkPolicyHandle;
 use network_proxy::NetworkProtocol;
 use network_proxy::NetworkProxy;
 use network_proxy::NetworkRequest;
-use network_proxy::ProxyEnvironment;
 
 use crate::RuntimeInvocationFence;
 use crate::stdio_executor::Execution;
@@ -232,6 +231,7 @@ impl StdioExecutor for PluginSandbox {
             let upper = key.to_ascii_uppercase();
             upper != "ASH_MCP_SESSION"
                 && !upper.ends_with("_PROXY")
+                && !network_proxy::is_managed_proxy_env_var(key)
                 && !matches!(
                     upper.as_str(),
                     "TMPDIR" | "TMP" | "TEMP" | "HOME" | "USERPROFILE"
@@ -263,12 +263,7 @@ impl StdioExecutor for PluginSandbox {
             let proxy = NetworkProxy::start(policy, cancellation)?;
             let port = proxy.port().try_into().expect("bound port");
             request = request.with_network_proxy(ManagedNetworkAccess::new(port));
-            env.extend(
-                ProxyEnvironment::new(port)
-                    .variables()
-                    .into_iter()
-                    .map(|(key, value)| (key.to_owned(), value)),
-            );
+            proxy.environment().apply_to_sandbox(&mut env);
             (NetworkAccess::Managed, Some(proxy))
         };
         let policy = SandboxPolicy::new(FileSystemAccess::DirectoryWrite, network)

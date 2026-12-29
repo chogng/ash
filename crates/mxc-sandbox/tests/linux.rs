@@ -87,11 +87,11 @@ fn namespace_proxy_allows_authorized_traffic_and_blocks_direct_host_access() {
             &dir,
         )
         .unwrap();
-    let environment = network_proxy::ProxyEnvironment::new(proxy.port().try_into().unwrap())
-        .variables()
-        .into_iter()
-        .map(|(key, value)| (key.to_owned(), value))
-        .collect::<Vec<_>>();
+    let mut environment = vec![
+        ("PIP_PROXY".into(), "http://127.0.0.1:1".into()),
+        ("npm_config_noproxy".into(), "*".into()),
+    ];
+    proxy.environment().apply_to_sandbox(&mut environment);
     let mut child = prepared.spawn(&environment).unwrap();
     drop(child.take_stdin());
     let mut stdout = child.take_stdout().unwrap();

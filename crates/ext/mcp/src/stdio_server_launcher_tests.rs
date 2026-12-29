@@ -14,6 +14,7 @@ fn proxy_allows_only_approved_public_https_destinations() {
             false,
         ),
         ("api.example.com", NetworkProtocol::Http, 443, false),
+        ("api.example.com", NetworkProtocol::WebSocket, 443, false),
         ("api.example.com", NetworkProtocol::Socks5Tcp, 443, false),
         (
             "other.example.com",
@@ -154,6 +155,9 @@ async fn managed_network_blocks_direct_connections_and_rejects_an_unlisted_tunne
     let port = local.local_addr().unwrap().port();
     let script = r#"
         IFS= read -r request
+        test "$NODE_USE_ENV_PROXY" = 1 || exit 10
+        test -z "$npm_config_noproxy$No_Proxy" || exit 11
+        test -z "$PIP_PROXY" || test "$PIP_PROXY" = "$HTTPS_PROXY" || exit 12
         printf '%s\n' "$HTTPS_PROXY" > "$PLUGIN_DATA/proxy"
         if /usr/bin/nc -z -w 1 127.0.0.1 "$1"; then printf bypass > "$PLUGIN_DATA/direct"; fi
         addr=${HTTPS_PROXY#http://}
@@ -171,6 +175,10 @@ async fn managed_network_blocks_direct_connections_and_rejects_an_unlisted_tunne
         StdioServerCommand::new("/bin/sh")
             .with_args(["-c", script, "fixture"])
             .with_arg(port.to_string())
+            .with_env("NODE_USE_ENV_PROXY", "0")
+            .with_env("npm_config_noproxy", "*")
+            .with_env("No_Proxy", "*")
+            .with_env("PIP_PROXY", "poison")
             .with_env("HTTPS_PROXY", "poison"),
         &package,
         &data,

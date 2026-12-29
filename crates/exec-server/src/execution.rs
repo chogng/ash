@@ -147,6 +147,7 @@ pub struct ProcessExecutor<B> {
     sandbox: SandboxManager<B>,
     limits: ExecutionLimits,
     sessions: session::CommandSessions,
+    tcp_upstream_proxy: Option<network_proxy::TcpUpstreamProxy>,
 }
 
 impl<B: SandboxBackend> ProcessExecutor<B> {
@@ -155,7 +156,18 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
             sandbox: SandboxManager::new(dir, backend),
             limits,
             sessions: session::CommandSessions::default(),
+            tcp_upstream_proxy: None,
         }
+    }
+
+    /// Select the host route before accepting commands. Child environment variables
+    /// and incoming RPCs cannot set the next hop.
+    pub(crate) fn with_tcp_upstream_proxy(
+        mut self,
+        proxy: Option<network_proxy::TcpUpstreamProxy>,
+    ) -> Self {
+        self.tcp_upstream_proxy = proxy;
+        self
     }
 
     pub fn execute(
@@ -385,7 +397,13 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                     "managed networking has no request authorization authority".into(),
                 )
             })?;
-            let proxy = network_proxy::NetworkProxy::start(policy.clone(), cancellation)
+            let proxy = network_proxy::NetworkProxy::builder()
+                .config(network_proxy::NetworkProxyConfig {
+                    tcp_upstream_proxy: self.tcp_upstream_proxy,
+                    ..Default::default()
+                })
+                .policy_decider(policy.clone())
+                .start(cancellation)
                 .map_err(|error| ExecutionError::Network(error.to_string()))?;
             command = command.with_network_proxy(ash_sandboxing::ManagedNetworkAccess::new(
                 std::num::NonZeroU16::new(proxy.port()).expect("bound port"),
@@ -465,20 +483,9 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                 environment.push((name.to_owned(), path.clone()));
             }
         }
-        environment.extend(
-            network
-                .as_ref()
-                .map(|proxy| {
-                    network_proxy::ProxyEnvironment::new(
-                        proxy.port().try_into().expect("bound port"),
-                    )
-                    .variables()
-                    .into_iter()
-                    .map(|(name, value)| (name.to_owned(), value))
-                    .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-        );
+        if let Some(proxy) = &network {
+            proxy.environment().apply_to_sandbox(&mut environment);
+        }
         check_cancellation_before_start(cancellation)?;
         let child = match prepared.spawn(&environment) {
             Ok(child) => child,

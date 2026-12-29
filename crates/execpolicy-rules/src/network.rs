@@ -8,6 +8,7 @@ use std::num::NonZeroU16;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NetworkRuleProtocol {
     Http,
+    WebSocket,
     Https,
     Socks5Tcp,
     Socks5Udp,
@@ -17,6 +18,7 @@ impl NetworkRuleProtocol {
     pub fn parse(raw: &str) -> Result<Self> {
         match raw {
             "http" => Ok(Self::Http),
+            "ws" => Ok(Self::WebSocket),
             "https" | "https_connect" | "http-connect" => Ok(Self::Https),
             "socks5_tcp" => Ok(Self::Socks5Tcp),
             "socks5_udp" => Ok(Self::Socks5Udp),
@@ -29,6 +31,7 @@ impl NetworkRuleProtocol {
     pub fn as_policy_string(self) -> &'static str {
         match self {
             Self::Http => "http",
+            Self::WebSocket => "ws",
             Self::Https => "https",
             Self::Socks5Tcp => "socks5_tcp",
             Self::Socks5Udp => "socks5_udp",

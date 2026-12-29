@@ -384,6 +384,20 @@ fn network_aliases_and_embedded_ports_have_one_semantic_revision() {
     let snapshot = make_snapshot("HTTP-CONNECT", "[2001:DB8::1]:443", None).unwrap();
     let canonical = make_snapshot("https", "2001:db8::1", Some(443)).unwrap();
     assert_eq!(snapshot, canonical);
+    let plain = make_snapshot("http", "2001:db8::1", Some(80)).unwrap();
+    let upgrade = make_snapshot("ws", "2001:db8::1", Some(80)).unwrap();
+    assert_ne!(plain.revision(), upgrade.revision());
+    for (rules, expected) in [(&plain, "http"), (&upgrade, "ws")] {
+        for protocol in ["http", "ws", "https_connect", "socks5_tcp"] {
+            let target = ExecPolicyNetworkTarget::new(protocol, "2001:db8::1", Some(80));
+            let result = rules.evaluate(&subject(None, Some(&target)));
+            assert_eq!(
+                matches!(result.effect(), ExecPolicyEffect::Deny(_)),
+                protocol == expected,
+                "{expected} selector on {protocol}"
+            );
+        }
+    }
     assert_eq!(
         ExecPolicyNetworkTarget::new("https_connect", "[2001:DB8::1]:443", None),
         ExecPolicyNetworkTarget::new("https", "2001:db8::1", Some(443)),

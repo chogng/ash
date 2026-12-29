@@ -35,6 +35,21 @@ impl LocalEnvironment {
         network: NetworkAccess,
         backend: Arc<dyn SandboxBackend>,
     ) -> Result<Self, Error> {
+        Self::open_with_network_route(id, root, access, network, backend, None)
+    }
+
+    /// Only a managed environment can enforce a mandatory upstream proxy.
+    pub fn open_with_network_route(
+        id: String,
+        root: &Path,
+        access: FileAccess,
+        network: NetworkAccess,
+        backend: Arc<dyn SandboxBackend>,
+        tcp_upstream_proxy: Option<network_proxy::TcpUpstreamProxy>,
+    ) -> Result<Self, Error> {
+        if tcp_upstream_proxy.is_some() && network != NetworkAccess::Managed {
+            return Err(Error::Remote(ExecError::InvalidInput));
+        }
         exec_server_protocol::validate_id(&id).map_err(Error::Remote)?;
         let dir = Dir::open_local(root).map_err(|_| Error::Remote(ExecError::InvalidInput))?;
         let permissions = match access {
@@ -111,6 +126,7 @@ impl LocalEnvironment {
                 network,
                 backend,
                 requirements.values.clone(),
+                tcp_upstream_proxy,
             ),
             grant,
             requirements: requirements.values,

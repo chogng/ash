@@ -1,5 +1,8 @@
 #![cfg(any(unix, windows))]
 
+#[path = "execution/network.rs"]
+mod network;
+
 #[cfg(windows)]
 #[path = "execution/windows.rs"]
 mod windows;
@@ -41,6 +44,9 @@ impl Host {
         Self::with_environment(access, &[])
     }
     fn with_environment(access: &str, environment: &[(&str, &str)]) -> Self {
+        Self::with_options(access, environment, &[])
+    }
+    fn with_options(access: &str, environment: &[(&str, &str)], options: &[&str]) -> Self {
         let root = tempfile::tempdir().unwrap();
         let token_file = tempfile::NamedTempFile::new().unwrap();
         let token = "a1".repeat(32);
@@ -51,6 +57,7 @@ impl Host {
             .args(["--environment", "test", "--token-file"])
             .arg(token_file.path())
             .args(["--access", access])
+            .args(options)
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .envs(environment.iter().copied())

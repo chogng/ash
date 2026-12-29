@@ -1,27 +1,11 @@
+use crate::NetworkProtocol;
 use ash_async_utils::CancellationToken;
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NetworkProtocol {
-    Http,
-    HttpsConnect,
-    Socks5Tcp,
-}
-
-impl NetworkProtocol {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Http => "http",
-            Self::HttpsConnect => "https_connect",
-            Self::Socks5Tcp => "socks5_tcp",
-        }
-    }
-}
 
 /// One validated destination observed at the proxy, before any upstream connection is opened.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -35,21 +19,43 @@ pub struct NetworkRequest {
 impl NetworkRequest {
     pub fn new(protocol: NetworkProtocol, host: &str, port: u16) -> io::Result<Self> {
         let host = host.trim_end_matches('.');
-        if port == 0 || host.is_empty() || host.chars().any(char::is_whitespace) {
+        if port == 0
+            || host.is_empty()
+            || host.contains('%')
+            || host.chars().any(char::is_whitespace)
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid network target",
             ));
         }
-        let host = url::Host::parse(host)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid network host"))?;
-        Ok(Self {
-            protocol,
-            host: match host {
-                url::Host::Domain(host) => host,
+        // The exec protocol carries bare IPv6 addresses, HTTP carries bracketed ones.
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid network host");
+        let host = match host.parse::<IpAddr>() {
+            Ok(ip) => ip.to_string(),
+            Err(_) => match url::Host::parse(host).map_err(|_| invalid())? {
+                url::Host::Domain(host) => {
+                    let host = host.trim_end_matches('.');
+                    if host.len() > 253
+                        || host.split('.').any(|label| {
+                            label.is_empty()
+                                || label.len() > 63
+                                || !label
+                                    .bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                        })
+                    {
+                        return Err(invalid());
+                    }
+                    host.to_owned()
+                }
                 url::Host::Ipv4(ip) => ip.to_string(),
                 url::Host::Ipv6(ip) => ip.to_string(),
             },
+        };
+        Ok(Self {
+            protocol,
+            host,
             port,
             method: None,
         })
@@ -87,6 +93,18 @@ impl NetworkRequest {
 pub enum NetworkDecision {
     Allow,
     Deny(String),
+    /// Review is still required. The current connection cannot proceed.
+    Ask(String),
+}
+
+impl NetworkDecision {
+    pub fn deny(reason: impl Into<String>) -> Self {
+        Self::Deny(reason.into())
+    }
+
+    pub fn ask(reason: impl Into<String>) -> Self {
+        Self::Ask(reason.into())
+    }
 }
 
 pub type NetworkDecisionFuture<'a> = Pin<Box<dyn Future<Output = NetworkDecision> + Send + 'a>>;

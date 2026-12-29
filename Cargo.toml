@@ -181,6 +181,7 @@ members = [
     "crates/hooks",
     "crates/http-client",
     "crates/http-test-support",
+    "crates/network-policy-types",
     "crates/network-proxy",
     "crates/tcp-tunnel",
     "crates/mxc-sandbox",
@@ -392,6 +393,7 @@ build-identity = { package = "ash-build-identity", path = "crates/build-identity
 mxc-sandbox = { package = "ash-mxc-sandbox", path = "crates/mxc-sandbox" }
 ash-windows-desktop = { path = "crates/windows-desktop" }
 windows-sandbox = { package = "ash-windows-sandbox", path = "crates/windows-sandbox" }
+network-policy-types = { package = "ash-network-policy-types", path = "crates/network-policy-types" }
 network-proxy = { package = "ash-network-proxy", path = "crates/network-proxy" }
 tcp-tunnel = { package = "ash-tcp-tunnel", path = "crates/tcp-tunnel" }
 # This HTTP/3 revision provides the CONNECT and draining contracts used by the tunnel.

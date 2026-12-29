@@ -38,6 +38,15 @@ fn main() {
     let proxy = proxy::endpoint(&std::env::var("HTTP_PROXY").unwrap(), "http");
     let socks = proxy::endpoint(&std::env::var("ALL_PROXY").unwrap(), "socks5h");
     assert_eq!(std::env::var("NO_PROXY").unwrap(), "");
+    assert_eq!(std::env::var("npm_config_noproxy").unwrap(), "");
+    assert_eq!(std::env::var("NODE_USE_ENV_PROXY").unwrap(), "1");
+    for key in ["PIP_PROXY", "NPM_CONFIG_HTTPS_PROXY", "YARN_HTTP_PROXY"] {
+        if let Ok(value) = std::env::var(key) {
+            assert_eq!(proxy::endpoint(&value, "http"), proxy, "{key}");
+        } else {
+            assert!(!proxy.ip().is_loopback(), "missing tool route for {key}");
+        }
+    }
     let mut http = connect_address(proxy).unwrap();
     write!(http, "GET http://127.0.0.1:{target}/ HTTP/1.1\r\nHost: 127.0.0.1:{target}\r\nConnection: close\r\n\r\n").unwrap();
     assert_response(http, "200", "approved");

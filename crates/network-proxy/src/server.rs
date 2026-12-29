@@ -1,15 +1,27 @@
 use crate::NetworkDecision;
+use crate::NetworkDecisionSource;
+use crate::NetworkPolicyAuditEvent;
+use crate::NetworkPolicyAuditObserver;
+use crate::NetworkPolicyDecision;
 use crate::NetworkPolicyHandle;
+use crate::NetworkProxyConfig;
 use crate::NetworkRequest;
+use crate::config::Admission;
+use crate::config::Policy;
+use crate::decision::Block;
+use crate::decision::BlockReason;
+use crate::decision::ConnectError;
+use crate::tcp_upstream;
+use crate::tcp_upstream::Upstream;
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use std::io;
-use std::net::IpAddr;
 use std::net::Ipv4Addr;
 use std::process::Command;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
+use std::time::SystemTime;
 use tokio::io::copy_bidirectional;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -20,6 +32,75 @@ use tokio::time::timeout;
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_CONNECTIONS: usize = 64;
+
+/// Static settings and optional host hooks are frozen before binding the listener.
+/// With no grants or decider, every request is blocked.
+#[derive(Default)]
+pub struct NetworkProxyBuilder {
+    config: NetworkProxyConfig,
+    decider: Option<NetworkPolicyHandle>,
+    observer: Option<NetworkPolicyAuditObserver>,
+}
+
+impl NetworkProxyBuilder {
+    pub fn config(mut self, config: NetworkProxyConfig) -> Self {
+        self.config = config;
+        self
+    }
+
+    pub fn policy_decider(mut self, policy: NetworkPolicyHandle) -> Self {
+        self.decider = Some(policy);
+        self
+    }
+
+    pub fn policy_audit_observer(mut self, observer: NetworkPolicyAuditObserver) -> Self {
+        self.observer = Some(observer);
+        self
+    }
+
+    pub fn start(self, parent: &CancellationToken) -> io::Result<NetworkProxy> {
+        let policy = Policy::compile(&self.config)?;
+        if parent.is_cancelled() {
+            return Err(interrupted());
+        }
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        if policy
+            .tcp_upstream_proxy
+            .is_some_and(|proxy| proxy.conflicts_with_listener(port))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the upstream proxy cannot be the execution listener",
+            ));
+        }
+        listener.set_nonblocking(true)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let listener = {
+            let _entered = runtime.enter();
+            TcpListener::from_std(listener)?
+        };
+        let cancellation = parent.child_source();
+        let context = Arc::new(Context {
+            policy,
+            decider: self.decider,
+            observer: self.observer,
+            cancellation: cancellation.token(),
+            policy_gate: Mutex::new(()),
+            proxy_port: port,
+        });
+        let worker = thread::Builder::new()
+            .name("network-proxy".into())
+            .spawn(move || runtime.block_on(serve(listener, context)))?;
+        Ok(NetworkProxy {
+            port,
+            cancellation,
+            worker: Some(worker),
+        })
+    }
+}
 
 /// Owns the listeners and every connection for one process execution.
 ///
@@ -32,43 +113,26 @@ pub struct NetworkProxy {
 }
 
 impl NetworkProxy {
-    /// Serves HTTP, CONNECT and SOCKS5 on one execution-owned loopback endpoint.
+    pub fn builder() -> NetworkProxyBuilder {
+        NetworkProxyBuilder::default()
+    }
+
+    /// Serves HTTP, WebSocket, CONNECT and SOCKS5 on one execution-owned loopback endpoint.
     pub fn start(policy: NetworkPolicyHandle, parent: &CancellationToken) -> io::Result<Self> {
-        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let port = listener.local_addr()?.port();
-        listener.set_nonblocking(true)?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let listener = {
-            let _entered = runtime.enter();
-            TcpListener::from_std(listener)?
-        };
-        let cancellation = parent.child_source();
-        let context = Arc::new(Context {
-            policy,
-            cancellation: cancellation.token(),
-            policy_gate: Mutex::new(()),
-            proxy_port: port,
-        });
-        let worker = thread::Builder::new()
-            .name("network-proxy".into())
-            .spawn(move || runtime.block_on(serve(listener, context)))?;
-        Ok(Self {
-            port,
-            cancellation,
-            worker: Some(worker),
-        })
+        Self::builder().policy_decider(policy).start(parent)
     }
 
     pub fn port(&self) -> u16 {
         self.port
     }
 
+    pub fn environment(&self) -> crate::ProxyEnvironment {
+        crate::ProxyEnvironment::new(self.port.try_into().expect("bound proxy port"))
+    }
+
     /// Replaces inherited proxy routes for this child without changing the host environment.
     pub fn apply_to_command(&self, command: &mut Command) {
-        crate::ProxyEnvironment::new(self.port.try_into().expect("bound proxy port"))
-            .apply_to_command(command);
+        self.environment().apply_to_command(command);
     }
 }
 
@@ -82,76 +146,121 @@ impl Drop for NetworkProxy {
 }
 
 pub(crate) struct Context {
-    policy: NetworkPolicyHandle,
+    pub(crate) policy: Policy,
+    decider: Option<NetworkPolicyHandle>,
+    observer: Option<NetworkPolicyAuditObserver>,
     pub(crate) cancellation: CancellationToken,
     policy_gate: Mutex<()>,
     proxy_port: u16,
 }
 
 impl Context {
-    pub(crate) async fn connect(&self, request: NetworkRequest) -> io::Result<TcpStream> {
-        let cancellation = self.cancellation.child_source();
-        let _guard = cancellation.cancel_on_drop();
-        tokio::select! {
-            biased;
-            _ = self.cancellation.cancelled() => Err(io::Error::new(io::ErrorKind::Interrupted, "network execution ended")),
-            result = self.connect_authorized(request, cancellation.token()) => result,
+    fn observe(
+        &self,
+        request: &NetworkRequest,
+        source: NetworkDecisionSource,
+        decision: NetworkDecision,
+    ) {
+        if let Some(observer) = &self.observer {
+            let _ = observer.try_send(NetworkPolicyAuditEvent {
+                timestamp: SystemTime::now(),
+                request: request.clone(),
+                source,
+                decision,
+            });
         }
     }
 
-    async fn connect_authorized(
-        &self,
-        request: NetworkRequest,
-        cancellation: CancellationToken,
-    ) -> io::Result<TcpStream> {
-        // DNS is also outbound traffic. Reject unapproved hosts before consulting the resolver.
-        // A Turn has one durable interactive request at a time; only decisions are serialized.
-        let decision = {
-            let _guard = self.policy_gate.lock().await;
-            self.policy.decide(request.clone(), cancellation).await
-        };
-        if let NetworkDecision::Deny(reason) = decision {
-            return Err(denied(&reason));
+    pub(crate) fn reject(&self, request: &NetworkRequest, block: impl Into<Block>) -> Block {
+        let block = block.into();
+        if self.observer.is_some() {
+            let reason = block.reason.as_str();
+            let decision = match block.decision {
+                NetworkPolicyDecision::Deny => NetworkDecision::deny(reason),
+                NetworkPolicyDecision::Ask => NetworkDecision::ask(reason),
+            };
+            self.observe(request, block.source, decision);
         }
+        block
+    }
+
+    async fn review(&self, request: &NetworkRequest) -> Result<(), Block> {
+        let Some(decider) = &self.decider else {
+            return Err(BlockReason::NotAllowed.into());
+        };
+        // A turn has one interactive request at a time. DNS and forwarding are independent.
+        let _gate = self.policy_gate.lock().await;
+        let cancellation = self.cancellation.child_source();
+        let mut pending = decider.decide(request.clone(), cancellation.token());
+        // Signal cancellation before dropping a pending decision on client disconnect.
+        let _cancel = cancellation.cancel_on_drop();
+        match pending.as_mut().await {
+            NetworkDecision::Allow => Ok(()),
+            NetworkDecision::Deny(_) => Err(BlockReason::PolicyDenied.into()),
+            NetworkDecision::Ask(_) => Err(Block {
+                reason: BlockReason::NotAllowed,
+                decision: NetworkPolicyDecision::Ask,
+                source: NetworkDecisionSource::Decider,
+            }),
+        }
+    }
+
+    pub(crate) async fn connect(&self, request: &NetworkRequest) -> Result<Upstream, ConnectError> {
+        tokio::select! {
+            biased;
+            _ = self.cancellation.cancelled() => Err(interrupted().into()),
+            result = self.connect_authorized(request) => result.map_err(|error| match error {
+                ConnectError::Blocked(block) => ConnectError::Blocked(self.reject(request, block)),
+                ConnectError::Upstream(_) => error,
+            }),
+        }
+    }
+
+    async fn connect_authorized(&self, request: &NetworkRequest) -> Result<Upstream, ConnectError> {
+        // DNS is also outbound traffic. Reject unapproved hosts before consulting the resolver.
+        let admission = self
+            .policy
+            .check_target(request, self.proxy_port)
+            .map_err(Block::from)?;
+        let source = match admission {
+            Admission::Allow => NetworkDecisionSource::BaselinePolicy,
+            Admission::Review => {
+                let decision = self.review(request).await;
+                // A decider can finish and cancel its execution in the same poll.
+                // Observe revocation before reporting a decision or performing DNS.
+                self.cancellation.check().map_err(|_| interrupted())?;
+                decision?;
+                NetworkDecisionSource::Decider
+            }
+        };
+
         let addresses = timeout(
             HANDSHAKE_TIMEOUT,
-            tokio::net::lookup_host(request.authority()),
+            tokio::net::lookup_host((request.host(), request.port())),
         )
-        .await??
+        .await
+        .map_err(io::Error::from)??
         .collect::<Vec<_>>();
         if addresses.is_empty() {
-            return Err(io::Error::other("network target has no addresses"));
+            return Err(io::Error::other("network target has no addresses").into());
         }
-        let literal = request.host().parse::<IpAddr>().ok();
-        for address in &addresses {
-            if address.ip().is_loopback() && self.proxy_port == address.port() {
-                return Err(denied("proxy cannot connect to its own listeners"));
-            }
-            // A DNS name cannot authorize a private destination by changing its resolution.
-            // An explicit IP or localhost still passes through the host's exact request policy.
-            if !public_ip(address.ip())
-                && literal != Some(address.ip())
-                && !(request.host() == "localhost" && address.ip().is_loopback())
-            {
-                return Err(denied("hostname resolved to a non-public address"));
-            }
-        }
-        timeout(HANDSHAKE_TIMEOUT, async {
-            let mut last = io::Error::other("network target has no reachable addresses");
-            for address in addresses {
-                match TcpStream::connect(address).await {
-                    Ok(stream) => return Ok(stream),
-                    Err(error) => last = error,
-                }
-            }
-            Err(last)
-        })
-        .await?
+        self.policy
+            .check_addresses(request, self.proxy_port, &addresses)
+            .map_err(Block::from)?;
+        self.cancellation.check().map_err(|_| interrupted())?;
+        self.observe(request, source, NetworkDecision::Allow);
+        // A socket slice prevents a second name lookup between policy and the actual dial.
+        Ok(timeout(
+            HANDSHAKE_TIMEOUT,
+            tcp_upstream::connect(self.policy.tcp_upstream_proxy, &addresses),
+        )
+        .await
+        .map_err(io::Error::from)??)
     }
 }
 
-pub(crate) fn denied(reason: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, reason.to_owned())
+fn interrupted() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "network execution ended")
 }
 
 async fn serve(listener: TcpListener, context: Arc<Context>) {
@@ -195,44 +304,13 @@ async fn serve_shared(
     }
 }
 
-pub(crate) async fn tunnel<A>(mut client: A, mut upstream: TcpStream, context: Arc<Context>)
+pub(crate) async fn tunnel<A>(mut client: A, mut upstream: Upstream, context: Arc<Context>)
 where
     A: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     tokio::select! {
+        biased;
         _ = context.cancellation.cancelled() => {},
         _ = copy_bidirectional(&mut client, &mut upstream) => {},
-    }
-}
-
-fn public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !matches!(
-                (a, b, c),
-                (0 | 10 | 127, _, _)
-                    | (100, 64..=127, _)
-                    | (169, 254, _)
-                    | (172, 16..=31, _)
-                    | (192, 0, 0..=2)
-                    | (192, 88, 99)
-                    | (192, 168, _)
-                    | (198, 18..=19, _)
-                    | (198, 51, 100)
-                    | (203, 0, 113)
-                    | (224..=255, _, _)
-            )
-        }
-        IpAddr::V6(ip) => {
-            if let Some(ip) = ip.to_ipv4_mapped() {
-                return public_ip(IpAddr::V4(ip));
-            }
-            let s = ip.segments();
-            s[0] & 0xe000 == 0x2000
-                && !(s[0] == 0x2001 && (s[1] <= 0x1ff || s[1] == 0xdb8))
-                && s[0] != 0x2002
-                && s[0] & 0xfff0 != 0x3ff0
-        }
     }
 }

@@ -2,7 +2,7 @@
 # Run inside the requested Linux checkout; Docker launch details are in the README.
 set -eu
 
-cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 test "$(uname -s)" = Linux
 : "${ASH_DNS_SERVER:?set a DNS endpoint reachable over both UDP and TCP}"
 for tool in bwrap slirp4netns unshare nsenter ip iptables ip6tables iptables-restore ip6tables-restore curl gpgconf gpg-connect-agent just; do
@@ -10,7 +10,8 @@ for tool in bwrap slirp4netns unshare nsenter ip iptables ip6tables iptables-res
 done
 # Fail before a build when Docker's default seccomp/capability boundary blocks bwrap.
 bwrap --unshare-user --uid 0 --gid 0 --ro-bind / / /bin/true
-export ASH_BWRAP_PATH="$(command -v bwrap)"
+ASH_BWRAP_PATH="$(command -v bwrap)"
+export ASH_BWRAP_PATH
 
 agent_home="$(mktemp -d)"
 export GNUPGHOME="$agent_home"
@@ -28,6 +29,7 @@ slirp4netns --version
 just verify ash-sandboxing
 just verify ash-mxc-sandbox
 just verify ash-exec-server
+just test ash-exec-server --test execution --locked -- --ignored network:: --test-threads=1
 python3 -B scripts/cargo.py build -p ash-network-proxy --example probe --example matrix --profile ci-test --locked
 export ASH_NETWORK_PROBE="${CARGO_TARGET_DIR:-$PWD/.build/cargo}/ci-test/examples/probe"
 export ASH_NETWORK_MATRIX_PROBE="${CARGO_TARGET_DIR:-$PWD/.build/cargo}/ci-test/examples/matrix"
