@@ -703,6 +703,34 @@ Disposing the registration or retiring the extension removes the view and cancel
 in-flight requests. Nodes are bounded to 10,000 per provider, item text to 4,096
 characters, IDs to 1,024 characters and rename input to 32,768 characters.
 
+### Editor comments
+
+An Ash desktop extension can use `comments.createCommentController` to publish
+discussions in editors and the workspace Comments view. Declare `dataChannel` in
+the plugin's editor extension capabilities. For menu actions, also declare
+`command`, list the commands in `contributes.commands` and register the handlers
+with `commands.register` from `@ash/sdk`. The host uses the Ash package manifest
+and loader. A VS Code extension needs to adapt its imports and activation code.
+
+Use `commentingRangeProvider` to return a list of ranges or an object with
+`ranges` and `enableFileComments`. A file-level thread has no range. Set
+`thread.canReply` to `false` to close replies or supply an author to identify the
+person replying. Reassign `thread.comments` after changing a comment's body,
+mode or reactions. Dispose the controller when the extension stops.
+
+| Menu | Argument received by the owning extension |
+| --- | --- |
+| `comments/commentThread/context` | A `CommentReply` with the thread and submitted text |
+| `comments/commentThread/title` | The selected `CommentThread` |
+| `comments/comment/title` | The selected `Comment` |
+| `comments/comment/context` | The same `Comment` with its edited body |
+
+Use `commentController`, `commentThread` and `comment` in menu conditions.
+`commentThreadIsEmpty` distinguishes a new discussion from an existing one.
+The [review provider](../../test/smoke/areas/editor/fixtures/review.ts) and
+[desktop test](../../test/smoke/areas/editor/comments.spec.ts) show the
+provider, manifest and activation code together.
+
 ### Conversation Canvases
 
 Desktop extensions admitted with the `dataChannel` capability can register interactive

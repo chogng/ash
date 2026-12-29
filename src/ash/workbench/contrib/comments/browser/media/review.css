@@ -33,11 +33,44 @@
 	line-height: 1.4;
 }
 
+.ash-review-overlay {
+	width: 0;
+	height: 0;
+	overflow: visible;
+	pointer-events: none;
+	z-index: 12;
+}
+
+.ash-review-overlay:focus-within {
+	z-index: 13;
+}
+
+.ash-review-overlay > svg {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: visible;
+	fill: none;
+	stroke: var(--ash-focusBorder);
+	stroke-dasharray: 4 3;
+}
+
+.ash-review-overlay > .ash-resizable {
+	position: absolute;
+	pointer-events: auto;
+}
+
 .ash-review-floating-panel {
-	inline-size: 320px;
-	max-inline-size: calc(100vw - var(--ash-spacing-size120));
-	border: 0;
-	background: transparent;
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-editor-background);
+	box-shadow: 0 3px 10px var(--ash-widget-shadow);
+}
+
+.ash-review-floating-panel > header {
+	cursor: move;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 .ash-review-zone-header {
@@ -46,6 +79,49 @@
 	justify-content: space-between;
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size80);
+}
+
+.ash-review-zone-panel.ash-comments-expand {
+	max-block-size: none;
+}
+
+.ash-comment-range {
+	background: color-mix(in srgb, var(--ash-focusBorder) 14%, transparent);
+	outline: 1px solid color-mix(in srgb, var(--ash-focusBorder) 55%, transparent);
+}
+
+.ash-comment-range-resolved {
+	background: color-mix(in srgb, var(--ash-foreground) 8%, transparent);
+}
+
+.ash-comment-discussion, .ash-comment-form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size60);
+	align-items: center;
+	min-width: 0;
+}
+
+.ash-comment-message, .ash-comment-form, .ash-comment-form .ash-input-box {
+	flex-basis: 100%;
+	min-width: 0;
+}
+
+.ash-comment-icon {
+	width: 1em;
+	height: 1em;
+	margin-inline-end: var(--ash-spacing-size40);
+	vertical-align: middle;
+	object-fit: contain;
+}
+
+.ash-comment-message p {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.ash-comment-message button[aria-pressed="true"] {
+	outline: 1px solid var(--ash-focusBorder);
 }
 
 .ash-review-zone-body {

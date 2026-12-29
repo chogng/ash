@@ -529,6 +529,8 @@ pub struct ExtensionHostRegistrationEvent {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub canvas_providers: Vec<RegistrationDescriptor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comment_providers: Vec<RegistrationDescriptor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chat_context_providers: Vec<RegistrationDescriptor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chat_session_providers: Vec<RegistrationDescriptor>,
@@ -590,6 +592,16 @@ impl ExtensionHostRegistrationEvent {
         }
         validate_registrations(
             &self.canvas_providers,
+            limits.maximum_registrations,
+            &[ExtensionCapability::DataChannel],
+        )?;
+        if self.comment_providers.iter().any(|registration| {
+            !matches!(&registration.kind, RegistrationKind::DataChannel { channel_id } if channel_id == "comments.v1")
+        }) {
+            return Err(validation::protocol_error("invalid dynamic comment registrations"));
+        }
+        validate_registrations(
+            &self.comment_providers,
             limits.maximum_registrations,
             &[ExtensionCapability::DataChannel],
         )?;

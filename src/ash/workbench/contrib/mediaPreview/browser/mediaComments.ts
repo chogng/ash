@@ -232,6 +232,7 @@ export class MediaComments extends Disposable {
 	}
 
 	private render(): void {
+		this.view.refreshComments();
 		this.showRegions();
 		this.markers.clear();
 		this.pins.clear();

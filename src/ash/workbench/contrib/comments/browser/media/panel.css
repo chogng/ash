@@ -1,0 +1,48 @@
+.ash-comments-panel {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.ash-comments-filter {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size60);
+	padding: var(--ash-spacing-size80);
+}
+.ash-comments-list {
+	min-height: 0;
+	overflow: auto;
+	padding: var(--ash-spacing-size80);
+	overflow-wrap: anywhere;
+}
+.ash-comments-list summary {
+	cursor: pointer;
+	padding-block: var(--ash-spacing-size80);
+}
+.ash-comments-row {
+	display: grid;
+	gap: var(--ash-spacing-size40);
+	width: 100%;
+	padding: var(--ash-spacing-size80);
+	border: 0;
+	text-align: start;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.ash-comments-row:hover {
+	background: var(--ash-list-hoverBackground);
+}
+.ash-comments-row:focus-visible, .ash-comments-list summary:focus-visible {
+	outline: 1px solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+.ash-comments-row small {
+	color: var(--ash-description-foreground);
+}
+.ash-comments-row span {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}

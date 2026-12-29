@@ -520,6 +520,53 @@ export interface ChatSessionProvider {
 	provideChatSessionContent(sessionId: string, token: CancellationToken, connection?: ChatSessionConnection<readonly ChatSessionMessage[]>): readonly ChatSessionMessage[] | PromiseLike<readonly ChatSessionMessage[]>;
 	provideChatResponse(request: ChatSessionRequest, stream: { markdown(delta: string): Promise<void> }, token: CancellationToken, connection?: ChatSessionConnection<{ readonly sessionId: string; readonly text: string }>): PromiseLike<{ readonly sessionId: string }>;
 }
+export enum CommentThreadCollapsibleState { Collapsed = 0, Expanded = 1 }
+export enum CommentMode { Editing = 0, Preview = 1 }
+export enum CommentThreadState { Unresolved = 0, Resolved = 1 }
+export interface CommentAuthorInformation { name: string; iconPath?: Uri; }
+export interface CommentReaction { readonly label: string; readonly iconPath?: string | Uri; readonly count: number; readonly authorHasReacted: boolean; }
+export interface Comment {
+	body: string | MarkdownString;
+	mode: CommentMode;
+	author: CommentAuthorInformation;
+	contextValue?: string;
+	reactions?: CommentReaction[];
+	label?: string;
+	timestamp?: Date;
+}
+export interface CommentThread extends Disposable {
+	readonly uri: Uri;
+	range: Range | undefined;
+	comments: readonly Comment[];
+	collapsibleState: CommentThreadCollapsibleState;
+	canReply: boolean | CommentAuthorInformation;
+	contextValue?: string;
+	label?: string;
+	state?: CommentThreadState;
+}
+export interface CommentReply { thread: CommentThread; text: string; }
+export interface CommentingRanges {
+	enableFileComments: boolean;
+	ranges?: Range[];
+}
+export interface CommentingRangeProvider {
+	provideCommentingRanges(document: TextDocument, token: CancellationToken): ProviderResult<Range[] | CommentingRanges | { ranges: Range[]; fileComments: boolean; }>;
+}
+export interface CommentOptions { prompt?: string; placeHolder?: string; }
+export interface CommentController extends Disposable {
+	readonly id: string;
+	readonly label: string;
+	options?: CommentOptions;
+	commentingRangeProvider?: CommentingRangeProvider;
+	reactionHandler?: (comment: Comment, reaction: CommentReaction) => PromiseLike<void> | void;
+	/** Receives a new discussion or a reply on explicit submission. */
+	submitHandler?: (reply: CommentReply) => PromiseLike<void> | void;
+	createCommentThread(uri: Uri, range: Range | undefined, comments: readonly Comment[]): CommentThread;
+}
+export namespace comments {
+	function createCommentController(id: string, label: string): CommentController;
+}
+
 export namespace chat {
 	/** Register a native Agent Window chat source declared in contributes.chatSessions. */
 	function registerSessionProvider(id: string, provider: ChatSessionProvider): Disposable;

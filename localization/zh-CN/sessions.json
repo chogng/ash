@@ -1,5 +1,10 @@
 {
   "ash": {
+    "sessions.comments.title": "评论",
+    "sessions.comments.editor.description": "在 Agent 窗口中显示编辑器评论。更改、拉取请求和计划评审仍使用各自的评审工具。",
+    "sessions.comments.editor": "Agent 窗口中的编辑器评论",
+    "sessions.comments.askAsh": "评论: 就当前文件中未解决的评论询问 Ash",
+    "sessions.comments.noOpen": "当前文件没有未解决的本地评论。",
     "workflow.waitChecks": "等待检查通过",
     "workflow.waitAll": "等待全部上游任务交回结果",
     "workflow.acceptAll": "联合验收",

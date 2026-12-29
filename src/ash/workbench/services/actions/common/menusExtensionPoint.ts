@@ -2,6 +2,8 @@ import { MenuId } from '../../../../platform/actions/common/actions.js';
 
 const extensionMenuIds = new Map<string, MenuId>([
 	['commandPalette', MenuId.CommandPalette],
+	['comments/commentThread/context', MenuId.CommentThreadActions],
+	['comments/comment/context', MenuId.CommentActions],
 	['editor/title', MenuId.EditorTitle],
 	['editor/title/context', MenuId.EditorTitleContext],
 	['scm/title', MenuId.SCMTitle],

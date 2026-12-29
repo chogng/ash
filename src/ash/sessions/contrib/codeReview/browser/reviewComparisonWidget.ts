@@ -20,6 +20,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ICommentThreadEditorWidgetOptions } from '../../../../workbench/contrib/comments/browser/commentThreadEditorWidget.js';
+import { ICommentService, type CommentSource } from '../../../../workbench/contrib/comments/common/commentService.js';
 import { DiffCommentThreadWidget } from '../../../../workbench/contrib/comments/browser/diffCommentThreadWidget.js';
 import type { MultiDiffEditor } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
 import { createMultiDiffEditorInput, multiDiffEditorItemKey, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
@@ -42,6 +43,7 @@ export class ReviewComparisonWidget extends Disposable {
 	private readonly mounted = this._register(new DisposableMap<DiffEditorWidget, MountedReviewComparison>());
 	// Diff editors can be recycled while this comparison is still open.
 	private readonly edits = new Map<string, { readonly start: number; readonly text: string; }>();
+	private readonly comments?: CommentSource;
 	private activeThread: DiffCommentThreadWidget | undefined;
 	private readonly sendButton: HTMLButtonElement;
 	private readonly notes: HTMLElement;
@@ -66,6 +68,8 @@ export class ReviewComparisonWidget extends Disposable {
 	) {
 		super();
 		const document = element.ownerDocument;
+		const service = instantiation.getOptional(ICommentService);
+		if (service) this.comments = this._register(service.registerSource(localize('sessions.codeReview.title', 'Code Review')));
 		element.classList.add('ash-session-code-review');
 		element.setAttribute('role', 'region');
 		element.setAttribute('aria-label', localize('sessions.codeReview.title', 'Code Review'));
@@ -101,6 +105,7 @@ export class ReviewComparisonWidget extends Disposable {
 		this.edits.clear();
 		this.noteVersion = '';
 		this.comparison = comparison;
+		if (!comparison) this.comments?.update([]);
 		this.refresh();
 	}
 
@@ -134,8 +139,12 @@ export class ReviewComparisonWidget extends Disposable {
 			let opening: { readonly start: number; readonly end: number; readonly initial: string; } | undefined;
 			const canAdd = () => !comparison.history && comparison.isCurrent() && !!control.getModel() && item[side].initialText !== '';
 			const matches = (comment: CodeReviewComment, line: number) => comment.file === fileKey && comment.side === side && (comment.endLine ?? comment.line) === line;
-			const draftAt = (line: number) => this.snapshot(comparison)?.comments.find(comment => matches(comment, line));
-			const editKey = (line: number) => JSON.stringify([fileKey, side, line]);
+			const starts = new Map<number, number>();
+			const draftAt = (line: number) => {
+				const start = opening?.start ?? starts.get(line);
+				return this.snapshot(comparison)?.comments.find(comment => matches(comment, line) && (start === undefined || comment.line === start));
+			};
+			const editKey = (line: number) => JSON.stringify([fileKey, side, opening?.start ?? starts.get(line) ?? draftAt(line)?.line ?? line, line]);
 			const options: ICommentThreadEditorWidgetOptions = {
 				canAdd,
 				getTitle: line => {
@@ -143,7 +152,8 @@ export class ReviewComparisonWidget extends Disposable {
 					return start !== undefined && start < line
 						? localize('sessions.codeReview.rangeComments', 'Comments on lines {0}–{1}', start, line) : undefined;
 				},
-				onOpen: () => {
+				onOpen: line => {
+					if (opening) starts.set(line, opening.start);
 					this.activeThread?.close();
 					this.activeThread = thread;
 				},
@@ -178,6 +188,17 @@ export class ReviewComparisonWidget extends Disposable {
 			const thread = resources.add(this.instantiation.createInstance(DiffCommentThreadWidget, control, options, {
 				editor: peer, original: side === 'original', rows: () => editor.viewMode === 'sideBySide' ? editor.diff?.rows : undefined,
 			}));
+			const openRange = (start: number, end: number, initial = '', focus = false) => {
+				const previous = starts.get(end) ?? draftAt(end)?.line ?? end;
+				opening = { start, end, initial };
+				try {
+					if (thread.activeLine === end && previous !== start) thread.close();
+					return thread.show(end, focus);
+				} finally {
+					opening = undefined;
+				}
+			};
+			thread.openRange = openRange;
 			resources.add(control.onKeyDown(event => {
 				if (event.isComposing || event.repeat) return;
 				const selection = control.getSelection();
@@ -187,12 +208,7 @@ export class ReviewComparisonWidget extends Disposable {
 				if (!shortcut && !typing) return;
 				const start = selection.startLineNumber;
 				const end = Math.max(start, selection.endLineNumber - Number(selection.endColumn === 1));
-				opening = { start, end, initial: typing ? event.key : '' };
-				try {
-					if (thread.show(opening.end, true)) event.stop({ preventDefault: true });
-				} finally {
-					opening = undefined;
-				}
+				if (openRange(start, end, typing ? event.key : '', true)) event.stop({ preventDefault: true });
 			}));
 			return thread;
 		};
@@ -267,7 +283,7 @@ export class ReviewComparisonWidget extends Disposable {
 			range: new Range(comment.line, 1, comment.endLine ?? comment.line, 1),
 			side: comment.side,
 			highlight: true,
-			onRevealed: editor => this.mounted.get(editor)?.[comment.side].show(comment.endLine ?? comment.line),
+			onRevealed: editor => this.mounted.get(editor)?.[comment.side].openRange?.(comment.line, comment.endLine ?? comment.line),
 		});
 		return true;
 	}
@@ -320,6 +336,16 @@ export class ReviewComparisonWidget extends Disposable {
 		const version = JSON.stringify(groups.map(group => [group.history, group.title, group.snapshot.comments]));
 		if (version === this.noteVersion) return;
 		this.noteVersion = version;
+		this.comments?.update(groups.flatMap(group => group.snapshot.comments.map(comment => {
+			const path = group.snapshot.files.find(file => file.key === comment.file)?.path ?? comment.file;
+			return {
+				id: JSON.stringify([group.history, comment.id]),
+				resource: reviewComparisonResource(comparison.target, group.history ?? 'draft').with({ fragment: comment.file }),
+				label: path, range: new Range(comment.line, 1, comment.endLine ?? comment.line, 1),
+				messages: [{ id: comment.id, body: comment.text, authorName: group.title }],
+				reveal: () => this.openNote(comparison, comment, group.history),
+			};
+		})));
 		const document = this.element.ownerDocument;
 		const focused = document.activeElement?.getAttribute('data-review-note');
 		this.noteListeners.clear();
@@ -377,6 +403,7 @@ export class ReviewComparisonWidget extends Disposable {
 		}));
 		composer.value = text;
 		const saveButton = button(document, localize('sessions.codeReview.save', 'Save Draft'), 'secondary');
+		saveButton.dataset.commentSubmit = '';
 		const actions = h(document, 'div', { className: 'ash-session-code-review-actions' }, saveButton);
 		body.append(actions);
 		const update = () => { saveButton.disabled = !composer.value.trim() || !comparison.isCurrent(); };

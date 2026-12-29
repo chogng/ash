@@ -159,6 +159,7 @@ export class ArtifactComments extends ResourceComments {
 	override layout(): void {
 		if (this.isReviewing) this.updateSurface(this.editor.surface());
 		super.layout();
+		if (this.visible) this.refreshComments();
 	}
 
 	setVisible(visible: boolean): void {

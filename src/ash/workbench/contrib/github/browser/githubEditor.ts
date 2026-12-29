@@ -15,6 +15,8 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { ICommentService, type CommentSource, type CommentThread } from '../../comments/common/commentService.js';
+import { Range } from '../../../../editor/common/core/range.js';
 import { URI } from '../../../../base/common/uri.js';
 import { WorkerBasedDiffProviderFactoryService } from '../../../../editor/browser/widget/diffEditor/diffProviderFactoryService.js';
 import { DiffEditorWidget } from '../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
@@ -35,7 +37,7 @@ import { readLocalRepositories } from '../../../services/github/common/localRepo
 import { IWorkingCopyFileService } from '../../../services/workingCopy/common/workingCopyFileService.js';
 import { createEditorOpenError, type IResourceEditorInput, type IEditorPane } from '../../../common/editor.js';
 import { ITextModelResourceService } from '../../../services/textmodelResolver/common/textModelResourceService.js';
-import type { ICommentThreadEditorWidgetOptions } from '../../comments/browser/commentThreadEditorWidget.js';
+import { bindCommentSubmit, type ICommentThreadEditorWidgetOptions } from '../../comments/browser/commentThreadEditorWidget.js';
 import { DiffCommentThreadWidget } from '../../comments/browser/diffCommentThreadWidget.js';
 import { IGitHubReviewModel, isReviewLine, type GitHubComposeDraft } from './githubReviewModel.js';
 
@@ -116,6 +118,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 	private readonly draftResources = this._register(new DisposableStore());
 	private readonly replies = new Map<string, string>();
 	private readonly commentInputs = new Map<string, string>();
+	private readonly comments?: CommentSource;
 	private commentScope: string | undefined;
 	private accountEpoch = 0;
 
@@ -135,7 +138,11 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
-	) { super(githubEditorId, themeService, storageService); }
+	) {
+		super(githubEditorId, themeService, storageService);
+		const service = instantiation.getOptional(ICommentService);
+		if (service) this.comments = this._register(service.registerSource('GitHub'));
+	}
 
 	public override create(parent: HTMLElement): void {
 		this.root = h(parent.ownerDocument, 'div'); this.root.className = 'ash-github-editor'; parent.append(this.root);
@@ -250,7 +257,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			this.render();
 		} finally { signal.removeEventListener('abort', cancel); }
 	}
-	public override clearInput(): void { this.diffCancellation.dispose(true); this.diffSession.clear(); this.diffIdentity = undefined; }
+	public override clearInput(): void { this.comments?.update([]); this.diffCancellation.dispose(true); this.diffSession.clear(); this.diffIdentity = undefined; }
 	public override layout(dimension: IDimension): void { this.root.style.width = `${dimension.width}px`; this.root.style.height = `${dimension.height}px`; this.root.classList.toggle('compact', dimension.width < 800); }
 	public override focus(): void { if (this.model.mode === 'notifications') { this.notificationFilter.focus(); } else { this.owner.focus(); } }
 	public override getControl(): HTMLElement { return this.root; }
@@ -269,6 +276,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			this.commentInputs.clear();
 			this.replies.clear();
 		}
+		this.publishComments();
 		if (model.accountEpoch !== this.accountEpoch) {
 			this.accountEpoch = model.accountEpoch; this.form.hidden = true; this.formBody.value = ''; this.issueReply.value = '';
 			for (const input of [this.formTitle, this.formHead, this.formBase, this.formLabels, this.formAssignees]) { input.value = ''; }
@@ -443,6 +451,43 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 		this.updateDiffComments();
 	}
 
+	private publishComments(): void {
+		if (!this.comments) return;
+		const scope = this.commentScope;
+		const model = this.model;
+		if (!scope || model.mode !== 'pullRequests') return this.comments.update([]);
+		const resource = (path: string) => URI.from({ scheme: 'ash-github', path: '/' + path, query: scope });
+		const threads: CommentThread[] = model.threads.map(thread => ({
+			id: thread.id, resource: resource(thread.path), label: thread.path,
+			range: this.hasThreadAnchor(thread) ? new Range(thread.line, 1, thread.line, 1) : undefined,
+			resolved: thread.resolved, canReply: true,
+			messages: thread.comments.comments.map(comment => ({ id: String(comment.id), authorName: comment.author ?? undefined, body: comment.body })),
+			reveal: async focusReply => {
+				if (scope !== this.commentScope) return;
+				if (this.hasThreadAnchor(thread)) await this.revealThread(thread, focusReply);
+				else {
+					const row = Array.from(this.discussions.querySelectorAll<HTMLElement>('[data-thread-id]')).find(item => item.dataset.threadId === thread.id);
+					row?.scrollIntoView({ block: 'nearest' });
+					if (focusReply) row?.querySelector<HTMLElement>('[data-review-reply]')?.focus();
+				}
+			},
+		}));
+		if (!model.staleDraft) model.draft?.comments.forEach((comment, index) => {
+			threads.push({
+				id: 'draft:' + index, resource: resource(comment.path), label: comment.path,
+				range: new Range(comment.line, 1, comment.line, 1),
+				messages: [{ id: String(index), body: comment.body }],
+				reveal: async () => {
+					if (scope !== this.commentScope) return;
+					this.files.value = comment.path;
+					await this.openFile();
+					if (scope === this.commentScope) this.diffComments?.threads.get(comment.side)?.show(comment.line);
+				},
+			});
+		});
+		this.comments.update(threads);
+	}
+
 	private renderThread(thread: GitHubReviewThread, parent: HTMLElement = this.discussions, resources = this.threadResources): void {
 		const inline = parent !== this.discussions;
 		const row = this.element(parent, 'github-thread'); row.dataset.threadId = thread.id;
@@ -474,15 +519,17 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 		reply.value = this.replies.get(thread.id) ?? '';
 		reply.enabled = !this.model.busy && !this.model.submissionUncertain;
 		resources.add(reply.onDidChange(value => this.setReplyText(thread.id, value)));
+		const sendReply = this.action(`reply-${thread.id}`, localize('github.editor.sendReply', 'Send reply'), !this.model.busy && !this.model.submissionUncertain, async () => {
+			if (this.model.busy || this.model.submissionUncertain || !reply.value.trim()) { return; }
+			const scope = this.commentScope;
+			await this.model.reply(thread, reply.value);
+			if (!this.model.error && scope === this.commentScope) this.setReplyText(thread.id, '');
+		});
+		if (inline) bindCommentSubmit(reply.inputElement, () => { void sendReply.run(); });
 		const actions = this.toolbar(row, localize('github.editor.threadActions', 'Discussion actions'), resources, inline);
 		actions.setActions([
 			...(!inline && this.hasThreadAnchor(thread) ? [this.action(`showThread-${thread.id}`, localize('github.editor.showThreadInDiff', 'Show discussion in diff'), !this.model.busy, () => this.revealThread(thread))] : []),
-			this.action(`reply-${thread.id}`, localize('github.editor.sendReply', 'Send reply'), !this.model.busy && !this.model.submissionUncertain, async () => {
-				if (this.model.busy || this.model.submissionUncertain || !reply.value.trim()) { return; }
-				const scope = this.commentScope;
-				await this.model.reply(thread, reply.value);
-				if (!this.model.error && scope === this.commentScope) this.setReplyText(thread.id, '');
-			}),
+			sendReply,
 			this.action(`resolve-${thread.id}`, thread.resolved ? localize('github.editor.unresolve', 'Reopen discussion') : localize('github.editor.resolve', 'Resolve discussion'), thread.canResolve && !this.model.busy && !this.model.submissionUncertain, () => {
 				if (!this.model.busy && !this.model.submissionUncertain) { return this.model.resolve(thread, thread.resolved ? GitHubReviewThreadState.Unresolved : GitHubReviewThreadState.Resolved); }
 			}),
@@ -556,6 +603,8 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 				const otherSide = original ? GitHubDiffSide.Right : GitHubDiffSide.Left;
 				const options: ICommentThreadEditorWidgetOptions = {
 					canAdd: line => !!diff.diff && this.canAddLineComment(file, side, line),
+					resolved: line => !this.model.draft?.comments.some(comment => comment.path === file.filename && comment.side === side && comment.line === line)
+						&& !this.model.threads.some(thread => thread.side === side && thread.line === line && this.matchesThreadFile(thread, file) && !thread.resolved),
 					render: (line, parent, content) => this.renderLineComments(file, side, line, parent, content),
 					onOpen: line => {
 						threads.get(otherSide)?.close();
@@ -655,20 +704,22 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			if (value) this.commentInputs.set(key, value);
 			else this.commentInputs.delete(key);
 		}));
+		const saveComment = this.action('saveInlineComment', localize('github.editor.addLineComment', 'Add line comment to review'), canAdd, () => {
+			const body = composer.value;
+			if (!body.trim()) { composer.focus(); return; }
+			this.commentInputs.delete(key);
+			try { this.model.addComment({ path: file.filename, line, side, body }); }
+			catch (error) { this.commentInputs.set(key, body); throw error; }
+			this.diffComments?.threads.get(side)?.show(line, true);
+		});
+		bindCommentSubmit(composer.inputElement, () => { void saveComment.run(); });
 		this.toolbar(parent, localize('github.editor.inlineActions', 'Line comment actions'), resources, true).setActions([
-			this.action('saveInlineComment', localize('github.editor.addLineComment', 'Add line comment to review'), canAdd, () => {
-				const body = composer.value;
-				if (!body.trim()) { composer.focus(); return; }
-				this.commentInputs.delete(key);
-				try { this.model.addComment({ path: file.filename, line, side, body }); }
-				catch (error) { this.commentInputs.set(key, body); throw error; }
-				this.diffComments?.threads.get(side)?.show(line, true);
-			}),
+			saveComment,
 		]);
 		return composer.inputElement;
 	}
 
-	private async revealThread(thread: GitHubReviewThread): Promise<void> {
+	private async revealThread(thread: GitHubReviewThread, focusReply = false): Promise<void> {
 		const selection = this.selection();
 		const scope = this.commentScope;
 		let file = this.model.files.find(candidate => this.matchesThreadFile(thread, candidate));
@@ -693,6 +744,10 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			return;
 		}
 		this.diffContainer.scrollIntoView({ block: 'nearest' });
+		if (focusReply) {
+			const replies = this.diffContainer.querySelectorAll<HTMLElement>('[data-review-reply]');
+			Array.from(replies).find(input => input.dataset.reviewReply === current.id)?.focus();
+		}
 	}
 
 	private showUnavailableThread(): void {

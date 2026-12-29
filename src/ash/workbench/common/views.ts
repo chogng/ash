@@ -224,6 +224,7 @@ export const WorkbenchViewContainerId = Object.freeze({
 	SourceControl: 'ash.git',
 	Problems: 'ash.panel.problems',
 	Output: 'ash.panel.output',
+	Comments: 'ash.panel.comments',
 	BulkEdit: 'ash.panel.bulkEdit',
 	DebugConsole: 'ash.panel.debugConsole',
 	Terminal: 'ash.panel.terminal',

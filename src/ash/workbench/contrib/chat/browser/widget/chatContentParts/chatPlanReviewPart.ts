@@ -3,10 +3,12 @@ import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
+import { Range } from '../../../../../../editor/common/core/range.js';
 import { localize } from '../../../../../../nls.js';
 import type { AgentInteractionDecision, RequestUserInput } from '../../../../../../platform/agentHost/common/agent.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
+import { ICommentService } from '../../../../comments/common/commentService.js';
 import { IAgentEditorCommentsBridge, type IAgentEditorComment } from '../../../../../services/agentEditorComments/common/agentEditorComments.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
 import { isChatQuestionAnswerValid } from '../../../common/model/chatQuestionValidation.js';
@@ -96,7 +98,15 @@ export class ChatPlanReviewPart extends Disposable {
 				className: 'ash-chat-secondary-button',
 				properties: { type: 'button' },
 			});
+			const service = instantiation.getOptional(ICommentService);
+			const source = service && this._register(service.registerSource(title));
 			const update = () => {
+				source?.update([...draft.comments.values()].map(comment => ({
+					id: comment.id, resource: draft.resource, range: comment.range, label: title, messages: [comment],
+					reveal: async () => {
+						await editors.openEditor({ resource: draft.resource, label: title, initialText: draft.markdown, readOnly: true, languageId: 'markdown' }, { pinned: true, selection: Range.lift(comment.range) });
+					},
+				})));
 				open.textContent = draft.comments.size
 					? localize('chat.planReview.openEditorWithComments', 'Open plan in editor (Comments: {0})', draft.comments.size)
 					: localize('chat.planReview.openEditor', 'Open plan in editor');

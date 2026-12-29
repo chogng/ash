@@ -46,6 +46,26 @@ suite('CodeReviewService', () => {
 		assert.equal(forks, 1);
 	});
 
+	test('updates only the matching selection when two review drafts end on the same line', () => {
+		const dom = new JSDOM('', { url: 'https://ash.test' });
+		using browser = { [Symbol.dispose]: () => dom.window.close() };
+		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'code-review', flushInterval: 0 });
+		using services = new InstantiationService();
+		services.registerInstance(IStorageService, storage);
+		services.registerInstance(IAgentThreadService, {} as IAgentThreadService);
+		services.registerInstance(IChatService, {} as IChatService);
+		services.registerInstance(ISessionsManagementService, {} as ISessionsManagementService);
+		using reviews = services.createInstance(CodeReviewService);
+		const target = { sessionId: 'session', threadId: 'source' };
+		const file = { key: 'source', path: 'a.ts', before: '', after: 'one\ntwo\nthree' };
+		reviews.save(target, file, { side: 'modified', line: 1, endLine: 3 }, 'all');
+		reviews.save(target, file, { side: 'modified', line: 2, endLine: 3 }, 'last two');
+		const original = reviews.draft(target).comments;
+		assert.equal(original.length, 2);
+		reviews.save(target, file, { side: 'modified', line: 1, endLine: 3 }, 'updated');
+		assert.deepEqual(reviews.draft(target).comments, [{ ...original[0], text: 'updated' }, original[1]]);
+	});
+
 	test('retains an older Last Turn draft until its repository identities can be resolved', async () => {
 		const dom = new JSDOM('', { url: 'https://ash.test' });
 		using browser = { [Symbol.dispose]: () => dom.window.close() };

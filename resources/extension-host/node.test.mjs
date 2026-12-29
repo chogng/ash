@@ -1595,6 +1595,112 @@ exports.activate = context => {
 	await h.request('shutdown').result;
 });
 
+test('Comment controllers publish threads, preserve reaction identity, handle replies and retire', async t => {
+	const calls = [];
+	const h = await host(t, `
+const ash = require('@ash/sdk');
+exports.activate = context => {
+ const controller = ash.comments.createCommentController('review', 'Review');
+ controller.options = { prompt: 'Write feedback', placeHolder: 'Reply here' };
+ const reaction = { label: 'like', count: 0, authorHasReacted: false };
+ const message = { body: new ash.MarkdownString('Hello'), author: { name: 'A' }, reactions: [reaction], mode: ash.CommentMode.Preview };
+ const thread = controller.createCommentThread(ash.Uri.file('/a.ts'), new ash.Range(0, 1, 2, 3), [message]);
+ controller.reactionHandler = (item, clicked) => {
+  if (item !== message || clicked !== reaction) throw new Error('Lost identity');
+  reaction.count++; reaction.authorHasReacted = true;
+ };
+ controller.submitHandler = reply => {
+  reply.thread.comments = [...reply.thread.comments, { body: reply.text, author: { name: 'B' }, mode: ash.CommentMode.Preview }];
+ };
+ context.subscriptions.push(controller, ash.commands.register('test.node', () => { thread.state = ash.CommentThreadState.Resolved; }),
+  ash.commands.register('test.second', () => controller.dispose()));
+};`, 'extension.cjs', ['command', 'dataChannel'], frame => {
+		calls.push(frame.operation);
+		return { result: 'value', value: null };
+	}, { manifest: { contributes: { commands: [{ command: 'test.node', title: 'Resolve' }, { command: 'test.second', title: 'Dispose' }] } } });
+	const registration = h.registrations.find(item => item.channelId === 'comments.v1');
+	assert.ok(registration);
+	const invoke = async data => {
+		const response = await h.request('invoke', { extensionId: 'test.node', registrationId: registration.registrationId, operation: 'receiveData', payload: { data }, deadlineUnixMillis: Date.now() + 5000 }).result;
+		assert.equal(response.status, 'success', JSON.stringify(response));
+		return response.body.body.payload;
+	};
+	const snapshot = await invoke({ action: 'describe' });
+	assert.equal(snapshot.placeHolder, 'Reply here');
+	assert.equal(snapshot.prompt, 'Write feedback');
+	const [thread] = snapshot.threads;
+	assert.equal(thread.messages[0].markdown, true);
+	assert.deepEqual(thread.range, { startLineNumber: 1, startColumn: 2, endLineNumber: 3, endColumn: 4 });
+	assert.equal(thread.messages[0].body, 'Hello');
+	const reacted = await invoke({ action: 'react', thread: thread.id, message: thread.messages[0].id, label: 'like' });
+	assert.equal(reacted.threads[0].messages[0].reactions[0].count, 1);
+	const replied = await invoke({ action: 'submit', thread: thread.id, body: 'Feedback' });
+	assert.equal(replied.threads[0].messages[1].body, 'Feedback');
+	await h.invoke('test.node', []).result;
+	assert.equal(calls.at(-1).payload.method, 'commentsChanged');
+	assert.equal(calls.at(-1).payload.snapshot.threads[0].resolved, true);
+	await h.invoke('test.second', []).result;
+	assert.deepEqual((await h.registrationEvent(1)).commentProviders, []);
+	await h.request('shutdown').result;
+});
+
+test('Comment menus pass live objects, enforce reply permissions and discard failed templates', async t => {
+	const h = await host(t, `
+const v = require('@ash/sdk');
+exports.activate = context => {
+ const c = v.comments.createCommentController('review', 'Review');
+ c.commentingRangeProvider = { provideCommentingRanges(doc, token) {
+  if (token.isCancellationRequested || doc.getText() !== 'line') throw Error('Missing document or token');
+  return { enableFileComments: true, ranges: [new v.Range(0, 0, 0, 4)] };
+ } };
+ const item = { body: new v.MarkdownString('Initial'), mode: v.CommentMode.Editing, author: { name: 'Ada' } };
+ const thread = c.createCommentThread(v.Uri.file('/a.ts'), new v.Range(0, 0, 0, 4), [item]);
+ thread.canReply = { name: 'Reviewer' };
+ context.subscriptions.push(c, v.commands.register('test.node', arg => {
+  if (arg === item && arg.body instanceof v.MarkdownString) {
+   if (arg.body.value !== 'Edit') throw Error('Missing edited text');
+   arg.mode = v.CommentMode.Preview;
+   thread.comments = [item];
+  } else if (arg === thread) thread.canReply = false;
+  else if (arg.thread === thread) thread.comments = [...thread.comments, { body: arg.text, mode: v.CommentMode.Preview, author: thread.canReply }];
+  else throw Error('Rejected new thread');
+ }));
+};`, 'extension.cjs', ['command', 'dataChannel'], frame => frame.operation.operation === 'readDocument'
+		? { result: 'document', document: { uri: frame.operation.uri, version: 1, languageId: 'typescript', text: 'line' } }
+		: { result: 'value', value: null }, {
+		manifest: {
+			contributes: {
+				commands: [{ command: 'test.node', title: 'Review' }], menus: { 'comments/commentThread/context': [{ command: 'test.node' }] },
+			}
+		}
+	});
+	const { registrationId } = h.registrations.find(item => item.channelId === 'comments.v1');
+	const query = async data => {
+		const response = await h.request('invoke', { extensionId: 'test.node', registrationId, operation: 'receiveData', payload: { data }, deadlineUnixMillis: Date.now() + 5000 }).result;
+		assert.equal(response.status, 'success', JSON.stringify(response));
+		return response.body.body.payload;
+	};
+	const snapshot = () => query({ action: 'describe' });
+	const [thread] = (await snapshot()).threads;
+	assert.equal(thread.replyAuthor, 'Reviewer');
+	assert.equal(thread.messages[0].editing, true);
+	assert.deepEqual(await query({ action: 'ranges', resource: thread.uri }), { fileComments: true, ranges: [thread.range] });
+	const menu = async ref => (await h.invoke('test.node', [{ $ashComment: { registrationId, controllerId: 'review', threadId: thread.id, ...ref } }]).result).status;
+	assert.equal(await menu({ registrationId: 'retired' }), 'failure');
+	assert.equal(await menu({ messageId: 'stale' }), 'failure');
+	assert.equal(await menu({ messageId: thread.messages[0].id, text: 'Edit' }), 'success');
+	assert.equal(await menu({ text: 'Reply' }), 'success');
+	assert.equal(await menu({}), 'success');
+	assert.equal(await menu({ text: 'Blocked' }), 'failure');
+	assert.equal(await menu({ threadId: undefined, resource: thread.uri, text: 'Rejected' }), 'failure');
+	const { threads } = await snapshot();
+	assert.equal(threads.length, 1);
+	assert.equal(threads[0].messages[0].editing, false);
+	assert.equal(threads[0].messages[0].markdown, true);
+	assert.deepEqual(threads[0].messages.map(m => m.body), ['Edit', 'Reply']);
+	await h.request('shutdown').result;
+});
+
 test('Chat context SDK resolves explicit and resource items, refreshes workspace values and retires registrations', async t => {
 	const calls = [];
 	const h = await host(t, `

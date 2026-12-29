@@ -76,6 +76,7 @@ import '../workbench/contrib/github/browser/githubLinkPresentation.contribution.
 import '../workbench/contrib/comments/browser/comments.contribution.js';
 import '../workbench/contrib/github/browser/github.contribution.js';
 import '../workbench/contrib/bulkEdit/browser/bulkEditService.js';
+import './contrib/comments/browser/comments.contribution.js';
 import { registerBulkEditView } from '../workbench/contrib/bulkEdit/browser/preview/bulkEdit.contribution.js';
 import '../workbench/contrib/trace/browser/trace.contribution.js';
 import { registerOutputView } from '../workbench/contrib/output/browser/output.contribution.js';

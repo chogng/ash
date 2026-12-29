@@ -979,6 +979,143 @@ export function createApi(configuration, initialization, loadPackageLocalization
 		return registration;
 	}
 
+	const commentControllers = new Map();
+	let commentRegistration = 0;
+	function createCommentController(id, label) {
+		if (!dataChannelAdmitted) throw new Error('Comments require the admitted dataChannel capability');
+		if (typeof id !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(id) || commentControllers.has(id)
+			|| typeof label !== 'string' || !label.trim() || label.length > 256) throw new TypeError('Invalid or duplicate comment controller');
+		const registrationId = 'comments.' + (++commentRegistration);
+		const threads = new Map();
+		const messages = new WeakMap();
+		let nextId = 0;
+		let revision = 0;
+		let active = true;
+		let loading = true;
+		let scheduled = false;
+		const encode = range => range && ({
+			startLineNumber: range.start.line + 1, startColumn: range.start.character + 1,
+			endLineNumber: range.end.line + 1, endColumn: range.end.character + 1,
+		});
+		// Uri.fsPath lowercases Windows drive letters. Keep the workspace's spelling for
+		// file service routing without changing the extension's original URI objects.
+		const resourceUri = uri => {
+			if (uri.scheme !== 'file' || configuration.pathSeparator !== '\\') return uri.toString();
+			const root = workspaceFolder(uri)?.uri.path;
+			return root && !uri.path.startsWith(root) ? uri.with({ path: root + uri.path.slice(root.length) }).toString() : uri.toString();
+		};
+		const iconUri = value => value instanceof Uri ? resourceUri(value) : typeof value === 'string' && value ? resourceUri(Uri.file(value)) : undefined;
+		const messageId = message => {
+			if (!messages.has(message)) messages.set(message, String(++nextId));
+			return messages.get(message);
+		};
+		const snapshot = () => ({
+			revision, id, label, prompt: controller.options?.prompt, placeHolder: controller.options?.placeHolder,
+			ranges: !!controller.commentingRangeProvider, submit: !!controller.submitHandler, react: !!controller.reactionHandler,
+			threads: [...threads].map(([key, thread]) => ({
+				id: key, uri: resourceUri(thread.uri), range: encode(thread.range), label: thread.label, contextValue: thread.contextValue,
+				expanded: thread.collapsibleState === 1, resolved: thread.state === 1, canReply: thread.canReply !== false,
+				replyAuthor: typeof thread.canReply === 'object' ? thread.canReply?.name : undefined,
+				replyIcon: iconUri(thread.canReply?.iconPath),
+				messages: thread.comments.map(message => ({
+					id: messageId(message), body: typeof message.body === 'string' ? message.body : message.body.value,
+					authorName: message.author.name, authorIcon: iconUri(message.author.iconPath), createdAt: message.timestamp?.getTime(), markdown: typeof message.body !== 'string',
+					label: message.label, contextValue: message.contextValue, editing: message.mode === 0,
+					reactions: message.reactions?.map(({ label, count, authorHasReacted, iconPath }) => ({ label, count, authorHasReacted, icon: iconUri(iconPath) })),
+				})),
+			})),
+		});
+		const changed = () => {
+			revision++;
+			if (loading || !active || scheduled) return;
+			scheduled = true;
+			void Promise.resolve().then(() => {
+				scheduled = false;
+				if (active) return request({ operation: 'editorOperation', payload: { method: 'commentsChanged', registrationId, snapshot: snapshot() } }, 'value');
+			}).catch(() => { /* A retired host cannot publish new comments. */ });
+		};
+		const observable = (target, values) => {
+			for (const name of Object.keys(values)) Object.defineProperty(target, name, {
+				enumerable: true, get: () => values[name], set(value) { values[name] = value; changed(); },
+			});
+			return Object.freeze(target);
+		};
+		const controller = observable({
+			id, label,
+			createCommentThread(uri, range, comments) {
+				if (!active || !(uri instanceof Uri) || range !== undefined && !(range instanceof Range) || !Array.isArray(comments)) throw new TypeError('Invalid comment thread');
+				const key = String(++nextId);
+				const thread = observable({ uri, dispose() { if (threads.delete(key)) changed(); } },
+					{ range, comments, canReply: true, collapsibleState: 0, contextValue: undefined, label: undefined, state: undefined });
+				threads.set(key, thread);
+				changed();
+				return thread;
+			},
+			dispose() {
+				if (!active) return;
+				active = false;
+				commentControllers.delete(id);
+				threads.clear();
+				handle.dispose();
+			},
+		}, { options: undefined, commentingRangeProvider: undefined, reactionHandler: undefined, submitHandler: undefined });
+		const handle = ashRuntime.registerContribution({ kind: 'dataChannel', registrationId, channelId: 'comments.v1' }, 'receiveData', (call, payload) => invoke(async () => {
+			const data = payload?.data;
+			if (!active || !data) throw new TypeError('Invalid comment request');
+			if (data.action === 'describe') { loading = false; return snapshot(); }
+			if (data.action === 'ranges') {
+				if (!controller.commentingRangeProvider) return { ranges: [], fileComments: false };
+				const doc = documents.get(data.resource)?.value ?? await api.workspace.openTextDocument(Uri.parse(data.resource));
+				const response = await controller.commentingRangeProvider.provideCommentingRanges(doc, call.cancellationToken);
+				return { ranges: (Array.isArray(response) ? response : response?.ranges ?? []).map(encode), fileComments: (response?.enableFileComments ?? response?.fileComments) === true };
+			}
+			const thread = threads.get(data.thread);
+			if (data.action === 'react' && thread && controller.reactionHandler) {
+				const message = thread.comments.find(m => messageId(m) === data.message);
+				const reaction = message?.reactions?.find(r => r.label === data.label);
+				if (!reaction) throw new TypeError('Unknown comment reaction');
+				await controller.reactionHandler(message, reaction);
+				changed();
+				return snapshot();
+			}
+			if (data.action === 'submit' && controller.submitHandler && typeof data.body === 'string' && data.body.trim()) {
+				if (data.thread && (!thread || !thread.canReply)) throw new TypeError('This discussion is unavailable for replies');
+				const range = data.range;
+				const target = thread ?? controller.createCommentThread(Uri.parse(data.resource),
+					range && new Range(range.startLineNumber - 1, range.startColumn - 1, range.endLineNumber - 1, range.endColumn - 1), []);
+				try { await controller.submitHandler({ thread: target, text: data.body }); }
+				catch (error) { if (!thread && !target.comments.length) target.dispose(); throw error; }
+				return snapshot();
+			}
+			throw new TypeError('Unsupported comment action');
+		}));
+		// Menu callbacks receive the original live objects owned by this controller.
+		commentControllers.set(id, {
+			controller, registrationId,
+			resolve(value) {
+				const thread = threads.get(value.threadId);
+				if (value.threadId !== undefined && !thread) throw new Error('Comment thread is no longer available');
+				if (value.messageId !== undefined) {
+					const item = thread?.comments.find(message => messageId(message) === value.messageId);
+					if (!item) throw new Error('Comment is no longer available');
+					if (typeof value.text === 'string') {
+						item.body = typeof item.body === 'string' ? value.text : new api.MarkdownString(value.text);
+					}
+					return item;
+				}
+				if (typeof value.text !== 'string') return thread ?? controller;
+				if (thread?.canReply === false) throw new Error('This discussion is unavailable for replies');
+				const range = value.range;
+				return {
+					thread: thread ?? controller.createCommentThread(Uri.parse(value.resource),
+						range && new Range(range.startLineNumber - 1, range.startColumn - 1, range.endLineNumber - 1, range.endColumn - 1), []),
+					text: value.text,
+				};
+			},
+		});
+		return controller;
+	}
+
 	function registerChatContextProvider(kind, id, provider, selector) {
 		if (!dataChannelAdmitted) throw new Error('Chat context providers require the admitted dataChannel capability');
 		if (typeof id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(id) || !provider || typeof provider[kind === 'workspace' ? 'provideWorkspaceChatContext' : 'provideChatContext'] !== 'function') throw new TypeError('Invalid chat context provider');
@@ -2334,10 +2471,27 @@ export function createApi(configuration, initialization, loadPackageLocalization
 					const editor = payload.activeEditor;
 					editorContexts.set(globalThis.__ashInvocation(false), editor);
 					activeEditor = editor ? { document: { uri: Uri.from(editor.resource) }, viewColumn: undefined } : undefined;
+					const [first, ...rest] = payload.arguments ?? [];
+					const ref = first?.$ashComment;
+					if (ref && menus.some(({ menu }) => menu.startsWith('comments/') || menu.startsWith('commentsView/'))) {
+						const handle = commentControllers.get(ref.controllerId);
+						if (!handle || handle.registrationId !== ref.registrationId) throw new Error('Comment controller is no longer available');
+						const argument = handle.resolve(ref);
+						const failed = error => {
+							if (!ref.threadId && argument.thread && !argument.thread.comments.length) argument.thread.dispose();
+							throw error;
+						};
+						try { return Promise.resolve(callback.call(thisArg, argument, ...rest)).catch(failed); }
+						catch (error) { return failed(error); }
+					}
 					return callback.apply(thisArg, payload.arguments);
 				}));
 			},
 		}),
+		CommentThreadCollapsibleState: Object.freeze({ Collapsed: 0, Expanded: 1 }),
+		CommentMode: Object.freeze({ Editing: 0, Preview: 1 }),
+		CommentThreadState: Object.freeze({ Unresolved: 0, Resolved: 1 }),
+		comments: contract('comments', { createCommentController }),
 		chat: contract('chat', {
 			registerSessionProvider,
 			registerChatWorkspaceContextProvider: (id, provider) => registerChatContextProvider('workspace', id, provider),

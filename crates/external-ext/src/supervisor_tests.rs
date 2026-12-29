@@ -166,6 +166,7 @@ impl ExtensionHostProcess for TestProcess {
                         revision: 1,
                         terminal_providers: vec![],
                         canvas_providers: vec![],
+                        comment_providers: vec![],
                         chat_context_providers: vec![],
                         retired_mod_registrations: vec![],
                         chat_session_providers: vec![],
@@ -185,6 +186,7 @@ impl ExtensionHostProcess for TestProcess {
                             revision: 2,
                             terminal_providers: vec![],
                             canvas_providers: vec![],
+                            comment_providers: vec![],
                             chat_context_providers: vec![],
                             retired_mod_registrations: vec![],
                             chat_session_providers: vec![],
@@ -800,6 +802,7 @@ async fn dynamic_speech_registry_is_admitted_ordered_and_fenced_to_its_activatio
         speech_providers,
         terminal_providers: vec![],
         canvas_providers: vec![],
+        comment_providers: vec![],
         chat_context_providers: vec![],
         retired_mod_registrations: vec![],
         chat_session_providers: vec![],
@@ -891,6 +894,7 @@ async fn starting_speech_updates_keep_the_observed_generation_after_the_activate
             revision: 3,
             terminal_providers: vec![],
             canvas_providers: vec![],
+            comment_providers: vec![],
             chat_context_providers: vec![],
             retired_mod_registrations: vec![],
             chat_session_providers: vec![],
@@ -945,6 +949,7 @@ async fn process_registration_callback_does_not_retain_its_supervisor() {
         revision: 99,
         terminal_providers: vec![],
         canvas_providers: vec![],
+        comment_providers: vec![],
         chat_context_providers: vec![],
         retired_mod_registrations: vec![],
         chat_session_providers: vec![],
@@ -1011,6 +1016,7 @@ async fn dynamic_terminal_providers_revoke_pending_calls_and_keep_activation_aut
         speech_providers: vec![],
         terminal_providers,
         canvas_providers: vec![],
+        comment_providers: vec![],
         chat_context_providers: vec![],
         retired_mod_registrations: vec![],
         chat_session_providers: vec![],
@@ -1095,7 +1101,12 @@ async fn mod_disposal_only_withdraws_an_active_mod_from_the_current_incarnation(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dynamic_data_channel_registrations_retire_without_reviving_old_callback_handles() {
-    for channel in ["canvas.provider.v1", "chat.context.v1", "chat.sessions.v1"] {
+    for channel in [
+        "canvas.provider.v1",
+        "chat.context.v1",
+        "chat.sessions.v1",
+        "comments.v1",
+    ] {
         let launcher = Arc::new(TestLauncher::default());
         let host = supervisor_with_capabilities(
             launcher.clone(),
@@ -1127,6 +1138,11 @@ async fn dynamic_data_channel_registrations_retire_without_reviving_old_callback
                 tree_providers: vec![],
                 terminal_providers: vec![],
                 canvas_providers: if channel == "canvas.provider.v1" {
+                    providers.clone()
+                } else {
+                    vec![]
+                },
+                comment_providers: if channel == "comments.v1" {
                     providers.clone()
                 } else {
                     vec![]

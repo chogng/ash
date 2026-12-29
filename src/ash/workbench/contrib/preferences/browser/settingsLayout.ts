@@ -6,7 +6,7 @@ import { SESSION_DESKTOP_ENABLED_SETTING } from '../../../services/sessions/comm
 import { BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { BrowserDownloadAskSetting, BrowserDownloadDirectorySetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { BrowserNewTabPlacementSettingId } from '../../browserView/common/browserView.js';
-import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../comments/common/commentsConfiguration.js';
+import { commentSettings } from '../../comments/common/commentsConfiguration.js';
 import type { IConfiguredSetting, ISetting, ISettingsGroup, SettingsPresentation } from '../../../services/preferences/common/preferences.js';
 import { localize } from '../../../../nls.js';
 import { getSettingsGroups, type SettingsTreeGroup, type SettingsTreeNode } from './settingsTreeModels.js';
@@ -905,7 +905,7 @@ export const SettingsNavigation = [
 						id: 'review-comments',
 						label: localize({ bundle: 'ash.settings', key: 'github.reviewComments.label' }, 'Review comments'),
 						description: '',
-						settings: [COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING],
+						settings: [...commentSettings],
 					},
 				],
 			},

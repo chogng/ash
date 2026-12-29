@@ -1,0 +1,90 @@
+import { expect } from '@playwright/test';
+import { suite, test } from 'mocha';
+import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+
+suite('Workspace comments', () => {
+	const browser = useBrowserTests();
+
+	test('creates a selection discussion, replies, reacts, filters, resolves and reopens it', async () => {
+		const { page } = browser;
+		await page.goto('/chatEditing.html?editor&workspaceComments');
+		const list = page.locator('.ash-comments-list');
+		await expect(list).toHaveText('No comments.');
+		await page.evaluate(() => window.ashComments.add());
+		const composer = page.getByRole('textbox', { name: 'Add comment' });
+		await expect(composer).toBeFocused();
+		await composer.fill('Check the range');
+		await composer.press('ControlOrMeta+Enter');
+		await expect(list).toContainText('Check the range');
+		const discussion = page.locator('.ash-comment-discussion');
+		await expect(discussion).toHaveCount(1);
+		await discussion.getByRole('button', { name: '👍' }).click();
+		await expect(discussion.getByRole('button', { name: '👍' })).toHaveAttribute('aria-pressed', 'true');
+		await discussion.getByRole('textbox', { name: 'Reply' }).fill('Reviewed');
+		await discussion.getByRole('button', { name: 'Reply' }).click();
+		await expect(list).toContainText('Reviewed');
+		const filter = page.getByRole('textbox', { name: 'Filter comments by file, author or text' });
+		await filter.fill('none-match');
+		await expect(list).toHaveText('No matching comments.');
+		await filter.fill('Check the range');
+		await expect(list).toContainText('Reviewed');
+		await discussion.getByRole('button', { name: 'Resolve' }).click();
+		await expect(discussion).toHaveCount(0);
+		await page.getByRole('button', { name: 'Open comments on line 1' }).click();
+		await discussion.getByRole('button', { name: 'Reopen' }).click();
+		await expect(list).toContainText('Unresolved');
+		await page.evaluate(() => window.ashComments.visible(false));
+		await expect(page.locator('.ash-review-glyph')).toHaveCount(0);
+		await expect(list).toContainText('Reviewed');
+	});
+
+	test('picks a file-level provider and restores its thread after toggling editor comments', async () => {
+		const { page } = browser;
+		await page.goto('/chatEditing.html?editor&workspaceComments&gated&provider');
+		const list = page.locator('.ash-comments-list');
+		await expect(list).toHaveText('No comments.');
+		expect(await page.evaluate(() => window.ashComments.attached())).toBe(false);
+		await page.evaluate(() => window.ashComments.enable(true));
+		await page.evaluate(() => window.ashComments.add());
+		await expect(page.getByRole('button', { name: 'Add to Review' })).toBeVisible();
+		await page.getByRole('textbox', { name: 'Add comment' }).fill('**Check** the file');
+		await page.getByRole('button', { name: 'Comment on file with Review' }).click();
+		await expect(list).toContainText('Entire file');
+		await expect(page.locator('.ash-comment-message strong')).toHaveText('Check');
+		await expect(page.getByPlaceholder('Post feedback')).toBeVisible();
+		await page.evaluate(() => window.ashComments.enable(false));
+		await expect(page.locator('.ash-review-glyph')).toHaveCount(0);
+		await expect(list).toContainText('Test reviewer');
+		await page.evaluate(() => window.ashComments.enable(true));
+		await expect(page.getByRole('button', { name: 'Open comments on line 1' })).toBeVisible();
+	});
+
+	test('keeps focus and drafts while moving and resizing a floating discussion', async () => {
+		const { page } = browser;
+		await page.goto('/chatEditing.html?editor&workspaceComments');
+		await expect(page.locator('.ash-comments-list')).toBeVisible();
+		await page.evaluate(() => window.ashComments.add());
+		const input = page.getByRole('textbox', { name: 'Add comment' });
+		await input.fill('Unsaved selection');
+		await page.evaluate(() => window.ashComments.style('floating'));
+		await expect(input).toBeFocused();
+		const card = page.locator('.ash-review-floating-panel');
+		const before = (await card.boundingBox())!;
+		const header = (await card.locator('header').boundingBox())!;
+		await page.mouse.move(header.x + 12, header.y + 8);
+		await page.mouse.down();
+		await page.mouse.move(header.x - 95, header.y + 46, { steps: 5 });
+		await page.mouse.up();
+		await expect.poll(async () => (await card.boundingBox())!.x).toBeLessThan(before.x - 60);
+		const box = (await card.boundingBox())!;
+		await page.mouse.move(box.x + box.width, box.y + box.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width + 48, box.y + box.height / 2, { steps: 5 });
+		await page.mouse.up();
+		await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(box.width + 25);
+		await input.focus();
+		await page.evaluate(() => window.ashComments.style('inline'));
+		await expect(input).toHaveValue('Unsaved selection');
+		await expect(input).toBeFocused();
+	});
+});

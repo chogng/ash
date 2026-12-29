@@ -109,9 +109,11 @@ class AgentEditorCommentsOverlayWidget extends Disposable implements IOverlayWid
 		editor.updateOptions({ glyphMargin: true });
 		this.thread = this._register(new CommentThreadEditorWidget(editor, {
 			canAdd: () => comments.acceptsComments(resource),
+			addSelection: () => this.addComment(),
+			onNavigate: delta => this.navigate(delta),
 			onOpen: () => { this.selected = undefined; },
 			render: (line, body, resources) => this.renderThread(line, body, resources),
-		}, new ReviewFloatingWidget(editor)));
+		}, new ReviewFloatingWidget(editor), instantiation));
 		editor.addOverlayWidget(this);
 		this._register(editor.onDidLayoutChange(() => toolbar.actions.relayout()));
 		this._register(observeResize(this.domNode, () => editor.layoutOverlayWidget(this)));
@@ -255,6 +257,7 @@ class AgentEditorCommentsOverlayWidget extends Disposable implements IOverlayWid
 				this.thread.show(line, true);
 			},
 		}));
+		save.element.dataset.commentSubmit = '';
 		resources.add(composer.onDidChange(value => {
 			draft.text = value;
 			this.drafts.set(line, draft);

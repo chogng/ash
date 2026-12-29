@@ -83,7 +83,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
+import { sessionCommentSettings } from '../../comments/common/comments.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -1101,7 +1101,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{
 					id: 'code-review', title: localize('sessions.settings.codeReview', 'Code Review'),
-					settings: registeredSettings.filter(setting => setting.id === COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING),
+					settings: registeredSettings.filter(setting => sessionCommentSettings.some(id => setting.id === id)),
 				},
 				{
 					id: 'github', title: localize('sessions.settings.codexCloudReview', 'Codex PR cloud review'), icon: Lxicon.global,

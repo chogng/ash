@@ -17,6 +17,7 @@ import { MainThreadTerminalService, type ExtensionTerminalProfileRegistration, t
 import { MainThreadLocalization } from './mainThreadLocalization.js';
 import { MainThreadMessageService } from './mainThreadMessageService.js';
 import { extensionMenuId } from '../../services/actions/common/menusExtensionPoint.js';
+import { MainThreadComments } from './mainThreadComments.js';
 import { MainThreadSCM } from './mainThreadSCM.js';
 import { MainThreadExtensionBackend } from './mainThreadExtensionBackend.js';
 import { MainThreadEditors } from './mainThreadEditors.js';
@@ -147,6 +148,7 @@ export class MainThreadExtensionApi extends Disposable {
 	private readonly documents: MainThreadDocuments;
 	private readonly diagnostics: MainThreadDiagnostics;
 	private readonly statusbar: MainThreadStatusBar;
+	private comments?: MainThreadComments;
 	private readonly scmApi: MainThreadSCM;
 	private readonly backendApi: MainThreadExtensionBackend;
 	private editorsApi: MainThreadEditors | undefined;
@@ -232,6 +234,11 @@ export class MainThreadExtensionApi extends Disposable {
 			case 'backendRequest': return { result: 'value', value: await this.backendApi.handle(source, operation.capability, operation.method, operation.params, 0, signal, operation.progress) };
 			case 'backendState': return { result: 'value', value: await this.backendApi.handle(source, operation.capability, undefined, {}, operation.after, signal, undefined, operation.waitForChange === true) };
 			case 'editorOperation':
+				if (operation.payload && typeof operation.payload === 'object' && 'method' in operation.payload && operation.payload.method === 'commentsChanged') {
+					if (!this.comments) throw new Error('Comment controllers are unavailable');
+					this.comments.handleChange(operation.payload, source);
+					return { result: 'value', value: null };
+				}
 				if (operation.payload && typeof operation.payload === 'object' && !Array.isArray(operation.payload) && 'method' in operation.payload
 					&& (operation.payload.method === 'chatSessionsChanged' || operation.payload.method === 'chatSessionProgress' || operation.payload.method === 'chatSessionRequest')) {
 					if (!this.chatSessions) throw new Error('Chat session providers are unavailable');
@@ -469,6 +476,9 @@ export class MainThreadExtensionApi extends Disposable {
 		if (this.instantiation.getOptional(IModSurfaceService) && (this.mods || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'mod.ui.v1')))) {
 			pending.push((this.mods ??= this._register(this.instantiation.createInstance(MainThreadMods, this.invocationTimeoutMillis))).update(snapshot));
 		}
+		if (this.comments || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'comments.v1'))) {
+			pending.push((this.comments ??= this._register(this.instantiation.createInstance(MainThreadComments, this.invocationTimeoutMillis))).update(snapshot));
+		}
 		if (this.chatContext || snapshot.extensions.some(owner => owner.registrations.some(registration => registration.kind === 'dataChannel' && registration.channelId === 'chat.context.v1'))) {
 			pending.push((this.chatContext ??= this._register(this.instantiation.createInstance(MainThreadChatContext, this.invocationTimeoutMillis))).update(snapshot));
 		}
@@ -485,6 +495,7 @@ export class MainThreadExtensionApi extends Disposable {
 		this.customEditors.clear();
 		this.imageEditors?.clear();
 		this.chatSessions?.clear();
+		this.comments?.clear();
 		this.chatContext?.clear();
 		this.mods?.clear();
 		this.canvases?.clear();
@@ -704,12 +715,15 @@ export class MainThreadExtensionApi extends Disposable {
 							throw new TypeError(`Invalid menu order for extension command '${registration.command}'`);
 						}
 						const alternate = runtime.registrations.find(candidate => candidate.kind === 'command' && candidate.command === placement.alt);
+						const when = placement.when ? ContextKeyExpr.deserialize(placement.when) : undefined;
+						// Controller ids and live menu arguments are local to an extension host.
+						const commentMenu = placement.menu.startsWith('comments/') || placement.menu.startsWith('commentsView/');
 						menus.push({
 							id: extensionMenuId(placement.menu),
 							item: {
 								command: { id: registration.command, title: registration.title, precondition: registration.enablement ? ContextKeyExpr.deserialize(registration.enablement) : undefined, icon: registration.icon ? Icon.fromId(registration.icon) : undefined },
 								alt: alternate?.kind === 'command' ? { id: alternate.command, title: alternate.title, precondition: alternate.enablement ? ContextKeyExpr.deserialize(alternate.enablement) : undefined, icon: alternate.icon ? Icon.fromId(alternate.icon) : undefined } : undefined,
-								when: placement.when ? ContextKeyExpr.deserialize(placement.when) : undefined,
+								when: commentMenu ? ContextKeyExpr.and(ContextKeyExpr.equals('commentControllerExtension', runtime.id), when) : when,
 								group,
 								order,
 							}

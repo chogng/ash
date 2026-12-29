@@ -20,6 +20,8 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { commentMaxLength, threadAuthor, type CommentAuthor, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import type { CommentTarget } from '../common/resourceComments.js';
+import { URI } from '../../../../base/common/uri.js';
+import { ICommentService, type CommentSource } from '../common/commentService.js';
 import { addCommentChatAction, type CommentChatAction } from './commentChat.js';
 
 const commentInputFocused = new RawContextKey<boolean>('resourceCommentInputFocus', false);
@@ -81,6 +83,9 @@ export type CommentHost = {
 /** A view owns the popup and unposted text. The host can supply a toolbar trigger. */
 export class ResourceComments extends Disposable {
 	private readonly popup: ContextView;
+	private readonly source?: CommentSource;
+	private readonly resourceId = generateUuid();
+	private revision?: string;
 	private readonly controls = this._register(new DisposableStore());
 	private readonly drafts = new Map<string, string>();
 	private readonly getTrigger: () => HTMLElement;
@@ -93,6 +98,8 @@ export class ResourceComments extends Disposable {
 
 	constructor(private readonly container: HTMLElement, private readonly host: CommentHost, private readonly services: ServicesAccessor) {
 		super();
+		const service = services.getOptional(ICommentService);
+		if (service) this.source = this._register(service.registerSource(localize({ bundle: 'ash.docs', key: 'comments' }, 'Comments')));
 		this.popup = this._register(new ContextView(container));
 		this._register(toDisposable(() => this.popup.hide()));
 		if (host.getTrigger) {
@@ -117,8 +124,24 @@ export class ResourceComments extends Disposable {
 	get activeId(): string | undefined { return this.current; }
 	contains(node: Node): boolean { return this.popup.contains(node); }
 	layout(): void { this.popup.layout(); }
+	refreshComments(): void {
+		if (!this.source) return;
+		const resource = URI.from({ scheme: 'ash-discussion', path: '/' + this.resourceId });
+		const targets = this.host.list();
+		const revision = JSON.stringify([this.host.title(), targets.map(item => [item.id, item.label, item.thread, item.readOnly])]);
+		if (this.revision === revision) return;
+		this.revision = revision;
+		this.source.update(targets.flatMap(target => target.thread ? [{
+			id: target.id, resource, label: this.host.title(), messages: target.thread.messages,
+			resolved: target.thread.resolved, canReply: !target.readOnly,
+			reveal: () => {
+				const current = this.host.list().find(item => item.id === target.id);
+				if (current) this.open(current, this.host.reveal(current));
+			},
+		}] : []));
+	}
 	hide(): void { this.popup.hide(); }
-	reset(): void { this.hide(); this.drafts.clear(); this.unposted.clear(); }
+	reset(): void { this.revision = undefined; this.source?.update([]); this.hide(); this.drafts.clear(); this.unposted.clear(); }
 
 	private createPanel(): { panel: HTMLElement; header: HTMLElement; list: HTMLElement; close: Button; } {
 		this.hide();
@@ -223,6 +246,7 @@ export class ResourceComments extends Disposable {
 	}
 
 	showAll(): void {
+		this.refreshComments();
 		const { panel, header, list, close } = this.createPanel();
 		const targets = this.host.list();
 		if (targets.some(t => !t.thread?.resolved)) {
@@ -317,6 +341,7 @@ export class ResourceComments extends Disposable {
 			try {
 				if ('applyChange' in host) host.applyChange(target, change);
 				else host.write(target, changeThread(thread, change, host.authors?.current));
+				this.refreshComments();
 				this.hide();
 				this.host.focus();
 				if (change.kind === 'edit') this.drafts.delete(editKey(change.messageId));

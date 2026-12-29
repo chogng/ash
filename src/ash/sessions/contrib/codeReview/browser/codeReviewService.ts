@@ -302,7 +302,7 @@ export class CodeReviewService extends Disposable {
 
 	public save(target: CodeReviewTarget, file: CodeReviewFile, anchor: Pick<CodeReviewComment, 'side' | 'line' | 'endLine'>, text: string): void {
 		const state = this.read(target);
-		const previous = state.draft.comments.find(comment => comment.file === file.key && comment.side === anchor.side && (comment.endLine ?? comment.line) === (anchor.endLine ?? anchor.line));
+		const previous = state.draft.comments.find(comment => comment.file === file.key && comment.side === anchor.side && comment.line === anchor.line && (comment.endLine ?? comment.line) === (anchor.endLine ?? anchor.line));
 		const comment: CodeReviewComment = { id: previous?.id ?? generateUuid(), file: file.key, ...anchor, text };
 		const comments = previous ? state.draft.comments.map(entry => entry === previous ? comment : entry) : [...state.draft.comments, comment];
 		const existingFile = state.draft.files.find(entry => entry.key === file.key);

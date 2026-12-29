@@ -10,6 +10,8 @@ import { setNlsMessages } from '../../../../../../../nls.js';
 import { IAccessibleViewService } from '../../../../../../../platform/accessibility/browser/accessibleView.js';
 import { IAccessibilitySignalService } from '../../../../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
 import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
+import { Extensions, type IConfigurationRegistry } from '../../../../../../../platform/configuration/common/configurationRegistry.js';
+import { Registry } from '../../../../../../../platform/registry/common/platform.js';
 import { InMemoryConfigurationService } from '../../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService } from '../../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { BrowserContextMenuService } from '../../../../../../../platform/contextview/browser/contextMenuService.js';
@@ -54,6 +56,14 @@ import { BrowserLifecycleService } from '../../../../../../services/lifecycle/br
 import { createTestEditorServices } from '../../../../../../test/common/testEditorServices.js';
 import { MemoryTextFiles } from '../../../../../../../../../test/fixtures/browser/memoryTextFiles.js';
 import { Emitter, Event } from '../../../../../../../base/common/event.js';
+import '../../../../../comments/browser/comments.contribution.js';
+import { CommentService, ICommentService, COMMENTS_VIEW_ID } from '../../../../../comments/common/commentService.js';
+import { CommentCommandId } from '../../../../../comments/common/commentCommandIds.js';
+import { TestEditorService } from '../../../../../bulkEdit/test/browser/bulkEditTestServices.js';
+import { IEditorService } from '../../../../../../services/editor/common/editorService.js';
+import { CommentsController } from '../../../../../comments/browser/commentsController.js';
+import { CommentsPanel } from '../../../../../comments/browser/commentsView.js';
+import { commentWidget } from '../../../../../comments/browser/commentThreadEditorWidget.js';
 import { AgentEditorCommentsEditorContribution } from '../../../../../comments/browser/agentEditorCommentsOverlayWidget.js';
 import { IAgentEditorCommentsBridge, type IAgentEditorComment } from '../../../../../../services/agentEditorComments/common/agentEditorComments.js';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
@@ -65,6 +75,13 @@ type MoveChatHistoryOptions = Parameters<IChatService['moveHistory']>[0];
 
 declare global {
 	interface Window {
+		ashComments: {
+			add(): void;
+			enable(value: boolean): Promise<void>;
+			attached(): boolean;
+			style(value: string): Promise<void>;
+			visible(value: boolean): Promise<void>;
+		};
 		ashChatEditingIntegration: {
 			snapshot(): { entries: string[][]; texts: string[]; };
 			prepareReload(): Promise<void>;
@@ -81,6 +98,11 @@ declare global {
 }
 
 const parameters = new URLSearchParams(location.search);
+if (parameters.has('gated')) {
+	Registry.as<IConfigurationRegistry>(Extensions.Configuration).deltaConfiguration({
+		addedConfigurations: [{ id: 'test', properties: { 'test.editorComments': { type: 'boolean', default: false } } }],
+	});
+}
 const locale = parameters.get('locale') ?? 'en';
 const catalog = productLanguagePackCatalogs.find(candidate => candidate.locale === locale)!;
 setNlsMessages(locale, catalog.bundles);
@@ -196,7 +218,22 @@ if (parameters.has('editor')) {
 	registerCodeEditorServices(editorServices);
 	editorServices.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: document.body })));
 	editorServices.registerSingleton(IAccessibleViewService, () => editorServices.createInstance(AccessibleViewService));
-	if (parameters.has('comments')) {
+	if (parameters.has('workspaceComments')) {
+		const comments = resources.add(editorServices.createInstance(CommentService));
+		editorServices.registerInstance(ICommentService, comments);
+		editorServices.registerInstance(IEditorService, new TestEditorService());
+		resources.add(editorServices.createInstance(CommentsController, parameters.has('gated') ? 'test.editorComments' : undefined));
+		if (parameters.has('provider')) {
+			const source = resources.add(comments.registerCommentController('review', {
+				label: 'Review', placeHolder: 'Post feedback',
+				ranges: async () => ({ ranges: [new Range(1, 1, 1, 5)], fileComments: true }),
+				submit: (resource, range, body): void => source.update([{
+					id: 'test', resource, range, label: range ? 'Selection' : 'Entire file',
+					messages: [{ id: '1', body, authorName: 'Test reviewer', markdown: true }],
+				}]),
+			}));
+		}
+	} else if (parameters.has('comments')) {
 		const bridge = editorServices.get(IAgentEditorCommentsBridge);
 		const changed = resources.add(new Emitter<void>());
 		const comments = new Map<string, IAgentEditorComment>();
@@ -223,10 +260,26 @@ if (parameters.has('editor')) {
 	container.style.height = '260px';
 	document.body.append(container);
 	resources.add(toDisposable(() => container.remove()));
-	resources.add(createBrowserEditorPart(editorServices, {
+	const editor = resources.add(createBrowserEditorPart(editorServices, {
 		container, model: reference.model, ariaLabel: first.path, automaticLayout: true,
 		minimap: { enabled: false }, lineNumbers: 'off', glyphMargin: false,
 	}));
+	if (parameters.has('workspaceComments')) {
+		container.style.width = '840px';
+		container.style.height = '360px';
+		const config = editorServices.get(IConfigurationService);
+		const panel = resources.add(editorServices.createInstance(CommentsPanel, document.body, { id: COMMENTS_VIEW_ID, title: 'Comments' }));
+		document.body.append(panel.element);
+		panel.setVisible(true);
+		panel.layout(240, 840);
+		window.ashComments = {
+			enable: value => config.updateValue('test.editorComments', value),
+			attached: () => !!commentWidget(editor),
+			add: () => { editor.setSelection(new Range(1, 1, 1, 5)); commentWidget(editor)?.run(CommentCommandId.Add); },
+			style: value => config.updateValue('comments.thread.experimental.style', value),
+			visible: value => config.updateValue('comments.visible', value),
+		};
+	}
 }
 
 window.ashChatEditingIntegration = {

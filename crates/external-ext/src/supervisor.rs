@@ -567,7 +567,7 @@ impl ExtensionHostSupervisor {
                             | external_ext_protocol::RegistrationKind::TerminalLinkProvider {}
                             | external_ext_protocol::RegistrationKind::TerminalCompletionProvider { .. }
                             | external_ext_protocol::RegistrationKind::TerminalQuickFixProvider { .. })
-                            || matches!(&registration.kind, external_ext_protocol::RegistrationKind::DataChannel { channel_id } if matches!(channel_id.as_str(), "canvas.provider.v1" | "chat.context.v1" | "chat.sessions.v1"))
+                            || matches!(&registration.kind, external_ext_protocol::RegistrationKind::DataChannel { channel_id } if matches!(channel_id.as_str(), "canvas.provider.v1" | "comments.v1" | "chat.context.v1" | "chat.sessions.v1"))
                     }).map(|registration| registration.registration_id.clone())
                 );
                 state.registrations = registrations;
@@ -911,6 +911,7 @@ impl SupervisorInner {
                     .iter()
                     .chain(&event.tree_providers)
                     .chain(&event.canvas_providers)
+                    .chain(&event.comment_providers)
                     .chain(&event.chat_context_providers)
                     .chain(&event.chat_session_providers)
                     .collect::<Vec<_>>()
@@ -922,6 +923,7 @@ impl SupervisorInner {
             .iter()
             .chain(&event.tree_providers)
             .chain(&event.canvas_providers)
+            .chain(&event.comment_providers)
             .chain(&event.chat_context_providers)
             .chain(&event.chat_session_providers)
         {
@@ -975,7 +977,7 @@ impl SupervisorInner {
                         | external_ext_protocol::RegistrationKind::TerminalLinkProvider {}
                         | external_ext_protocol::RegistrationKind::TerminalCompletionProvider { .. }
                         | external_ext_protocol::RegistrationKind::TerminalQuickFixProvider { .. }
-                ) && !matches!(&registration.kind, external_ext_protocol::RegistrationKind::DataChannel { channel_id } if matches!(channel_id.as_str(), "canvas.provider.v1" | "chat.context.v1" | "chat.sessions.v1"))
+                ) && !matches!(&registration.kind, external_ext_protocol::RegistrationKind::DataChannel { channel_id } if matches!(channel_id.as_str(), "canvas.provider.v1" | "comments.v1" | "chat.context.v1" | "chat.sessions.v1"))
             })
             .cloned()
             .collect::<Vec<_>>();
@@ -983,6 +985,7 @@ impl SupervisorInner {
         registrations.extend(event.terminal_providers.iter().cloned());
         registrations.extend(event.tree_providers.iter().cloned());
         registrations.extend(event.canvas_providers.iter().cloned());
+        registrations.extend(event.comment_providers.iter().cloned());
         registrations.extend(event.chat_context_providers.iter().cloned());
         registrations.extend(event.chat_session_providers.iter().cloned());
         let snapshot = ActivateResult { registrations };
@@ -1026,6 +1029,7 @@ impl SupervisorInner {
                 .chain(&event.terminal_providers)
                 .chain(&event.tree_providers)
                 .chain(&event.canvas_providers)
+                .chain(&event.comment_providers)
                 .chain(&event.chat_context_providers)
                 .chain(&event.chat_session_providers)
                 .cloned()

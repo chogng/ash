@@ -2117,6 +2117,8 @@ test('settingsLayout is the single projection from registered settings to catego
 		'workbench.browser.downloadDirectory', 'workbench.browser.askBeforeDownload',
 	]);
 	assert.equal(findSettingCategory(layout, 'comments.thread.experimental.style'), 'github');
+	assert.equal(findSettingCategory(layout, 'comments.openView'), 'github');
+	assert.equal(findSettingCategory(layout, 'comments.thread.confirmOnCollapse'), 'github');
 
 	assert.deepEqual(
 		SettingsCategories.map(category => category.id),
