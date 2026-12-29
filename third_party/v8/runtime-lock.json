@@ -5,13 +5,13 @@
   "profile": "ptrcomp_sandbox_release",
   "source": {
     "repository": "https://github.com/chogng/rusty-v8",
-    "release": "rusty-v8-v158.1.0"
+    "release": "rusty-v8-v158.1.0-r2"
   },
   "artifacts": {
     "aarch64-apple-darwin": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.a.gz",
-        "sha256": "d648c0e54778ea19949d39b2da796bcf20b2fd1d50abc2dfa79c7cf512145775"
+        "sha256": "bab8a1d6157c80ce75ee981ab1abd630ad3c858c31b8f94704e4699740afea7e"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_aarch64-apple-darwin.rs",
@@ -41,7 +41,7 @@
     "aarch64-unknown-linux-musl": {
       "archive": {
         "name": "librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.a.gz",
-        "sha256": "fce0b22cfc1ab3fd21750147ffb60dcec84305cad68b5529423a5a8da61c0b1e"
+        "sha256": "e0a1898a2ad670e10fe0cedf76999c627894e10e43217f894659cf2559c3a7a0"
       },
       "binding": {
         "name": "src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.rs",

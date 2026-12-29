@@ -1,18 +1,20 @@
-# Code Mode V8 消费输入
+# Code Mode V8 inputs
 
-Ash 通过 `runtime-lock.json` 固定独立依赖仓库的 archive/binding 配对，当前 crate 为 `158.1.0`、内嵌 V8 为 `15.8.62.23`。发布产物来自 [rusty-v8](https://github.com/chogng/rusty-v8/releases/tag/rusty-v8-v158.1.0)。
+[`runtime-lock.json`](runtime-lock.json) pins the archive and Rust bindings for each target from [rusty-v8 158.1.0 r2](https://github.com/chogng/rusty-v8/releases/tag/rusty-v8-v158.1.0-r2). The crate remains at `158.1.0` and embeds V8 `15.8.62.23`.
 
-## 职责
+On Apple Silicon, the standalone engine omits WebAssembly and Maglev and keeps Turbolev disabled. TurboFan remains available to Code Mode. UI plugins still run with JIT disabled. Electron's own engine and its WebAssembly support are unchanged.
 
-- `rusty-v8` 负责锁定上游源码和编译工具链、运行独立 ABI 探针、发布七个平台的产物。生产入口见[独立仓库说明](https://github.com/chogng/rusty-v8#readme)。
-- Ash 拥有 Cargo/Bazel 消费版本、产物校验、Code Mode 运行语义和产品集成测试。主仓库不保留 V8 源码生产入口，也不触发依赖仓库构建。
-- `crates/v8-runtime` 拥有进程级初始化、运行时防护及沙盒内存分配器；权限、模块加载、执行与取消由各宿主负责。
+## Ownership
 
-## 下载和构建
+- [rusty-v8](https://github.com/chogng/rusty-v8#readme) pins upstream sources and toolchains, runs native ABI probes and publishes all seven targets.
+- Ash pins and verifies Cargo and Bazel inputs and tests product integration. Ash CI consumes published artifacts without building V8 from source or triggering the producer.
+- `crates/v8-runtime` owns process initialization, runtime mitigations and the sandbox allocator. Each host controls permissions, module loading, execution and cancellation.
 
-Cargo 包装入口按所选依赖图准备 `third_party/.cache/v8/ash-release/v<version>/` 中的配对；普通 Cargo 通过 `.cargo/config.toml` 使用同一镜像。下载前后校验 SHA-256，损坏缓存重新获取，完成后原子替换。静态库链接进独立宿主，archive 和 binding 不进入最终产品包。
+## Download and build
 
-Bazel 直接消费锁定配对，Linux 消费规则仅在派生 archive 中弱化共享异常 ABI 符号；ARM64 派生库合入对应 compiler-rt builtins。下载文件与发布摘要保持原样。Windows V8 宿主使用 MSVC 配对，进程 IPC 隔离外围 GNU ABI；没有 Windows GNU V8 库回退。
+The Cargo wrapper prepares the selected target's files in `third_party/.cache/v8/ash-release-r2/v<version>/`. Plain Cargo reads the same mirror through `.cargo/config.toml`. The separate mirror prevents reuse of the original release's identically named files. The wrapper verifies SHA-256 before reuse and after download, then atomically replaces corrupt entries. The host links the library statically. Product packages omit the archive and binding files.
+
+Bazel consumes the locked pairs directly. Linux builds weaken shared exception ABI symbols in a derived archive and include compiler-rt builtins on ARM64. The downloaded files retain their published digests. Windows V8 hosts require MSVC pairs and communicate with GNU components over IPC.
 
 ```sh
 python3 -B -m build.lib.v8 --check
@@ -21,15 +23,15 @@ just verify ash-v8-poc --features sandbox
 bazel test //crates/v8-poc:v8-poc-unit-tests --compilation_mode=opt --test_arg=--test-threads=1
 ```
 
-`--check` 只验证消费版本、沙盒 profile、Cargo lock 与 Bazel 配对摘要，不编译引擎。
+`--check` validates the crate version, sandbox profile, Cargo lock and Bazel URLs and digests without compiling the engine.
 
-显式 `RUSTY_V8_ARCHIVE`、binding 或 mirror 覆盖继续遵循上游规则，调用方负责提供同版本、目标和功能配置的配对。显式 `V8_FROM_SOURCE=1` 由上游 Cargo crate 处理，不属于 Ash 日常 CI；Ash 运行时防护仍覆盖这些输入。
+Upstream handles explicit archive, binding and mirror overrides as well as `V8_FROM_SOURCE=1`. Overrides must match the crate version, target and feature set.
 
-## 运行时约束
+## Runtime constraints
 
-所有 JavaScript 宿主必须链接启用沙盒的引擎。发布配对包含 Array.sort 混合元素修复，但显式覆盖输入可能不含修复，因此共享初始化仍禁用 Maglev、Turbolev 和 TurboFan 数组内建函数内联。只有全部受支持输入均包含修复后，才移除这些防护。
+All JavaScript hosts must link a sandbox-enabled engine. The release includes the mixed-element `Array.sort` fix. Overrides may lack it, so shared initialization disables Maglev, Turbolev and TurboFan array builtin inlining until all supported inputs contain the fix.
 
-Code Mode 在独立 `ash-code-mode-host` 中运行。`ash-external-js-ext` 为可选宿主，不默认入包；App Server 不直接链接 V8，避免与 WebRTC 的静态依赖冲突。二进制打包继续使用既有独立宿主入口和校验清单。
+Code Mode runs in a separate `ash-code-mode-host` process. The optional `ash-external-js-ext` host is excluded from default packages. App Server avoids linking V8 directly to prevent conflicts with WebRTC's static dependencies.
 
 Desktop builds for Apple Silicon and Windows x64 can share Electron's `icudtl.dat` with the Code Mode host. The packager checks the platform digest in `macos-desktop-icu.sha256` or `windows-desktop-icu.sha256`. The host verifies the data again before initializing V8. On macOS the host maps the framework resource read-only, using the Electron executable bound to the installation even when the host runs from a separate package directory. Standalone packages keep their own ICU data.
 
@@ -41,6 +43,6 @@ ASH_ELECTRON_RUN_AS_NODE_PATH="$PWD/node_modules/electron/dist/Electron.app/Cont
 just test ash-v8-runtime -p ash-code-mode-host --lib --test session --test ui_plugin_wire
 ```
 
-## 采用新版本
+## Adopt a release
 
-依赖仓库先完成源码生产、全部目标的原生探针和发布汇总，产出候选 `runtime-lock.json`。Ash 随后同步根 `Cargo.toml`、`Cargo.lock`、`runtime-lock.json`、`MODULE.bazel` 中的 crate header、archive 和 binding 声明，并验证受影响消费者。发布产物不可原地覆盖；版本升级与产品采用分别验收。
+After the producer verifies all targets and publishes the release, adopt its `runtime-lock.json` and synchronize the archive and binding URLs and digests in `MODULE.bazel`. For a new recipe with the same crate version, change the mirror directory in both `build/lib/v8.py` and `.cargo/config.toml`. For a new crate version, also update `Cargo.toml`, `Cargo.lock` and the Bazel header pin. Run the consumer checks above. Keep previously published assets unchanged.

@@ -18,8 +18,8 @@ from build.download.artifacts import download_and_verify, sha256
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LOCK = REPOSITORY_ROOT / "third_party" / "v8" / "runtime-lock.json"
-# The previous supplier used the same crate version and artifact filenames.
-DEFAULT_CACHE = REPOSITORY_ROOT / "third_party" / ".cache" / "v8" / "ash-release"
+# Plain Cargo also reads this mirror. The original release and r2 share filenames.
+DEFAULT_CACHE = REPOSITORY_ROOT / "third_party" / ".cache" / "v8" / "ash-release-r2"
 DOWNLOAD_TIMEOUT_SECONDS = 120
 MAX_ARTIFACT_BYTES = 256 * 1024 * 1024
 

@@ -359,99 +359,99 @@ new_local_repository(
 http_file(
     name = "ash_rusty_v8_aarch64_apple_darwin_archive",
     downloaded_file_path = "librusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.a.gz",
-    sha256 = "d648c0e54778ea19949d39b2da796bcf20b2fd1d50abc2dfa79c7cf512145775",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/librusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.a.gz"],
+    sha256 = "bab8a1d6157c80ce75ee981ab1abd630ad3c858c31b8f94704e4699740afea7e",
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/librusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.a.gz"],
 )
 
 http_file(
     name = "ash_rusty_v8_aarch64_apple_darwin_binding",
     downloaded_file_path = "src_binding_ptrcomp_sandbox_release_aarch64-apple-darwin.rs",
     sha256 = "e92e502a038fb6ff7c85d709856304e50c526113826943160e740f279c8611dc",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/src_binding_ptrcomp_sandbox_release_aarch64-apple-darwin.rs"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/src_binding_ptrcomp_sandbox_release_aarch64-apple-darwin.rs"],
 )
 
 http_file(
     name = "ash_rusty_v8_aarch64_unknown_linux_gnu_archive",
     downloaded_file_path = "librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.a.gz",
     sha256 = "298ae1d7b1158e5570eec34f15786b06305539271ebf45b0f37692a5541a4267",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.a.gz"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.a.gz"],
 )
 
 http_file(
     name = "ash_rusty_v8_aarch64_unknown_linux_gnu_binding",
     downloaded_file_path = "src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.rs",
     sha256 = "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.rs"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-gnu.rs"],
 )
 
 http_file(
     name = "ash_rusty_v8_x86_64_unknown_linux_gnu_archive",
     downloaded_file_path = "librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.a.gz",
     sha256 = "5e7dbcaec10171faef44e9080fec36752f775c23abc0013e64049487a371a39d",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.a.gz"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.a.gz"],
 )
 
 http_file(
     name = "ash_rusty_v8_x86_64_unknown_linux_gnu_binding",
     downloaded_file_path = "src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.rs",
     sha256 = "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.rs"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-gnu.rs"],
 )
 
 http_file(
     name = "ash_rusty_v8_aarch64_unknown_linux_musl_archive",
     downloaded_file_path = "librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.a.gz",
-    sha256 = "fce0b22cfc1ab3fd21750147ffb60dcec84305cad68b5529423a5a8da61c0b1e",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.a.gz"],
+    sha256 = "e0a1898a2ad670e10fe0cedf76999c627894e10e43217f894659cf2559c3a7a0",
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/librusty_v8_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.a.gz"],
 )
 
 http_file(
     name = "ash_rusty_v8_aarch64_unknown_linux_musl_binding",
     downloaded_file_path = "src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.rs",
     sha256 = "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.rs"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/src_binding_ptrcomp_sandbox_release_aarch64-unknown-linux-musl.rs"],
 )
 
 http_file(
     name = "ash_rusty_v8_x86_64_unknown_linux_musl_archive",
     downloaded_file_path = "librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.a.gz",
     sha256 = "aebd8a64599637d23afad3f015b3c28bfabf5356b240db16a4222567f19414d9",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.a.gz"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/librusty_v8_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.a.gz"],
 )
 
 http_file(
     name = "ash_rusty_v8_x86_64_unknown_linux_musl_binding",
     downloaded_file_path = "src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.rs",
     sha256 = "647937dcc313b7b5ad5341e7008f39a2d6b9603a76ce0a8dd60037978420128b",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.rs"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/src_binding_ptrcomp_sandbox_release_x86_64-unknown-linux-musl.rs"],
 )
 
 http_file(
     name = "ash_rusty_v8_aarch64_pc_windows_msvc_archive",
     downloaded_file_path = "rusty_v8_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.lib.gz",
     sha256 = "9a51977e90bd284adad086a13d5b926dcc5c5e764ee7d0037b7eaab538d898ee",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/rusty_v8_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.lib.gz"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/rusty_v8_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.lib.gz"],
 )
 
 http_file(
     name = "ash_rusty_v8_aarch64_pc_windows_msvc_binding",
     downloaded_file_path = "src_binding_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.rs",
     sha256 = "248f88159eeecec425f802eb3481bb46fdd832f01caf600ce520bd7297317fd0",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/src_binding_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.rs"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/src_binding_ptrcomp_sandbox_release_aarch64-pc-windows-msvc.rs"],
 )
 
 http_file(
     name = "ash_rusty_v8_x86_64_pc_windows_msvc_archive",
     downloaded_file_path = "rusty_v8_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.lib.gz",
     sha256 = "367a7ca5fe8080d2165c17acc1f5d46215ba7c440c1775bcb900dd71197900a6",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/rusty_v8_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.lib.gz"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/rusty_v8_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.lib.gz"],
 )
 
 http_file(
     name = "ash_rusty_v8_x86_64_pc_windows_msvc_binding",
     downloaded_file_path = "src_binding_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.rs",
     sha256 = "248f88159eeecec425f802eb3481bb46fdd832f01caf600ce520bd7297317fd0",
-    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0/src_binding_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.rs"],
+    urls = ["https://github.com/chogng/rusty-v8/releases/download/rusty-v8-v158.1.0-r2/src_binding_ptrcomp_sandbox_release_x86_64-pc-windows-msvc.rs"],
 )
 
 crate.annotation(
