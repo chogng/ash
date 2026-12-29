@@ -21,10 +21,6 @@
 	user-select: none;
 }
 
-.ash-list-copying .ash-dnd-dragging {
-	opacity: 1;
-}
-
 .ash-list-fit-content > .ash-scrollbar-viewport {
 	position: relative;
 	max-height: inherit;
@@ -77,50 +73,4 @@
 /* Keep the scrollbar above selected rows and sticky tree rows. */
 .ash-list-scrollable > .ash-scrollbar-track-vertical {
 	z-index: 14;
-}
-
-:is(.ash-list-row, .ash-grid-list .ash-list-row > *):is(
-	.ash-dnd-drop-before,
-	.ash-dnd-drop-after
-) {
-	position: relative;
-
-	&::before {
-		content: "";
-		position: absolute;
-		pointer-events: none;
-		background: var(
-			--ash-list-style-list-drop-between-background,
-			var(--ash-focusBorder)
-		);
-		border-radius: var(--ash-list-style-list-drop-between-radius, 0);
-	}
-}
-
-.ash-list-row:is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
-	inset-inline: 0;
-	block-size: var(--ash-list-style-list-drop-between-thickness, 1px);
-}
-
-.ash-list-row.ash-dnd-drop-before::before {
-	inset-block-start: 0;
-}
-
-.ash-list-row.ash-dnd-drop-after::before {
-	inset-block-end: 0;
-}
-
-.ash-grid-list
-	.ash-list-row
-	> :is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
-	inset-block: 0;
-	inline-size: var(--ash-list-style-list-drop-between-thickness, 1px);
-}
-
-.ash-grid-list .ash-list-row > .ash-dnd-drop-before::before {
-	inset-inline-start: 0;
-}
-
-.ash-grid-list .ash-list-row > .ash-dnd-drop-after::before {
-	inset-inline-end: 0;
 }

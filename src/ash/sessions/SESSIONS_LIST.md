@@ -177,7 +177,8 @@ Chat and Code supply row capabilities to the same list tree. The tree interprets
 - Sessions can move within reorderable sections.
 - Moving a session into a user-created group unpins it and expands the destination path.
 - Active sessions can move into the pinned section.
-- Dropping a group on another group’s header or conversation nests it there. The upper edge of a header places it before that sibling. Dropping on the lower edge adds the group as a child if the target is expanded and showing children. Otherwise, it places the group after the target.
+- Dragging a custom group heading lifts its visible contents together. Drop on another group’s heading or contents to nest the group. Drop at the top of a heading or the bottom of the last row to place it before or after that group. Escape cancels the move.
+- An expanded empty group has one drop target spanning the heading and its hint. The hint is passive and has no separate focus or selection state.
 - Dropping sessions on the Sessions grid opens them through `ISessionsService`.
 - Dropping a conversation on another composer on the same host attaches a transcript snapshot through that composer's context acquisition.
 

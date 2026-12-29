@@ -1,3 +1,4 @@
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ISessionEditorWorkingSetService, projectWorkingSetKey } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableFromEvent, observableValue, type IObservable } from '../../../../base/common/observable.js';
@@ -7,6 +8,7 @@ import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbenc
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { ISymphonyBackendService } from '../../../../platform/symphony/common/symphonyService.js';
 import { duplicateProject } from './duplicateProject.js';
 import { projectThreadsId, selectedProjectSummary, type CatalogProjectAppearance, type IProjectsViewService, type ProjectOrderEntry, type ProjectSortOrder, type ProjectsState } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import type { IPageWorkingSet } from '../../../../workbench/services/sessions/common/agentWindowService.js';
@@ -58,6 +60,21 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 			if (this.state.get().busy) { this.reloadRequested = true; }
 			else { void this.reload(); }
 		}));
+		const scheduler = services.getOptional(ISymphonyBackendService);
+		const catalog = scheduler?.projects;
+		if (scheduler && catalog) {
+			let generation = 0;
+			const refresh = async () => {
+				const request = ++generation;
+				const scope = await catalog.list().catch(() => undefined);
+				if (this.isDisposed || request !== generation) return;
+				const current = this.state.get().scheduledProjectIds;
+				if (current?.size === scope?.length && (!scope || scope.every(project => current?.has(project.id)))) return;
+				this.patch({ scheduledProjectIds: scope && new Set(scope.map(project => project.id)) });
+			};
+			this._register(scheduler.onDidChange(() => void refresh()));
+			void refresh();
+		}
 	}
 
 	private patch(change: Partial<ProjectsState>): void { this.browsing.set({ ...this.state.get(), ...change }); }
@@ -68,6 +85,11 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	public setSortOrder(sortOrder: ProjectSortOrder): void {
 		this.storage.store(sortOrderStorageKey, sortOrder, StorageScope.PROFILE, StorageTarget.USER);
 	}
+	public getProjectAppearance(project: ProjectSummary): ProjectAppearance {
+		if (project.icon || !this.state.get().scheduledProjectIds?.has(project.id)) return project;
+		return { icon: Lxicon.kanban.id, color: project.color };
+	}
+
 	public getCatalogProjectAppearance(key: string): CatalogProjectAppearance {
 		const storageKey = (field: keyof ProjectAppearance) => `${catalogAppearancePrefix}${field}:${key}`;
 		const read = (field: keyof ProjectAppearance): string | undefined => {

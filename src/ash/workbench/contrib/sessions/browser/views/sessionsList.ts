@@ -214,6 +214,7 @@ export class SessionsList extends DomWidget {
 		this.manageProjectBots = code?.manageProjectBots;
 		const mode = this.mode = typeof presentation === 'string' ? presentation : code ? 'code' : 'chat';
 		const headers = {
+			getProjectAppearance: (project: ProjectSummary) => this.projectPreferences.getProjectAppearance(project),
 			bindHeader: (element: SessionListElement, template: SessionHeaderTemplate) => this.bindHeader(element, template),
 			bindProject: (element: SessionListElement, template: SessionHeaderTemplate) => this.bindProject(element, template),
 		};
@@ -238,7 +239,7 @@ export class SessionsList extends DomWidget {
 			new SessionItemRenderer(mode, contextMenus, instantiation, itemActions, SessionItemRenderer.PENDING_TEMPLATE_ID),
 			new SessionShowMoreRenderer(instantiation),
 			new SessionPlaceholderRenderer(),
-		], (element, template) => this.releaseRow(element, template));
+		], (element, template) => this.releaseRow(element, template), id => this.tree.isCollapsed(id));
 		if (this.automations && this.hoverService) this._register(autorun(reader => {
 			this.automations!.automations.read(reader);
 			this.updateScheduledCards();
@@ -279,6 +280,7 @@ export class SessionsList extends DomWidget {
 		}
 		this.catalogViewport = list.querySelector(':scope > .ash-scrollbar-viewport');
 		this._register(this.tree.onDidChangeCollapseState(({ element, node, collapsed }) => {
+			if (element.data.header?.expandedDescription) this.tree.updateElementHeight(element.id, undefined);
 			const fork = this.catalogForks.get(element.id);
 			if (fork) {
 				this.stateStorage.saveSectionCollapseState(`fork:${node.id}`, collapsed);
@@ -1502,7 +1504,7 @@ export class SessionsList extends DomWidget {
 				return item;
 			});
 		}
-		const sessionsState = this.sessionService.state;
+		const loading = this.sessionService.state === 'loading' || external?.loading;
 		for (const project of pinnedProjects) {
 			const members = sectionRows.get(`project:${project.id}`) ?? [];
 			const count = project.sessionIds.filter(id => projectStatuses.has(id)).length;
@@ -1535,11 +1537,16 @@ export class SessionsList extends DomWidget {
 				// A parent can have all of its own conversations in another mode.
 				if (!visible && !subgroups.length) continue;
 				const key = getSessionGroupSectionId(group.sectionId);
-				const heading = sectionFor(key, group.name, sectionRows.get(key) ?? [], {
+				const members = sectionRows.get(key) ?? [];
+				const empty = !loading && group.kind !== 'comparison' && !subgroups.length && !members.length;
+				const heading = sectionFor(key, group.name, members, {
 					open: group.kind === 'comparison' ? () => {
 						void this.commands.executeCommand(OPEN_SESSION_COMPARISON_COMMAND_ID, group.sectionId).catch(error => this.notifications.error(String(error)));
 					} : undefined,
 					group,
+					expandedDescription: !empty ? undefined : this.mode === 'code'
+						? localize('sessions.list.emptySessionGroup', 'Drag or move sessions here')
+						: localize('sessions.list.emptyChatGroup', 'Drag or move chats here'),
 				});
 				if (subgroups.length) childrenByRow.set(heading, [...subgroups, ...childrenByRow.get(heading)!]);
 				result.push(heading);
@@ -1590,7 +1597,6 @@ export class SessionsList extends DomWidget {
 			}));
 		}
 		const showEmpty = !draftRows.length && !contributedRecent.length && !pinned.length && !attentionRows.length && !hasGroups;
-		const loading = sessionsState === 'loading' || external?.loading;
 		const busy = String(loading || this.projectsLoading);
 		if (this.tree.element.getAttribute('aria-busy') !== busy) this.tree.element.setAttribute('aria-busy', busy);
 		const emptyStatus = loading ? localize('sessions.list.loading', 'Loading sessions…') : this.sessionService.error;
@@ -1640,7 +1646,7 @@ export class SessionsList extends DomWidget {
 		};
 		const branches = ordered.map(element => project(element));
 		this.selectedNativeRow = selectedNativeRow;
-		this.tree.updateChildren(branches);
+		this.tree.updateChildren(branches, groupTree);
 		if (this.catalog || this.sessionService.hasMoreSessions?.(false)) this.catalogPaging.schedule();
 		this.tree.syncSelection();
 		restoreFocus(() => this.focus());

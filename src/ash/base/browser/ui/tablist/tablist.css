@@ -73,7 +73,6 @@
 	display: flex;
 	min-width: 0;
 	height: var(--ash-tab-height);
-	cursor: pointer;
 }
 
 .ash-tab-list .ash-tab:where(:not(.has-tab-control)) {
@@ -81,7 +80,7 @@
 }
 
 /* A draggable tab remains a pointer target until the drag gesture starts. */
-.ash-tab.ash-dnd-draggable {
+.ash-tab-list .ash-tab:not(.ash-dnd-dragging) {
 	cursor: pointer;
 }
 
@@ -89,10 +88,6 @@
 	touch-action: none;
 	-webkit-user-select: none;
 	user-select: none;
-}
-
-.ash-tab.ash-dnd-dragging {
-	cursor: grabbing;
 }
 
 .ash-tab-list-bar.ash-action-bar-dnd.vertical
@@ -107,12 +102,12 @@
 }
 
 /* Keep boundary markers visible at both clipped scroll edges. */
-.ash-tab.ash-dnd-drop-before:first-child::before {
-	left: 0;
+.ash-tab.ash-dnd-insert-inline.ash-dnd-drop-before:first-child::before {
+	inset-inline-start: 0;
 }
 
-.ash-tab.ash-dnd-drop-after:last-child::before {
-	right: 0;
+.ash-tab.ash-dnd-insert-inline.ash-dnd-drop-after:last-child::before {
+	inset-inline-end: 0;
 }
 
 .ash-tab-label {
@@ -127,9 +122,12 @@
 	border: 0;
 	color: inherit;
 	background: transparent;
-	cursor: inherit;
 	font: inherit;
 	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-tab-label:not([data-dnd-cursor]) {
+	cursor: inherit;
 }
 
 .ash-tab-label > .ash-icon-label {

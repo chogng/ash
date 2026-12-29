@@ -5,7 +5,7 @@ import { h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { autorun, autorunWithStore, derived, observableValue } from '../../../../../base/common/observable.js';
+import { autorun, derived, observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -26,7 +26,6 @@ import { ProjectCatalog, type ProjectCardOptions } from './projectCatalog.js';
 export class ProjectsList extends ProjectCatalog {
 	private readonly bodyVisible = observableValue(this, false);
 	private readonly showArchived = observableValue(this, false);
-	private readonly scheduled = observableValue<ReadonlySet<string> | undefined>(this, undefined);
 	private readonly archivedHeading: HTMLHeadingElement;
 	private readonly actions: ProjectsActions;
 
@@ -84,25 +83,6 @@ export class ProjectsList extends ProjectCatalog {
 			isVisible: () => this.bodyVisible.get(),
 		}));
 		this._register(toDisposable(() => projectDialogs.close(this.element)));
-		this._register(autorunWithStore((reader, store) => {
-			if (!this.bodyVisible.read(reader) || !scheduler) return;
-			let generation = 0;
-			const refresh = async () => {
-				const request = ++generation;
-				try {
-					const scope = await scheduler.projects?.list();
-					if (request !== generation) return;
-					const current = this.scheduled.get();
-					if (current && scope && current.size === scope.length && scope.every(project => current.has(project.id))) return;
-					this.scheduled.set(scope && new Set(scope.map(project => project.id)), undefined);
-				} catch {
-					if (request === generation) this.scheduled.set(undefined, undefined);
-				}
-			};
-			store.add(toDisposable(() => { generation++; }));
-			store.add(scheduler.onDidChange(() => void refresh()));
-			void refresh();
-		}));
 		const snapshots = derived(reader => catalog.sources.map(source => source.snapshot.read(reader)));
 		const archivedGroups = derived(reader => groupChatList(snapshots.read(reader), 'archived'));
 		this._register(autorun(reader => {
@@ -126,8 +106,7 @@ export class ProjectsList extends ProjectCatalog {
 					this.renderArchivedProjects(state, state.scope === 'chat' ? archivedGroups.read(reader) : []);
 				} else if (hasProjects) {
 					const matches = entries.filter(project => project.title.toLocaleLowerCase().includes(query));
-					const scheduled = this.scheduled.read(reader);
-					this.renderCards(matches, project => this.cardOptions(project, state, scheduled));
+					this.renderCards(matches, project => this.cardOptions(project, state));
 				} else if (initialLoad) {
 					feedback.append(h(document, 'p', { className: 'ash-projects-feedback loading', attributes: { role: 'status' } },
 						localize('projects.loading', 'Loading projects…')));
@@ -181,10 +160,11 @@ export class ProjectsList extends ProjectCatalog {
 		else this.focus();
 	}
 
-	private cardOptions(project: SessionsCatalogProject, state: ProjectsState, scheduled: ReadonlySet<string> | undefined): ProjectCardOptions {
+	private cardOptions(project: SessionsCatalogProject, state: ProjectsState): ProjectCardOptions {
 		const document = this.body.ownerDocument;
 		const { key, title, localProject, preview } = project;
-		const appearance = localProject ?? project.appearance;
+		const scheduled = state.scheduledProjectIds;
+		const appearance = localProject ? this.projects.getProjectAppearance(localProject) : project.appearance;
 		return {
 			key, title, timestamp: preview?.updatedAt ?? preview?.createdAt,
 			icon: (appearance?.icon && getRegisteredIcon(appearance.icon, document)) || Lxicon.projects,

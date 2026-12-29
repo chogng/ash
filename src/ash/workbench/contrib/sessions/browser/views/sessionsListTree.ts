@@ -1,4 +1,5 @@
 import { addDisposableListener, isHTMLElement } from '../../../../../base/browser/dom.js';
+import type { ListDragOverEffectPosition, ListDragTargetSector } from '../../../../../base/browser/ui/list/list.js';
 import type { IListStyles } from '../../../../../base/browser/ui/list/listWidget.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import type { IAction } from '../../../../../base/common/actions.js';
@@ -6,11 +7,11 @@ import type { IConfigurationService } from '../../../../../platform/configuratio
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ISessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
-import { getSessionGroupIdOfSection, getSessionGroupSectionId, type ISessionGroupsService, type ISessionGroupPlacement } from '../sessionGroupsService.js';
+import { getSessionGroupIdOfSection, getSessionGroupSectionId, type ISessionGroupsService, type ISessionGroupPlacement, type SessionGroupTree } from '../sessionGroupsService.js';
 import type { ISessionsListModelService, ISessionsListTreeNode, SessionsListMode } from '../sessionsListModelService.js';
 import { sessionOrderActions } from './sessionsListActions.js';
 import { attentionSection } from './sessionsListCommon.js';
-import { SessionsListDragAndDrop, type SessionsListDragOptions } from './sessionsListDragAndDrop.js';
+import { moveToLabel, SessionsListDragAndDrop, type SessionsListDragOptions } from './sessionsListDragAndDrop.js';
 import { getActiveSessionRow } from './sessionsListHelpers.js';
 import { SessionsListProjectMotion } from './sessionsListProjectMotion.js';
 import { SessionsListRenderedRows } from './sessionsListRenderedRows.js';
@@ -22,6 +23,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 	private currentRow: string | undefined;
 	get currentId(): string | undefined { return this.currentRow; }
 	private readonly dragAndDrop: SessionsListDragAndDrop;
+	private groupTree?: SessionGroupTree;
 
 	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly renderedRows: SessionsListRenderedRows, optionsForRows: {
 		readonly trackSelection: boolean;
@@ -34,11 +36,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 	}, dragOptions: Pick<SessionsListDragOptions, 'resolve' | 'organization' | 'reference' | 'onError'>) {
 		const dnd = new SessionsListDragAndDrop(container.ownerDocument, {
 			...dragOptions,
-			canReorder: element => !!element.sectionOrderId,
-			showsChildren: element => {
-				const node = this.model.getNode(element.id);
-				return !!node && !node.collapsed && node.children.length > 0;
-			},
 			sessionTarget: (element, event) => {
 				// List paints "after" on the next row. The gap above a heading still belongs to the previous section.
 				const rows = this.viewNodes;
@@ -52,17 +49,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			},
 			reorder: (source, target, position) => {
 				if (target.parentSection === attentionSection) return undefined;
-				const group = source.data.header?.group;
-				if (group) {
-					const sibling = target.data.header?.group;
-					const containerId = target.parentSection && getSessionGroupIdOfSection(target.parentSection);
-					if (!sibling && !containerId) return;
-					const parentId = position === 'over' ? sibling?.sectionId ?? containerId : sibling?.parentId;
-					if (position === 'over' && parentId === group.parentId) return;
-					if (!order.groups.getTree(order.mode).canMove(group.sectionId, parentId)) return;
-					const placement = position === 'over' || !sibling ? undefined : { siblingId: sibling.sectionId, position };
-					return () => this.moveGroup(group.sectionId, parentId, placement);
-				}
 				const id = target.rowOrderId;
 				if (position !== 'over' && source.rowOrderId && id && this.parentOf(source) === this.parentOf(target)) {
 					return () => this.moveOrderedItem(source, 'rowOrderId', id, position);
@@ -102,6 +88,13 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
 			},
 			dnd,
+			reorder: {
+				getDragHandle: element => {
+					const row = element.sectionOrderId && element.groupDropTarget ? renderedRows.get(element.id) : undefined;
+					return row && !row.domNode.classList.contains('renaming') ? row.button : undefined;
+				},
+				resolveDrop: (source, target, sector) => this.groupDrop(source, target, sector, dragOptions.onError),
+			},
 			rowClassName: element => element.section === undefined ? undefined : 'ash-sessions-list-section-row',
 			renderTwistie: (element, state) => {
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
@@ -247,7 +240,8 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		return { focused, restoreFocus };
 	}
 
-	updateChildren(branches: readonly ObjectTreeElement<SessionListElement>[]): void {
+	updateChildren(branches: readonly ObjectTreeElement<SessionListElement>[], groupTree: SessionGroupTree | undefined): void {
+		this.groupTree = groupTree;
 		this.renderedRows.updateChildren(this, branches, this.dragAndDrop);
 	}
 
@@ -266,6 +260,32 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			return true;
 		}
 		return false;
+	}
+
+	private groupDrop(source: SessionListElement, target: SessionListElement, sector: ListDragTargetSector, onError: (error: unknown) => void) {
+		const group = source.data.header?.group;
+		if (!group) return;
+		const node = this.model.getNode(target.id);
+		if (!node) return;
+		const header = target.data.header?.group;
+		let section = node;
+		while (section.parent && !section.element.section) section = section.parent;
+		const destination = section.element.data.header?.group;
+		if (!destination) return;
+		// An expanded group's trailing edge is on its last visible row, below the header.
+		const next = this.viewNodes[this.indexOfId(target.id) + 1];
+		let position: ListDragOverEffectPosition = 'over';
+		if (header && sector === 'top') position = 'before';
+		else if (sector === 'bottom' && (!next || next.depth <= section.depth)) position = 'after';
+		const parentId = position === 'over' ? destination.sectionId : destination.parentId;
+		if (position === 'over' && parentId === group.parentId) return;
+		if (!this.groupTree?.canMove(group.sectionId, parentId)) return;
+		const placement: ISessionGroupPlacement | undefined = position === 'over' ? undefined : { siblingId: destination.sectionId, position };
+		return {
+			position, autoExpand: position === 'over' && !!header,
+			label: position === 'over' ? moveToLabel(destination.name) : undefined,
+			drop: () => { void this.moveGroup(group.sectionId, parentId, placement).catch(onError); },
+		};
 	}
 
 	async moveGroup(id: string, parentId: string | undefined, placement?: ISessionGroupPlacement): Promise<void> {

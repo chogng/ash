@@ -25,7 +25,7 @@ import { IContextMenuService } from '../../../../../platform/contextview/browser
 import type { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../../platform/label/common/label.js';
-import { projectFolders, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
+import { projectFolders, type ProjectAppearance, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { InlineEditInputBox, inlineRenameOptions } from '../../../../browser/parts/views/inlineEditInputBox.js';
 import { ViewNotification } from '../../../../browser/parts/views/viewNotification.js';
 import type { IEditableData } from '../../../../common/views.js';
@@ -152,7 +152,7 @@ export class SessionListRowRenderer extends Disposable {
 
 	constructor(document: Document, private readonly instantiation: IInstantiationService) {
 		super();
-		this.element = h(document, 'div', { className: 'ash-sessions-list-row' });
+		this.element = h(document, 'div', { className: 'ash-sessions-list-row ash-dnd-gap-content' });
 		this.button = h(document, 'button', { className: 'ash-sessions-list-item', attributes: { type: 'button' } });
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-label', 'fade'));
 		this.button.append(this.label.element);
@@ -246,10 +246,13 @@ export type SessionTemplate = SessionItemTemplate | SessionHeaderTemplate | Sess
 export class SessionsTreeDelegate implements IListVirtualDelegate<SessionListElement> {
 	firstId?: string;
 
+	constructor(private readonly isCollapsed?: (id: string) => boolean | undefined) { }
+
 	getHeight(element: SessionListElement): number {
 		if (element.kind === 'status') return 38;
-		if (element.parentSection !== undefined) return 34;
-		return element.id !== this.firstId && element.section !== undefined ? 40 : 32;
+		const gap = element.parentSection !== undefined ? 2 : element.id !== this.firstId && element.section !== undefined ? 8 : 0;
+		const hint = element.data.header?.expandedDescription && !this.isCollapsed?.(element.id);
+		return gap + 32 + (hint ? 34 : 0);
 	}
 
 	getTemplateId(element: SessionListElement): string {
@@ -334,6 +337,7 @@ export class SessionSectionRenderer extends SessionTreeRenderer<SessionHeaderTem
 		private readonly instantiation: IInstantiationService,
 		private readonly mode: SessionsListMode,
 		private readonly delegate: SessionHeaderDelegate & {
+			getProjectAppearance(project: ProjectSummary): ProjectAppearance;
 			bindProject(element: SessionListElement, template: SessionHeaderTemplate): void;
 		},
 		readonly templateId: string = SessionSectionRenderer.TEMPLATE_ID,
@@ -347,7 +351,7 @@ export class SessionSectionRenderer extends SessionTreeRenderer<SessionHeaderTem
 	renderElement({ element }: SessionNode, _index: number, template: SessionHeaderTemplate): void {
 		this.delegate.bindHeader(element, template);
 		const { project, projectAppearance } = element.data.header!;
-		const appearance = project ?? projectAppearance;
+		const appearance = project ? this.delegate.getProjectAppearance(project) : projectAppearance;
 		template.update(element.data.title, {
 			icon: appearance?.icon ? getRegisteredIcon(appearance.icon, template.domNode.ownerDocument) : undefined,
 			color: appearance?.color ? `var(${colorCssVariable(appearance.color)})` : undefined,
@@ -378,7 +382,7 @@ export class SessionGroupRenderer extends SessionTreeRenderer<SessionHeaderTempl
 		const group = header!.group!;
 		const open = header!.open;
 		template.update(title, {
-			open,
+			open, expandedDescription: header!.expandedDescription,
 			actionLabel: open ? localize('sessions.list.openComparison', 'Open comparison {0}', title) : undefined,
 			color: group.color ? `var(${colorCssVariable(group.color)})` : undefined,
 		});
@@ -430,11 +434,13 @@ export class SessionPlaceholderRenderer extends SessionTreeRenderer<SessionPlace
 
 export class SessionHeaderTemplate extends Disposable {
 	private static nextStatusId = 0;
+	private expandedDescription?: string;
 	private readonly statusDescription: HTMLElement | undefined;
 	readonly domNode: HTMLElement;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview | undefined;
 	private readonly heading: HTMLElement;
+	private description?: HTMLParagraphElement;
 	private readonly label: SessionListTitle;
 	private readonly icon: HTMLElement;
 	private readonly appearanceIcon: HTMLElement;
@@ -560,6 +566,8 @@ export class SessionHeaderTemplate extends Disposable {
 	}
 
 	reset(): void {
+		this.expandedDescription = undefined;
+		this.renderDescription();
 		this.moreDropdown?.hide();
 		this.preview?.reset();
 		this.open = this.toggle = this.unpin = undefined;
@@ -624,8 +632,9 @@ export class SessionHeaderTemplate extends Disposable {
 		}] : [this.moreAction]);
 	}
 
-	update(title: string, options?: { readonly open?: () => void; readonly actionLabel?: string; readonly icon?: Icon; readonly color?: string; }): void {
+	update(title: string, options?: { readonly open?: () => void; readonly actionLabel?: string; readonly expandedDescription?: string; readonly icon?: Icon; readonly color?: string; }): void {
 		this.open = options?.open;
+		this.expandedDescription = options?.expandedDescription;
 		this.label.setTitle(title);
 		if (this.preview) this.preview.setFallback(options?.actionLabel ?? title);
 		else if (options?.actionLabel) this.button.title = options.actionLabel;
@@ -678,8 +687,28 @@ export class SessionHeaderTemplate extends Disposable {
 		}
 	}
 
+	// The description shares the row's drop target without extending the toggle or selecting the row.
+	private renderDescription(): void {
+		const text = this.collapsed ? undefined : this.expandedDescription;
+		if (!text && !this.description) return;
+		this.button.ariaDescription = text ?? null;
+		if (!text) {
+			this.description?.remove();
+			return;
+		}
+		if (!this.description) {
+			this.description = h(this.domNode.ownerDocument, 'p', { className: 'ash-sessions-list-section-description' });
+			for (const type of ['click', 'auxclick', 'dblclick'] as const) {
+				this._register(addDisposableListener(this.description, type, event => event.stopPropagation()));
+			}
+		}
+		if (this.description.textContent !== text) this.description.textContent = text;
+		if (!this.description.parentElement) this.domNode.append(this.description);
+	}
+
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
 		this.collapsed = collapsed;
+		this.renderDescription();
 		const interactive = collapsible || (this.kind === 'project' && !!this.contextMenu);
 		if (interactive && this.button.parentElement !== this.heading) {
 			this.button.prepend(this.label.element);

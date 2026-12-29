@@ -103,6 +103,30 @@ suite('Sessions list toolbar', () => {
 		await expect(card).toBeVisible();
 	});
 
+	for (const locale of ['en', 'zh-CN']) {
+		test(`Symphony keeps the Code sidebar and its project conversations (${locale})`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+			const toggle = list.getByRole('button', { name: 'Search project fixture', exact: true });
+			const member = list.locator('[data-parent-project-id="search-project"]').filter({ hasText: 'Task from Host A' });
+			await expect(member).toBeVisible();
+			await toggle.click();
+			await expect(member).toHaveCount(0);
+			await page.locator('.ash-sessions-navigation [data-action-id="sessions.customizeSidebar"] > .ash-sessions-activity-item').click();
+			await page.getByRole('dialog').locator('[data-action-id="sessions.open.symphony"] button:not([aria-pressed])').click();
+			await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
+			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+			await toggle.press('ArrowRight');
+			await expect(member).toBeVisible();
+			await member.locator('.ash-sessions-list-item').click();
+			await expect(page.locator('.ash-symphony-monitor')).toBeHidden();
+			await expect(member).toHaveClass(/selected/);
+		});
+	}
+
 	test('unpinning a Code project restores its session to Status without removing membership', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project&locale=en');

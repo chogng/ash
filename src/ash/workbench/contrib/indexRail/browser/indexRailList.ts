@@ -171,7 +171,7 @@ export class IndexRailList<T> extends Disposable {
 			getId: id => id,
 			getHeight: id => (this.rows.get(id)?.height ?? estimate) + gap,
 			sizing: this.inline ? undefined : 'fit-content',
-			dnd: this.inline && this.reorder ? {
+			reorder: this.inline && this.reorder ? {
 				...this.reorder,
 				getDragHandle: index => {
 					const id = this.view?.items[index];

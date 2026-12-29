@@ -46,7 +46,11 @@ Enable `userSelection` to preserve native text selections and `focusNeighbors` t
 
 ## Drag and drop
 
-Use `ListDragAndDrop` for native transfers between lists or applications. For pointer reordering inside one list, pass `getDragHandle`, `createDragPreview` and `onReorder` to `ListViewOptions.dnd`. The preview stays mounted outside the scrolling rows. The view moves it, scrolls at the viewport edges and clears feedback on cancellation or a splice.
+Use `dnd` for native transfers between lists or applications. For pointer reordering inside one list, pass `getDragHandle`, `createDragPreview` and `onReorder` to `ListViewOptions.reorder`. The preview stays mounted outside the scrolling rows. DnD waits for the drag threshold, captures the pointer, moves the preview and restores the cursor on release or cancellation. ListView handles edge scrolling.
+
+Both options can coexist. Supply a handle through `reorder` for a movable range and return no native drag URI for that row. ListView supplies the mounted rows, tracks the source ID across updates and excludes the source range from hit testing. ObjectTree maps nodes to row ranges and handles hover expansion.
+
+The source supplies the preview. A string from `getDragLabel` provides a native snapshot and plain text transfer. Returning `{ preview }` opts into a live label without adding text to the transfer. The receiver supplies the position, an optional action label and the operation for release. DnD shows the action label in place of the source preview until the pointer leaves the receiver. DropFeedback paints the resolved elements and insertion edge. DnD sets the cursor on the capture surface for pointer gestures and uses the browser drop effect for native transfers.
 
 Both paths use `ListDragOverEffectPosition` for feedback. An insertion after a row uses the next row's leading edge when available. In a wrapping grid, `GridList` resolves the column and keeps the marker on the chosen cell edge, including at line breaks. Reorder callbacks receive flat item indexes.
 

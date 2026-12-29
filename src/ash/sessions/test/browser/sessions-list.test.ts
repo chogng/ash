@@ -30,7 +30,7 @@ import { NotificationService } from '../../../workbench/services/notification/co
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { SessionGroupTree, type ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import type { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
-import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
+import { IProjectService, type Project, type ProjectSummary } from '../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import type { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { IFileDialogService, IDialogService } from '../../../platform/dialogs/common/dialogs.js';
@@ -92,7 +92,7 @@ const projectStatus = (button: HTMLButtonElement) => button.ownerDocument.getEle
 
 const noPendingArchives = constObservable<ReadonlySet<string>>(new Set());
 const listCustomViews = { activeCustomView: observableValue('testCustomView', undefined) } as unknown as ICustomViewService;
-const projectPreferences = { state: constObservable(undefined), isPinned: () => false } as unknown as IProjectsViewService;
+const projectPreferences = { state: constObservable(undefined), getProjectAppearance: (project: ProjectSummary) => project, isPinned: () => false } as unknown as IProjectsViewService;
 const listLog = new NullLoggerService();
 const listNotifications = { error: (error: unknown) => { throw error; } } as unknown as INotificationService;
 const emptyGroups = {
@@ -664,7 +664,7 @@ test('Code sidebar groups and counts project conversations without reading proje
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, emptyGroups, storage, projects,
 		listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, model,
 		new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, {
-			state: pinned, isPinned: (id: string) => id === 'release' && pinned.get(),
+			state: pinned, getProjectAppearance: (project: ProjectSummary) => project, isPinned: (id: string) => id === 'release' && pinned.get(),
 		} as unknown as IProjectsViewService, undefined, hoverService);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const projectButton = list.domNode.querySelector<HTMLButtonElement>('[data-project-id="release"] .ash-sessions-list-section-toggle')!;

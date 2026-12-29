@@ -1,4 +1,4 @@
-import type { DragAndDropData } from '../dnd/dnd.js';
+import { DropPosition as ListDragOverEffectPosition, type DragAndDropData, type DragLabel } from '../dnd/dnd.js';
 import type { VirtualRange } from '../../../common/virtualizer.js';
 
 export interface IKeyboardNavigationLabelProvider<T> {
@@ -77,21 +77,34 @@ export interface ListAccessibilityProvider<T> {
 export const ListDragTargetSector = Object.freeze({ Top: 'top', CenterTop: 'center-top', CenterBottom: 'center-bottom', Bottom: 'bottom' } as const);
 export type ListDragTargetSector = typeof ListDragTargetSector[keyof typeof ListDragTargetSector];
 
-export const ListDragOverEffectPosition = Object.freeze({ Over: 'over', Before: 'before', After: 'after' } as const);
-export type ListDragOverEffectPosition = typeof ListDragOverEffectPosition[keyof typeof ListDragOverEffectPosition];
+export { ListDragOverEffectPosition };
 export type ListInsertionPosition = Exclude<ListDragOverEffectPosition, 'over'>;
 
 /** A reorder stays inside one collection. By default each position identifies an item by its flat index. */
 export interface ListReorder<T = number> {
-	/** Mount the preview over the handle, or decline the drag. The list moves and removes it. */
+	/** Mount the preview over the handle, or decline the drag. DnD moves and removes it. */
 	createDragPreview(handle: HTMLElement): HTMLElement | undefined;
 	onReorder(source: T, target: T, position: ListInsertionPosition, copy: boolean): void;
 }
+
+/** Reorder rows by their handle while other rows can still use native transfers. */
+export interface ListRowReorder<T> {
+	getDragHandle(element: T): HTMLElement | undefined;
+	resolveDrop(source: T, target: T, sector: ListDragTargetSector): {
+		readonly position: ListDragOverEffectPosition;
+		readonly autoExpand?: boolean;
+		readonly label?: string;
+		drop(): void;
+	} | undefined;
+}
+
+export type ListDragLabel = DragLabel;
 
 export type ListDragData<T> = DragAndDropData<T>;
 
 export interface ListDragOverReaction {
 	readonly accept: boolean;
+	readonly label?: string;
 	readonly effect?: 'copy' | 'move';
 	readonly position?: ListDragOverEffectPosition;
 	readonly feedback?: readonly number[];
@@ -100,7 +113,7 @@ export interface ListDragOverReaction {
 /** HTML drag-and-drop policy owned by a flat List consumer. */
 export interface ListDragAndDrop<T> {
 	getDragURI(element: T): string | undefined;
-	getDragLabel?: (elements: readonly T[], browserEvent: DragEvent) => string | undefined;
+	getDragLabel?: (elements: readonly T[], browserEvent: DragEvent) => ListDragLabel | undefined;
 	onDragStart?: (data: ListDragData<T>, browserEvent: DragEvent) => void;
 	onDragOver: (data: ListDragData<T>, target: T | undefined, targetIndex: number | undefined, targetSector: ListDragTargetSector | undefined, browserEvent: DragEvent) => boolean | ListDragOverReaction;
 	onDragLeave?: (data: ListDragData<T>, target: T | undefined, targetIndex: number | undefined, browserEvent: DragEvent) => void;

@@ -6,7 +6,7 @@ import { KeyCode, keyCodeFromKeyboardEvent } from '../../../common/keyCodes.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { rot } from '../../../common/numbers.js';
 import { type ActionViewItem, type ActionViewItemOptions, createActionViewItem } from './actionViewItems.js';
-import { DndCssClasses } from '../dnd/dnd.js';
+import { DropFeedback, setDraggable, setDragging, setDropEffect } from '../dnd/dnd.js';
 import { Emitter } from '../../../common/event.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { generateUuid } from '../../../common/uuid.js';
@@ -107,8 +107,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private clearedFocusIndex: number | undefined;
 	private dragging = false;
 	private draggingEntry: ActionBarEntry | undefined;
-	private dropTarget: HTMLElement | undefined;
-	private dropPosition: ActionBarDropPosition | undefined;
+	private readonly dropFeedback = this._register(new DropFeedback());
 
 	constructor(container: HTMLElement, options: ActionBarOptions = {}) {
 		super();
@@ -232,7 +231,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		const entry = this.entries[index];
 		if (!entry) return;
 		if (this.draggingEntry === entry) this.endDrag();
-		if (this.dropTarget === entry.container) this.clearDropTarget();
+		if (this.dropFeedback.contains(entry.container)) this.clearDropTarget();
 		this.entries.splice(index, 1);
 		if (this.pendingTrigger?.item === entry.item) this.pendingTrigger = undefined;
 		if (entry === this.tabStop) this.tabStop = undefined;
@@ -638,8 +637,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	private createEntry(action: IAction, container: HTMLElement): ActionBarEntry {
 		const store = new DisposableStore();
-		container.draggable = false;
-		container.classList.remove(DndCssClasses.Draggable);
+		setDraggable(container, false);
 		const item = store.add(
 			this.actionViewItemProvider?.(action, this.actionViewItemOptions) ??
 			this.createActionViewItem(action, this.actionViewItemOptions),
@@ -662,8 +660,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 			}));
 		}
 		if (item.draggable) {
-			container.draggable = true;
-			container.classList.add(DndCssClasses.Draggable);
+			setDraggable(container, true);
 			store.add(addDisposableListener(container, 'dragstart', (event: DragEvent) => {
 				event.dataTransfer?.setData(DataTransfers.TEXT, action.label);
 			}));
@@ -685,7 +682,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		if (!entry?.item.draggable) return;
 		this.dragging = true;
 		this.draggingEntry = entry;
-		entry.container.classList.add(DndCssClasses.Dragging);
+		setDragging(entry.container, true);
 		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 		this.dragAndDrop?.onDragStart(entry.action, event);
 	}
@@ -693,11 +690,11 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private onDragOver(event: DragEvent, duration = 0): void {
 		const { entry, position } = this.dropTargetFromEvent(event);
 		if (!this.dragAndDrop?.canDrop(event, entry?.action, position)) {
-			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+			setDropEffect(event, 'none');
 			this.clearDropTarget();
 			return;
 		}
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+		setDropEffect(event, 'move');
 		// Keep the insertion position visible even when dropping would retain the order.
 		// Suppressing that feedback leaves a dead zone beside the dragged item.
 		this.updateDropTarget(entry?.container, position);
@@ -708,7 +705,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private onDrop(event: DragEvent): void {
 		const { entry, position } = this.dropTargetFromEvent(event);
 		if (!this.dragAndDrop?.canDrop(event, entry?.action, position)) {
-			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+			setDropEffect(event, 'none');
 			this.endDrag();
 			return;
 		}
@@ -720,11 +717,11 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private onEntryDragEnter(entry: ActionBarEntry, event: DragEvent): void {
 		const position = this.dropPositionForEntry(entry, event);
 		if (!position || !this.dragAndDrop?.canDrop(event, entry.action, position)) {
-			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+			setDropEffect(event, 'none');
 			this.clearDropTarget();
 			return;
 		}
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+		setDropEffect(event, 'move');
 		this.updateDropTarget(entry.container, position);
 		this.dragAndDrop.onDragEnter?.(entry.action, position, event);
 	}
@@ -732,11 +729,11 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private onEntryDragOver(entry: ActionBarEntry, event: DragEvent, duration: number): void {
 		const position = this.dropPositionForEntry(entry, event);
 		if (!position || !this.dragAndDrop?.canDrop(event, entry.action, position)) {
-			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+			setDropEffect(event, 'none');
 			this.clearDropTarget();
 			return;
 		}
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+		setDropEffect(event, 'move');
 		this.updateDropTarget(entry.container, position);
 		this.dragAndDrop.onDragOver?.(entry.action, position, event, duration);
 	}
@@ -744,7 +741,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private onEntryDrop(entry: ActionBarEntry, event: DragEvent): void {
 		const position = this.dropPositionForEntry(entry, event);
 		if (!position || !this.dragAndDrop?.canDrop(event, entry.action, position)) {
-			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+			setDropEffect(event, 'none');
 			this.endDrag();
 			return;
 		}
@@ -756,7 +753,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private endDrag(): void {
 		const wasDragging = this.dragging;
 		this.dragging = false;
-		this.draggingEntry?.container.classList.remove(DndCssClasses.Dragging);
+		setDragging(this.draggingEntry?.container, false);
 		this.draggingEntry = undefined;
 		this.clearDropTarget();
 		if (wasDragging) this.dragAndDrop?.onDragEnd();
@@ -813,19 +810,12 @@ export class ActionBar extends Disposable implements IActionRunner {
 	}
 
 	private updateDropTarget(target: HTMLElement | undefined, position: ActionBarDropPosition): void {
-		if (this.dropTarget === target && this.dropPosition === position) return;
-		this.clearDropTarget();
-		if (!target) return;
-		this.dropTarget = target;
-		this.dropPosition = position;
-		target.classList.add(position === 'before' ? DndCssClasses.DropBefore : DndCssClasses.DropAfter);
+		const axis = this.ariaRole !== 'tablist' ? undefined : this.orientation === 'horizontal' ? 'inline' : 'block';
+		this.dropFeedback.show(target && { elements: [target], position, axis });
 	}
 
 	clearDropTarget(): void {
-		if (!this.dropTarget || !this.dropPosition) return;
-		this.dropTarget.classList.remove(this.dropPosition === 'before' ? DndCssClasses.DropBefore : DndCssClasses.DropAfter);
-		this.dropTarget = undefined;
-		this.dropPosition = undefined;
+		this.dropFeedback.clear();
 	}
 
 	private onDragLeave(): void {
@@ -842,7 +832,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private replaceEntry(entry: ActionBarEntry, action: IAction): void {
 		if (this.pendingTrigger?.item === entry.item) this.pendingTrigger = undefined;
 		if (this.draggingEntry === entry) this.endDrag();
-		if (this.dropTarget === entry.container) this.clearDropTarget();
+		if (this.dropFeedback.contains(entry.container)) this.clearDropTarget();
 		const activeElement = getActiveElement(entry.container.ownerDocument);
 		const hadFocus = entry.container.contains(activeElement);
 		const focusedControl = [...entry.container.querySelectorAll('button, [tabindex]')].indexOf(activeElement!);

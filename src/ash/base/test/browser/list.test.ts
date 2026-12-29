@@ -1046,6 +1046,38 @@ test('List DnD snapshots the supplied label without copying row controls and rem
 	} finally { dom.window.close(); }
 });
 
+test('List DnD lets another list describe the action without adding preview text to the transfer', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using source = createDndList(dom, {
+			getDragLabel: items => ({ preview: items[0]! }),
+			onDragOver: () => false,
+			drop: () => assert.fail(),
+		});
+		using target = createDndList(dom, {
+			onDragOver: () => ({ accept: true, label: 'Move to Design', effect: 'move' }),
+			drop: () => assert.fail(),
+		});
+		source.items = ['Draft'];
+		target.items = ['Design'];
+		const transfer = testDataTransfer();
+		transfer.setDragImage = () => { };
+		const preview = () => dom.window.document.querySelector('.ash-action-drag-image');
+		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragstart', 0, transfer));
+		assert.equal(transfer.types.includes('text/plain'), false);
+		target.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, transfer));
+		const image = preview();
+		assert.equal(image?.textContent, 'Move to Design');
+		assert.equal(transfer.dropEffect, 'move');
+		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, transfer));
+		assert.equal(preview(), image);
+		assert.equal(image?.textContent, 'Draft');
+		assert.equal(transfer.dropEffect, 'none');
+		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragend', 0, transfer));
+		assert.equal(preview(), null);
+	} finally { dom.window.close(); }
+});
+
 test('List DnD exposes target sectors and positional feedback', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const events: string[] = [];

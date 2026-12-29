@@ -1,4 +1,4 @@
-import type { IListElementRenderDetails, IListViewportAnchor, IListVirtualDelegate, ListAccessibilityProvider } from '../list/list.js';
+import type { IListElementRenderDetails, IListViewportAnchor, IListVirtualDelegate, ListAccessibilityProvider, ListRowReorder } from '../list/list.js';
 import { RowCache, type IRow } from '../list/rowCache.js';
 import type { DynamicTreeOptions, IFindWidgetStyles } from './abstractTree.js';
 import type { IListStyles } from '../list/listWidget.js';
@@ -25,6 +25,7 @@ export interface ObjectTreeOptions<TNode> {
 	readonly expandOnlyOnTwistieClick?: boolean | ((element: TNode) => boolean);
 	readonly getHeight?: (element: TNode) => number;
 	readonly dnd?: TreeDragAndDrop<TNode>;
+	readonly reorder?: ListRowReorder<TNode>;
 	readonly keyboardNavigationLabelProvider?: TreeKeyboardNavigationLabelProvider<TNode>;
 	readonly findMode?: TreeFindMode;
 	readonly findMatchType?: TreeFindMatchType;
@@ -233,6 +234,7 @@ export class ObjectTree<TNode> extends Disposable {
 			expandOnlyOnTwistieClick: typeof expandOnlyOnTwistieClick === 'function' ? (node) => expandOnlyOnTwistieClick(node.element) : expandOnlyOnTwistieClick,
 			getHeight: options.virtualDelegate && options.virtualized !== false ? node => options.virtualDelegate!.getHeight(node.element) : options.getHeight ? node => options.getHeight!(node.element) : undefined,
 			dnd: options.dnd ? mapDragAndDrop(options.dnd) : undefined,
+			reorder: options.reorder,
 			keyboardNavigationLabelProvider: options.keyboardNavigationLabelProvider,
 			findMode: options.findMode,
 			findMatchType: options.findMatchType,

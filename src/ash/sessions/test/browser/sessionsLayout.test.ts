@@ -1142,6 +1142,142 @@ suite('sessions browser component', () => {
 		await expect(page.getByRole('menuitemradio', { name: 'Planning', exact: true })).toBeChecked();
 	});
 
+	test('Chat lifts the whole group by pointer, cancels cleanly and accepts native chat drops on empty groups', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?multiHost&sessionMode=chat&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const tree = sidebar.getByRole('tree');
+		const headers = tree.locator('[data-section^="group:"] .ash-sessions-list-section-toggle');
+		const hint = tree.getByText('Drag or move chats here', { exact: true });
+		const preview = sidebar.locator('.ash-row-drag-image');
+		const action = page.locator('.ash-action-drag-image');
+		const receiver = tree.locator('.ash-dnd-drop-target');
+		const viewport = sidebar.locator('.ash-sessions-list-items');
+		const task = tree.getByRole('button', { name: 'Task from Host A', exact: true });
+		const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
+		for (const name of ['Design', 'Research']) {
+			await task.press('Shift+F10');
+			await menu('Move to group').press('ArrowRight');
+			await menu('New group…').click();
+			const input = page.getByRole('textbox', { name: 'Group name' });
+			await input.fill(name);
+			await input.press('Enter');
+			await expect(headers.first()).toHaveText(name);
+			await task.dragTo(tree.getByRole('button', { name: 'Ungrouped', exact: true }));
+			await expect(hint.first()).toBeVisible();
+		}
+		await expect(hint).toHaveCount(2);
+		const research = tree.getByRole('treeitem', { name: 'Research', exact: true });
+		await expect(research).toContainText('Drag or move chats here');
+		await expect(headers.first()).toHaveAccessibleDescription('Drag or move chats here');
+		await task.focus();
+		await hint.first().click();
+		await expect(task).toBeFocused();
+		await expect(research).not.toHaveAttribute('aria-selected', 'true');
+		await expect(headers.first()).toHaveAttribute('aria-expanded', 'true');
+		const expandedY = (await headers.last().boundingBox())!.y;
+		await headers.first().click();
+		await expect(hint).toHaveCount(1);
+		expect(expandedY - (await headers.last().boundingBox())!.y).toBeCloseTo(34, 0);
+		await headers.first().click();
+		await expect(hint).toHaveCount(2);
+		expect((await headers.last().boundingBox())!.y).toBeCloseTo(expandedY, 0);
+		const first = (await headers.first().boundingBox())!;
+		const second = (await headers.last().boundingBox())!;
+		const row = (await research.boundingBox())!;
+		const lift = async (y: number) => {
+			await page.mouse.move(first.x + 30, y + 12);
+			await page.mouse.down();
+			await page.mouse.move(first.x + 44, y + 18);
+			await expect(preview).toBeVisible();
+		};
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await lift(first.y);
+			try {
+				await expect(preview).toContainText('Research');
+				await expect(preview).toContainText('Drag or move chats here');
+				await expect(preview).toHaveAttribute('aria-hidden', 'true');
+				await expect(preview.locator('[id]')).toHaveCount(0);
+				const box = (await preview.boundingBox())!;
+				expect(box.x).toBeCloseTo(first.x, 0);
+				expect(box.width).toBeCloseTo(row.width, 0);
+				expect(box.y).toBeCloseTo(first.y + 6, 0);
+				expect(box.height).toBeGreaterThan(first.height * 1.9);
+				const label = '.ash-sessions-list-section-label';
+				expect((await preview.locator(label).boundingBox())!.x).toBeCloseTo((await headers.first().locator(label).boundingBox())!.x, 0);
+				await sidebar.screenshot({ path: info.outputPath(`sidebar-group-drag-${theme}.png`) });
+				await page.keyboard.press('Escape');
+				await expect(preview).toHaveCount(0);
+				await expect(viewport).not.toHaveAttribute('data-dnd-cursor');
+			} finally {
+				await page.mouse.up();
+			}
+			await expect(headers).toHaveText(['Research', 'Design']);
+			await expect(hint).toHaveCount(2);
+		}
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		await lift(second.y);
+		await expect(viewport).toHaveCSS('cursor', 'grabbing');
+		await page.mouse.move(first.x + 30, first.y + 2);
+		await expect(tree.locator('.ash-dnd-drop-before')).toHaveAccessibleName('Research');
+		await page.mouse.up();
+		await expect(headers).toHaveText(['Design', 'Research']);
+		await expect(sidebar.locator('.ash-row-drag-image, .ash-list-reorder-source, .ash-dnd-drop-before')).toHaveCount(0);
+		const source = (await task.boundingBox())!;
+		const empty = (await hint.first().boundingBox())!;
+		await page.mouse.move(source.x + 40, source.y + 10);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(first.x + 90, first.y + 16, { steps: 6 });
+			await page.mouse.move(first.x + 90, first.y + 16);
+			await expect(receiver).toHaveAccessibleName('Design');
+			await expect(receiver).toHaveCSS('outline-width', '2px');
+			const area = (await receiver.boundingBox())!;
+			expect(area.y).toBeCloseTo(first.y, 0);
+			expect(area.y + area.height).toBeCloseTo(empty.y + empty.height, 0);
+			await expect(action).toHaveText('Move to Design');
+			const label = (await action.boundingBox())!;
+			expect(label.y + label.height / 2).toBeCloseTo(first.y + 16, 0);
+			await sidebar.screenshot({ path: info.outputPath('sidebar-group-drop.png') });
+			await page.mouse.move(empty.x + 50, empty.y + 12);
+			await page.mouse.move(empty.x + 50, empty.y + 12);
+			await expect(receiver).toHaveAccessibleName('Design');
+			expect(await receiver.boundingBox()).toEqual(area);
+			await expect(action).toHaveText('Move to Design');
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(action).toHaveCount(0);
+		await expect(hint).toHaveCount(1);
+		await lift(first.y);
+		await expect(preview).toContainText('Task from Host A');
+		await page.mouse.up();
+		await expect(preview).toHaveCount(0);
+
+		// Auto-expansion inserts a row above the source during pointer capture.
+		await headers.first().click();
+		await expect(task).toHaveCount(0);
+		await lift((await headers.last().boundingBox())!.y);
+		await page.mouse.move(first.x + 30, first.y + 16);
+		await expect(task).toBeVisible();
+		await expect(action).toHaveText('Move to Design');
+		await expect(receiver).toHaveAccessibleName('Design');
+		await expect(preview).toBeHidden();
+		await expect(preview).toContainText('Research');
+		await expect(tree.locator('.ash-list-reorder-source .ash-sessions-list-section-label')).toHaveText('Research');
+		await page.mouse.move(first.x + first.width + 120, first.y + 16);
+		await expect(receiver).toHaveCount(0);
+		await expect(action).toHaveCount(0);
+		await expect(preview).toBeVisible();
+		await expect(viewport).toHaveCSS('cursor', 'no-drop');
+		await page.mouse.up();
+		await expect(preview).toHaveCount(0);
+		await expect(headers).toHaveText(['Design', 'Research']);
+		await expect(tree.locator('[data-group-depth]')).toHaveCount(0);
+	});
+
 	test('Code group headers support nested creation, manual order and drag between levels', async () => {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?multiHost');
@@ -7043,7 +7179,7 @@ suite('sessions browser component', () => {
 		const gridHover = await hoverOutline(0);
 		await page.mouse.down();
 		await move(1, 32);
-		await expect(rail.locator('.ash-list-copying')).toHaveCount(1);
+		await expect(rail.locator('.ash-list-copying')).toHaveCSS('cursor', 'copy');
 		await expect(slides.first()).toHaveCSS('opacity', '1');
 		await expect(slides.first().locator(':scope > svg')).toHaveCSS('outline', gridHover);
 		await expect(preview.locator(':scope > svg')).toHaveCSS('outline', gridHover);

@@ -15,7 +15,7 @@ import { ActionBar, type ActionBarDragAndDrop, type ActionBarDropPosition, type 
 import type { DropdownIndicatorOptions } from '../dropdown/dropdown.js';
 import { getTabOverflow, OverflowAction, OverflowActionViewItem } from '../actionbar/overflow.js';
 import { AnchorAlignment } from '../contextview/contextview.js';
-import { DndCssClasses } from '../dnd/dnd.js';
+import { setDragging } from '../dnd/dnd.js';
 import type { PointerDragAndDrop, PointerDragEvent } from '../dnd/pointerDnd.js';
 import { MenuActionViewItem } from '../menu/menu.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
@@ -251,11 +251,11 @@ export class TabList<T> extends Disposable {
 					onDragStart: () => {
 						const { label, value } = view.tabAction.tab;
 						dnd.onDragStart(value);
-						view.domNode.classList.add(DndCssClasses.Dragging);
+						setDragging(view.domNode, true);
 						return { label, variant: 'tab', count: options.getDragCount?.() };
 					},
 					onDragEnd: () => {
-						view.domNode.classList.remove(DndCssClasses.Dragging);
+						setDragging(view.domNode, false);
 						dnd.onDragEnd();
 					},
 				};

@@ -18,6 +18,7 @@ export interface CatalogProjectAppearance extends ProjectAppearance {
 export interface ProjectsState {
 	readonly scope: ProjectScope;
 	readonly projects: readonly ProjectSummary[];
+	readonly scheduledProjectIds?: ReadonlySet<string>;
 	readonly selectedId: string | undefined;
 	readonly conversationProjectId?: string;
 	readonly selected: Project | undefined;
@@ -51,6 +52,7 @@ export interface IProjectsViewService {
 	archive(project: ProjectSummary): Promise<boolean>;
 	restore(project: ProjectSummary): Promise<boolean>;
 	remove(project: ProjectSummary): Promise<boolean>;
+	getProjectAppearance(project: ProjectSummary): ProjectAppearance;
 	getCatalogProjectAppearance(key: string): CatalogProjectAppearance;
 	isPinned(id: string): boolean;
 	togglePinned(id: string): void;

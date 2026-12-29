@@ -282,15 +282,9 @@
 
 		&:has(> :is(.ash-list-reordering, .ash-list-copying)) {
 			pointer-events: auto;
-			cursor: grabbing;
-
-			&:has(> .ash-list-copying) {
-				cursor: copy;
-			}
 
 			.ash-slide-thumbnail,
 			.ash-slide-more {
-				cursor: inherit;
 				pointer-events: none;
 			}
 

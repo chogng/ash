@@ -19,24 +19,20 @@
 	pointer-events: auto;
 }
 
-.ash-action-bar-dnd:where([role="tablist"]) > .ash-dnd-drop-before::before,
-.ash-action-bar-dnd:where([role="tablist"]) > .ash-dnd-drop-after::before {
-	position: absolute;
-	top: 0;
-	z-index: 1;
-	width: 2px;
-	height: 100%;
-	content: "";
-	pointer-events: none;
-	background: var(--ash-focusBorder);
-}
+.ash-action-bar-dnd:where([role="tablist"]) {
+	--ash-list-style-list-drop-between-thickness: 2px;
 
-.ash-action-bar-dnd:where([role="tablist"]) > .ash-dnd-drop-before::before {
-	left: -2px;
-}
+	> .ash-dnd-insert-inline::before {
+		z-index: 1;
+	}
 
-.ash-action-bar-dnd:where([role="tablist"]) > .ash-dnd-drop-after::before {
-	right: -2px;
+	> .ash-dnd-insert-inline.ash-dnd-drop-before::before {
+		inset-inline-start: -2px;
+	}
+
+	> .ash-dnd-insert-inline.ash-dnd-drop-after::before {
+		inset-inline-end: -2px;
+	}
 }
 
 .ash-action-bar.highlight-toggled .ash-button.checked,

@@ -11,7 +11,7 @@ import { localize } from '../../../../nls.js';
 import { addDisposableListener, isNode, stopEvent, h } from '../../dom.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { appendIcon } from '../lxicons/lxicon.js';
-import type { ListDragAndDrop, ListDragData } from '../list/list.js';
+import type { ListDragAndDrop, ListDragData, ListRowReorder } from '../list/list.js';
 import { List } from '../list/listWidget.js';
 import { Emitter, type Event } from '../../../common/event.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
@@ -51,6 +51,7 @@ export interface AbstractTreeOptions<T, TNode extends AbstractTreeNode<T>> {
 	readonly expandOnlyOnTwistieClick?: boolean | ((element: TNode) => boolean);
 	readonly getHeight?: (element: TNode) => number;
 	readonly dnd?: TreeDragAndDrop<TNode>;
+	readonly reorder?: ListRowReorder<T>;
 	readonly keyboardNavigationLabelProvider?: TreeKeyboardNavigationLabelProvider<T>;
 	readonly findMode?: TreeFindMode;
 	readonly findMatchType?: TreeFindMatchType;
@@ -155,6 +156,12 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 			getId: (node) => node.id,
 			getHeight: options.getHeight,
 			dnd: options.dnd ? this.asListDragAndDrop(options.dnd) : undefined,
+			reorder: options.reorder && {
+				getDragHandle: index => options.reorder!.getDragHandle(this.items[index]!.element),
+				getRangeEnd: index => this.subtreeEnd(index),
+				resolveDrop: (source, target, sector) => options.reorder!.resolveDrop(this.items[source]!.element, this.items[target]!.element, sector),
+				onHover: (index, event) => index === undefined || !event ? this.clearAutoExpand() : this.scheduleAutoExpand(this.items[index], event),
+			},
 			accessibilityProvider: {
 				getRole: () => 'treeitem',
 				getAriaLabel: node => options.accessibilityProvider?.getAriaLabel?.(node.element),
@@ -660,7 +667,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 				}
 				this.scheduleAutoExpand(normalized.accept && normalized.autoExpand ? resolved : undefined, event);
 				const feedback = normalized.feedback ?? (normalized.bubble === 'down' && resolved ? this.subtreeIndexes(resolved) : resolved ? [this.list.indexOfId(resolved.id)] : []);
-				return { accept: normalized.accept, effect: normalized.effect, position: normalized.position, feedback };
+				return { ...normalized, feedback };
 			},
 			onDragLeave: (data, target, index, event) => {
 				this.clearAutoExpand();
@@ -680,12 +687,17 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	private subtreeIndexes(node: TNode): readonly number[] {
 		const start = this.list.indexOfId(node.id);
 		if (start < 0) return [];
-		let end = start + 1;
-		while (end < this.items.length && this.items[end]!.depth > node.depth) end += 1;
-		return Array.from({ length: end - start }, (_, index) => start + index);
+		return Array.from({ length: this.subtreeEnd(start) - start }, (_, index) => start + index);
 	}
 
-	private scheduleAutoExpand(node: TNode | undefined, browserEvent: DragEvent): void {
+	private subtreeEnd(start: number): number {
+		const depth = this.items[start]!.depth;
+		let end = start + 1;
+		while (end < this.items.length && this.items[end]!.depth > depth) end++;
+		return end;
+	}
+
+	private scheduleAutoExpand(node: TNode | undefined, browserEvent: MouseEvent): void {
 		if (node?.id === this.autoExpandId) return;
 		this.clearAutoExpand();
 		if (!node?.collapsible || !node.collapsed) return;

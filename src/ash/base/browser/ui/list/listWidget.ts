@@ -48,6 +48,7 @@ export interface ListWidgetOptions<T> {
 	readonly domFocusable?: boolean;
 	readonly getId?: (item: T) => string;
 	readonly dnd?: ListDragAndDrop<T>;
+	readonly reorder?: ListViewOptions<T>['reorder'];
 	readonly accessibilityProvider?: ListAccessibilityProvider<T>;
 }
 
@@ -155,6 +156,7 @@ export class List<T> extends Disposable {
 			domFocusable: options.domFocusable,
 			getId: options.getId,
 			dnd: options.dnd,
+			reorder: options.reorder,
 			getDragElements: (item, index) => this._selectionIndexes.includes(index) ? this.selection : [item],
 			accessibilityProvider: options.accessibilityProvider,
 		} satisfies Omit<ListViewOptions<T>, 'renderItem'>;

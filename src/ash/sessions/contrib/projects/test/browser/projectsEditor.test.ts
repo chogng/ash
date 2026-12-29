@@ -223,8 +223,11 @@ suite('Projects toolbar', () => {
 		await expect(catalog.getByRole('button', { name: 'Remote research', exact: true })).toHaveCount(0);
 		await card.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Add to Symphony' }).click();
+		const icon = codeProject.locator('.ash-sessions-list-appearance-icon > .ash-icon');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', 'kanban');
 		await card.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Remove from Symphony' }).click();
+		await expect(icon).toHaveAttribute('data-ash-icon-id', /^folder/);
 		await expect(card).toBeVisible();
 		await expect(page.locator('.ash-sessions-navigation').getByRole('button', { name: 'New Session', exact: true })).toBeVisible();
 		await modes.getByRole('button', { name: 'Ash', exact: true }).click();

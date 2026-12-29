@@ -60,6 +60,7 @@ export interface ISessionListOrganization<P extends ISessionProjectOrganization 
 export interface SessionSectionData {
 	readonly open?: () => void;
 	readonly group?: ISessionGroup;
+	readonly expandedDescription?: string;
 	readonly project?: ProjectSummary;
 	readonly projectAppearance?: CatalogProjectAppearance;
 	readonly projectOperations?: SessionsCatalogProjectOperations;

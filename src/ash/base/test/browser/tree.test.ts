@@ -19,6 +19,48 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 suite('ObjectTree partial update lifecycle', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('branch reordering ignores descendants and clears the preview on pointer cancellation or source removal', () => {
+		const { window } = new JSDOM('<!doctype html><body></body>');
+		try {
+			const targets: string[] = [];
+			const { document } = window;
+			const handle = document.createElement('button');
+			using tree = new ObjectTree<string>(document.body, {
+				modelOptions: { identityProvider: { getId: item => item } },
+				renderElement: item => item === 'parent' ? handle : h(document, 'span', {}, item),
+				reorder: {
+					getDragHandle: item => item === 'parent' ? handle : undefined,
+					resolveDrop: (_, target) => {
+						targets.push(target);
+						return { position: 'before', drop: () => assert.fail('cancelled drag committed') };
+					},
+				},
+			});
+			tree.setChildren([{ element: 'parent', children: [{ element: 'child' }] }, { element: 'peer' }]);
+			tree.domNode.getBoundingClientRect = () => new window.DOMRect(0, 0, 140, 90);
+			tree.element.querySelectorAll<HTMLElement>('.ash-tree-row').forEach((row, i) => {
+				row.getBoundingClientRect = () => new window.DOMRect(0, i * 30, 140, 30);
+			});
+			const pointer = (type: string, y: number) => handle.dispatchEvent(new window.PointerEvent(type, {
+				pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: 1, clientX: 10, clientY: y, bubbles: true,
+			}));
+			const feedback = '.ash-row-drag-image, .ash-list-reorder-source, .ash-dnd-drop-before';
+			pointer('pointerdown', 12);
+			pointer('pointermove', 40);
+			assert.deepEqual(targets, []);
+			assert.equal(tree.element.querySelectorAll('.ash-list-reorder-source').length, 2);
+			pointer('pointermove', 61);
+			assert.deepEqual(targets, ['peer']);
+			pointer('pointercancel', 61);
+			assert.equal(tree.domNode.querySelector(feedback), null);
+			pointer('pointerdown', 12);
+			pointer('pointermove', 61);
+			assert.ok(tree.domNode.querySelector('.ash-row-drag-image'));
+			tree.setChildren([{ element: 'peer' }]);
+			assert.equal(tree.domNode.querySelector(feedback), null);
+		} finally { window.close(); }
+	});
+
 	test('sets the collapse state of only the addressed branch’s direct children', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

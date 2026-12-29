@@ -82,7 +82,7 @@ suite('ListView reordering', () => {
 			const preview = document.createElement('div');
 			using view: ListView<string> = new ListView<string>(document.body, {
 				renderItem: item => Object.assign(document.createElement('button'), { textContent: item }),
-				dnd: {
+				reorder: {
 					getDragHandle: index => view.row(index)?.querySelector('button') ?? undefined,
 					createDragPreview: () => document.body.appendChild(preview),
 					onReorder: (...args) => drops.push(args),

@@ -61,6 +61,32 @@ test('Pointer dragging waits for the primary gesture and chooses a layout edge b
 	assert.equal(document.querySelector('.ash-drag-image'), null);
 });
 
+test('Pointer receivers share the action label, insertion edge and cursor and restore them on Escape', () => {
+	const { resources, window, document, handle, layout, controller, pointer } = setup();
+	using lifetime = resources;
+	resources.add(controller.registerTarget(layout, {
+		capture: true,
+		onDragOver: event => ({ elements: [layout], position: 'before', axis: 'inline', effect: event.ctrlKey ? 'copy' : 'move', label: 'Insert here' }),
+		onDrop: () => assert.fail('cancelled drag committed'),
+	}));
+	pointer('pointerdown', 20);
+	pointer('pointermove', 40);
+	assert.equal(handle.dataset.dndCursor, 'move');
+	assert.equal(document.querySelector('.ash-drag-image')?.textContent, 'Insert here');
+	assert.ok(layout.matches('.ash-dnd-drop-before.ash-dnd-insert-inline'));
+	document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
+	assert.equal(handle.dataset.dndCursor, 'copy');
+	document.elementFromPoint = () => document.body;
+	pointer('pointermove', 80);
+	assert.equal(handle.dataset.dndCursor, 'none');
+	assert.equal(document.querySelector('.ash-drag-image')?.textContent, 'Source');
+	assert.ok(!layout.matches('.ash-dnd-drop-before, .ash-dnd-insert-inline'));
+	document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(handle.dataset.dndCursor, undefined);
+	assert.equal(document.querySelector('.ash-drag-image'), null);
+	pointer('pointerup', 80);
+});
+
 test('A modifier change updates feedback without moving the pointer and release uses the final modifier', () => {
 	const { resources, window, document, events, pointer } = setup();
 	using lifetime = resources;

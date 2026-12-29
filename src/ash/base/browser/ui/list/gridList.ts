@@ -57,7 +57,7 @@ export class GridList<T> extends Disposable {
 		const { reorder } = options;
 		this.view = this._register(new ListView<number>(container, {
 			getHeight: start => this.rowHeight(start),
-			dnd: reorder && {
+			reorder: reorder && {
 				createDragPreview: handle => reorder.createDragPreview(handle),
 				onReorder: (from, to, position, copy) => reorder.onReorder(from, to, position, copy),
 				getDragHandle: index => {

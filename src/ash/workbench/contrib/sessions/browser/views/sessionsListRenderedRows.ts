@@ -33,12 +33,13 @@ function setRowAttributes(element: SessionListElement, row: HTMLElement): void {
 
 /** RowCache owns the templates. This index contains only the bindings currently mounted by the tree. */
 export class SessionsListRenderedRows {
-	readonly delegate = new SessionsTreeDelegate();
+	readonly delegate: SessionsTreeDelegate;
 	readonly renderers: readonly SessionRenderer[];
 	private readonly mounted = new Map<string, RenderedRow>();
 	private readonly draggable = new WeakMap<SessionListElement, boolean>();
 
-	constructor(renderers: readonly SessionRenderer[], release: (element: SessionListElement, template: SessionTemplate) => void) {
+	constructor(renderers: readonly SessionRenderer[], release: (element: SessionListElement, template: SessionTemplate) => void, isCollapsed: (id: string) => boolean | undefined) {
+		this.delegate = new SessionsTreeDelegate(isCollapsed);
 		this.renderers = renderers.map(renderer => ({
 			templateId: renderer.templateId,
 			renderTemplate: container => renderer.renderTemplate(container),
@@ -84,6 +85,7 @@ export class SessionsListRenderedRows {
 				if (!old || old.id !== element.id || old.kind !== element.kind || old.projectId !== element.projectId
 					|| old.rowOrderId !== element.rowOrderId || old.sectionOrderId !== element.sectionOrderId
 					|| old.sessionCollapseId !== element.sessionCollapseId || old.groupDropTarget !== element.groupDropTarget
+					|| !!old.data.header?.expandedDescription !== !!element.data.header?.expandedDescription
 					|| this.draggable.get(old) !== draggable || node.collapsible !== branch.collapsible
 					|| node.collapsible && node.collapsed !== (branch.collapsed === ObjectTreeElementCollapseState.Collapsed)) same = false;
 				if (!sameStructure(branch.children ?? [], node?.children ?? [])) same = false;

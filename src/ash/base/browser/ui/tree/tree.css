@@ -23,11 +23,6 @@
 	text-underline-offset: 2px;
 }
 
-.ash-tree-row.drag-over {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
-}
-
 .ash-tree-sticky-container {
 	display: flex;
 	position: absolute;
@@ -198,8 +193,7 @@
 				> .ash-context-menu-target
 		)
 	)::after,
-.ash-tree:focus-visible .ash-tree-row.focused::after,
-.ash-tree-row.drag-over::after {
+.ash-tree:focus-visible .ash-tree-row.focused::after {
 	/* Paint above row contents, including floating toolbars, without blocking input. */
 	content: "";
 	position: absolute;
