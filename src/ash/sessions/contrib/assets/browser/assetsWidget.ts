@@ -178,7 +178,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		this.addMenu = this._register(new DropdownMenu(trigger.element,
 			() => this.collections.current ? [importFiles] : [importFiles, this.collections.createAction()], {
 			showContextMenu: delegate => this.menus.showContextMenu({
-				...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6, iconPlacement: 'leading',
+				...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6,
 			}),
 		}));
 		this._register(addDisposableListener(files, 'change', () => {

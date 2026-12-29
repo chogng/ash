@@ -7,21 +7,3 @@
 	border-bottom: var(--ash-strokeThickness) solid
 		var(--ash-menu-divider-color);
 }
-.ash-artifacts-folder-menu .ash-button.ash-artifacts-no-folder {
-	height: auto;
-	padding-block: var(--ash-spacing-size40);
-}
-.ash-artifacts-folder-menu .ash-icon-label-container {
-	justify-content: space-between;
-}
-.ash-artifacts-folder-menu .ash-artifacts-no-folder .ash-icon-label-container {
-	flex-direction: column;
-	align-items: flex-start;
-}
-.ash-artifacts-folder-menu .ash-icon-label-description {
-	font-size: var(--ash-fontSize-label1);
-	flex-shrink: 0;
-}
-.ash-artifacts-no-folder .ash-icon-label-description {
-	margin: 0;
-}

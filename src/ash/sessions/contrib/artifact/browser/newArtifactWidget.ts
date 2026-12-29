@@ -96,7 +96,7 @@ export class NewArtifactWidget extends Disposable {
 			return actions;
 		}, {
 			showContextMenu: delegate => menus.showContextMenu({
-				...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6, iconPlacement: 'leading',
+				...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6,
 				getMenuClassName: () => 'ash-artifacts-new-menu',
 			}),
 		}));

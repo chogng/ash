@@ -339,7 +339,6 @@ export class TabList<T> extends Disposable {
 				...delegate,
 				ariaLabel: overflow.label,
 				anchorAlignment: AnchorAlignment.Right,
-				iconPlacement: 'leading',
 				// The system menu cannot render independent buttons beside each tab.
 				getMenuClassName: () => 'ash-menu-show-inline-actions',
 				gap: 6,

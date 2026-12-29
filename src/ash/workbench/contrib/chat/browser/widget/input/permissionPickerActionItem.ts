@@ -1,6 +1,6 @@
 import { getActiveElement, isHTMLElement } from '../../../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
-import { MenuActionViewItem, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../../../base/browser/ui/menu/menu.js';
+import { SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../../../base/browser/ui/menu/menu.js';
 import type { IAction, SubmenuAction } from '../../../../../../base/common/actions.js';
 import type { Event } from '../../../../../../base/common/event.js';
 import type { Icon } from '../../../../../../base/common/icon.js';
@@ -61,15 +61,13 @@ export class PermissionAttachActionViewItem extends MenuEntryActionViewItem {
 
 /** A native Add submenu keeps keyboard navigation and dismissal in the same menu tree. */
 export class PermissionSubmenuItem extends SubmenuMenuActionViewItem {
-	constructor(private readonly choices: SubmenuAction, options: MenuActionViewItemOptions, reopen: () => void) {
+	constructor(choices: SubmenuAction, options: MenuActionViewItemOptions, reopen: () => void) {
 		super(choices, {
 			...options,
 			submenuOptions: {
 				...options.submenuOptions,
 				submenuClassName: 'ash-chat-permission-menu ash-chat-permission-submenu',
-				actionViewItemProvider: (choice, view) => new PermissionChoiceItem(choice, {
-					...view, checkedActionRepresentation: 'radio', ariaDescription: choice.tooltip,
-				}),
+				getCheckedActionsRepresentation: () => 'radio',
 			},
 		});
 		this._register(registerPermissionMenuHelp(() => this.getOpenSubmenuElement(), focused => {
@@ -79,26 +77,9 @@ export class PermissionSubmenuItem extends SubmenuMenuActionViewItem {
 		}));
 	}
 
-	override render(container: HTMLElement): void {
-		super.render(container);
-		this.button.element.classList.add('ash-chat-permission-trigger');
-		const selected = this.choices.actions.find(item => item.checked);
-		if (selected) {
-			this.button.setLabel(this.action.label, selected.label);
-			this.button.element.setAttribute('aria-description', selected.label);
-		}
-	}
-
 	override open(selectFirst = true): void {
 		super.open(selectFirst);
 		if (selectFirst) this.getOpenSubmenuElement()?.querySelector<HTMLElement>('[aria-checked="true"]:enabled')?.focus();
-	}
-}
-
-class PermissionChoiceItem extends MenuActionViewItem {
-	override render(container: HTMLElement): void {
-		super.render(container);
-		this.button.setLabel(this.action.label, this.action.tooltip);
 	}
 }
 

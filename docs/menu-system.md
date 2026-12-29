@@ -358,6 +358,16 @@ revision, intentional differences and coverage of keyboard and pointer behavior.
 `MenuId` 的 owner 目前主要依赖静态定义和命名，没有独立 catalog。新增槽位时必须由
 实际消费它的 host/domain 拥有并导出。
 
+### Menu rows in the Agent Window
+
+Commands supply their checked state, shortcut and optional `IAction.menuHint`. A single-choice submenu can set `isSelection: true` on its contribution. `SubmenuItemAction` then reads the checked child's label from the resolved actions. File List Position and File Tree Position use this convention. A submenu that groups independent toggles has no single current value.
+
+The shared [Menu](../src/ash/base/browser/ui/menu/menu.design.md#agent-window-menu-rows) positions these elements. Command rows own the checkmark and submenu triggers own the chevron. Features supply values through the action, including `menuDescription` for wrapping text below the label. They leave indicator slots, shortcut typography and spacing to the shared presentation.
+
+Chat and Code opt in through the window's context view service and theme. Context menus and dropdowns inherit the host placement. A widget that constructs a `Menu` directly passes the host's `menuIconPlacement` through to `iconPlacement`. The standalone IDE retains its defaults.
+
+[ActionList](../src/ash/platform/actionWidget/browser/actionList.ts) supplies filtering, selection, shortcuts, hover text and accessible descriptions. Ordinary Agent Window commands use the same menu renderer even when they have row tooltips. Detail pickers, multiselect lists, switches and headers keep their specialized behavior. A custom view item should own only the interaction that needs it, such as a search input or a toolbar embedded in one row.
+
 ### Toolbar customization
 
 Opt in with `hiddenItemStrategy` on a persistent toolbar. The default, `NoHide`, leaves transient controls alone. `RenderInSecondaryGroup` moves hidden commands to More Actions. `Ignore` removes them and protects the last route to customization. Use `alwaysShownItems` for mandatory controls. A submenu can also declare `isAlwaysShown`.

@@ -65,10 +65,11 @@ suite('Chat follow-up picker', () => {
 		await page.screenshot({ path: browserTests.info.outputPath(`side-chat-menu-${locale}.png`) });
 		await side.click();
 		await editor.pressSequentially('/');
-		await expect(page.getByRole('option').filter({ hasText: '/side' })).toBeVisible();
-		await expect(page.getByRole('option').filter({ hasText: '/btw' })).toBeVisible();
+		await expect(page.getByRole('option', { name: /^side\b/ })).toBeVisible();
+		const inline = page.getByRole('option', { name: /^btw\b/ });
+		await expect(inline).toBeVisible();
 		await editor.pressSequentially('bt');
-		await expect(page.getByRole('option').filter({ hasText: '/btw' })).toBeVisible();
+		await expect(inline).toBeVisible();
 		await editor.press('Tab');
 		await editor.pressSequentially('Inline question');
 		await editor.press('Escape');

@@ -803,17 +803,6 @@
 	aspect-ratio: 3 / 2;
 }
 
-.ash-sheet-menu-value {
-	flex: none;
-	padding-inline-start: var(--ash-spacing-size120);
-	color: var(--ash-description-foreground);
-	font-variant-numeric: tabular-nums;
-}
-
-.ash-menu .focused .ash-sheet-menu-value {
-	color: inherit;
-}
-
 .ash-sheet-cell.dynamic-input:not(.active, [aria-selected="true"]) {
 	background-color: color-mix(
 		in srgb,
@@ -1119,12 +1108,6 @@
 
 .ash-sheet-menu.ash-sheet-dropdown-menu .ash-sheet-menu-search {
 	width: min(232px, 75vw);
-}
-
-.ash-sheet-number-hint {
-	max-width: 14em;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .ash-sheet-number-preview {

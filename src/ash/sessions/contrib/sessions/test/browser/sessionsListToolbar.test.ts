@@ -331,7 +331,7 @@ suite('Sessions list toolbar', () => {
 			const menu = page.getByRole('menu');
 			const shortcuts = menu.locator('.ash-menu-keybinding kbd');
 			const copy = menu.getByRole('menuitem', { name: chinese ? '复制' : 'Copy', exact: true });
-			await expect(shortcuts).toHaveText(['P', 'R', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
+			await expect(shortcuts).toHaveText(['O', 'P', 'R', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
 			const arrow = (await copy.locator('.ash-submenu-indicator > .ash-icon').boundingBox())!;
 			// Measure the rendered text, since the delete glyph can be wider than its slot.
 			const centers = await shortcuts.evaluateAll(keys => keys.filter(key => key.textContent.length === 1).map(key => {
@@ -683,7 +683,7 @@ suite('Sessions list toolbar', () => {
 					const sortValue = (await sort.locator('.ash-icon-label-description').boundingBox())!;
 					const arrow = (await group.locator('.ash-submenu-indicator').boundingBox())!;
 					expect(groupValue.x + groupValue.width).toBeCloseTo(sortValue.x + sortValue.width);
-					expect(groupValue.x + groupValue.width).toBeLessThan(arrow.x);
+					expect(arrow.x - groupValue.x - groupValue.width).toBeCloseTo(8, 0);
 					await expect(group).toBeFocused();
 					await group.press('ArrowRight');
 					await expect(page.getByRole('menuitemradio', { name: chinese ? '状态' : 'Status', exact: true })).toBeVisible();

@@ -1,4 +1,3 @@
-import { h } from '../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
@@ -32,7 +31,7 @@ interface NumberMenuOptions extends NumberSettings {
 class NumberRow implements IAction {
 	readonly tooltip = '';
 	constructor(
-		readonly id: string, readonly label: string, readonly icon: Icon | undefined, readonly hint: string,
+		readonly id: string, readonly label: string, readonly icon: Icon | undefined, readonly menuHint: string,
 		readonly run: () => void, private readonly selected?: () => boolean, readonly onDidChange?: Event<void>, readonly enabled = true,
 	) { }
 	get checked(): boolean | undefined { return this.selected?.(); }
@@ -52,16 +51,6 @@ class DecimalStepItem extends MenuActionViewItem {
 	}
 }
 
-class NumberItem extends MenuActionViewItem {
-	override render(container: HTMLElement): void {
-		super.render(container);
-		if (!(this.action instanceof NumberRow) || !this.action.hint) return;
-		this.button.element.append(h(container.ownerDocument, 'span', {
-			className: 'ash-sheet-menu-value ash-sheet-number-hint', attributes: { 'aria-hidden': 'true' },
-		}, this.action.hint));
-	}
-}
-
 const settingsHeader: IAction = { id: 'sheet.numbers.settings', label: sheetSettings, tooltip: '', enabled: false, run: () => { } };
 
 class SettingsHeaderItem extends ActionViewItem {
@@ -78,7 +67,7 @@ export function getNumberMenuItem(action: IAction, options: MenuActionViewItemOp
 	if (action === settingsHeader) return new SettingsHeaderItem();
 	if (action instanceof SheetMenuSearch) return new SheetMenuSearchItem(action, options);
 	if (action instanceof DecimalStep) return new DecimalStepItem(action, options);
-	if (action instanceof NumberRow) return new NumberItem(action, { ...options, checkedActionRepresentation: 'radio', ariaDescription: action.hint });
+	if (action instanceof NumberRow) return new MenuActionViewItem(action, { ...options, checkedActionRepresentation: 'radio' });
 	return undefined;
 }
 
@@ -207,7 +196,7 @@ export function sheetNumberMenu(options: NumberMenuOptions): ToolBarMenu {
 		? localize({ bundle: 'ash.artifacts', key: 'sheetSearchFormat' }, 'Find a format or describe one')
 		: localize({ bundle: 'ash.artifacts', key: 'sheetFindFormat' }, 'Find a format'), query => {
 			if (!query) return root;
-			const matches = rows.filter(row => (row.label + ' ' + row.hint).toLowerCase().includes(query.toLowerCase()));
+			const matches = rows.filter(row => (row.label + ' ' + row.menuHint).toLowerCase().includes(query.toLowerCase()));
 			if (validPattern(query)) {
 				const spec = { kind: 'custom' as const, pattern: query };
 				const hint = numbers.display(options.sample(), spec) ?? sample(spec);

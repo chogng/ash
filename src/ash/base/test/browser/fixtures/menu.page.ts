@@ -35,7 +35,7 @@ const overlay = Object.assign(new EventTarget(), {
 let overlayRect = new DOMRect();
 Object.defineProperty(navigator, 'windowControlsOverlay', { configurable: true, value: overlay });
 
-function mount(kind: 'basic' | 'grouped' | 'inline' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check',
+function mount(kind: 'basic' | 'grouped' | 'inline' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check' | 'hints',
 	width?: IMenuOptions['width']): void {
 	scene.clear();
 	host.replaceChildren();
@@ -66,7 +66,7 @@ function mount(kind: 'basic' | 'grouped' | 'inline' | 'nested' | 'long' | 'shado
 	Object.defineProperty(primary, 'alt', { value: alternate });
 	const checked = action('choice', '&Choice');
 	checked.checked = false;
-	const iconPlacement = kind === 'trailing' || kind === 'leading-with-trailing-check' ? kind : undefined;
+	const iconPlacement = kind === 'leading-with-trailing-check' ? kind : kind === 'trailing' || kind === 'hints' ? 'trailing' : undefined;
 	if (iconPlacement) {
 		primary.icon = Lxicon.search;
 		checked.checked = true;
@@ -95,6 +95,7 @@ function mount(kind: 'basic' | 'grouped' | 'inline' | 'nested' | 'long' | 'shado
 		? [...Array.from({ length: 12 }, (_, index) => action(`row${index}`, `Row ${index}`)), first]
 		: [primary, action('after', '&After'), first, second];
 	if (kind === 'grouped') actions.splice(2, 0, new Separator());
+	if (kind === 'hints') actions.push(Object.assign(checked, { menuHint: 'Needs a wider pane' }));
 	menu = lifetime.add(new Menu(container, actions, {
 		enableMnemonics: true,
 		width,
@@ -121,6 +122,7 @@ function mount(kind: 'basic' | 'grouped' | 'inline' | 'nested' | 'long' | 'shado
 	}, defaultMenuStyles));
 	lifetime.add(menu.onScroll(event => scrolls.push({ topChanged: event.scrollTopChanged, leftChanged: event.scrollLeftChanged })));
 	if (kind === 'long') menu.getContainer().style.maxHeight = '120px';
+	if (kind === 'hints') menu.getContainer().style.setProperty('--ash-menu-trailing-layout', 'grouped');
 	menu.focus(true);
 }
 

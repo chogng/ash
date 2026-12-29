@@ -2861,11 +2861,16 @@ for (const chinese of [false, true]) {
 		await expect(cell('C2')).toHaveValue('1,234.50');
 		await expect(formula).toHaveValue('=12345/10');
 		await format.click();
+		const example = item(number).locator('.ash-menu-hint');
+		await expect(example).toHaveText('1,234.50');
 		await item(number).press('ArrowRight');
 		await item(chinese ? '增加小数位数' : 'Increase decimal places').click();
 		await expect(cell('C2')).toHaveValue('1,234.500');
+		await expect(example).toHaveText('1,234.500');
+		await expect(item(number)).toHaveAccessibleDescription('1,234.500');
 		const decrease = item(chinese ? '减少小数位数' : 'Decrease decimal places');
 		await decrease.click();
+		await expect(example).toHaveText('1,234.50');
 		await expect(choice(number)).toBeChecked();
 		await decrease.click();
 		await decrease.click();
@@ -3659,7 +3664,10 @@ for (const chinese of [false, true]) {
 		const wrapped = await height();
 		expect(wrapped).toBeGreaterThan(28);
 		await align.click();
-		await expect(wrapping.locator('.ash-sheet-menu-value')).toHaveText(wrap);
+		await expect(wrapping.locator('.ash-menu-hint')).toHaveText(wrap);
+		const hint = (await wrapping.locator('.ash-menu-hint').boundingBox())!;
+		const chevron = (await wrapping.locator('.ash-submenu-indicator').boundingBox())!;
+		expect(chevron.x - hint.x - hint.width).toBeCloseTo(8);
 		await size.press('ArrowRight');
 		await expect(choice('10')).toHaveAttribute('aria-checked', 'true');
 		await page.screenshot({ path: testInfo.outputPath('sheet-size-menu.png'), clip: { ...menu, y: menu.y - 170, height: menu.height + 170 } });
@@ -3675,7 +3683,7 @@ for (const chinese of [false, true]) {
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		await cell('B7').click();
 		await align.click();
-		await expect(size.locator('.ash-sheet-menu-value')).toHaveText('16');
+		await expect(size.locator('.ash-menu-hint')).toHaveText('16');
 		await expect(wrapping).toHaveAccessibleDescription(wrap);
 		await wrapping.press('ArrowRight');
 		await expect(choice(wrap)).toHaveAttribute('aria-checked', 'true');

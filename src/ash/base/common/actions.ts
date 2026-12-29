@@ -21,6 +21,10 @@ export interface IAction {
 	readonly enabled: boolean;
 	readonly checked?: boolean;
 	readonly badge?: string;
+	/** Short value or explanation displayed beside the command in a menu. */
+	readonly menuHint?: string;
+	/** Supporting text on a second line below the menu label. */
+	readonly menuDescription?: string;
 	/** Logical key displayed and handled by the focused menu only. */
 	readonly menuShortcut?: string;
 	readonly alt?: IAction;

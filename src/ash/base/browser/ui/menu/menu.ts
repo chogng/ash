@@ -70,6 +70,9 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 	private shortcutValue: ResolvedKeybinding | undefined;
 	private renderedLabel: string | undefined;
 	private renderedLabelDescription: string | undefined;
+	private renderedMenuDescription: string | undefined;
+	private renderedAriaDescription: string | undefined;
+	private hint: HTMLElement | undefined;
 	private renderedClass: string | undefined;
 	private renderedIcon: Icon | URI | undefined;
 	private actionIcon: HTMLElement | undefined;
@@ -155,8 +158,10 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 		this.button.enabled = action.enabled;
 		this.button.element.classList.toggle('ash-menu-destructive-action', action.destructive === true);
 		const parsed = parseMenuLabel(action.label, this.menuOptions.enableMnemonics === true);
-		if (this.renderedLabel !== action.label || this.renderedLabelDescription !== action.labelDescription) {
-			this.button.setLabel(parsed.label, action.labelDescription);
+		if (this.renderedLabel !== action.label || this.renderedLabelDescription !== action.labelDescription
+			|| this.renderedMenuDescription !== action.menuDescription) {
+			this.button.setLabel(parsed.label, action.menuDescription ?? action.labelDescription);
+			this.button.element.classList.toggle('ash-menu-detail-row', !!action.menuDescription);
 			this.button.element.setAttribute('aria-label', action.labelDescription ? `${parsed.label} ${action.labelDescription}` : parsed.label);
 			const label = this.button.element.querySelector<HTMLElement>('.ash-button-label');
 			if (label && this.menuOptions.enableMnemonics && parsed.index !== undefined) {
@@ -166,6 +171,15 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 			}
 			this.renderedLabel = action.label;
 			this.renderedLabelDescription = action.labelDescription;
+			this.renderedMenuDescription = action.menuDescription;
+		}
+		const hint = action.menuHint;
+		this.updateHint(hint);
+		const description = this.menuOptions.ariaDescription ?? action.menuDescription ?? hint;
+		if (description !== this.renderedAriaDescription) {
+			if (description) this.button.element.setAttribute('aria-description', description);
+			else this.button.element.removeAttribute('aria-description');
+			this.renderedAriaDescription = description;
 		}
 		const shortcut = (action === this.action && action.menuShortcut) || this.mnemonic;
 		if (shortcut) this.button.element.setAttribute('aria-keyshortcuts', shortcut);
@@ -194,6 +208,21 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 			this.renderedClass = action.class;
 		}
 		return lostFocus;
+	}
+
+	private updateHint(value: string | undefined): void {
+		if (this.hint?.textContent === value) return;
+		const button = this.button.element;
+		if (value) {
+			if (!this.hint) {
+				this.hint = h(button.ownerDocument, 'span', { className: 'ash-menu-hint' });
+				button.append(this.hint);
+			}
+			this.hint.textContent = value;
+		} else {
+			this.hint?.remove();
+			this.hint = undefined;
+		}
 	}
 
 	protected updateKeybinding(action: IAction): void {
@@ -240,7 +269,6 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 			this.checkSlot = this.iconPlacement === 'leading-with-trailing-check' || this.iconPlacement === 'none'
 				? this.createIconSlot('trailing') : this.iconSlot;
 		}
-		if (this.menuOptions.ariaDescription) this.button.element.setAttribute('aria-description', this.menuOptions.ariaDescription);
 		if (this.menuOptions.inlineActions?.length) {
 			container.classList.add('has-inline-actions');
 			this.button.element.style.setProperty('--ash-menu-row-action-count', String(this.menuOptions.inlineActions.length));

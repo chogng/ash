@@ -150,7 +150,7 @@ export class AppServerLanguageServerStatusService extends Disposable implements 
 				this.popup.clear();
 				this.ensureChannel(this.server(serverId, dirId)).show();
 			},
-		}));
+		}, this.contextView.menuIconPlacement));
 		this.popup.value = resources;
 		this.widget = widget;
 		resources.add(toDisposable(() => {

@@ -108,7 +108,27 @@ suite('Sessions input stack browser layout', () => {
 		expect((await followUpButton.boundingBox())!.x).toBe(sendBox!.x);
 		await followUpButton.click({ button: 'right' });
 		const menu = page.locator('.ash-action-widget');
-		await expect(menu.getByText('Add to Queue', { exact: true })).toBeVisible();
+		const queue = menu.getByRole(mode === 'Code' ? 'menuitemradio' : 'menuitem', { name: 'Add to Queue', exact: true });
+		await expect(queue).toHaveAccessibleDescription('Send after the current task finishes without interrupting it.');
+		if (mode === 'Code') {
+			const checks = menu.locator('.ash-menu-trailing-check');
+			await expect(checks).toHaveCount(2);
+			const shortcuts = menu.locator('.ash-menu-keybinding');
+			await expect(shortcuts).toHaveCount(2);
+			await menu.evaluate(async element => {
+				await Promise.all(element.getAnimations().map(animation => animation.finished));
+			});
+			const edges = await shortcuts.evaluateAll(labels => labels.map(label => label.getBoundingClientRect().right));
+			expect(edges[0]).toBeCloseTo(edges[1]!);
+			for (const row of await menu.getByRole('menuitemradio').all()) {
+				const check = (await row.locator('.ash-menu-trailing-check').boundingBox())!;
+				const shortcut = (await row.locator('.ash-menu-keybinding').boundingBox())!;
+				expect(shortcut.x - check.x - check.width).toBeCloseTo(8);
+			}
+			await expect(menu.getByRole('menuitem', { name: 'Stop and Send' }).locator('.ash-menu-trailing-slot')).toBeHidden();
+		} else {
+			await expect(queue.locator('.ash-menu-trailing-check, .ash-menu-keybinding')).toHaveCount(0);
+		}
 		await expect(menu.getByText('Ask in Side Chat', { exact: true })).toBeVisible();
 		await expect(menu.getByText('Stop task', { exact: true })).toBeVisible();
 		expect(await events()).toEqual([first]);
@@ -367,7 +387,11 @@ suite('Sessions input stack browser layout', () => {
 		await page.screenshot({ path: browserTests.info.outputPath(`code-add-${locale}.png`) });
 		const permission = menu.getByRole('menuitem', { name: chinese ? '权限模式' : 'Permission mode', exact: true });
 		await expect(permission).toHaveAccessibleDescription(chinese ? '手动' : 'Manual');
-		await expect(permission.locator('.ash-icon-label-description')).toHaveCSS('font-size', '13px');
+		const hint = permission.locator('.ash-menu-hint');
+		await expect(hint).toHaveText(chinese ? '手动' : 'Manual');
+		const value = (await hint.boundingBox())!;
+		const arrow = (await permission.locator('.ash-submenu-indicator').boundingBox())!;
+		expect(arrow.x - value.x - value.width).toBeCloseTo(8);
 		await permission.hover();
 		const modes = page.getByRole('menu', { name: chinese ? '权限模式' : 'Permission mode', exact: true });
 		await expect(modes.getByRole('menuitemradio')).toHaveCount(3);
@@ -708,7 +732,7 @@ suite('Sessions input stack browser layout', () => {
 		await expect(picker).toContainText('Research');
 	});
 
-	test('the upload shortcut keeps its full width and ends at the submenu arrow slot', async () => {
+	test('the upload shortcut keeps its full width and aligns with the inset submenu arrow', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -731,7 +755,8 @@ suite('Sessions input stack browser layout', () => {
 		const shortcut = (await upload.locator('.ash-menu-keybinding kbd').boundingBox())!;
 		const arrow = (await artifacts.locator('.ash-submenu-indicator').boundingBox())!;
 		expect(shortcut.width).toBeGreaterThan(arrow.width);
-		expect(shortcut.x + shortcut.width).toBeCloseTo(arrow.x + arrow.width, 0);
+		expect(arrow.width).toBe(16);
+		expect(shortcut.x + shortcut.width).toBeCloseTo(arrow.x + arrow.width - 4, 0);
 	});
 
 	test('the draft Add menu selects the first item only for keyboard activation', async () => {

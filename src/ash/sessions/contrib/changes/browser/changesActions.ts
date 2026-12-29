@@ -67,7 +67,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 	}, accessor => toggleMultiDiffEditorFileList(accessor.get(IStorageService)));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		submenu: listPositionMenu, title: localize2('sessions.changes.fileListPosition', 'File List Position'),
-		when: changesTool, group: '2_files', order: 2,
+		isSelection: true, when: changesTool, group: '2_files', order: 2,
 	}));
 	for (const [order, [position, title]] of ([
 		['left', localize2('sessions.changes.left', 'Left')],

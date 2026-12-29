@@ -64,6 +64,14 @@ function isDisabled(entry: IActionListItem<unknown>): boolean {
 	return entry.disabled === true || entry.standaloneToggle?.disabled === true;
 }
 
+function rowDescription(entry: IActionListItem<unknown>): string {
+	return [entry.detail, entry.description, entry.badge].filter(Boolean).join(' · ');
+}
+
+function rowTooltip(entry: IActionListItem<unknown>): string {
+	return entry.tooltip ?? [entry.label, entry.description].filter(Boolean).join(' · ');
+}
+
 export interface IActionListOptions {
 	readonly anchorPosition?: AnchorPosition;
 	/** The button that can close an open dropdown, independent of the anchor. */
@@ -184,7 +192,7 @@ class ActionListAction extends ActionViewItem {
 		if (this.toggleIndicator) {
 			button.append(this.toggleIndicator);
 		}
-		const description = [this.entry.detail, this.entry.description, this.entry.badge].filter(Boolean).join(' · ');
+		const description = rowDescription(this.entry);
 		if (description) { button.setAttribute('aria-description', description); }
 		if (this.entry.description && (this.options.presentation === 'details' || this.options.ariaMultiselectable)) {
 			button.classList.toggle('ash-action-widget-detail-row', this.options.presentation === 'details');
@@ -198,7 +206,7 @@ class ActionListAction extends ActionViewItem {
 			shortcut.element.classList.add('ash-menu-keybinding');
 		}
 		if (this.options.showRowTooltips !== false && (!trailingCheck || this.options.showRowTooltips || this.options.presentation === 'details' || this.options.ariaMultiselectable)) {
-			this.setupDelayedHover(button, this.entry.tooltip ?? [this.action.label, this.entry.description].filter(Boolean).join(' · '));
+			this.setupDelayedHover(button, rowTooltip(this.entry));
 		}
 	}
 
@@ -441,7 +449,8 @@ export class ActionList<T> extends Disposable {
 			};
 		};
 		const actions = visible.map((entry, index) => toAction(entry, `${this.user}.${index}`));
-		const reserveLeadingIcon = this.options.menuIconPlacement === 'leading-with-trailing-check' && actions.some(action => !!action.icon);
+		const trailingChecks = this.options.menuIconPlacement === 'leading-with-trailing-check';
+		const reserveLeadingIcon = trailingChecks && actions.some(action => !!action.icon);
 		this.menuResources.clear();
 		this.visibleItems = visible;
 		const menu = this.menu = this.menuResources.add(new Menu(this.itemsDomNode, actions, {
@@ -456,14 +465,23 @@ export class ActionList<T> extends Disposable {
 			iconPlacement: this.options.menuIconPlacement,
 			getCheckedActionsRepresentation: () => 'radio',
 			getKeyBinding: action => entries.get(action.id)?.keybinding,
-			getAriaDescription: action => [entries.get(action.id)?.detail, entries.get(action.id)?.badge].filter(Boolean).join(' · '),
-			getTooltip: action => this.options.showRowTooltips ? entries.get(action.id)?.detail : undefined,
+			getAriaDescription: action => {
+				const entry = entries.get(action.id);
+				if (!entry) return undefined;
+				return trailingChecks && this.options.showRowTooltips ? rowDescription(entry) : [entry.detail, entry.badge].filter(Boolean).join(' · ');
+			},
+			getTooltip: action => {
+				const entry = entries.get(action.id);
+				if (!this.options.showRowTooltips || !entry) return undefined;
+				return trailingChecks && (entry.tooltip || entry.description) ? rowTooltip(entry) : entry.detail;
+			},
 			actionViewItemProvider: action => {
 				const entry = entries.get(action.id);
 				if (!entry || action instanceof SubmenuAction) { return undefined; }
 				if (entry.kind === ActionListItemKind.Header) { return new ActionListHeader(action); }
+				// A tooltip does not require a separate check and shortcut layout in trailing menus.
 				const customRow = entry.standaloneToggle || this.options.presentation === 'details' || this.options.ariaMultiselectable
-					|| (this.options.showRowTooltips && (entry.tooltip || entry.description));
+					|| (!trailingChecks && this.options.showRowTooltips && (entry.tooltip || entry.description));
 				if (!customRow) return undefined;
 				const row = new ActionListAction(action, entry, this.options, reserveLeadingIcon);
 				if (entry.standaloneToggle) this.toggleRows.set(entry, row);

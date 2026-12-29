@@ -40,13 +40,13 @@ export class SessionPermissionMode extends Disposable implements PermissionMenuP
 		const { available, enabled, mode } = this.model.permissionModeState;
 		if (!available || !approvalModeDefinitions.length) return undefined;
 		const generation = this.model.composerGeneration;
-		return new SubmenuAction('sessions.chat.permissions', localize('sessions.chat.permission.mode', 'Permission mode'),
+		return Object.assign(new SubmenuAction('sessions.chat.permissions', localize('sessions.chat.permission.mode', 'Permission mode'),
 			approvalModeDefinitions.map(({ id, description }) => ({
 				id: `sessions.chat.permission.${id}`, label: label(id),
-				tooltip: localize(description.key, description.text),
+				tooltip: '', menuDescription: localize(description.key, description.text),
 				enabled, checked: id === mode,
 				run: () => this.select(id, generation),
-			})), Lxicon.lock, undefined, enabled);
+			})), Lxicon.lock, undefined, enabled), { menuHint: mode && label(mode) });
 	}
 
 	private async select(mode: ApprovalMode, generation: number): Promise<void> {

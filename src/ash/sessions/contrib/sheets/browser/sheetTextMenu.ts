@@ -1,7 +1,7 @@
 import type { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { h } from '../../../../base/browser/dom.js';
 import { MenuActionViewItem, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { Event } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import type { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -37,31 +37,14 @@ export function sheetTextActions(flags: number, apply: (value: CellFormat, mask?
 }
 
 export class SheetValueMenu extends SubmenuAction {
-	constructor(id: string, label: string, icon: Icon, readonly value: string | IObservable<string>, actions: IAction[]) {
-		super(id, label, actions, icon);
-	}
-}
+	readonly onDidChange?: Event<void>;
 
-class SheetSubmenuItem extends SubmenuMenuActionViewItem {
-	override render(container: HTMLElement): void {
-		super.render(container);
-		if (this.action instanceof SheetValueMenu) {
-			const value = this.action.value;
-			const hint = h(container.ownerDocument, 'span', {
-				className: 'ash-sheet-menu-value', attributes: { 'aria-hidden': 'true' },
-			});
-			this.button.element.append(hint);
-			const update = (text: string) => {
-				this.button.element.setAttribute('aria-description', text);
-				hint.textContent = text;
-			};
-			if (typeof value === 'string') update(value);
-			else {
-				update(value.get());
-				this._register(value.onDidChange(update));
-			}
-		}
+	constructor(id: string, label: string, icon: Icon, private readonly value: string | IObservable<string>, actions: IAction[]) {
+		super(id, label, actions, icon);
+		if (typeof value !== 'string') this.onDidChange = Event.map(value.onDidChange, () => undefined);
 	}
+
+	get menuHint(): string { return typeof this.value === 'string' ? this.value : this.value.get(); }
 }
 
 export function getSheetMenuItem(action: IAction & { readonly inlineActions?: readonly IAction[]; }, options: MenuActionViewItemOptions): ActionViewItem | undefined {
@@ -73,7 +56,7 @@ export function getSheetMenuItem(action: IAction & { readonly inlineActions?: re
 	if (action instanceof SheetColorChoice) return new MenuActionViewItem(action, { ...options, checkedActionRepresentation: 'radio' });
 	if (!(action instanceof SubmenuAction)) return undefined;
 	const choices = action instanceof SheetValueMenu;
-	return new SheetSubmenuItem(action, {
+	return new SubmenuMenuActionViewItem(action, {
 		...options,
 		submenuOptions: {
 			...options.submenuOptions,

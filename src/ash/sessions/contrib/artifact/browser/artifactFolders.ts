@@ -117,12 +117,12 @@ export class ArtifactFolders {
 		};
 		const destinations = folders.map((folder, index): IAction => ({
 			id: `sessions.artifacts.folder.${index}`, label: folder.name, tooltip: '', enabled: true,
-			checked: folder === current, labelDescription: localize('sessions.artifacts.onlyYou', 'Only you'),
+			checked: folder === current, menuHint: localize('sessions.artifacts.onlyYou', 'Only you'),
 			run: () => move(folder.name),
 		}));
 		const none: IAction = {
 			id: 'sessions.artifacts.noFolder', label: localize('sessions.artifacts.noFolder', 'No folder'), tooltip: '',
-			class: 'ash-artifacts-no-folder', labelDescription: localize('sessions.artifacts.noFolderDetail', 'Moves it out of any folder.'),
+			menuDescription: localize('sessions.artifacts.noFolderDetail', 'Moves it out of any folder.'),
 			enabled: true, checked: !current, run: () => move(),
 		};
 		const search = new FolderSearchAction(query => {

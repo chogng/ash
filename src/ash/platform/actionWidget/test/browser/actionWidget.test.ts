@@ -830,10 +830,10 @@ suite('actionWidget browser component', () => {
 		expect(await originalTrack.evaluate(element => element.isConnected)).toBe(true);
 	});
 
-	test('menu descriptions appear in row tooltips and remain accessible without inline text', async function () {
+	for (const trailingChecks of [false, true]) test(`menu descriptions remain accessible in row tooltips (${trailingChecks ? 'trailing' : 'leading'} checks)`, async function () {
 		const { page } = browserTests;
 		const parent = '/a/long/parent/directory/for/a/workspace';
-		await page.goto('/actionWidget.html');
+		await page.goto(trailingChecks ? '/actionWidget.html?trailingChecks' : '/actionWidget.html');
 		await page.evaluate(description => window.ashActionWidgetIntegration.show(
 			['Project'], { showRowTooltips: true }, description,
 		), parent);
@@ -842,6 +842,10 @@ suite('actionWidget browser component', () => {
 		await expect(row).toHaveAttribute('aria-description', parent);
 		await expect(row).toHaveText('Project');
 		await expect(row).toHaveAttribute('title', `Project · ${parent}`);
+		if (trailingChecks) {
+			await expect(row.locator('.ash-menu-leading-slot .ash-menu-action-icon')).toBeVisible();
+			await expect(row.locator('.ash-menu-trailing-check')).toBeVisible();
+		}
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('status', { name: 'Selection' })).toHaveText('Project');
 	});

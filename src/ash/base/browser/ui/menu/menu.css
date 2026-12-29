@@ -273,23 +273,115 @@
 	display: none;
 }
 
-/* Shortcut rows share a column only when one of them shows a check. */
-.ash-menu-indicators-trailing:not(
-		:has(> .ash-action-view-item > .checked > .ash-menu-keybinding)
-	)
-	> .ash-action-view-item
-	> .ash-button:has(> .ash-menu-keybinding)
-	> .ash-menu-trailing-check {
-	display: none;
+/* Each row groups its own indicators at the content edge. Keep an unchecked
+   row's slot for the check, but leave plain commands free of empty slots. */
+@container style(--ash-menu-trailing-layout: grouped) {
+	:is(.ash-menu-icons-trailing, .ash-menu-indicators-trailing)
+		> .ash-action-view-item
+		> .ash-button {
+		column-gap: var(--ash-spacing-size80);
+
+		& > .ash-menu-trailing-slot:empty {
+			display: none;
+		}
+
+		&.ash-menu-detail-row {
+			height: auto;
+			padding-block: var(--ash-spacing-size60);
+
+			& > .ash-menu-trailing-check {
+				align-self: flex-start;
+				block-size: 1lh;
+			}
+
+			.ash-icon-label-container {
+				flex-direction: column;
+				align-items: flex-start;
+				gap: var(--ash-spacing-size20);
+			}
+
+			.ash-icon-label-description {
+				margin: 0;
+				white-space: normal;
+				overflow-wrap: anywhere;
+				line-height: calc(1em + var(--ash-spacing-size40));
+			}
+		}
+
+		& > .ash-menu-hint,
+		& > .ash-menu-keybinding,
+		&.ash-submenu-trigger .ash-icon-label-description,
+		&.ash-menu-detail-row .ash-icon-label-description {
+			font-size: calc(var(--ash-fontSize-label1) - 1px);
+		}
+
+		/* The extra space separates the label from the entire group. */
+		&:has(
+				> .ash-menu-trailing-check,
+				> .ash-menu-hint,
+				> .ash-menu-keybinding
+			)
+			> .ash-button-content {
+			margin-inline-end: var(--ash-spacing-size160);
+		}
+
+		/* Some submenu names include the current choice in their accessible label. */
+		&.ash-submenu-trigger .ash-icon-label-description {
+			margin-inline: auto 0;
+			padding-inline-start: var(--ash-spacing-size240);
+		}
+
+		& > .ash-menu-hint {
+			order: 2;
+			font-variant-numeric: tabular-nums;
+			min-width: 0;
+			max-width: 160px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			color: var(--ash-description-foreground);
+		}
+
+		& > .ash-menu-keybinding {
+			order: 3;
+			margin-inline-start: 0;
+			padding-inline-start: 0;
+		}
+
+		& > .ash-submenu-indicator {
+			order: 4;
+			width: var(--ash-menu-submenu-icon-size, var(--ash-lxiconFontSize));
+			flex: none;
+		}
+
+		/* Compensate for glyph side bearings only at the outer edge. */
+		& > .ash-submenu-indicator,
+		&:not(:has(> :is(.ash-menu-hint, .ash-menu-keybinding)))
+			> .ash-menu-trailing-check {
+			margin-inline-end: calc(-1 * var(--ash-spacing-size40));
+		}
+	}
 }
 
-.ash-menu-indicators-trailing:has(
-		> .ash-action-view-item > .checked > .ash-menu-keybinding
-	)
-	> .ash-action-view-item
-	> .ash-button:has(> .ash-menu-keybinding)
-	> .ash-menu-trailing-slot:empty {
-	display: inline-flex;
+/* When checks follow shortcuts, share a column only while a shortcut is checked. */
+@container not style(--ash-menu-trailing-layout: grouped) {
+	.ash-menu-indicators-trailing:not(
+			:has(> .ash-action-view-item > .checked > .ash-menu-keybinding)
+		)
+		> .ash-action-view-item
+		> .ash-button:has(> .ash-menu-keybinding)
+		> .ash-menu-trailing-check {
+		display: none;
+	}
+
+	.ash-menu-indicators-trailing:has(
+			> .ash-action-view-item > .checked > .ash-menu-keybinding
+		)
+		> .ash-action-view-item
+		> .ash-button:has(> .ash-menu-keybinding)
+		> .ash-menu-trailing-slot:empty {
+		display: inline-flex;
+	}
 }
 
 .ash-menu > .ash-action-view-item-separator {
@@ -352,7 +444,10 @@
 	.ash-action-view-item.focused
 	> .ash-button
 	.ash-icon-label-description,
-.ash-menu .ash-action-view-item.focused > .ash-button .ash-menu-keybinding {
+.ash-menu
+	.ash-action-view-item.focused
+	> .ash-button
+	:is(.ash-menu-keybinding, .ash-menu-hint) {
 	color: var(
 		--ash-menu-style-selection-foreground-color,
 		var(--ash-menu-selectionForeground)

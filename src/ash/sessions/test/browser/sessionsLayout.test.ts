@@ -763,6 +763,7 @@ suite('sessions browser component', () => {
 		const cards = home.locator('.ash-artifacts-card');
 		await expect(cards.nth(1)).toBeVisible();
 		await home.getByRole('button', { name: 'New', exact: true }).click();
+		await expect(page.locator('.ash-artifacts-new-menu')).toHaveClass(/ash-menu-indicators-trailing/);
 		await page.getByRole('menuitem', { name: 'New folder' }).click();
 		const name = page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox', { name: 'Folder name' });
 		await expect(name).toBeFocused();
@@ -780,7 +781,12 @@ suite('sessions browser component', () => {
 		const sheet = cards.filter({ hasText: 'Sheets example' });
 		await sheet.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Move to' }).press('ArrowRight');
-		await page.locator('.ash-artifacts-folder-menu').getByText('Launch', { exact: true }).click();
+		const destinations = page.locator('.ash-artifacts-folder-menu');
+		const destination = destinations.getByRole('menuitemcheckbox', { name: 'Launch', exact: true });
+		await expect(destination).toHaveAccessibleDescription('Only you');
+		await expect(destination.locator('.ash-menu-hint')).toHaveText('Only you');
+		await expect(destinations.getByRole('menuitemcheckbox', { name: 'No folder', exact: true })).toHaveAccessibleDescription('Moves it out of any folder.');
+		await destination.click();
 		await expect(sheet.locator('time')).toContainText('Launch');
 		await expect(folder.locator('.ash-artifacts-folder-slot:empty')).toHaveCount(3);
 		await expect(folder.locator('.ash-artifacts-folder-slot .ash-icon')).toHaveCount(1);
@@ -8352,7 +8358,7 @@ suite('sessions browser component', () => {
 		const trigger = menu.locator('.ash-submenu-trigger').filter({ hasText: 'File List Position' });
 		const idleBackground = await trigger.evaluate(button => getComputedStyle(button).backgroundColor);
 		await menu.getByText('File List Position', { exact: true }).hover();
-		await expect(page.getByRole('menu').getByText('Right', { exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Right', exact: true })).toBeVisible();
 		await expect(trigger).not.toHaveCSS('background-color', idleBackground);
 		const divider = (await menu.locator('.ash-action-view-item-separator').first().boundingBox())!;
 		await page.mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2);
@@ -8392,15 +8398,29 @@ suite('sessions browser component', () => {
 		expect(await centerX(fileActions.last())).toBe(await centerX(more));
 		await expect(menu.getByText(/^(Collapse|Expand) All Files$/)).toHaveCount(0);
 		const showFileList = menu.getByRole('menuitemcheckbox', { name: 'Show File List', exact: true });
+		const shortcut = showFileList.locator('.ash-menu-keybinding');
+		const check = showFileList.locator('.ash-menu-trailing-check > .ash-icon');
 		await expect(showFileList).not.toBeChecked();
-		await expect(showFileList.locator('.ash-menu-keybinding')).toHaveText(process.platform === 'darwin' ? '⇧⌘Y' : 'Ctrl+Shift+Y');
+		await expect(check).toBeHidden();
+		await expect(shortcut).toHaveText(process.platform === 'darwin' ? '⇧⌘Y' : 'Ctrl+Shift+Y');
 		for (const label of ['Go to File', 'File List Position', 'Find in Changes', 'Diff View', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
 			await expect(menu.getByText(label, { exact: true })).toBeVisible();
 		}
+		const contentRight = await menu.getByRole('separator').first().evaluate(element => element.getBoundingClientRect().right);
+		const positionTrigger = menu.getByRole('menuitem', { name: 'File List Position', exact: true });
+		const hint = positionTrigger.locator('.ash-menu-hint');
+		await expect(hint).toHaveText('Right');
+		await expect(positionTrigger).toHaveAccessibleDescription('Right');
+		const valueBounds = (await hint.boundingBox())!;
+		const arrow = (await positionTrigger.locator('.ash-submenu-indicator').boundingBox())!;
+		expect(arrow.width).toBe(16);
+		expect(arrow.x + arrow.width).toBeCloseTo(contentRight + 4, 0);
+		expect(arrow.x - valueBounds.x - valueBounds.width).toBeCloseTo(8, 0);
+		await expect(menu.getByRole('menuitem', { name: 'More Settings' }).locator('.ash-menu-hint')).toHaveCount(0);
 		const expectAlignedShortcuts = async () => {
 			const edges = await menu.locator('.ash-menu-keybinding').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().right));
 			expect(edges).toHaveLength(3);
-			expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
+			for (const edge of edges) expect(edge).toBeCloseTo(contentRight, 0);
 		};
 		await expectAlignedShortcuts();
 		const wrap = page.getByRole('menuitemcheckbox', { name: 'Word Wrap', exact: true });
@@ -8409,6 +8429,9 @@ suite('sessions browser component', () => {
 		await expect(comparison).toHaveClass(/word-wrapped/);
 		await more.click();
 		await expect(wrap).toBeChecked();
+		const wrapCheck = (await wrap.locator('.ash-menu-trailing-check').boundingBox())!;
+		expect(wrapCheck.width).toBe(20);
+		expect(wrapCheck.x + wrapCheck.width).toBeCloseTo(contentRight + 4, 0);
 		await menu.getByText('More Settings', { exact: true }).hover();
 		for (const label of ['Group Files by Folder', 'Separate Test, Build, and Generated Files', 'Highlight Changed Words']) {
 			await expect(menu.getByText(label, { exact: true })).toBeVisible();
@@ -8455,6 +8478,12 @@ suite('sessions browser component', () => {
 		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/Toggle File List.*Shift.*Y/i);
 		await more.click();
 		await expect(showFileList).toBeChecked();
+		await expect(check).toBeVisible();
+		const checkBounds = (await check.boundingBox())!;
+		const labelBounds = (await showFileList.locator('.ash-button-label').boundingBox())!;
+		const keys = (await shortcut.locator('kbd').boundingBox())!;
+		expect(checkBounds.x - labelBounds.x - labelBounds.width).toBeGreaterThanOrEqual(24);
+		expect(keys.x - checkBounds.x - checkBounds.width).toBeCloseTo(8, 0);
 		await expectAlignedShortcuts();
 		await page.keyboard.press('Escape');
 		const listBounds = (await toggleList.boundingBox())!;
@@ -8473,9 +8502,11 @@ suite('sessions browser component', () => {
 		for (const category of ['Tests', 'Build', 'Generated']) await expect(list.getByText(category, { exact: true })).toBeAttached();
 		const positionList = async (position: 'Left' | 'Right' | 'Top' | 'Bottom' | 'Floating') => {
 			await more.click();
-			await menu.getByText('File List Position', { exact: true }).hover();
-			await expect(menu.getByText('Automatic', { exact: true })).toHaveCount(0);
-			await menu.getByText(position, { exact: true }).click();
+			await positionTrigger.hover();
+			const positions = menu.filter({ has: page.getByRole('menuitemcheckbox', { name: 'Left', exact: true }) });
+			await expect(positions.getByRole('menuitemcheckbox', { checked: true })).toHaveAccessibleName(await hint.innerText());
+			await expect(positions.getByText('Automatic', { exact: true })).toHaveCount(0);
+			await positions.getByRole('menuitemcheckbox', { name: position, exact: true }).click();
 			await expect(toggleList).toHaveCount(1);
 			const host = position === 'Left' ? '.ash-editor-header-primary' : '.ash-editor-title-actions';
 			await expect(header.locator(host).locator(toggleSelector)).toBeVisible();

@@ -1,6 +1,6 @@
 import { h } from '../../../../base/browser/dom.js';
 import { getHoverDelegate, type IManagedHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
-import { Menu, unthemedMenuStyles, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
+import { Menu, unthemedMenuStyles, SubmenuMenuActionViewItem, type IMenuOptions, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -172,7 +172,7 @@ export class LanguageServerStatusWidget extends Disposable {
 	private structure: string | undefined;
 	private accessibilityHint: string | undefined;
 
-	constructor(document: Document, private readonly actions: WidgetActions) {
+	constructor(document: Document, private readonly actions: WidgetActions, private readonly iconPlacement?: IMenuOptions['iconPlacement']) {
 		super();
 		this.domNode = h(document, 'div', { className: 'ash-language-server-status-widget' });
 		this.restartAll = menuAction('restartAll', localize('languageServer.restartAll', 'Restart All Servers'), () => actions.control({ action: 'restart' }));
@@ -243,6 +243,7 @@ export class LanguageServerStatusWidget extends Disposable {
 			}
 			const menu = new Menu(this.domNode, actions, {
 				buttonStyles: defaultButtonStyles, contextViewContainer: this.domNode, layer: 0,
+				iconPlacement: this.iconPlacement,
 				actionViewItemProvider: (action, options) => {
 					let item: SubmenuMenuActionViewItem | undefined;
 					if (action instanceof ServerMenuAction) {

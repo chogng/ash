@@ -109,10 +109,15 @@
 
 .ash-action-widget-menu.ash-menu .ash-button {
 	position: relative;
-	padding-inline-end: var(
-		--ash-menu-item-padding-end,
-		var(--ash-menu-item-padding-inline, var(--ash-spacing-size280))
-	);
+}
+
+@container not style(--ash-menu-trailing-layout: grouped) {
+	.ash-action-widget-menu.ash-menu .ash-button {
+		padding-inline-end: var(
+			--ash-menu-item-padding-end,
+			var(--ash-menu-item-padding-inline, var(--ash-spacing-size280))
+		);
+	}
 }
 
 .ash-action-widget-menu.ash-menu

@@ -219,11 +219,12 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		.find(([group]) => group === 'navigation')?.[1]
 		.find(action => action.id === 'ash.sessions.toggleDetails');
 	const layoutTitleActions = () => desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1] ?? [];
-	const detailsActions = () => {
+	const positionMenu = () => {
 		const button = layoutTitleActions().find(action => action.id === detailsPositionId);
 		assert.ok(button instanceof SubmenuItemAction && !button.item.isSplitButton);
-		return button.actions.filter(action => action instanceof MenuItemAction);
+		return button;
 	};
+	const detailsActions = () => positionMenu().actions.filter(action => action instanceof MenuItemAction);
 	assert.equal(CommandsRegistry.getCommand('ash.sessions.maximizeTool'), undefined);
 	assert.deepEqual(headerActions().map(action => action.id), []);
 	const areaVisible = EditorAreaVisibleContext.bindTo(contextKeys);
@@ -232,8 +233,10 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	areaVisible.set(true);
 	assert.deepEqual(detailsActions().map(action => action.id), ['top', 'bottom', 'left', 'right', 'floating'].map(position => `ash.sessions.detailsPosition.${position}`));
 	assert.equal(detailsActions().find(action => action.id === 'ash.sessions.detailsPosition.right')?.checked, true);
+	assert.equal(positionMenu().menuHint, 'Right');
 	await commands.executeCommand('ash.sessions.detailsPosition.left');
 	assert.equal(detailsActions().find(action => action.id === 'ash.sessions.detailsPosition.left')?.checked, true);
+	assert.equal(positionMenu().menuHint, 'Left');
 	contextKeys.setContext('sessions.editorHasMultipleTools', true);
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
 	const desktopIds = () => desktopTitle.getActions().flatMap(([, actions]) => actions).map(action => action.id);

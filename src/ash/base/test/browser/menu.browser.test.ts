@@ -322,6 +322,22 @@ suite('Menu browser behavior', () => {
 		}
 	});
 
+	test('grouped indicators put a check beside its hint and leave plain rows without a trailing slot', async () => {
+		await open('hints');
+		const menu = browser.page.getByRole('menu');
+		const choice = menu.getByRole('menuitemradio', { name: 'Choice', checked: true });
+		const hint = choice.locator('.ash-menu-hint');
+		await expect(hint).toHaveText('Needs a wider pane');
+		await expect(choice).toHaveAccessibleDescription('Details for choice');
+		const check = (await choice.locator('.ash-menu-trailing-check').boundingBox())!;
+		const value = (await hint.boundingBox())!;
+		expect(value.x - check.x - check.width).toBeCloseTo(8, 0);
+		const plain = menu.getByRole('menuitem', { name: 'After' });
+		await expect(plain.locator('.ash-menu-trailing-slot')).toBeHidden();
+		const shortcut = (await menu.getByRole('menuitem', { name: 'Primary' }).locator('kbd').boundingBox())!;
+		expect(value.x + value.width).toBeCloseTo(shortcut.x + shortcut.width, 0);
+	});
+
 	test('trailing checks preserve leading icons and align with submenu arrows', async () => {
 		await open('leading-with-trailing-check');
 		await browser.page.evaluate(() => window.ashMenuTest.update());

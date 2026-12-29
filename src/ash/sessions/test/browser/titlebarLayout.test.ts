@@ -594,6 +594,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(more).toBeFocused();
 		await page.keyboard.press('Enter');
 		const menu = page.getByRole('menu');
+		await expect(menu).toHaveClass(/ash-menu-indicators-trailing/);
 		await expect(menu.getByRole('menuitem')).toHaveText(['Files', 'Changes']);
 		await expect(menu.getByRole('menuitem', { name: 'Files' })).toBeFocused();
 		await page.keyboard.press('Tab');

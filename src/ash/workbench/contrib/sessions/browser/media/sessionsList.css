@@ -14,11 +14,6 @@
 	flex: 0 0 auto;
 }
 
-.ash-sessions-list-menu .ash-submenu-trigger .ash-icon-label-description {
-	margin-inline: auto 0;
-	padding-inline-start: var(--ash-spacing-size120);
-}
-
 .ash-sessions-list-items.ash-list-scrollable {
 	flex: 1 1 auto;
 }

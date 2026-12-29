@@ -33,6 +33,7 @@
 		var(--ash-sessions-raisedHighlight, transparent);
 	--ash-menu-divider-inset: var(--ash-spacing-size160);
 	--ash-menu-min-width: 160px;
+	--ash-menu-trailing-layout: grouped;
 	--ash-menu-trailing-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize);
 	--ash-menu-submenu-position: absolute;
@@ -835,12 +836,35 @@
 	);
 }
 
-.ash-sessions-window .ash-menu .ash-menu-keybinding {
+.ash-sessions-window
+	.ash-menu:not(.ash-menu-icons-trailing, .ash-menu-indicators-trailing)
+	.ash-menu-keybinding {
 	padding-inline-start: var(--ash-spacing-size120);
 }
 
 .ash-sessions-window .ash-menu-indicators-trailing {
 	--ash-menu-indicator-width: var(--ash-spacing-size80);
+}
+
+/* Use compact macOS glyphs without changing a shortcut's accessible name. */
+[data-os="mac"] .ash-sessions-window .ash-menu-keybinding kbd {
+	&[aria-label="Backspace"]::before {
+		content: "⌫";
+	}
+	&[aria-label="【"]::before {
+		content: "[";
+	}
+	&[aria-label="】"]::before {
+		content: "]";
+	}
+
+	&:is([aria-label="Backspace"], [aria-label="【"], [aria-label="】"]) {
+		font-size: 0;
+
+		&::before {
+			font-size: var(--ash-fontSize-label1);
+		}
+	}
 }
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])

@@ -17,6 +17,7 @@ import {
 import { AccessibleViewRegistry } from '../../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { TabbedActionListWidget } from '../../../../../../../platform/actionWidget/browser/tabbedActionListWidget.js';
 import { ICommandService } from '../../../../../../../platform/commands/common/commands.js';
+import { IContextViewService } from '../../../../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultToggleStyles, defaultMenuStyles, defaultKeybindingLabelStyles } from '../../../../../../../platform/theme/browser/defaultStyles.js';
 import type { ModelRef, ModelProviderCredentialStatus } from '../../../../../../services/chat/common/chatService.js';
@@ -75,6 +76,7 @@ export class TabbedModelPicker extends Disposable {
 		this.showing.value = session;
 		const inputLifetime = this.delegate.getInputLifecycle?.();
 		const document = anchor.ownerDocument;
+		const menuIconPlacement = this.instantiationService.get(IContextViewService).menuIconPlacement;
 		const pickerId = `chatModelPicker-${++nextPickerId}`;
 		const useWorkbenchModelManagement = this.delegate.useWorkbenchModelManagement !== false;
 		const manageModels = useWorkbenchModelManagement ? createManageModelsAction(this.commands) : undefined;
@@ -178,7 +180,7 @@ export class TabbedModelPicker extends Disposable {
 					items,
 					listOptions: {
 						className: 'ash-chat-model-picker ash-action-widget-accent-checks', presentation: 'details',
-						menuIconPlacement: configureInMenu ? 'leading-with-trailing-check' : undefined,
+						menuIconPlacement: configureInMenu ? 'leading-with-trailing-check' : menuIconPlacement,
 						ariaLabel: localize('chat.modelPicker.aria', 'Choose a chat model'),
 						showFilter: true, filterVisible: models.length > 0 && !this.delegate.isAutomaticModel(),
 						filterPlaceholder: localize('chat.modelPicker.search', 'Search models'),
@@ -322,6 +324,7 @@ export class TabbedModelPicker extends Disposable {
 				};
 				const actions = manageModels && manageModelsLabel ? [{ ...manageModels, label: manageModelsLabel, run: () => { this.hide(); return manageModels.run(); } }] : [];
 				resources.add(new Menu(moreSection, actions, {
+					iconPlacement: menuIconPlacement,
 					buttonStyles: defaultButtonStyles, keybindingLabelStyles: defaultKeybindingLabelStyles
 				}, defaultMenuStyles));
 				const refreshFooter = (selecting: boolean): void => {

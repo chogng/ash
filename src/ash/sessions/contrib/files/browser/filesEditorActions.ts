@@ -180,6 +180,7 @@ export function registerFilesEditorActions(
 				item: {
 					submenu: Menus.DetailsPosition,
 					title: localize2('sessions.layout.detailsPosition', 'File Tree Position'),
+					isSelection: true,
 					when: detailsWhen,
 					group: '9_layout',
 					order: 90,

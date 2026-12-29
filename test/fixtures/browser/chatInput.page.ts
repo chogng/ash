@@ -522,7 +522,9 @@ const gitHubContextService: Pick<IGitHubService, 'listAccounts' | 'listIssues' |
 };
 services.registerInstance(IGitHubService, gitHubContextService as unknown as IGitHubService);
 services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+services.registerInstance(IContextViewService, resources.add(agentScreenshot
+	? new BrowserContextViewService(screenshotContainer, undefined, 'leading-with-trailing-check')
+	: new BrowserContextViewService(document.body)));
 services.registerInstance(IWebWorkerService, new WebWorkerService());
 services.registerSingleton(IDiffProviderFactoryService, () => services.createInstance(WorkerBasedDiffProviderFactoryService));
 services.registerSingleton(IDiffService, () => services.createInstance(DiffService));

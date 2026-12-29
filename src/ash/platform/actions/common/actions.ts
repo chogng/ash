@@ -62,6 +62,8 @@ export interface IMenuItem {
 export interface ISubmenuItem {
 	readonly isHiddenByDefault?: boolean;
 	readonly isAlwaysShown?: boolean;
+	/** The checked child names the current value of this single-choice submenu. */
+	readonly isSelection?: boolean;
 	/** Render the first submenu action as the primary trigger beside its action menu. */
 	readonly isSplitButton?: boolean | {
 		readonly excludePrimaryActionFromDropdown: boolean;
@@ -367,6 +369,7 @@ export class MenuItemAction implements IAction {
 /** A submenu contribution resolved into a nested runtime action. */
 export class SubmenuItemAction extends SubmenuAction {
 	override readonly tooltip: string;
+	readonly menuHint?: string;
 
 	constructor(
 		readonly item: ISubmenuItem,
@@ -375,6 +378,7 @@ export class SubmenuItemAction extends SubmenuAction {
 	) {
 		super(`submenu.${item.submenu.id}`, commandActionLabel(item.title), actions, item.icon);
 		this.tooltip = item.icon ? this.label : '';
+		if (item.isSelection) this.menuHint = actions.find(action => action.checked)?.label;
 	}
 }
 
