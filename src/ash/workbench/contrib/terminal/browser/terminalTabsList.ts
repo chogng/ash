@@ -59,7 +59,7 @@ export class TerminalTabList extends TabList<ITerminalInstance> {
 				canDrop: () => this.draggedTerminal !== undefined,
 				onDragStart: (instance, event) => {
 					this.draggedTerminal = instance;
-					if (instance.resource) event.dataTransfer?.setData(TerminalDataTransfers.Terminals, JSON.stringify([instance.resource.toString()]));
+					if (instance.resource) event?.dataTransfer?.setData(TerminalDataTransfers.Terminals, JSON.stringify([instance.resource.toString()]));
 				},
 				onDrop: (target, position) => { if (this.draggedTerminal) this.moveTerminal(this.draggedTerminal, target, position); },
 				onDragEnd: () => { this.draggedTerminal = undefined; },

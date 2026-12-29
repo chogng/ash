@@ -15,6 +15,8 @@ import { ActionBar, type ActionBarDragAndDrop, type ActionBarDropPosition, type 
 import type { DropdownIndicatorOptions } from '../dropdown/dropdown.js';
 import { getTabOverflow, OverflowAction, OverflowActionViewItem } from '../actionbar/overflow.js';
 import { AnchorAlignment } from '../contextview/contextview.js';
+import { DndCssClasses } from '../dnd/dnd.js';
+import type { PointerDragAndDrop, PointerDragEvent } from '../dnd/pointerDnd.js';
 import { MenuActionViewItem } from '../menu/menu.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import { TabAction, TabActionViewItem } from './tabActionViewItem.js';
@@ -60,13 +62,14 @@ export type TabListDropPosition = ActionBarDropPosition;
 
 /** Drag callbacks for a tab list; the caller owns payload and mutation semantics. */
 export interface TabListDragAndDrop<T> {
-	readonly canDrop: (event: DragEvent, target: T | undefined, position: TabListDropPosition) => boolean;
-	readonly onDragStart: (value: T, event: DragEvent) => void;
+	readonly canDrop: (event: DragEvent | PointerDragEvent, target: T | undefined, position: TabListDropPosition) => boolean;
+	/** Only a native source receives a transfer to populate. */
+	readonly onDragStart: (value: T, event?: DragEvent) => void;
 	readonly onDragEnter?: (target: T | undefined, position: TabListDropPosition, event: DragEvent) => void;
 	/** The tab under the pointer, or undefined over strip whitespace. */
-	readonly onDragOver?: (target: T | undefined, position: TabListDropPosition, event: DragEvent, duration: number) => void;
+	readonly onDragOver?: (target: T | undefined, position: TabListDropPosition, event: DragEvent | PointerDragEvent, duration: number) => void;
 	readonly onDragLeave?: () => void;
-	readonly onDrop: (target: T | undefined, position: TabListDropPosition, event: DragEvent) => void;
+	readonly onDrop: (target: T | undefined, position: TabListDropPosition, event: DragEvent | PointerDragEvent) => void;
 	readonly onDragEnd: () => void;
 }
 
@@ -91,8 +94,11 @@ export interface TabListOptions<T> {
 	readonly onSelect?: (value: T, event: MouseEvent | KeyboardEvent) => boolean;
 	readonly onClose?: (value: T) => void;
 	readonly closeActionIcon?: Icon;
-	/** Makes tab items native drag sources without defining any drop behavior. */
+	/** Enables dragging. The default source uses the browser's native transfer. */
 	readonly draggable?: boolean;
+	/** Use live gestures for local tabs while continuing to accept native drops. */
+	readonly pointerDragAndDrop?: PointerDragAndDrop;
+	readonly getDragCount?: () => number;
 	readonly dragAndDrop?: TabListDragAndDrop<T>;
 }
 
@@ -173,12 +179,22 @@ export class TabList<T> extends Disposable {
 				if (!(action instanceof TabAction)) {
 					throw new TypeError(`Unsupported TabList action: ${action.id}`);
 				}
-				const view = new TabActionViewItem<T>(action, onClose, closeActionIcon, options.draggable === true, options.renderTab);
+				const view = new TabActionViewItem<T>(action, onClose, closeActionIcon, options.draggable === true && !options.pointerDragAndDrop, options.renderTab);
 				this.views.set(action.id, view);
 				return view;
 			},
 		}));
 		this.actionBar.domNode.classList.add('ash-tab-list-bar');
+		if (options.pointerDragAndDrop && dragAndDrop) {
+			this.registerPointerDrag(options.pointerDragAndDrop, dragAndDrop, options);
+		} else if (options.draggable) {
+			this._register(addDisposableListener(this.actionBar.domNode, 'dragstart', event => {
+				const action = isElement(event.target) ? this.actionBar.getAction(event.target) : undefined;
+				if (!(action instanceof TabAction) || event.defaultPrevented) return;
+				const tab = this.views.get(action.id);
+				if (tab) event.dataTransfer?.setDragImage(tab.domNode, 0, 0);
+			}));
+		}
 		if (this.select) this.actionBar.domNode.setAttribute('aria-multiselectable', 'true');
 		const ownerWindow = container.ownerDocument.defaultView!;
 		if (overflowMenu) {
@@ -219,6 +235,48 @@ export class TabList<T> extends Disposable {
 				this.layoutScheduler.cancel();
 				scrollable.reveal(tab);
 			}
+		}));
+	}
+
+	private registerPointerDrag(controller: PointerDragAndDrop, dnd: TabListDragAndDrop<T>, options: TabListOptions<T>): void {
+		const bar = this.actionBar;
+		if (options.draggable) {
+			this.element.classList.add('ash-tab-list-pointer-dnd');
+			this._register(controller.registerSource(bar.domNode, down => {
+				const action = isElement(down.target) ? bar.getAction(down.target) : undefined;
+				const view = action instanceof TabAction ? this.views.get(action.id) : undefined;
+				if (!view || !isElement(down.target) || !(view.tab.contains(down.target) || view.domNode === down.target)) return undefined;
+				return {
+					handle: view.tab,
+					onDragStart: () => {
+						const { label, value } = view.tabAction.tab;
+						dnd.onDragStart(value);
+						view.domNode.classList.add(DndCssClasses.Dragging);
+						return { label, variant: 'tab', count: options.getDragCount?.() };
+					},
+					onDragEnd: () => {
+						view.domNode.classList.remove(DndCssClasses.Dragging);
+						dnd.onDragEnd();
+					},
+				};
+			}));
+		}
+		this._register(controller.registerTarget(this.element, {
+			onDragOver: event => {
+				const location = bar.getDropLocation(event);
+				if (!location) return false;
+				const { action, position } = location;
+				const value = action instanceof TabAction ? action.tab.value : undefined;
+				if (!dnd.canDrop(event, value, position)) return false;
+				bar.showDropLocation(action, position);
+				dnd.onDragOver?.(value, position, event, 0);
+				return true;
+			},
+			onDragLeave: () => { bar.clearDropTarget(); dnd.onDragLeave?.(); },
+			onDrop: event => {
+				const location = bar.getDropLocation(event);
+				if (location) dnd.onDrop(location.action instanceof TabAction ? location.action.tab.value : undefined, location.position, event);
+			},
 		}));
 	}
 

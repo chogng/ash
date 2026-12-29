@@ -4,6 +4,8 @@ import type { IActiveEditorActions } from '../../../services/editor/common/edito
 import type { IBulkEditOptions } from '../../../../editor/browser/services/bulkEditService.js';
 import { applyEditorOpenOptions, EditorPane } from './editorPane.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
+import { applyDragImage } from '../../../../base/browser/ui/dnd/dnd.js';
+import { basenameOrAuthority } from '../../../../base/common/resources.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import { defaultProgressBarStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IEditorProgressService } from '../../../../platform/progress/common/progress.js';
@@ -338,6 +340,8 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 				if (!this.activeInput || !dragAndDrop?.startGroup) { event.preventDefault(); return; }
 				options.onDidActivate?.();
 				dragAndDrop.startGroup(this);
+				const label = this.activeInput.label?.trim() || basenameOrAuthority(this.activeInput.resource);
+				applyDragImage(event, this.domNode, label, { count: this.model.entries.length });
 				event.dataTransfer?.setData('text/plain', String(this.id));
 				if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 				event.stopPropagation();

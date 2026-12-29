@@ -1,4 +1,6 @@
+import './media/dnd.css';
 import { addDisposableListener } from '../../base/browser/dom.js';
+import { applyDragImage } from '../../base/browser/ui/dnd/dnd.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
@@ -120,6 +122,7 @@ export class ViewDragAndDropController extends Disposable {
 			}
 		}
 		if (!this.draggedViews.length) return;
+		applyDragImage(event, this.root, this.draggedViews[0].title);
 		// Only drags originating in this window are accepted; external payloads cannot move views.
 		event.dataTransfer?.setData('application/vnd.ash.view', this.draggedViews[0].id);
 		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';

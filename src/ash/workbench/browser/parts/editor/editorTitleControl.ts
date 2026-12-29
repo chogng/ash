@@ -27,7 +27,7 @@ import type { ILanguageFeaturesService } from '../../../../editor/common/service
 import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import type { Range } from '../../../../editor/common/core/range.js';
 
-import { EditorTabsControl, type EditorTabDescriptor, type EditorTabsDelegate } from './editorTabsControl.js';
+import { EditorTabsControl, getEditorTabDropEffect, type EditorTabDescriptor, type EditorTabsDelegate } from './editorTabsControl.js';
 import { MultiRowEditorControl } from './multiRowEditorTabsControl.js';
 import { NoEditorTabsControl } from './noEditorTabsControl.js';
 import { SingleEditorTabsControl } from './singleEditorTabsControl.js';
@@ -38,8 +38,7 @@ import type { IEditorPaneDescriptor } from '../../editor.js';
 
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IEditorGroupViewOptions } from './editor.js';
-import { containsExternalEditorDrop } from './editorDropData.js';
-import { isEditorTabCopyRequested } from './editorTabDragAndDrop.js';
+import { editorTabPointerDrag, isEditorTabCopyRequested } from './editorTabDragAndDrop.js';
 
 /** Hosts one group's Editor tabs and header in their shared title layout. */
 export class EditorTitleControl extends Disposable {
@@ -307,22 +306,26 @@ export class EditorTitleControl extends Disposable {
 	private registerAddTabDropTarget(element: HTMLElement): void {
 		const clearFeedback = (): void => { element.classList.remove(DndCssClasses.DropBefore); };
 		// Add Tab sits outside the tab list but shares its end insertion point.
+		this._register(editorTabPointerDrag.registerTarget(element, {
+			onDragOver: event => {
+				if (getEditorTabDropEffect(this.delegate, event) === 'none') return false;
+				element.classList.add(DndCssClasses.DropBefore);
+				return true;
+			},
+			onDragLeave: clearFeedback,
+			onDrop: event => this.delegate.drop(undefined, 'after', isEditorTabCopyRequested(event)),
+		}));
 		this._register(new DragAndDropObserver(element, {
 			onDragOver: event => {
-				const local = this.delegate.isDragging();
-				const accepted = local || containsExternalEditorDrop(event);
-				element.classList.toggle(DndCssClasses.DropBefore, accepted);
-				if (event.dataTransfer) {
-					event.dataTransfer.dropEffect = local
-						? this.delegate.getDragOperation?.(isEditorTabCopyRequested(event)) ?? 'move'
-						: accepted ? 'copy' : 'none';
-				}
+				const effect = getEditorTabDropEffect(this.delegate, event);
+				element.classList.toggle(DndCssClasses.DropBefore, effect !== 'none');
+				if (event.dataTransfer) event.dataTransfer.dropEffect = effect;
 			},
 			onDragLeave: clearFeedback,
 			onDrop: event => {
 				clearFeedback();
 				const local = this.delegate.isDragging();
-				if (!local && !containsExternalEditorDrop(event)) return;
+				if (getEditorTabDropEffect(this.delegate, event) === 'none') return;
 				event.preventDefault();
 				event.stopPropagation();
 				if (local) this.delegate.drop(undefined, 'after', isEditorTabCopyRequested(event));

@@ -6,6 +6,9 @@ import type { TabListDropPosition } from '../../../../base/browser/ui/tablist/ta
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { h } from '../../../../base/browser/dom.js';
 import type { EditorInstanceId } from '../../../services/editor/common/editorState.js';
+import { isPointerDragEvent, type PointerDragEvent } from '../../../../base/browser/ui/dnd/pointerDnd.js';
+import { containsExternalEditorDrop } from './editorDropData.js';
+import { isEditorTabCopyRequested, type EditorTabDropEffect } from './editorTabDragAndDrop.js';
 
 /** One open Editor presented by an EditorTabsControl. */
 export interface EditorTabDescriptor {
@@ -32,10 +35,16 @@ export interface EditorTabsDelegate {
 	unstickEditor(input: IResourceEditorInput): void;
 	startDrag(input: IResourceEditorInput): void;
 	isDragging(): boolean;
-	getDragOperation?(copyRequested: boolean): 'move' | 'copy';
+	getDragOperation?(copyRequested: boolean): EditorTabDropEffect;
 	drop(target: IResourceEditorInput | undefined, position: TabListDropPosition, copyRequested?: boolean): void;
 	dropExternal(event: DragEvent, target: IResourceEditorInput | undefined, position: TabListDropPosition): void;
 	endDrag(): void;
+}
+
+/** The strip and its trailing Add Tab action accept the same native and local transfers. */
+export function getEditorTabDropEffect(delegate: EditorTabsDelegate, event: DragEvent | PointerDragEvent): EditorTabDropEffect {
+	if (delegate.isDragging()) return delegate.getDragOperation?.(isEditorTabCopyRequested(event)) ?? 'move';
+	return !isPointerDragEvent(event) && containsExternalEditorDrop(event) ? 'copy' : 'none';
 }
 
 /** Common lifecycle contract implemented by each Editor tab presentation mode. */

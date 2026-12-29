@@ -6,6 +6,7 @@ import { ListDragOverEffectPosition, ListDragTargetSector } from '../../browser/
 import { ListView } from '../../browser/ui/list/listView.js';
 import { List } from '../../browser/ui/list/listWidget.js';
 import { h } from '../../browser/dom.js';
+import { scheduleAtNextAnimationFrame } from '../../browser/scheduler.js';
 import { isMacintosh } from '../../common/platform.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
@@ -1014,6 +1015,35 @@ test('List maps mouse interaction to activation and acceptance', () => {
 
 	list.dispose();
 	dom.window.close();
+});
+
+test('List DnD snapshots the supplied label without copying row controls and removes it next frame', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+	try {
+		using list = createDndList(dom, {
+			getDragLabel: items => items.join(', '),
+			onDragOver: () => true,
+			drop: () => { },
+		});
+		list.items = ['notes.txt'];
+		const row = list.row(0)!;
+		row.append(dom.window.document.createElement('button'));
+		const transfer = testDataTransfer();
+		const images: Element[] = [];
+		transfer.setDragImage = element => images.push(element);
+		row.dispatchEvent(dragEvent(dom, 'dragstart', 0, transfer));
+		assert.equal(images.length, 1);
+		const image = images[0]!;
+		assert.equal(image.isConnected, true);
+		assert.equal(image.getAttribute('aria-hidden'), 'true');
+		assert.equal(image.classList.contains('ash-tab-drag-image'), false);
+		assert.equal(image.textContent, 'notes.txt');
+		assert.equal(image.querySelector('button'), null);
+		assert.equal(transfer.getData('text/plain'), 'notes.txt');
+		await new Promise<void>(resolve => scheduleAtNextAnimationFrame(row.ownerDocument.defaultView!, resolve));
+		assert.equal(image.isConnected, false);
+		row.dispatchEvent(dragEvent(dom, 'dragend', 0, transfer));
+	} finally { dom.window.close(); }
 });
 
 test('List DnD exposes target sectors and positional feedback', () => {

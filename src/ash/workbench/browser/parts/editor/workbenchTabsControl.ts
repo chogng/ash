@@ -2,6 +2,7 @@ import './media/workbenchTabsControl.css';
 import { addDisposableListener, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
+import { editorTabPointerDrag } from './editorTabDragAndDrop.js';
 import { TabList, type TabListItem, type TabListOptions } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -46,7 +47,11 @@ export class WorkbenchTabsControl<T> extends Disposable {
 		super();
 		container.classList.add('ash-workbench-tabs-control');
 		const sessions = contexts.getValue(IsSessionsWindowContext.key) === true;
-		this.tabList = this._register(new TabList(container, sessions ? { ...options, presentation: 'inset' } : options));
+		this.tabList = this._register(new TabList(container, sessions ? {
+			...options,
+			presentation: 'inset',
+			pointerDragAndDrop: editorTabPointerDrag,
+		} : options));
 		const { onTabContextMenu, onTabDoubleClick } = options;
 		if (onTabContextMenu) {
 			const showMenu = (event: MouseEvent | KeyboardEvent) => {

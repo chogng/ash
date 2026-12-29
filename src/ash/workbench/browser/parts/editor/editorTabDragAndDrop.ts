@@ -1,11 +1,16 @@
 import { EditorInputCapabilities, type IResourceEditorInput } from '../../../common/editor.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
+import { PointerDragAndDrop } from '../../../../base/browser/ui/dnd/pointerDnd.js';
 import { LocalSelectionTransfer } from '../../../../platform/dnd/browser/dnd.js';
 import type { EditorGroupView } from './editorGroupView.js';
 import type { Direction } from '../../../../base/browser/ui/grid/grid.js';
 
 /** The side of a tab at which an Editor drop will insert its source. */
 export type EditorTabDropPosition = 'before' | 'after';
+export type EditorTabDropEffect = 'move' | 'copy' | 'none';
+
+/** Editor and conversation hosts share this local drag domain across workbench windows. */
+export const editorTabPointerDrag = new PointerDragAndDrop();
 
 export type EditorGroupDropAction = 'move' | 'copy' | 'open';
 
@@ -26,7 +31,7 @@ export interface IEditorTabDragAndDrop {
 	start(source: EditorGroupView, input: IResourceEditorInput): void;
 	startGroup?(source: EditorGroupView): void;
 	isDragging(): boolean;
-	getOperation(target: EditorGroupView, copyRequested: boolean, splitDirection?: Direction): 'move' | 'copy';
+	getOperation(target: EditorGroupView, copyRequested: boolean, splitDirection?: Direction): EditorTabDropEffect;
 	/** Editor-area drops can split or merge groups, but must not empty a group onto itself. */
 	getGroupDropOperation(target: EditorGroupView, copyRequested: boolean): EditorGroupDropOperation | undefined;
 	drop(target: EditorGroupView, targetInput: IResourceEditorInput | undefined, position: EditorTabDropPosition, splitDirection?: Direction, copyRequested?: boolean, targetArea?: 'tabs' | 'content'): void;
@@ -63,16 +68,21 @@ export interface EditorTabDropEvent {
 /**
  * Coordinates Editor tab transfer inside one renderer process.
  *
- * It deliberately owns no DOM events and no Editor lifetime behavior: tab
- * controls project native DnD while EditorPart performs the resulting move.
+ * Tab controls project native or pointer gestures. EditorPart owns the move.
  */
 export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 	private readonly transfer = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>();
+	private readonly accepted = new WeakMap<readonly DraggedEditorIdentifier[], boolean>();
 
 	constructor(
 		private readonly onDrop: (event: EditorTabDropEvent) => void,
 		private readonly onEnd: () => void,
+		private readonly accepts: (inputs: readonly IResourceEditorInput[]) => boolean,
 	) { }
+
+	get source(): EditorGroupView | undefined {
+		return this.transfer.getData(DraggedEditorIdentifier.prototype)?.[0]?.source;
+	}
 
 	start(source: EditorGroupView, input: IResourceEditorInput): void {
 		const inputs = source.selectedInputs.includes(input) ? source.selectedInputs : [input];
@@ -92,42 +102,64 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 		return this.transfer.hasData(DraggedEditorIdentifier.prototype);
 	}
 
-	getOperation(target: EditorGroupView, copyRequested: boolean, splitDirection?: Direction): 'move' | 'copy' {
+	/** Resolve editor support once per incoming selection. EditorPart checks again before committing. */
+	canReceive(): boolean {
 		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
-		const source = data?.[0]?.source;
-		if (!copyRequested || !source || (source === target && splitDirection === undefined)) return 'move';
-		return this.canCopy() ? 'copy' : 'move';
+		const first = data?.[0];
+		if (!data || !first) return false;
+		let accepted = this.accepted.get(data);
+		if (accepted === undefined) {
+			accepted = this.accepts(first.wholeGroup && first.source ? first.source.inputs : data.map(item => item.input));
+			this.accepted.set(data, accepted);
+		}
+		return accepted;
+	}
+
+	getOperation(target: EditorGroupView, copyRequested: boolean, splitDirection?: Direction): EditorTabDropEffect {
+		return this.operation(target, copyRequested && (this.source !== target || splitDirection !== undefined));
+	}
+
+	private operation(target: EditorGroupView, copyRequested: boolean): EditorTabDropEffect {
+		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
+		const first = data?.[0];
+		if (!first || !this.canReceive()) return 'none';
+		const source = first.source;
+		if (!source) return 'move';
+		const inputs = first.wholeGroup ? source.inputs : data!.map(item => item.input);
+		let copy = false;
+		for (const input of inputs) {
+			if (copyRequested && !((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
+				copy = true;
+			} else if (source !== target && typeof input.canMove?.(source.id, target.id) === 'string') {
+				return 'none';
+			}
+		}
+		return copy ? 'copy' : 'move';
 	}
 
 	getGroupDropOperation(target: EditorGroupView, copyRequested: boolean): EditorGroupDropOperation | undefined {
-		const dragged = this.transfer.getData(DraggedEditorIdentifier.prototype)?.[0];
-		if (!dragged) return undefined;
-		const effect = copyRequested && this.canCopy() ? 'copy' : 'move';
-		if (effect === 'move' && dragged.source === target && (dragged.wholeGroup || target.inputs.length < 2)) return undefined;
+		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
+		const dragged = data?.[0];
+		const effect = this.operation(target, copyRequested);
+		if (!dragged || effect === 'none') return undefined;
+		if (effect === 'move' && dragged.source === target && (dragged.wholeGroup || target.inputs.length <= data!.length)) return undefined;
 		const centerAction = dragged.source === target ? undefined : dragged.source ? effect : 'open';
 		return { effect, wholeGroup: dragged.wholeGroup, centerAction };
-	}
-
-	private canCopy(): boolean {
-		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
-		const source = data?.[0]?.source;
-		const inputs = data?.[0]?.wholeGroup ? source?.inputs : data?.filter(item => item.source === source).map(item => item.input);
-		return !!source && !!inputs?.some(input => !((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton));
 	}
 
 	drop(target: EditorGroupView, targetInput: IResourceEditorInput | undefined, position: EditorTabDropPosition, splitDirection?: Direction, copyRequested = false, targetArea: 'tabs' | 'content' = 'tabs'): void {
 		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
 		const dragged = data?.[0];
-		const copy = this.getOperation(target, copyRequested, splitDirection) === 'copy';
+		const effect = this.getOperation(target, copyRequested, splitDirection);
 		this.end();
-		if (!dragged) return;
+		if (!dragged || effect === 'none') return;
 		const inputs = data!.filter(item => item.source === dragged.source);
 		inputs.sort((left, right) => left.sourceIndex - right.sourceIndex);
 		this.onDrop({
 			source: dragged.source,
 			input: dragged.input,
 			inputs: inputs.map(item => item.input),
-			copy,
+			copy: effect === 'copy',
 			target,
 			targetInput,
 			targetArea,
@@ -143,7 +175,7 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 	}
 }
 
-/** Interpret the native copy modifier once at editor drag event boundaries. */
-export function isEditorTabCopyRequested(event: Pick<DragEvent, 'altKey' | 'ctrlKey'>): boolean {
+/** Interpret the copy modifier once at editor drag event boundaries. */
+export function isEditorTabCopyRequested(event: Pick<MouseEvent, 'altKey' | 'ctrlKey'>): boolean {
 	return isMacintosh ? event.altKey : event.ctrlKey;
 }

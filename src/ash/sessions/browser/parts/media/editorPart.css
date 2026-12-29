@@ -3,6 +3,24 @@
 	background: var(--ash-editor-background);
 }
 
+.ash-sessions-window .ash-editor-drop-label {
+	min-height: var(--ash-spacing-size280);
+	border-radius: var(--ash-cornerRadius-circle);
+	font-weight: var(--ash-fontWeight-regular);
+	box-shadow: none;
+
+	> .ash-icon {
+		display: none;
+	}
+}
+
+.ash-sessions-window .ash-editor-drop-indicator {
+	margin: var(--ash-spacing-size20);
+	border: 2px solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-dropHintBackground));
+	box-shadow: inset 0 0 24px var(--ash-editorGroup-dropBackground);
+}
+
 .ash-sessions-tool-editor .ash-editor-docked-auxiliarybar {
 	position: absolute;
 	box-sizing: border-box;

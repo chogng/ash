@@ -10,7 +10,7 @@ import { getRevealOffset, getVisibleRange, type RangeGeometry, type VirtualRange
 import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { observeResize } from '../../observer.js';
 import { setAriaAttribute, setRole } from '../aria/aria.js';
-import { DndCssClasses, DragAndDropDataKind, type DragAndDropData, type DragAndDropDataKind as DragDataKind } from '../dnd/dnd.js';
+import { applyDragImage, DndCssClasses, DragAndDropDataKind, type DragAndDropData, type DragAndDropDataKind as DragDataKind } from '../dnd/dnd.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import { RangeMap } from './rangeMap.js';
 import { RowCache, type IRow } from './rowCache.js';
@@ -1188,7 +1188,10 @@ class ListViewDragAndDrop<T> extends Disposable {
 			event.dataTransfer.effectAllowed = 'copyMove';
 			event.dataTransfer.setData(Mimes.uriList, uri);
 			const label = this.dnd.getDragLabel?.(elements, event);
-			if (label) event.dataTransfer.setData(DataTransfers.TEXT, label);
+			if (label) {
+				event.dataTransfer.setData(DataTransfers.TEXT, label);
+				applyDragImage(event, this.view.element, label);
+			}
 			data.update(event.dataTransfer);
 		}
 		this.dnd.onDragStart?.(data, event);

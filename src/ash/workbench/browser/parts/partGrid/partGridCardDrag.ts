@@ -4,7 +4,7 @@ import { PART_GRID_TOP_STRIP_CLASS } from '../editor/partGridClass.js';
 import type { PartGrid } from './partGrid.js';
 import { getPartGridDropAt, showPartGridDrop } from './partGridDnd.js';
 
-/** Only blank title chrome starts a whole-part move. Tabs retain native editor drag and drop. */
+/** Only blank title chrome starts a whole-part move. Tabs retain their own drag gesture. */
 export class PartGridCardDrag extends Disposable {
 	private readonly drag = this._register(new DisposableStore());
 

@@ -762,7 +762,22 @@ export class ActionBar extends Disposable implements IActionRunner {
 		if (wasDragging) this.dragAndDrop?.onDragEnd();
 	}
 
-	private entryFromEvent(event: DragEvent): ActionBarEntry | undefined {
+	/** Use the same item boundaries and whitespace anchors for pointer and native insertions. */
+	getDropLocation(event: Pick<MouseEvent, 'target' | 'clientX' | 'clientY'>): { action?: IAction; position: ActionBarDropPosition; } | undefined {
+		const hit = this.entryFromEvent(event);
+		if (hit) {
+			const position = this.dropPositionForEntry(hit, event);
+			return position && { action: hit.action, position };
+		}
+		const { entry, position } = this.dropTargetFromEvent(event);
+		return { action: entry?.action, position };
+	}
+
+	showDropLocation(action: IAction | undefined, position: ActionBarDropPosition): void {
+		this.updateDropTarget(this.entries.find(entry => entry.action === action)?.container, position);
+	}
+
+	private entryFromEvent(event: Pick<MouseEvent, 'target'>): ActionBarEntry | undefined {
 		const target = event.target as Element | null;
 		let container = target?.closest<HTMLElement>('.ash-action-view-item');
 		while (container && this.domNode.contains(container)) {
@@ -773,7 +788,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		return undefined;
 	}
 
-	private dropTargetFromEvent(event: DragEvent): { entry: ActionBarEntry | undefined; position: ActionBarDropPosition; } {
+	private dropTargetFromEvent(event: Pick<MouseEvent, 'clientX' | 'clientY'>): { entry: ActionBarEntry | undefined; position: ActionBarDropPosition; } {
 		const coordinate = this.orientation === 'horizontal' ? event.clientX : event.clientY;
 		let lastLaidOutEntry: ActionBarEntry | undefined;
 		const isDropTarget = this.dragAndDrop?.isDropTarget;
@@ -789,7 +804,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		return { entry: lastLaidOutEntry, position: 'after' };
 	}
 
-	private dropPositionForEntry(entry: ActionBarEntry, event: DragEvent): ActionBarDropPosition | undefined {
+	private dropPositionForEntry(entry: ActionBarEntry, event: Pick<MouseEvent, 'clientX' | 'clientY'>): ActionBarDropPosition | undefined {
 		if (this.dragAndDrop?.isDropTarget?.(entry.action) === false) return undefined;
 		const rect = entry.container.getBoundingClientRect();
 		const offset = this.orientation === 'horizontal' ? event.clientX - rect.left : event.clientY - rect.top;
@@ -806,7 +821,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		target.classList.add(position === 'before' ? DndCssClasses.DropBefore : DndCssClasses.DropAfter);
 	}
 
-	private clearDropTarget(): void {
+	clearDropTarget(): void {
 		if (!this.dropTarget || !this.dropPosition) return;
 		this.dropTarget.classList.remove(this.dropPosition === 'before' ? DndCssClasses.DropBefore : DndCssClasses.DropAfter);
 		this.dropTarget = undefined;

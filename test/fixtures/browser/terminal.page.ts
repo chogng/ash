@@ -86,6 +86,8 @@ import { UserDataProfileService } from '../../../src/ash/workbench/services/user
 import { ILogService, NullLoggerService } from '../../../src/ash/platform/log/common/log.js';
 import '../../../src/ash/workbench/contrib/commands/common/commands.contribution.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
+import { LocalSelectionTransfer } from '../../../src/ash/platform/dnd/browser/dnd.js';
+import { DraggedEditorIdentifier, editorTabPointerDrag } from '../../../src/ash/workbench/browser/parts/editor/editorTabDragAndDrop.js';
 import { IViewsService } from '../../../src/ash/workbench/services/views/common/viewsService.js';
 import { IExplorerService } from '../../../src/ash/workbench/contrib/files/browser/files.js';
 import { ExplorerService } from '../../../src/ash/workbench/contrib/files/browser/explorerService.js';
@@ -1165,6 +1167,21 @@ declare global {
 
 if (new URLSearchParams(location.search).has('input')) {
 	widget.dispose();
+	if (new URLSearchParams(location.search).has('tabDrag')) {
+		const selection = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>();
+		const tab = document.createElement('button');
+		tab.textContent = 'draft file.txt';
+		document.querySelector('#outside')!.after(tab);
+		store.add(editorTabPointerDrag.registerSource(tab, () => ({
+			handle: tab,
+			onDragStart: () => {
+				const input = { resource: URI.file('/workspace/draft file.txt') };
+				selection.setData([new DraggedEditorIdentifier(undefined, input)], DraggedEditorIdentifier.prototype);
+				return { label: tab.textContent!, variant: 'tab' };
+			},
+			onDragEnd: () => selection.clearData(DraggedEditorIdentifier.prototype),
+		})));
+	}
 	if (new URLSearchParams(location.search).has('clipboardFirst')) {
 		await import('../../../src/ash/workbench/contrib/terminalContrib/clipboard/browser/terminal.clipboard.contribution.js');
 	}

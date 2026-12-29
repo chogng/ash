@@ -3,14 +3,15 @@ import { fillEditorsDragData } from '../../dnd.js';
 import { EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput } from '../../../common/editor.js';
 import { TAB_CLOSE_ACTION_ID } from '../../../../base/browser/ui/tablist/tabList.js';
 import { stopEvent } from '../../../../base/browser/dom.js';
+import { disposableWindowTimeout } from '../../../../base/browser/scheduler.js';
+import { isPointerDragEvent } from '../../../../base/browser/ui/dnd/pointerDnd.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { getKeybindingLabel } from '../../../../base/common/keybindingLabels.js';
 import { localize } from '../../../../nls.js';
-import { containsExternalEditorDrop } from './editorDropData.js';
-import { EditorTabsControl, editorInputKey, type EditorTabDescriptor, type EditorTabsDelegate } from './editorTabsControl.js';
+import { EditorTabsControl, editorInputKey, getEditorTabDropEffect, type EditorTabDescriptor, type EditorTabsDelegate } from './editorTabsControl.js';
 import { IResourceLabelService, type IResourceLabel, type ResourceLabels } from '../../labels.js';
-import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorTabsFocusContext, IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -37,6 +38,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 	private readonly tabs: WorkbenchTabsControl<EditorTabDescriptor>;
 	private readonly labels: ResourceLabels;
 	private previewedInput: IResourceEditorInput | undefined;
+	private readonly pointerPreview = this._register(new MutableDisposable<IDisposable>());
 	private editors: readonly EditorTabDescriptor[] = [];
 	private activeInput: IResourceEditorInput | undefined;
 	private selectedIds: ReadonlySet<string> | undefined;
@@ -78,35 +80,45 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 				getIcon: editor => editor.input.getIcon?.() ?? Lxicon.file,
 			},
 			draggable: true,
+			getDragCount: () => this.model.selectedEditorIds.size,
 			dragAndDrop: {
-				canDrop: (event) => delegate.isDragging() || containsExternalEditorDrop(event),
+				canDrop: event => getEditorTabDropEffect(delegate, event) !== 'none',
 				onDragStart: (editor, event) => {
 					delegate.startDrag(editor.input);
-					if (!event.dataTransfer) return;
+					if (!event?.dataTransfer) return;
 					event.dataTransfer.effectAllowed = 'copyMove';
 					instantiationService.invokeFunction(fillEditorsDragData, this.model.selectedEditors, event);
 				},
 				onDragEnter: (_target, _position, event) => {
 					this.previewedInput = undefined;
-					if (event.dataTransfer) event.dataTransfer.dropEffect = this.getDropEffect(event);
+					if (event.dataTransfer) event.dataTransfer.dropEffect = getEditorTabDropEffect(delegate, event);
 				},
 				onDragOver: (target, _position, event, duration) => {
-					if (event.dataTransfer) event.dataTransfer.dropEffect = this.getDropEffect(event);
+					if (isPointerDragEvent(event)) {
+						if (this.previewedInput !== target?.input) {
+							this.previewedInput = target?.input;
+							this.pointerPreview.value = target && disposableWindowTimeout(container.ownerDocument.defaultView!, () => delegate.preview(target.input), DRAG_OVER_ACTIVATE_DELAY);
+						}
+						return;
+					}
+					if (event.dataTransfer) event.dataTransfer.dropEffect = getEditorTabDropEffect(delegate, event);
 					if (target && duration >= DRAG_OVER_ACTIVATE_DELAY && target.input !== this.previewedInput) {
 						this.previewedInput = target.input;
 						delegate.preview(target.input);
 					}
 				},
 				onDragLeave: () => {
+					this.pointerPreview.clear();
 					this.previewedInput = undefined;
 				},
 				onDrop: (target, position, event) => {
 					this.previewedInput = undefined;
-					event.stopPropagation();
+					if (!isPointerDragEvent(event)) event.stopPropagation();
 					if (delegate.isDragging()) delegate.drop(target?.input, position, isEditorTabCopyRequested(event));
-					else delegate.dropExternal(event, target?.input, position);
+					else if (!isPointerDragEvent(event)) delegate.dropExternal(event, target?.input, position);
 				},
 				onDragEnd: () => {
+					this.pointerPreview.clear();
 					this.previewedInput = undefined;
 					delegate.endDrag();
 				},
@@ -125,10 +137,6 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 
 	private updateScrollbarPosition(): void {
 		this.domNode.dataset.scrollbarPosition = this.configurationService.getValue(EditorTitleScrollbarPositionConfiguration);
-	}
-
-	private getDropEffect(event: DragEvent): 'move' | 'copy' {
-		return this.delegate.isDragging() ? this.delegate.getDragOperation?.(isEditorTabCopyRequested(event)) ?? 'move' : 'copy';
 	}
 
 	setEditors(editors: readonly EditorTabDescriptor[], activeInput: IResourceEditorInput | undefined, selectedIds?: ReadonlySet<string>): void {

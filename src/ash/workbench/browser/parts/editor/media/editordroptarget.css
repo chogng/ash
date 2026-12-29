@@ -36,8 +36,23 @@
 			color-mix(in srgb, var(--ash-focusBorder) 65%, transparent)
 		);
 	border-radius: var(--ash-cornerRadius-large);
-	background: color-mix(in srgb, var(--ash-focusBorder) 12%, transparent);
-	transition: inset 70ms ease-out;
+	background: var(--ash-editorGroup-dropBackground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.ash-editor-drop-indicator:not(
+		.ash-reduce-motion *,
+		.hc-black *,
+		.hc-light *
+	) {
+		transition:
+			inset 70ms ease-out,
+			opacity 120ms ease-out;
+
+		@starting-style {
+			opacity: 0;
+		}
+	}
 }
 
 .ash-editor-group[data-editor-drop-direction="left"]
@@ -64,29 +79,6 @@
 	top: 50%;
 }
 
-.ash-editor-drop-label {
-	display: flex;
-	box-sizing: border-box;
-	min-width: 0;
-	max-width: calc(100% - var(--ash-spacing-size80));
-	min-height: var(--ash-spacing-size320);
-	align-items: center;
-	gap: var(--ash-spacing-size60);
-	padding-inline: min(6%, var(--ash-spacing-size120));
-	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-editorGroup-dropHintBackground);
-	color: var(--ash-editorGroup-dropHintForeground);
-	font-size: var(--ash-fontSize-body1);
-	font-weight: var(--ash-fontWeight-semiBold);
-	line-height: 1.4;
-	box-shadow: 0 2px 5px
-		color-mix(
-			in srgb,
-			var(--ash-editorGroup-dropHintBackground) 19%,
-			transparent
-		);
-}
-
 .ash-editor-drop-text {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -97,9 +89,4 @@
 	> .ash-editor-drop-preview
 	.ash-icon {
 	rotate: 180deg;
-}
-
-:is(.hc-black, .hc-light) .ash-editor-drop-label {
-	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
-	box-shadow: none;
 }

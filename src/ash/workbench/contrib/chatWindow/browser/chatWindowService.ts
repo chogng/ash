@@ -320,7 +320,11 @@ class ChatWindow extends Disposable implements IChatWindow {
 					}
 				}
 				this.updateTabs();
-				this.grid.observeComposer();
+				// The active editor event precedes the tab strip update. Measure the
+				// adopted chat only once the receiving group has rendered its title.
+				queueMicrotask(() => {
+					if (!this.isDisposed) this.grid.observeComposer();
+				});
 			}));
 			this._register(this.mainPart.onDidChangeEditors(() => {
 				if (this.mainPart.groups.some(group => group.inputs.length)) this.grid.showMain();

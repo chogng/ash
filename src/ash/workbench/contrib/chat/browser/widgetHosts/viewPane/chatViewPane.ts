@@ -132,8 +132,8 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 				onDragStart: (id, event) => {
 					if (this.sessionsPresentation !== AgentSessionsPresentation.Tabs) return;
 					this.draggedPaneId = id;
-					event.dataTransfer?.setData('text/plain', id);
-					if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+					event?.dataTransfer?.setData('text/plain', id);
+					if (event?.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 					const entry = this.renderedPanes.find(entry => entry.id === id);
 					if (entry && !entry.detached && !this.editorMount) {
 						this.editorTransfer.setData([new DraggedEditorIdentifier(undefined, new ChatEditorInput(id, entry.label))], DraggedEditorIdentifier.prototype);

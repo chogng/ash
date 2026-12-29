@@ -2,14 +2,16 @@ import { addDisposableListener, h, isNode } from '../../../../base/browser/dom.j
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { LocalSelectionTransfer } from '../../../../platform/dnd/browser/dnd.js';
 import { EditorInputCapabilities } from '../../../common/editor.js';
-import { DraggedEditorIdentifier, isEditorTabCopyRequested } from '../editor/editorTabDragAndDrop.js';
+import { DraggedEditorIdentifier, editorTabPointerDrag, isEditorTabCopyRequested } from '../editor/editorTabDragAndDrop.js';
 import { partGridEdges, type PartGridEdge } from '../../../common/partGrid.js';
 import type { IPartGridPartFactory, PartGrid, PartGridLocation } from './partGrid.js';
 import type { IEditorPart } from '../editor/editorPart.js';
 
 type PartGridDrop = { location: PartGridLocation; } | { merge: IEditorPart; };
 
-function nearestSide(rect: DOMRect, event: MouseEvent, relative: boolean): { edge: PartGridEdge; distance: number; } | undefined {
+type GridPointer = Pick<MouseEvent, 'clientX' | 'clientY' | 'altKey' | 'ctrlKey'>;
+
+function nearestSide(rect: DOMRect, event: GridPointer, relative: boolean): { edge: PartGridEdge; distance: number; } | undefined {
 	if (!rect.width || !rect.height) return undefined;
 	const width = relative ? rect.width : 1;
 	const height = relative ? rect.height : 1;
@@ -22,8 +24,8 @@ function nearestSide(rect: DOMRect, event: MouseEvent, relative: boolean): { edg
 	return distance >= 0 && edge ? { edge, distance } : undefined;
 }
 
-/** Window edges win. Inside a card, leave native tab drops to the editor outside its narrow split zone. */
-export function getPartGridDropAt(grid: PartGrid, event: MouseEvent, source?: IEditorPart): PartGridDrop | undefined {
+/** Window edges win. Inside a card, leave tab drops to the editor outside its narrow split zone. */
+export function getPartGridDropAt(grid: PartGrid, event: GridPointer, source?: IEditorPart): PartGridDrop | undefined {
 	const outer = nearestSide(grid.element.getBoundingClientRect(), event, false);
 	if (!outer) return undefined;
 	if (outer.distance <= 16) return { location: { edge: outer.edge } };
@@ -65,6 +67,16 @@ export class PartGridDropTarget extends Disposable {
 		this.feedback = h(surface.ownerDocument, 'div', { className: 'ash-part-grid-edge-drop' });
 		this.feedback.setAttribute('aria-hidden', 'true');
 		this._register(toDisposable(() => this.feedback.remove()));
+		this._register(editorTabPointerDrag.registerTarget(surface, {
+			capture: true,
+			onDragOver: event => {
+				const edge = this.hitTest(event);
+				showPartGridDrop(surface, this.feedback, edge);
+				return !!edge;
+			},
+			onDragLeave: () => this.feedback.remove(),
+			onDrop: event => this.drop(event),
+		}));
 		this._register(addDisposableListener(surface, 'dragover', event => {
 			const edge = this.hitTest(event);
 			showPartGridDrop(surface, this.feedback, edge);
@@ -78,16 +90,21 @@ export class PartGridDropTarget extends Disposable {
 		}));
 		this._register(addDisposableListener(surface.ownerDocument, 'dragend', () => this.feedback.remove()));
 		this._register(addDisposableListener(surface, 'drop', event => {
-			const edge = this.hitTest(event);
-			this.feedback.remove();
-			const drag = edge && this.draggedEditors();
-			if (!edge || !('location' in edge) || !drag) return;
+			if (!this.drop(event)) return;
 			event.preventDefault();
 			event.stopPropagation();
-			const copy = this.dropCopies(event);
-			this.transfer.clearData(DraggedEditorIdentifier.prototype);
-			void this.grid.moveEditorsIntoNewPart(edge.location, drag.source, drag.inputs, copy).catch(this.factory.reportError);
 		}, true));
+	}
+
+	private drop(event: GridPointer): boolean {
+		const edge = this.hitTest(event);
+		this.feedback.remove();
+		const drag = edge && this.draggedEditors();
+		if (!edge || !('location' in edge) || !drag) return false;
+		const copy = this.dropCopies(event);
+		this.transfer.clearData(DraggedEditorIdentifier.prototype);
+		void this.grid.moveEditorsIntoNewPart(edge.location, drag.source, drag.inputs, copy).catch(this.factory.reportError);
+		return true;
 	}
 
 	private draggedEditors() {
@@ -99,11 +116,11 @@ export class PartGridDropTarget extends Disposable {
 		return inputs.length && inputs.every(this.factory.accepts) ? { source, inputs } : undefined;
 	}
 
-	private dropCopies(event: DragEvent): boolean {
+	private dropCopies(event: GridPointer): boolean {
 		return isEditorTabCopyRequested(event) && !!this.draggedEditors()?.inputs.every(input => !((input.capabilities ?? 0) & EditorInputCapabilities.Singleton));
 	}
 
-	private hitTest(event: DragEvent): PartGridDrop | undefined {
+	private hitTest(event: GridPointer): PartGridDrop | undefined {
 		if (!this.draggedEditors()) return undefined;
 		return getPartGridDropAt(this.grid, event);
 	}

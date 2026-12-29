@@ -106,6 +106,24 @@ test('terminal ConPTY narrowing retains output when a long prompt wraps during r
 	await page.evaluate(() => window.ashTerminalStreamIntegration.close());
 });
 
+test('terminal inserts a captured tab path and a subsequent native URI without executing either', async ({ page }) => {
+	await page.goto('/terminal.html?input&groups&clipboard&browser&tabDrag');
+	await page.waitForFunction(() => Boolean(window.ashTerminalInputIntegration));
+	const terminal = page.locator('.ash-terminal-instance:visible').first();
+	const writes = () => page.evaluate(() => window.ashTerminalInputIntegration.writes);
+	await page.evaluate(() => window.ashTerminalInputIntegration.clear());
+	await page.getByRole('button', { name: 'draft file.txt' }).dragTo(terminal);
+	await expect.poll(writes).toEqual(["'/workspace/draft file.txt'"]);
+	await expect(terminal.locator('.xterm-helper-textarea')).toBeFocused();
+	await expect(page.locator('.ash-drag-image')).toHaveCount(0);
+	await terminal.evaluate(element => {
+		const dataTransfer = new DataTransfer();
+		dataTransfer.setData('text/uri-list', 'file:///workspace/second%20file.txt');
+		element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+	});
+	await expect.poll(writes).toEqual(["'/workspace/draft file.txt'", "'/workspace/second file.txt'"]);
+});
+
 for (const locale of ['en', 'zh-CN']) {
 	test(`terminal path drops insert literal filenames and recent directories support keyboard acceptance and cancellation in ${locale}`, async ({ page }) => {
 		await page.goto(`/terminal.html?input&groups&clipboard&browser&locale=${locale}`);

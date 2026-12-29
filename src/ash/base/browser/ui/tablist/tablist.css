@@ -78,7 +78,13 @@
 	cursor: pointer;
 }
 
-.ash-tab.ash-dnd-draggable.ash-dnd-dragging {
+.ash-tab-list-pointer-dnd .ash-tab-label {
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.ash-tab.ash-dnd-dragging {
 	cursor: grabbing;
 }
 

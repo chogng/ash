@@ -28,7 +28,7 @@ Toolbar selected states derive from the owning editor group, navigation or infor
 | Open a file                          | Reveal its editor through IEditorService in the current session's groups.                                     |
 | Hide editor / Show editor            | Hide or restore document content beside Files while retaining its navigation.                                 |
 | Drag an inline group title           | Move or merge groups in the editor.                                                                           |
-| Drag a tab                           | Move one editor or split at a group edge through the shared editor transfer lifecycle.                        |
+| Drag an editor tab                   | Reorder, move, copy or split the [dragged selection](#editor-tab-drops).                                      |
 | Alt+Shift+Arrow on a header action   | Move the group beside its neighbor.                                                                           |
 | Resize group separators              | Update the editor Grid through pointer or keyboard input.                                                     |
 | Maximize / restore a group           | Expand within EditorPart and restore the original geometry and hidden groups.                                 |
@@ -38,6 +38,42 @@ Toolbar selected states derive from the owning editor group, navigation or infor
 | Collapse Environment / Context       | Retain section preference; Context's available percentage remains in its summary.                             |
 
 Environment shows the selected execution directory and available repository reference. Context uses the existing input-budget estimate; unavailable usage is an explicit empty state. Neither surface invents backend data or creates another business-state owner.
+
+## Editor tab drops
+
+Agent Window tabs use the [shared pointer controller](../../../docs/browser-foundation.md#drag-and-drop-boundaries).
+File and resource drags keep their native transfer, including when dropped on
+the same tab strip. The IDE keeps its native tab drag behavior.
+
+Dragging a selected tab carries the selection in tab order. Dragging an
+unselected tab carries only that editor. A pill follows the pointer with the
+tab title and the number of additional editors. A second pill on the
+highlighted group shows the proposed operation.
+
+| Destination                        | Result                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| Tab strip                          | Insert at the marker. Dropping on Add Tab appends the selection.                |
+| Group edge                         | Split on the highlighted side if the group supports splitting.                  |
+| Group center                       | Move or copy into another group. The source group's center keeps its order.     |
+| Detached Chat window               | The outer edge can open a new editor area. Tabs can return to the main window.  |
+| Chat composer that accepts editors | Attach the current contents, including unsaved changes, and keep the tabs open. |
+| Writable terminal                  | Insert the first editor's path with shell quoting, without sending Enter.       |
+
+Hovering over a tab for 1.5 seconds previews it without changing the dragged
+selection. Each split zone covers the outer quarter of the group's content
+on that side. At corners, the nearest edge wins after scaling distances by
+the group's width and content height. Moving all tabs to a new split in their
+own group would empty the source, so that split is unavailable.
+
+Ctrl on Windows and Linux or Option on macOS requests a copy where the
+editor supports it. The Workbench checks that the receiving editor part can
+open the selection and that the inputs allow the transfer. A rejected drop
+leaves the source intact.
+
+Cross-window tab transfers require windows registered in the same renderer.
+Releasing over the desktop, another application or an independent IDE process
+keeps the original tabs. A tab drag cannot turn into a native file drag in
+mid-gesture.
 
 ## Session lifecycle
 

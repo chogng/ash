@@ -50,7 +50,7 @@ import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { EditorDropTarget } from './editorDropTarget.js';
 import { EditorsObserver } from './editorsObserver.js';
-import { EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
+import { editorTabPointerDrag, EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
 import { editorGroupEvent, GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
 import type { IEditorGroupScopeProvider } from '../../../services/editor/common/editorGroupFinder.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
@@ -305,7 +305,15 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.inputSerializers = options.inputSerializers ?? EditorInputSerializers;
 		this.dialogService = options.dialogService;
 		this.fileDialogService = options.fileDialogService;
-		this.tabDragAndDrop = new EditorTabDragAndDropController(event => this.dropEditor(event), () => this.dragOverlays.clear());
+		this.tabDragAndDrop = new EditorTabDragAndDropController(event => this.dropEditor(event), () => this.dragOverlays.clear(), inputs => this.acceptsEditors(inputs));
+		this._register(editorTabPointerDrag.onDidStart(lifetime => {
+			// The source already exposed its panes. Native views in other parts and
+			// auxiliary windows also need hit surfaces while capture stays at the source.
+			const source = this.tabDragAndDrop.source;
+			if (this._groups.some(host => host.group === source) || !this.tabDragAndDrop.canReceive()) return;
+			this.showDragOverlays();
+			lifetime.add(toDisposable(() => this.dragOverlays.clear()));
+		}));
 		const initial = this.createGroup();
 		this._groups.push(initial);
 		this._activeGroup = initial.group;
@@ -1317,6 +1325,11 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}
 	}
 
+	private acceptsEditors(inputs: readonly IResourceEditorInput[]): boolean {
+		return (this.groupOptions.editorLimit !== 1 || inputs.length === 1)
+			&& inputs.every(input => this.canDropEditor?.(input) !== false && this._activeGroup.getEditorChoices(input).length > 0);
+	}
+
 	protected dropEditor(event: EditorTabDropEvent): void {
 		if (event.splitDirection !== undefined && !this.supportsGroupSplitting) { return; }
 		const source = event.source;
@@ -1342,8 +1355,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}
 		// Reject transfers the receiving host does not own or cannot render before moving the source input.
 		const inputs = source && event.wholeGroup ? [...source.inputs] : event.inputs ?? [event.input];
-		if (!inputs.every(input => this.canDropEditor?.(input) !== false && this._activeGroup.getEditorChoices(input).length)) return;
-		if (this.groupOptions.editorLimit === 1 && inputs.length > 1) return;
+		if (!this.acceptsEditors(inputs) || (source && inputs.some(input => !source.inputs.includes(input)))) return;
 		if (source && event.splitDirection !== undefined) {
 			if (!event.copy && this.groupOptions.editorLimit === 1 && this.groupHosts.get(source.id)?.group === source) {
 				// A single-content tab represents its whole group. Move that group

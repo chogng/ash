@@ -53,7 +53,7 @@ import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { containsDragType, DataTransfers } from '../../../../base/browser/dnd.js';
 import { UriList } from '../../../../base/common/dataTransfer.js';
 import { getPathForFile, LocalSelectionTransfer } from '../../../../platform/dnd/browser/dnd.js';
-import { DraggedEditorIdentifier } from '../../../browser/parts/editor/editorTabDragAndDrop.js';
+import { DraggedEditorIdentifier, editorTabPointerDrag } from '../../../browser/parts/editor/editorTabDragAndDrop.js';
 import { TerminalContextKeys } from '../common/terminalContextKey.js';
 
 export interface CustomTerminalProcessOptions {
@@ -444,7 +444,17 @@ export class TerminalInstance extends Disposable implements ITerminalInstance {
 		const focused = TerminalContextKeys.focus.bindTo(scope);
 		const alternate = TerminalContextKeys.altBufferActive.bindTo(scope);
 		const editorDrag = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>();
-		const acceptsDrop = (event: DragEvent): boolean => !this.isReadOnly && this.state === 'running'
+		const acceptsPath = () => !this.isReadOnly && this.state === 'running';
+		const localResource = () => editorDrag.getData(DraggedEditorIdentifier.prototype)?.[0]?.input.resource;
+		const insertPath = (resource: URI) => this.sendPath(resource, false).then(() => screen.focus(), onUnexpectedError);
+		this._register(editorTabPointerDrag.registerTarget(screen.element, {
+			onDragOver: () => acceptsPath() && !!localResource(),
+			onDrop: () => {
+				const resource = localResource();
+				if (resource && acceptsPath()) void insertPath(resource);
+			},
+		}));
+		const acceptsDrop = (event: DragEvent): boolean => acceptsPath()
 			&& (editorDrag.hasData(DraggedEditorIdentifier.prototype) || containsDragType(event, 'text/uri-list') || containsDragType(event, DataTransfers.FILES));
 		this._register(addDisposableListener(screen.element, 'dragover', event => {
 			if (!acceptsDrop(event)) return;
@@ -458,14 +468,14 @@ export class TerminalInstance extends Disposable implements ITerminalInstance {
 			event.stopPropagation();
 			// Read the transfer during the event. Browser File contents are never uploaded
 			// or interpreted as a path on the execution host.
-			const dragged = editorDrag.getData(DraggedEditorIdentifier.prototype)?.[0]?.input.resource;
+			const dragged = localResource();
 			const uri = UriList.parse(event.dataTransfer.getData('text/uri-list'))[0];
 			const file = event.dataTransfer.files[0];
 			const localPath = file && getPathForFile(file);
 			try {
 				const resource = dragged ?? (uri ? URI.parse(uri, true) : localPath ? URI.file(localPath) : undefined);
 				if (!resource) throw new Error(localize('terminal.path.dropUnavailable', 'This dropped file has no path on the terminal execution host.'));
-				void this.sendPath(resource, false).then(() => screen.focus(), onUnexpectedError);
+				void insertPath(resource);
 			} catch (error) { onUnexpectedError(error); }
 		}));
 		this._register(this.capabilities.add(screen.capabilities));

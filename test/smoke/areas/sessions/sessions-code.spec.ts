@@ -585,10 +585,12 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	expect(failures).toEqual([]);
 });
 
-async function openCodeTabsForDrag(page: Page): Promise<void> {
+async function openCodeTabsForDrag(page: Page, maximize = false): Promise<void> {
 	const commands = new QuickAccess(page);
 	await commands.runCommand(NEW_UNTITLED_FILE_COMMAND_ID);
 	await new Editor(page.locator('[data-part="editor"] .ash-editor-group:visible')).waitForEditorFocus();
+	// Native window controls can push the first tab into the overflow menu.
+	if (maximize) await page.locator('[data-part="titlebar"] [data-action-id="sessions.toggleSessionPart"] button').press('Enter');
 	await commands.runCommand(NEW_UNTITLED_FILE_COMMAND_ID);
 }
 
@@ -598,7 +600,7 @@ for (const locale of ['en', 'zh-CN']) {
 		if (target.kind === 'browser') await workbench.page.emulateMedia({ colorScheme: 'dark' });
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		if (target.kind === 'browser') await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', 'dark');
-		await openCodeTabsForDrag(page);
+		await openCodeTabsForDrag(page, target.kind === 'electron');
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const tabs = titlebar.getByRole('tab');
 		const groups = page.locator('[data-part="editor"] .ash-editor-group:visible');
@@ -606,6 +608,13 @@ for (const locale of ['en', 'zh-CN']) {
 		const label = indicator.locator('.ash-editor-drop-label');
 		const moveHint = locale === 'en' ? 'Move here' : '移动到此处';
 		await expect(tabs).toHaveCount(2);
+		const dragImage = page.locator('.ash-tab-drag-image .ash-drag-image-label');
+		const nativeDrag = await page.evaluateHandle(() => {
+			const state = { started: false };
+			document.addEventListener('dragstart', () => { state.started = true; }, { once: true, capture: true });
+			return state;
+		});
+		const title = await tabs.first().innerText();
 		const source = (await tabs.first().boundingBox())!;
 		const group = (await groups.boundingBox())!;
 		const centerX = group.x + group.width / 2;
@@ -613,18 +622,34 @@ for (const locale of ['en', 'zh-CN']) {
 		await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
 		await page.mouse.down();
 		try {
-			await page.mouse.move(centerX, group.y + group.height - 12, { steps: 16 });
+			await page.mouse.move(centerX, group.y + group.height * 0.8, { steps: 16 });
 			await expect(label).toHaveText(locale === 'en' ? 'Split down' : '向下拆分');
 			await expect(label).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(dragImage).toHaveText(title);
+			await expect(dragImage).toBeVisible();
+			expect((await nativeDrag.jsonValue()).started).toBe(false);
+			const image = await dragImage.evaluate(element => ({
+				height: element.getBoundingClientRect().height,
+				radius: getComputedStyle(element).borderTopLeftRadius,
+			}));
+			expect(parseFloat(image.radius)).toBeGreaterThanOrEqual(image.height / 2);
+			await expect(label).toHaveCSS('border-top-left-radius', image.radius);
+			await expect(label.locator('.ash-icon')).toBeHidden();
+			expect((await label.boundingBox())!.height).toBeCloseTo(image.height, 0);
+			const before = (await dragImage.boundingBox())!;
+			await page.mouse.move(centerX + 30, group.y + group.height * 0.8);
+			expect((await dragImage.boundingBox())!.x).toBeCloseTo(before.x + 30, 0);
 			await expect.poll(async () => {
 				const box = (await label.boundingBox())!;
 				return box.y + box.height / 2;
 			}).toBeCloseTo(top + (group.y + group.height - top) * 0.75, 0);
 			await page.screenshot({ path: testInfo.outputPath(`code-tab-split-${locale}.png`), scale: 'css' });
 		} finally {
+			await nativeDrag.dispose();
 			await page.mouse.up();
 		}
 
+		await expect(dragImage).toHaveCount(0);
 		await expect(groups).toHaveCount(2);
 		await expect(tabs).toHaveCount(1);
 		const lowerTab = (await groups.getByRole('tab').boundingBox())!;
@@ -635,10 +660,16 @@ for (const locale of ['en', 'zh-CN']) {
 		try {
 			await page.mouse.move(centerX, centerY, { steps: 16 });
 			await expect(label).toHaveText(moveHint);
+			const copyKey = process.platform === 'darwin' ? 'Alt' : 'Control';
+			await page.keyboard.down(copyKey);
+			try { await expect(label).toHaveText(locale === 'en' ? 'Copy here' : '复制到此处'); }
+			finally { await page.keyboard.up(copyKey); }
+			await expect(label).toHaveText(moveHint);
 			await page.mouse.move(upper.x - 40, centerY, { steps: 8 });
 			await expect(indicator).toHaveCount(0);
 			await page.mouse.move(centerX, centerY, { steps: 8 });
 			await expect(label).toHaveText(moveHint);
+			await expect(indicator).toHaveCSS('opacity', '1');
 			await expect.poll(async () => {
 				const box = (await label.boundingBox())!;
 				return [box.x + box.width / 2, box.y + box.height / 2];
@@ -656,9 +687,172 @@ for (const locale of ['en', 'zh-CN']) {
 	});
 }
 
+test('Code tab pointer capture follows a detached chat window and returns the editor', { tag: ['@browser-ui', '@electron-ui'] }, async ({ application, target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	// Expose the popup's bottom edge below the main window, with the main editor to its right.
+	let origin = { x: 0, y: 0 };
+	if ('windows' in application) {
+		const main = await application.browserWindow(page);
+		try {
+			origin = await main.evaluate(win => {
+				win.setBounds({ x: 0, y: 0, width: 1440, height: 620 });
+				return win.getContentBounds();
+			});
+		} finally { await main.dispose(); }
+	} else {
+		await page.setViewportSize({ width: 1440, height: 620 });
+	}
+	await openCodeTabsForDrag(page);
+	const commands = new QuickAccess(page);
+	await commands.runCommand('workbench.action.chat.newChat');
+	await page.locator('.ash-sessions-chat-slot.active:visible .stanza-editor-input').focus();
+	await page.keyboard.insertText('Window drag draft');
+	const [popup] = await Promise.all([
+		'windows' in application ? application.waitForEvent('window') : page.context().waitForEvent('page'),
+		commands.runCommand('sessions.openInNewWindow'),
+	]);
+	try {
+		const grid = popup.locator('.ash-part-grid');
+		await expect(grid).toBeVisible();
+		let dx = 0;
+		let dy = 0;
+		if ('windows' in application) {
+			const auxiliary = await application.browserWindow(popup);
+			try {
+				const other = await auxiliary.evaluate(win => {
+					win.setBounds({ x: 30, y: 120, width: 900, height: 760 });
+					return win.getContentBounds();
+				});
+				dx = other.x - origin.x;
+				dy = other.y - origin.y;
+			} finally { await auxiliary.dispose(); }
+		}
+		await page.bringToFront();
+		const tabs = page.locator('[data-part="titlebar"]').getByRole('tab');
+		await expect(tabs).toHaveText(['Untitled-1', 'Untitled-2']);
+		const source = (await tabs.first().boundingBox())!;
+		const area = (await grid.boundingBox())!;
+		const preview = '.ash-tab-drag-image';
+		const edge = grid.locator('.ash-part-grid-edge-drop[data-edge="bottom"]');
+		await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(dx + area.x + area.width / 2, dy + area.y + area.height - 8, { steps: 16 });
+			await expect(edge).toBeVisible();
+			await expect(popup.locator(preview)).toHaveText('Untitled-1');
+			await expect(page.locator(preview)).toHaveCount(0);
+			await expect(tabs).toHaveCount(2);
+		} finally { await page.mouse.up(); }
+		const received = popup.getByRole('tab', { name: 'Untitled-1', exact: true });
+		await expect(received).toBeVisible();
+		await expect(tabs).toHaveText(['Untitled-2']);
+		await expect(edge).toHaveCount(0);
+		await popup.bringToFront();
+		const from = (await received.boundingBox())!;
+		const group = page.locator('[data-part="editor"] .ash-editor-group:visible');
+		const to = (await group.boundingBox())!;
+		await popup.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+		await popup.mouse.down();
+		try {
+			await popup.mouse.move(to.x + to.width / 2 - dx, to.y + to.height / 2 - dy, { steps: 3 });
+			await expect(group.locator('.ash-editor-drop-label')).toHaveText('Move here');
+			await expect(page.locator(preview)).toHaveText('Untitled-1');
+			await expect(popup.locator(preview)).toHaveCount(0);
+		} finally { await popup.mouse.up(); }
+		await expect(tabs).toHaveText(['Untitled-2', 'Untitled-1']);
+		await expect(received).toHaveCount(0);
+		await expect(popup.locator('.ash-chat-window-editor:visible')).toContainText('Window drag draft');
+		for (const host of [page, popup]) {
+			await expect(host.locator('.ash-drag-image, .ash-editor-drop-overlay, .ash-editor-drop-preview, .ash-dnd-dragging')).toHaveCount(0);
+		}
+	} finally { await popup.close(); }
+});
+
+test('Code tab dragged into Chat attaches the unsaved editor without moving it', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	await new QuickAccess(page).runCommand(NEW_UNTITLED_FILE_COMMAND_ID);
+	const editor = new Editor(page.locator('[data-part="editor"] .ash-editor-group:visible'));
+	await editor.waitForEditorFocus();
+	await editor.waitForTypeInEditor('Unsaved tab snapshot');
+	const tab = page.locator('[data-part="titlebar"]').getByRole('tab');
+	const composer = page.locator('.ash-chat-input-container:visible');
+	const source = (await tab.boundingBox())!;
+	const targetArea = (await composer.boundingBox())!;
+	const overlay = composer.locator('.ash-chat-drop-overlay');
+	await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+	await page.mouse.down();
+	try {
+		await page.mouse.move(targetArea.x + targetArea.width / 2, targetArea.y + targetArea.height / 2, { steps: 12 });
+		await expect(overlay).toBeVisible();
+		await expect(page.locator('.ash-editor-drop-preview')).toHaveCount(0);
+	} finally { await page.mouse.up(); }
+	await expect(overlay).toBeHidden();
+	await expect(composer.locator('.ash-chat-attachment-remove')).toHaveAccessibleName('Remove Untitled-1');
+	await expect(tab).toHaveText('Untitled-1');
+	await editor.waitForEditorContents(contents => contents.includes('Unsaved tab snapshot'));
+});
+
+test('Code tab Escape clears feedback and suppresses the release click', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	await openCodeTabsForDrag(page, target.kind === 'electron');
+	const tabs = page.locator('[data-part="titlebar"]').getByRole('tab');
+	await expect(tabs).toHaveCount(2);
+	const box = (await tabs.first().boundingBox())!;
+	const group = page.locator('[data-part="editor"] .ash-editor-group:visible');
+	const area = (await group.boundingBox())!;
+	const source = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	const clicks = await tabs.first().evaluateHandle(element => {
+		const state = { count: 0 };
+		element.addEventListener('click', () => { state.count++; }, true);
+		return state;
+	});
+	await page.mouse.move(source.x, source.y);
+	await page.mouse.down();
+	try {
+		await page.mouse.move(source.x + 2, source.y);
+		await expect(page.locator('.ash-drag-image')).toHaveCount(0);
+		await page.mouse.move(area.x + 20, area.y + area.height / 2);
+		await expect(group.locator('.ash-editor-drop-label')).toHaveText('Split left');
+		await page.keyboard.press('Escape');
+		await expect(page.locator('.ash-drag-image, .ash-editor-drop-preview, .ash-editor-drop-overlay, .ash-dnd-dragging')).toHaveCount(0);
+		await page.mouse.move(source.x, source.y);
+	} finally { await page.mouse.up(); }
+	await expect(tabs).toHaveText(['Untitled-1', 'Untitled-2']);
+	await expect(group).toHaveCount(1);
+	expect((await clicks.jsonValue()).count).toBe(0);
+	await tabs.first().click();
+	expect((await clicks.jsonValue()).count).toBe(1);
+	await clicks.dispose();
+	await tabs.last().click();
+	await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Code tab hover previews a stationary target and reorders the original tab on release', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	await openCodeTabsForDrag(page, target.kind === 'electron');
+	const tabs = page.locator('.ash-editor-tab-strip:visible').getByRole('tab');
+	await expect(tabs).toHaveText(['Untitled-1', 'Untitled-2']);
+	await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+	const source = (await tabs.last().boundingBox())!;
+	const destination = (await tabs.first().boundingBox())!;
+	await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+	await page.mouse.down();
+	try {
+		await page.mouse.move(destination.x + destination.width / 4, destination.y + destination.height / 2);
+		await expect(page.locator('.ash-tab-drag-image')).toHaveText('Untitled-2');
+		await expect(tabs.first()).toHaveAttribute('aria-selected', 'false');
+		// No further pointer events arrive while the user waits for the tab to open.
+		await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+		await expect(page.locator('.ash-tab-drag-image')).toHaveText('Untitled-2');
+		await expect(tabs).toHaveText(['Untitled-1', 'Untitled-2']);
+	} finally { await page.mouse.up(); }
+	await expect(tabs).toHaveText(['Untitled-2', 'Untitled-1']);
+	await expect(page.locator('.ash-drag-image, .ash-dnd-dragging')).toHaveCount(0);
+});
+
 test('Dragging onto Add Tab moves an editor to the end of the Code tab strip', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await openCodeTabsForDrag(page);
+	await openCodeTabsForDrag(page, target.kind === 'electron');
 	const strip = page.locator('.ash-editor-tab-strip').filter({ has: page.getByRole('tab', { name: 'Untitled-1', exact: true }) });
 	const tabs = strip.getByRole('tab');
 	const addTab = strip.getByRole('button', { name: 'Add Tab', exact: true });

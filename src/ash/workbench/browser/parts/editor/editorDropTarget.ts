@@ -1,15 +1,18 @@
 import './media/editordroptarget.css';
 import { addDisposableListener, h, isNode } from '../../../../base/browser/dom.js';
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
+import type { PointerDragEvent } from '../../../../base/browser/ui/dnd/pointerDnd.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { EditorOpenSideBySideDirectionConfiguration } from '../../../services/editor/common/editorConfiguration.js';
 import type { EditorGroupView } from './editorGroupView.js';
-import { isEditorTabCopyRequested, type EditorGroupDropAction, type IEditorTabDragAndDrop } from './editorTabDragAndDrop.js';
+import { editorTabPointerDrag, isEditorTabCopyRequested, type EditorGroupDropAction, type IEditorTabDragAndDrop } from './editorTabDragAndDrop.js';
 
 type DropAction = EditorGroupDropAction | Direction;
 
@@ -28,6 +31,7 @@ function dropHint(action: DropAction): { icon: Icon; text: string; } {
 /** Owns the editor area's drop feedback and routes a dropped tab to its group. */
 export class EditorDropTarget extends Disposable {
 	private readonly feedback = this._register(new DisposableStore());
+	private readonly isSessionsWindow: boolean;
 	private preview: { group: EditorGroupView; label: HTMLElement; action: DropAction; } | undefined;
 
 	constructor(
@@ -36,12 +40,28 @@ export class EditorDropTarget extends Disposable {
 		private readonly dragAndDrop: IEditorTabDragAndDrop,
 		private readonly supportsSplitting: () => boolean,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
+		@IContextKeyService contextKeys: IContextKeyService,
 	) {
 		super();
+		this.isSessionsWindow = contextKeys.getValue(IsSessionsWindowContext.key) === true;
 		this._register(toDisposable(() => this.clearFeedback()));
 		// The editor surface handles its own drops, so a tab drop must be routed before it reaches a pane.
 		this._register(addDisposableListener(container, 'drop', event => this.onDrop(event), true));
+		this._register(addDisposableListener(container, 'dragenter', event => {
+			if (this.dragAndDrop.isDragging()) this.onDragOver(event);
+		}));
 		this._register(addDisposableListener(container, 'dragover', event => this.onDragOver(event)));
+		this._register(editorTabPointerDrag.registerTarget(container, {
+			onDragOver: event => {
+				this.updatePreview(event);
+				return !!this.preview;
+			},
+			onDragLeave: () => this.clearFeedback(),
+			onDrop: event => {
+				const group = this.getTargetGroup(event.target);
+				if (group) this.drop(group, isEditorTabCopyRequested(event));
+			},
+		}));
 	}
 
 	private getTargetGroup(target: EventTarget | null): EditorGroupView | undefined {
@@ -52,25 +72,33 @@ export class EditorDropTarget extends Disposable {
 
 	private onDragOver(event: DragEvent): void {
 		event.preventDefault();
+		const effect = this.updatePreview(event);
+		if (event.dataTransfer && effect) event.dataTransfer.dropEffect = effect;
+	}
+
+	private updatePreview(event: DragEvent | PointerDragEvent): 'move' | 'copy' | 'none' | undefined {
 		const group = this.getTargetGroup(event.target);
 		if (!group) {
 			this.clearFeedback();
-			return;
+			return undefined;
 		}
 		const operation = this.dragAndDrop.getGroupDropOperation(group, isEditorTabCopyRequested(event));
-		const direction = operation && this.supportsSplitting()
-			? dropSplitDirection(event, group, operation.wholeGroup, this.configurationService.getValue(EditorOpenSideBySideDirectionConfiguration))
-			: undefined;
+		let direction: Direction | undefined;
+		if (operation && this.supportsSplitting()) {
+			const preferred = this.configurationService.getValue<'right' | 'down'>(EditorOpenSideBySideDirectionConfiguration);
+			const mode = operation.wholeGroup ? 'group' : this.isSessionsWindow ? 'agentTab' : 'tab';
+			direction = dropSplitDirection(event, group, mode, preferred);
+		}
 		const action = direction ?? operation?.centerAction;
 		if (!operation || action === undefined) {
 			this.clearFeedback();
-			if (event.dataTransfer) { event.dataTransfer.dropEffect = 'none'; }
-			return;
+			// Returning to the source is a neutral stop on the way to another group.
+			// Keep the move cursor without advertising a split or a merge.
+			return this.isSessionsWindow ? 'move' : 'none';
 		}
 
-		if (event.dataTransfer) { event.dataTransfer.dropEffect = operation.effect; }
 		if (this.preview?.group !== group) { this.clearFeedback(); }
-		if (this.preview?.action === action) { return; }
+		if (this.preview?.action === action) { return operation.effect; }
 		const label = this.preview?.label ?? this.showPreview(group);
 		this.preview = { group, label, action };
 		const hint = dropHint(action);
@@ -82,11 +110,12 @@ export class EditorDropTarget extends Disposable {
 		} else {
 			group.domNode.dataset.editorDropDirection = Direction[direction].toLowerCase();
 		}
+		return operation.effect;
 	}
 
 	private showPreview(group: EditorGroupView): HTMLElement {
 		const document = group.domNode.ownerDocument;
-		const label = h(document, 'div', { className: 'ash-editor-drop-label' });
+		const label = h(document, 'div', { className: 'ash-drop-overlay-label ash-editor-drop-label' });
 		const indicator = h(document, 'div', { className: 'ash-editor-drop-indicator' }, label);
 		const preview = h(document, 'div', { className: 'ash-editor-drop-preview', attributes: { 'aria-hidden': 'true' } }, indicator);
 
@@ -123,7 +152,10 @@ export class EditorDropTarget extends Disposable {
 
 		event.preventDefault();
 		event.stopPropagation();
-		const copyRequested = isEditorTabCopyRequested(event);
+		this.drop(group, isEditorTabCopyRequested(event));
+	}
+
+	private drop(group: EditorGroupView, copyRequested: boolean): void {
 		const operation = this.dragAndDrop.getGroupDropOperation(group, copyRequested);
 		const action = this.preview?.group === group ? this.preview.action : undefined;
 		const direction = typeof action === 'number' ? action : undefined;
@@ -143,7 +175,7 @@ export class EditorDropTarget extends Disposable {
 	}
 }
 
-function dropSplitDirection(event: DragEvent, group: EditorGroupView, wholeGroup: boolean, preferredDirection: 'right' | 'down'): Direction | undefined {
+function dropSplitDirection(event: Pick<MouseEvent, 'clientX' | 'clientY'>, group: EditorGroupView, mode: 'group' | 'tab' | 'agentTab', preferredDirection: 'right' | 'down'): Direction | undefined {
 	const bounds = group.domNode.getBoundingClientRect();
 	const scale = group.domNode.offsetHeight > 0 ? bounds.height / group.domNode.offsetHeight : 1;
 	const titleHeight = group.titleHeight.offset * scale;
@@ -152,11 +184,21 @@ function dropSplitDirection(event: DragEvent, group: EditorGroupView, wholeGroup
 	const x = (event.clientX - bounds.left) / bounds.width;
 	const y = (event.clientY - bounds.top - titleHeight) / height;
 	if (x < 0 || x > 1 || y < 0 || y > 1) return undefined;
+	if (mode === 'agentTab') {
+		// Compare fractions so the nearest edge stays reachable in tall, narrow panes.
+		const horizontal = Math.min(x, 1 - x);
+		const vertical = Math.min(y, 1 - y);
+		if (Math.min(horizontal, vertical) > 0.25) return undefined;
+		if (horizontal < vertical || (horizontal === vertical && preferredDirection === 'right')) {
+			return x < 0.5 ? Direction.Left : Direction.Right;
+		}
+		return y < 0.5 ? Direction.Up : Direction.Down;
+	}
 	// The preferred split axis wins at corners and has a wider entry zone for groups.
 	const vertical = preferredDirection === 'down';
 	const primary = vertical ? y : x;
 	const secondary = vertical ? x : y;
-	const edge = wholeGroup ? 0.3 : 0.1;
+	const edge = mode === 'group' ? 0.3 : 0.1;
 	if (primary > edge && primary < 1 - edge && secondary > 0.1 && secondary < 0.9) return undefined;
 	const directions = vertical ? [Direction.Up, Direction.Down, Direction.Left, Direction.Right] : [Direction.Left, Direction.Right, Direction.Up, Direction.Down];
 	return primary < 1 / 3 ? directions[0] : primary > 2 / 3 ? directions[1] : directions[secondary < 0.5 ? 2 : 3];

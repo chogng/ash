@@ -12,6 +12,7 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { CONFIRM_BEFORE_CLOSE_SETTING } from '../../../../platform/window/common/window.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ModifierKeyEmitter } from '../../../../base/browser/dom.js';
+import { registerWindowScreenInfo } from '../../../../base/browser/window.js';
 import { localize } from '../../../../nls.js';
 import { IHostService } from '../../host/browser/host.js';
 
@@ -49,6 +50,10 @@ class ElectronAuxiliaryWindow extends AuxiliaryWindow {
 	) {
 		super(source, target, root, title, themes, hostService);
 		const owner = this;
+		this._register(registerWindowScreenInfo(target, {
+			get zoomFactor() { return 1.2 ** (owner.state?.zoomLevel ?? 0); },
+			get alwaysOnTop() { return owner.state?.alwaysOnTop; },
+		}));
 		this.alwaysOnTop = {
 			get value() { return owner.state?.alwaysOnTop ?? false; },
 			onDidChange: this.pinChanged.event,

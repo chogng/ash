@@ -1,4 +1,4 @@
-import { mainWindow } from '../../base/browser/window.js';
+import { mainWindow, registerWindowScreenInfo } from '../../base/browser/window.js';
 import { AGENT_WINDOW_CONTRIBUTION_ID } from '../../workbench/services/sessions/common/agentWindowService.js';
 import { isAgentWindowMode, NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, type AgentWindowMode } from '../../platform/native/common/nativeHost.js';
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
@@ -274,7 +274,10 @@ export async function main(
 		sessions.add(toDisposable(() => container.classList.remove('ash-sessions-fullscreen')));
 		const fullscreenSubscription = subscribe<boolean>(WINDOW_FULLSCREEN_CHANGED_CHANNEL, setFullscreen);
 		sessions.add(toDisposable(() => fullscreenSubscription.dispose()));
+		const screenInfo = { zoomFactor };
+		sessions.add(registerWindowScreenInfo(mainWindow, screenInfo));
 		const setZoomFactor = (factor: number): void => {
+			screenInfo.zoomFactor = factor;
 			container.style.setProperty('--ash-inverse-zoom-factor', (1 / factor).toString());
 		};
 		setZoomFactor(zoomFactor);

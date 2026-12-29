@@ -19,6 +19,7 @@ export interface IRegisteredWindow {
 const registrations = new Map<number, IRegisteredWindow>();
 const windowIds = new WeakMap<Window, number>();
 const dragRegions = new WeakMap<Document, () => IDisposable>();
+const windowScreenInfo = new WeakMap<Window, WindowScreenInfo>();
 const onDidRegisterEmitter = new Emitter<IRegisteredWindow>();
 const onWillUnregisterEmitter = new Emitter<IRegisteredWindow>();
 const onDidUnregisterEmitter = new Emitter<BrowserWindow>();
@@ -34,6 +35,23 @@ export const onWillUnregisterWindow: Event<IRegisteredWindow> =
 	onWillUnregisterEmitter.event;
 export const onDidUnregisterWindow: Event<BrowserWindow> =
 	onDidUnregisterEmitter.event;
+
+/** Host measurements that the browser's outer bounds cannot distinguish from window decorations. */
+export interface WindowScreenInfo {
+	readonly zoomFactor: number;
+	readonly alwaysOnTop?: boolean;
+}
+
+export function registerWindowScreenInfo(window: Window, info: WindowScreenInfo): IDisposable {
+	windowScreenInfo.set(window, info);
+	return toDisposable(() => {
+		if (windowScreenInfo.get(window) === info) windowScreenInfo.delete(window);
+	});
+}
+
+export function getWindowScreenInfo(window: Window): WindowScreenInfo | undefined {
+	return windowScreenInfo.get(window);
+}
 
 /** A window with native drag regions can return them to the page for outside clicks. */
 export function registerWindowDragRegions(document: Document, setDraggable: (enabled: boolean) => void): IDisposable {

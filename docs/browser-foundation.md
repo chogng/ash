@@ -110,21 +110,46 @@ layout reads before writes, and falls back to a window timer when animation fram
 
 ## Drag-and-drop boundaries
 
-- `base/browser/dnd.ts` owns native listener normalization and browser
-  `DataTransfer` helpers. It does not coordinate collection state or product
-  payloads.
-- `base/browser/ui/dnd` defines domain-neutral drag origins and shared visual
-  state. `base/browser/ui/list/listView.ts` owns flat rows, sizing, scrolling,
-  the canonical drag session, cross-list transfer, target sectors, and
-  feedback. `listWidget.ts` owns selection, focus, keyboard, and pointer
-  semantics over that View.
-- Tree controls adapt that List contract to model nodes. Tree alone owns
-  hierarchical bubbling, subtree feedback, and delayed expansion.
-- `platform/dnd` retains typed same-renderer payload identity. Workbench
-  consumers own Editor, View, file, and other product mutation semantics.
-- Action bars and tabs may keep their collection-specific insertion geometry;
-  they are not forced through the vertical List controller. Do not introduce a
-  global DnD manager that takes semantic drop policy away from components.
+Choose the input mechanism at the source. A single target can accept both
+kinds of drag.
+
+- **Native drag and drop** carries files and resources through the browser or
+  operating system. `base/browser/dnd.ts` normalizes native listeners and
+  provides `DataTransfer` helpers.
+- **Pointer Events** suit interactions where Ash owns both the source and the
+  possible destinations. Related controls share a
+  [`PointerDragAndDrop`](../src/ash/base/browser/ui/dnd/pointerDnd.ts) instance.
+  They register sources and targets and dispose those registrations with the
+  controls. The gesture stays in the renderer and never creates a synthetic
+  `DragEvent` or `DataTransfer`.
+
+The source captures the primary pointer on press. Moving 4 CSS pixels starts
+the drag. During capture, the controller uses `elementFromPoint` in the
+receiving document. A registered layout can reserve its edges before nested
+targets handle the remaining area. Modifier changes refresh feedback even
+when the pointer is stationary. Release resolves the target again.
+
+Across registered windows, the controller converts screen coordinates to the
+destination's viewport using its zoom and frame geometry. Pinned windows
+take precedence over ordinary windows. The source keeps capture while the
+preview follows the pointer between documents. Leaving all windows clears
+feedback and allows re-entry. Releasing outside, losing capture or focus,
+pressing Escape, or closing the receiving window ends the drag without a drop.
+
+The controls retain their own responsibilities.
+
+- `ui/dnd/dnd.ts` shares the caption and selection count between native
+  snapshots and live previews. A source can request the tab variant. The
+  receiving control owns the insertion marker or highlighted area.
+- `ui/list/listView.ts` owns flat rows, sizing, scrolling, cross-list transfer,
+  target sectors and feedback. `listWidget.ts` handles selection, focus and
+  input. Trees add hierarchical bubbling, subtree feedback and delayed expansion.
+- `ActionBar` calculates insertion positions for both input paths. `TabList`
+  maps them to tab values and keeps inline actions out of the drag handle.
+- `platform/dnd` preserves typed payload identity within a renderer. Workbench
+  consumers validate the payload and apply the operation. The
+  [Agent Window tab scenarios](../src/ash/sessions/DESKTOP.md#editor-tab-drops)
+  describe the editor policy.
 
 ## Focus architecture
 

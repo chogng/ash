@@ -15,7 +15,8 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import { CodeDataTransfers, extractChatReferenceDropData, extractEditorsDropData, getPathForFile, LocalSelectionTransfer } from '../../../../../platform/dnd/browser/dnd.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { extractSelection, withSelection } from '../../../../../platform/opener/common/opener.js';
-import { DraggedEditorIdentifier } from '../../../../browser/parts/editor/editorTabDragAndDrop.js';
+import { DraggedEditorIdentifier, editorTabPointerDrag } from '../../../../browser/parts/editor/editorTabDragAndDrop.js';
+import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -48,6 +49,19 @@ export class ChatDragAndDrop extends Disposable {
 		overlay.hidden = true;
 		overlayContainer.append(overlay);
 		resources.add(toDisposable(() => overlay.remove()));
+		if (!canDropFilesOnly) {
+			resources.add(editorTabPointerDrag.registerTarget(target, {
+				onDragOver: () => {
+					overlay.hidden = !this.localEditors()?.length;
+					return !overlay.hidden;
+				},
+				onDragLeave: () => { overlay.hidden = true; },
+				onDrop: () => {
+					const editors = this.localEditors();
+					if (editors) this.attachResources(editors, []);
+				},
+			}));
+		}
 		resources.add(addDisposableListener(target, 'dragover', event => {
 			const canDrop = canDropFilesOnly ? canDropFilesOnly() && containsDragType(event, DataTransfers.FILES)
 				: containsDragType(event, CodeDataTransfers.CHAT_REFERENCE)
@@ -93,15 +107,7 @@ export class ChatDragAndDrop extends Disposable {
 				const { editors, files } = this.readResourceDrop(event);
 				if (!files.length && !editors.length) return;
 				stopEvent(event);
-				void this.accept(async signal => {
-					const supportsImages = this.target.supportsImages();
-					const [resources, native] = await Promise.all([
-						Promise.all(editors.map(editor => this.resolver.resolveEditorAttachContext(editor, signal, supportsImages))),
-						files.length ? this.prepareFiles(files, signal) : [],
-					]);
-					const entries = resources.filter(isDefined);
-					return [...(this.inSessions ? entries.map(markLocalAttachment) : entries), ...native];
-				});
+				this.attachResources(editors, files);
 			} catch (error) {
 				stopEvent(event);
 				this.reportError(error);
@@ -135,14 +141,29 @@ export class ChatDragAndDrop extends Disposable {
 		} catch (error) { this.reportError(error, isChatReference); }
 	}
 
+	private attachResources(editors: readonly IResourceEditorInput[], files: readonly ChatFileSource[]): void {
+		void this.accept(async signal => {
+			const supportsImages = this.target.supportsImages();
+			const [resources, native] = await Promise.all([
+				Promise.all(editors.map(editor => this.resolver.resolveEditorAttachContext(editor, signal, supportsImages))),
+				files.length ? this.prepareFiles(files, signal) : [],
+			]);
+			const entries = resources.filter(isDefined);
+			return [...(this.inSessions ? entries.map(markLocalAttachment) : entries), ...native];
+		});
+	}
+
+	private localEditors(): IResourceEditorInput[] | undefined {
+		const local = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>().getData(DraggedEditorIdentifier.prototype);
+		return local?.[0]?.source && !local[0].wholeGroup ? local.map(item => item.input) : undefined;
+	}
+
 	private readResourceDrop(event: DragEvent) {
 		const transfer = event.dataTransfer!;
 		if (containsDragType(event, CodeDataTransfers.EDITORS)) {
 			// Local tabs retain their displayed versions without exposing buffer contents in DataTransfer.
-			const local = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>().getData(DraggedEditorIdentifier.prototype);
-			if (local?.[0]?.source && !local[0].wholeGroup) {
-				return { editors: local.map(item => item.input), files: [] };
-			}
+			const editors = this.localEditors();
+			if (editors) return { editors, files: [] };
 		}
 
 		const inputs = extractEditorsDropData(event);

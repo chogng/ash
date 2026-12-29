@@ -171,7 +171,7 @@ import { ImagePreviewEditorInput } from '../../../../../contrib/mediaPreview/bro
 import { ChatEditorInput } from '../../../../../contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { MediaPlayerEditorInput } from '../../../../../contrib/mediaPreview/browser/mediaPlayerEditorInput.js';
 import '../../../../../contrib/mediaPreview/browser/mediaPreview.contribution.js';
-import { ActiveEditorContext } from '../../../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
 import { h, isHTMLElement } from '../../../../../../base/browser/dom.js';
 import type { IWorkingCopy } from '../../../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { TextFileBinaryError } from '../../../../../../workbench/services/textfile/common/textFileService.js';
@@ -234,6 +234,13 @@ function createEditorPart(
 		options.titleActions.menuService, options.titleActions.contextMenuProvider, services,
 	)) : services;
 	return registerTestComponentServices(scope).createInstance(EditorPart, container, options);
+}
+
+function createAgentWindowEditorPart(document: Document, registry: EditorPaneRegistry) {
+	const services = editorTestServices.add(createTestEditorServices(undefined, undefined, document));
+	const contextKeyService = services.get(IContextKeyService);
+	IsSessionsWindowContext.bindTo(contextKeyService).set(true);
+	return createEditorPart(document.body, { registry, contextKeyService }, services);
 }
 
 /** Editor lifecycle tests use fixed window chrome; title calculation is exercised in the title service suite. */
@@ -1315,16 +1322,18 @@ for (const scenario of [
 			const tabs = [...group.domNode.querySelectorAll<HTMLElement>('.ash-tab')];
 			tabs.forEach((tab, index) => { tab.getBoundingClientRect = () => new dom.window.DOMRect(index * 100, 0, 100, 35); });
 			const data = new Map<string, string>();
+			const images: Element[] = [];
 			const drag = new dom.window.MouseEvent('dragstart', { bubbles: true });
 			Object.defineProperty(drag, 'dataTransfer', {
 				value: {
 					setData: (key: string, value: string) => data.set(key, value),
 					getData: (key: string) => data.get(key) ?? '',
-					setDragImage() { },
+					setDragImage: (element: Element) => images.push(element),
 				}
 			});
 			tabs[scenario.primary]!.dispatchEvent(drag);
 			const selected = scenario.selected.includes(scenario.primary) ? scenario.selected : [scenario.primary];
+			assert.deepEqual(images, [tabs[scenario.primary]]);
 			assert.deepEqual(group.selectedInputs, selected.map(index => inputs[index]));
 			assert.deepEqual(extractEditorsDropData(drag as DragEvent).map(editor => editor.resource), group.selectedInputs.map(input => input.resource));
 			const target = scenario.target === undefined ? group.domNode.querySelector('[role="tablist"]')! : tabs[scenario.target]!;
@@ -1477,6 +1486,194 @@ for (const scenario of [
 	} finally { dom.window.close(); }
 });
 
+function tabPointer(dom: JSDOM, tab: Element, type: string, clientX: number, clientY: number, options: PointerEventInit = {}): void {
+	tab.dispatchEvent(new dom.window.PointerEvent(type, {
+		bubbles: true, cancelable: true, isPrimary: true, pointerType: 'mouse', pointerId: 7,
+		button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX, clientY, screenX: clientX, screenY: clientY, ...options,
+	}));
+}
+
+test('Agent Window tabs use the nearest split on first movement and merge in the middle half', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(descriptor('test.agentDrop', '.ts', () => new TestEditorPane('test.agentDrop')));
+		Object.defineProperty(dom.window, 'innerWidth', { value: 1200 });
+		using editor = createAgentWindowEditorPart(dom.window.document, registry);
+		editor.layout({ width: 1200, height: 800 });
+		const source = editor.activeGroup;
+		await source.openEditor(input('/source.ts'), { pinned: true });
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
+		await target.openEditor(input('/target.ts'), { pinned: true });
+		const offset = editor.getTabsHeight();
+		target.domNode.getBoundingClientRect = () => new dom.window.DOMRect(600, 0, 600, 720 + offset);
+		dom.window.document.elementFromPoint = () => target.domNode;
+		const tab = source.domNode.querySelector('[role="tab"]')!;
+		assert.equal(tab.closest<HTMLElement>('.ash-tab')!.draggable, false);
+		tabPointer(dom, tab, 'pointerdown', 20, 12);
+		tabPointer(dom, tab, 'pointermove', 23, 12);
+		assert.equal(dom.window.document.querySelector('.ash-drag-image'), null);
+		for (const [x, y, hint] of [
+			[150, 360, 'Split left'],
+			[151, 360, 'Move here'],
+			[450, 360, 'Split right'],
+			[300, 180, 'Split up'],
+			[300, 540, 'Split down'],
+			// 120/600 is farther from the left than 130/720 is from the top.
+			[120, 130, 'Split up'],
+			[120, 170, 'Split left'],
+			[449, 539, 'Move here'],
+		] as const) {
+			tabPointer(dom, tab, 'pointermove', 600 + x, offset + y);
+			assert.equal(target.domNode.querySelector('.ash-editor-drop-label')?.textContent, hint, `at ${x},${y}`);
+		}
+		assert.equal(dom.window.document.querySelector('.ash-tab-drag-image')?.textContent, 'source.ts');
+		tabPointer(dom, tab, 'pointerup', 900, offset + 360);
+		await nextTask();
+		assert.equal(target.domNode.querySelector('.ash-editor-drop-preview'), null);
+		assert.equal(dom.window.document.querySelector('.ash-drag-image, .ash-editor-drop-overlay'), null);
+		assert.deepEqual(target.inputs.map(input => input.resource.path), ['/target.ts', '/source.ts']);
+	} finally { dom.window.close(); }
+});
+
+for (const single of [true, false]) test(`Agent Window keeps a live tab preview over ${single ? 'the edge of the only tab’s group' : 'the center of the source group'}`, async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(descriptor('test.returnTab', '.ts', () => new TestEditorPane('test.returnTab')));
+		using editor = createAgentWindowEditorPart(dom.window.document, registry);
+		const group = editor.activeGroup;
+		await group.openEditor(input('/first.ts'), { pinned: true });
+		if (!single) await group.openEditor(input('/second.ts'), { pinned: true });
+		const original = [...group.inputs];
+		group.domNode.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 800, 600);
+		dom.window.document.elementFromPoint = () => group.domNode;
+		const tab = group.domNode.querySelector('[role="tab"]')!;
+		tabPointer(dom, tab, 'pointerdown', 20, 12);
+		tabPointer(dom, tab, 'pointermove', single ? 795 : 400, 300);
+		assert.equal(dom.window.document.querySelector('.ash-tab-drag-image')?.textContent, 'first.ts');
+		assert.equal(group.domNode.querySelector('.ash-editor-drop-preview'), null);
+		tabPointer(dom, tab, 'pointerup', single ? 795 : 400, 300);
+		await nextTask();
+		assert.deepEqual(group.inputs, original);
+		assert.equal(editor.groups.length, 1);
+		assert.equal(dom.window.document.querySelector('.ash-editor-drop-overlay, .ash-drag-image'), null);
+	} finally { dom.window.close(); }
+});
+
+test('Agent Window pointer reorder preserves the selected set and cancels without a drop on Escape', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(descriptor('test.pointerReorder', '.ts', () => new TestEditorPane('test.pointerReorder')));
+		using editor = createAgentWindowEditorPart(dom.window.document, registry);
+		const group = editor.activeGroup;
+		const inputs = [input('/a.ts'), input('/b.ts'), input('/c.ts')];
+		for (const input of inputs) await group.openEditor(input, { pinned: true });
+		const labels = group.domNode.querySelectorAll<HTMLElement>('[role="tab"]');
+		labels[0]!.click();
+		labels[1]!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, ctrlKey: true, metaKey: true }));
+		const last = labels[2]!.closest<HTMLElement>('.ash-tab')!;
+		last.getBoundingClientRect = () => new dom.window.DOMRect(200, 0, 100, 35);
+		dom.window.document.elementFromPoint = () => labels[2]!;
+		const start = () => {
+			tabPointer(dom, labels[1]!, 'pointerdown', 120, 15);
+			tabPointer(dom, labels[1]!, 'pointermove', 285, 15);
+		};
+		start();
+		assert.equal(last.classList.contains('ash-dnd-drop-after'), true);
+		const image = dom.window.document.querySelector('.ash-tab-drag-image')!;
+		assert.equal(image.textContent, 'b.ts + 1');
+		assert.equal(image.querySelector('button, .ash-icon, [role="tab"]'), null);
+		labels[1]!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		assert.equal(dom.window.document.querySelector('.ash-drag-image, .ash-dnd-drop-after, .ash-dnd-dragging, .ash-editor-drop-overlay'), null);
+		tabPointer(dom, labels[1]!, 'pointerup', 285, 15);
+		assert.deepEqual(group.inputs, inputs);
+		start();
+		tabPointer(dom, labels[1]!, 'pointerup', 285, 15);
+		assert.deepEqual(group.inputs, [inputs[2], inputs[0], inputs[1]]);
+		assert.deepEqual(group.selectedInputs, inputs.slice(0, 2));
+	} finally { dom.window.close(); }
+});
+
+test('Agent Window rejects the whole selection when one tab cannot move to the destination', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(descriptor('test.blockedTab', '.ts', () => new TestEditorPane('test.blockedTab')));
+		using editor = createAgentWindowEditorPart(dom.window.document, registry);
+		const source = editor.activeGroup;
+		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
+		const first = input('/movable.ts');
+		const locked = { ...input('/locked.ts'), canMove: () => 'Keep this editor in its own group' };
+		await source.openEditor(first, { pinned: true });
+		await source.openEditor(locked, { pinned: true });
+		await target.openEditor(input('/target.ts'), { pinned: true });
+		const labels = source.domNode.querySelectorAll<HTMLElement>('[role="tab"]');
+		labels[0]!.click();
+		labels[1]!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, ctrlKey: true, metaKey: true }));
+		assert.deepEqual(source.selectedInputs, [first, locked]);
+		source.domNode.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 500, 600);
+		target.domNode.getBoundingClientRect = () => new dom.window.DOMRect(500, 0, 500, 600);
+		dom.window.document.elementFromPoint = x => x > 500 ? target.domNode : source.domNode;
+		tabPointer(dom, labels[0]!, 'pointerdown', 10, 15);
+		tabPointer(dom, labels[0]!, 'pointermove', 30, 300);
+		assert.equal(dom.window.document.querySelector('.ash-tab-drag-image')?.textContent, 'movable.ts + 1');
+		assert.equal(source.domNode.querySelector('.ash-editor-drop-preview'), null);
+		tabPointer(dom, labels[0]!, 'pointermove', 750, 300);
+		assert.equal(target.domNode.querySelector('.ash-editor-drop-preview'), null);
+		tabPointer(dom, labels[0]!, 'pointerup', 750, 300);
+		await nextTask();
+		assert.deepEqual(source.inputs, [first, locked]);
+		assert.equal(target.inputs.length, 1);
+	} finally { dom.window.close(); }
+});
+
+for (const copy of [false, true]) test(`Agent Window ${copy ? 'copies' : 'moves'} a captured tab between registered windows at the destination zoom`, async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const other = new JSDOM('<!doctype html><body></body>');
+	try {
+		const { registerWindow } = await import('../../../../../../base/browser/window.js');
+		const targetWindow = other.window.document.defaultView!;
+		using windowRegistration = registerWindow(targetWindow);
+		Object.defineProperties(targetWindow, {
+			screenX: { value: 1400 }, screenY: { value: 100 },
+			innerWidth: { value: 800 }, outerWidth: { value: 1000 },
+			innerHeight: { value: 600 }, outerHeight: { value: 800 },
+		});
+		using registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(descriptor('test.crossWindow', '.ts', () => new TestEditorPane('test.crossWindow')));
+		using editor = createAgentWindowEditorPart(dom.window.document, registry);
+		using receiver = createAgentWindowEditorPart(other.window.document, registry);
+		const source = editor.activeGroup;
+		const target = receiver.activeGroup;
+		const moved = input('/moved.ts');
+		await source.openEditor(moved, { pinned: true });
+		await target.openEditor(input('/existing.ts'), { pinned: true });
+		target.domNode.getBoundingClientRect = () => new other.window.DOMRect(0, 0, 800, 600);
+		other.window.document.elementFromPoint = (x, y) => x === 400 && y === 300 ? target.domNode : null;
+		dom.window.document.elementFromPoint = () => source.domNode;
+		const tab = source.domNode.querySelector('[role="tab"]')!;
+		tabPointer(dom, tab, 'pointerdown', 20, 15);
+		tabPointer(dom, tab, 'pointermove', 1900, 525);
+		assert.equal(dom.window.document.querySelector('.ash-drag-image'), null);
+		assert.equal(other.window.document.querySelector('.ash-tab-drag-image')?.textContent, 'moved.ts');
+		assert.equal(target.domNode.querySelector('.ash-editor-drop-label')?.textContent, 'Move here');
+		tabPointer(dom, tab, 'pointermove', 1150, 400);
+		assert.equal(other.window.document.querySelector('.ash-drag-image, .ash-editor-drop-preview'), null);
+		tabPointer(dom, tab, 'pointermove', 200, 200);
+		assert.equal(dom.window.document.querySelector('.ash-tab-drag-image')?.textContent, 'moved.ts');
+		// Resolve the release again even if the last movement was over a different window.
+		tabPointer(dom, tab, 'pointerup', 1900, 525, { ctrlKey: copy, altKey: copy });
+		await nextTask();
+		assert.equal(source.inputs.includes(moved), copy);
+		assert.deepEqual(target.inputs.map(input => input.resource.path), ['/existing.ts', '/moved.ts']);
+		for (const { window } of [dom, other]) {
+			assert.equal(window.document.querySelector('.ash-editor-drop-overlay, .ash-drag-image, .ash-editor-drop-preview'), null);
+		}
+	} finally { dom.window.close(); other.window.close(); }
+});
+
 for (const preferred of ['right', 'down'] as const) test(`editor-area split hotzones follow the current ${preferred} preference and exclude the title`, async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
@@ -1543,7 +1740,13 @@ test('dragging a group title moves every retained pane without reopening editors
 		const target = editor.addGroup(source.id, GroupDirection.RIGHT);
 		await target.openEditor(input('/project/target.ts'));
 		target.domNode.getBoundingClientRect = () => new dom.window.DOMRect(500, 0, 500, 700);
-		source.domNode.querySelector('.ash-editor-title-control')!.dispatchEvent(new dom.window.MouseEvent('dragstart', { bubbles: true }));
+		const drag = new dom.window.MouseEvent('dragstart', { bubbles: true });
+		const images: Element[] = [];
+		Object.defineProperty(drag, 'dataTransfer', { value: { setData() { }, setDragImage: (element: Element) => images.push(element) } });
+		source.domNode.querySelector('.ash-editor-title-control')!.dispatchEvent(drag);
+		assert.equal(images.length, 1);
+		assert.equal(images[0]!.className, 'ash-drag-image');
+		assert.equal(images[0]!.textContent, 'second.ts + 1');
 		target.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 750, clientY: editor.getTabsHeight() + 5 }));
 		assert.equal(target.domNode.querySelector('.ash-editor-drop-label')?.textContent, 'Split up');
 		target.domNode.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true }));
