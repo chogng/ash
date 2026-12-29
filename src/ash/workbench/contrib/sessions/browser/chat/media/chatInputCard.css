@@ -1,6 +1,14 @@
+/* The card and its docked rows keep one neutral edge while the shadow changes. */
+.ash-chat-input-part:is(
+	.ash-sessions-chat-input,
+	.ash-sessions-native-chat-input
+) {
+	--ash-chat-input-border: var(--ash-sessions-raisedBorder);
+	--ash-chat-input-focus-border: var(--ash-chat-input-border);
+}
+
 .ash-sessions-chat-input-card {
 	--ash-chat-input-min-height: 0px;
-	--ash-chat-input-border: var(--ash-sessions-raisedBorder);
 	--stanza-suggest-background: var(--ash-sessions-raisedBackground);
 	--stanza-suggest-border: var(--ash-sessions-raisedBorder);
 	--ash-chat-input-shadow: var(--ash-sessions-inputShadow);
@@ -8,6 +16,20 @@
 	--ash-chat-input-highlight: var(--ash-sessions-raised-highlight);
 	--ash-chat-input-radius: var(--ash-cornerRadius-xLarge);
 	--ash-chat-input-toolbar-gap: var(--ash-spacing-size80);
+}
+
+.ash-sessions-chat-input-card:has(> .ash-chat-input-editor-host:focus-within) {
+	.ash-high-contrast & {
+		outline: 2px solid var(--ash-focusBorder);
+	}
+
+	@media (prefers-contrast: more) {
+		outline: 2px solid var(--ash-focusBorder);
+	}
+
+	@media (forced-colors: active) {
+		outline: 2px solid Highlight;
+	}
 }
 
 :is(.ash-sessions-chat-input, .ash-sessions-native-chat-input)

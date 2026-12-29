@@ -332,7 +332,7 @@ suite('Agent Window conversation scenes', () => {
 		const surface = await sidebar.evaluate(el => getComputedStyle(el).backgroundColor);
 		await expect(page.locator('[data-part="editor"]')).toHaveCSS('background-color', surface);
 		const divider = await sidebar.locator('.ash-sessions-sidebar-footer').evaluate(el => getComputedStyle(el).borderTopColor);
-		await expect(page.locator('.ash-sessions-workbench-layout')).toHaveCSS('border-bottom-color', divider, { pseudo: 'after' });
+		await expect(page.locator('[data-part="sessions"]')).toHaveCSS('border-bottom-color', divider, { pseudo: 'after' });
 		await expect(page.locator('.ash-empty-editor-group-add-tab .ash-button').first()).toHaveCSS('border-color', divider);
 		assert.deepEqual(await menuColors('Add context'), menu);
 		await form.getByRole('textbox').focus();
@@ -340,7 +340,7 @@ suite('Agent Window conversation scenes', () => {
 		const suggest = page.locator('.stanza-editor-completion.visible');
 		await expect(suggest).toHaveCSS('background-color', raised);
 		await expect(suggest).toHaveCSS('border-color', await control.evaluate(el => getComputedStyle(el, '::before').borderColor));
-		await expect(form).not.toHaveCSS('border-color', await suggest.evaluate(el => getComputedStyle(el).borderColor));
+		await expect(form).toHaveCSS('border-color', await suggest.evaluate(el => getComputedStyle(el).borderColor));
 		await page.keyboard.press('Escape');
 		await page.keyboard.press('Backspace');
 		await enter('/theme off');

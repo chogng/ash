@@ -104,28 +104,23 @@ html[data-window-material]
 	overflow: clip;
 }
 
-/* One stroke spans all docked columns, independent of title text and tool placement.
-   Independent pages keep their own breadcrumb separator after the sidebar. */
-.ash-sessions-workbench-layout::after,
-.ash-sessions-titlebar-frame::before {
+/* Page navigation spans the titlebar after the sidebar. A session title spans
+   only its own pane, where the Grid has already accounted for the sidebar. */
+.ash-sessions-titlebar-frame:has(
+		.ash-sessions-titlebar-center-left:not([hidden])
+	)::before,
+.ash-sessions-window.has-session-title .ash-workbench-sessions::after {
 	position: absolute;
 	box-sizing: border-box;
-	inset: 0 0 auto;
+	inset: 0 0 auto var(--ash-sessions-sidebar-width, 0px);
 	height: var(--ash-sessions-titlebar-height);
 	border-bottom: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
+	content: "";
 	pointer-events: none;
 }
 
-.ash-sessions-workbench-layout:not(.ash-sessions-independent-page)::after {
-	content: "";
-}
-
-.ash-sessions-independent-page
-	.ash-sessions-titlebar-frame:has(
-		.ash-sessions-titlebar-center-left:not([hidden])
-	)::before {
-	content: "";
-	left: var(--ash-sessions-sidebar-width, 0px);
+.ash-sessions-tools-above .ash-workbench-sessions::after {
+	display: none;
 }
 
 /* Keep the provisional Grid measurable while the first entry restores. */

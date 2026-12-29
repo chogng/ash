@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { suite, test, setup } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import type { } from '../../../../../../../test/fixtures/browser/sessions.page.js';
 
 suite('sessionsArtifacts browser component', () => {
 	const browserTests = useBrowserTests();
@@ -8,6 +9,35 @@ suite('sessionsArtifacts browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?artifacts'); await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	});
+	for (const mode of ['Chat', 'Code']) test(`${mode} composer keeps a neutral border and shows the focus outline only in high contrast`, async () => {
+		const { page } = browserTests;
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		if (mode === 'Code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const start = page.locator('[data-action-id="sessions.newSession"] button');
+		await start.click();
+		const card = page.locator('.ash-sessions-chat-slot.active .ash-sessions-chat-input-card');
+		const editor = card.getByRole('textbox');
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await start.focus();
+			await expect(card).toHaveCSS('outline-style', 'none');
+			const resting = await card.evaluate(element => {
+				const style = getComputedStyle(element);
+				return { border: style.borderColor, shadow: style.boxShadow };
+			});
+			await editor.focus();
+			await expect(editor).toBeFocused();
+			await expect(card).toHaveCSS('border-color', resting.border);
+			if (theme.startsWith('ash-high-contrast')) {
+				await expect(card).toHaveCSS('outline-width', '2px');
+				await expect(card).toHaveCSS('box-shadow', 'none');
+			} else {
+				await expect(card).toHaveCSS('outline-style', 'none');
+				await expect(card).not.toHaveCSS('box-shadow', resting.shadow);
+			}
+		}
+	});
+
 	test('Sessions chat fills its content area without a duplicate session title', async function () {
 		const { page } = browserTests;
 

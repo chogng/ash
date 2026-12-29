@@ -11,12 +11,17 @@ import { expectMenuSurface } from './sessionsLayoutAssertions.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
+	async function expectNoTitlebarSeparator(sessions: Locator): Promise<void> {
+		await expect(sessions).toHaveCSS('content', 'none', { pseudo: 'after' });
+		await expect(browser.page.locator('.ash-sessions-titlebar-frame')).toHaveCSS('content', 'none', { pseudo: 'before' });
+		await expect(browser.page.locator('.ash-sessions-workbench-layout')).toHaveCSS('content', 'none', { pseudo: 'after' });
+	}
+
 	async function expectTitlebarSeparator(part: Locator, titlebar: Locator, frame?: Locator): Promise<void> {
+		await expect(browser.page.locator('.ash-sessions-workbench-layout')).toHaveCSS('content', 'none', { pseudo: 'after' });
 		const bar = (await titlebar.boundingBox())!;
-		const layout = browser.page.locator('.ash-sessions-workbench-layout');
-		const pane = (await (frame ? part : layout).boundingBox())!;
-		if (!frame) await expect(part).toHaveCSS('border-bottom-width', '0px', { pseudo: 'after' });
-		await expect.poll(() => (frame ?? layout).evaluate((element, pseudo) => {
+		const pane = (await part.boundingBox())!;
+		await expect.poll(() => (frame ?? part).evaluate((element, pseudo) => {
 			const line = getComputedStyle(element, pseudo);
 			const bounds = element.getBoundingClientRect();
 			return {
@@ -194,7 +199,7 @@ suite('Sessions native titlebar layout', () => {
 		await expectTitlebarSeparator(sessions, titlebar);
 		await expect.poll(separatorWidth).toBe('0px');
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
-		await expectTitlebarSeparator(sessions, titlebar);
+		await expectNoTitlebarSeparator(sessions);
 	});
 
 	async function expectCloseSurface(tab: Locator): Promise<void> {
@@ -447,7 +452,7 @@ suite('Sessions native titlebar layout', () => {
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const newChat = page.locator('[data-action-id="sessions.newSession"] button');
 		await newChat.click();
-		await expectTitlebarSeparator(sessions, titlebar);
+		await expectNoTitlebarSeparator(sessions);
 		await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host B', exact: true }).click();
 		await expect(titlebar.locator('.ash-sessions-titlebar-conversation-title')).toHaveText('Task from Host B');
 		await expectTitlebarSeparator(sessions, titlebar);
@@ -465,7 +470,7 @@ suite('Sessions native titlebar layout', () => {
 		expect(title.y + title.height).toBe(bar.y + bar.height);
 		expect(title.x + title.width).toBeLessThanOrEqual((await editor.boundingBox())!.x);
 		await newChat.click();
-		await expectTitlebarSeparator(sessions, titlebar);
+		await expectNoTitlebarSeparator(sessions);
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
@@ -1950,11 +1955,10 @@ suite('Sessions native titlebar layout', () => {
 			await expect(bar).toBeVisible();
 			await expect(bar).toHaveCSS('pointer-events', 'none');
 			await expect.poll(() => bar.boundingBox()).toEqual(await header.evaluate(node => {
-				const source = node.matches('.ash-editor-group-header-host') ? node.closest('.ash-sessions-workbench-layout')! : node;
-				const line = getComputedStyle(source, '::after');
+				const line = getComputedStyle(node, '::after');
 				const box = node.getBoundingClientRect();
 				const height = parseFloat(line.borderBottomWidth);
-				return { x: box.left, y: source.getBoundingClientRect().bottom - parseFloat(line.bottom) - height, width: box.width, height };
+				return { x: box.left, y: box.bottom - parseFloat(line.bottom) - height, width: box.width, height };
 			}));
 		}
 		const opening = await page.evaluateHandle(() => window.ashSessionsIntegration.multiHost!.openSlowEditor());
