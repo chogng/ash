@@ -173,7 +173,8 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private readonly historyMessage: HTMLSpanElement;
 	private readonly historyAction: Button;
 	private historyRecovery: { readonly status: IChatSessionHistoryStatus; readonly generation: number; } | undefined;
-	private submittedMessage = false;
+	// A first send replaces the draft id with a thread id but keeps the same composer.
+	private submittedGeneration: number | undefined;
 	private readonly welcome: ChatViewWelcomePart;
 	private readonly recapSurface = generateUuid();
 	private readonly recapFocusListeners = this._register(new DisposableStore());
@@ -181,7 +182,6 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private recapDocument: Document | undefined;
 	private recapView: { sessionId: SessionId; threadId: ThreadId; focused: boolean; } | undefined;
 	private recapPresencePending = Promise.resolve();
-	private displayedConversationId: string | undefined;
 	private workingProgress: IChatWorkingProgress | undefined;
 
 	constructor(
@@ -738,7 +738,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		}
 		if (this.isDisposed || submissionSignal?.aborted || generation !== model.composerGeneration) { throw canceled(); }
 
-		this.submittedMessage = true;
+		this.submittedGeneration = generation;
 		this.updateConversationState();
 		try {
 			const resolvedContexts = await Promise.all(contexts.map(resolveChatContextAttachment));
@@ -750,7 +750,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			await model.send(input.text, skills, input.contexts, queue ? { ...options, queue } : options);
 		} catch (error) {
 			if (!this.isDisposed && !submissionSignal?.aborted && generation === model.composerGeneration && model.items.length === 0) {
-				this.submittedMessage = false;
+				this.submittedGeneration = undefined;
 				this.updateConversationState();
 			}
 			throw error;
@@ -821,11 +821,6 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private render(inputState = this.model.inputState): void {
 		this.syncRecapPresence();
 		this.updateBackgroundShells(inputState);
-		const conversationId = this.model.threadId ?? inputState.draftIdentity?.id;
-		if (this.displayedConversationId !== conversationId) {
-			this.displayedConversationId = conversationId;
-			this.submittedMessage = false;
-		}
 		this.syncIdentity();
 		const voice = this.voiceSessionController;
 		const voiceWidget = this.voiceWidget;
@@ -973,9 +968,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	private updateConversationState(input = this.model.inputState, hasTranscript = this.model.items.length > 0 || this.responseWorking(input)): void {
-		const hasConversation = this.submittedMessage || hasTranscript;
+		const hasConversation = this.submittedGeneration === this.model.composerGeneration || hasTranscript;
 		this.element.classList.toggle('empty', !hasConversation);
 		this.element.classList.toggle('has-conversation', hasConversation);
+		this.input.setHasConversation(hasConversation);
 		const welcomeTitle = this.viewOptions?.welcomeTitle?.get();
 		const showWelcome = this.viewOptions?.showWelcome !== false && !hasConversation && !input.aiDisabled && !this.model.readOnlyNotice
 			&& (welcomeTitle === undefined ? this.model.untitledSessionId !== undefined && !input.inputBlocked : !!welcomeTitle)

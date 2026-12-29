@@ -1,7 +1,7 @@
 import { observeResize } from '../../../../../../base/browser/observer.js';
 import { onDidChangeLanguage } from '../../../../../../nls.js';
 import { Selection } from '../../../../../../editor/common/core/selection.js';
-import type { ChatInputEditorSelection } from './chatInputEditorRegistry.js';
+import type { ChatInputEditorSelection, ChatInputRowLayout } from './chatInputEditorRegistry.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { getChatInputEditorFont } from '../chatOptions.js';
 import './chatInputEditor.css';
@@ -57,7 +57,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	private readonly minimumHeight: number;
 	private readonly maximumHeight: number;
 	private readonly expandedMinLines: number;
-	private compactLayout = true;
+	private rowLayout: ChatInputRowLayout = 'inline';
 	private defaultPlaceholder: string;
 	private readonly tabFocusMode: boolean;
 	private readonly inlineAttachments: ChatInlineAttachments;
@@ -256,9 +256,10 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		return measuredWidth <= contentWidth;
 	}
 
-	setCompactLayout(compact: boolean, rightPadding: number): boolean {
-		const layoutChanged = this.compactLayout !== compact;
-		this.compactLayout = compact;
+	setRowLayout(layout: ChatInputRowLayout, rightPadding: number): boolean {
+		const layoutChanged = this.rowLayout !== layout;
+		this.rowLayout = layout;
+		const compact = layout === 'inline';
 		const wordWrap = compact ? 'off' : 'on';
 		const scrollbarInset = compact ? 0 : Math.min(rightPadding, CHAT_INPUT_SCROLLBAR_WIDTH);
 		if (this.editor.getOption(EditorOption.wordWrap) === wordWrap && this.scrollbarInset === scrollbarInset) return layoutChanged;
@@ -268,7 +269,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	layout(): void {
-		const expandedHeight = this.compactLayout ? 0 : this.expandedMinLines * this.editor.getOption(EditorOption.lineHeight);
+		const expandedHeight = this.rowLayout === 'tall' ? this.expandedMinLines * this.editor.getOption(EditorOption.lineHeight) : 0;
 		const textWidth = this.element.clientWidth;
 		if (textWidth <= 0) {
 			// Replacement drafts are configured before their pane is attached. Reserve

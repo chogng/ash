@@ -1306,11 +1306,11 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(control).toHaveCSS('padding-inline-start', '8px');
 			await expect(control).toHaveCSS('padding-inline-end', '8px');
 		}
-		await expect.poll(() => footer.locator(
-			'.ash-sessions-environment-picker, .ash-sessions-workspace-picker, .ash-chat-input-context-toolbar',
-		).evaluateAll(buttons => {
-			const bounds = buttons.map(button => button.getBoundingClientRect());
-			return bounds.length === 3 && bounds.slice(1).every((bound, index) => bound.left >= bounds[index]!.right);
+		const meter = footer.locator('.ash-chat-context-usage-button');
+		await expect(meter).toBeHidden();
+		await expect.poll(() => controls.evaluateAll(buttons => {
+			const [environment, project] = buttons.map(button => button.getBoundingClientRect());
+			return environment.width > 0 && project.width > 0 && project.left >= environment.right;
 		})).toBe(true);
 		await expect(picker.locator('[data-ash-icon-id="local"]')).toBeVisible();
 		const input = active.locator('.ash-chat-input-editor').getByRole('textbox');
@@ -1337,6 +1337,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await expect(picker.locator('[data-ash-icon-id="remote"]')).toBeVisible();
 		await expect(draftPane).toHaveAttribute('data-untitled-session-id', draftId!);
 		await expect(active.locator('.stanza-editor-line-text')).toContainText('Draft survives changing host');
+		await expect(meter).toBeHidden();
 		await active.locator('.ash-chat-input-model-action').click();
 		const modelPicker = page.getByRole('dialog').filter({ has: page.getByRole('menuitemradio', { name: 'Host B model', exact: true }) });
 		await expect(modelPicker.getByRole('menuitemradio')).toHaveCount(1);

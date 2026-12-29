@@ -15,7 +15,7 @@ import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptio
 import type { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { CHAT_INPUT_SUGGEST_GAP, type IChatInputEditor } from './chatInputEditorRegistry.js';
-import { installChatInputLayout } from './chatInputLayout.js';
+import { type ChatInputRowPreference, installChatInputLayout } from './chatInputLayout.js';
 import '../media/chat.css';
 
 export type ChatInputLayout = 'compact' | 'compact-without-footer';
@@ -37,7 +37,7 @@ interface ChatInputSurfaceOptions<T extends IChatInputEditor> {
 	readonly submit: () => void;
 	readonly modelPickerPosition: ChatInputModelPickerPosition;
 	readonly layout?: ChatInputLayout;
-	readonly alwaysExpanded?: IObservable<boolean>;
+	readonly preferredRows?: IObservable<ChatInputRowPreference>;
 	readonly renderCompactControls?: (hosts: ChatInputControlHosts) => ChatInputCompactControls;
 	readonly actionViewItemProvider: ActionViewItemProvider;
 }
@@ -99,7 +99,7 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 			}));
 			this.inlineActionsToolbar.element.classList.add('ash-chat-input-toolbars');
 			this.form.classList.toggle('model-picker-inline', inlineModelPicker);
-			this._register(installChatInputLayout(this.form, this.editor, this.inlineActionsToolbar.element, this.attachmentToolbar.element, options.alwaysExpanded));
+			this._register(installChatInputLayout(this.form, this.editor, this.inlineActionsToolbar.element, this.attachmentToolbar.element, options.preferredRows));
 		}
 		this._register(addDisposableListener(this.form, 'submit', event => {
 			event.preventDefault();

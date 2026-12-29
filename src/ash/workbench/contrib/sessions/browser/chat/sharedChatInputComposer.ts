@@ -1,7 +1,7 @@
 import { IGitHubService } from '../github/githubService.js';
 import { attachSessionGitHubReference } from './sessionChatInputToolbar.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
-import { observeSessionsChatInputExpanded } from '../../../../services/sessions/common/configuration.js';
+import { observeSessionsChatInputLayout } from '../../../../services/sessions/common/configuration.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
@@ -65,6 +65,7 @@ export class SharedChatInputComposer extends Disposable {
 		super();
 		const { inputLabel, replyOnly, layout = 'compact' } = options ?? {};
 		const hasFooter = layout === 'compact';
+		const showContextUsage = hasFooter && !replyOnly;
 		const permissions = hasFooter && !replyOnly ? this._register(new SessionPermissionMode(model, commands)) : undefined;
 		const input = this.input = instantiationService.createInstance(ChatInputPart, container, delegate, contextMenus, contextViews, accessibleViews, notifications, {
 			create: options => {
@@ -80,7 +81,7 @@ export class SharedChatInputComposer extends Disposable {
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {
 			layout,
-			alwaysExpanded: hasFooter ? observeSessionsChatInputExpanded(configuration) : undefined,
+			layoutPreference: hasFooter ? observeSessionsChatInputLayout(configuration) : undefined,
 			modelPickerPosition: hasFooter ? 'inline' : 'leading',
 			agentWindowControls: hasFooter,
 			configureModelInMenu: true,
@@ -88,11 +89,12 @@ export class SharedChatInputComposer extends Disposable {
 			renderSecondaryToolbar: false,
 			draftStorage: 'host',
 			stageImages: true,
-			contextUsageInFooter: hasFooter,
+			contextUsageInFooter: showContextUsage,
 			agentPicker: 'hidden',
 			inputLabel,
+			followUpPlaceholder: inputLabel,
 			replyOnly,
-			accessibilityHelp: () => getSessionsChatAccessibilityHelp({ hasContextUsageMeter: hasFooter }),
+			accessibilityHelp: () => getSessionsChatAccessibilityHelp({ hasContextUsageMeter: showContextUsage }),
 			statusText: (state, contexts, status) => {
 				// The host exposes catalog loading through aria-busy. Keep actionable draft status visible.
 				if (!state.aiDisabled && model.untitledSessionId !== undefined && state.phase === 'loading' && !state.error && state.status === undefined) {

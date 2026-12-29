@@ -44,6 +44,9 @@ export interface ChatInputEditorSelection {
 	readonly active: number;
 }
 
+/** Stacked puts controls below the text. Tall also reserves the editor's expanded minimum. */
+export type ChatInputRowLayout = 'inline' | 'stacked' | 'tall';
+
 /** Text editing contract consumed by the Chat composer. */
 export interface IChatInputEditor extends IDisposable {
 	readonly inputUri?: URI;
@@ -63,7 +66,7 @@ export interface IChatInputEditor extends IDisposable {
 	/** Whether the current draft fits on one visual line at the proposed editor width in CSS pixels. */
 	fitsOnSingleLine?(width: number): boolean;
 	/** Sets the row layout and reports whether the editor needs a new layout. */
-	setCompactLayout?(compact: boolean, rightPadding: number): boolean;
+	setRowLayout?(layout: ChatInputRowLayout, rightPadding: number): boolean;
 	/** Rich inputs expose their own model for reference decorations and undo tracking. */
 	getModel?(): ITextModel;
 	/** Rich inputs render context actions in the space reserved by reference decorations. */

@@ -17,12 +17,15 @@
 	--ash-chat-input-padding: var(--ash-spacing-size160);
 }
 
-.ash-sessions-chat-input > .ash-chat-input-footer {
+:is(.ash-sessions-chat-input, .ash-sessions-native-chat-input)
+	> .ash-chat-input-footer {
 	padding-top: var(--ash-spacing-size80);
 	gap: var(--ash-actionBar-gap);
 }
 
-.ash-sessions-chat-input > .ash-chat-input-footer > .ash-chat-input-toolbars {
+:is(.ash-sessions-chat-input, .ash-sessions-native-chat-input)
+	> .ash-chat-input-footer
+	> .ash-chat-input-toolbars {
 	width: auto;
 	justify-content: flex-end;
 }

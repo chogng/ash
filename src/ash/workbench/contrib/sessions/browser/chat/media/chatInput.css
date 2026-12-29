@@ -85,11 +85,6 @@
 	display: none;
 }
 
-.ash-sessions-chat-input-footer .ash-chat-input-context-toolbar {
-	flex: 0 0 auto;
-	margin-inline-start: auto;
-}
-
 .ash-sessions-chat-input-footer > .ash-button {
 	flex: 0 0 auto;
 	white-space: nowrap;

@@ -77,7 +77,7 @@ import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDispos
 import { URI } from '../../../../../../base/common/uri.js';
 import { Emitter, PauseableEmitter } from '../../../../../../base/common/event.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import { localize, localize2 } from '../../../../../../nls.js';
+import { localize, localize2, onDidChangeLanguage } from '../../../../../../nls.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../../platform/actions/browser/toolbar.js';
 import { MenuEntryActionViewItem } from '../../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
@@ -238,13 +238,15 @@ export interface ChatInputPartOptions {
 	readonly renderCompactControls?: (hosts: ChatInputControlHosts) => ChatInputCompactControls;
 	/** Keep attachment and dictation or stop beside the editor and submit with Enter. */
 	readonly layout?: ChatInputLayout;
-	/** Keep the adaptive composer's controls below the editor, including short drafts. */
-	readonly alwaysExpanded?: IObservable<boolean>;
+	/** Automatic reserves two lines on the welcome page and fits replies to the composer. */
+	readonly layoutPreference?: IObservable<'auto' | 'compact' | 'stacked'>;
 	/** Places captured images in the attachment row, outside the editable message text. */
 	readonly stageImages?: boolean;
 	readonly inputLabel?: string;
+	/** Keeps a host-specific recipient prompt for replies. */
+	readonly followUpPlaceholder?: string;
 	readonly renderSecondaryToolbar?: boolean;
-	/** Places the shared context meter in the host's composer footer. */
+	/** Shows the compact context meter in the host's composer footer. */
 	readonly contextUsageInFooter?: boolean;
 	readonly accessibilityHelp?: () => string;
 	/** Lets the host adapt status text using its conversation and attachment policy. */
@@ -323,6 +325,7 @@ export interface IChatInputPart extends IDisposable {
 	acceptElicitation(): void;
 	focusConfirmation(): boolean;
 	setVisible(visible: boolean): void;
+	setHasConversation(hasConversation: boolean): void;
 	render(state: ChatInputState): void;
 }
 
@@ -396,6 +399,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly sessionWorkingSet: ChatSessionWorkingSet;
 	private readonly canvasPills: CanvasesPillControl | undefined;
 	private readonly conversation = observableValue<ChatInputState['conversation']>(this, undefined);
+	private readonly hasConversation = observableValue(this, false);
 	private readonly secondaryToolbarContainer: HTMLElement | undefined;
 	private readonly footerChanged = this._register(new Emitter<void>());
 	private workspaceWidget: WorkspacePickerActionItem | undefined;
@@ -403,9 +407,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private workspaceHost: HTMLElement | undefined;
 	private readonly workspacePresentation = this._register(new MutableDisposable<WorkspacePickerActionItem>());
 	private permissionWidget: PermissionPickerActionItem | undefined;
-	private footerContextToolbar: WorkbenchToolBar | undefined;
-	private footerContextAction: IAction | undefined;
-	private contextUsageWidget: ChatContextUsageWidget | undefined;
+	private readonly contextUsageWidget: ChatContextUsageWidget | undefined;
 	// Retaining this action keeps the open picker and its focused switch alive when the selection changes.
 	private readonly modelAction = new ChatInputAction('ash.chat.input.model', '', '', undefined, true, 'model', () => { });
 	private readonly modelPickerPresentationChanged = this._register(new Emitter<void>());
@@ -559,6 +561,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.appendToDraft(prompt);
 			this.focus();
 		}));
+		const { layoutPreference } = options;
 		const surface = this._register(new ChatInputSurface(this.element, contextMenuService, {
 			instantiationService,
 			contextKeyService: context,
@@ -588,7 +591,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			},
 			modelPickerPosition: options.modelPickerPosition,
 			layout: options.layout,
-			alwaysExpanded: options.alwaysExpanded,
+			preferredRows: layoutPreference && derived(reader => {
+				const layout = layoutPreference.read(reader);
+				if (layout === 'compact') return 'inline';
+				if (layout === 'stacked' || !this.hasConversation.read(reader)) return 'tall';
+				return 'auto';
+			}),
 			renderCompactControls: options.renderCompactControls,
 			actionViewItemProvider: action => this.createToolbarViewItem(action, contextViewService),
 		}));
@@ -616,6 +624,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.inputToolbar = surface.toolbar;
 		this.inlineActionsToolbar = surface.inlineActionsToolbar;
 		this.inputFooter = surface.footer;
+		if (options.agentWindowControls && this.inputFooter) {
+			this._register(onDidChangeLanguage(() => this.updatePlaceholder()));
+		}
 		if (this.inputToolbar) {
 			this.pickerResponsiveLayout = this._register(new ChatInputPickerResponsiveLayout(this.inputToolbar.element));
 		}
@@ -698,7 +709,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		this.secondaryToolbarContainer = options.renderSecondaryToolbar === false
 			? undefined
-			: this.createSecondaryToolbar(contextMenuService);
+			: this.createSecondaryToolbar();
+		const contextHost = options.contextUsageInFooter ? this.inputFooter : this.secondaryToolbarContainer;
+		if (contextHost) {
+			const presentation = options.contextUsageInFooter ? 'bar' : 'ring';
+			this.contextUsageWidget = this._register(instantiationService.createInstance(ChatContextUsageWidget, contextHost, presentation));
+			if (contextHost === this.secondaryToolbarContainer) this.status.before(this.contextUsageWidget.domNode);
+		}
 		this.changesRow = this._register(instantiationService.createInstance(ChatInputChangesRow, this.element, () => {
 			void this.runSecondaryAction(async () => { await this.delegate.openChanges?.(this.state.changesRevision); });
 		}, () => this.focus(), this.delegate.readWorkspaceChanges));
@@ -901,9 +918,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this._register(this.executeMenu.onDidChange(() => this.renderToolbarActions()));
 		this._register(presentations.onDidChange(menu => { if (menu === MenuId.ChatExecute) this.renderToolbarActions(); }));
 		this.renderToolbarActions();
-		if (options.contextUsageInFooter && this.inputFooter) {
-			this.createContextUsageToolbar(this.inputFooter, contextMenuService);
-		}
 		if (options.statusText) {
 			this._register(this.onDidChangeInput(() => this.renderStatus()));
 			this.renderStatus();
@@ -1139,11 +1153,24 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	get usesInlineVoiceControls(): boolean { return this.inlineActionsToolbar !== undefined; }
 	get composerFooter(): HTMLElement | undefined { return this.inputFooter; }
 
-	private get isModelPickerInline(): boolean {
-		return this.inlineActionsToolbar !== undefined && this.options.modelPickerPosition === 'inline';
+	/** Switch the retained composer between its welcome and follow-up layouts. */
+	setHasConversation(hasConversation: boolean): void {
+		if (!this.options.agentWindowControls || !this.inputFooter || this.hasConversation.get() === hasConversation) return;
+		this.hasConversation.set(hasConversation, undefined);
+		this.element.classList.toggle('has-conversation', hasConversation);
+		this.updatePlaceholder();
+		if (this.options.modelPickerPosition === 'inline') {
+			this.inputContainer.classList.toggle('model-picker-inline', this.isModelPickerInline);
+			this.renderToolbarActions();
+		}
 	}
 
-	public useResponsiveFooter(getLeadingPickers: () => readonly IChatInputPickerResponsiveLayoutItem[]): void {
+	private get isModelPickerInline(): boolean {
+		return this.inlineActionsToolbar !== undefined && this.options.modelPickerPosition === 'inline'
+			&& !this.hasConversation.get();
+	}
+
+	public useResponsiveFooter(getLeadingPickers: () => readonly IChatInputPickerResponsiveLayoutItem[] = () => []): void {
 		if (!this.inputFooter) return;
 		this.pickerResponsiveLayout?.setFooter(this.inputFooter, () => [
 			getLeadingPickers(),
@@ -1878,7 +1905,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (!visible) {
 			this.invalidatePendingInput();
 			this.stagedFiles.pause();
-			this.contextUsageWidget?.hide();
 			this.permissionWidget?.hide();
 			this.workspaceWidget?.hide();
 		}
@@ -2235,9 +2261,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	private updatePlaceholder(): void {
 		const inlineVoice = this.inlineActionsToolbar && this.delegate.voiceConversation?.isConnecting !== undefined;
+		const followUp = this.hasConversation.get()
+			? this.options.followUpPlaceholder ?? localize('chat.input.followUpPlaceholder', 'Write a message…') : undefined;
 		this.input.setPlaceholder(inlineVoice && this.toolbarState.voiceConnecting ? localize('chat.voice.connectingPlaceholder', 'Connecting…')
 			: inlineVoice && this.toolbarState.voiceConnected ? this.toolbarState.voiceConnectedPlaceholder ?? localize('chat.voice.listeningPlaceholder', 'Listening…')
-				: this.dictationPlaceholder ?? this.placeholderPreview ?? this.draftPlaceholder);
+				: this.dictationPlaceholder ?? this.placeholderPreview ?? this.draftPlaceholder ?? followUp);
 	}
 
 	private renderToolbarActions(updateModelPresentation = true): void {
@@ -2369,7 +2397,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const additionalActions = this.additionalActions.filter(action => action.id !== attachActionId).map(action => ({ ...action, run: (...args: readonly unknown[]) => action.run(...args) }));
 		const inlineModelPicker = this.isModelPickerInline;
 		const pickerActions: IAction[] = agentAction ? [agentAction] : [];
-		if (!commandInput && !inlineModelPicker) pickerActions.push(this.modelAction);
+		if (!inlineModelPicker && (!commandInput || this.hasConversation.get())) pickerActions.push(this.modelAction);
 		const dictationActions: IAction[] = [];
 		if (segmentedVoice) {
 			dictationActions.push(new ChatInputAction(
@@ -2399,7 +2427,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			...trailingActions,
 		]);
 		this.inputToolbar?.setActions(this.inlineActionsToolbar ? inputActions : [...inputActions, ...trailingActions]);
-		if (inlineModelPicker) this.inputToolbar?.element.classList.toggle('empty', inputActions.length === 0);
+		if (this.inputFooter) this.inputToolbar?.element.classList.toggle('empty', inputActions.length === 0);
 		if (updateModelPresentation) this.modelPickerPresentationChanged.fire();
 		this.pickerResponsiveLayout?.scheduleLayout();
 	}
@@ -2445,7 +2473,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 	}
 
-	private createSecondaryToolbar(contextMenus: IContextMenuService): HTMLElement {
+	private createSecondaryToolbar(): HTMLElement {
 		const container = h(this.element.ownerDocument, 'div');
 		container.className = 'ash-chat-secondary-toolbar';
 		const owner = this;
@@ -2486,7 +2514,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			},
 		} satisfies IMenuWorkbenchToolBarOptions));
 		secondaryToolbar.element.classList.add('ash-chat-secondary-input-toolbar');
-		this.createContextUsageToolbar(container, contextMenus);
 		this.status.className = 'ash-chat-status-summary';
 		container.append(this.status);
 		const statusToolbar = this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, container, MenuId.ChatInputStatus, {
@@ -2498,28 +2525,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		statusToolbar.element.classList.add('ash-chat-input-status-toolbar');
 		this.renderFooter();
 		return container;
-	}
-
-	/** Hosts with a custom footer retain the same meter, snapshot and anchored details. */
-	protected createContextUsageToolbar(container: HTMLElement, contextMenus: IContextMenuService): void {
-		const owner = this;
-		this.footerContextAction = {
-			id: 'ash.chat.input.contextUsage',
-			label: localize('chat.input.contextUsage', 'Context usage'), tooltip: '',
-			get enabled() { return owner.state.contextUsage !== undefined; },
-			run: () => this.contextUsageWidget?.showDetails(),
-		};
-		this.footerContextToolbar = this._register(new WorkbenchToolBar(container, contextMenus, {
-			ariaLabel: localize('chat.input.contextUsage', 'Context usage'),
-			presentation: 'inherit-foreground',
-			actionViewItemProvider: action => {
-				const widget = this.instantiationService.createInstance(ChatContextUsageWidget, this.element.ownerDocument);
-				this.contextUsageWidget = widget;
-				return new ChatContextUsageActionViewItem(action, widget);
-			},
-		}));
-		this.footerContextToolbar.element.classList.add('ash-chat-input-context-toolbar');
-		this.renderFooter();
 	}
 
 	protected renderStatus(): void {
@@ -2604,19 +2609,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	private renderFooter(): void {
 		this.renderWorkspacePicker();
-		if (!this.footerContextToolbar || !this.footerContextAction) return;
-		const showWhenEmpty = this.options.layout === 'compact';
-		const showMeter = showWhenEmpty || this.state.contextUsage !== undefined;
-		this.footerContextToolbar.setActions(showMeter ? [this.footerContextAction] : []);
-		if (showMeter) {
-			this.contextUsageWidget?.update(this.state.contextUsage, showWhenEmpty);
-			if (!this.visible) this.contextUsageWidget?.hide();
-		} else {
-			this.contextUsageWidget?.hide();
-			this.contextUsageWidget = undefined;
+		if (this.contextUsageWidget) {
+			const usage = this.visible ? this.state.contextUsage : undefined;
+			const selected = usage && (this.state.selectedModelEntry ?? findModelForChatInput(this.state.models, this.state.selectedModel));
+			// Auto can have no window of its own. Use the model that served the request.
+			const modelWindow = selected?.contextWindow || findModelForChatInput(this.state.models, usage?.model)?.contextWindow;
+			this.contextUsageWidget.update(usage, modelWindow ?? undefined);
 		}
-		this.footerContextToolbar.element.hidden = !showMeter;
-		this.footerContextToolbar.element.classList.toggle('empty', !showMeter);
 		this.footerChanged.fire();
 	}
 
@@ -3024,25 +3023,6 @@ class SelectorAction extends ChatInputAction {
 	constructor(id: string, label: string, tooltip: string, icon: Icon | undefined, presentation: 'mode' | 'model', actions: readonly IAction[] | (() => Promise<readonly IAction[]>), enabled = true) {
 		super(id, label, tooltip, icon, enabled, presentation, () => { });
 		this.actions = actions;
-	}
-}
-
-/** Mounts the context widget in the ActionBar's focus and disposal lifecycle. */
-class ChatContextUsageActionViewItem extends ActionViewItem {
-	constructor(action: IAction, private readonly widget: ChatContextUsageWidget) {
-		super(action);
-		this._register(widget);
-	}
-
-	override render(container: HTMLElement): void {
-		container.classList.add('icon');
-		container.append(this.widget.domNode);
-	}
-
-	override focus(): void { this.widget.domNode.focus(); }
-
-	override setTabbable(tabbable: boolean): void {
-		this.widget.domNode.tabIndex = tabbable ? 0 : -1;
 	}
 }
 

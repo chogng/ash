@@ -53,6 +53,7 @@ import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../work
 
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
 import { ChatResponseResourceFileSystemProvider, IChatResponseResourceFileSystemProvider } from '../../../workbench/contrib/chat/common/widget/chatResponseResourceFileSystemProvider.js';
+import { EditorOption } from '../../../editor/common/config/editorOptions.js';
 import { installEditorTestGlobals } from '../../../editor/test/browser/editorTestGlobals.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { IAgentVoiceService, IAgentHostInputCompletionService } from '../../../platform/agentHost/common/agentService.js';
@@ -1633,15 +1634,14 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 		assert.ok(actions);
 		assert.ok(actions.contains(form.querySelector(sendButton)));
 		assert.ok(actions.contains(form.querySelector('[data-action-id="workbench.action.chat.toggleSpeechToText"] button')));
-		const ring = footer.querySelector<HTMLButtonElement>('.ash-chat-context-usage-button')!;
-		assert.equal(ring.hidden, false);
-		assert.equal(ring.disabled, true);
-		assert.ok(footer.lastElementChild!.contains(ring));
-		assert.equal(ring.getAttribute('aria-label'), locale === 'en' ? 'Context usage is not available yet' : '暂无上下文用量数据');
+		const meter = footer.querySelector<HTMLButtonElement>('.ash-chat-context-usage-button')!;
+		assert.equal(meter.hidden, true);
+		assert.equal(meter.hasAttribute('title'), false);
 		fixture.input.focus();
 		using help = focusedChatHelp(fixture.services);
 		assert.match(help.provideContent(), locale === 'en' ? /Dictation inserts editable text without sending it/u : /不会自动发送/u);
 		assert.match(help.provideContent(), locale === 'en' ? /the model and thinking effort are on the right inside the input/u : /模型和思考强度位于输入框内右侧/u);
+		assert.match(help.provideContent(), locale === 'en' ? /when a response has usage data/u : /收到回复的用量数据/u);
 		const editor = form.querySelector('.stanza-editor-input')!;
 		editor.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
 		assert.deepEqual(sent, []);
@@ -1650,6 +1650,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 		assert.deepEqual(sent, ['Keep this text']);
 
 		fixture.input.render({ ...fixture.model.inputState, canInterrupt: true });
+		assert.equal(meter.hidden, true, 'sending the first message does not provide context usage');
 		const stop = form.querySelector<HTMLButtonElement>('[data-action-id="ash.chat.input.interrupt"] button')!;
 		assert.equal(stop.getAttribute('aria-label'), locale === 'en' ? 'Stop task' : '停止任务');
 		assert.ok(stop.querySelector('.ash-icon-stop'));
@@ -1670,37 +1671,59 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 	} finally { initializeTestLocalization('en'); }
 });
 
-test('Sessions custom composer context ring opens details without sending and stays visible when usage clears', async () => {
+test('Sessions shows a single context bar during a response and closes its details when usage clears', async () => {
 	const sent: string[] = [];
 	using fixture = await sessionsWidgetFixture(async text => { sent.push(text); });
 	fixture.input.appendToDraft('Keep the draft while inspecting context');
 	const state = fixture.model.inputState;
 	fixture.input.render({
-		...state, contextUsage: {
-			estimatedTokens: 800, autoCompactAt: 800, contextWindow: 1000,
+		...state, canInterrupt: true, contextUsage: {
+			estimatedTokens: 800, autoCompactAt: 800, contextWindow: 1000, latestRequestTokens: 780,
 			categories: [{ category: 'conversation', tokens: 800 }],
 		}
 	});
-	const ring = fixture.input.element.querySelector<HTMLButtonElement>('.ash-sessions-chat-input-footer .ash-chat-context-usage-button');
-	assert.ok(ring);
-	assert.equal(ring.hidden, false);
-	assert.equal(ring.disabled, false);
-	assert.equal(ring.getAttribute('aria-label'), 'Context budget: 100%, estimated input 800 of 800 tokens');
+	const meter = fixture.input.element.querySelector<HTMLButtonElement>('.ash-sessions-chat-input-footer .ash-chat-context-usage-button');
+	assert.ok(meter);
+	assert.equal(meter.parentElement!.lastElementChild, meter);
+	assert.equal(meter.hidden, false);
+	assert.equal(meter.disabled, false);
+	const bar = meter.querySelector('progress')!;
+	assert.equal(bar.value, 1);
+	assert.equal(bar.getAttribute('aria-hidden'), 'true');
+	assert.equal(meter.textContent, '');
+	assert.equal(meter.getAttribute('aria-label'), 'Context budget: 100%, estimated input 800 of 800 tokens');
 	assert.equal(fixture.input.element.querySelectorAll('.ash-chat-context-usage-button').length, 1);
-	ring.click();
-	assert.equal(ring.getAttribute('aria-expanded'), 'true');
+	meter.click();
+	assert.equal(meter.getAttribute('aria-expanded'), 'true');
 	const details = document.querySelector('.ash-chat-context-details')!;
 	assert.match(details.textContent!, /Estimated input: 800 \/ 800 tokens/u);
 	assert.equal(details.querySelector('.ash-chat-context-details-notes'), null);
 	assert.deepEqual(sent, []);
 	assert.equal((await fixture.input.captureDraft())?.draft.text, 'Keep the draft while inspecting context');
 	fixture.input.render(state);
-	assert.equal(fixture.input.element.querySelector('.ash-chat-context-usage-button'), ring);
-	assert.equal(ring.hidden, false);
-	assert.equal(ring.disabled, true);
-	assert.equal(ring.getAttribute('aria-expanded'), 'false');
+	assert.equal(fixture.input.element.querySelector('.ash-chat-context-usage-button'), meter);
+	assert.equal(meter.hidden, true);
+	assert.equal(meter.textContent, '');
+	assert.equal(meter.getAttribute('aria-expanded'), 'false');
 	assert.equal(details.isConnected, false);
-	assert.equal(ring.querySelector('.ash-chat-context-usage-value')!.getAttribute('stroke-dasharray'), '0 100');
+	assert.equal((await fixture.input.captureDraft())?.draft.text, 'Keep the draft while inspecting context');
+});
+
+test('Sessions uses the serving model window when Auto has no limit of its own', async () => {
+	using fixture = await sessionsWidgetFixture(async () => { });
+	const auto = { model: { provider: 'test', model: 'auto' }, displayName: 'Auto', contextWindow: 0, longContext: null };
+	const served = { model: { provider: 'test', model: 'served' }, displayName: 'Served', contextWindow: 1000, longContext: false };
+	const state = {
+		...fixture.model.inputState, models: [auto, served], selectedModel: auto.model, selectedModelEntry: auto, isAutomaticModel: true,
+		contextUsage: { estimatedTokens: 250, latestRequestTokens: 230, categories: [], model: served.model },
+	};
+	fixture.input.render(state);
+	const meter = fixture.input.element.querySelector<HTMLButtonElement>('.ash-chat-context-usage-button')!;
+	assert.match(meter.getAttribute('aria-label')!, /25%/);
+	assert.equal(meter.querySelector('progress')!.value, 0.25);
+	fixture.input.render({ ...state, selectedModelEntry: { ...served, contextWindow: 500 }, selectedModel: served.model, isAutomaticModel: false });
+	assert.match(meter.getAttribute('aria-label')!, /50%/);
+	assert.equal(meter.querySelector('progress')!.value, 0.5);
 });
 
 test('Sessions composer forwards its original submission lifetime to the owning widget', async () => {
@@ -1721,6 +1744,37 @@ test('Sessions composer does not submit when clearing the old input synchronousl
 	await fixture.input.acceptInput();
 	assert.equal(sends, 0);
 	assert.equal(fixture.input.element.classList.contains('has-conversation'), false);
+});
+
+test('a reply to a named recipient keeps its prompt without adding a context meter', async () => {
+	using fixture = await sessionsInputFixture();
+	fixture.disposeInput();
+	using composer = fixture.services.createInstance(SharedChatInputComposer, document.body, fixture.delegate, fixture.model, {
+		replyOnly: true, inputLabel: 'Message Atlas',
+	});
+	using input = composer.input;
+	input.render(fixture.model.inputState);
+	input.setHasConversation(true);
+	assert.equal(input.inputEditor!.getOption(EditorOption.placeholder), 'Message Atlas');
+	assert.equal(input.element.querySelector('.ash-chat-context-usage-button'), null);
+});
+
+test('a failed first send restores the welcome input and its inline model picker', async () => {
+	const result = new DeferredPromise<void>();
+	using fixture = await sessionsWidgetFixture(() => result.p);
+	const { input } = fixture;
+	const model = '.ash-chat-input-model-action';
+	input.appendToDraft('Try again');
+	assert.ok(input.composerForm.querySelector(model));
+	const sending = assert.rejects(input.acceptInput(), /First send failed/u);
+	await waitFor(() => !!input.element.querySelector('.ash-chat-input-footer ' + model));
+	assert.equal(input.composerForm.querySelector(model), null);
+	await result.error(new Error('First send failed'));
+	await sending;
+	assert.equal(input.element.classList.contains('has-conversation'), false);
+	assert.ok(input.composerForm.querySelector(model));
+	assert.equal(input.element.querySelectorAll(model).length, 1);
+	assert.equal((await input.captureDraft())?.draft.text, 'Try again');
 });
 
 test('an old Sessions submission failure cannot hide the new submission or replace its unsent text', async () => {
@@ -6072,7 +6126,7 @@ test('Chat context usage refresh ignores an estimate from an older connection', 
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		const activeSession = session('session-1', 'thread-1');
-		const fake = fakeApi({ sessions: [activeSession], createSession: session('created', 'created-thread') });
+		const fake = fakeApi({ sessions: [activeSession], thread: () => thread('First reply') });
 		const sample = await fake.api.thread.readContext({ sessionId: 'session-1', threadId: 'thread-1' });
 		const oldRead = new DeferredPromise<typeof sample>();
 		const currentRead = new DeferredPromise<typeof sample>();

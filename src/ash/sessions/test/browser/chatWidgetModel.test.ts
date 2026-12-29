@@ -14,6 +14,7 @@ import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.j
 import type { IStorageService } from '../../../platform/storage/common/storage.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { Emitter, Event } from '../../../base/common/event.js';
@@ -30,7 +31,7 @@ import type { ISessionProviderScope, ISessionProviderScopeService } from '../../
 import { ChatService } from '../../../workbench/services/chat/browser/chatService.js';
 import { createDisconnectedAgentSessionService, createDisconnectedAgentThreadService } from '../../../platform/agentHost/browser/appServerAgentService.js';
 import type { IAgentTurnService } from '../../../platform/agentHost/common/agentService.js';
-import type { AgentInteractionOffer, QueuedMessage, ThreadRead, ThreadSnapshotHistory, ThreadSubscription, ThreadUpdateEnvelope, ThreadTranscriptUpdateEnvelope, SessionOperationInput, ThreadItem, Turn } from '../../../platform/agentHost/common/agent.js';
+import type { AgentContextUsage, AgentInteractionOffer, QueuedMessage, ThreadRead, ThreadSnapshotHistory, ThreadSubscription, ThreadUpdateEnvelope, ThreadTranscriptUpdateEnvelope, SessionOperationInput, ThreadItem, Turn } from '../../../platform/agentHost/common/agent.js';
 import type { AdvisorConfig, IAgentModelsService, ModelCatalogEntry } from '../../../platform/models/common/agentModels.js';
 import type { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import type { IAppServerApi, AppServerConnectionState } from '../../../platform/agentHost/common/appServerApi.js';
@@ -421,7 +422,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 			return subscribe ? subscribe(threadId) : { ...snapshot(threadId, 1, waiting), updates: [] };
 		},
 		unsubscribe: async () => { },
-		readContext: async (_params: { sessionId: string; threadId: string; }) => ({ context: { estimatedTokens: 0, categories: [] } }),
+		readContext: async (_params: { sessionId: string; threadId: string; }): Promise<{ context: AgentContextUsage; }> => ({ context: { estimatedTokens: 0, categories: [] } }),
 	};
 	const modelApi = { readAdvisorDefault: async (): Promise<AdvisorConfig | null> => ({ model: { provider: 'provider', model: 'advisor' }, enabled: true, maxCalls: 3, maxOutputTokens: 2048 }) } as IAgentModelsService;
 	const turnApi = {
@@ -655,17 +656,78 @@ test('reconnect reconciles a live update received before applying the subscripti
 	assert.deepEqual(f.model.items.map(item => item.text), ['Completed response']);
 });
 
-test('context estimates coalesce submission snapshots and retire pending work with the Thread', async () => {
+test('context usage follows response measurements, including during a running turn', async () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		const f = fixture('Code');
 		using resources = f.resources;
 		const usage = () => f.model.inputState.contextUsage;
+		const live = snapshot('A', 2, true);
+		const turn: Turn = { ...live.thread.turns[0], status: 'running' };
+		let current: ThreadRead = { ...live, thread: { ...live.thread, turns: [turn] } };
+		f.threadApi.read = async () => current;
+		let context: AgentContextUsage = { estimatedTokens: 100, allocation: { autoCompactAt: 800, contextWindow: 1000 }, categories: [] };
+		let reads = 0;
+		let unavailable = false;
+		f.threadApi.readContext = async () => {
+			reads++;
+			if (unavailable) throw new Error('Inspection unavailable');
+			return { context };
+		};
+		const refresh = async (type: 'turnAccepted' | 'modelUsageRecorded' | 'threadHistoryMoved') => {
+			const sequence = current.thread.sequence + 1;
+			current = { thread: { ...current.thread, sequence }, transcript: { ...current.transcript, revision: sequence, durableSequence: sequence } };
+			f.updates.fire({ sessionId: 'session', threadId: 'A', durableSequence: sequence, update: { type: 'committed', event: { type } } });
+			await setImmediate();
+			mock.timers.tick(100);
+			await setImmediate();
+		};
+		await f.model.initialize();
+		mock.timers.tick(100);
+		assert.equal(reads, 0, 'empty threads do not need a prompt estimate');
+		await f.model.send('First input');
+		mock.timers.tick(100);
+		await setImmediate();
+		assert.equal(reads, 1);
+		assert.equal(usage(), undefined, 'an estimated prompt alone is not response usage');
+
+		context = { ...context, estimatedTokens: 200, latestRequest: { usedTokens: 180 } };
+		await refresh('modelUsageRecorded');
+		assert.equal(f.model.canInterrupt, true);
+		assert.equal(usage()?.estimatedTokens, 200);
+		const first = usage();
+		current = { ...current, thread: { ...current.thread, turns: [{ ...turn, status: 'completed' }, { ...turn, turnId: 'follow-up' }] } };
+		context = { ...context, estimatedTokens: 300, latestRequest: null };
+		await refresh('turnAccepted');
+		assert.equal(usage(), first, 'a pending follow-up keeps the previous reading');
+		context = { ...context, estimatedTokens: 400, latestRequest: { usedTokens: 380 } };
+		unavailable = true;
+		await refresh('modelUsageRecorded');
+		assert.equal(usage(), first, 'a transient inspection failure keeps the previous reading');
+		unavailable = false;
+		await refresh('modelUsageRecorded');
+		assert.equal(usage()?.estimatedTokens, 400);
+		const second = usage();
+		await refresh('modelUsageRecorded');
+		assert.equal(usage(), second, 'an unchanged measurement keeps its snapshot');
+		current = snapshot('A', current.thread.sequence);
+		await refresh('threadHistoryMoved');
+		assert.equal(usage(), undefined);
+	} finally { mock.timers.reset(); }
+});
+
+test('context estimates coalesce submission snapshots and retire pending work with the Thread', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const f = fixture('Code', async threadId => ({ ...messageHistory(threadId, 1, 'Reply'), updates: [] }));
+		using resources = f.resources;
+		f.threadApi.read = async ({ threadId }) => messageHistory(threadId, 2, 'New reply');
+		const usage = () => f.model.inputState.contextUsage;
 		const requests: string[] = [];
 		const pending = new DeferredPromise<Awaited<ReturnType<typeof f.threadApi.readContext>>>();
 		f.threadApi.readContext = async ({ threadId }: { threadId: string; }) => {
 			requests.push(threadId);
-			return threadId === 'A' ? pending.p : { context: { estimatedTokens: 50, categories: [] } };
+			return threadId === 'A' ? pending.p : { context: { estimatedTokens: 50, categories: [], latestRequest: { usedTokens: 45 } } };
 		};
 		await f.model.initialize();
 		await f.model.send('First input');
@@ -674,7 +736,7 @@ test('context estimates coalesce submission snapshots and retire pending work wi
 		mock.timers.tick(100);
 		assert.deepEqual(requests, ['A']);
 		await f.model.selectThread({ session: f.session, threadId: 'B' });
-		await pending.complete({ context: { estimatedTokens: 999, categories: [] } });
+		await pending.complete({ context: { estimatedTokens: 999, categories: [], latestRequest: { usedTokens: 950 } } });
 		await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
 		assert.equal(usage(), undefined, 'A retired Thread cannot supply the new estimate');
 		mock.timers.tick(100);

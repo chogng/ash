@@ -1860,7 +1860,7 @@ test('Chat and Code default to two lines and share the saved input layout', { ta
 	let settings = await openLayoutSettings();
 	const layoutSelector = '[data-configuration-key="sessions.chat.inputLayout"]';
 	let picker = settings.locator(layoutSelector).getByRole('combobox');
-	await expect(picker).toHaveText('Stacked');
+	await expect(picker).toHaveText('Automatic');
 	// Both preferences use the same Settings control and type scale.
 	const reference = settings.locator('[data-configuration-key="sessions.backgroundColor"]').getByRole('combobox');
 	expect(await picker.evaluate(element => getComputedStyle(element).fontSize)).toBe(await reference.evaluate(element => getComputedStyle(element).fontSize));

@@ -1185,7 +1185,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		['chat.editor.fontFamily', 'Use editor font', 'Ash Mono SC', 'Ash Mono SC'],
 		['sessions.backgroundColor', 'Warm', 'Cool', 'cool'],
 		['sessions.reduceMotion', 'System', 'On', 'on'],
-		['sessions.chat.inputLayout', 'Stacked', 'Single line', 'compact'],
+		['sessions.chat.inputLayout', 'Automatic', 'Single line', 'compact'],
 	]) {
 		const picker = window.document.querySelector<HTMLElement>(`[data-settings-item-id="${key}"] [role="combobox"]`)!;
 		assert.equal(picker.textContent, initialLabel);

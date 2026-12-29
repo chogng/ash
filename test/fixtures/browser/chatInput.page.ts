@@ -178,6 +178,9 @@ import { setARIAContainer } from '../../../src/ash/base/browser/ui/aria/aria.js'
 import { IClipboardService } from '../../../src/ash/platform/clipboard/common/clipboardService.js';
 import { BrowserLayoutService, ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
 import '../../../src/ash/sessions/browser/media/style.css';
+import '../../../src/ash/workbench/contrib/sessions/common/theme.js';
+import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from '../../../src/ash/workbench/contrib/sessions/browser/chat/chatPresentation.js';
+import { observeSessionsChatInputLayout, SessionsConfiguration } from '../../../src/ash/workbench/services/sessions/common/configuration.js';
 import '../../../src/ash/workbench/contrib/sessions/browser/chat/media/chatInputCard.css';
 import { ChatDraftProjectPicker, type ChatDraftProjectPickerSource, type ChatDraftProjectPickerState } from '../../../src/ash/sessions/contrib/chat/browser/chatDraftProjectPicker.js';
 import { IProjectService } from '../../../src/ash/platform/projects/common/projectService.js';
@@ -231,6 +234,9 @@ declare global {
 		replaceDraftOnClear(): void;
 		recoveryState(): { pending: boolean; drafts: NonNullable<Parameters<ChatInputPart['restoreDraft']>[0]>[]; };
 		setRunning(running: boolean): void;
+		setHasConversation(value: boolean): void;
+		setLocale(locale: string): void;
+		setInputLayout(value: 'auto' | 'stacked' | 'compact'): Promise<void>;
 		setPendingRequests(messages: { text: string; id: string; revision?: number; status?: 'pending' | 'rejected' | 'paused' | 'delivering'; contextCount?: number; }[], turnId?: string): void;
 		setQueueDefault(value: 'queue' | 'steer'): Promise<void>;
 		queueState(): unknown;
@@ -241,11 +247,12 @@ declare global {
 		finishPaste(): Promise<void>; dropState(): { text: string; pending: boolean; reads: readonly string[]; }; setDropSourceText(text: string): void; releaseDropRead(): void; replaceDropDraft(): void; inputSelection(): { anchor: number; active: number; }; changeTools(): void; setActiveFile(path?: string): void; setActiveDiff(original: string, modified: string, text?: string): void; setChanges(changes: ChatInputState['changes']): void; setChangesScope(scope: 'workspace' | 'conversation'): void; releaseWorkspaceChanges(changes: ChatInputState['changes']): void; workspaceChangesReads(): number; setChangesError(error: string): void; setVisible(visible: boolean): void; inputAccessibility(): string | undefined; contextAccessibility(): { help: string | undefined; content: string | undefined; }; setFooterPhase(phase: ChatInputState['phase'], error?: string): void; setContextUsage(available: boolean, capacity?: number, estimatedTokens?: number): void; setFooterStatus(visible: boolean): void; removeFooterStatus(): void; historyState(): unknown; holdNextHistoryRead(): void; releaseHistorySearch(query: string): void; addHistoryContext(): void; addDeferredContext(content: string): void; addDeferredImageContext(content: string): void; releaseReferencePreview(): void; setHistorySkill(digest: string): void; inputLinkAtCursor(): string | undefined; openInputLink(): Promise<unknown>; setSlashCommands(commands: ChatInputState['slashCommands']): void; refresh(): void; showQuestions(allowCustom?: boolean): void; answerValue(): string | undefined; showModels(): void; openModels(): void; setDescription(description: string | null): void; setModelsAvailable(available: boolean): void; modelState(): unknown; finishModelPreference(success: boolean): void; restoreProviderModels(): void; setImageCapability(capability: 'text' | 'image' | 'unknown'): void; appendToDraft(text: string): void; restoreCapturedDraft(): Promise<string | undefined>; setRetirement(retirement: ModelCatalogEntry['retirement']): void; dispose(): void; releaseFileSearch(index: number): void; releaseGitHubSearch(query: string): void; releaseContextSearch(query: string): void; releaseSymbolSearch(query: string): void; releaseInstructions(): void; changeContextSources(): void; disposeContextTerminal(): void; }; }
 }
 
-const locale = new URLSearchParams(location.search).get('locale');
-if (locale) {
+function setLocale(locale: string): void {
 	const catalog = productLanguagePackCatalogs.find(candidate => candidate.locale === locale)!;
 	setNlsMessages(catalog.locale, catalog.bundles);
 }
+const locale = new URLSearchParams(location.search).get('locale');
+if (locale) setLocale(locale);
 if (new URLSearchParams(location.search).has('resourceMenus')) {
 	await import('../../../src/ash/workbench/contrib/files/browser/fileActions.contribution.js');
 }
@@ -1024,6 +1031,7 @@ const delegate: ChatInputDelegate = {
 	resolveInteraction: async response => { if (response.type === 'approval' || response.type === 'toolResultReview') document.querySelector('output')!.textContent = response.response.decision; else if (response.type === 'permissions' || response.type === 'userInput') document.querySelector('output')!.textContent = JSON.stringify(response.response); },
 };
 const inlineCode = new URLSearchParams(location.search).has('inlineCode');
+const sessionsComposer = agentScreenshot && compact && inlineCode;
 const conversationDrop = new URLSearchParams(location.search).has('conversationDrop');
 if (conversationDrop) {
 	const row = document.createElement('div');
@@ -1056,7 +1064,11 @@ if (inlineCode || new URLSearchParams(location.search).has('screenshotFixture'))
 	resources.add(registerChatScreenshotActions(services.get(IImageEditorService), services.get(ICommandService), () => chatEnabled));
 }
 let inlineEditor: ChatInputEditor | undefined;
-const editorProvider = inlineCode ? { create: (options: Parameters<typeof ChatInputEditors.create>[0]) => inlineEditor = services.createInstance(ChatInputEditor, options) } : ChatInputEditors;
+const editorProvider = inlineCode ? {
+	create: (options: Parameters<typeof ChatInputEditors.create>[0]) => inlineEditor = services.createInstance(ChatInputEditor, sessionsComposer
+		? { ...options, height: SESSIONS_CHAT_INPUT_HEIGHT, expandedMinLines: SESSIONS_CHAT_INPUT_EXPANDED_LINES }
+		: options),
+} : ChatInputEditors;
 const imageEditorFixture = new URLSearchParams(location.search).has('screenshotFixture') ? await startImageEditorFixture(services, resources) : undefined;
 
 const workspaceChanged = resources.add(new Emitter<IWorkspacePickerItem | undefined>());
@@ -1067,6 +1079,7 @@ const inputServices = scopedTools ? resources.add(services.createChild()) : serv
 if (scopedTools) inputServices.registerSingleton(ILanguageModelToolsService, () => createToolsService(true));
 part = resources.add(inputServices.createInstance(ChatInputPart, document.querySelector('main')!, delegate, services.get(IContextMenuService), services.get(IContextViewService), accessibleView, notifications, editorProvider, [], {
 	layout: compact ? 'compact' : undefined,
+	layoutPreference: sessionsComposer ? observeSessionsChatInputLayout(services.get(IConfigurationService)) : undefined,
 	agentWindowControls: agentScreenshot && compact,
 	replyOnly: replyChat || undefined,
 	replySideChat: replyChat || undefined,
@@ -1089,11 +1102,12 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 			},
 		} satisfies ChatDraftProjectPickerSource);
 	} : undefined,
-	agentPicker: cowork ? 'hidden' : 'visible',
-	modelPickerPosition: agentScreenshot && compact && inlineCode ? 'inline' : cowork ? 'trailing' : 'leading',
+	agentPicker: cowork || sessionsComposer ? 'hidden' : 'visible',
+	modelPickerPosition: sessionsComposer ? 'inline' : cowork ? 'trailing' : 'leading',
 	configureModelInMenu: new URLSearchParams(location.search).has('modelMenuConfiguration'),
 	chatModelSlider,
-	renderSecondaryToolbar: !cowork,
+	renderSecondaryToolbar: !cowork && !sessionsComposer,
+	contextUsageInFooter: sessionsComposer && !replyChat,
 	stageImages: new URLSearchParams(location.search).has('stageImages'),
 	workspacePickerDelegate: new URLSearchParams(location.search).has('workspacePicker') ? {
 		getWorkspaces: () => workspaceChoices,
@@ -1104,6 +1118,11 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 		openFolderCommand: 'workbench.action.files.openFolder',
 	} : undefined,
 }));
+if (sessionsComposer) {
+	part.element.classList.add('ash-sessions-chat-input');
+	part.composerForm.classList.add('ash-sessions-chat-input-card', 'floating-card');
+	part.useResponsiveFooter();
+}
 resources.add(services.createInstance(ChatContextContributions));
 resources.add(services.createInstance(ChatReferenceContextContribution));
 if (new URLSearchParams(location.search).has('notices')) {
@@ -1383,6 +1402,9 @@ window.ashChatInputIntegration = {
 	setFooterStatus: visible => footerStatusVisible.set(visible),
 	removeFooterStatus: () => footerStatus?.dispose(),
 	historyState: () => ({ writes: historyWrites, submissions: historySubmissions, reads: historyReads }),
+	setHasConversation: value => part.setHasConversation(value),
+	setLocale,
+	setInputLayout: value => services.get(IConfigurationService).updateValue(SessionsConfiguration.chatInputLayout, value),
 	setRunning: running => { state = { ...state, canInterrupt: running, interaction: undefined }; part.render(state); },
 	setPendingRequests: (messages, turnId) => {
 		const conversation = { sessionId: 'input-session', threadId: 'input-thread' };

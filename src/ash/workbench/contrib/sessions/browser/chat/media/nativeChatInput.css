@@ -18,6 +18,10 @@
 .ash-native-chat
 	> .ash-chat-input-part.ash-sessions-native-chat-input.native-chat-composer.has-conversation {
 	margin-bottom: 0;
+	padding-bottom: var(
+		--ash-sessions-chat-content-bottom,
+		var(--ash-spacing-size120)
+	);
 }
 
 .native-chat-composer

@@ -22,7 +22,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 		const inputLayout = registry.getConfiguration(SessionsConfiguration.chatInputLayout)?.setting;
 		assert.ok(inputLayout?.valueType === 'select');
 		assert.equal(inputLayout.title, 'Chat 输入框布局');
-		assert.deepEqual(inputLayout?.options, [{ value: 'compact', label: '单行' }, { value: 'stacked', label: '分层' }]);
+		assert.deepEqual(inputLayout?.options, [{ value: 'auto', label: '自动' }, { value: 'compact', label: '单行' }, { value: 'stacked', label: '分层' }]);
 		assert.equal(chinese.bundles.ash?.['sessions.settings.title'], '设置');
 		const motion = registry.getConfiguration(SessionsConfiguration.reduceMotion)?.setting;
 		assert.ok(motion?.valueType === 'select');
@@ -216,18 +216,21 @@ test('Agent Window and the IDE share the terminal default location and other ter
 	assert.equal(sessions.getValue(location), 'view');
 });
 
-test('Chat input layout defaults to stacked, persists in the profile and rejects invalid values', async () => {
+test('Chat input layout defaults to automatic and preserves explicit layout preferences', async () => {
 	using files = new TestConfigurationFiles();
 	using configuration = new WorkbenchConfigurationService({ files });
 	const key = SessionsConfiguration.chatInputLayout;
-	assert.equal(configuration.getValue(key), 'stacked');
+	assert.equal(configuration.getValue(key), 'auto');
 	await configuration.updateValue(key, 'compact');
 	using reopened = new WorkbenchConfigurationService({ files });
 	await reopened.reloadConfiguration();
 	assert.equal(reopened.getValue(key), 'compact');
-	await assert.rejects(configuration.updateValue(key, 'wide'), /Choose Single line or Stacked/);
+	await assert.rejects(configuration.updateValue(key, 'wide'), /Choose Automatic, Single line or Stacked/);
 	assert.equal(configuration.getValue(key), 'compact');
-	await configuration.updateValue(key, undefined);
+	await configuration.updateValue(key, 'stacked');
 	await reopened.reloadConfiguration();
 	assert.equal(reopened.getValue(key), 'stacked');
+	await configuration.updateValue(key, undefined);
+	await reopened.reloadConfiguration();
+	assert.equal(reopened.getValue(key), 'auto');
 });

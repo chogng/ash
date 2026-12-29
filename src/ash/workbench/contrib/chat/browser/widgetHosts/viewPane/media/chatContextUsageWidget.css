@@ -1,5 +1,66 @@
 .ash-button.ash-chat-context-usage-button {
+	box-sizing: border-box;
+	min-block-size: var(--ash-toolbar-actionSize);
+	padding: 0;
+	border: 0;
 	gap: 0;
+	color: inherit;
+}
+
+.ash-chat-context-usage-percentage {
+	padding-inline-end: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label2);
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-chat-context-usage-button:not(:hover, :focus)
+	.ash-chat-context-usage-percentage {
+	display: none;
+}
+
+.ash-chat-context-usage-button .ash-progress-bar {
+	appearance: none;
+	box-sizing: border-box;
+	inline-size: var(--ash-spacing-size240);
+	block-size: var(--ash-spacing-size100);
+	margin-inline: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size20);
+	border: 0;
+	border-radius: var(--ash-cornerRadius-circle);
+	background: color-mix(in srgb, var(--ash-foreground) 10%, transparent);
+	color: var(--ash-accent-background);
+}
+
+[data-color-scheme="dark"] .ash-chat-context-usage-button .ash-progress-bar {
+	background: color-mix(in srgb, var(--ash-foreground) 20%, transparent);
+	color: var(--ash-accent-foreground);
+}
+
+.ash-chat-context-usage-button .ash-progress-bar::-webkit-progress-bar {
+	background: transparent;
+}
+
+/* Keep a dot visible for small positive values without inflating the measured usage. */
+.ash-chat-context-usage-button
+	.ash-progress-bar:not([value="0"])::-webkit-progress-value {
+	min-inline-size: var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: currentColor;
+}
+
+.ash-chat-context-usage-button
+	.ash-progress-bar:not([value="0"])::-moz-progress-bar {
+	min-inline-size: var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: currentColor;
+}
+
+:is(.hc-black, .hc-light) .ash-chat-context-usage-button .ash-progress-bar {
+	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+	background: transparent;
+	color: var(--ash-foreground);
 }
 
 .ash-chat-context-usage-hover {
@@ -9,6 +70,9 @@
 .ash-chat-context-usage-ring {
 	inline-size: var(--ash-lxiconFontSize);
 	block-size: var(--ash-lxiconFontSize);
+	margin-inline: calc(
+		(var(--ash-toolbar-actionSize) - var(--ash-lxiconFontSize)) / 2
+	);
 	flex-shrink: 0;
 	fill: none;
 	/* A capacity meter needs a legible arc at icon size. */
@@ -22,8 +86,29 @@
 
 .ash-chat-context-usage-value {
 	stroke: currentColor;
+	stroke-linecap: round;
+}
+
+.ash-chat-context-usage-button.warning
+	:is(.ash-progress-bar, .ash-chat-context-usage-value) {
+	color: var(--ash-warning-foreground);
+}
+
+.ash-chat-context-usage-button.error
+	:is(.ash-progress-bar, .ash-chat-context-usage-value) {
+	color: var(--ash-error-foreground);
 }
 
 .ash-chat-context-usage-value.empty {
 	display: none;
+}
+
+@media (forced-colors: active) {
+	.ash-button.ash-chat-context-usage-button .ash-progress-bar {
+		forced-color-adjust: none;
+		outline: var(--ash-strokeThickness) solid CanvasText;
+		outline-offset: calc(-1 * var(--ash-strokeThickness));
+		background: Canvas;
+		color: Highlight;
+	}
 }

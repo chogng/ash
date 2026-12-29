@@ -3935,8 +3935,72 @@ suite('chatInput browser component', () => {
 		}
 	}
 
+	test('Code context bar preserves the track and fill in forced colors', async () => {
+		const { page } = browserTests;
+		await page.emulateMedia({ forcedColors: 'active' });
+		await page.goto('/chatInput.html?agentScreenshot&compact&inlineCode&theme=light');
+		await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(true, 1000, 125));
+		const bar = page.locator('.ash-chat-context-usage-button progress');
+		await expect(bar).toHaveCSS('outline-style', 'solid');
+		await expect(bar).toHaveCSS('forced-color-adjust', 'none');
+		expect(await bar.evaluate(element => {
+			const style = getComputedStyle(element);
+			return style.color !== style.backgroundColor && style.outlineColor !== style.backgroundColor;
+		})).toBe(true);
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		for (const theme of ['light', 'dark', 'hcLight', 'hcDark']) {
+			test(`Code context bar keeps its compact size and shows the percentage on hover in ${locale} ${theme}`, async function () {
+				const { page } = browserTests;
+				await page.goto(`/chatInput.html?agentScreenshot&compact&inlineCode&locale=${locale}&theme=${theme}`);
+				const footer = page.locator('.ash-chat-input-footer');
+				const meter = footer.locator('.ash-chat-context-usage-button');
+				const bar = meter.locator('progress');
+				await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(true, 1_000_000, 107_200));
+				await expect(meter).toHaveText('');
+				await expect(meter).toHaveAttribute('aria-label', /11%.*107,200.*1,000,000/u);
+				await expect(bar).toHaveJSProperty('value', 0.1072);
+				await expect(bar).toHaveAttribute('aria-hidden', 'true');
+				await expect(meter.locator('svg')).toHaveCount(0);
+				for (const width of [240, 768]) {
+					await page.locator('main').evaluate((element, width) => { element.style.width = `${width}px`; }, width);
+					const bounds = (await footer.boundingBox())!;
+					const button = (await meter.boundingBox())!;
+					const track = (await bar.boundingBox())!;
+					expect(button.x + button.width).toBeCloseTo(bounds.x + bounds.width, 1);
+					expect(button.x).toBeGreaterThanOrEqual(bounds.x);
+					expect([track.width, track.height]).toEqual([24, 10]);
+					expect(track.x + track.width / 2).toBeCloseTo(button.x + button.width / 2, 1);
+					expect(track.y + track.height / 2).toBeCloseTo(button.y + button.height / 2, 1);
+				}
+				await meter.screenshot({ path: browserTests.info.outputPath('context-bar.png') });
+				await meter.hover();
+				const hover = page.getByRole('tooltip').locator('.ash-chat-context-usage-hover');
+				await expect(hover).toHaveText(locale === 'en' ? 'Context 107.2K / 1M (11%)' : '上下文 10.7万 / 100万（11%）');
+				await expect(meter).toHaveText('');
+				await expect(bar).toHaveCSS('padding', '2px');
+				const tip = (await page.getByRole('tooltip').boundingBox())!;
+				const button = (await meter.boundingBox())!;
+				expect(tip.y + tip.height).toBeLessThanOrEqual(button.y);
+				await page.screenshot({
+					path: browserTests.info.outputPath(`context-meter-${locale}-${theme}.png`),
+					clip: { x: tip.x - 12, y: tip.y - 6, width: tip.width + 24, height: button.y + button.height - tip.y + 14 },
+				});
+				await meter.press('Space');
+				const details = page.locator('.ash-chat-context-details');
+				await expect(details).toBeFocused();
+				await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(true, 1000, 905));
+				await expect(meter).toHaveAttribute('aria-label', /91%/u);
+				await expect(meter).toHaveText('');
+				await expect(bar).toHaveJSProperty('value', 0.905);
+				await expect(details.locator('.ash-chat-context-details-summary')).toContainText('91%');
+				await page.keyboard.press('Escape');
+				await expect(meter).toBeFocused();
+				await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(false));
+				await expect(meter).toBeHidden();
+			});
+
 			test(`Context usage hover keeps two lines in ${locale} ${theme}`, async function () {
 				const { page } = browserTests;
 
@@ -3946,12 +4010,12 @@ suite('chatInput browser component', () => {
 				const context = page.locator('.ash-chat-context-usage-button');
 				await context.hover();
 				const hover = page.getByRole('tooltip').locator('.ash-chat-context-usage-hover');
-				for (const known of [true, false]) {
-					if (!known) await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(true));
+				for (const useModelWindow of [false, true]) {
+					if (useModelWindow) await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(true, undefined, 136_000));
 					await expect(hover).toBeVisible();
-					const lines = known
-						? locale === 'en' ? ['Context budget: 25%', 'Estimated input tokens: 200 / 800'] : ['上下文预算：25%', '估算输入 token 数：200 / 800']
-						: locale === 'en' ? ['Estimated context: 200 tokens', 'Context capacity unavailable.'] : ['上下文估算：200 个 token', '容量未知'];
+					const lines = useModelWindow
+						? locale === 'en' ? ['Context budget: 50%', 'Estimated input tokens: 136,000 / 272,000'] : ['上下文预算：50%', '估算输入 token 数：136,000 / 272,000']
+						: locale === 'en' ? ['Context budget: 25%', 'Estimated input tokens: 200 / 800'] : ['上下文预算：25%', '估算输入 token 数：200 / 800'];
 					await expect(hover).toHaveText(lines.join('\n'));
 					await expect(hover).toHaveCSS('white-space', 'pre-line');
 					const linePositions = await hover.evaluate(element => {
@@ -3966,7 +4030,6 @@ suite('chatInput browser component', () => {
 						return { first: first.getBoundingClientRect().top, second: second.getBoundingClientRect().top };
 					});
 					expect(linePositions.second).toBeGreaterThan(linePositions.first);
-					if (!known) await expect(hover).not.toContainText('%');
 				}
 				await context.click();
 				await expect(page.getByRole('tooltip')).toBeHidden();
@@ -4051,10 +4114,9 @@ suite('chatInput browser component', () => {
 				await expect(permissions).toBeVisible();
 				await expect(permissions).toHaveText(locale === 'en' ? 'Manual' : '手动');
 				await expect(context).toBeVisible();
-				await expect(context).toHaveText('');
+				const percentage = context.locator('.ash-chat-context-usage-percentage');
+				await expect(percentage).toBeHidden();
 				await expect(context).toHaveAttribute('aria-label', locale === 'en' ? 'Context budget: 25%, estimated input 200 of 800 tokens' : '上下文预算：25%，估算输入 200 / 800 个 token');
-				await context.hover();
-				await expect(context).toHaveAttribute('title', locale === 'en' ? 'Context budget: 25%\nEstimated input tokens: 200 / 800' : '上下文预算：25%\n估算输入 token 数：200 / 800');
 				const ring = context.locator('svg');
 				// Desktop can load the shared button rules after the widget's styles.
 				await page.addStyleTag({ content: readFileSync('src/ash/base/browser/ui/button/button.css', 'utf8') });
@@ -4063,6 +4125,12 @@ suite('chatInput browser component', () => {
 				expect([ringBounds!.width, ringBounds!.height]).toEqual([16, 16]);
 				expect(ringBounds!.x + ringBounds!.width / 2).toBeCloseTo(buttonBounds.x + buttonBounds.width / 2, 5);
 				expect(ringBounds!.y + ringBounds!.height / 2).toBeCloseTo(buttonBounds.y + buttonBounds.height / 2, 5);
+				await context.hover();
+				await expect(context).toHaveAttribute('title', locale === 'en' ? 'Context budget: 25%\nEstimated input tokens: 200 / 800' : '上下文预算：25%\n估算输入 token 数：200 / 800');
+				await expect(percentage).toBeVisible();
+				await expect(percentage).toHaveText('25%');
+				const expanded = (await context.boundingBox())!;
+				expect(expanded.x + expanded.width).toBeCloseTo(buttonBounds.x + buttonBounds.width, 5);
 				expect(await context.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
 				expect(await ring.locator('.ash-chat-context-usage-track').evaluate(element => getComputedStyle(element).stroke)).not.toBe('none');
 
@@ -4208,21 +4276,18 @@ suite('chatInput browser component', () => {
 				await expect(details).toBeVisible();
 				await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(false));
 				await expect(details).toHaveCount(0);
-				await expect(context).toHaveCount(0);
+				await expect(context).toBeHidden();
+				await page.evaluate(() => window.ashChatInputIntegration.setModelsAvailable(false));
 				await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(true));
-				await expect(context).toHaveAttribute('aria-label', locale === 'en' ? 'Context usage: 200 tokens, capacity unavailable' : '上下文用量：200 个 token，容量未知');
-				await expect(ring.locator('.ash-chat-context-usage-track')).toHaveCSS('stroke-dasharray', 'none');
-				await expect(ring.locator('.ash-chat-context-usage-value')).toHaveAttribute('stroke-dasharray', '0 100');
-				await expect(ring.locator('.ash-chat-context-usage-value')).toBeHidden();
-				await expect(context).toHaveAttribute('title', locale === 'en' ? 'Estimated context: 200 tokens\nContext capacity unavailable.' : '上下文估算：200 个 token\n容量未知');
-				await expect(context).not.toHaveAttribute('aria-label', /%/);
+				await expect(context).toBeHidden();
+				await page.evaluate(() => window.ashChatInputIntegration.setModelsAvailable(true));
+				await expect(context).toBeVisible();
+				await expect(context).toHaveAttribute('aria-label', /272,000/);
 				await context.click();
 				await expect(details).toBeVisible();
-				await expect(details.locator('.ash-chat-context-details-summary')).toHaveText(locale === 'en' ? '200 tokens · Capacity unavailable' : '200 个 token · 容量未知');
-				await expect(details).not.toContainText('%');
-				await expect(details.getByRole('columnheader')).toHaveCount(2);
-				await expect(details.locator('.ash-chat-context-details-bar').locator('span')).toHaveCount(0);
-				await expect(details.getByRole('rowheader', { name: locale === 'en' ? 'Remaining input budget' : '剩余输入预算' })).toHaveCount(0);
+				await expect(details.locator('.ash-chat-context-details-summary')).toContainText('200 / 272,000');
+				await expect(details.getByRole('columnheader')).toHaveCount(3);
+				await expect(details.getByRole('rowheader', { name: locale === 'en' ? 'Remaining input budget' : '剩余输入预算' })).toBeVisible();
 				await page.keyboard.press('Escape');
 				await context.focus();
 				const retainedButton = await context.elementHandle();
@@ -4253,7 +4318,7 @@ suite('chatInput browser component', () => {
 				await expect(context).toHaveAttribute('aria-label', /0%/);
 				await expect(ring.locator('.ash-chat-context-usage-value')).toBeHidden();
 				await page.evaluate(() => window.ashChatInputIntegration.setContextUsage(true, 1000, 1500));
-				await expect(context).toHaveAttribute('aria-label', /150%/);
+				await expect(context).toHaveAttribute('aria-label', /100%.*1,500.*1,000/);
 				await expect(ring.locator('.ash-chat-context-usage-value')).toHaveAttribute('stroke-dasharray', '100 0');
 				expect(await context.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
 

@@ -1,5 +1,5 @@
 import { observeGreetingName } from '../../common/profile.js';
-import { observeSessionsChatInputExpanded } from '../../../../services/sessions/common/configuration.js';
+import { observeSessionsChatInputLayout } from '../../../../services/sessions/common/configuration.js';
 import type { ActionViewItemProvider } from '../../../../../base/browser/ui/actionbar/actionbar.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { setAriaAttribute, status as announceStatus } from '../../../../../base/browser/ui/aria/aria.js';
@@ -76,6 +76,7 @@ export class ReplyChatInputFactory {
 				return Object.assign(toDisposable(() => { creation?.dispose(); draftPicker?.dispose(); }), { actionViewItemProvider });
 			},
 			get inputLabel() { return options.inputLabel; },
+			get followUpPlaceholder() { return options.placeholder; },
 			accessibilityHelp: options.accessibilityHelp,
 		});
 		creation?.bind(input);
@@ -147,7 +148,6 @@ export class ReplyChatInputFactory {
 		const update = () => {
 			const hasConversation = submitted || model.items.length > 0;
 			setAriaAttribute(parent, 'busy', model.inputState.phase === 'loading');
-			parent.classList.toggle('has-conversation', hasConversation);
 			if (heading.hidden !== hasConversation) heading.hidden = hasConversation;
 			tips.update();
 		};
@@ -162,8 +162,8 @@ export class ReplyChatInputFactory {
 	}
 
 	private createInput(container: HTMLElement, delegate: ChatInputDelegate, placeholder: () => string,
-		options: Omit<ChatInputPartOptions, 'layout' | 'alwaysExpanded' | 'agentPicker' | 'modelPickerPosition' | 'renderSecondaryToolbar' | 'draftStorage'>): ChatInputPart {
-		return this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
+		options: Omit<ChatInputPartOptions, 'layout' | 'layoutPreference' | 'agentPicker' | 'modelPickerPosition' | 'renderSecondaryToolbar' | 'draftStorage'>): ChatInputPart {
+		const input = this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
 			create: (editorOptions: ChatInputEditorOptions) => this.instantiation.createInstance(ChatInputEditor, {
 				...editorOptions,
 				get placeholder() { return placeholder(); },
@@ -177,9 +177,11 @@ export class ReplyChatInputFactory {
 			layout: 'compact',
 			modelPickerPosition: 'inline',
 			agentWindowControls: true,
-			alwaysExpanded: observeSessionsChatInputExpanded(this.configuration),
+			layoutPreference: observeSessionsChatInputLayout(this.configuration),
 			agentPicker: 'hidden', renderSecondaryToolbar: false, draftStorage: 'host',
 		});
+		input.useResponsiveFooter();
+		return input;
 	}
 
 	private bindDraft(input: ChatInputPart, model: IChatWidgetModel, key: (identity: string) => string): void {

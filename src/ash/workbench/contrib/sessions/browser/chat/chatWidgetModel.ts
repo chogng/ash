@@ -11,6 +11,7 @@ import { SessionsRunCodeReviewCommandId } from '../../../../services/sessions/co
 import { ChatInteractivity, isInlineFollowUp } from '../../../../services/sessions/common/session.js';
 import { findLast, findLastIdx } from '../../../../../base/common/arraysFind.js';
 import { equals } from '../../../../../base/common/arrays.js';
+import { structuralEquals } from '../../../../../base/common/equals.js';
 import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, isTaskSlashCommand } from '../../../../services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../../chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../../../services/chat/common/advisor.js';
@@ -1786,9 +1787,7 @@ export class ChatWidgetModel extends Disposable {
 		}
 		this.olderHistoryRequest = undefined;
 		this.olderHistoryError = undefined;
-		this.contextUsage = undefined;
-		this.contextUsageRequest++;
-		this.refreshContextUsage.cancel();
+		this.resetContextUsage(sameThread);
 		this.transcriptRevision = 0;
 		this.changesListener.clear();
 		this.threadChanges = undefined;
@@ -1826,7 +1825,6 @@ export class ChatWidgetModel extends Disposable {
 			if (this.isDisposed || generation !== this.generation) return;
 			const snapshot = this.acceptThreadSnapshot(result, request);
 			const currentThread = this.thread;
-			this.refreshContextUsage.schedule();
 			for (const update of result.updates) {
 				if (update.durableSequence > (currentThread?.sequence ?? this.durableSequence)) {
 					this.acceptUpdate(update);
@@ -1866,6 +1864,7 @@ export class ChatWidgetModel extends Disposable {
 		if (update.update.event.type === 'threadHistoryMoved') {
 			void this.historyRedo.refresh(update.sessionId, update.threadId);
 			// Retire the old checkpoint synchronously, before the replacement snapshot arrives.
+			this.resetContextUsage();
 			this.summaryRequest++;
 			this.threadChanges = undefined;
 			this.threadChangesError = undefined;
@@ -1885,6 +1884,12 @@ export class ChatWidgetModel extends Disposable {
 		]);
 	}
 
+	private resetContextUsage(keepLast = false): void {
+		if (!keepLast) this.contextUsage = undefined;
+		this.contextUsageRequest++;
+		this.refreshContextUsage.cancel();
+	}
+
 	private async loadContextUsage(threadGeneration: number): Promise<void> {
 		const active = this.activeSession;
 		if (!active) return;
@@ -1892,13 +1897,13 @@ export class ChatWidgetModel extends Disposable {
 		try {
 			const usage = await this.chatService.readContextUsage(active.session.sessionId, active.threadId);
 			if (this.isDisposed || threadGeneration !== this.generation || request !== this.contextUsageRequest) return;
+			// Core can estimate the prompt before the model responds. Keep the last
+			// measured context until the current request has usage of its own.
+			if (usage.latestRequestTokens === undefined || structuralEquals(usage, this.contextUsage)) return;
 			this.contextUsage = usage;
 			this._onDidChange.fire();
 		} catch {
-			if (this.isDisposed || threadGeneration !== this.generation || request !== this.contextUsageRequest) return;
-			// An unavailable estimate must not leave a previous thread's capacity visible.
-			this.contextUsage = undefined;
-			this._onDidChange.fire();
+			// A transient inspection failure does not invalidate this thread's last measurement.
 		}
 	}
 
@@ -2065,7 +2070,6 @@ export class ChatWidgetModel extends Disposable {
 			) return;
 			const snapshot = this.acceptThreadSnapshot(result, request, { refresh: true, replaceHistory });
 			if (!snapshot.thread) { if (snapshot.transcript) this._onDidChange.fire(); return; }
-			this.refreshContextUsage.schedule();
 			this._error = undefined;
 			this._historyStatus.set(undefined);
 			this._state = 'ready';
@@ -2129,6 +2133,8 @@ export class ChatWidgetModel extends Disposable {
 				writePendingTaskCommand(this.storage, this.selection.active, undefined);
 			}
 			this._thread = { ...result.thread, turns };
+			if (!turns.length || replaceHistory) this.resetContextUsage();
+			if (turns.length) this.refreshContextUsage.schedule();
 			this.refreshModelAvailability();
 			if (!prefix.length) this.historyBoundary = result.history;
 			this.durableSequence = Math.max(this.durableSequence, result.thread.sequence);

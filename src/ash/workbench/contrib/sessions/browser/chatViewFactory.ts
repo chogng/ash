@@ -34,7 +34,7 @@ import { IBrowserViewWorkbenchService } from '../../browserView/common/browserVi
 import { IAgentWindowService } from '../../../services/sessions/common/agentWindowService.js';
 import { openChatBrowserTab } from './chat/chatBrowserTab.js';
 import { URI } from '../../../../base/common/uri.js';
-import { CHAT_HISTORY_VIRTUALIZE_FROM } from './chat/chatPresentation.js';
+import { CHAT_HISTORY_VIRTUALIZE_FROM, getSessionsChatInputLayoutHelp } from './chat/chatPresentation.js';
 
 export interface ICompactChatModel extends IChatWidgetModel, ChatCreationModel {
 	newChat(): void;
@@ -161,7 +161,7 @@ class CompactChatWidgetFactory {
 							persistentDraftScope: options.persistentDraftScope,
 							createDraftPicker: createDraftPicker && (hosts => createDraftPicker(instantiation, hosts, shown, model)),
 							creationModel: options.textOnly ? undefined : model,
-							accessibilityHelp: options.textOnly ? getChatPromptStartersHelp : () => `${getChatPromptStartersHelp()}\n${getChatCreationHelp()}`,
+							accessibilityHelp: () => [getSessionsChatInputLayoutHelp(), getChatPromptStartersHelp(), !options.textOnly && getChatCreationHelp()].filter(Boolean).join('\n'),
 						});
 						input.element.classList.add('chat-composer');
 						return input;

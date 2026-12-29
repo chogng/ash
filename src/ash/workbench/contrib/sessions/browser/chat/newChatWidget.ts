@@ -241,7 +241,6 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		this.conversationPresent = hasConversation;
 		if (this.environmentSetup) this.environmentSetup.hidden = !this.codePresentation.get() || hasConversation || !this.model.untitledSessionId || this.model.inputState.aiDisabled === true;
 		this.input.element.setAttribute('aria-busy', String(this.model.inputState.phase === 'loading'));
-		this.input.element.classList.toggle('has-conversation', hasConversation);
 		this.tips.update();
 	}
 

@@ -5,7 +5,13 @@ import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
-import { getContextInputBudget, type ChatContextUsage } from '../../../../../services/chat/common/chatService.js';
+import type { ChatContextUsage } from '../../../../../services/chat/common/chatService.js';
+
+export interface IChatContextUsageData {
+	readonly usage: ChatContextUsage;
+	readonly capacity: number;
+	readonly percentage: number;
+}
 
 /** Renders the context breakdown; the usage widget owns its floating presentation. */
 export class ChatContextUsageDetails extends Disposable {
@@ -40,10 +46,9 @@ export class ChatContextUsageDetails extends Disposable {
 		this._register(toDisposable(() => root.remove()));
 	}
 
-	update(usage: ChatContextUsage): void {
+	update({ usage, capacity, percentage }: IChatContextUsageData): void {
 		const body = this.body;
 		const document = body.ownerDocument;
-		const capacity = getContextInputBudget(usage);
 		const categoryLabels = {
 			systemPrompt: localize('chat.input.context.systemPrompt', 'System prompt'),
 			systemTools: localize('chat.input.context.systemTools', 'Tools'),
@@ -54,27 +59,26 @@ export class ChatContextUsageDetails extends Disposable {
 		body.replaceChildren();
 		const summary = h(document, 'p');
 		summary.className = 'ash-chat-context-details-summary';
-		summary.textContent = capacity !== undefined
-			? localize('chat.input.contextSummary', 'Estimated input: {0} / {1} tokens · {2}%', usage.estimatedTokens.toLocaleString(), capacity.toLocaleString(), Math.round(usage.estimatedTokens / capacity * 100))
-			: localize('chat.input.contextSummaryUnknown', '{0} tokens · Capacity unavailable', usage.estimatedTokens.toLocaleString());
+		summary.textContent = localize('chat.input.contextSummary', 'Estimated input: {0} / {1} tokens · {2}%', usage.estimatedTokens.toLocaleString(), capacity.toLocaleString(), Math.round(percentage));
 		const bar = h(document, 'div');
 		bar.className = 'ash-chat-context-details-bar';
 		bar.setAttribute('aria-hidden', 'true');
-		if (capacity !== undefined) {
-			for (const { category, tokens } of usage.categories) {
-				const segment = h(document, 'span');
-				segment.className = 'ash-chat-context-category';
-				segment.dataset.category = category;
-				segment.style.width = `${Math.min(100, tokens / capacity * 100)}%`;
-				bar.append(segment);
-			}
+		for (const { category, tokens } of usage.categories) {
+			const segment = h(document, 'span');
+			segment.className = 'ash-chat-context-category';
+			segment.dataset.category = category;
+			segment.style.width = `${Math.min(100, tokens / capacity * 100)}%`;
+			bar.append(segment);
 		}
 		const table = h(document, 'table');
 		table.className = 'ash-chat-context-details-table';
 		table.setAttribute('aria-label', localize('chat.input.contextBreakdown', 'Context breakdown'));
 		const tableHead = table.createTHead().insertRow();
-		const headings = [localize('chat.input.contextCategoryHeading', 'Category'), localize('chat.input.contextTokensHeading', 'Tokens')];
-		if (capacity !== undefined) headings.push(localize('chat.input.contextShareHeading', 'Input budget share'));
+		const headings = [
+			localize('chat.input.contextCategoryHeading', 'Category'),
+			localize('chat.input.contextTokensHeading', 'Tokens'),
+			localize('chat.input.contextShareHeading', 'Input budget share'),
+		];
 		for (const label of headings) {
 			const heading = h(document, 'th');
 			heading.scope = 'col';
@@ -93,10 +97,10 @@ export class ChatContextUsageDetails extends Disposable {
 			heading.append(marker, document.createTextNode(label));
 			row.append(heading);
 			row.insertCell().textContent = tokens.toLocaleString();
-			if (capacity !== undefined) row.insertCell().textContent = `${(tokens / capacity * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+			row.insertCell().textContent = `${(tokens / capacity * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
 		};
 		for (const { category, tokens } of usage.categories) appendRow(categoryLabels[category], tokens, category);
-		if (capacity !== undefined) appendRow(localize('chat.input.contextRemaining', 'Remaining input budget'), Math.max(0, capacity - usage.estimatedTokens));
+		appendRow(localize('chat.input.contextRemaining', 'Remaining input budget'), Math.max(0, capacity - usage.estimatedTokens));
 		body.append(summary, bar, table);
 	}
 }

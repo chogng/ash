@@ -12,7 +12,7 @@ export const SESSIONS_CHAT_INPUT_HEIGHT = Object.freeze({ minimum: 0, maximum: 2
 export const SESSIONS_CHAT_INPUT_EXPANDED_LINES = 2;
 
 export function getSessionsChatInputLayoutHelp(): string {
-	return localize('sessions.chat.inputLayout.help', 'Chat and Code start with two lines for text and controls below. In Settings under Appearance, choose Single line to put the controls beside short drafts. Use Chat content width to resize messages and the input box together.');
+	return localize('sessions.chat.inputLayout.help', 'By default, Chat and Code start with two lines. After the first message, the controls move below the text if the placeholder or reply cannot fit beside them. The model picker moves below the input on the right. In Settings under Appearance, choose the input layout and chat content width.');
 }
 
 export function getChatAttachmentHelp(): string {

@@ -3,7 +3,7 @@
 	grid-template-columns: max-content minmax(0, 1fr) max-content;
 	grid-template-areas: "attachments editor actions";
 	align-items: center;
-	row-gap: var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size80);
 }
 
 .ash-chat-input-adaptive.model-picker-inline {
@@ -44,25 +44,39 @@
 	grid-area: editor;
 }
 
+.ash-chat-input-placeholder-probe {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	box-sizing: border-box;
+	width: max-content;
+	min-width: 96px;
+	height: 0;
+	padding-inline: var(--ash-spacing-size160);
+	overflow: hidden;
+	white-space: nowrap;
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.ash-chat-input-placeholder-probe::before {
+	content: attr(data-placeholder);
+}
+
 .ash-chat-input-adaptive.expanded > .ash-chat-input-editor-host {
 	box-sizing: border-box;
 	padding-left: var(--ash-spacing-size20);
 }
 
-.ash-chat-input-adaptive > .ash-chat-input-inline-toolbar {
+.ash-chat-input-container.ash-chat-input-adaptive
+	> .ash-chat-input-inline-toolbar {
 	grid-area: actions;
 	width: auto;
-	margin-block-start: 0;
-	margin-inline-start: var(--ash-spacing-size80);
+	/* The grid owns both gaps, including between adjacent toolbars. */
+	margin: 0;
 }
 
-.ash-chat-input-adaptive > .ash-chat-input-attachment-toolbar {
+.ash-chat-input-container.ash-chat-input-adaptive
+	> .ash-chat-input-attachment-toolbar {
 	grid-area: attachments;
-	margin-inline-start: 0;
-	margin-inline-end: var(--ash-spacing-size80);
-}
-
-.ash-chat-input-adaptive.expanded
-	> :is(.ash-chat-input-inline-toolbar, .ash-chat-input-attachment-toolbar) {
-	margin-inline: 0;
 }

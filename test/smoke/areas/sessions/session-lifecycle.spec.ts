@@ -170,6 +170,7 @@ for (const locale of ['en', 'zh-CN']) {
 		}
 		const copy = locale === 'zh-CN' ? { code: 'Code', picker: '选择聊天模型', auto: '自动' } : { code: 'Code', picker: 'Choose a chat model', auto: 'Auto' };
 		const invokedModels: string[] = [];
+		const { promise: firstReply, resolve: releaseReply } = Promise.withResolvers<void>();
 		const modelServer = createServer(async (request, response) => {
 			if (request.method === 'GET') {
 				response.writeHead(200, { 'content-type': 'application/json' });
@@ -180,6 +181,7 @@ for (const locale of ['en', 'zh-CN']) {
 			for await (const chunk of request) chunks.push(Buffer.from(chunk));
 			const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string; };
 			invokedModels.push(body.model);
+			await firstReply;
 			response.writeHead(200, { 'content-type': 'text/event-stream' });
 			response.end('data: {"id":"lifecycle-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Isolated lifecycle answer"},"finish_reason":null}]}\n\ndata: {"id":"lifecycle-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
 		});
@@ -226,8 +228,16 @@ for (const locale of ['en', 'zh-CN']) {
 				await expect.poll(() => chooser.getAttribute('aria-label')).toContain(testWorkspace.directory);
 			}
 			const active = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+			const card = active().locator('.ash-chat-input-container');
+			const footer = active().locator('.ash-chat-input-footer');
+			const meter = footer.locator('.ash-chat-context-usage-button');
+			const modelPicker = footer.locator('.ash-chat-input-model-action');
 			const editor = new Editor(active());
 			await editor.waitForEditorFocus();
+			await expect(card).toHaveClass(/\bexpanded\b/u);
+			await expect(card.locator('.ash-chat-input-model-action')).toBeVisible();
+			await expect(meter).toBeHidden();
+			await active().locator('.ash-sessions-chat-input').screenshot({ path: testInfo.outputPath('context-draft.png') });
 			await editor.waitForTypeInEditor('Return the isolated lifecycle answer without using tools.');
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: copy.picker, exact: true });
@@ -248,13 +258,46 @@ for (const locale of ['en', 'zh-CN']) {
 			const root = created.threads[0]!;
 			expect(root.parentThreadId).toBeFalsy();
 			await expect(active()).toHaveAttribute('data-thread-id', root.threadId);
+			await expect.poll(() => invokedModels.length).toBeGreaterThan(0);
+			await expect(meter).toBeHidden();
+			await expect(card).not.toHaveClass(/\bexpanded\b/u);
+			await expect(modelPicker).toBeVisible();
+			await expect(card.locator('.ash-chat-input-model-action')).toHaveCount(0);
+			releaseReply();
 			await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: created.sessionId, threadId: root.threadId })).thread.turns.at(-1)?.status).toBe('completed');
-			expect(invokedModels.length).toBeGreaterThan(0);
 			expect(invokedModels.every(invoked => invoked === model.model)).toBe(true);
 			await expect(active()).toContainText('Isolated lifecycle answer');
+			await expect(meter).toBeVisible();
+			await expect(meter).toHaveText('');
+			await expect(meter).toHaveAttribute('aria-label', /\d+%/u);
+			const bar = meter.locator('progress');
+			await expect(bar).toBeVisible();
+			expect(await bar.evaluate((node: HTMLProgressElement) => node.value)).toBeGreaterThan(0);
+			const bounds = (await bar.boundingBox())!;
+			expect([bounds.width, bounds.height]).toEqual([24, 10]);
+			const pickerBounds = (await modelPicker.boundingBox())!;
+			expect(pickerBounds.x + pickerBounds.width).toBeLessThanOrEqual(bounds.x);
+			expect(pickerBounds.y + pickerBounds.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
+			if (target.kind === 'browser') {
+				// The workspace-scoped test host can deny project listing. Its notification covers the footer.
+				const notices = page.locator('.ash-notification-host [data-notification-id]').filter({ hasText: /Could not load projects\.|无法加载项目。/u });
+				for (const notice of (await notices.all()).reverse()) await notice.locator('.ash-notification-close').click();
+			}
+			await active().locator('.ash-sessions-chat-input').screenshot({ path: testInfo.outputPath('context-measured.png') });
+			await meter.hover();
+			const hover = page.getByRole('tooltip').locator('.ash-chat-context-usage-hover');
+			await expect(hover).toHaveText(locale === 'en' ? /^Context .+ \/ .+ \(\d+%\)$/u : /^上下文 .+ \/ .+（\d+%）$/u);
+			await page.screenshot({ path: testInfo.outputPath('context-hover.png') });
+			await meter.press('Enter');
+			await expect(page.locator('.ash-chat-context-details')).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(meter).toBeFocused();
 
 			await page.locator('[data-action-id="sessions.newSession"] button').click();
 			await expect(active()).toHaveAttribute('data-untitled-session-id', /.+/u);
+			await expect(meter).toBeHidden();
+			await expect(card).toHaveClass(/\bexpanded\b/u);
+			await expect(card.locator('.ash-chat-input-model-action')).toBeVisible();
 			const draftId = await active().getAttribute('data-untitled-session-id');
 			const draftEditor = new Editor(active());
 			await draftEditor.waitForEditorFocus();
@@ -288,6 +331,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await writeFile(testInfo.outputPath('lifecycle-evidence.json'), JSON.stringify({ locale, created: persisted, restored, stopped: await readCatalog(), invokedModels, restoredDraftId: draftId }, null, 2));
 			await page.screenshot({ path: testInfo.outputPath('restored-lifecycle.png') });
 		} finally {
+			releaseReply();
 			try { await connection?.close(); }
 			finally {
 				modelServer.closeAllConnections();
