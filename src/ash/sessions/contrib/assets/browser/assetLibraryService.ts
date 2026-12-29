@@ -8,7 +8,7 @@ import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
-import { requireFolder, validateFolderName, type LibraryFolder } from '../../library/common/libraryFolders.js';
+import { requireFolder, validateFolderName, type LibraryFolder } from '../../library/browser/library.js';
 
 export interface AssetOrigin {
 	readonly sessionId: IActiveSessionThread['session']['sessionId'];

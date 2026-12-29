@@ -9,8 +9,8 @@ import { IAccessibilityService } from '../../../../platform/accessibility/common
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { newFolderLabel, promptFolderName } from '../../library/browser/libraryFolders.js';
-import { requireFolder, validateFolderName, type LibraryFolder } from '../../library/common/libraryFolders.js';
+import { requireFolder, validateFolderName, type LibraryFolder } from '../../library/browser/library.js';
+import { newFolderLabel, promptFolderName } from '../../library/browser/libraryActions.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 
 export const artifactFoldersKey = 'sessions.artifacts.folders';

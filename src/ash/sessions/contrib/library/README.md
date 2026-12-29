@@ -1,13 +1,15 @@
 # Library
 
-[资源库入口](browser/library.contribution.ts) 注册 [LibraryEditor](browser/libraryEditor.ts) 和[资源库命令及菜单](browser/libraryActions.ts)。资源库沿用原有命令和导航地址，保留侧栏排序和历史记录。
+The [Library contribution](browser/library.contribution.ts) registers [LibraryEditor](browser/libraryEditor.ts), [commands and menus](browser/libraryActions.ts). Stable command IDs and navigation addresses preserve sidebar order and history.
 
-各功能通过 [librarySectionRegistry](browser/library.ts) 注册标签、顺序和分区组件创建方法。资源库首次打开时选中标记为 `isDefault` 的分区，未指定时选中第一个标签。编辑器在首次选中标签时提供搜索区、操作区、内容区和滚动容器。切换时保留分区组件实例，通知组件暂停或恢复可见区域的工作。键盘帮助和焦点由当前分区组件提供。
+Each feature registers a tab, order and widget factory with the [section registry](browser/library.ts). The editor opens the default section or the first tab. On first activation, it gives the section a search area, toolbar, content area and scroll container. Switching tabs keeps widgets mounted and notifies them of visibility changes. The active section handles focus and keyboard help.
 
-作品和素材在同一窗口内共用网格或列表布局。两个分区使用相同的[工具栏和条目控件](browser/libraryWidgets.ts)，各自提供筛选条件、预览和操作。切换布局时保留已挂载的条目。聊天始终使用列表。
+Assets and Artifacts share a grid or list layout within a window. Switching layouts preserves mounted items. Each section provides its own filters, previews and item actions.
 
-- [Assets](../assets/browser/assetsWidget.ts) 管理素材搜索、筛选、导入、编辑和素材集。
-- [Artifacts](../artifact/browser/artifactsWidget.ts) 管理作品目录、新建入口、文件夹、排序、预览和返回焦点。
-- [Chats](../chat/browser/chatsWidget.ts) 管理聊天搜索、新建聊天和列表加载。
+Library provides the [folder contract and validation rules](browser/library.ts), [commands and name prompt](browser/libraryActions.ts) and [toolbar, item and folder controls](browser/libraryWidgets.ts). Assets and Artifacts each check folder names against their own catalog at write time and manage membership and storage independently.
+
+- [Assets](../assets/browser/assetsWidget.ts) manages asset search, filters, import, editing and folders.
+- [Artifacts](../artifact/browser/artifactsWidget.ts) manages the catalog, creation shortcuts, folders, sorting, previews and focus restoration.
+- [Chats](../chat/browser/chatsWidget.ts) handles search, chat creation and list loading. This section always uses a list.
 
 [Knowledge](../learning/browser/learningWidget.ts) is available on hosts that expose Learning. See [Learning in Ash](../../../../../docs/learning.md) for project selection, page revisions, permissions and Skill review.

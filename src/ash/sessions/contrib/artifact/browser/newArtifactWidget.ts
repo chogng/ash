@@ -16,8 +16,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { createLibraryMenuButton } from '../../library/browser/libraryWidgets.js';
-import type { LibraryFolders } from '../../library/browser/libraryFolders.js';
+import { createLibraryMenuButton, type LibraryFolders } from '../../library/browser/libraryWidgets.js';
 import './newArtifactWidget.css';
 
 const creationCardIcons: typeof creationIcons = {

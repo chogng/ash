@@ -18,8 +18,7 @@ import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaul
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
-import { emptyFolderLabel } from '../../library/browser/libraryFolders.js';
-import { createLibraryMenuButton, createLibraryMessage, LibraryItem, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
+import { createLibraryMenuButton, createLibraryMessage, emptyFolderLabel, LibraryItem, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import { AssetFolderToolbar } from './assetFolderToolbar.js';
 import { openLibraryAsset } from './assetEditor.js';
 import { renderAssetForm } from './assetForm.js';

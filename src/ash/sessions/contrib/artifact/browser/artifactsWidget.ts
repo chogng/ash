@@ -22,11 +22,9 @@ import { NewArtifactWidget } from './newArtifactWidget.js';
 import type { ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
+import type { ILibrarySectionHost, ILibrarySectionWidget, LibraryFolder, LibraryFolderProvider } from '../../library/browser/library.js';
 import { registerLibraryToolbarActions } from '../../library/browser/libraryActions.js';
-import { emptyFolderLabel, folderLabel, LibraryFolders, type LibraryFolderProvider } from '../../library/browser/libraryFolders.js';
-import type { LibraryFolder } from '../../library/common/libraryFolders.js';
-import { createLibraryMessage, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
+import { createLibraryMessage, emptyFolderLabel, folderLabel, LibraryFolders, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import './artifactsWidget.css';
 
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');

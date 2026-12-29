@@ -2,7 +2,7 @@
 
 [Assets](browser/assets.contribution.ts) 注册[本地素材存储](browser/assetLibraryService.ts)、[轮次素材上下文](browser/artifactAssetContextService.ts)、[素材操作](browser/assetsActions.ts)和[筛选与布局操作](browser/assetsViewActions.ts)。
 
-[资源库素材分区](browser/assetsWidget.ts)和[编辑器素材选择器](browser/assetPickerWidget.ts)各自独立承载所在宿主的界面与交互，共用[本地素材存储](browser/assetLibraryService.ts)的纯查询逻辑。素材分区接入资源库的搜索框、工具栏和[素材集工具栏](browser/assetCollectionToolbar.ts)。选择器负责将选中的素材交给当前编辑器。
+The [Library section](browser/assetsWidget.ts) and [editor picker](browser/assetPickerWidget.ts) share queries from the [asset store](browser/assetLibraryService.ts). The section hosts Library search, filters and the [asset folder toolbar](browser/assetFolderToolbar.ts). The picker sends selected assets to the current editor independently of the section.
 
 [引用解析](browser/assetReferences.ts)处理 `@` 提及语法与重名消歧，[工具搜索适配器](browser/artifactAssetSearch.ts)负责 `search_artifact_assets` 的查询分页、文本分片和缩略图编码。
 

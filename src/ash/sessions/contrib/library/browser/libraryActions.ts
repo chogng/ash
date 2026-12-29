@@ -5,6 +5,7 @@ import { Action2, MenusRegistry, registerAction2, type MenuId } from '../../../.
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -20,6 +21,34 @@ export const libraryLayoutCommands = {
 
 export type LibraryToolbarContext = Record<LibraryLayout | 'filter', () => void>;
 export type LibraryFolderActions = Record<'rename' | 'delete', () => Promise<void>>;
+
+export const newFolderLabel = localize('sessions.library.newFolder', 'New folder');
+
+/** Move to can submit a search term directly. Invalid names stay editable in the same form. */
+export async function promptFolderName<T>(
+	dialogs: IDialogService, submit: (name: string) => T | Promise<T>,
+	options: { rename?: string; query?: string; disposed?: () => boolean; } = {},
+): Promise<T | undefined> {
+	const rename = options.rename !== undefined;
+	let value = options.rename ?? options.query ?? '';
+	let detail: string | undefined;
+	while (!options.disposed?.()) {
+		if (!options.query || detail) {
+			const result = await dialogs.input({
+				message: rename ? localize('sessions.library.renameFolderTitle', 'Rename folder') : newFolderLabel,
+				detail, inputs: [{ placeholder: localize('sessions.library.folderName', 'Folder name'), value }],
+				primaryButton: rename ? localize('sessions.library.save', 'Save') : localize('sessions.library.create', 'Create'),
+			});
+			if (!result.confirmed || options.disposed?.()) return;
+			value = result.values?.[0]?.trim() ?? '';
+		}
+		try {
+			return await submit(value);
+		} catch (error) {
+			detail = error instanceof Error ? error.message : String(error);
+		}
+	}
+}
 
 function registerToolbarCommand(id: string, key: keyof LibraryToolbarContext): void {
 	CommandsRegistry.register(id, (_accessor, target) => {

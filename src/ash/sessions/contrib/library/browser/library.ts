@@ -1,5 +1,6 @@
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { ISettableObservable } from '../../../../base/common/observable.js';
+import { localize } from '../../../../nls.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { libraryActivityContext, showLibraryCommand } from '../common/library.js';
@@ -11,6 +12,41 @@ export const libraryEditorEntry = {
 	agentWindowMode: 'chat', activityContext: libraryActivityContext, content: 'editor',
 	restoreCommand: showLibraryCommand, focus: 'editor',
 } as const;
+
+export interface LibraryFolder {
+	readonly id: string;
+	readonly name: string;
+}
+
+export function requireFolder<T extends LibraryFolder>(folders: readonly T[], id: string): T {
+	const folder = folders.find(item => item.id === id);
+	if (!folder) throw new Error(localize('sessions.library.folderMissing', 'This folder no longer exists.'));
+	return folder;
+}
+
+/** Check names against the latest catalog, including changes made in another window. */
+export function validateFolderName(folders: readonly LibraryFolder[], name: string, exceptId?: string): string {
+	name = name.trim();
+	if (!name || name.length > 200 || /[\r\n\u0000]/u.test(name)) {
+		throw new Error(localize('sessions.library.invalidFolderName', 'Enter a name of up to 200 characters.'));
+	}
+	const lower = name.toLocaleLowerCase();
+	const existing = folders.find(folder => folder.id !== exceptId && folder.name.toLocaleLowerCase() === lower);
+	if (existing) throw new Error(localize('sessions.library.folderExists', 'A folder named “{0}” already exists.', existing.name));
+	return name;
+}
+
+export interface LibraryFolderProvider {
+	readonly backLabel: string;
+	readonly deleteDetail: string;
+	create(name: string): string | Promise<string>;
+	rename(id: string, name: string): void | Promise<void>;
+	delete(id: string): void | Promise<void>;
+	/** Wait for async catalog updates before restoring focus. */
+	updated?(): Promise<void>;
+	navigate(keepFilters: boolean): void;
+	focusSearch(): void;
+}
 
 export interface ILibrarySectionHost {
 	/** One instance per library editor, shared across its lazily mounted sections. */

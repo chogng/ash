@@ -8,7 +8,9 @@ import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { LibraryFolders, type LibraryFolderProvider, newFolderLabel } from '../../library/browser/libraryFolders.js';
+import type { LibraryFolderProvider } from '../../library/browser/library.js';
+import { newFolderLabel } from '../../library/browser/libraryActions.js';
+import { LibraryFolders } from '../../library/browser/libraryWidgets.js';
 import { IAssetLibraryService, unfiledAssetIds, type AssetFolder, type AssetLibrarySnapshot } from './assetLibraryService.js';
 
 const removeLabel = localize('sessions.assets.removeMembers', 'Remove from folder');
