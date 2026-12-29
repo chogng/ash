@@ -19,17 +19,18 @@ MenusRegistry.appendMenuItem(Menus.SlidesView, {
 	submenu: Menus.SlidesZoom, title: localize2('sessions.artifacts.slides.zoom', 'Zoom'), group: '3_zoom',
 });
 
-interface SlidesViewAction extends Pick<IAction2Options, 'id' | 'title' | 'icon' | 'toggled'> {
+interface SlidesViewAction extends Pick<IAction2Options, 'id' | 'title' | 'icon' | 'toggled' | 'precondition'> {
 	readonly group?: string;
 	readonly key?: KeybindingChord;
 	readonly secondary?: Keybinding[];
 	run(view: SlidesView, accessor: ServicesAccessor): void | Promise<unknown>;
 }
 
+const oneSlide = SlidesViewContext.GridView.isEqualTo(false);
 const viewActions: SlidesViewAction[] = [
 	{
 		id: 'one', title: localize2('sessions.artifacts.slides.one', 'One slide'), group: '1_mode',
-		toggled: SlidesViewContext.GridView.isEqualTo(false), run: view => view.setGrid(false),
+		toggled: oneSlide, run: view => view.setGrid(false),
 	},
 	{
 		id: 'grid', title: localize2('sessions.artifacts.slides.grid', 'Grid'), group: '1_mode',
@@ -37,7 +38,9 @@ const viewActions: SlidesViewAction[] = [
 	},
 	{
 		id: 'thumbnails', title: localize2('sessions.artifacts.slides.thumbnails', 'Slide thumbnails'), group: '2_show',
-		toggled: SlidesViewContext.ShowThumbnails.isEqualTo(true), run: view => view.toggleThumbnails(),
+		precondition: oneSlide,
+		toggled: ContextKeyExpr.and(oneSlide, SlidesViewContext.ShowThumbnails.isEqualTo(true)),
+		run: view => view.toggleThumbnails(),
 	},
 	{
 		id: 'notes', title: localize2('sessions.artifacts.slides.notes', 'Speaker notes'), group: '2_show',
@@ -77,7 +80,7 @@ const viewActions: SlidesViewAction[] = [
 viewActions.forEach((action, order) => registerAction2(class extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.artifacts.slides.' + action.id, title: action.title, precondition: SlidesActive,
+			id: 'sessions.artifacts.slides.' + action.id, title: action.title, precondition: ContextKeyExpr.and(SlidesActive, action.precondition),
 			menu: action.group ? { id: Menus.SlidesView, group: action.group, order } : { id: Menus.SlidesZoom, order },
 			icon: action.icon, toggled: action.toggled,
 			keybinding: action.key && {

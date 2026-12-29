@@ -209,7 +209,12 @@
 		margin-inline: auto;
 	}
 
+	> details {
+		pointer-events: none;
+	}
+
 	> details > summary {
+		pointer-events: auto;
 		cursor: default;
 		width: 26px;
 		margin-inline: auto;
@@ -247,6 +252,7 @@
 
 	.ash-index-rail-card {
 		position: absolute;
+		pointer-events: auto;
 		z-index: 1;
 		inset-inline-start: var(--ash-spacing-size80);
 		inset-block-start: 50%;
@@ -254,16 +260,41 @@
 		transform: translateY(-50%);
 		transform-origin: left center;
 		border-radius: var(--ash-cornerRadius-xLarge);
-		background: var(--ash-menu-background);
-		box-shadow:
-			0 0 0 var(--ash-strokeThickness)
-				var(--ash-contrastBorder, var(--ash-border)),
-			0 2px 4px
-				color-mix(in srgb, var(--ash-widget-shadow) 35%, transparent),
-			0 8px 28px
-				color-mix(in srgb, var(--ash-widget-shadow) 80%, transparent);
+
+		/* Extend the trigger's left edge along the full height of the open list. */
+		&::before {
+			content: "";
+			position: absolute;
+			inset-block: 0;
+			inset-inline-end: 100%;
+			inline-size: var(--ash-spacing-size60);
+		}
+
+		.ash-index-rail-surface {
+			position: absolute;
+			inset: 0;
+			pointer-events: none;
+			border-radius: inherit;
+			background: var(--ash-menu-background);
+			box-shadow:
+				0 0 0 var(--ash-strokeThickness)
+					var(--ash-contrastBorder, var(--ash-border)),
+				0 2px 4px
+					color-mix(
+						in srgb,
+						var(--ash-widget-shadow) 35%,
+						transparent
+					),
+				0 8px 28px
+					color-mix(
+						in srgb,
+						var(--ash-widget-shadow) 80%,
+						transparent
+					);
+		}
 
 		> .ash-index-rail-panel {
+			--ash-list-row-reserve-scrollbar: 1;
 			position: relative;
 			inset: auto;
 			transform: none;
@@ -288,13 +319,13 @@
 				display: grid;
 				grid-template-columns: minmax(0, 1fr);
 				align-items: center;
-				--ash-list-row-inset-end: var(--ash-list-scrollbar-inset);
 			}
 		}
 	}
 
 	&:has(> details[open]) > .ash-button,
 	details[open] .ash-index-rail-marks {
+		pointer-events: none;
 		opacity: 0;
 		visibility: hidden;
 	}
@@ -303,7 +334,8 @@
 @media (prefers-reduced-motion: no-preference) {
 	.ash-index-rail.overlay:not(.ash-reduce-motion *) > .ash-button {
 		transition:
-			opacity var(--ash-animation-durationFast) ease-out,
+			opacity var(--ash-animation-durationFast)
+				cubic-bezier(0.4, 0, 0.2, 1),
 			visibility var(--ash-animation-durationFast);
 	}
 }

@@ -4,9 +4,29 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../base/comm
 import { clamp } from '../../../../base/common/numbers.js';
 import type { IndexRailList } from './indexRailList.js';
 
+const curve = [0.32, 0.72, 0, 1] as const;
+const duration = UI_ANIMATION_DURATION.normal;
+const easing = `cubic-bezier(${curve.join(', ')})`;
+
+// Web Animations reports eased progress. Find the time on the opposite curve
+// that puts the card at exactly the same scale when the pointer turns back.
+function timeAtProgress(progress: number): number {
+	if (progress <= 0 || progress >= 1) return progress * duration;
+	const coordinate = (t: number, a: number, b: number) =>
+		t * (3 * (1 - t) * ((1 - t) * a + t * b) + t * t);
+	let low = 0, high = 1;
+	for (let i = 0; i < 20; i++) {
+		const t = (low + high) / 2;
+		if (coordinate(t, curve[1], curve[3]) < progress) low = t;
+		else high = t;
+	}
+	return duration * coordinate((low + high) / 2, curve[0], curve[2]);
+}
+
 /** The frame, its contents and the marks share a transform but become visible at different times. */
 export class IndexRailOverlay extends Disposable {
 	readonly card: HTMLElement;
+	private readonly surface: HTMLElement;
 	private readonly listeners = this._register(new DisposableStore());
 	private animations: Animation[] = [];
 	private first = 0;
@@ -20,7 +40,8 @@ export class IndexRailOverlay extends Disposable {
 	) {
 		super();
 		const panel = this.panel;
-		this.card = h(panel.ownerDocument, 'div', { className: 'ash-index-rail-card' }, panel);
+		this.surface = h(panel.ownerDocument, 'div', { className: 'ash-index-rail-surface', attributes: { 'aria-hidden': 'true' } });
+		this.card = h(panel.ownerDocument, 'div', { className: 'ash-index-rail-card' }, this.surface, panel);
 		details.append(this.card);
 		this._register(toDisposable(() => this.cancelMotion()));
 	}
@@ -97,7 +118,7 @@ export class IndexRailOverlay extends Disposable {
 	}
 
 	private transition(opening: boolean, pointerY?: number): void {
-		const { card, panel, marks, details } = this;
+		const { card, surface, panel, marks, details } = this;
 		const finish = () => {
 			if (!opening) {
 				details.open = false;
@@ -110,7 +131,9 @@ export class IndexRailOverlay extends Disposable {
 		// The first and last marks can both point outside the mounted window.
 		const center = (index: number) => view.getElementTop(index) + view.getElementHeight(index) / 2;
 		const pitch = view.getElementHeight(this.current);
-		const scale = clamp(marks.offsetHeight / marks.childElementCount / pitch, 0.01, 1);
+		// A single row has no neighbors from which to measure the distance between marks.
+		const rowSpacing = view.items.length === 1 ? 29 : pitch;
+		const scale = clamp(marks.offsetHeight / marks.childElementCount / rowSpacing, 0.01, 1);
 		const midpoint = (center(this.first) + center(this.first + marks.childElementCount - 1)) / 2;
 		const height = view.renderHeight;
 		const overflow = view.scrollElement.scrollHeight - height;
@@ -131,51 +154,51 @@ export class IndexRailOverlay extends Disposable {
 
 		// Fit the full list (including scrolled-out rows) to the marks. Apply the inverse
 		// transform to the marks so each stroke travels with its corresponding row.
-		const dx = view.domNode.offsetLeft;
+		// A preview can start after a page number. Undo any in-flight scaling before
+		// measuring its inset so that a reversal follows the same path.
+		const anchor = view.domNode.querySelector('[data-index-rail-anchor]');
+		const bounds = anchor && card.getBoundingClientRect();
+		const dx = anchor && bounds?.width
+			? Math.round((anchor.getBoundingClientRect().left - bounds.left) * card.offsetWidth / bounds.width)
+			: view.domNode.offsetLeft;
 		const dy = midpoint - view.scrollTop - height / 2;
 		const inset = marks.offsetLeft - card.offsetLeft;
 		const compact = `translate(${inset - dx * scale}px, calc(-50% - ${dy * scale}px)) scale(${scale})`;
 		const expanded = 'translate(0px, -50%) scale(1)';
 		// Once the marks have grown by half they are invisible. Stop scaling them there.
 		const fade = Math.min(0.5, 0.5 * scale / (1 - scale));
-		const spread = `translate(${(dx - inset) * fade}px, ${dy * fade}px) scale(${1 + fade * (1 / scale - 1)})`;
-		const resting = 'translate(0px, 0px) scale(1)';
-
-		// Re-entering during collapse continues from the visible frame, without a second hover delay.
-		const interrupted = this.animations.length > 0;
-		const frame = (node: HTMLElement, transform: string, opacity: number) => {
-			if (!interrupted) return { transform, opacity };
-			const style = getWindow(node).getComputedStyle(node);
-			return { transform: style.transform, opacity: Number(style.opacity) };
+		const progress = 1 - (this.animations[0]?.effect?.getComputedTiming().progress ?? 1);
+		const elapsed = timeAtProgress(progress);
+		// Preserve each layer's opacity on reversal, even if its fade has already begun.
+		const opacity = (node: HTMLElement, target: number, start: number, end: number) => {
+			const from = this.animations.length ? Number(getWindow(node).getComputedStyle(node).opacity) : 1 - target;
+			const offset = Math.max(start, progress);
+			return [
+				{ opacity: from, offset: 0 }, { opacity: from, offset },
+				{ opacity: target, offset: Math.min(1, offset + (end - start)) }, { opacity: target, offset: 1 },
+			];
 		};
-		const start = frame(card, opening ? compact : expanded, opening ? 0 : 1);
-		const lines = frame(marks, opening ? resting : spread, opening ? 1 : 0);
-		const content = interrupted ? Number(getWindow(panel).getComputedStyle(panel).opacity) : opening ? 0 : 1;
-		const current = card.getBoundingClientRect().width / card.offsetWidth;
+		const background = opening ? opacity(surface, 1, 0, fade) : opacity(surface, 0, 0.96 - fade, 1 - 0.4 * fade);
+		const content = opening ? opacity(panel, 1, 0.6 * fade, fade + 0.2) : opacity(panel, 0, 0.88 - fade, 1 - 0.6 * fade);
+		const lines = opening ? opacity(marks, 0, 0, fade) : opacity(marks, 1, 1 - fade, 1 - 0.1 * fade);
 		this.cancelMotion();
-		const duration = UI_ANIMATION_DURATION.normal * (interrupted ? Math.sqrt(Math.min(1, Math.abs((opening ? 1 : scale) - current))) : 1);
 		const play = (node: HTMLElement, frames: Keyframe[]) => {
-			const animation = animateElement(node, frames, { duration, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-			if (animation) this.animations.push(animation);
+			const animation = animateElement(node, frames, { duration, easing });
+			if (animation) {
+				if (elapsed) animation.currentTime = elapsed;
+				this.animations.push(animation);
+			}
 			return animation;
 		};
-		const motion = play(card, [
-			start,
-			{ opacity: opening ? 1 : start.opacity, offset: opening ? fade : 0.96 - fade },
-			{ opacity: opening ? 1 : 0, offset: opening ? 1 : 1 - fade * 0.4 },
-			{ transform: opening ? expanded : compact, opacity: opening ? 1 : 0 },
-		]);
-		play(panel, [
-			{ opacity: content },
-			{ opacity: content, offset: opening ? fade * 0.6 : 0.88 - fade },
-			{ opacity: opening ? 1 : 0, offset: opening ? fade + 0.2 : 1 - fade * 0.6 },
-			{ opacity: opening ? 1 : 0 },
-		]);
-		play(marks, [
-			{ ...lines, visibility: 'visible' },
-			{ transform: opening ? spread : lines.transform, opacity: opening ? 0 : lines.opacity, offset: opening ? fade : 1 - fade },
-			{ transform: opening ? spread : resting, opacity: opening ? 0 : 1, visibility: 'visible' },
-		]);
+		const path = [{ transform: compact }, { transform: expanded }];
+		const motion = play(card, opening ? path : path.reverse());
+		play(surface, background);
+		play(panel, content);
+		play(marks, lines.map(frame => {
+			const amount = Math.min(fade, opening ? frame.offset : 1 - frame.offset);
+			const transform = `translate(${(dx - inset) * amount}px, ${dy * amount}px) scale(${1 + amount * (1 / scale - 1)})`;
+			return { ...frame, transform, visibility: 'visible' };
+		}));
 		if (!motion) { finish(); return; }
 		motion.onfinish = () => { if (this.animations[0] === motion) finish(); };
 	}

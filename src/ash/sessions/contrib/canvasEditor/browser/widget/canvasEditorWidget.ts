@@ -49,9 +49,15 @@ type CanvasInsert = { readonly kind: 'text'; readonly text: string; } | (CanvasI
 
 interface PageView {
 	readonly pages: CanvasFrameNavigator;
+	readonly panMargin: number;
+	getFitPadding(width: number, height: number): CanvasPoint;
 	reveal(id: string): void;
 	importImage(): Promise<void>;
 	scroll(wheel: IMouseWheelEvent): void;
+}
+
+interface PageArea extends CanvasBounds {
+	readonly padding: CanvasPoint;
 }
 
 /** A single view of a shared canvas document with its own camera, selection and tools. */
@@ -83,7 +89,7 @@ export class CanvasEditorWidget extends Disposable {
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
 	private dimension: IDimension = { width: 0, height: 0 };
-	private pageView?: PageView & { size?: CanvasBounds; zoom?: number; dx: number; dy: number; };
+	private pageView?: PageView & { size?: PageArea; zoom?: number; dx: number; dy: number; };
 
 	constructor(
 		ownerDocument: Document,
@@ -282,10 +288,9 @@ export class CanvasEditorWidget extends Disposable {
 		const measure = () => {
 			// Centered layouts can move the fit area without resizing it.
 			const { left, top, width, height } = fitArea.getBoundingClientRect();
-			if (!this.pageView || !width || !height) { return; }
+			if (!width || !height) { return; }
 			const origin = viewport.getBoundingClientRect();
-			this.pageView.size = { x: left - origin.left, y: top - origin.top, width, height };
-			this.renderShapes();
+			this.layoutPage({ x: left - origin.left, y: top - origin.top, width, height });
 		};
 		// A detached editor and its original window have different resize observers.
 		const observer = this._register(new MutableDisposable());
@@ -300,6 +305,28 @@ export class CanvasEditorWidget extends Disposable {
 		changePage();
 	}
 
+	/** Reuse the last measured bounds when page controls change only the fit padding. */
+	public layoutPage(area: CanvasBounds | undefined = this.pageView?.size): void {
+		const view = this.pageView;
+		if (!view || !area) return;
+		const padding = view.getFitPadding(area.width, area.height);
+		const previous = view.size;
+		const frame = view.pages.selectedFrame;
+		if (previous && frame && view.zoom !== undefined) {
+			const oldFit = CanvasViewport.fitScale(frame, previous.width, previous.height, previous.padding);
+			const fit = CanvasViewport.fitScale(frame, area.width, area.height, padding);
+			// Below fit, keep the relative magnification. Above fit, keep the absolute zoom until the page fits.
+			const zoom = this.camera.clampZoom(view.zoom < oldFit ? view.zoom * fit / oldFit : Math.max(view.zoom, fit));
+			// Center axes that fit. For overflow, preserve local scroll and zoom around the new center.
+			const ratio = zoom / view.zoom;
+			view.dx = frame.width * zoom <= area.width ? 0 : (view.dx + (previous.width - area.width) / 2) * ratio;
+			view.dy = frame.height * zoom <= area.height ? 0 : (view.dy + (previous.height - area.height) / 2) * ratio;
+			view.zoom = zoom;
+		}
+		view.size = { ...area, padding };
+		this.renderShapes();
+	}
+
 	public setPageZoom(zoom: number | undefined): void {
 		if (!this.pageView) { return; }
 		this.pageView.zoom = zoom === undefined ? undefined : this.camera.clampZoom(zoom);
@@ -307,10 +334,18 @@ export class CanvasEditorWidget extends Disposable {
 		this.renderShapes();
 	}
 
+	public panPageBy(dx: number, dy: number): void {
+		const view = this.pageView;
+		if (view?.zoom === undefined || (!dx && !dy)) return;
+		view.dx += dx;
+		view.dy += dy;
+		this.renderShapes();
+	}
+
 	public get pageTransform() {
 		const { scale, panX, panY } = this.camera;
 		const frame = this.pageView?.pages.selectedFrame;
-		return { scale, x: panX + (frame?.x ?? 0) * scale, y: panY + (frame?.y ?? 0) * scale };
+		return { scale, x: panX + (frame?.x ?? 0) * scale, y: panY + (frame?.y ?? 0) * scale, area: this.pageView?.size };
 	}
 
 	private applyInputTransform(): void {
@@ -341,13 +376,12 @@ export class CanvasEditorWidget extends Disposable {
 		const view = this.pageView;
 		const frame = view?.pages.selectedFrame;
 		if (!frame || !view?.size) { return; }
-		const { width, height } = view.size;
-		const margin = Math.min(16, width * 0.05, height * 0.08);
-		this.camera.fitBounds(frame, width, height, { x: margin, y: margin }, { min: view.zoom ?? 0, max: view.zoom ?? Infinity });
+		const { width, height, padding } = view.size;
+		this.camera.fitBounds(frame, width, height, padding, { min: view.zoom ?? 0, max: view.zoom ?? Infinity });
 		this.camera.panBy(view.size.x, view.size.y);
 		if (view.zoom) {
-			const limitX = Math.max(0, (frame.width * view.zoom - width) / 2 + margin);
-			const limitY = Math.max(0, (frame.height * view.zoom - height) / 2 + margin);
+			const limitX = Math.max(0, (frame.width * view.zoom - width) / 2 + view.panMargin);
+			const limitY = Math.max(0, (frame.height * view.zoom - height) / 2 + view.panMargin);
 			view.dx = Math.min(limitX, Math.max(-limitX, view.dx));
 			view.dy = Math.min(limitY, Math.max(-limitY, view.dy));
 			this.camera.panBy(view.dx, view.dy);

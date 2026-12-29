@@ -4,14 +4,15 @@
 	pointer-events: none;
 	container-type: size;
 
-	/* Small selections still need four distinct pointer targets at low zoom. */
+	/* Anchor both sides to the same midpoint at low zoom so fractional rounding cannot overlap the targets. */
 	[data-canvas-resize] {
 		position: absolute;
-		top: min(0px, 50% - 8px);
-		left: min(0px, 50% - 8px);
+		top: min(8px, 50%);
+		left: min(8px, 50%);
 		width: 16px;
 		height: 16px;
-		translate: -50% -50%;
+		translate: var(--ash-slide-handle-x, -100%)
+			var(--ash-slide-handle-y, -100%);
 		pointer-events: auto;
 		cursor: nwse-resize;
 
@@ -26,11 +27,13 @@
 	}
 
 	[data-canvas-resize$="e"] {
-		left: max(100%, 50% + 8px);
+		left: max(100% - 8px, 50%);
+		--ash-slide-handle-x: 0%;
 	}
 
 	[data-canvas-resize^="s"] {
-		top: max(100%, 50% + 8px);
+		top: max(100% - 8px, 50%);
+		--ash-slide-handle-y: 0%;
 	}
 
 	@container (height < 24px) {

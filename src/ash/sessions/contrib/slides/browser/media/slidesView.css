@@ -5,11 +5,11 @@
 	.ash-sessions-design-view {
 		position: relative;
 		anchor-scope: --slide-fit;
-		container-type: inline-size;
+		container-type: size;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		isolation: isolate;
-		grid-template-rows: minmax(0, 1fr) auto;
+		grid-template-rows: minmax(0, 1fr);
 	}
 
 	.ash-sessions-design-view:not(.ash-slides-has-page) {
@@ -26,6 +26,8 @@
 	}
 
 	.ash-slides-sidebar {
+		/* Both the first track and the spanning stage resolve against the editor width. */
+		--ash-slide-sidebar-width: clamp(147px, 72px + 11.71875%, 192px);
 		grid-template-columns: var(--ash-slide-sidebar-width) minmax(0, 1fr);
 
 		/* Reserve space for fitting and centering the tools. The viewport spans both columns. */
@@ -42,7 +44,6 @@
 			.ash-scrollbar-content {
 				anchor-name: --slide-rows;
 				min-height: 0;
-				padding-inline: var(--ash-spacing-size40);
 			}
 		}
 
@@ -232,14 +233,11 @@
 				calc(100cqb - var(--ash-spacing-size240))
 			);
 			padding: var(--ash-spacing-size80) var(--ash-spacing-size60)
-				var(--ash-spacing-size80) var(--ash-spacing-size160);
+				var(--ash-spacing-size80) var(--ash-slide-list-start);
 
 			> button,
 			.ash-list-row > button {
 				cursor: default;
-				grid-template-columns:
-					minmax(var(--ash-spacing-size160), auto)
-					minmax(0, 1fr);
 
 				> .ash-slide-number {
 					padding-block-start: var(--ash-spacing-size20);
@@ -260,10 +258,6 @@
 				}
 			}
 		}
-	}
-
-	.ash-slides-compact .ash-canvas-page-fit {
-		margin-inline: var(--ash-spacing-size320);
 	}
 
 	.ash-sessions-design-view > .ash-slide-thumbnails {
@@ -388,6 +382,8 @@
 		/* The gap sits behind both neighboring thumbnail shadows. */
 		.ash-slide-thumbnails .ash-list {
 			isolation: isolate;
+			margin-inline: var(--ash-slide-list-start)
+				max(var(--ash-spacing-size160), var(--ash-list-scrollbar-inset));
 		}
 
 		.ash-list-row:is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
@@ -445,16 +441,70 @@
 		opacity: 0.9;
 	}
 
-	.ash-slide-notes {
-		grid-area: 2 / -2;
-		margin: 0 var(--ash-spacing-size160) var(--ash-spacing-size120);
-		align-self: start;
-		--ash-multiline-min-height: 56px;
+	.ash-slide-notes-area {
+		--ash-notes-min-width: 240px;
+		position: relative;
+		flex: 0 0 96px;
+		min-width: 0;
+		pointer-events: none;
+		z-index: 1;
+
+		/* Below 520 px including the 44 px editor header, the slide is often height-limited. */
+		@container (height < 476px) {
+			--ash-notes-min-width: 520px;
+			flex-basis: 72px;
+		}
 	}
 
-	.ash-slide-notes > textarea {
-		resize: vertical;
-		max-height: 20vh;
+	.ash-slide-notes {
+		--ash-notes-width: max(
+			var(--ash-notes-page-width),
+			min(var(--ash-notes-min-width), 100% - var(--ash-spacing-size240))
+		);
+		--ash-notes-line-width: min(
+			780px,
+			100% - 2 * var(--ash-spacing-size240)
+		);
+		position: absolute;
+		top: calc(var(--ash-notes-page-bottom) + var(--ash-spacing-size40));
+		translate: -50% 0;
+		width: var(--ash-notes-width);
+		box-sizing: border-box;
+		--ash-multiline-min-height: calc(1lh + 2 * var(--ash-spacing-size80));
+		max-block-size: calc(
+			100% - var(--ash-notes-page-bottom) - var(--ash-spacing-size120)
+		);
+		padding: var(--ash-spacing-size80) 0;
+		padding-inline-end: max(
+			0px,
+			var(--ash-notes-width) - var(--ash-notes-line-width)
+		);
+		pointer-events: auto;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		font: inherit;
+		font-size: var(--ash-fontSize-body1);
+		line-height: 20px;
+		color: var(--ash-description-foreground);
+
+		&::placeholder {
+			color: inherit;
+		}
+
+		&:is(:hover, :focus) {
+			color: var(--ash-foreground);
+		}
+
+		&:focus {
+			outline: var(--ash-strokeThickness) solid transparent;
+			box-shadow: inset 0 -1px var(--ash-focusBorder);
+		}
+	}
+
+	.ash-slide-layouts:not([hidden]) ~ .ash-slide-notes-area .ash-slide-notes {
+		top: var(--ash-spacing-size40);
+		max-block-size: calc(100% - var(--ash-spacing-size120));
 	}
 
 	.ash-slide-rulers {
@@ -464,12 +514,23 @@
 		height: 100%;
 		color: var(--ash-description-foreground);
 		font-size: var(--ash-fontSize-label3);
+		font-variant-numeric: tabular-nums;
 		pointer-events: none;
+
+		[data-ruler] {
+			overflow: visible;
+		}
+
+		.ash-slide-ruler-selection {
+			color: var(--ash-contrastBorder, var(--ash-focusBorder));
+		}
 	}
 
 	.ash-sessions-design-stage {
 		--ash-fade-surface: inherit;
 		grid-area: 1 / 1 / 2 / -1;
+		/* Zoomed notes must not expand the scrollable bounds of the editor host. */
+		overflow: clip;
 
 		&::before,
 		&::after {
@@ -532,6 +593,11 @@
 
 		> .ash-floating-toolbar:not(.ash-slide-selection-toolbar) {
 			margin-block: var(--ash-spacing-size80) var(--ash-spacing-size120);
+
+			/* The stage's right edge is fixed. Snap the center to a CSS pixel in the same layout as the page. */
+			&:has(.ash-slides-ask) {
+				inset-inline-start: calc(50% + round(nearest, -50%, 1px));
+			}
 		}
 	}
 
@@ -547,6 +613,10 @@
 }
 
 .ash-slide-thumbnails {
+	/* Leave 41px for the number and gap, and 16px after the preview in both layouts. */
+	--ash-slide-list-start: calc(
+		var(--ash-spacing-size120) + var(--ash-strokeThickness)
+	);
 	display: flex;
 	flex-direction: column;
 	gap: var(--ash-spacing-size160);
