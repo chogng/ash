@@ -1,4 +1,5 @@
 import type { LinesDiff } from './linesDiffComputer.js';
+import type { DetailedLineRangeMapping } from './rangeMapping.js';
 
 /**
  * Large snapshot replies transfer a single buffer. Each hunk stores two
@@ -13,15 +14,21 @@ export function encodeSnapshot(diff: LinesDiff): LinesDiff | ArrayBuffer {
 	if (size < 512) return diff;
 
 	const words = new Uint32Array(size);
+	return writeChanges(words, diff.changes) ? words.buffer : diff;
+}
+
+/** Live splices use short number arrays with the same coordinates as a transferred snapshot. */
+export function writeChanges(words: Uint32Array | number[], changes: readonly DetailedLineRangeMapping[], start = 0, end = changes.length): boolean {
 	let i = 0;
-	for (const change of diff.changes) {
+	for (let index = start; index < end; index++) {
+		const change = changes[index]!;
 		words[i++] = change.original.startLineNumber;
 		words[i++] = change.original.endLineNumberExclusive;
 		words[i++] = change.modified.startLineNumber;
 		words[i++] = change.modified.endLineNumberExclusive;
 		words[i++] = change.innerChanges?.length ?? 0;
 		for (const { originalRange: left, modifiedRange: right } of change.innerChanges ?? []) {
-			if (left.startLineNumber !== left.endLineNumber || right.startLineNumber !== right.endLineNumber) return diff;
+			if (left.startLineNumber !== left.endLineNumber || right.startLineNumber !== right.endLineNumber) return false;
 			words[i++] = left.startLineNumber;
 			words[i++] = left.startColumn;
 			words[i++] = left.endColumn;
@@ -30,13 +37,17 @@ export function encodeSnapshot(diff: LinesDiff): LinesDiff | ArrayBuffer {
 			words[i++] = right.endColumn;
 		}
 	}
-	return words.buffer;
+	return true;
 }
 
 /** Check record sizes before allocating. The normal reader validates all coordinates. */
 export function decodeSnapshot(buffer: ArrayBuffer): unknown {
 	const words = new Uint32Array(buffer);
 	if (words.length === 0) throw new RangeError('Empty diff snapshot');
+	return { changes: readChanges(words), moves: [], hitTimeout: false };
+}
+
+export function readChanges(words: Uint32Array | number[]) {
 	let i = 0;
 	const readLines = () => ({ startLineNumber: words[i++]!, endLineNumberExclusive: words[i++]! });
 	const readColumns = () => {
@@ -49,12 +60,12 @@ export function decodeSnapshot(buffer: ArrayBuffer): unknown {
 		const original = readLines();
 		const modified = readLines();
 		const count = words[i++]!;
-		if (count * 6 > words.length - i) throw new RangeError('Truncated diff ranges');
+		if (!Number.isSafeInteger(count) || count < 0 || count * 6 > words.length - i) throw new RangeError('Truncated diff ranges');
 		const innerChanges = [];
 		for (let j = 0; j < count; j++) {
 			innerChanges.push({ originalRange: readColumns(), modifiedRange: readColumns() });
 		}
 		changes.push({ original, modified, innerChanges: count ? innerChanges : undefined });
 	}
-	return { changes, moves: [], hitTimeout: false };
+	return changes;
 }

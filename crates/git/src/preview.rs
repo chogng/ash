@@ -1,6 +1,7 @@
 //! Lossless display deltas for already authorized Git blob/worktree pairs.
 
-use ash_diff::editor_line_spans;
+use ash_diff::preview_line_spans;
+use ash_diff::sparse_editor_line_spans;
 use sha2::Digest;
 use sha2::Sha256;
 use std::borrow::Cow;
@@ -33,6 +34,35 @@ fn lf(text: &str) -> Option<Cow<'_, str>> {
     .then_some(Cow::Owned(normalized))
 }
 
+/// Take a nonempty run of LF lines, excluding its final separator. An empty
+/// final line is Some(""), a cursor past the last line is None.
+fn take_lines<'a>(cursor: &mut Option<&'a str>, count: u32) -> Option<&'a str> {
+    let text = cursor.take()?;
+    let mut remaining = count.checked_sub(1)? as usize;
+    // Count separators in large gaps a block at a time. Only the block
+    // containing the requested delimiter needs individual line offsets.
+    let mut start = 0;
+    if remaining >= 128 {
+        for block in text.as_bytes().chunks_exact(2048) {
+            let lines = block.iter().filter(|&&b| b == b'\n').count();
+            if lines > remaining {
+                break;
+            }
+            remaining -= lines;
+            start += block.len();
+        }
+        // A byte block may end partway through a Unicode scalar.
+        start = text.ceil_char_boundary(start);
+    }
+    let end = text[start..]
+        .match_indices('\n')
+        .map(|(i, _)| i + start)
+        .chain(std::iter::once(text.len()))
+        .nth(remaining)?;
+    *cursor = text.get(end + 1..);
+    Some(&text[..end])
+}
+
 impl GitPreviewDelta {
     /// Reuse the matcher result only if its input line IDs are provably unchanged.
     /// Both the old and new unmatched lines must still map to ID zero, including
@@ -45,18 +75,20 @@ impl GitPreviewDelta {
         {
             return None;
         }
-        let mut original = before.split('\n');
-        let mut target = after.split('\n');
+        let mut original = Some(before);
+        let mut target = Some(after);
         let mut left = 0;
         let mut updates = Vec::new();
         for (i, edit) in self.edits.iter().enumerate() {
-            for _ in left..edit.start {
-                if original.next()? != target.next()? {
-                    return None;
+            if edit.start > left {
+                let gap = take_lines(&mut original, edit.start - left)?;
+                let rest = target.take()?.strip_prefix(gap)?;
+                if !rest.is_empty() {
+                    target = Some(rest.strip_prefix('\n')?);
                 }
             }
-            for _ in edit.start..edit.end {
-                original.next()?;
+            if edit.end > edit.start {
+                take_lines(&mut original, edit.end - edit.start)?;
             }
             left = edit.end;
             let Some(previous) = &edit.replacement else {
@@ -64,7 +96,7 @@ impl GitPreviewDelta {
             };
             let mut offset = 0;
             for line in previous.split('\n') {
-                let current = target.next()?;
+                let current = take_lines(&mut target, 1)?;
                 if line != current {
                     // Bound whole-baseline searches. A substring match is enough
                     // to decline the shortcut, even if it isn't a complete line.
@@ -80,7 +112,7 @@ impl GitPreviewDelta {
                 offset += line.len() + 1;
             }
         }
-        if !original.eq(target) {
+        if original != target {
             return None;
         }
         let mut next = self.clone();
@@ -120,29 +152,27 @@ impl GitPreviewDelta {
     ) -> Option<Self> {
         let before = lf(original)?;
         let after = lf(modified)?;
-        let spans = editor_line_spans(&before, &after, false)?;
+        let (spans, trim_compatible) = match sparse_editor_line_spans(&before, &after) {
+            Some((spans, trim)) => (spans, Some(trim)),
+            None => (preview_line_spans(&before, &after, false)?, None),
+        };
         // Bound per-edit JSON and allocation overhead independently of input size.
         if spans.len() > 4096 {
             return None;
         }
         let mut edits = Vec::with_capacity(spans.len());
-        let mut lines = after.split('\n').enumerate().peekable();
+        let mut lines = Some(after.as_ref());
+        let mut previous = 0;
         for &[start, end, from, to] in &spans {
-            while lines.peek().is_some_and(|(i, _)| *i < from as usize) {
-                lines.next();
+            if from > previous {
+                take_lines(&mut lines, from - previous)?;
             }
             let replacement = if from == to {
                 None
             } else {
-                let mut value = String::new();
-                for i in from..to {
-                    if i != from {
-                        value.push('\n');
-                    }
-                    value.push_str(lines.next()?.1);
-                }
-                Some(value)
+                Some(take_lines(&mut lines, to - from)?.to_owned())
             };
+            previous = to;
             edits.push(GitPreviewEdit {
                 start,
                 end,
@@ -152,7 +182,7 @@ impl GitPreviewDelta {
         let mut delta = Self {
             baseline_id,
             edits,
-            crlf: modified.contains('\r'),
+            crlf: matches!(after, Cow::Owned(_)),
             trim_compatible: false,
         };
         if !delta.is_compact(modified.len()) {
@@ -160,11 +190,12 @@ impl GitPreviewDelta {
         }
         // The editor's whitespace setting is per language. Only reuse the raw
         // alignment in trim mode if it is identical under that policy too.
-        delta.trim_compatible = before.split('\n').chain(after.split('\n')).all(|line| {
-            let edge = |c: char| c.is_whitespace() || c == '\u{feff}';
-            !line.starts_with(edge) && !line.ends_with(edge)
-        }) || editor_line_spans(&before, &after, true)
-            .is_some_and(|trimmed| trimmed == spans);
+        delta.trim_compatible = trim_compatible.unwrap_or_else(|| {
+            before.split('\n').chain(after.split('\n')).all(|line| {
+                let edge = |c: char| c.is_whitespace() || c == '\u{feff}';
+                !line.starts_with(edge) && !line.ends_with(edge)
+            }) || preview_line_spans(&before, &after, true).is_some_and(|trimmed| trimmed == spans)
+        });
         Some(delta)
     }
 }

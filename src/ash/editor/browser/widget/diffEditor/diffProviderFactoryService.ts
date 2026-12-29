@@ -3,7 +3,7 @@ import { Disposable, toDisposable, type IDisposable } from '../../../../base/com
 import type { IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
-import { diffWorkerChannel } from '../../../common/diff/diffWorker.js';
+import { diffWorkerChannel } from '../../../common/diff/diffComputationService.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import type { DiffSnapshot, DiffSnapshotAlignment, IDocumentDiff, IDocumentDiffProvider, IDocumentDiffProviderOptions } from '../../../common/diff/documentDiffProvider.js';

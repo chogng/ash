@@ -20,6 +20,19 @@ export class DetailedLineRangeMapping extends LineRangeMapping {
 		super(original, modified);
 	}
 
+	/** Move both line and character coordinates, retaining unchanged ranges. */
+	public delta(original: number, modified: number): DetailedLineRangeMapping {
+		if (!original && !modified) return this;
+		return new DetailedLineRangeMapping(
+			original ? this.original.delta(original) : this.original,
+			modified ? this.modified.delta(modified) : this.modified,
+			this.innerChanges?.map(change => new RangeMapping(
+				original ? change.originalRange.delta(original) : change.originalRange,
+				modified ? change.modifiedRange.delta(modified) : change.modifiedRange,
+			)),
+		);
+	}
+
 	public override flip(): DetailedLineRangeMapping {
 		return new DetailedLineRangeMapping(this.modified, this.original, this.innerChanges?.map(change => change.flip()));
 	}

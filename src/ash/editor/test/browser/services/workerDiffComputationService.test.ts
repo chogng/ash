@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { suite, test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { DeferredPromise } from '../../../../base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { WorkerDiffComputationService } from '../../../browser/services/workerDiffComputationService.js';
@@ -10,17 +11,29 @@ import { WorkerBasedDiffProviderFactoryService } from '../../../browser/widget/d
 import { Range } from '../../../common/core/range.js';
 import { EndOfLineSequence } from '../../../common/model.js';
 import { DiffModel } from '../../../common/diff/diffModel.js';
-import { type DiffComputationRequest } from '../../../common/diff/diffComputationService.js';
+import { type DiffComputationRequest, compactDiffRequest, diffWorkerChannel } from '../../../common/diff/diffComputationService.js';
 import { type IDocumentDiff, type IDocumentDiffProviderOptions } from '../../../common/diff/documentDiffProvider.js';
-import { compactDiffRequest, createDiffWorkerHandler, diffWorkerChannel, diffWorkerHandler, readDiffResult } from '../../../common/diff/diffWorker.js';
+import type { LineMatcher } from '../../../common/diff/externalLinesDiffComputer.js';
+import { cacheDiffResult, readDiffResult } from '../../../common/diff/diffResultTransfer.js';
+import { createDiffWorkerHandler } from '../../../common/diff/diffWorker.js';
 import { DetailedLineRangeMapping } from '../../../common/diff/rangeMapping.js';
 import { TextModel } from '../../../common/model/textModel.js';
 import { DiffTestPort } from './diffTestPort.js';
 
+const diffWorkerHandler = createDiffWorkerHandler();
 const options: IDocumentDiffProviderOptions = { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false };
 
 class RecordingPort extends DiffTestPort {
 	readonly sent: Record<string, unknown>[] = [];
+	readonly results: unknown[] = [];
+	constructor() {
+		super();
+		this._register(this.onMessage(value => {
+			const reply = value as { kind: string; result: unknown; };
+			if (reply.kind === 'result') this.results.push(reply.result);
+		}));
+	}
+
 	override send(message: Record<string, unknown>): void {
 		this.sent.push(message);
 		super.send(message);
@@ -310,6 +323,149 @@ suite('Frontend diff Worker', () => {
 		}
 		assert.equal(await update([0, 0, 0, 1, 'a']), 'identical');
 		assert.equal(await update([0, 0, 0, 1, 'b']), 'resync');
+	});
+
+	test('only changed mappings cross the port, including two disjoint edits to one result', async () => {
+		const port = new RecordingPort();
+		using service = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('one\na\ntwo\nb\nthree\nc\nfour\nd\nfive\n' + livePadding);
+		using modified = new TextModel('AAA\na\nBBB\nb\nCCC\nc\nDDD\nd\nEEE\n' + livePadding);
+		const compare = () => service.computeDiff(original, modified, options, CancellationToken.None);
+		const seed = await compare();
+		assert.equal(seed.changes.length, 5);
+		modified.applyEdits([{ range: new Range(3, 1, 3, 4), text: 'FFF' }]);
+		const sameRanges = await compare();
+		assert.deepEqual(port.results.at(-1), { resultBase: port.sent[0]!.requestId, splices: [] });
+		assert.equal(sameRanges.changes, seed.changes);
+		modified.applyEdits([
+			{ range: new Range(3, 1, 3, 4), text: 'two' },
+			{ range: new Range(7, 1, 7, 4), text: 'LONGER' },
+		]);
+		const next = await compare();
+		assert.equal(next.changes.length, 4);
+		assert.equal(next.changes[0], seed.changes[0]);
+		assert.equal(next.changes[1], seed.changes[2]);
+		assert.equal(next.changes[3], seed.changes[4]);
+		assert.deepEqual(port.results.at(-1), {
+			resultBase: port.sent[1]!.requestId,
+			splices: [[1, 1, []], [3, 1, [7, 8, 7, 8, 1, 7, 1, 5, 7, 1, 7]]],
+		});
+		assert.deepEqual(next, await service.computeSnapshotDiff(original.getValue(), modified.getValue(), options, new AbortController().signal));
+		original.applyEdits([{ range: new Range(3, 1, 3, 4), text: 'reintroduced' }]);
+		const restored = await compare();
+		assert.deepEqual(port.results.at(-1), {
+			resultBase: port.sent[2]!.requestId,
+			splices: [[1, 0, [3, 4, 3, 4, 1, 3, 1, 13, 3, 1, 4]]],
+		});
+		assert.deepEqual(restored, await service.computeSnapshotDiff(original.getValue(), modified.getValue(), options, new AbortController().signal));
+	});
+
+	test('a line insertion reuses later mappings with a single shift, including their UTF-16 columns', async () => {
+		const port = new RecordingPort();
+		using service = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('a1\ngap\nb2\nmiddle\n👩‍💻c3\nend\nd4\n' + livePadding);
+		using modified = new TextModel('a5\ngap\nb6\nmiddle\n👩‍💻c7\nend\nd8\n' + livePadding);
+		const compare = () => service.computeDiff(original, modified, options, CancellationToken.None);
+		const seed = await compare();
+		assert.equal(seed.changes.length, 4);
+		let previous = port.sent.at(-1)!.requestId;
+		for (const insert of [true, false]) {
+			modified.applyEdits([{ range: new Range(3, 1, insert ? 3 : 4, 1), text: insert ? 'new line\n' : '' }]);
+			const result = await compare();
+			assert.deepEqual(port.results.at(-1), {
+				resultBase: previous,
+				splices: [[1, 1, [3, 4, 3, insert ? 5 : 4, 1, 3, 1, 3, 3, 1, insert ? 9 : 3]]],
+				shift: [2, 0, insert ? 1 : -1],
+			});
+			assert.equal(result.changes[0], seed.changes[0]);
+			assert.equal(result.changes[2]!.original, seed.changes[2]!.original);
+			assert.equal(result.changes[2]!.innerChanges![0]!.modifiedRange.startColumn, 6);
+			previous = port.sent.at(-1)!.requestId;
+			assert.deepEqual(result, await service.computeSnapshotDiff(original.getValue(), modified.getValue(), options, new AbortController().signal));
+		}
+		// Adding the same line to both documents moves every hunk without any splices.
+		for (const model of [original, modified]) model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'header\n' }]);
+		const shifted = await compare();
+		assert.deepEqual(port.results.at(-1), { resultBase: previous, splices: [], shift: [4, 1, 1] });
+		assert.deepEqual(shifted, await service.computeSnapshotDiff(original.getValue(), modified.getValue(), options, new AbortController().signal));
+	});
+
+	test('a cancelled result is never acknowledged by the next input delta', async () => {
+		const port = new RecordingPort();
+		using service = new WorkerDiffComputationService(() => port);
+		using original = new TextModel('a\nmiddle\nb\n' + livePadding);
+		using modified = new TextModel('X\nmiddle\nY\n' + livePadding);
+		await service.computeDiff(original, modified, options, CancellationToken.None);
+		using cancellation = new CancellationTokenSource();
+		modified.applyEdits([{ range: new Range(1, 1, 1, 2), text: 'longer' }]);
+		const cancelled = assert.rejects(service.computeDiff(original, modified, options, cancellation.token), { name: 'CancellationError' });
+		cancellation.cancel();
+		await cancelled;
+		modified.applyEdits([{ range: new Range(3, 1, 3, 2), text: 'other' }]);
+		const result = await service.computeDiff(original, modified, options, CancellationToken.None);
+		assert.ok(port.sent.at(-1)!.delta);
+		assert.equal(port.sent.at(-1)!.resultBase, undefined);
+		assert.deepEqual(port.results.at(-1), structuredClone({ changes: result.changes, moves: [], hitTimeout: false }));
+		assert.deepEqual(result, await service.computeSnapshotDiff(original.getValue(), modified.getValue(), options, new AbortController().signal));
+	});
+
+	test('a slow older computation keeps its untouched side through two newer revisions', async () => {
+		const load = new DeferredPromise<LineMatcher>();
+		const worker = createDiffWorkerHandler(() => load.p);
+		const signal = new AbortController().signal;
+		const seed = request('alpha', 'beta');
+		const slow = worker.handleRequest({ requestId: 1, remember: true, request: seed }, signal);
+		const equal = await worker.handleRequest({
+			requestId: 2, options, delta: { base: 1, original: [[0, 0, 0, 5, 'beta']], modified: [] },
+		}, signal);
+		assert.equal(equal, 'identical');
+		const latest = worker.handleRequest({
+			requestId: 3, options, delta: { base: 2, original: [], modified: [[0, 0, 0, 4, 'new text']] },
+		}, signal);
+		await load.complete(() => undefined);
+		assert.deepEqual(await slow, await diffWorkerHandler.handleRequest({ request: seed }, signal));
+		assert.deepEqual(await latest, await diffWorkerHandler.handleRequest({ request: request('beta', 'new text') }, signal));
+	});
+
+	test('a malformed batch rolls both arrays back, including a large deletion', async () => {
+		const worker = createDiffWorkerHandler(async () => () => undefined);
+		const signal = new AbortController().signal;
+		const suffix = '\nline'.repeat(80000);
+		await worker.handleRequest({ requestId: 1, remember: true, request: request('a' + suffix, 'b' + suffix) }, signal);
+		await assert.rejects(worker.handleRequest({
+			requestId: 2, options, delta: {
+				base: 1, original: [[0, 0, 80000, 4, 'x\ny'], [1, 1, 1, 1, '!']],
+				modified: [[0, 0, 0, 1, 'longer'], [0, 0, 0, 100, 'bad']],
+			},
+		}, signal), /Invalid live diff range/);
+		assert.equal(await worker.handleRequest({
+			requestId: 3, options, delta: { base: 1, original: [], modified: [[0, 0, 0, 1, 'a']] },
+		}, signal), 'identical');
+	});
+
+	test('result splices validate the acknowledged base, order, bounds and inserted coordinates', async () => {
+		const input = request('a\nb\nc', 'x\nb\ny');
+		const seed = readDiffResult(await diffWorkerHandler.handleRequest({ request: input }, new AbortController().signal), input);
+		const base = cacheDiffResult(7, seed)!;
+		const read = (splices: unknown, resultBase = 7) => readDiffResult({ resultBase, splices }, input, undefined, undefined, base);
+		assert.throws(() => read([], 6), /Invalid diff result base/);
+		assert.throws(() => readDiffResult({ resultBase: 7, splices: [] }, input), /Invalid diff result base/);
+		for (const splices of [[[-1, 0, []]], [[2, 1, []]], [[1, 1, []], [0, 1, []]], [[0, 0, []]], [[0, 1, null]]]) {
+			assert.throws(() => read(splices), /Invalid diff result splice/);
+		}
+		assert.throws(() => read([[0, 1, [3, 4, 3, 4, 0]]]), /Invalid editor diff change order/);
+		assert.throws(() => read([[0, 1, [0, 1, 1, 2, 0]]]), /Invalid editor diff line range/);
+		for (const invalid of [[1], [1, 2, 1, 2, 1], [1, 2, 1, 2, -1], [1, 2, 1, 2, NaN]]) {
+			assert.throws(() => read([[0, 1, invalid]]), /Truncated diff/);
+		}
+		const shifted = (shift: unknown, splices: unknown[] = []) => readDiffResult({ resultBase: 7, splices, shift }, input, undefined, undefined, base);
+		for (const bad of [null, [], [0, 0, 1], [3, 0, 1], [1, 0, 0], [1, 0.1, 0], [1, 0, '1']]) {
+			assert.throws(() => shifted(bad), /Invalid diff result shift/);
+		}
+		assert.throws(() => shifted([1, 0, -1], [[1, 1, []]]), /Invalid diff result splice/);
+		assert.throws(() => shifted([1, 0, 1]), /Invalid editor diff change order/);
+		assert.throws(() => readDiffResult({ resultBase: 7, splices: [] }, request('a\nb\nc', 'x\nb\n'), undefined, undefined, base), /text range/);
+		assert.deepEqual(read([]), seed);
 	});
 
 	test('an explicit comparison prewarms the shared Worker after a dormant provider', () => {

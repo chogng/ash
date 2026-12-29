@@ -7,19 +7,215 @@ use std::collections::HashMap;
 /// Zero-based, half-open source intervals, in original then modified order.
 pub type LineSpan = [u32; 4];
 
+fn check_input_bytes(before: &str, after: &str) -> Option<()> {
+    (before.len().max(after.len()) <= DiffLimits::default().max_input_bytes_per_side())
+        .then_some(())
+}
+
+fn line_count(text: &str) -> Option<usize> {
+    let limits = DiffLimits::default();
+    if text.len() > limits.max_input_bytes_per_side() {
+        return None;
+    }
+    let count = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
+    (count <= limits.max_lines_per_side()).then_some(count)
+}
+
+fn line_at(text: &str, offset: usize) -> Option<&str> {
+    let rest = text.get(offset..)?;
+    let end = memchr::memchr(b'\n', rest.as_bytes()).unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+const EDGE_BLOCK: usize = 256;
+
+/// Skip only whole lines from equal byte blocks. A block can end in the
+/// middle of a UTF-8 code point, so only slice strings at a verified LF.
+fn common_lines(before: &str, after: &str) -> (usize, u32) {
+    let length = before
+        .as_bytes()
+        .chunks_exact(EDGE_BLOCK)
+        .zip(after.as_bytes().chunks_exact(EDGE_BLOCK))
+        .take_while(|(a, b)| a == b)
+        .count()
+        * EDGE_BLOCK;
+    let bytes = &before.as_bytes()[..length];
+    let Some(end) = memchr::memrchr(b'\n', bytes) else {
+        return (0, 0);
+    };
+    (end + 1, memchr::memchr_iter(b'\n', bytes).count() as u32)
+}
+
+/// Keep a whole row on each side of the unmatched window. A shared suffix
+/// starts at the separator before the first omitted row, even at EOF.
+fn common_suffix(before: &str, after: &str) -> usize {
+    let length = before
+        .as_bytes()
+        .rchunks_exact(EDGE_BLOCK)
+        .zip(after.as_bytes().rchunks_exact(EDGE_BLOCK))
+        .take_while(|(a, b)| a == b)
+        .count()
+        * EDGE_BLOCK;
+    let tail = &before.as_bytes()[before.len() - length..];
+    memchr::memchr(b'\n', tail).map_or(0, |start| length - start)
+}
+
+/// Compute the general alignment for a Git preview without indexing equal
+/// edges. The editor Worker has already removed these before calling Wasm.
+///
+/// The matcher prefers its longest equal prefix before consuming any suffix.
+/// Finish the prefix under the selected policy, then omit only exact whole
+/// lines from the tail. Both slices retain at least one row, possibly empty.
+pub fn preview_line_spans(before: &str, after: &str, trim: bool) -> Option<Vec<LineSpan>> {
+    check_input_bytes(before, after)?;
+    let (start, mut prefix) = common_lines(before, after);
+    let (mut left, mut right) = (&before[start..], &after[start..]);
+    while let (Some((a, rest_a)), Some((b, rest_b))) =
+        (left.split_once('\n'), right.split_once('\n'))
+    {
+        if key(a, trim) != key(b, trim) {
+            break;
+        }
+        left = rest_a;
+        right = rest_b;
+        prefix += 1;
+        if prefix as usize >= DiffLimits::default().max_lines_per_side() {
+            return None;
+        }
+    }
+    let suffix = common_suffix(left, right);
+    // With no shared block, let the full matcher validate the inputs once.
+    if start == 0 && suffix == 0 {
+        return editor_line_spans(before, after, trim);
+    }
+    // Enforce the limits on the original documents, including omitted rows.
+    line_count(before)?;
+    line_count(after)?;
+    let mut spans = editor_line_spans(
+        &left[..left.len() - suffix],
+        &right[..right.len() - suffix],
+        trim,
+    )?;
+    for span in &mut spans {
+        for line in span {
+            *line += prefix;
+        }
+    }
+    Some(spans)
+}
+
+/// A bounded exact alignment and whether trimming preserves it. Native previews
+/// need both answers. Fall back to the general matcher if either is uncertain.
+pub fn sparse_editor_line_spans(before: &str, after: &str) -> Option<(Vec<LineSpan>, bool)> {
+    check_input_bytes(before, after)?;
+    const LIMIT: usize = 64;
+    let mut removed = Vec::new();
+    let mut added = Vec::new();
+    let mut spans = Vec::new();
+    let (mut i, mut j) = (0u32, 0u32);
+    let (mut before_byte, mut after_byte) = (0, 0);
+    // A cursor at len() still represents a final empty line. Counting rows
+    // as we go avoids a separate scan before a possible general alignment.
+    while before_byte <= before.len() || after_byte <= after.len() {
+        if before_byte <= before.len() && after_byte <= after.len() {
+            let (bytes, lines) = common_lines(&before[before_byte..], &after[after_byte..]);
+            before_byte += bytes;
+            after_byte += bytes;
+            i += lines;
+            j += lines;
+        }
+        let mut a = line_at(before, before_byte);
+        let mut b = line_at(after, after_byte);
+        while let Some(line) = a
+            && Some(line) == b
+        {
+            before_byte += line.len() + 1;
+            after_byte += line.len() + 1;
+            i += 1;
+            j += 1;
+            a = line_at(before, before_byte);
+            b = line_at(after, after_byte);
+        }
+        if a == b {
+            break;
+        }
+        let start = [i, j];
+        // A one-line lookahead proposes a candidate. Only publish it after
+        // proving that all matched pairs are forced under both policies.
+        while a != b {
+            let next_a = a.and_then(|line| line_at(before, before_byte + line.len() + 1));
+            let next_b = b.and_then(|line| line_at(after, after_byte + line.len() + 1));
+            // Repeated rows on a boundary make greedy lookahead ambiguous.
+            if next_a.is_some() && next_a == next_b && (a == next_a || b == next_b) {
+                return None;
+            }
+            let delete = b.is_none() || next_a == b;
+            let insert = a.is_none() || next_b == a;
+            if delete && insert {
+                return None;
+            }
+            let left_start = before_byte;
+            if !insert {
+                let line = a?;
+                removed.push((after_byte, key(line, true)));
+                before_byte += line.len() + 1;
+                i += 1;
+                a = next_a;
+            }
+            if !delete {
+                let line = b?;
+                added.push((left_start, key(line, true)));
+                after_byte += line.len() + 1;
+                j += 1;
+                b = next_b;
+            }
+            if added.len() > LIMIT || removed.len() > LIMIT {
+                return None;
+            }
+        }
+        spans.push([start[0], i, start[1], j]);
+    }
+
+    if i.max(j) as usize > DiffLimits::default().max_lines_per_side() {
+        return None;
+    }
+    // A single replacement is pinned by the matcher's greedy edges.
+    if let ([(_, a)], [(_, b)]) = (removed.as_slice(), added.as_slice())
+        && spans.len() == 1
+    {
+        return Some((spans, a != b));
+    }
+
+    // Each dirty line points to the opposite byte cursor, so validation
+    // never rescans the intervening file. In any equally good or better
+    // alignment, the cursor can shift by at most the total skipped rows.
+    // Exclude even trimmed matches in that band to force all context pairs.
+    let mut budget = 1024 * 1024usize;
+    let radius = removed.len() + added.len();
+    let mut isolated = |dirty: &[(usize, &str)], other: &str| {
+        for &(offset, value) in dirty {
+            let (head, tail) = other.split_at(offset.min(other.len()));
+            let previous = head.rsplit_terminator('\n').take(radius);
+            let following = tail.split('\n').take(radius + 1);
+            for line in previous.chain(following) {
+                budget = budget.checked_sub(line.len() + 1)?;
+                if value == key(line, true) {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    };
+    isolated(&removed, after)?;
+    isolated(&added, before)?;
+    Some((spans, true))
+}
+
 /// Match LF snapshots, retaining the editor's final empty line. None requests the
 /// caller's interruptible fallback rather than publishing an approximate alignment.
 pub fn editor_line_spans(before: &str, after: &str, trim: bool) -> Option<Vec<LineSpan>> {
-    let limits = DiffLimits::default();
-    let index = |text: &str| {
-        if text.len() > limits.max_input_bytes_per_side() {
-            return None;
-        }
-        let count = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
-        (count <= limits.max_lines_per_side()).then_some(count)
-    };
-    let n = index(before)?;
-    let m = index(after)?;
+    let n = line_count(before)?;
+    let m = line_count(after)?;
     let mut ids = HashMap::with_capacity(n);
     // Zero denotes a modified line that cannot match anything on the left.
     let mut left = Vec::with_capacity(n);

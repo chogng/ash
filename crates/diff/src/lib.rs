@@ -12,7 +12,10 @@ mod model;
 mod myers;
 mod options;
 
-pub use editor::{LineSpan, editor_line_spans};
+pub use editor::LineSpan;
+pub use editor::editor_line_spans;
+pub use editor::preview_line_spans;
+pub use editor::sparse_editor_line_spans;
 pub use engine::{DiffCancellation, DiffEngine, NeverCancel};
 pub use error::{DiffError, DiffSide};
 pub use model::{

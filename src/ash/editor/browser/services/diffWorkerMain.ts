@@ -1,6 +1,7 @@
 import { WebWorkerServer } from '../../../base/common/worker/webWorker.js';
 import { start } from '../../editor.worker.start.js';
-import { createDiffWorkerHandler, diffWorkerChannel } from '../../common/diff/diffWorker.js';
+import { diffWorkerChannel } from '../../common/diff/diffComputationService.js';
+import { createDiffWorkerHandler } from '../../common/diff/diffWorker.js';
 
 start(({ port, resources }) => {
 	const diffWorkerHandler = createDiffWorkerHandler(async () => {

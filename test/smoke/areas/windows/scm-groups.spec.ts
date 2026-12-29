@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parseJsonc } from '../../../../src/ash/base/common/jsonc.js';
+import { readEditorScrollPosition } from '../../../automation/editor.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { expect, test } from '../../../automation/test.js';
 import type { Workbench } from '../../../automation/workbench.js';
@@ -459,7 +460,9 @@ test.describe('SCM editor groups', () => {
 		expect(await readFile(testWorkspace.file, 'utf8')).toBe('const value = 2;\n');
 	});
 
-	test('Git Quick Diff marks each deletion boundary once when the editor wraps', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ testWorkspace, workbench }, testInfo) => {
+	test('Git Quick Diff marks each deletion boundary once when the editor wraps', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ testWorkspace, workbench, runningApplication }, testInfo) => {
+		// Keep all three wrapped deletion anchors inside the virtualized viewport.
+		await runningApplication.driver.setWindowSize({ width: 1600, height: 1000 });
 		const cwd = testWorkspace.directory;
 		const file = join(cwd, 'deletions.md');
 		const first = 'Words on the first surviving line. '.repeat(8).trimEnd();
@@ -503,6 +506,8 @@ test.describe('SCM editor groups', () => {
 		await run('git', ['add', 'main.ts'], { cwd: testWorkspace.directory });
 		await run('git', ['-c', 'user.name=Ash Test', '-c', 'user.email=ash-test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Moved block baseline'], { cwd: testWorkspace.directory });
 		await writeFile(testWorkspace.file, ['head', ...stay, ...edited, 'tail'].join('\n'));
+		// Compare HEAD with the index. The working-tree side is deliberately editable.
+		await run('git', ['add', '--', 'main.ts'], { cwd: testWorkspace.directory });
 		const page = workbench.page;
 		await page.getByRole('tab', { name: /^Source Control(?:,|$)/u }).click();
 		await workbench.quickaccess.runCommand('workbench.action.openSettingsJson');
@@ -517,7 +522,7 @@ test.describe('SCM editor groups', () => {
 		await settingsEditor.waitForEditorContents(contents => contents === '{ "diffEditor.experimental.showMoves": true, "diffEditor.useInlineViewWhenSpaceIsLimited": false }');
 		await settingsEditor.input.press('ControlOrMeta+S');
 		await expect(workbench.editors.groupAt(0).tabs.filter({ hasText: 'User Settings (JSON)' }).locator('..')).not.toHaveAttribute('data-state', /dirty|conflict/u);
-		await page.getByRole('button', { name: 'Open main.ts for Changes', exact: true }).click();
+		await page.getByRole('button', { name: 'Open main.ts for Staged Changes', exact: true }).click();
 		const diff = page.locator('.stanza-diff-editor');
 		await diff.locator('.ash-diff-moved-links').getByRole('button').click();
 		const comparison = diff.getByRole('toolbar', { name: 'Moved code comparison' });
@@ -1133,15 +1138,20 @@ test.describe('SCM editor groups', () => {
 		await expect(diff).not.toHaveClass(/inline-view/u);
 		await workbench.quickaccess.runCommand('toggle.diff.renderSideBySide');
 		await expect(diff).toHaveClass(/inline-view/u);
-		const viewport = (side: string) => diff.locator(`.stanza-diff-editor-side.${side} .stanza-editor > .ash-smooth-scrollable`);
-		await viewport('modified').evaluate(element => { element.scrollTop = 1000; element.dispatchEvent(new Event('scroll')); });
-		await expect.poll(() => viewport('modified').evaluate(element => element.scrollTop)).toBe(1000);
+		const editor = (side: string) => diff.locator(`.stanza-diff-editor-side.${side} .stanza-editor`);
+		const top = async (side: string) => (await readEditorScrollPosition(editor(side))).top;
+		const scrollTo = async (side: string, position: number) => {
+			await editor(side).dispatchEvent('wheel', { deltaY: position - await top(side), deltaMode: 0 });
+		};
+		const positions = () => Promise.all([top('original'), top('modified')]);
+		await scrollTo('modified', 1000);
+		await expect.poll(() => top('modified')).toBe(1000);
 		await workbench.quickaccess.runCommand('toggle.diff.renderSideBySide');
 		await expect(diff).not.toHaveClass(/inline-view/u);
-		await expect.poll(async () => Promise.all(['original', 'modified'].map(side => viewport(side).evaluate(element => element.scrollTop)))).toEqual([1000, 1000]);
-		for (const [side, top] of [['original', 600], ['modified', 900]] as const) {
-			await viewport(side).evaluate((element, top) => { element.scrollTop = top; element.dispatchEvent(new Event('scroll')); }, top);
-			await expect.poll(async () => Promise.all(['original', 'modified'].map(side => viewport(side).evaluate(element => element.scrollTop)))).toEqual([top, top]);
+		await expect.poll(positions).toEqual([1000, 1000]);
+		for (const [side, position] of [['original', 600], ['modified', 900]] as const) {
+			await scrollTo(side, position);
+			await expect.poll(positions).toEqual([position, position]);
 		}
 	});
 
@@ -1165,13 +1175,13 @@ test.describe('SCM editor groups', () => {
 			}
 			await page.getByRole('button', { name: multiDiff ? 'View All Changes' : 'Open main.ts for Changes', exact: true }).click();
 			await runningApplication.driver.setWindowSize({ width: 1600, height: 1000 });
-			await workbench.quickaccess.runCommand('workbench.action.toggleSideBar');
 			const group = workbench.editors.groupAt(0);
 			const comparison = group.content.locator(multiDiff ? '.stanza-multi-diff-editor' : '.stanza-diff-editor:visible');
 			const location = multiDiff
 				? group.content.locator('.stanza-multi-diff-editor-scrollbar ~ .ash-aria-live')
 				: comparison.locator('.stanza-diff-editor-accessibility-status');
 			await expect(location).toContainText('Change 1 of');
+			await workbench.quickaccess.runCommand('workbench.action.toggleSideBar');
 			const tabId = await group.title.locator('[role="tab"][aria-selected="true"]').getAttribute('id');
 			if (!multiDiff) {
 				await workbench.quickaccess.runCommand('workbench.action.keepEditor');
@@ -1185,7 +1195,9 @@ test.describe('SCM editor groups', () => {
 			await group.title.getByRole('button', { name: 'Go to Next Change', exact: true }).click();
 			await expect(location).toContainText('Change 2 of');
 			await expect.poll(() => lineIsVisible(100)).toBe(true);
-			await group.title.getByRole('button', { name: 'Open File', exact: true }).click();
+			const actions = multiDiff ? comparison.locator('.stanza-multi-diff-editor-section.active .stanza-multi-diff-editor-header') : group.title;
+			if (multiDiff) await actions.hover();
+			await actions.getByRole('button', { name: 'Open File', exact: true }).click();
 			await expect(group.content.locator('.stanza-diff-editor:visible')).toHaveCount(0);
 			await page.locator(`[id="${tabId}"]`).click();
 			await expect(location).toContainText('Change 2 of');
@@ -1240,7 +1252,7 @@ test.describe('SCM editor groups', () => {
 			await expect(token).toBeVisible();
 			await expect(token).not.toHaveCSS('color', foreground);
 		}
-		// Character-level changes split a string into several colored spans.
+		// The diff highlights whole identifier tokens, preserving syntax colors.
 		const modifiedString = editor.locator('.view-line[data-line-index="1"] .token-string');
 		await expect.poll(async () => (await modifiedString.allTextContents()).join('')).toBe('after');
 		const removed = editor.locator('.stanza-diff-inline-original-line');
@@ -1251,7 +1263,12 @@ test.describe('SCM editor groups', () => {
 		await expect(removedMarker).toHaveAttribute('aria-hidden', 'true');
 		const originalString = removed.locator('.token-string');
 		await expect.poll(async () => (await originalString.allTextContents()).join('')).toBe('before');
-		await expect.poll(async () => (await removed.locator('.stanza-diff-inline-removed').allTextContents()).join('')).toBe('bfoe');
+		await expect.poll(async () => (await removed.locator('.stanza-diff-inline-removed').allTextContents()).join('')).toBe('before');
+		const added = editor.locator('.view-overlay-line[data-line-index="1"] .stanza-diff-inline-added');
+		await expect.poll(async () => {
+			const [highlight, first, last] = await Promise.all([added.boundingBox(), modifiedString.first().boundingBox(), modifiedString.last().boundingBox()]);
+			return Boolean(highlight && first && last && Math.abs(highlight.x - first.x) <= 1 && Math.abs(highlight.x + highlight.width - last.x - last.width) <= 1);
+		}).toBe(true);
 		for (const tokens of [modifiedString, originalString]) {
 			for (const token of await tokens.all()) await expect(token).not.toHaveCSS('color', foreground);
 		}
