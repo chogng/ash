@@ -2540,6 +2540,16 @@ suite('sessions browser component', () => {
 		await expect(page.getByRole('button', { name: 'Hide sidebar' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	});
 
+	test('sidebar customization highlights only the row when hovering its label', async () => {
+		const { page } = browserTests;
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'More', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
+		const search = dialog.getByRole('button', { name: 'Search', exact: true });
+		await search.hover();
+		await expect(dialog.locator('.ash-sidebar-item').filter({ hasText: 'Search' })).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(search).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	});
+
 	test('sidebar customization scrolls only its body in a short window', async () => {
 		const { page } = browserTests;
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'More', exact: true }).click();

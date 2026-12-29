@@ -88,7 +88,7 @@ export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWi
 			appendIcon(Lxicon.menuLarge, handle);
 			row.append(handle);
 			const open = rows.add(new Button(row, {
-				...defaultButtonStyles, label: action.label, icon: action.icon, presentation: 'secondary',
+				...defaultButtonStyles, label: action.label, icon: action.icon,
 				onClick: () => { selected = action.id; void dialog.requestClose(); },
 			}));
 			open.enabled = action.enabled;

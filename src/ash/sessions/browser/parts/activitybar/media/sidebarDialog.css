@@ -32,7 +32,8 @@
 		border-color: transparent;
 	}
 
-	> button:first-of-type {
+	> button.ash-button:first-of-type {
+		background: transparent;
 		flex: 1;
 		min-width: 0;
 		justify-content: flex-start;

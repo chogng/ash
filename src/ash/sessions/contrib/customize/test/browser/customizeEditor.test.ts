@@ -679,6 +679,16 @@ suite('Customize page', () => {
 		await expect(toggle).toBeVisible();
 	});
 
+	test('keeps the Customize outline icon in the sidebar dialog while selected', async () => {
+		const { page } = browser;
+		const navigation = page.locator('.ash-sessions-navigation');
+		await expect(navigation.getByRole('button', { name: 'Customize', exact: true })).toHaveAttribute('aria-current', 'page');
+		await navigation.getByRole('button', { name: 'More', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
+		const entry = dialog.getByRole('button', { name: 'Customize', exact: true });
+		await expect(entry.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
+	});
+
 	test('opens Discover by default and supports type and search filters for installed skills', async () => {
 		const { page } = browser;
 		const entry = page

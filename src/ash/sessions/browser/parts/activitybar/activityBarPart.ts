@@ -226,7 +226,7 @@ export class ActivityBar extends Disposable {
 			const layout = this.readLayout(mode);
 			const items = ordered(entries.filter(action => isCustomizable(action.id)), layout.order);
 			return {
-				items,
+				items: items.map(action => new ActivityAction(action)),
 				pinned: id => layout.overrides.get(id) ?? defaults.has(id),
 				setPinned: (action, value) => this.setPinned(mode, action, value, defaults.has(action.id)),
 				move: (id, target, after) => this.save(mode, reordered(this.readLayout(mode), items, id, target, after)),
