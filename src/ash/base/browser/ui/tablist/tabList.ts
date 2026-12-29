@@ -333,6 +333,7 @@ export class TabList<T> extends Disposable {
 		tabs: readonly TabListItem<T>[],
 		selectedId: string | undefined,
 		selectedIds?: ReadonlySet<string>,
+		afterRender?: () => void,
 	): void {
 		const ids = new Set<string>();
 		const tabIds = new Set<string>();
@@ -349,6 +350,18 @@ export class TabList<T> extends Disposable {
 		if (selectedId !== undefined && !ids.has(selectedId)) {
 			throw new RangeError(`Selected TabList item is not available: ${selectedId}`);
 		}
+		// ActionBar can defer a structural update through pointer release or menu
+		// dismissal. Update the view map and tab stop with that same snapshot.
+		const apply = () => {
+			this.applyTabs(tabs, selectedId, selectedIds, ids);
+			afterRender?.();
+		};
+		// Hovering during a drag still previews the selected tab immediately.
+		if (ids.size === this.views.size && tabs.every(tab => this.views.has(tab.id))) apply();
+		else this.actionBar.runWhenIdle(apply);
+	}
+
+	private applyTabs(tabs: readonly TabListItem<T>[], selectedId: string | undefined, selectedIds: ReadonlySet<string> | undefined, ids: ReadonlySet<string>): void {
 		const document = this.element.ownerDocument;
 		const hadFocus = this.actionBar.domNode.contains(getActiveElement(document));
 		const actions: IAction[] = tabs.map(tab => {

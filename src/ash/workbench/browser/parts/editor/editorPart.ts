@@ -12,6 +12,7 @@ import Severity from '../../../../base/common/severity.js';
 import { EditorCloseDiscards, getEditorWorkingCopies, createEditorOpenError, isEditorOpenError, isEditorPaneWithSelection, type IResourceEditorInput, type IEditorIdentifier, type IEditorPane } from '../../../common/editor.js';
 import './media/editorpart.css';
 import { basename } from '../../../../base/common/resources.js';
+import { observeResize } from '../../../../base/browser/observer.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Emitter, Event, PauseableEmitter } from '../../../../base/common/event.js';
@@ -48,7 +49,7 @@ import type { IBreadcrumbsService } from './breadcrumbs.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import { Range } from '../../../../editor/common/core/range.js';
-import { EditorDropTarget } from './editorDropTarget.js';
+import { EditorDropTarget, type EditorSplitPreviewProvider } from './editorDropTarget.js';
 import { EditorsObserver } from './editorsObserver.js';
 import { editorTabPointerDrag, EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
 import { editorGroupEvent, GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
@@ -78,6 +79,7 @@ const EDITOR_GROUP_GRID_STYLES = { separatorBorder: 'var(--ash-editorGroup-borde
 
 // Matches the standard stroke token used by modernUI/browser/media/editorBorder.css.
 const EDITOR_FRAME_BORDER_WIDTH = 1;
+export const EDITOR_GROUP_MINIMUM_HEIGHT = 119;
 
 const gridDirection = {
 	[GroupDirection.UP]: Direction.Up,
@@ -229,7 +231,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	private readonly tabDragAndDrop: EditorTabDragAndDropController;
 	private dimension = Dimension.Zero;
 	private contentInsets = NO_GRID_EDGE_INSETS;
+	private contentInsetsGroup: IEditorGroupView | undefined;
 	private editorContentVisible = true;
+	private hiddenContentGroup: IEditorGroupView | undefined;
 	private readonly saveAsResource: ((defaultName: string) => Promise<URI | undefined>) | undefined;
 	private readonly replaceEditorResource: ((source: IEditorGroupView, input: IResourceEditorInput, replacement: IResourceEditorInput) => Promise<void>) | undefined;
 	private readonly inputSerializers: EditorInputSerializerRegistry;
@@ -240,9 +244,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	private readonly editorsObserver: EditorsObserver;
 	private readonly openingIdentities = new Map<string | EditorGroupId, AbortController>();
 	private readonly dragOverlays = this._register(new DisposableStore());
+	private splitPreview: EditorSplitPreviewProvider | undefined;
 
 	override get minimumWidth(): number { return Math.max(120, this.editorGrid.minimumWidth); }
-	override get minimumHeight(): number { return 119; }
+	override get minimumHeight(): number { return EDITOR_GROUP_MINIMUM_HEIGHT; }
 
 	constructor(
 		container: HTMLElement,
@@ -327,6 +332,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			(target: Node) => this._groups.find(host => host.group.domNode.contains(target))?.group,
 			this.tabDragAndDrop,
 			() => this.supportsGroupSplitting,
+			((group, direction, operation) => this.splitPreview?.(group, direction, operation)) satisfies EditorSplitPreviewProvider,
 		));
 		if (typeof options.supportsGroupSplitting === 'object' && options.contextKeyService) {
 			const keys = options.supportsGroupSplitting.keys();
@@ -999,20 +1005,29 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 
 	public get contentDimension(): IDimension { return this.dimension; }
 
-	public getTabsHeight(): number {
-		return this._activeGroup.titleHeight.offset;
+	public getTabsHeight(group?: IEditorGroupView): number {
+		return (group ? this.groupHosts.get(group.id)!.group : this._activeGroup).titleHeight.offset;
 	}
 
 	public setContentRightInset(inset: number): void {
 		this.setContentInsets({ ...NO_GRID_EDGE_INSETS, right: inset });
 	}
 
-	public setContentInsets(insets: IGridEdgeInsets): void {
+	public setContentInsets(insets: IGridEdgeInsets, group?: IEditorGroupView): void {
 		const { top, right, bottom, left } = this.contentInsets;
-		if (top === insets.top && right === insets.right && bottom === insets.bottom && left === insets.left) {
+		if (group === this.contentInsetsGroup && top === insets.top && right === insets.right && bottom === insets.bottom && left === insets.left) {
 			return;
 		}
 		this.contentInsets = insets;
+		if (group && group === this.contentInsetsGroup) {
+			// Only this group's body changed. Relaying out the outer grid here
+			// would reset an in-flight sash drag to its last committed weights.
+			const view = this.groupHosts.get(group.id)!.group;
+			view.setContentInsets(insets);
+			view.layout(this.getSize(group));
+			return;
+		}
+		this.contentInsetsGroup = group;
 		this.layoutEditorContent();
 	}
 
@@ -1027,8 +1042,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	private layoutEditorContent(): void {
-		// A single group keeps its tabs across the shared column. Split groups reserve
-		// Details once at the grid boundary, rather than subtracting it from every pane.
+		// A group-owned dock reserves space below its own header. Only a shared
+		// dock across multiple groups needs to shrink the entire grid.
 		const visibleGroups = this._groups.filter(host => this.editorGrid.isViewVisible(host.view));
 		this.updateGroupContext(visibleGroups.length);
 		this.domNode.classList.toggle('single-group', visibleGroups.length === 1);
@@ -1039,12 +1054,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			bottom: Math.min(bottom, Math.max(0, this.dimension.height - top)),
 			right: Math.min(right, Math.max(0, this.dimension.width - left)),
 		};
-		const singleGroup = visibleGroups.length === 1;
+		const owner = this.contentInsetsGroup ?? (visibleGroups.length === 1 ? visibleGroups[0]!.group : undefined);
 		for (const host of this._groups) {
-			host.group.setContentInsets(singleGroup ? insets : NO_GRID_EDGE_INSETS);
-			host.group.setEditorContentVisible(this.editorContentVisible && this.editorGrid.isViewVisible(host.view));
+			host.group.setContentInsets(host.group === owner ? insets : NO_GRID_EDGE_INSETS);
+			host.group.setEditorContentVisible(this.isContentVisible(host));
 		}
-		const gridInsets = visibleGroups.length > 1 ? insets : NO_GRID_EDGE_INSETS;
+		const gridInsets = owner ? NO_GRID_EDGE_INSETS : insets;
 		this.editorGrid.element.style.left = gridInsets.left ? `${gridInsets.left}px` : '';
 		this.editorGrid.element.style.top = gridInsets.top ? `${gridInsets.top}px` : '';
 		this.editorGrid.layout(this.dimension.width - gridInsets.left - gridInsets.right, this.dimension.height - gridInsets.top - gridInsets.bottom);
@@ -1080,10 +1095,15 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}));
 	}
 
-	public setEditorContentVisible(visible: boolean): void {
-		this.editorContentVisible = visible;
+	private isContentVisible(host: EditorGroupHost): boolean {
+		return this.editorContentVisible && host.group !== this.hiddenContentGroup && this.editorGrid.isViewVisible(host.view);
+	}
+
+	public setEditorContentVisible(visible: boolean, group?: IEditorGroupView): void {
+		this.editorContentVisible = visible || !!group;
+		this.hiddenContentGroup = visible ? undefined : group;
 		for (const host of this._groups) {
-			host.group.setEditorContentVisible(visible && this.editorGrid.isViewVisible(host.view));
+			host.group.setEditorContentVisible(this.isContentVisible(host));
 		}
 	}
 
@@ -1197,6 +1217,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return 0;
 	}
 
+	/** The surrounding workbench may resize the editor part to accommodate a split. */
+	public setSplitPreviewProvider(provider: EditorSplitPreviewProvider): IDisposable {
+		this.splitPreview = provider;
+		return toDisposable(() => { if (this.splitPreview === provider) this.splitPreview = undefined; });
+	}
+
 	/** Expose renderer drop targets above native editor content for the drag's lifetime. */
 	private showDragOverlays(): void {
 		this.dragOverlays.clear();
@@ -1219,10 +1245,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			this.showDragOverlays();
 		};
 		let group: EditorGroupView;
+		const viewOptions = { ...this.getGroupViewOptions(), ...this.options.groupViewOptions };
 		group = this.instantiationService.createInstance(EditorGroupView, this.contentDomNode, {
 			...this.groupOptions,
-			...this.getGroupViewOptions(),
-			...this.options.groupViewOptions,
+			...viewOptions,
 			...(id !== undefined ? { id } : {}),
 			onDidActivate: () => {
 				this.setActiveGroup(group);
@@ -1257,6 +1283,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'groupChanged', groupId: group.id, event }));
 		}));
 		listeners.add(group.onDidChange(() => this.layoutEmitter.fire(this.dimension)));
+		// An inner sash resizes its groups without necessarily resizing the outer part.
+		if (viewOptions.separateTabRow) {
+			listeners.add(observeResize(group.domNode, () => this.layoutEmitter.fire(this.dimension), { box: 'border-box' }));
+		}
 		const host = new EditorGroupHost(group, listeners, () => this.getGroupInsets(group), this.createGroupContainer(group));
 		if (this.groupHosts.has(group.id)) {
 			host.dispose();
@@ -1740,7 +1770,7 @@ function emptyWorkingSet(): EditorWorkingSet {
 	});
 }
 
-function editorGroupIdFromGridData(value: unknown): EditorGroupId {
+export function editorGroupIdFromGridData(value: unknown): EditorGroupId {
 	if (!value || typeof value !== 'object' || Array.isArray(value) || !('groupId' in value) || !isEditorGroupId(value.groupId)) {
 		throw new TypeError('Invalid Editor Grid group data');
 	}
@@ -1766,9 +1796,9 @@ class EditorGroupHost extends Disposable {
 
 class EditorGroupGridView implements ISerializableGridView {
 	readonly onDidChange = Event.None;
-	get minimumWidth(): number { return 120 + this.insets() * 2; }
+	get minimumWidth(): number { return this.group.minimumWidth + this.insets() * 2; }
 	readonly maximumWidth = Infinity;
-	get minimumHeight(): number { return 119 + this.insets() * 2; }
+	get minimumHeight(): number { return EDITOR_GROUP_MINIMUM_HEIGHT + this.insets() * 2; }
 	readonly maximumHeight = Infinity;
 	readonly element: HTMLElement;
 

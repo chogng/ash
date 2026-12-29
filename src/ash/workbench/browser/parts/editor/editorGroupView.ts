@@ -33,7 +33,7 @@ import type { EditorCloseOptions } from '../../../services/editor/common/editorG
 import type { ISaveEditorsOptions } from '../../../services/editor/common/editorService.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { extractSelection } from '../../../../platform/opener/common/opener.js';
-import type { IEditorGroupEmptyState, IEditorGroupView, IEditorGroupViewOptions } from './editor.js';
+import type { IEditorGroupEmptyState, IEditorGroupView, IEditorGroupViewOptions, IEditorTabStripProjection } from './editor.js';
 import { ActiveEditorContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorGroupEditorsCountContext, MultipleEditorsSelectedInGroupContext, ResourceContext, ResourceLanguageIdContext, ResourceSchemeContext } from '../../../common/contextkeys.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 
@@ -134,6 +134,7 @@ class EditorGroupEntry extends Disposable implements EditorTabDescriptor {
  */
 export class EditorGroupView extends Disposable implements IEditorGroupView {
 	readonly id: EditorGroupId;
+	readonly minimumWidth: number;
 	readonly domNode: HTMLElement;
 	private readonly editorChangeEmitter = this._register(new Emitter<EditorGroupChangeEvent>());
 	readonly onDidChangeEditors: Event<EditorGroupChangeEvent> = this.editorChangeEmitter.event;
@@ -197,6 +198,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		super();
 		this.model = new EditorGroupModel(options.id, options.editorLimit, uriIdentity.extUri);
 		this.id = this.model.id;
+		this.minimumWidth = options.minimumWidth ?? 120;
 		this.onDidFinishOpenEditor = options.onDidFinishOpenEditor;
 		this.registry = options.registry;
 		this.onOpenError = options.onOpenError;
@@ -915,13 +917,17 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return true;
 	}
 
+	private get focusRecentEditorAfterClose(): boolean {
+		return this.configurationService?.getValue<boolean>(EditorFocusRecentEditorAfterCloseConfiguration) !== false;
+	}
+
 	private doCloseEditor(entry: EditorGroupEntry, reason: EditorCloseReason, discards: EditorCloseDiscards): void {
 		const index = this.model.indexOf(entry.input);
 		if (index < 0) return;
 		const closedState = this.editorState(entry, index);
 		const wasActive = this.activeEntry === entry;
 		const restoreFocus = wasActive && this.domNode.contains(this.domNode.ownerDocument.activeElement);
-		const nextInput = this.model.closeEditor(entry.input, this.configurationService?.getValue<boolean>(EditorFocusRecentEditorAfterCloseConfiguration) !== false);
+		const nextInput = this.model.closeEditor(entry.input, this.focusRecentEditorAfterClose);
 		discards.apply(entry.paneInstance.pane);
 		this.paneEntries.deleteAndDispose(entry.instanceId);
 		this.panes.disposePane(entry.paneInstance);
@@ -1080,7 +1086,12 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		}
 	}
 
-	public get singleRowTabStripSize(): IDimension | undefined { return this.titleControl.singleRowTabStripSize; }
+	public getSingleRowTabStripSize(projection?: IEditorTabStripProjection): IDimension | undefined {
+		if (!projection) return this.titleControl.getSingleRowTabStripSize();
+		const { inputs, newGroup } = projection;
+		const next = newGroup ? inputs.at(-1) : this.model.getActiveEditorIn(inputs, this.focusRecentEditorAfterClose);
+		return this.titleControl.getSingleRowTabStripSize(projection, next);
+	}
 	public get tabsHosted(): boolean { return this.titleControl.tabsHosted; }
 
 	/** The window can host the tab row outside the group's own layout box. */

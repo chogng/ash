@@ -581,6 +581,28 @@ test('hidden editor content keeps newly opened panes hidden and reserves the det
 	dom.window.close();
 });
 
+test('standalone editor splits retain the default minimum and scrolling tab row', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(descriptor('ash.test.standaloneSplit', '.ts', () => trackPane([], 'ash.test.standaloneSplit')));
+		using editor = createEditorPart(dom.window.document.body, { registry });
+		editor.layout(new Dimension(400, 600));
+		await editor.openEditor(input('C:/project/first.ts'));
+		await editor.splitActiveGroupHorizontal();
+		assert.equal(editor.groups.length, 2);
+		assert.equal(editor.minimumWidth, 240);
+		for (const group of editor.groups) {
+			assert.equal(editor.getSize(group).width, 200);
+			assert.equal(group.tabsHosted, false);
+			assert.ok(group.domNode.querySelector('.ash-editor-tabs-and-actions .ash-multi-editor-tabs-control'));
+			assert.equal(group.domNode.querySelector('.ash-editor-local-tabs, .ash-tab-list-menu'), null);
+		}
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('split editors reserve the shared detail column only once', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const panes: TestEditorPane[] = [];

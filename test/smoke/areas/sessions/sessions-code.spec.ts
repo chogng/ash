@@ -596,6 +596,58 @@ async function openCodeTabsForDrag(page: Page, maximize = false): Promise<void> 
 
 for (const locale of ['en', 'zh-CN']) {
 	const dropTest = test.extend({ electronUserSettings: { 'workbench.locale': locale } });
+	dropTest(`Code fits split Files and Changes tabs around native window controls in ${locale}`, { tag: ['@electron-ui'] }, async ({ application, target, workbench }) => {
+		if (!('windows' in application)) throw new Error('Expected an Electron window');
+		const labels = locale === 'en' ? { files: 'Files', changes: 'Changes', split: 'Split right' } : { files: '文件', changes: '更改', split: '向右拆分' };
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		const main = await application.browserWindow(page);
+		try {
+			await main.evaluate(win => win.setSize(1296, 800));
+		} finally {
+			await main.dispose();
+		}
+		const commands = new QuickAccess(page);
+		await commands.runCommand('workbench.action.agentSessions.newFileTab');
+		await commands.runCommand('workbench.agentSessions.action.viewChanges');
+		const titlebar = page.locator('.ash-sessions-titlebar');
+		const editor = page.locator('[data-part="editor"]');
+		const groups = editor.locator('.ash-editor-group:visible');
+		await expect(titlebar.getByRole('tab')).toHaveText([labels.files, labels.changes]);
+		await expect(groups).toHaveCount(1);
+		const tab = (await titlebar.getByRole('tab', { name: labels.changes, exact: true }).boundingBox())!;
+		const group = (await groups.boundingBox())!;
+		await page.mouse.move(tab.x + tab.width / 3, tab.y + tab.height / 2);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(group.x + group.width - 20, group.y + group.height / 2, { steps: 16 });
+			await expect(editor.locator('.ash-editor-drop-label')).toHaveText(labels.split);
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(groups).toHaveCount(2);
+		await expect.poll(() => groups.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width))).toEqual([280, 280]);
+		const captions = await titlebar.evaluate(node => parseFloat(getComputedStyle(node).paddingRight));
+		const tabs = captions ? editor : titlebar;
+		await expect(tabs.getByRole('tab')).toHaveText([labels.files, labels.changes]);
+		await expect(editor.locator('.ash-editor-group-header:visible')).toHaveCount(2);
+		const toolbar = (await groups.last().locator('.ash-editor-group-header').boundingBox())!;
+		const changes = (await tabs.getByRole('tab', { name: labels.changes, exact: true }).boundingBox())!;
+		expect(changes.y + changes.height).toBeLessThanOrEqual(toolbar.y);
+		const window = await application.browserWindow(page);
+		try {
+			const width = await page.evaluate(() => innerWidth);
+			await window.evaluate(win => win.webContents.setZoomFactor(1.1));
+			await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(width);
+			await expect(tabs.getByRole('tab')).toHaveText([labels.files, labels.changes]);
+			const add = tabs.locator('.ash-editor-add-tab button');
+			await expect(add).toHaveCount(2);
+			for (const control of await tabs.getByRole('tab').or(add).all()) await expect(control).toBeInViewport({ ratio: 1 });
+		} finally {
+			await window.evaluate(win => win.webContents.setZoomFactor(1));
+			await window.dispose();
+		}
+	});
+
 	dropTest(`Code tab drop hints cover the hosted tab strip in ${locale}`, { tag: locale === 'en' ? ['@browser-ui', '@electron-ui'] : ['@electron-ui'] }, async ({ target, workbench }, testInfo) => {
 		if (target.kind === 'browser') await workbench.page.emulateMedia({ colorScheme: 'dark' });
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
@@ -642,7 +694,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect.poll(async () => {
 				const box = (await label.boundingBox())!;
 				return box.y + box.height / 2;
-			}).toBeCloseTo(top + (group.y + group.height - top) * 0.75, 0);
+			}).toBeCloseTo(group.y + group.height * 0.75, 0);
 			await page.screenshot({ path: testInfo.outputPath(`code-tab-split-${locale}.png`), scale: 'css' });
 		} finally {
 			await nativeDrag.dispose();

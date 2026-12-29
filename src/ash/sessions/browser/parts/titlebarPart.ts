@@ -1,10 +1,11 @@
+import { layoutEditorRegion, type EditorRow, type EditorRegionLayout } from '../agentWindowEditorLayout.js';
 import { animateSidebarReveal } from '../sidebarOverlay.js';
 import { ServiceCollection } from '../../../platform/instantiation/common/serviceCollection.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import './media/titlebarpart.css';
 import './titlebar/media/menubarControl.css';
-import { addDisposableListener, h, isEditableElement, isElement, type IDimension } from '../../../base/browser/dom.js';
+import { addDisposableListener, h, isEditableElement, isElement } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
 import type { IAction } from '../../../base/common/actions.js';
@@ -52,6 +53,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private readonly main: HTMLElement;
 	private readonly sessionContent: HTMLElement;
 	private readonly editorRegion: HTMLElement;
+	private readonly editorSlots: HTMLElement[] = [];
 	private readonly sidePaneActions: MenuWorkbenchToolBar;
 	private readonly layoutActions: MenuWorkbenchToolBar;
 	private sidebarMinimumWidth = 0;
@@ -297,45 +299,47 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		return { start: bounds.left, end, gap };
 	}
 
-	private measureEditorRegion(boundary: number, leading: boolean, conversationVisible: boolean): number {
-		const { start, end, gap } = this.measureMain();
-		if (conversationVisible) {
-			const ownerWindow = this.main.ownerDocument.defaultView!;
-			const centerMinimum = parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0;
-			const rightControlsWidth = this.rightControls.hidden ? 0 : this.rightControls.getBoundingClientRect().width + gap;
-			const space = leading ? end - boundary : boundary - start;
-			if (space < centerMinimum + rightControlsWidth) return 0;
-		}
-		return Math.max(0, leading ? boundary - start - gap : end - Math.max(boundary, start));
+	/** Measure the same chrome for a proposed split and the committed row. */
+	public measureEditorRegion(row: EditorRow): EditorRegionLayout {
+		const ownerWindow = this.main.ownerDocument.defaultView!;
+		const style = ownerWindow.getComputedStyle(this.editorRegion);
+		return layoutEditorRegion(row, {
+			...this.measureMain(),
+			height: this.main.getBoundingClientRect().height,
+			centerMinimum: parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0,
+			controlsWidth: this.rightControls.hidden ? 0 : this.rightControls.getBoundingClientRect().width,
+			padding: (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0),
+		});
 	}
 
-	public layoutEditorRegion(boundary: number | undefined, leading: boolean, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
-		this.domNode.classList.toggle('conversation-hidden', !conversationVisible);
-		this.domNode.classList.toggle('has-editor-region', boundary !== undefined);
-		this.domNode.classList.toggle('editor-leading', leading);
+	public layoutEditorRegion(row: EditorRow, setTabsHosts: (hosts: readonly HTMLElement[]) => void): void {
+		this.domNode.classList.toggle('conversation-hidden', !row.conversationVisible);
+		this.domNode.classList.toggle('has-editor-region', !!row.bounds);
+		this.domNode.classList.toggle('editor-leading', row.leading);
 
-		const width = boundary === undefined ? 0 : this.measureEditorRegion(boundary, leading, conversationVisible);
+		const { width, visible, slots, minimumWidth } = this.measureEditorRegion(row);
 		this.domNode.classList.toggle('has-editor-region', width > 0);
 		this.editorRegion.style.flexBasis = `${width}px`;
-
-		const showRegion = width > 0 && (conversationVisible || !!tabs);
-		if (showRegion) this.editorRegion.hidden = false;
-
-		let hostedTabWidth: number | undefined;
-		if (tabs && showRegion) {
-			// Only a candidate tab strip needs the final flex allocation.
-			const style = this.editorRegion.ownerDocument.defaultView!.getComputedStyle(this.editorRegion);
-			const tabWidth = tabs.width + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-			const bounds = this.editorRegion.getBoundingClientRect();
-			if (tabWidth <= bounds.width && tabs.height <= bounds.height) hostedTabWidth = tabWidth;
-		}
-		const hostTabs = hostedTabWidth !== undefined;
+		if (visible) this.editorRegion.hidden = false;
+		const hosts = slots.map(({ offset, width }, index) => {
+			if (slots.length === 1) return this.editorRegion;
+			let slot = this.editorSlots[index];
+			if (!slot) {
+				slot = h(this.editorRegion.ownerDocument, 'div', { className: 'ash-sessions-titlebar-editor-slot' });
+				this.editorSlots.push(slot);
+				this.editorRegion.append(slot);
+			}
+			slot.style.left = `${offset}px`;
+			slot.style.width = `${width}px`;
+			return slot;
+		});
 		// Return focused tabs to the group before hiding their old host.
-		setTabsHost(hostTabs ? this.editorRegion : undefined);
-		this.editorRegion.hidden = !showRegion || (!conversationVisible && !hostTabs);
+		setTabsHosts(hosts);
+		for (const slot of this.editorSlots.splice(hosts.length > 1 ? hosts.length : 0)) slot.remove();
+		this.editorRegion.hidden = !visible;
 
-		if ((hostedTabWidth ?? 0) !== this.hostedTabWidth) {
-			this.hostedTabWidth = hostedTabWidth ?? 0;
+		if (minimumWidth !== this.hostedTabWidth) {
+			this.hostedTabWidth = minimumWidth;
 			this.layoutActions.scheduleRelayout();
 		}
 	}

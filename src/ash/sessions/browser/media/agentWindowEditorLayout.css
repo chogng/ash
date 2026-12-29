@@ -1,0 +1,73 @@
+.ash-sessions-window .ash-editor-tab-strip .ash-workbench-tabs-control {
+	--ash-tab-height: var(--ash-toolbar-actionSize);
+	--ash-tabList-closeActionSize: var(--ash-spacing-size240);
+	--ash-tabList-itemContentInset: var(--ash-spacing-size100);
+	/* Leave space for Add Tab and the strip insets. The floor follows the
+	 * space for three tabs, independent of which tabs currently overflow. */
+	--ash-tab-list-item-min-width: clamp(
+		90px,
+		(100cqi - var(--ash-toolbar-actionSize) - var(--ash-spacing-size80)) / 3,
+		112px
+	);
+	--ash-tab-list-item-max-width: 240px;
+}
+
+.ash-sessions-window .ash-editor-tab-strip-hosted {
+	--ash-pane-titleHeight: var(--ash-sessions-titlebar-height);
+	/* Keep the strip gap stable when More Tabs appears. */
+	--ash-tab-list-margin-end: var(--ash-spacing-size20);
+}
+
+/* The local strip uses display: contents. Measure the same hosted gap in
+ * either location so a reparent cannot change the fit decision. */
+.ash-sessions-window .ash-editor-tab-strip {
+	column-gap: var(--ash-actionBar-gap);
+}
+
+/* Keep labels readable before spending tab space on optional badges. */
+@container (width < 240px) {
+	.ash-sessions-window
+		.ash-editor-tab-strip
+		.ash-editor-tab-optional-badge::after {
+		display: none;
+	}
+}
+
+@container (width < 328px) {
+	.ash-sessions-window
+		.ash-editor-tab-strip
+		.ash-tab-list-bar:has(.ash-tab + .ash-tab) {
+		/* Keep the close target intact and shorten only its fade. */
+		--ash-tabList-closeFadeWidth: var(--ash-spacing-size40);
+
+		.ash-editor-tab-optional-badge::after {
+			display: none;
+		}
+	}
+}
+
+/* Fit the labels before opening More Tabs. Once tabs overflow, the standard
+ * Workbench menu layout distributes the remaining space. */
+.ash-sessions-window
+	.ash-editor-tab-strip
+	.ash-tab-list-menu.ash-tab-list-sizing-fit:not(:has(.ash-tab[hidden])) {
+	> .ash-tab-list-bar {
+		width: 100%;
+	}
+
+	.ash-tab {
+		flex: 0 1 auto;
+	}
+}
+
+/* Keep the active tab and its close target within the available width
+ * even when a user-defined fixed width exceeds the entire group. */
+.ash-sessions-window
+	.ash-editor-tab-strip
+	.ash-tab-list-menu.ash-tab-list-sizing-fixed {
+	.ash-tab:only-child,
+	&:has(.ash-tab[hidden]) .ash-tab.checked {
+		min-width: 0;
+		flex: 1 1 var(--ash-tab-list-fixed-min-width);
+	}
+}

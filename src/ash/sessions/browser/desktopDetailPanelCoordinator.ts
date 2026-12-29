@@ -8,6 +8,7 @@ import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/part
 import { DockedAuxiliaryBarController, type DockedAuxiliaryBarLayout } from './dockedAuxiliaryBarController.js';
 import type { DesktopAuxiliaryBarPart } from './parts/desktopAuxiliaryBarPart.js';
 import type { EditorPart } from '../../workbench/browser/parts/editor/editorPart.js';
+import type { IEditorGroupView } from '../../workbench/browser/parts/editor/editor.js';
 
 export const SESSIONS_FILES_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.filesContainer';
 
@@ -16,6 +17,7 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 	private readonly dock = this._register(new MutableDisposable<DockedAuxiliaryBarController>());
 	private readonly attachment = this._register(new MutableDisposable());
 	private pending: string | undefined;
+	private group: IEditorGroupView | undefined;
 
 	constructor(
 		private readonly bar: DesktopAuxiliaryBarPart,
@@ -35,6 +37,7 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 		if (!!this.dock.value === docked) return;
 		const host = this.host;
 		this.pending = undefined;
+		this.group = undefined;
 		this.bar.setVisible(false);
 		if (!docked) {
 			this.dock.clear();
@@ -46,20 +49,18 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 		// The window title and the tab strip may extend above the editor's content box.
 		const dock = this.dock.value = new DockedAuxiliaryBarController(this.content, {
 			...this.sizes,
-			getTopInset: () => host.getTabsHeight(),
-			setEditorContentInsets: insets => host.setContentInsets(insets),
-			setEditorContentVisible: visible => host.setEditorContentVisible(visible && !host.domNode.hidden),
+			getTopInset: () => host.getTabsHeight(this.group),
+			setEditorContentInsets: insets => host.setContentInsets(insets, this.group),
+			setEditorContentVisible: visible => host.setEditorContentVisible(visible && !host.domNode.hidden, this.group),
 		});
 		this.attachment.value = dock.dock(this.bar, home);
 	}
 
-	layout(options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: string | undefined): void {
+	layout(options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: string | undefined, group?: IEditorGroupView): void {
 		if (!this.dock.value) return;
 		const host = this.host;
-		// Changes owns its file list. Keep the Files tab's dock preference intact.
-		if (!properties && host.activeGroup.activeInput?.resource.scheme === 'ash-session-changes') {
-			options = { ...options, requestedSize: undefined };
-		}
+		this.group = group;
+		this.dock.value.setContainer(group?.domNode ?? this.content, this.bar);
 		if (options.requestedSize !== undefined) {
 			const target = properties ?? SESSIONS_FILES_CONTAINER_ID;
 			if (this.bar.activeCompositeId !== target && this.pending !== target) {
@@ -71,6 +72,6 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 			// Never display the previous editor's controls if this container is unavailable.
 			if (this.bar.activeCompositeId !== target) options = { ...options, requestedSize: undefined };
 		}
-		this.dock.value?.layout(host.contentDimension, { ...options, part: this.bar });
+		this.dock.value?.layout(group ? host.getSize(group) : host.contentDimension, { ...options, part: this.bar });
 	}
 }

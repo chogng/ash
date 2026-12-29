@@ -30,6 +30,8 @@ interface IMultiDiffFile extends IMultiDiffEditorFileListItem {
 export type MultiDiffFileListPosition = 'left' | 'right' | 'top' | 'bottom' | 'floating';
 export interface IMultiDiffFileListPresentation {
 	readonly position: MultiDiffFileListPosition;
+	/** A temporary pane-local choice that leaves the saved file list preference intact. */
+	readonly enabled?: boolean;
 	readonly category?: (item: MultiDiffEditorInputItem) => { id: string; label: string; } | undefined;
 }
 
@@ -37,6 +39,8 @@ export interface IMultiDiffFileListPresentation {
 export class MultiDiffEditorWithFileListWidget extends Disposable {
 	private static readonly MIN_DIFF_WIDTH = 300;
 	private static readonly MIN_LIST_WIDTH = 180;
+	/** Even a compact diff needs at least as much space as its file navigator. */
+	static readonly MIN_SIDE_BY_SIDE_WIDTH = 2 * MultiDiffEditorWithFileListWidget.MIN_LIST_WIDTH;
 	private readonly split = this._register(new MutableDisposable<SplitView<number>>());
 	private readonly floating = this._register(new MutableDisposable<FloatingDetails>());
 	private position: MultiDiffFileListPosition = 'right';

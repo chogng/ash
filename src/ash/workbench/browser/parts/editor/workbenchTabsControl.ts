@@ -94,10 +94,12 @@ export class WorkbenchTabsControl<T> extends Disposable {
 		}));
 	}
 
-	setTabs(tabs: readonly TabListItem<T>[], activeId: string | undefined, selectedIds?: ReadonlySet<string>): void {
-		this.tabList.setTabs(tabs, activeId, selectedIds);
-		this.tabList.element.hidden = tabs.length === 0;
-		if (this.connected) this.refreshConnectedTab();
+	setTabs(tabs: readonly TabListItem<T>[], activeId: string | undefined, selectedIds?: ReadonlySet<string>, afterRender?: () => void): void {
+		this.tabList.setTabs(tabs, activeId, selectedIds, () => {
+			this.tabList.element.hidden = tabs.length === 0;
+			if (this.connected) this.refreshConnectedTab();
+			afterRender?.();
+		});
 	}
 
 	focusSelected(): void {

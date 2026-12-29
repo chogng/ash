@@ -65,6 +65,35 @@ on that side. At corners, the nearest edge wins after scaling distances by
 the group's width and content height. Moving all tabs to a new split in their
 own group would empty the source, so that split is unavailable.
 
+The [Agent Window editor layout](browser/agentWindowEditorLayout.ts) owns
+group sizing, titlebar placement and temporary stacking. A tool declares
+its [header and file tree needs](browser/parts/editorTool.ts). The window's
+[tab styles](browser/media/agentWindowEditorLayout.css) apply in both hosts.
+Standalone IDE groups keep their own minimum width and scrolling tabs.
+
+The [editor region](browser/agentWindowEditorRegion.ts) previews a drop by
+applying the same Grid insertion or move to a snapshot of the current
+groups. The snapshot includes nested splits and saved sash proportions.
+It holds no editor inputs or live panes. Preview and committed layout use
+the same titlebar measurements and placement rules. The preview accounts
+for the tabs left in each group, which editor will receive focus, and
+whether pinned and ordinary tabs will still need separate rows. The
+titlebar reserves space for the actions of that editor and the group.
+
+For a horizontal split the editor can borrow space from the conversation.
+Each column needs 280 CSS pixels and a visible conversation keeps at least
+320 pixels when a new column is proposed. If the window itself
+can no longer fit the columns, the panes stack temporarily. Widening the
+window restores their original arrangement and sash proportions.
+
+The top row of editor groups shares one titlebar decision. Each tab strip
+must fit above its own column after reserving native window controls and
+window actions. If one strip cannot fit, all strips move below the titlebar.
+Files and Changes keep their toolbars below the tabs in both positions.
+The Files tree stays in its own group. When a side list would crowd the diff,
+Changes offers the list as an overlay and restores its saved position once
+the group is wide enough.
+
 Ctrl on Windows and Linux or Option on macOS requests a copy where the
 editor supports it. The Workbench checks that the receiving editor part can
 open the selection and that the inputs allow the transfer. A rejected drop

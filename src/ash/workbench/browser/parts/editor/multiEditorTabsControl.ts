@@ -246,7 +246,10 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 				tabId: editor.tabId,
 				panelId: editor.panelId,
 			};
-		}), activeKey, selectedIds);
+		}), activeKey, selectedIds, () => this.updateLabels(editors, labels));
+	}
+
+	private updateLabels(editors: readonly EditorTabDescriptor[], labels: ReadonlyMap<IResourceEditorInput, ReturnType<typeof editorInputLabel>>): void {
 		for (const editor of editors) {
 			const rendered = this.renderedLabels.get(editor.instanceId)!;
 			rendered.context.bufferChangeEvents(() => {

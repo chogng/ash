@@ -1252,6 +1252,15 @@
 	}
 }
 
+/* Statistics are also available in the diff. Keep the picker and commands on one line. */
+@container (width < 320px) {
+	.ash-sessions-window
+		.ash-editor-header-primary:has(.ash-changes-picker)
+		.ash-changes-stats {
+		display: none;
+	}
+}
+
 .ash-sessions-window
 	.ash-session-changes-editor
 	.ash-multi-diff-file-list-status {

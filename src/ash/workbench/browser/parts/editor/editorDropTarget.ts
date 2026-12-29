@@ -12,9 +12,13 @@ import { IContextKeyService } from '../../../../platform/contextkey/common/conte
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { EditorOpenSideBySideDirectionConfiguration } from '../../../services/editor/common/editorConfiguration.js';
 import type { EditorGroupView } from './editorGroupView.js';
-import { editorTabPointerDrag, isEditorTabCopyRequested, type EditorGroupDropAction, type IEditorTabDragAndDrop } from './editorTabDragAndDrop.js';
+import { editorTabPointerDrag, isEditorTabCopyRequested, type EditorGroupDropAction, type EditorGroupDropOperation, type IEditorTabDragAndDrop } from './editorTabDragAndDrop.js';
 
 type DropAction = EditorGroupDropAction | Direction;
+
+type SplitBounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+/** A host can predict a resized split, decline the edge, or leave the ordinary half-group preview in place. */
+export type EditorSplitPreviewProvider = (group: EditorGroupView, direction: Direction, operation: EditorGroupDropOperation) => SplitBounds | false | undefined;
 
 function dropHint(action: DropAction): { icon: Icon; text: string; } {
 	switch (action) {
@@ -32,13 +36,14 @@ function dropHint(action: DropAction): { icon: Icon; text: string; } {
 export class EditorDropTarget extends Disposable {
 	private readonly feedback = this._register(new DisposableStore());
 	private readonly isSessionsWindow: boolean;
-	private preview: { group: EditorGroupView; label: HTMLElement; action: DropAction; } | undefined;
+	private preview: { group: EditorGroupView; label: HTMLElement; action: DropAction; effect: EditorGroupDropOperation['effect']; projected: boolean; } | undefined;
 
 	constructor(
 		container: HTMLElement,
 		private readonly findGroup: (target: Node) => EditorGroupView | undefined,
 		private readonly dragAndDrop: IEditorTabDragAndDrop,
 		private readonly supportsSplitting: () => boolean,
+		private readonly splitPreview: EditorSplitPreviewProvider,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 	) {
@@ -97,10 +102,15 @@ export class EditorDropTarget extends Disposable {
 			return this.isSessionsWindow ? 'move' : 'none';
 		}
 
-		if (this.preview?.group !== group) { this.clearFeedback(); }
-		if (this.preview?.action === action) { return operation.effect; }
-		const label = this.preview?.label ?? this.showPreview(group);
-		this.preview = { group, label, action };
+		if (this.preview?.group !== group) this.clearFeedback();
+		if (this.preview?.action === action && this.preview.effect === operation.effect) return operation.effect;
+		const bounds = direction === undefined ? undefined : this.splitPreview(group, direction, operation);
+		// Only a projected split changes the overlay's coordinate system. Keep the
+		// ordinary indicator mounted when switching edges or toggling copy.
+		if (bounds !== undefined || this.preview?.projected) this.clearFeedback();
+		if (bounds === false) return 'none';
+		const label = this.preview?.label ?? this.showPreview(group, bounds);
+		this.preview = { group, label, action, effect: operation.effect, projected: !!bounds };
 		const hint = dropHint(action);
 		label.replaceChildren();
 		appendIcon(hint.icon, label);
@@ -113,7 +123,7 @@ export class EditorDropTarget extends Disposable {
 		return operation.effect;
 	}
 
-	private showPreview(group: EditorGroupView): HTMLElement {
+	private showPreview(group: EditorGroupView, split?: SplitBounds): HTMLElement {
 		const document = group.domNode.ownerDocument;
 		const label = h(document, 'div', { className: 'ash-drop-overlay-label ash-editor-drop-label' });
 		const indicator = h(document, 'div', { className: 'ash-editor-drop-indicator' }, label);
@@ -121,14 +131,15 @@ export class EditorDropTarget extends Disposable {
 
 		// The hit surface stays below the tabs so they can still accept reorder drops.
 		// Hosted tabs and the group live in separately clipped parts of the window.
-		const top = group.hostedTabsTop;
+		const top = split?.top ?? group.hostedTabsTop;
 		if (top !== undefined) {
-			const bounds = group.domNode.getBoundingClientRect();
+			const bounds = split ?? group.domNode.getBoundingClientRect();
 			preview.popover = 'manual';
 			preview.style.top = `${top}px`;
 			preview.style.left = `${bounds.left}px`;
 			preview.style.width = `${bounds.width}px`;
-			preview.style.height = `${bounds.bottom - top}px`;
+			preview.style.height = `${bounds.height + bounds.top - top}px`;
+			if (split) indicator.style.inset = '0';
 		}
 
 		group.domNode.append(preview);
@@ -152,6 +163,7 @@ export class EditorDropTarget extends Disposable {
 
 		event.preventDefault();
 		event.stopPropagation();
+		if (!this.preview) this.updatePreview(event);
 		this.drop(group, isEditorTabCopyRequested(event));
 	}
 
@@ -160,7 +172,7 @@ export class EditorDropTarget extends Disposable {
 		const action = this.preview?.group === group ? this.preview.action : undefined;
 		const direction = typeof action === 'number' ? action : undefined;
 		this.clearFeedback();
-		if (!operation || (direction === undefined && !operation.centerAction)) {
+		if (!operation || action === undefined || (direction === undefined ? !operation.centerAction : this.splitPreview(group, direction, operation) === false)) {
 			this.dragAndDrop.end();
 			return;
 		}

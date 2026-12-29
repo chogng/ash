@@ -7,7 +7,7 @@ import { CHANGES_REPOSITORY_PICKER_ID, ChangesRepositoryPickerActionItem } from 
 import { ChangesHasRepositoriesContext } from '../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { MultiDiffEditorAllCollapsed } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
-import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
+import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -64,7 +64,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 		id: showFileListId, title: localize2('sessions.changes.showFileList', 'Show File List'),
 		menu: menu('2_files', 1),
 		toggled: ChangesShowFileList.isEqualTo(true), keybinding: shortcut('y', true),
-	}, accessor => toggleMultiDiffEditorFileList(accessor.get(IStorageService)));
+	}, inPane(pane => pane.toggleFileList()));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		submenu: listPositionMenu, title: localize2('sessions.changes.fileListPosition', 'File List Position'),
 		isSelection: true, when: changesTool, group: '2_files', order: 2,

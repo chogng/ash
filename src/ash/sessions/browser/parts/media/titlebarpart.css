@@ -161,6 +161,7 @@
 }
 
 .ash-sessions-titlebar-editor-region:not([hidden]) {
+	position: relative;
 	box-sizing: border-box;
 	display: flex;
 	flex: 0 0 auto;
@@ -174,18 +175,41 @@
 	-webkit-app-region: drag;
 }
 
-.ash-sessions-titlebar.has-editor-region .ash-sessions-titlebar-editor-region {
+.ash-sessions-titlebar-editor-slot {
+	position: absolute;
+	inset-block: 0;
+	display: flex;
+	box-sizing: border-box;
+	overflow: clip;
+	container-type: inline-size;
+}
+
+.ash-sessions-titlebar-editor-slot
+	+ .ash-sessions-titlebar-editor-slot::before {
+	position: absolute;
+	inset: 0 auto 0 0;
+	border-left: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	content: "";
+	pointer-events: none;
+}
+
+.ash-sessions-titlebar.has-editor-region
+	:is(
+		.ash-sessions-titlebar-editor-region,
+		.ash-sessions-titlebar-editor-slot
+	) {
 	/* The tab list already keeps 4px clear for the first tab's shadow. */
 	padding-inline: var(--ash-spacing-size40) var(--ash-spacing-size80);
 }
 
-.ash-sessions-titlebar-editor-region > .ash-editor-tab-strip-hosted {
+.ash-sessions-titlebar-editor-region .ash-editor-tab-strip-hosted {
 	box-sizing: border-box;
 	max-width: 100%;
 	-webkit-app-region: no-drag;
 }
 
-.ash-sessions-titlebar-editor-region > .ash-editor-title-actions {
+.ash-sessions-titlebar-editor-region .ash-editor-title-actions {
 	position: relative;
 	align-self: center;
 	padding-inline: 0 var(--ash-spacing-size80);
@@ -193,7 +217,7 @@
 }
 
 .ash-sessions-titlebar-editor-region
-	> .ash-editor-title-actions:has(> :not([hidden])):not(
+	.ash-editor-title-actions:has(> :not([hidden])):not(
 		:has(+ .ash-editor-header-layout > :not([hidden]))
 	)::after {
 	position: absolute;
@@ -204,7 +228,7 @@
 	content: "";
 }
 
-.ash-sessions-titlebar-editor-region > .ash-editor-header-layout {
+.ash-sessions-titlebar-editor-region .ash-editor-header-layout {
 	align-self: center;
 	margin-inline-start: auto;
 	padding-inline-start: var(--ash-spacing-size40);
@@ -212,7 +236,7 @@
 }
 
 .ash-sessions-titlebar-editor-region
-	> .ash-editor-title-actions
+	.ash-editor-title-actions
 	+ .ash-editor-header-layout {
 	margin-inline-start: 0;
 	padding-inline-start: 0;

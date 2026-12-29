@@ -72,6 +72,7 @@
 	box-sizing: border-box;
 }
 
+.ash-desktop-editor .ash-editor-local-tabs,
 .ash-desktop-editor .ash-editor-tabs-and-actions.ash-editor-group-header {
 	background: var(
 		--ash-editor-group-header-surface,
@@ -80,8 +81,20 @@
 }
 
 /* Complete the titlebar's 8px inset alongside the header's 4px padding. */
-.ash-sessions-window .ash-editor-title-tabs-hosted .ash-editor-header-primary {
+.ash-sessions-window
+	.ash-editor-local-tabs
+	+ .ash-editor-group-header
+	.ash-editor-header-primary {
 	margin-inline-start: var(--ash-spacing-size40);
+}
+
+.ash-desktop-editor .ash-editor-local-tabs::after {
+	position: absolute;
+	inset: auto 0 0;
+	border-block-end: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	content: "";
+	pointer-events: none;
 }
 
 .ash-sessions-tool-editor .ash-editor-title-with-group-header::after {
@@ -175,6 +188,10 @@
 	top: calc(var(--ash-sessions-titlebar-height) - var(--ash-strokeThickness));
 }
 
+.ash-sessions-titlebar-editor-slot > .ash-editor-progress.thin {
+	inset: auto 0 0;
+}
+
 .ash-desktop-editor.ash-editor-group-header-host::after,
 .ash-tool-editor-workspace[data-editor-tool="artifacts"],
 .ash-desktop-editor:not(.ash-product-page-host) [data-editor-tool="files"] {
@@ -183,10 +200,6 @@
 }
 
 .ash-sessions-window .ash-editor-tab-strip .ash-workbench-tabs-control {
-	--ash-tab-height: var(--ash-toolbar-actionSize);
-	--ash-tabList-closeActionSize: var(--ash-spacing-size240);
-	--ash-tabList-itemContentInset: var(--ash-spacing-size100);
-	--ash-tab-list-item-min-width: 88px;
 	--ash-tab-list-default-active-background: var(--ash-editor-background);
 	--ash-tab-list-default-inactive-background: var(
 		--ash-editor-group-header-surface,
@@ -204,13 +217,6 @@
 		var(--ash-contrastBorder, var(--ash-border));
 	--ash-tab-close-icon-size: var(--ash-lxiconFontSize);
 	--ash-tab-resting-background: transparent;
-}
-
-.ash-sessions-window .ash-editor-tab-strip-hosted {
-	--ash-pane-titleHeight: var(--ash-sessions-titlebar-height);
-	column-gap: var(--ash-actionBar-gap);
-	/* Keep the strip gap stable when More Tabs appears. */
-	--ash-tab-list-margin-end: var(--ash-spacing-size20);
 }
 
 .ash-workbench[data-color-scheme="light"]
@@ -252,10 +258,6 @@
 		var(--ash-sessions-selectionBackground) 25%,
 		var(--ash-tab-list-default-inactive-background)
 	);
-}
-
-.ash-desktop-editor [data-editor-tool="browser"] {
-	--ash-tab-list-item-max-width: 240px;
 }
 
 .ash-desktop-editor [data-editor-tool="terminal"] {

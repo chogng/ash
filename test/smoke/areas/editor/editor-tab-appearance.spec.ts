@@ -300,7 +300,8 @@ test.describe('File tab label format', () => {
 
 	test('editor tabs keep complete filenames and scroll instead of shrinking', { tag: ['@browser-ui', '@browser-app-server', '@electron-app-server'] }, async ({ target, testWorkspace, workbench }) => {
 		const page = workbench.page;
-		const names = ['browser-foundation.md', '浏览器基础与依赖方向说明.md', ...Array.from({ length: 5 }, (_, index) => `browser-foundation-layout-and-editor-tab-width-regression-${index}.md`)];
+		// Exercise row overflow with individual tabs below the 400px Fit limit.
+		const names = ['browser-foundation.md', '浏览器基础与依赖方向说明.md', ...Array.from({ length: 5 }, (_, index) => `browser-foundation-layout-tab-width-${index}.md`)];
 		if (target.kind === 'browser' && target.appServerMode === 'disabled') {
 			await page.evaluate(async filenames => {
 				const root = await navigator.storage.getDirectory();
@@ -329,15 +330,18 @@ test.describe('File tab label format', () => {
 			range.selectNodeContents(text);
 			const textBounds = range.getBoundingClientRect();
 			const action = element.querySelector<HTMLElement>('.ash-tab-primary-action button')!.getBoundingClientRect();
+			const bounds = element.getBoundingClientRect();
+			const style = getComputedStyle(label);
+			const insets = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd) + (bounds.right - action.right);
 			return {
-				width: element.getBoundingClientRect().width, clipped: text.scrollWidth > text.clientWidth,
+				width: bounds.width, contentWidth: bounds.width - insets, clipped: text.scrollWidth > text.clientWidth,
 				textRight: textBounds.right, labelRight: label.getBoundingClientRect().right, actionLeft: action.left
 			};
 		});
 		await page.locator('.ash-explorer').getByRole('treeitem', { name: names[0]!, exact: true }).dblclick();
 		await expect(tab).toBeVisible();
 		await expect.poll(async () => (await geometry()).clipped).toBe(false);
-		const initialWidth = (await geometry()).width;
+		const initial = await geometry();
 		for (const option of ['Pill', 'Connected']) {
 			await workbench.settingsEditor.openUserSettingsUI();
 			await workbench.settingsEditor.selectEditorCategory('editor-opening');
@@ -346,9 +350,14 @@ test.describe('File tab label format', () => {
 			await settings.locator('[data-configuration-key="workbench.experimental.modernUIEditorTabStyle"]').getByRole('combobox').click();
 			await page.getByRole('option', { name: option, exact: true }).click();
 			await page.locator('.ash-modal-editor-close').click();
+			await expect(group.title.locator('.ash-ordinary-editor-tabs-row')).toHaveClass(option === 'Connected' ? /ash-connected-editor-tabs/u : /^(?!.*ash-connected-editor-tabs)/u);
 			const bounds = await geometry();
 			await expectTabActionCentered(item);
-			expect(bounds).toMatchObject({ width: initialWidth, clipped: false });
+			expect(bounds.clipped).toBe(false);
+			expect(bounds.contentWidth).toBeCloseTo(initial.contentWidth, 2);
+			if (option === 'Connected') {
+				expect(bounds.width).toBe(initial.width);
+			}
 			expect(bounds.textRight).toBeLessThanOrEqual(bounds.labelRight);
 			// Fractional display scaling can round the shared edge differently.
 			expect(bounds.labelRight - bounds.actionLeft).toBeLessThan(0.01);
@@ -567,6 +576,7 @@ test('tab command groups close and split the clicked tabs from mouse and keyboar
 
 test('double-clicking Welcome keeps it in the ordinary row and preserves an explicit pin', async ({ workbench }) => {
 	const page = workbench.page;
+	await workbench.quickaccess.runCommand('workbench.action.openWelcome');
 	const welcome = page.getByRole('tab', { name: 'Welcome', exact: true });
 	const ordinary = page.locator('.ash-ordinary-editor-tabs-row .ash-tab').filter({ has: welcome });
 	await expect(ordinary).toHaveCount(1);
@@ -600,7 +610,7 @@ test('editor tab menu targets the clicked tab and opens from the keyboard', { ta
 	const page = workbench.page;
 	await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
 	const createUntitled = async (): Promise<void> => {
-		await page.getByRole('button', { name: 'Application menu' }).click();
+		await page.getByRole('menuitem', { name: 'Application menu', exact: true }).click();
 		await page.getByRole('menu').first().getByRole('menuitem', { name: 'File' }).hover();
 		await page.getByRole('menu').last().getByRole('menuitem', { name: 'New Untitled Text Editor' }).click();
 	};
@@ -661,8 +671,9 @@ test('editor tab menu targets the clicked tab and opens from the keyboard', { ta
 	await expect(group.tabs).toHaveCount(1);
 	await expect(remaining).toHaveCount(1);
 	await createUntitled();
+	await expect(untitledTabs).toHaveCount(2);
 	await remaining.click({ button: 'right' });
-	await menu.getByRole('menuitem', { name: 'Close All Tabs', exact: true }).click();
+	await menu.getByRole('menuitem', { name: 'Close All in Group', exact: true }).click();
 	await expect(group.tabs).toHaveCount(1);
 	await expect(remaining).toHaveCount(1);
 });
@@ -693,7 +704,7 @@ test('editor icon setting updates existing tabs and survives pinning', async ({ 
 	const group = workbench.editors.groupAt(0);
 	await expect(group.tabs.filter({ hasText: /Untitled-/u }).locator('.ash-icon-label-icon')).toBeHidden();
 	await workbench.quickaccess.runCommand('workbench.action.openWelcome');
-	const tab = group.tabs.filter({ hasText: 'Welcome' });
+	const tab = group.element.getByRole('tab', { name: 'Welcome', exact: true });
 	const icon = tab.locator('.ash-icon-label-icon');
 	await expect(icon).toHaveAttribute('aria-hidden', 'true');
 	await expect(icon).toHaveClass(/is-reserved/u);

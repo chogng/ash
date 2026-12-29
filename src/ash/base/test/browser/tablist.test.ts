@@ -61,6 +61,35 @@ suite('TabList incremental updates', () => {
 		}
 	});
 
+	test('an editor opened during pointer activation gets its tab stop with the updated row', async () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			using tabs = new TabList<string>(dom.window.document.body, { ariaLabel: 'Documents', onActivate: () => { } });
+			tabs.setTabs([tab('first'), tab('next')], 'first');
+			const first = tabs.element.querySelector('#first-tab')!;
+			const pointer = (type: string) => {
+				const event = new dom.window.MouseEvent(type, { bubbles: true, button: 0 });
+				Object.defineProperties(event, { isPrimary: { value: true }, pointerId: { value: 1 } });
+				return event;
+			};
+			first.dispatchEvent(pointer('pointerdown'));
+			tabs.setTabs([tab('first'), tab('next')], 'next');
+			assert.equal(tabs.element.querySelector('#next-tab')?.getAttribute('aria-selected'), 'true');
+			tabs.setTabs([tab('first'), tab('second')], 'second');
+			tabs.setTabs([tab('first'), tab('third')], 'third');
+			assert.equal(tabs.element.querySelector('#third-tab'), null);
+			assert.ok(tabs.element.querySelector('#next-tab'));
+			first.dispatchEvent(pointer('pointercancel'));
+			await Promise.resolve();
+			assert.equal(tabs.element.querySelector('#second-tab'), null);
+			assert.equal(tabs.element.querySelector('#third-tab')?.getAttribute('tabindex'), '0');
+			tabs.focusSelected();
+			assert.equal(dom.window.document.activeElement, tabs.element.querySelector('#third-tab'));
+		} finally {
+			dom.window.close();
+		}
+	});
+
 	test('closing a focused tab hands focus to the remaining tab without stealing external focus', () => {
 		const dom = new JSDOM('<!doctype html><body><input></body>');
 		try {

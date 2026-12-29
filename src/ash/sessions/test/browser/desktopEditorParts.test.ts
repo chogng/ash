@@ -150,7 +150,7 @@ suite('Desktop editor groups', () => {
 		await editors.openEditor(inputs[1]!, { pinned: true });
 		assert.equal(mainPart.isToolVisible('search'), true);
 		assert.equal(group.inputs.length, inputs.length);
-		assert.equal(editor.titlebarTabsGroup, group);
+		assert.deepEqual(editor.mainPart.topGroups, [group]);
 	});
 
 	test('skips saved launcher tabs while retaining their neighboring editors', async () => {
@@ -327,7 +327,7 @@ suite('Desktop editor groups', () => {
 		await editor.openEditor(terminal, { pinned: true });
 		assert.equal(editor.parts.length, 1);
 		assert.equal(editor.groups.length, 2);
-		assert.equal(editor.titlebarTabsGroup, top);
+		assert.deepEqual(editor.mainPart.topGroups, [top]);
 		assert.deepEqual(top.inputs, [changes, browser]);
 		assert.deepEqual(bottom.inputs, [files, terminal]);
 		mainPart.setSize(top, { width: 1200, height: 520 });
@@ -338,7 +338,7 @@ suite('Desktop editor groups', () => {
 		await editor.applyWorkingSet(saved);
 		assert.equal(editor.groups.length, 2);
 		const lower = editor.activeGroup;
-		const upper = editor.titlebarTabsGroup!;
+		const upper = editor.mainPart.topGroups[0]!;
 		assert.equal(mainPart.findGroup({ direction: GroupDirection.UP }, lower)?.id, upper.id);
 		assert.equal(mainPart.getSize(upper).height, height);
 		assert.deepEqual(upper.inputs.map(input => input.resource.path), ['/changes', '/browser']);
@@ -350,7 +350,7 @@ suite('Desktop editor groups', () => {
 		await lower.closeEditor(lower.activeInput!);
 		await Promise.resolve();
 		assert.equal(editor.groups.length, 1);
-		assert.equal(editor.titlebarTabsGroup, upper);
+		assert.deepEqual(editor.mainPart.topGroups, [upper]);
 	});
 
 	test('Library uses the active group without entering the Code working set', async () => {
@@ -425,7 +425,7 @@ suite('Desktop editor groups', () => {
 		await editor.openEditor(first, { pinned: true }, { groupId: top.id });
 		const bottom = editor.addGroup(top, GroupDirection.DOWN);
 		await editor.openEditor(second, { pinned: true }, { groupId: bottom.id });
-		assert.equal(editor.titlebarTabsGroup?.id, top.id);
+		assert.deepEqual(editor.mainPart.topGroups, [top]);
 		assert.deepEqual(top.inputs, [changes, first]);
 		assert.deepEqual(bottom.inputs, [second]);
 		assert.equal(editor.mainPart.isToolVisible('terminal'), true);
@@ -433,17 +433,17 @@ suite('Desktop editor groups', () => {
 		using restored = fixture();
 		await restored.editor.applyWorkingSet(saved);
 		const lower = restored.editor.activeGroup;
-		const upper = restored.editor.titlebarTabsGroup!;
+		const upper = restored.editor.mainPart.topGroups[0]!;
 		assert.equal(restored.mainPart.findGroup({ direction: GroupDirection.UP }, lower)?.id, upper.id);
 		assert.deepEqual(upper.inputs.map(input => input.resource.path), [changes.resource.path, first.resource.path]);
 		assert.equal(upper.activeInput?.resource.path, first.resource.path);
 		assert.equal(lower.activeInput?.resource.path, second.resource.path);
 		await lower.closeEditor(lower.activeInput!);
 		assert.equal(restored.editor.groups.length, 1);
-		assert.equal(restored.editor.titlebarTabsGroup?.id, upper.id);
+		assert.deepEqual(restored.editor.mainPart.topGroups, [upper]);
 	});
 
-	test('a horizontal split leaves both tab strips inside their terminal groups', async () => {
+	test('a horizontal split offers both top groups to the titlebar until one closes', async () => {
 		using hosts = fixture();
 		const { editor } = hosts;
 		await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1')), { pinned: true });
@@ -453,9 +453,9 @@ suite('Desktop editor groups', () => {
 		const left = editor.addGroup(right, GroupDirection.LEFT);
 		await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/2')), { pinned: true }, { groupId: left.id });
 		assert.equal(hosts.editor.groups.length, 2);
-		assert.equal(editor.titlebarTabsGroup?.id, undefined);
+		assert.deepEqual(new Set(editor.mainPart.topGroups), new Set([left, right]));
 		await left.closeEditor(left.activeInput!);
-		assert.equal(editor.titlebarTabsGroup?.id, right.id);
+		assert.deepEqual(editor.mainPart.topGroups, [right]);
 	});
 
 	test('restores tool tabs in the group that opened them and toggles the terminal within it', async () => {

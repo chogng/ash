@@ -44,7 +44,7 @@ export class DockedAuxiliaryBarController extends Disposable {
 	private layingOut = false;
 	private collapse: (() => void) | undefined;
 
-	constructor(private readonly editor: HTMLElement, private readonly host: IDockedAuxiliaryBarHost) {
+	constructor(private editor: HTMLElement, private readonly host: IDockedAuxiliaryBarHost) {
 		super();
 		this.sideSash = this.createSash(Orientation.VERTICAL, {
 			getVerticalSashLeft: () => this.position === 'left' ? this.width : this.left,
@@ -91,6 +91,16 @@ export class DockedAuxiliaryBarController extends Disposable {
 	}
 
 	public get size(): IDimension { return { width: this.width, height: this.height }; }
+
+	public setContainer(editor: HTMLElement, part: DesktopAuxiliaryBarPart): void {
+		if (this.editor === editor) return;
+		const focused = part.domNode.ownerDocument.activeElement as HTMLElement | null;
+		const restoreFocus = part.domNode.contains(focused);
+		this.floating.clear();
+		this.editor = editor;
+		editor.append(this.sideSash.element, this.horizontalSash.element, part.domNode);
+		if (restoreFocus) focused?.focus({ preventScroll: true });
+	}
 
 	public dock(part: DesktopAuxiliaryBarPart, home: HTMLElement): IDisposable {
 		const { domNode } = part;

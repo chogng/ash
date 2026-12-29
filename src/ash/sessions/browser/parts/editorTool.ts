@@ -1,5 +1,6 @@
 import { SIDE_CHAT_EDITOR_INPUT_ID } from '../../../workbench/services/sessions/common/chatWorkspace.js';
-import { isArtifactEditorInput } from '../../common/artifactEditors.js';
+import { isArtifactEditorInput, libraryAssetEditorId } from '../../common/artifactEditors.js';
+import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import type { IResourceEditorInput } from '../../../workbench/common/editor.js';
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { isSearchEditorInput } from '../../../workbench/contrib/searchEditor/browser/constants.js';
@@ -20,4 +21,15 @@ export function editorTool(input: IResourceEditorInput): DesktopEditorTool {
 	if (isSearchEditorInput(input)) { return 'search'; }
 	if (isArtifactEditorInput(input)) { return 'artifacts'; }
 	return 'files';
+}
+
+/** Tools declare which commands they need. The window decides where the rows fit. */
+export function editorToolHeader(input: IResourceEditorInput | undefined, isCode: () => boolean): 'toolbar' | 'withTabs' | 'hidden' {
+	if (!input || input.editorId === libraryAssetEditorId || (input instanceof EmptyFileEditorInput && !isCode())) return 'hidden';
+	return input instanceof TerminalEditorInput ? 'withTabs' : 'toolbar';
+}
+
+/** Changes contributes its own list instead of sharing the workspace file tree. */
+export function usesWorkspaceFileTree(input: IResourceEditorInput): boolean {
+	return editorTool(input) === 'files' && input.resource.scheme !== 'ash-session-changes';
 }

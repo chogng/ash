@@ -14,9 +14,12 @@ export const editorTabPointerDrag = new PointerDragAndDrop();
 
 export type EditorGroupDropAction = 'move' | 'copy' | 'open';
 
-interface EditorGroupDropOperation {
+export interface EditorGroupDropOperation {
 	readonly effect: 'move' | 'copy';
 	readonly wholeGroup: boolean;
+	/** Snapshot used to size the new group and the remaining source tabs. */
+	readonly source: EditorGroupView | undefined;
+	readonly inputs: readonly IResourceEditorInput[];
 	/** A tab from the target group can only be dropped on a split edge. */
 	readonly centerAction: EditorGroupDropAction | undefined;
 }
@@ -116,35 +119,35 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 	}
 
 	getOperation(target: EditorGroupView, copyRequested: boolean, splitDirection?: Direction): EditorTabDropEffect {
-		return this.operation(target, copyRequested && (this.source !== target || splitDirection !== undefined));
+		return this.operation(target, copyRequested && (this.source !== target || splitDirection !== undefined))?.effect ?? 'none';
 	}
 
-	private operation(target: EditorGroupView, copyRequested: boolean): EditorTabDropEffect {
+	private operation(target: EditorGroupView, copyRequested: boolean): Omit<EditorGroupDropOperation, 'centerAction'> | undefined {
 		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
 		const first = data?.[0];
-		if (!first || !this.canReceive()) return 'none';
-		const source = first.source;
-		if (!source) return 'move';
-		const inputs = first.wholeGroup ? source.inputs : data!.map(item => item.input);
+		if (!first || !this.canReceive()) return undefined;
+		const { source, wholeGroup } = first;
+		const inputs = wholeGroup && source ? source.inputs : data!.map(item => item.input);
 		let copy = false;
-		for (const input of inputs) {
-			if (copyRequested && !((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
-				copy = true;
-			} else if (source !== target && typeof input.canMove?.(source.id, target.id) === 'string') {
-				return 'none';
+		if (source) {
+			for (const input of inputs) {
+				if (copyRequested && !((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
+					copy = true;
+				} else if (source !== target && typeof input.canMove?.(source.id, target.id) === 'string') {
+					return undefined;
+				}
 			}
 		}
-		return copy ? 'copy' : 'move';
+		return { effect: copy ? 'copy' : 'move', source, wholeGroup, inputs };
 	}
 
 	getGroupDropOperation(target: EditorGroupView, copyRequested: boolean): EditorGroupDropOperation | undefined {
-		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
-		const dragged = data?.[0];
-		const effect = this.operation(target, copyRequested);
-		if (!dragged || effect === 'none') return undefined;
-		if (effect === 'move' && dragged.source === target && (dragged.wholeGroup || target.inputs.length <= data!.length)) return undefined;
-		const centerAction = dragged.source === target ? undefined : dragged.source ? effect : 'open';
-		return { effect, wholeGroup: dragged.wholeGroup, centerAction };
+		const operation = this.operation(target, copyRequested);
+		if (!operation) return undefined;
+		const { effect, source, wholeGroup, inputs } = operation;
+		if (effect === 'move' && source === target && (wholeGroup || target.inputs.length <= inputs.length)) return undefined;
+		const centerAction = source === target ? undefined : source ? effect : 'open';
+		return { ...operation, centerAction };
 	}
 
 	drop(target: EditorGroupView, targetInput: IResourceEditorInput | undefined, position: EditorTabDropPosition, splitDirection?: Direction, copyRequested = false, targetArea: 'tabs' | 'content' = 'tabs'): void {

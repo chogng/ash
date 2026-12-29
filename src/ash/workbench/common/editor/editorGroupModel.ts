@@ -228,6 +228,18 @@ export class EditorGroupModel {
 		this.selectionAnchor = editor.instanceId;
 	}
 
+	/** Predict focus for the surviving tabs without mutating selection or recency. */
+	public getActiveEditorIn(inputs: readonly IResourceEditorInput[], focusRecentEditorAfterClose: boolean): IResourceEditorInput | undefined {
+		if (inputs.length <= 1) return inputs[0];
+		if (!this.active || inputs.includes(this.active.input)) return this.active?.input;
+		const keep = new Set(inputs);
+		const editors = this.editors.filter(entry => keep.has(entry.input));
+		const ids = new Set(editors.map(entry => entry.instanceId));
+		const recent = focusRecentEditorAfterClose ? this.recentEditors.find(id => ids.has(id)) : undefined;
+		const index = this.editors.slice(0, this.editors.indexOf(this.active)).filter(entry => keep.has(entry.input)).length;
+		return editorAfterClose(editors, index, recent);
+	}
+
 	public closeEditor(input: IResourceEditorInput, focusRecentEditorAfterClose = true): IResourceEditorInput | undefined {
 		const editor = this.requireEditor(input);
 		const index = this.editors.indexOf(editor);
@@ -235,9 +247,6 @@ export class EditorGroupModel {
 		const recentIndex = this.recentEditors.indexOf(editor.instanceId);
 		if (recentIndex >= 0) { this.recentEditors.splice(recentIndex, 1); }
 		this.selection.delete(editor.instanceId);
-		const next = focusRecentEditorAfterClose
-			? this.editors.find(candidate => candidate.instanceId === this.recentEditors[0])
-			: undefined;
 		if (this.active === editor) { this.active = undefined; }
 		if (this.selectionAnchor === editor.instanceId) {
 			this.selectionAnchor = this.active?.instanceId;
@@ -246,7 +255,7 @@ export class EditorGroupModel {
 			this.selection.add(this.active.instanceId);
 			this.selectionAnchor = this.active.instanceId;
 		}
-		return (next ?? this.editors[index] ?? this.editors[index - 1])?.input;
+		return editorAfterClose(this.editors, index, focusRecentEditorAfterClose ? this.recentEditors[0] : undefined);
 	}
 
 	private requireEditor(input: IResourceEditorInput): EditorEntry {
@@ -256,6 +265,11 @@ export class EditorGroupModel {
 		}
 		return editor;
 	}
+}
+
+function editorAfterClose(editors: readonly EditorEntry[], index: number, recent: EditorInstanceId | undefined): IResourceEditorInput | undefined {
+	const next = recent === undefined ? undefined : editors.find(candidate => candidate.instanceId === recent);
+	return (next ?? editors[index] ?? editors[index - 1])?.input;
 }
 
 let editorGroupId = 0;

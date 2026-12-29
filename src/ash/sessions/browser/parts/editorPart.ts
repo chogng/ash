@@ -6,29 +6,17 @@ import { EditorPart as WorkbenchEditorPart, type IEditorPartOptions } from '../.
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import type { IResourceEditorInput } from '../../../workbench/common/editor.js';
 import { EditorGroupView } from '../../../workbench/browser/parts/editor/editorGroupView.js';
+import type { EditorTabDropEvent } from '../../../workbench/browser/parts/editor/editorTabDragAndDrop.js';
 import { editorTool } from './editorTool.js';
 import { SessionsEditorToolContext, type DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { EditorHasMultipleToolsContext, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
-import type { IEditorGroupView, IEditorGroupViewOptions } from '../../../workbench/browser/parts/editor/editor.js';
-import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
+import { EditorHasMultipleToolsContext } from '../../../workbench/contrib/sessions/browser/menus.js';
+import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
 import { parseEditorWorkingSet, type EditorWorkingSetTarget, type ApplyEditorWorkingSetOptions, type EditorWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { isArtifactEditorInput } from '../../common/artifactEditors.js';
 import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { isConversationWorkingSet } from '../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import type { IContextKey } from '../../../platform/contextkey/common/contextkey.js';
-
-export const desktopEditorGroupOptions: IEditorGroupViewOptions = {
-	showHeader: true,
-	overlayTabClose: true,
-	showEditorToolbar: true,
-	hostEditorActionsWithTabs: editor => editor instanceof TerminalEditorInput,
-	menuIds: {
-		headerPrimary: Menus.SessionsEditorHeaderPrimary,
-		headerLayout: Menus.SessionsEditorHeaderLayout,
-		editorActions: Menus.SessionsEditorTitle,
-		tabsBarAddTab: Menus.EditorAddTab,
-	},
-};
+import { planEditorTransfer } from '../agentWindowEditorLayout.js';
 
 /** The initial group and user-created splits have the same capabilities. */
 export class MainEditorPart extends WorkbenchEditorPart {
@@ -95,9 +83,26 @@ export class MainEditorPart extends WorkbenchEditorPart {
 	public isDocument(input: IResourceEditorInput): boolean { return !this.isPage(input) && !this.inactiveDocuments.has(input); }
 	public get hasProductPage(): boolean { return !!this.covered; }
 	public get hasContent(): boolean { return this.groups.some(group => this.isGroupVisible(group.id)); }
-	public get topGroup(): IEditorGroupView | undefined {
-		return this.groups.find(group => this.isGroupVisible(group.id) &&
-			[GroupDirection.UP, GroupDirection.LEFT, GroupDirection.RIGHT].every(direction => !this.findGroup({ direction }, group)));
+	/** Projection follows the visible grid, even while a wider layout is saved for restoration. */
+	public get currentGridLayout() {
+		return { layout: super.serializeLayout(), bounds: this.contentDomNode.getBoundingClientRect() };
+	}
+
+	protected override dropEditor(event: EditorTabDropEvent): void {
+		// An edge move of every tab is a grid move. Retain the group, its sash
+		// allocation and pane identities instead of creating a transient column.
+		const source = event.source;
+		if (source && event.splitDirection !== undefined && !event.wholeGroup && this.getGroup(source.id) === source) {
+			if (planEditorTransfer(source.inputs, event.inputs ?? [event.input], !!event.copy).moveGroup) {
+				super.dropEditor({ ...event, wholeGroup: true });
+				return;
+			}
+		}
+		super.dropEditor(event);
+	}
+
+	public get topGroups(): readonly IEditorGroupView[] {
+		return this.groups.filter(group => this.isGroupVisible(group.id) && !this.findGroup({ direction: GroupDirection.UP }, group));
 	}
 	public isToolVisible(tool: DesktopEditorTool): boolean {
 		return this.groups.some(group => this.isGroupVisible(group.id) && group.activeInput && editorTool(group.activeInput) === tool);

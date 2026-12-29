@@ -3,8 +3,7 @@ import { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../base/browser/dom.js';
 import { registerMenuRegions } from '../../base/browser/ui/contextview/contextview.js';
 import { getWindowId } from '../../base/browser/window.js';
-import { observeElementSize, observeResize } from '../../base/browser/observer.js';
-import { AnimationFrameScheduler } from '../../base/browser/scheduler.js';
+import { observeElementSize } from '../../base/browser/observer.js';
 import {
 	Direction,
 	Sizing,
@@ -45,7 +44,8 @@ import {
 import { SidebarOverlay } from './sidebarOverlay.js';
 import { DockedAuxiliaryBarController } from './dockedAuxiliaryBarController.js';
 import { DesktopMainEditorPart } from './parts/desktopEditorPart.js';
-import type { IEditorGroupView } from '../../workbench/browser/parts/editor/editor.js';
+import { AgentWindowEditorRegion } from './agentWindowEditorRegion.js';
+import { editorPaneWidth } from './agentWindowEditorLayout.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
 import { TitlebarPart } from './parts/titlebarPart.js';
@@ -621,51 +621,16 @@ export class DesktopWorkbenchLayout
 
 		const editor = this.view('editor').part;
 		if (titlebar.part instanceof TitlebarPart && editor instanceof DesktopMainEditorPart) {
-			this.registerEditorRegionLayout(titlebar.part, editor, editorParts);
+			const region = this._register(new AgentWindowEditorRegion(editor, titlebar.part, () => {
+				const conversation = this.view('sessions');
+				return {
+					visible: this.isPartVisible('editor'), position: this.appliedPosition,
+					conversation: this.isPartVisible('sessions') ? { width: this.getViewSize(conversation).width, minimumWidth: conversation.minimumWidth } : undefined,
+				};
+			}));
+			this._register(this.onDidLayoutMainContainer(() => region.schedule()));
+			this._register(this.onDidChangePartVisibility(() => region.schedule()));
 		}
-	}
-
-	private registerEditorRegionLayout(titlebar: TitlebarPart, editor: DesktopMainEditorPart, editorParts: EditorParts | undefined): void {
-		let hostedGroup: IEditorGroupView | undefined;
-		let candidate: IEditorGroupView | undefined;
-		const candidateLayout = this._register(new MutableDisposable());
-		const setTabsHost = (group: IEditorGroupView | undefined, host: HTMLElement | undefined): void => {
-			if (hostedGroup && hostedGroup !== group && hostedGroup.domNode.isConnected) hostedGroup.setTabStripHost(undefined);
-			hostedGroup = group;
-			group?.setTabStripHost(host, host ? editor.domNode : undefined);
-			// The editor column spans the whole header, including the side panel buttons.
-			editor.domNode.classList.toggle('ash-editor-group-header-host', !!host);
-		};
-		const update = this._register(new AnimationFrameScheduler(this.domNode.ownerDocument.defaultView!, () => {
-			const editorVisible = this.isPartVisible('editor');
-			const conversationVisible = this.isPartVisible('sessions');
-
-			const toolsVisible = editorVisible && !editor.hasProductPage;
-			// A horizontal divider leaves the window title to the conversation.
-			const column = !conversationVisible || !this.verticalSplit;
-			const group = editorVisible && column ? editorParts?.titlebarTabsGroup : undefined;
-			if (group !== candidate) {
-				candidate = group;
-				candidateLayout.value = group?.onDidChange(() => update.schedule());
-			}
-			const tabs = group?.singleRowTabStripSize;
-			const anchor = editor.hasProductPage && group ? group.domNode : editor.domNode;
-			const bounds = column && (tabs || (toolsVisible && (group || conversationVisible)))
-				? anchor.getBoundingClientRect() : undefined;
-			const leading = conversationVisible && this.appliedPosition === 'left';
-			titlebar.layoutEditorRegion(leading ? bounds?.right : bounds?.left, leading, conversationVisible, tabs,
-				host => setTabsHost(host ? group : undefined, host));
-		}));
-		this._register(this.onDidLayoutMainContainer(() => update.schedule()));
-		this._register(this.onDidChangePartVisibility(() => update.schedule()));
-		this._register(titlebar.onDidChangeEditorRegionSpace(() => update.schedule()));
-		if (editorParts) {
-			this._register(editorParts.onDidChangeEditors(() => update.schedule()));
-			this._register(editorParts.mainPart.onDidLayout(() => update.schedule()));
-		}
-		this._register(toDisposable(() => setTabsHost(undefined, undefined)));
-		this._register(observeResize([editor.domNode, titlebar.domNode], () => update.schedule(), { box: 'border-box' }));
-		update.schedule();
 	}
 
 	override get mainContainerOffset(): ILayoutOffsetInfo {
@@ -876,7 +841,7 @@ export class DesktopWorkbenchLayout
 
 	private preferredEditorWidth(): number {
 		const available = this.sidePaneAvailableWidth;
-		return clamp(Math.round(available * this.sidePaneShare), this.view('editor').minimumWidth, available - this.view('sessions').minimumWidth);
+		return editorPaneWidth(available, Math.round(available * this.sidePaneShare), this.view('editor').minimumWidth, this.view('sessions').minimumWidth);
 	}
 
 	private layoutSidePane(): void {
@@ -968,6 +933,7 @@ export class DesktopWorkbenchLayout
 			this.grid.moveView(editorView, Sizing.Split, conversationView, paneDirections[edge]);
 		}
 		const vertical = this.verticalSplit && wanted('sessions') && showEditor;
+		if (eligible) area.layoutColumns(workspaceWidth);
 		const toolHeight = availableHeight - (vertical ? conversationMinimumHeight : 0);
 		const pair = (width: number) => vertical ? Math.max(conversation, width) : conversation + width;
 		this.compactTools = eligible && (workspaceWidth < sidebar + details + pair(area.minimumWidth)

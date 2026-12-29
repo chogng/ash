@@ -9,7 +9,8 @@ import { IChangesViewService, type ChangesSelection, type IChangesRepository } f
 import { branchRef, pickBaseBranch } from './changesBaseBranchPicker.js';
 import { createChangesFileActions, createChangesFileListActions } from './changesFileActions.js';
 import { observeWindowActivity, WindowActivity } from '../../../services/userActivity/browser/domActivityTracker.js';
-import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, onDidChangeMultiDiffEditorFileList } from '../../multiDiffEditor/common/multiDiffEditor.js';
+import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, onDidChangeMultiDiffEditorFileList, toggleMultiDiffEditorFileList } from '../../multiDiffEditor/common/multiDiffEditor.js';
+import type { IMultiDiffFileListPresentation, MultiDiffFileListPosition } from '../../multiDiffEditor/browser/multiDiffEditorWithFileListWidget.js';
 import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList, getChangeCategory, getChangePath, getFileListPosition } from './changesFileList.js';
 import { showChangesSearch } from './changesSearch.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
@@ -58,6 +59,12 @@ export const ChangesHasWorkspaceContext = new RawContextKey<boolean>('sessions.c
 
 interface SessionChangesEditorOptions {
 	readonly showFileList?: boolean;
+	/** Optional host policy for a temporary, pane-local file list. */
+	readonly fileListLayout?: {
+		layout(width: number): boolean;
+		presentation(position: MultiDiffFileListPosition): IMultiDiffFileListPresentation | undefined;
+		toggle(): boolean;
+	};
 }
 
 export { CHANGESET_REVIEW_ACTION_ID } from '../../sessions/common/changes.js';
@@ -361,17 +368,23 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.hasWorkspace.set(!!chatExecutionWorkspace(session, session.getChat(threadId)));
 	}
 
+	public toggleFileList(): void {
+		if (this.options.fileListLayout?.toggle()) this.updateFileListPreferences();
+		else toggleMultiDiffEditorFileList(this.fileListStorage);
+	}
+
 	private updateFileListPreferences(): void {
 		const storage = this.fileListStorage;
 		const position = getFileListPosition(storage);
+		const presentation = this.options.fileListLayout?.presentation(position);
 		const separate = storage.getBoolean(ChangesSeparateFiles.key, StorageScope.PROFILE, false);
 		this.contextKeys.bufferChangeEvents(() => {
-			this.contextKeys.setContext(ChangesShowFileList.key, isMultiDiffEditorFileListEnabled(storage));
+			this.contextKeys.setContext(ChangesShowFileList.key, presentation?.enabled ?? isMultiDiffEditorFileListEnabled(storage));
 			this.contextKeys.setContext(ChangesGroupByFolder.key, getMultiDiffEditorFileListViewMode(storage) === 'tree');
 			this.contextKeys.setContext(ChangesFileListPosition.key, position);
 			this.contextKeys.setContext(ChangesSeparateFiles.key, separate);
 		});
-		this.comparison?.setFileListPresentation({ position, category: separate ? getChangeCategory : undefined });
+		this.comparison?.setFileListPresentation({ position, ...presentation, category: separate ? getChangeCategory : undefined });
 	}
 
 	public collapseAll(): void { this.comparison?.collapseAll(); }
@@ -551,6 +564,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 
 	public override layout(dimension: IDimension): void {
 		this.dimension = dimension;
+		if (this.options.fileListLayout?.layout(dimension.width)) this.updateFileListPreferences();
 		if (this.comparisonInput) this.comparison?.layout(dimension);
 	}
 

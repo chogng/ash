@@ -1,6 +1,8 @@
 import { editorTool } from './editorTool.js';
 import '../../../workbench/contrib/modernUI/browser/media/tabs.css';
 import './media/editorPart.css';
+import '../media/agentWindowEditorLayout.css';
+import { agentWindowEditorGridOptions } from '../agentWindowEditorLayout.js';
 import { isEditorPaneWithSelection } from '../../../workbench/common/editor.js';
 import { isEditorPaneWithViewState } from '../../../workbench/browser/parts/editor/editorWithViewState.js';
 import { DockedEditorInput } from '../../../workbench/browser/parts/editor/dockedEditorInput.js';
@@ -50,7 +52,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		const scope = services.createChild(undefined, resources);
 		const main = resources.add(scope.createInstance(DesktopMainEditorPart, container, {
 			...options, floatingBorder: false, contextKeyService: contextKeys,
-			preserveSplitWeights: true, supportsGroupSplitting: WorkbenchEditorToolsAvailable,
+			...agentWindowEditorGridOptions, supportsGroupSplitting: WorkbenchEditorToolsAvailable,
 		} satisfies IEditorPartOptions));
 		main.setGroupVisible(main.activeGroup.id, false);
 		scope.registerInstance(IEditorPart, main);
@@ -127,8 +129,6 @@ export class EditorParts extends WorkbenchEditorParts {
 		const visible = this.documentGroups.filter(group => group.activeInput && this.mainPart.isGroupVisible(group.id));
 		return visible.includes(this.activeGroup) ? this.activeGroup : visible[0];
 	}
-
-	public get titlebarTabsGroup(): IEditorGroupView | undefined { return this.mainPart.topGroup; }
 
 	public get filesDetailsOpen(): boolean { return this.mainPart.detailsOpen; }
 	public get filesDetailsVisible(): boolean { return this.mainPart.detailsVisible; }

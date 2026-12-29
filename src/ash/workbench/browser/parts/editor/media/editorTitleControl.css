@@ -25,11 +25,28 @@
 	flex-basis: auto;
 }
 
+.ash-editor-local-tabs:not([hidden]),
 .ash-editor-tabs-and-actions {
 	position: relative;
 	display: flex;
 	min-width: 0;
 	height: calc(var(--ash-pane-titleHeight) * var(--ash-editor-tab-rows, 1));
+}
+
+.ash-editor-local-tabs {
+	align-items: start;
+	padding-inline: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size40);
+	container-type: inline-size;
+}
+
+.ash-editor-local-tabs > .ash-editor-header-layout {
+	margin-inline-start: auto;
+}
+
+.ash-editor-local-tabs + .ash-editor-tabs-and-actions {
+	--ash-editor-tab-rows: 1;
+	container-type: inline-size;
 }
 
 .ash-editor-tabs-and-actions:has(

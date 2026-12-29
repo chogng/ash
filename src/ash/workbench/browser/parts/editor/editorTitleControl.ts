@@ -37,7 +37,7 @@ import type { EditorGroupModel } from '../../../common/editor/editorGroupModel.j
 import type { IEditorPaneDescriptor } from '../../editor.js';
 
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { IEditorGroupViewOptions } from './editor.js';
+import type { IEditorGroupViewOptions, IEditorTabStripProjection } from './editor.js';
 import { editorTabPointerDrag, isEditorTabCopyRequested } from './editorTabDragAndDrop.js';
 
 /** Hosts one group's Editor tabs and header in their shared title layout. */
@@ -46,6 +46,7 @@ export class EditorTitleControl extends Disposable {
 
 	readonly domNode: HTMLDivElement;
 	readonly tabStrip?: HTMLDivElement;
+	private readonly localTabRow?: HTMLDivElement;
 	readonly headerElement: HTMLDivElement;
 	private readonly headerLabel?: HTMLSpanElement;
 	private readonly sizeEmitter = this._register(new Emitter<void>());
@@ -86,11 +87,15 @@ export class EditorTitleControl extends Disposable {
 		container.append(this.domNode);
 		this.headerElement = h(ownerDocument, 'div');
 		this.headerElement.className = `ash-editor-tabs-and-actions ${PART_GRID_TOP_STRIP_CLASS}`;
+		if (viewOptions.separateTabRow) {
+			this.localTabRow = h(ownerDocument, 'div', { className: `ash-editor-local-tabs ${PART_GRID_TOP_STRIP_CLASS}` });
+			this.domNode.append(this.localTabRow);
+		}
 		this.domNode.append(this.headerElement);
 		if (viewOptions.showHeader || viewOptions.menuIds?.tabsBarAddTab) {
 			this.tabStrip = h(ownerDocument, 'div', { className: 'ash-editor-tab-strip' });
 			if (viewOptions.overlayTabClose) this.tabStrip.classList.add('ash-tab-list-overlay-close');
-			this.headerElement.append(this.tabStrip);
+			(this.localTabRow ?? this.headerElement).append(this.tabStrip);
 			const context = titleActions?.contextKeyService?.createScoped(this.tabStrip);
 			if (context) this._register(context);
 			this._register(toDisposable(() => this.tabStrip?.remove()));
@@ -167,7 +172,10 @@ export class EditorTitleControl extends Disposable {
 		if (this.domNode.hidden) return 0;
 		const rowHeight = this.viewOptions.headerRowHeight?.get()
 			?? (this.viewOptions.showHeader ? EditorHeaderControl.HEIGHT : EditorTitleControl.HEIGHT);
-		return Math.max(rowHeight * this.tabRows, this.header.toolbarRowHeight);
+		const tabsHeight = rowHeight * this.tabRows;
+		if (!this.localTabRow) return Math.max(tabsHeight, this.header.toolbarRowHeight);
+		const toolbarHeight = this.headerElement.hidden ? 0 : Math.max(rowHeight, this.header.toolbarRowHeight);
+		return (this.localTabRow.hidden ? 0 : tabsHeight) + toolbarHeight;
 	}
 
 	private get tabRows(): number {
@@ -185,29 +193,56 @@ export class EditorTitleControl extends Disposable {
 		return !!this.activeInput && this.viewOptions.hostEditorActionsWithTabs?.(this.activeInput) === true;
 	}
 
-	get singleRowTabStripSize(): IDimension | undefined {
+	getSingleRowTabStripSize(projection?: IEditorTabStripProjection, active = this.activeInput): IDimension | undefined {
 		const strip = this.tabStrip;
-		if (!strip || strip.hidden || (this.tabs instanceof MultiRowEditorControl && this.tabs.rowCount > 1)) return undefined;
+		if (!strip || strip.hidden) return undefined;
+		const rows = this.tabRows;
+		if (rows > 1) {
+			if (!projection) return undefined;
+			// New splits open ordinary tabs. A retained strip only needs two
+			// rows if it will still contain both sticky and ordinary tabs.
+			if (!projection.newGroup) {
+				const kept = new Set(projection.inputs);
+				const tabs = this.editors.filter(tab => kept.has(tab.input));
+				if (tabs.some(tab => tab.sticky) && tabs.some(tab => !tab.sticky)) return undefined;
+			}
+		}
 
 		const ownerWindow = strip.ownerDocument.defaultView!;
-		const activeTab = strip.querySelector<HTMLElement>('.ash-tab.checked');
+		// After a move the newly active tab can still be in More Tabs until the
+		// next TabList layout. Budget it even when its current box is empty.
+		const activeTab = strip.querySelector<HTMLElement>('.ash-tab.checked') ?? strip.querySelector<HTMLElement>('.ash-tab:not([hidden])');
 		const label = this.headerLabel?.hidden ? undefined : this.headerLabel;
 		const addTab = this.header.addTabElement;
-		const items = [activeTab ?? label, addTab].filter((item): item is HTMLElement => !!item?.getClientRects().length);
+		const items = [activeTab ?? label, addTab].filter((item): item is HTMLElement => !!item && (item === activeTab || item.getClientRects().length > 0));
 		if (!items.length) return undefined;
 
-		const gap = parseFloat(ownerWindow.getComputedStyle(strip).columnGap) || 0;
-		const actionsWidth = this.viewOptions.hostLayoutActionsWithTabs || this.hostEditorActions
-			? this.header.getActionsWidth(this.hostEditorActions) : 0;
+		const stripStyle = ownerWindow.getComputedStyle(strip);
+		const gap = parseFloat(stripStyle.columnGap) || 0;
+		const row = this.viewOptions.separateTabRow;
+		const hostActions = active && this.viewOptions.hostEditorActionsWithTabs?.(active);
+		const actionsWidth = row ? row.hostedActionsWidth({
+			style: stripStyle,
+			button: addTab?.getBoundingClientRect().width ?? 0,
+			layout: this.header.layoutActionsWidth,
+			editor: hostActions ? (active === this.activeInput ? this.header.editorActionsWidth : 0) : undefined,
+			split: !!projection,
+		}) : hostActions ? this.header.editorActionsWidth : 0;
 		let width = gap * (items.length - 1) + (actionsWidth ? actionsWidth + gap : 0);
-		let height = this.tabs.domNode.getBoundingClientRect().height;
+		let height = this.tabs.domNode.getBoundingClientRect().height / rows;
 		for (const item of items) {
 			const bounds = item.getBoundingClientRect();
 			if (item === activeTab) {
-				// Shrink and fixed sizing modes already declare their minimum usable tab width.
-				width += parseFloat(ownerWindow.getComputedStyle(item).minWidth) || bounds.width;
+				const style = ownerWindow.getComputedStyle(item);
+				const minimum = parseFloat(style.getPropertyValue('--ash-tab-list-fixed-min-width')) || parseFloat(style.minWidth) || bounds.width;
+				const tabHeight = bounds.height || addTab?.getBoundingClientRect().height || 0;
+				// A fit tab's CSS floor is for sharing a row. Leave enough room at the
+				// window edge for a readable active label, icon and overlaid close action.
+				width += row && item.closest('.ash-tab-list-sizing-fit') ? Math.max(minimum, row.minimumHostedTabWidth(tabHeight)) : minimum;
+				const bar = item.parentElement;
+				if (bar) width += parseFloat(ownerWindow.getComputedStyle(bar).paddingLeft) || 0;
 				// Reserve the square overflow action even while the wider local row fits all tabs.
-				if (this.viewOptions.tabOverflow === 'menu' && this.editors.length > 1) width += bounds.height + gap;
+				if (this.viewOptions.tabOverflow === 'menu' && (projection?.inputs.length ?? this.editors.length) > 1) width += tabHeight + gap;
 			} else {
 				width += item === label ? Math.max(bounds.width, item.scrollWidth) : bounds.width;
 			}
@@ -217,12 +252,12 @@ export class EditorTitleControl extends Disposable {
 	}
 
 	get tabsHosted(): boolean {
-		return !!this.tabStrip && this.tabStrip.parentElement !== this.headerElement;
+		return !!this.tabStrip && this.tabStrip.parentElement !== (this.localTabRow ?? this.headerElement);
 	}
 
 	setTabStripHost(host: HTMLElement | undefined): void {
 		const strip = this.tabStrip;
-		const target = host ?? this.headerElement;
+		const target = host ?? this.localTabRow ?? this.headerElement;
 		if (!strip || strip.parentElement === target) return;
 		const previousHeight = this.height;
 		const focused = strip.ownerDocument.activeElement as HTMLElement | null;
@@ -232,7 +267,7 @@ export class EditorTitleControl extends Disposable {
 		target.prepend(strip);
 		this.updateVisibility();
 		if (restoreFocus && focused?.isConnected) focused.focus({ preventScroll: true });
-		if (this.viewOptions.hostLayoutActionsWithTabs || this.hostEditorActions || this.height !== previousHeight) this.sizeEmitter.fire();
+		if (this.localTabRow || this.hostEditorActions || this.height !== previousHeight) this.sizeEmitter.fire();
 	}
 
 	setEditorTypes(choices: readonly IEditorPaneDescriptor[], select: (id: string) => Promise<unknown>): void {
@@ -278,13 +313,15 @@ export class EditorTitleControl extends Disposable {
 		const toolbarOnly = this.paneTitle === 'toolbar';
 		const visible = this.titleVisible && this.hasTitle && !toolbarOnly;
 		const hostActions = this.tabsHosted && visible && this.hostEditorActions;
-		const showHeader = !hostActions && (!this.tabsHosted || this.viewOptions.showHeaderFor?.(this.activeInput) !== false);
+		const showHeader = !hostActions && ((!this.localTabRow && !this.tabsHosted) || this.viewOptions.showHeaderFor?.(this.activeInput) !== false);
 		this.domNode.classList.toggle('ash-editor-title-toolbar-only', toolbarOnly);
-		this.domNode.hidden = this.headerElement.hidden = !toolbarOnly && (!visible || !showHeader);
+		if (this.localTabRow) this.localTabRow.hidden = !visible || this.tabsHosted;
+		this.headerElement.hidden = !toolbarOnly && (!visible || !showHeader);
+		this.domNode.hidden = this.headerElement.hidden && (!this.localTabRow || this.localTabRow.hidden);
 		if (this.domNode.hasAttribute('draggable')) this.domNode.draggable = !this.domNode.hidden && !toolbarOnly;
 		if (this.tabStrip) this.tabStrip.hidden = !visible;
-		if (this.viewOptions.hostLayoutActionsWithTabs || this.viewOptions.hostEditorActionsWithTabs) {
-			const host = hostActions || (this.viewOptions.hostLayoutActionsWithTabs && !toolbarOnly && this.tabsHosted);
+		if (this.localTabRow || this.viewOptions.hostEditorActionsWithTabs) {
+			const host = hostActions || (this.localTabRow && !toolbarOnly);
 			this.header.setActionsHost(host ? this.tabStrip?.parentElement ?? undefined : undefined, hostActions);
 		}
 		this.updateRows();
@@ -299,8 +336,14 @@ export class EditorTitleControl extends Disposable {
 			this.headerLabel.hidden = hasTabs || !label;
 			if (this.headerLabel.textContent !== label) this.headerLabel.textContent = label;
 		}
-		const rows = this.headerElement.hidden ? 0 : this.tabRows;
-		this.domNode.style.setProperty('--ash-editor-tab-rows', String(rows));
+		const tabs = this.tabRows;
+		if (this.localTabRow) {
+			this.localTabRow.style.setProperty('--ash-editor-tab-rows', String(tabs));
+			const rows = (this.localTabRow.hidden ? 0 : tabs) + (this.headerElement.hidden ? 0 : 1);
+			this.domNode.style.setProperty('--ash-editor-tab-rows', String(rows));
+		} else {
+			this.domNode.style.setProperty('--ash-editor-tab-rows', String(this.headerElement.hidden ? 0 : tabs));
+		}
 	}
 
 	private registerAddTabDropTarget(element: HTMLElement): void {

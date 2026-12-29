@@ -316,6 +316,10 @@
 	content: none;
 }
 
+.ash-tab-list-overlay-close {
+	--ash-tabList-closeFadeWidth: var(--ash-spacing-size160);
+}
+
 .ash-tab-list-overlay-close .ash-tab-list-inset {
 	/* Leave paint space for the selected tab's shadow inside the scroll viewport. */
 	height: calc(var(--ash-tab-height) + var(--ash-spacing-size40));
@@ -332,6 +336,11 @@
 
 .ash-tab-list-overlay-close
 	.ash-tab:has(> .ash-tab-actions > .ash-tab-close-action:only-child) {
+	--ash-tab-close-padding: calc(
+		var(--ash-tabList-closeActionSize, var(--ash-toolbar-actionSize)) +
+			var(--ash-tabList-closeFadeWidth) + var(--ash-spacing-size20)
+	);
+
 	> .ash-tab-label {
 		padding-inline: var(--ash-tabList-itemContentInset);
 	}
@@ -340,10 +349,7 @@
 	 * full width until the action is visible. */
 	&:is(.ash-tab-list-sizing-fit .ash-tab, :hover, :focus-within, [data-state])
 		> .ash-tab-label {
-		padding-inline-end: calc(
-			var(--ash-tabList-closeActionSize, var(--ash-toolbar-actionSize)) +
-				var(--ash-spacing-size160) + var(--ash-spacing-size20)
-		);
+		padding-inline-end: var(--ash-tab-close-padding);
 	}
 
 	> .ash-tab-actions {
@@ -368,25 +374,34 @@
 
 	/* The open overflow menu exposes close actions for visible and hidden tabs together. */
 	&:not(
-			:hover,
-			:focus-within,
-			[data-state],
-			.ash-tab-list-sizing-fit:has(
-					.ash-overflow-action > [aria-expanded="true"]
-				)
-				.checked
-		)
-		> .ash-tab-actions {
-		visibility: hidden;
-
-		> .ash-tab-close-action {
+		:hover,
+		:focus-within,
+		[data-state],
+		.ash-tab-list-sizing-fit:has(
+				.ash-overflow-action > [aria-expanded="true"]
+			)
+			.checked
+	) {
+		> .ash-tab-actions,
+		> .ash-tab-actions > .ash-tab-close-action {
 			visibility: hidden;
+		}
+
+		/* Keep the button's padding in the intrinsic tab width, but let a
+		 * compressed label use that space while the button is hidden. */
+		&:is(.ash-tab-list-sizing-fit .ash-tab)
+			> .ash-tab-label
+			> .ash-icon-label {
+			flex-shrink: 0;
+			max-width: calc(
+				100% + var(--ash-tab-close-padding) - var(--ash-spacing-size80)
+			);
 		}
 	}
 
 	> .ash-tab-actions::before {
 		content: "";
-		width: var(--ash-spacing-size160);
+		width: var(--ash-tabList-closeFadeWidth);
 	}
 }
 

@@ -35,6 +35,8 @@ export interface IEditorGroupEmptyStateContext {
 }
 
 export interface IEditorGroupViewOptions {
+	/** Minimum width of a leaf in the editor grid, before its outer insets. */
+	readonly minimumWidth?: number;
 	readonly menuIds?: IEditorGroupMenuIds;
 	/** Lets the host supply a control in place of the watermark for an empty group with title actions. */
 	readonly createEmptyState?: (context: IEditorGroupEmptyStateContext, instantiationService: IInstantiationService) => IEditorGroupEmptyState;
@@ -43,10 +45,20 @@ export interface IEditorGroupViewOptions {
 	readonly overlayTabClose?: boolean;
 	/** Keep whole tabs in view and offer the remaining tabs in a menu instead of scrolling. */
 	readonly tabOverflow?: 'scroll' | 'menu';
-	/** Whether to keep the group header below tabs hosted in the window title bar. */
+	/** Whether the editor needs a toolbar below its separate tab row. */
 	readonly showHeaderFor?: (editor: IResourceEditorInput | undefined) => boolean;
-	/** Move the layout actions alongside the tabs when both fit in the window title bar. */
-	readonly hostLayoutActionsWithTabs?: boolean;
+	/** Keep tabs and layout actions together, above the editor toolbar or in the window title bar. */
+	readonly separateTabRow?: {
+		minimumHostedTabWidth(tabHeight: number): number;
+		/** Measure actions in the destination host, independent of the strip's current parent. */
+		hostedActionsWidth(metrics: {
+			readonly style: CSSStyleDeclaration;
+			readonly button: number;
+			readonly layout: number;
+			readonly editor: number | undefined;
+			readonly split: boolean;
+		}): number;
+	};
 	/** Move the editor and layout actions with hosted tabs and collapse the local header. */
 	readonly hostEditorActionsWithTabs?: (editor: IResourceEditorInput) => boolean;
 	/** Host the active editor's dedicated toolbar alongside the group actions. */
@@ -62,9 +74,16 @@ export interface IEditorGroupViewOptions {
 export const CONNECTED_EDITOR_TABS_CLASS = 'ash-connected-editor-tabs';
 export const CONNECTED_EDITOR_TABS_SELECTOR = `.${CONNECTED_EDITOR_TABS_CLASS}`;
 
+/** A new group opens its incoming tabs in order. A retained group keeps pinning and focus history. */
+export interface IEditorTabStripProjection {
+	readonly inputs: readonly IResourceEditorInput[];
+	readonly newGroup: boolean;
+}
+
 /** Browser host capabilities used by editor parts, separate from command operations. */
 export interface IEditorGroupView extends IEditorGroup {
 	readonly domNode: HTMLElement;
+	readonly minimumWidth: number;
 	readonly isOpening: boolean;
 	readonly activePane: IEditorPane | undefined;
 	readonly activeEditor: EditorIdentifier | undefined;
@@ -83,8 +102,8 @@ export interface IEditorGroupView extends IEditorGroup {
 	setContent(content: Element): Promise<boolean>;
 	setTitleVisible(visible: boolean): void;
 	readonly onDidChange: Event<void>;
-	/** Space needed to present the active tab and adjoining controls in one row. */
-	readonly singleRowTabStripSize: IDimension | undefined;
+	/** Measure the current row or the tabs and active editor of a proposed split. */
+	getSingleRowTabStripSize(projection?: IEditorTabStripProjection): IDimension | undefined;
 	readonly tabsHosted: boolean;
 	setTabStripHost(host: HTMLElement | undefined, headerHost?: HTMLElement): void;
 	containsFocus(element: Element | null): boolean;

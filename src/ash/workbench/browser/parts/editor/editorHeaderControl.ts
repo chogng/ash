@@ -179,7 +179,7 @@ export class EditorHeaderControl extends Disposable {
 				menuOptions: group === undefined ? undefined : { arg: { groupId: group } },
 			}));
 			this._register(toDisposable(() => layoutActions.remove()));
-			if (viewOptions.hostLayoutActionsWithTabs || viewOptions.hostEditorActionsWithTabs) {
+			if (viewOptions.separateTabRow || viewOptions.hostEditorActionsWithTabs) {
 				this._register(toolbar.onDidChangeMenuItems(() => this.heightEmitter.fire()));
 			}
 		}
@@ -229,9 +229,13 @@ export class EditorHeaderControl extends Disposable {
 		return this.editorToolbarHost?.firstElementChild ? this.measuredRowHeight : 0;
 	}
 
-	getActionsWidth(includeEditor: boolean): number {
-		return (this.layoutActions?.getBoundingClientRect().width ?? 0)
-			+ (includeEditor ? this.editorActions.getBoundingClientRect().width : 0);
+	/** Intrinsic toolbar widths exclude host-specific padding and separators. */
+	get layoutActionsWidth(): number {
+		return this.layoutActions?.firstElementChild?.getBoundingClientRect().width ?? 0;
+	}
+
+	get editorActionsWidth(): number {
+		return this.editorActions.firstElementChild?.getBoundingClientRect().width ?? 0;
 	}
 
 	setActionsHost(host: HTMLElement | undefined, includeEditor: boolean): void {

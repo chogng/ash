@@ -158,7 +158,7 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 			);
 			this.pendingSession.value = next;
 			if (this.presentation) next.comparison.setPresentation(this.presentation);
-			next.setFileListState(this.fileListAvailable && isMultiDiffEditorFileListEnabled(this.fileListStorage), getMultiDiffEditorFileListViewMode(this.fileListStorage) ?? 'list');
+			next.setFileListState(this.fileListEnabled, getMultiDiffEditorFileListViewMode(this.fileListStorage) ?? 'list');
 			next.layout(this.dimension);
 			await next.resolveVisible();
 			throwIfCancelled(signal, 'Multi-diff editor input loading was cancelled');
@@ -211,9 +211,11 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 	}
 
 	public setFileListPresentation(presentation: IMultiDiffFileListPresentation): void {
+		const previous = this.presentation;
 		this.presentation = presentation;
 		this.session.value?.comparison.setPresentation(presentation);
 		this.pendingSession.value?.comparison.setPresentation(presentation);
+		if (previous?.enabled !== presentation.enabled) this.updateFileList();
 	}
 
 	public get comparisonItems(): readonly IDocumentDiffItem[] {
@@ -225,10 +227,15 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 		this.updateFileList();
 	}
 
+	private get fileListEnabled(): boolean {
+		return this.fileListAvailable && (this.presentation?.enabled ?? isMultiDiffEditorFileListEnabled(this.fileListStorage));
+	}
+
 	private updateFileList(): void {
-		const enabled = this.fileListAvailable && isMultiDiffEditorFileListEnabled(this.fileListStorage);
+		const enabled = this.fileListEnabled;
 		const mode = getMultiDiffEditorFileListViewMode(this.fileListStorage) ?? 'list';
 		this.session.value?.setFileListState(enabled, mode);
+		this.pendingSession.value?.setFileListState(enabled, mode);
 		if (this.isVisible()) {
 			this.contextKeyService.setContext(MultiDiffEditorFileListAvailableContext.key, this.fileListAvailable);
 			this.contextKeyService.setContext(MultiDiffEditorFileListEnabledContext.key, enabled);
