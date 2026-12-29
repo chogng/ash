@@ -61,13 +61,19 @@
 	inset: 0;
 }
 
-/* Chromium can truncate the text origin while rounding the surrounding box.
-   Give ordinary glyphs a snapped paint origin without promoting a layer per row. */
+/* Snap the glyph cell like its control without promoting a layer per row. */
 .ash-icon-default-font::before,
 .ash-icon-default-font .ash-icon-font-layer::before {
 	display: block;
 	contain: paint;
 	overflow-clip-margin: 1em;
+	/* Chromium rounds horizontal origins to quarter pixels, then truncates
+	   COLR paints. Move the rounding boundary from 7/8 to 1/2 of a device
+	   pixel inside the cell, independent of the surrounding text direction. */
+	width: 1em;
+	direction: ltr;
+	text-align: left;
+	text-indent: calc(3 * var(--ash-icon-pixel-size, 0px) / 8);
 }
 
 /* Keep the original glyph at rest, including the microphone's overlapping cradle and stem. */

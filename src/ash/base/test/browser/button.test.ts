@@ -336,8 +336,21 @@ suite('Split button rendering', () => {
 				const glyph = (await icon.boundingBox())!;
 				expect(glyph.x + glyph.width / 2).toBeCloseTo(slot.x + slot.width / 2, 2);
 				expect(glyph.y + glyph.height / 2).toBeCloseTo(slot.y + slot.height / 2, 2);
-				await expectCenteredIcon(button, 1, 'pixel-snapped');
+				// At 125% four consecutive CSS origins cover every quarter-pixel phase.
+				for (const offset of [0, 1, 2, 3]) await expectCenteredIcon(button, offset, 'pixel-snapped');
 			}
+		});
+
+		test('an existing toolbar glyph tracks the physical pixel size when the display changes', async () => {
+			const icon = browser.page.locator('#labelled-toolbar').getByRole('button', { name: 'Close', exact: true }).locator('.ash-icon');
+			const pixelSize = () => icon.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--ash-icon-pixel-size')));
+			expect(await pixelSize()).toBeCloseTo(1 / 1.25);
+			const session = await browser.context.newCDPSession(browser.page);
+			try {
+				await session.send('Emulation.setDeviceMetricsOverride', { width: 960, height: 540, deviceScaleFactor: 1.75, mobile: false });
+				await expect.poll(pixelSize).toBeCloseTo(1 / 1.75);
+				await expect(icon).toHaveCSS('font-size', '16px');
+			} finally { await session.detach(); }
 		});
 	});
 

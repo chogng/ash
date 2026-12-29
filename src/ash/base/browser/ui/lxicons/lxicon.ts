@@ -5,12 +5,33 @@ import { Icon, type IconDefinition } from '../../../common/icon.js';
 import { getLxiconDefinition } from '../../../common/lxiconsUtil.js';
 import { setAriaAttribute } from '../aria/aria.js';
 import { h } from '../../dom.js';
+import { PixelRatio } from '../../pixelRatio.js';
+
 const iconResolversByDocument = new WeakMap<Document, (icon: Icon) => IconDefinition | undefined>();
 const mountedIcons = new WeakSet<HTMLSpanElement>();
+const iconDocuments = new WeakSet<Document>();
+
+/** Share one physical pixel length across the document, including after display changes. */
+function ensureIconPixelSize(document: Document): void {
+	if (iconDocuments.has(document)) return;
+	const view = document.defaultView;
+	if (!view || !document.fonts) return;
+	const ratio = PixelRatio.getInstance(view);
+	const update = (value: number) => document.documentElement.style.setProperty('--ash-icon-pixel-size', `${1 / value}px`);
+	update(ratio.value);
+	iconDocuments.add(document);
+	const listener = ratio.onDidChange(update);
+	view.addEventListener('pagehide', event => {
+		listener.dispose();
+		iconDocuments.delete(document);
+		if (event.persisted) view.addEventListener('pageshow', () => ensureIconPixelSize(document), { once: true });
+	}, { once: true });
+}
 
 /** Mounts a decorative font icon whose node survives product-theme changes. */
 export function appendIcon(icon: Icon, container: HTMLElement): HTMLSpanElement {
 	const definition = resolveDefinition(icon, container.ownerDocument);
+	ensureIconPixelSize(container.ownerDocument);
 	const element = h(container.ownerDocument, 'span');
 	element.classList.add('ash-icon', `ash-icon-${icon.id}`);
 	setAriaAttribute(element, 'hidden', true);
