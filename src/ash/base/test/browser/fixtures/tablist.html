@@ -7,6 +7,12 @@
 			body { margin: 24px; font: 13px system-ui; color: var(--ash-foreground); background: var(--ash-editor-background); }
 			section { display: flex; width: 600px; margin-bottom: 24px; }
 			#document { height: 24px; }
+			#fit {
+				width: 800px;
+				--ash-tab-height: 32px;
+				--ash-tab-list-item-min-width: 112px;
+				--ash-tab-list-item-max-width: 240px;
+			}
 			#navigation > .ash-tab-list {
 				--ash-tab-height: 28px;
 				--ash-tab-border-radius: 8px;
@@ -20,6 +26,7 @@
 		<section id="navigation"></section>
 		<section id="categories"></section>
 		<section id="document"></section>
+		<section id="fit"></section>
 		<script type="module" src="./tablist.page.ts"></script>
 	</body>
 </html>

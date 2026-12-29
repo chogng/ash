@@ -215,8 +215,12 @@
 	--ash-tab-list-item-radius: var(--ash-cornerRadius-large);
 	--ash-tab-list-item-checked-shadow: inset 0 0 0 var(--ash-strokeThickness)
 		var(--ash-contrastBorder, var(--ash-border));
-	--ash-tab-close-icon-size: var(--ash-lxiconFontSize);
 	--ash-tab-resting-background: transparent;
+
+	.ash-tab-close-action {
+		--ash-button-icon-font-size: var(--ash-lxiconFontSize);
+		--ash-button-border-radius: var(--ash-cornerRadius-medium);
+	}
 }
 
 .ash-workbench[data-color-scheme="light"]

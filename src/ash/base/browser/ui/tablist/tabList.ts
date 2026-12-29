@@ -75,6 +75,8 @@ export interface TabListDragAndDrop<T> {
 
 interface TabOverflowOptions<T> {
 	readonly provider: IContextMenuProvider;
+	/** Hosts that can grow while the visible tabs still fit at their natural widths. */
+	readonly resizeTargets?: readonly HTMLElement[];
 	readonly getIcon?: (value: T) => Icon | URI | undefined;
 }
 
@@ -201,7 +203,7 @@ export class TabList<T> extends Disposable {
 			const overflow = this._register(new OverflowAction('ash.tabList.overflow', localize('tabList.moreTabs', 'More Tabs'), getWindowIcon(container.ownerDocument, Lxicon.chevronDown, Lxicon.chevronDownLarge)));
 			this.overflowAction = overflow;
 			this.layoutScheduler = this._register(new AnimationFrameScheduler(ownerWindow, () => this.layoutOverflow(overflow)));
-			this._register(observeResize(container, () => this.layoutScheduler.schedule()));
+			this._register(observeResize([container, ...overflowMenu.resizeTargets ?? []], () => this.layoutScheduler.schedule()));
 			this._register(this.actionBar.onDidApplyPendingActions(() => this.layoutScheduler.schedule()));
 			return;
 		}
@@ -448,16 +450,18 @@ export class TabList<T> extends Disposable {
 			this.hiddenTabs = [];
 			return;
 		}
-		const width = this.element.getBoundingClientRect().width;
-		if (!width) {
-			this.actionBar.hideDropdown();
-			return;
-		}
 		const focused = getActiveElement(bar.ownerDocument);
 		const active = tabs.find(view => view.tabAction.checked) ?? tabs[0]!;
-		// Measure the entire row together, including labels that changed in the menu.
+		// Restore the full row before measuring. A content-sized host can grow
+		// when tabs return from the menu, even if its visible tabs haven't changed.
 		for (const view of tabs) {
 			if (view.domNode.hidden) view.domNode.hidden = false;
+		}
+		const width = this.element.getBoundingClientRect().width;
+		if (!width) {
+			for (const view of this.hiddenTabs) view.domNode.hidden = true;
+			this.actionBar.hideDropdown();
+			return;
 		}
 		const style = bar.ownerDocument.defaultView!.getComputedStyle(bar);
 		const { hidden } = getTabOverflow(tabs, {

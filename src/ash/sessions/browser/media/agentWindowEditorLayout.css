@@ -1,9 +1,8 @@
 .ash-sessions-window .ash-editor-tab-strip .ash-workbench-tabs-control {
-	--ash-tab-height: var(--ash-toolbar-actionSize);
+	--ash-tab-height: var(--ash-spacing-size320);
 	--ash-tabList-closeActionSize: var(--ash-sessions-compact-action-size);
 	--ash-tabList-itemContentInset: var(--ash-spacing-size100);
-	/* Leave space for Add Tab and the strip insets. The floor follows the
-	 * space for three tabs, independent of which tabs currently overflow. */
+	/* Allow three readable labels beside Add Tab before offering More Tabs. */
 	--ash-tab-list-item-min-width: clamp(
 		90px,
 		(100cqi - var(--ash-toolbar-actionSize) - var(--ash-spacing-size80)) / 3,
@@ -14,8 +13,11 @@
 
 .ash-sessions-window .ash-editor-tab-strip-hosted {
 	--ash-pane-titleHeight: var(--ash-sessions-titlebar-height);
-	/* Keep the strip gap stable when More Tabs appears. */
-	--ash-tab-list-margin-end: var(--ash-spacing-size20);
+
+	/* More Tabs and Add Tab use the action gap instead of the tab gap. */
+	.ash-tab-list-bar:not(:has(> .ash-overflow-action)) {
+		--ash-tab-list-margin-end: var(--ash-spacing-size20);
+	}
 }
 
 /* The local strip uses display: contents. Measure the same hosted gap in
@@ -36,27 +38,9 @@
 @container (width < 328px) {
 	.ash-sessions-window
 		.ash-editor-tab-strip
-		.ash-tab-list-bar:has(.ash-tab + .ash-tab) {
-		/* Keep the close target intact and shorten only its fade. */
-		--ash-tabList-closeFadeWidth: var(--ash-spacing-size40);
-
+		.ash-tab-list-bar:has(.ash-tab + .ash-tab)
 		.ash-editor-tab-optional-badge::after {
-			display: none;
-		}
-	}
-}
-
-/* Fit the labels before opening More Tabs. Once tabs overflow, the standard
- * Workbench menu layout distributes the remaining space. */
-.ash-sessions-window
-	.ash-editor-tab-strip
-	.ash-tab-list-menu.ash-tab-list-sizing-fit:not(:has(.ash-tab[hidden])) {
-	> .ash-tab-list-bar {
-		width: 100%;
-	}
-
-	.ash-tab {
-		flex: 0 1 auto;
+		display: none;
 	}
 }
 

@@ -66,6 +66,17 @@ const documents = resources.add(
 documents.setTabs(documentItems, 'file');
 documents.setSizing({ mode: 'fixed', minWidth: 120, maxWidth: 120 });
 
+const fit = resources.add(new TabList<string>(document.querySelector('#fit')!, {
+	ariaLabel: 'Fit tabs',
+	presentation: 'inset',
+	overflowMenu: { provider: { showContextMenu() { } } },
+	onActivate: id => fit.setTabs(fitItems, id),
+}));
+const fitItems = ['A', 'Short title', 'A long document title that reaches the width limit', 'An even longer document title that reaches the width limit']
+	.map((label, index) => ({ id: String(index), value: String(index), label, tabId: `fit-${index}` }));
+fit.setSizing({ mode: 'fit' });
+fit.setTabs(fitItems, '3');
+
 declare global {
 	interface Window {
 		ashTabListIntegration: {

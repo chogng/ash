@@ -79,7 +79,6 @@ export class EditorTitleControl extends Disposable {
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
 		super();
-		this.delegate = delegate;
 		this.tabsMode = model.editorLimit === 1 ? 'single' : configurationService?.getValue<EditorTabsMode>(EditorTabsModeConfiguration) ?? configurationDefault<EditorTabsMode>(EditorTabsModeConfiguration);
 		const ownerDocument = container.ownerDocument;
 		this.domNode = h(ownerDocument, 'div');
@@ -100,6 +99,9 @@ export class EditorTitleControl extends Disposable {
 			if (context) this._register(context);
 			this._register(toDisposable(() => this.tabStrip?.remove()));
 		}
+		this.delegate = this.tabStrip && delegate.overflowMenu
+			? { ...delegate, overflowResizeTargets: [this.tabStrip, this.localTabRow ?? this.headerElement] }
+			: delegate;
 		if (viewOptions.showHeader) {
 			this.headerLabel = h(ownerDocument, 'span', { className: 'ash-editor-header-label' });
 			(this.tabStrip ?? this.headerElement).append(this.headerLabel);
@@ -234,11 +236,11 @@ export class EditorTitleControl extends Disposable {
 			const bounds = item.getBoundingClientRect();
 			if (item === activeTab) {
 				const style = ownerWindow.getComputedStyle(item);
-				const minimum = parseFloat(style.getPropertyValue('--ash-tab-list-fixed-min-width')) || parseFloat(style.minWidth) || bounds.width;
-				const tabHeight = bounds.height || addTab?.getBoundingClientRect().height || 0;
-				// A fit tab's CSS floor is for sharing a row. Leave enough room at the
-				// window edge for a readable active label, icon and overlaid close action.
-				width += row && item.closest('.ash-tab-list-sizing-fit') ? Math.max(minimum, row.minimumHostedTabWidth(tabHeight)) : minimum;
+				const tabHeight = bounds.height || parseFloat(style.height) || addTab?.getBoundingClientRect().height || 0;
+				// A fit tab's current width depends on its siblings and the previous host.
+				// Use the destination's readability budget even for a hidden active tab.
+				width += row && item.closest('.ash-tab-list-sizing-fit') ? row.minimumHostedTabWidth(tabHeight)
+					: parseFloat(style.getPropertyValue('--ash-tab-list-fixed-min-width')) || parseFloat(style.minWidth) || bounds.width;
 				const bar = item.parentElement;
 				if (bar) width += parseFloat(ownerWindow.getComputedStyle(bar).paddingLeft) || 0;
 				// Reserve the square overflow action even while the wider local row fits all tabs.

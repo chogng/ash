@@ -966,11 +966,12 @@
 	--ash-segmented-control-option-size: var(--ash-toolbar-actionSize);
 }
 
-/* Menu rows, input adornments and navigation rows have their own geometry. */
+/* Tabs, menu rows, input adornments and navigation rows own their action sizes. */
 .ash-sessions-window
 	.ash-action-bar:where(
 		[role="toolbar"]:not(
 			.ash-toolbar,
+			.ash-tab-actions,
 			.ash-sessions-navigation,
 			.ash-menu *,
 			.ash-input-box *

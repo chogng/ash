@@ -203,11 +203,11 @@ suite('Sessions native titlebar layout', () => {
 
 	async function expectTitleClearOfClose(tab: Locator): Promise<void> {
 		const gap = await tab.evaluate(element => {
-			const range = document.createRange();
-			range.selectNodeContents(element.querySelector('.ash-icon-label-text')!);
+			// A text range includes characters hidden by the ellipsis on narrow tabs.
+			const text = element.querySelector('.ash-icon-label-text')!;
 			const actions = element.querySelector('.ash-tab-actions')!;
 			const fade = parseFloat(getComputedStyle(actions, '::before').width);
-			return actions.getBoundingClientRect().left - fade - range.getBoundingClientRect().right;
+			return actions.getBoundingClientRect().left - fade - text.getBoundingClientRect().right;
 		});
 		expect(gap).toBeGreaterThanOrEqual(0);
 	}
@@ -261,9 +261,9 @@ suite('Sessions native titlebar layout', () => {
 		const idle = (await tab.boundingBox())!;
 		const bar = (await titlebar.boundingBox())!;
 		expect(bar.height).toBe(44);
-		expect(idle.height).toBe(28);
-		expect(idle.y - bar.y).toBe(8);
-		expect(bar.y + bar.height - idle.y - idle.height).toBe(8);
+		expect(idle.height).toBe(32);
+		expect(idle.y - bar.y).toBe(6);
+		expect(bar.y + bar.height - idle.y - idle.height).toBe(6);
 		expect(idle.x - (await page.locator('[data-part="editor"]').boundingBox())!.x).toBeCloseTo(8, 0);
 		expect(await label.boundingBox()).toEqual(idle);
 		const selectedBackground = await tab.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -273,7 +273,7 @@ suite('Sessions native titlebar layout', () => {
 		const actions = tab.locator('.ash-tab-actions');
 		await expectCloseSurface(tab);
 		await expect(actions).toHaveCSS('mask-image', /linear-gradient/u, { pseudo: 'before' });
-		await expect(actions).toHaveCSS('width', '16px', { pseudo: 'before' });
+		await expect(actions).toHaveCSS('width', '4px', { pseudo: 'before' });
 		await expect(actions).toHaveCSS('border-top-right-radius', '4px');
 		const overlay = (await actions.boundingBox())!;
 		await expectTitleClearOfClose(tab);
@@ -283,7 +283,7 @@ suite('Sessions native titlebar layout', () => {
 			{ x: overlay.x - 8, y: overlay.y + overlay.height / 2 })).toBe(true);
 		expect(await tab.boundingBox()).toEqual(idle);
 		expect(await label.boundingBox()).toEqual(idle);
-		expect((await close.boundingBox())!.x).toBeGreaterThan(idle.x + idle.width / 2);
+		expect(await horizontalGap(label.locator('.ash-icon-label-text'), close)).toBe(4);
 		await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await close.hover();
 		await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -292,13 +292,13 @@ suite('Sessions native titlebar layout', () => {
 		await expect(tooltip.locator('.ash-keybinding-label-keycap kbd')).toHaveText([process.platform === 'darwin' ? '⌘' : 'Ctrl', 'W']);
 		const closeBounds = (await close.boundingBox())!;
 		expect(closeBounds).toMatchObject({ width: 24, height: 24 });
-		expect(closeBounds.y - idle.y).toBe(2);
-		expect(idle.y + idle.height - closeBounds.y - closeBounds.height).toBe(2);
-		expect(idle.x + idle.width - closeBounds.x - closeBounds.width).toBe(2);
+		expect(closeBounds.y - idle.y).toBe(4);
+		expect(idle.y + idle.height - closeBounds.y - closeBounds.height).toBe(4);
+		expect(idle.x + idle.width - closeBounds.x - closeBounds.width).toBe(4);
 		await expect(close).toHaveCSS('border-radius', '6px');
 		const closeIcon = close.locator('.ash-icon');
-		await expect(closeIcon).toHaveCSS('font-size', '20px');
-		expect(await closeIcon.boundingBox()).toMatchObject({ width: 20, height: 20 });
+		await expect(closeIcon).toHaveCSS('font-size', '16px');
+		expect(await closeIcon.boundingBox()).toMatchObject({ width: 16, height: 16 });
 		await page.mouse.move(0, 100);
 		await expect(close).toBeHidden();
 		await label.focus();
@@ -502,11 +502,11 @@ suite('Sessions native titlebar layout', () => {
 		});
 	}
 
-	async function expectCenteredTitlebarIcon(button: Locator): Promise<void> {
+	async function expectCenteredTitlebarIcon(button: Locator, size = 28): Promise<void> {
 		await expect(button).toBeVisible();
 		const bounds = (await button.boundingBox())!;
-		expect(bounds.width).toBe(28);
-		expect(bounds.height).toBe(28);
+		expect(bounds.width).toBe(size);
+		expect(bounds.height).toBe(size);
 		const icon = button.locator('.ash-icon:visible');
 		await expect(icon).toHaveCSS('font-family', '"Ash UI Variable"');
 		await expect(icon).toHaveCSS('font-size', '20px');
@@ -613,8 +613,10 @@ suite('Sessions native titlebar layout', () => {
 		expect(await changes.boundingBox()).toEqual(before);
 		expect(await files.boundingBox()).toEqual(first);
 		await page.setViewportSize({ width: 1680, height: 800 });
-		await expect.poll(async () => (await files.boundingBox())!.width).toBe(112);
-		expect(first!.width).toBeLessThan(112);
+		await files.hover();
+		const close = titlebar.getByRole('button', { name: 'Close Files', exact: true });
+		await expect(close).toBeVisible();
+		expect(await horizontalGap(files.locator('.ash-icon-label-text'), close)).toBe(4);
 	});
 
 	test('Code budgets the next active tab even when it was in More Tabs before the split', async () => {
@@ -1242,7 +1244,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(tabs).toBeFocused();
 		await expect(tabs).toHaveAttribute('tabindex', '0');
 		await expect(more.locator('[data-ash-icon-id="chevron-down-large"]:visible')).toHaveCount(1);
-		await expectCenteredTitlebarIcon(more);
+		await expectCenteredTitlebarIcon(more, 32);
 		await expect(add).toBeInViewport({ ratio: 1 });
 		const lastTab = strip.locator('.ash-tab:visible').last();
 		const gap = await strip.getByRole('tablist').evaluate(element => parseFloat(getComputedStyle(element).columnGap));

@@ -8962,8 +8962,8 @@ suite('sessions browser component', () => {
 		await addButton.hover();
 		const addBounds = (await addButton.boundingBox())!;
 		const tabBounds = (await files.boundingBox())!;
-		expect(tabBounds.height).toBe(addBounds.height);
-		expect(tabBounds.y).toBe(addBounds.y);
+		expect(tabBounds.height).toBe(32);
+		expect(tabBounds.y + tabBounds.height / 2).toBe(addBounds.y + addBounds.height / 2);
 		const details = page.locator('.ash-desktop-auxiliarybar');
 		await expect(details.locator('.ash-sessions-files-view')).toBeVisible();
 		const detailsOwner = await details.elementHandle();

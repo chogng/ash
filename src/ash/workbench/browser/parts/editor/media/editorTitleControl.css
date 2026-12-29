@@ -204,10 +204,8 @@
 	padding-inline-end: 0;
 }
 
-/* Keep measuring the space available to the row after tabs leave the layout. */
-.ash-editor-tab-strip-hosted:has(.ash-tab-list-menu .ash-overflow-action),
-.ash-editor-tab-strip
-	> .ash-editor-tabs-control:has(.ash-tab-list-menu .ash-overflow-action) {
+/* Observe the available space while the tabs and Add Tab stay together. */
+.ash-editor-tab-strip-hosted:has(.ash-tab-list-menu .ash-overflow-action) {
 	flex: 1 1 0;
 }
 

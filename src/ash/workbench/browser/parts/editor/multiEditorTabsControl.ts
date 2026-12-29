@@ -77,6 +77,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 			ariaLabel: localize({ bundle: 'ash.regions', key: 'openEditors' }, 'Open editors'),
 			overflowMenu: delegate.overflowMenu && {
 				provider: delegate.overflowMenu,
+				resizeTargets: delegate.overflowResizeTargets,
 				getIcon: editor => editor.input.getIcon?.() ?? Lxicon.file,
 			},
 			draggable: true,

@@ -26,6 +26,7 @@ export interface EditorTabDescriptor {
 /** Callbacks through which an Editor tab presentation requests group-level mutations. */
 export interface EditorTabsDelegate {
 	readonly overflowMenu?: IContextMenuProvider;
+	readonly overflowResizeTargets?: readonly HTMLElement[];
 	activate(input: IResourceEditorInput): void;
 	select?(input: IResourceEditorInput, modifiers: { readonly toggle: boolean; readonly range: boolean; }): boolean;
 	preview(input: IResourceEditorInput): void;

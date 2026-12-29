@@ -336,6 +336,33 @@ suite('TabList incremental updates', () => {
 suite('TabList rendered layout', () => {
 	const browser = useBrowserTests();
 
+	test('fit tabs keep short labels at natural width and compress the longest labels together before overflow', async () => {
+		const { page } = browser;
+		await page.goto('/tablist.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const row = page.locator('#fit');
+		const resize = (width: number) => row.evaluate((element, width) => { element.style.width = `${width}px`; }, width);
+		const widths = () => row.locator('.ash-tab').evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().width));
+		const natural = await widths();
+		expect(natural[0]).toBeLessThan(90);
+		expect(natural.slice(2)).toEqual([240, 240]);
+
+		await resize(520);
+		const compressed = await widths();
+		expect(compressed.slice(0, 2)).toEqual(natural.slice(0, 2));
+		expect(compressed[2]).toBeLessThan(240);
+		expect(compressed[2]).toBeGreaterThan(112);
+		expect(compressed[2]).toBeCloseTo(compressed[3]!, 1);
+		await expect(row.locator('.ash-overflow-action')).toHaveCount(0);
+
+		await resize(180);
+		await expect(row.locator('.ash-overflow-action')).toBeVisible();
+		await expect(row.getByRole('tab', { selected: true })).toHaveText('An even longer document title that reaches the width limit');
+		await resize(800);
+		await expect.poll(widths).toEqual(natural);
+		await expect(row.locator('.ash-overflow-action')).toHaveCount(0);
+	});
+
 	for (const presentation of ['inset', 'flush'] as const)
 		for (const count of [1, 3]) {
 			test(`keeps the last tab's drop feedback through trailing whitespace (${presentation}, ${count} tabs)`, async () => {

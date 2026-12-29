@@ -16,7 +16,7 @@ export const agentWindowEditorGroupOptions = {
 	// Reserve a readable active tab at the caption edge. Its rendered width
 	// still follows the label and the space shared with its siblings.
 	separateTabRow: {
-		minimumHostedTabWidth: height => 136 * height / 28,
+		minimumHostedTabWidth: height => 136 * height / 32,
 		hostedActionsWidth({ style, button, layout, editor, split }) {
 			// Panel and group maximize share a single slot. Reserve the hosted
 			// padding and separator even when measuring a local strip.
