@@ -13,9 +13,18 @@ accepts bounded declarative values. Invalid or incomplete blocks render as code.
 Only an explicit action persists a validated recipe. A `mods.theme` question
 preview has no action buttons. [Scene packs](../../crates/skills/assets/ash-mod-creator/SKILL.md)
 may preview inline art in chat without installing a package or registering commands.
+Applying a draft saves the chosen scene. **Add all to themes** saves the pack
+without applying it. The picker can select themes named `off` or `inherit`.
+The slash command reserves those words for disabling or resetting a background.
+
+For packaged images, the host decodes the still before previewing or saving.
+If decoding fails, the previous preference remains in effect and the picker
+allows another attempt. A broken optional layer leaves the other layers visible.
 
 The saved project and mode pair takes priority over a project, then a mode,
-then the global choice. Ambiguous project identity falls back to the mode.
+then the global choice. A named project belongs to one mode. An explicit
+`--mode` selects the project list used for completion and lookup. The picker
+offers the current project's own mode. Ambiguous project identity falls back to the mode.
 An explicit off value suppresses inheritance. The focused project controls a
 window-wide background. Content-only backgrounds stay inside their panes.
 

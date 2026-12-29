@@ -5,7 +5,7 @@ import { IExtensionHostApi, type ExtensionHostFleetSnapshot, type JsonValue } fr
 import { ILogService } from '../../../platform/log/common/log.js';
 import { IChatSlashCommandService } from '../../contrib/chat/common/participants/chatSlashCommands.js';
 import { validateSlashParameters, type SlashCommandParameter, type SlashCommandValues } from '../../contrib/chat/common/slashCommandParameters.js';
-import { IModSurfaceService, modSlots, type HomeEffectHost, type ModSlot, type ModView } from '../../services/extensions/browser/modSurface.js';
+import { IModSurfaceService, modSlots, type HomeEffectHost, type ModBandUpdate, type ModSlot, type ModView } from '../../services/extensions/browser/modSurface.js';
 import { IExtensionService, type ExtensionManifest } from '../../services/extensions/common/extensionService.js';
 
 function invalid(): never { throw new TypeError('Invalid Mod callback result'); }
@@ -210,7 +210,7 @@ export class MainThreadMods extends Disposable {
 			const parameters = data.parameters === undefined ? undefined : parseModParameters(data.parameters, name => complete(command, name));
 			return { command, detail: text(data.description, 128), parameters, ui: { runOnAccept: data.runOnAccept === true && !parameters?.some(param => param.required) } };
 		});
-		let current: { id: string; controller: AbortController; } | undefined;
+		let current: { view: ModView; controller: AbortController; update?: ModBandUpdate | void; } | undefined;
 		let revision = 0;
 		const report = (error: unknown) => { if (!signal.aborted) this.log.error('mods', 'Mod interaction failed for ' + extensionId, error); };
 
@@ -223,7 +223,7 @@ export class MainThreadMods extends Disposable {
 			if (!effects.length) return;
 			const effect = record(effects[0], ['kind', 'view', 'id']);
 			if (effect.kind === 'close' && effect.view === undefined) {
-				if (current?.id === identifier(effect.id)) {
+				if (current?.view.id === identifier(effect.id)) {
 					current.controller.abort();
 					current = undefined;
 				}
@@ -232,16 +232,23 @@ export class MainThreadMods extends Disposable {
 			if (effect.kind !== 'place' || effect.id !== undefined) invalid();
 			const view = parseModView(effect.view, this.surface.slots);
 			const id = view.id;
+			// An action can refresh the same live band without closing its controls or changing focus.
+			if (event.type === 'ui.action' && current?.update && current.view.kind === 'band' && view.kind === 'band'
+				&& current.view.id === id && (current.view.slot ?? 'abovePrompt') === (view.slot ?? 'abovePrompt')) {
+				current.view = view;
+				current.update(view);
+				return;
+			}
 			current?.controller.abort();
 			const controller = new AbortController();
-			current = { id, controller };
+			const placed = current = { view, controller };
 			const visible = AbortSignal.any([signal, controller.signal]);
 			try {
-				await place({
+				const update = await place({
 					command, extensionId, modId, view, signal: visible,
 					action: action => {
-						if (visible.aborted || view.kind !== 'band' || !view.actions.some(item => item.id === action)) return;
-						void dispatch(command, { type: 'ui.action', id, action }, visible).catch(report);
+						if (visible.aborted || placed.view.kind !== 'band' || !placed.view.actions.some(item => item.id === action)) return;
+						return dispatch(command, { type: 'ui.action', id, action }, visible).catch(report);
 					},
 					dismiss: () => {
 						if (visible.aborted) return;
@@ -250,8 +257,10 @@ export class MainThreadMods extends Disposable {
 						void invoke({ type: 'ui.dismiss', id }, signal).catch(report);
 					},
 				});
+				if (current === placed) current.update = update;
 			} catch (error) {
 				controller.abort();
+				if (current === placed) current = undefined;
 				throw error;
 			}
 		};

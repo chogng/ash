@@ -23,6 +23,8 @@ export type ModSlotMount = (element: HTMLElement, pane: HTMLElement) => IDisposa
 // The main thread supplies an empty action list for text-only bands.
 export type ModView = Extract<SdkModView, { kind: 'scenes'; }>
 	| (Extract<SdkModView, { kind: 'band'; }> & { readonly actions: NonNullable<SdkModView['actions']>; });
+export type ModBandView = Extract<ModView, { kind: 'band'; }>;
+export type ModBandUpdate = (view: ModBandView) => void;
 
 export interface ModPlacement {
 	readonly extensionId: string;
@@ -30,7 +32,7 @@ export interface ModPlacement {
 	readonly command: string;
 	readonly view: ModView;
 	readonly signal: AbortSignal;
-	readonly action: (action: string) => void;
+	readonly action: (action: string) => void | Promise<void>;
 	readonly dismiss: () => void;
 }
 
@@ -41,5 +43,5 @@ export interface IModSurfaceService {
 	registerHomeEffect(effect: ModHomeEffect): IDisposable;
 	readonly slots: readonly ModSlot[];
 	registerSlot(name: `host.${string}`, mount: ModSlotMount): IDisposable;
-	capture(): (placement: ModPlacement) => Promise<void>;
+	capture(): (placement: ModPlacement) => Promise<void | ModBandUpdate>;
 }

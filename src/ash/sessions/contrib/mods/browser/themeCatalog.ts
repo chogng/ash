@@ -2,7 +2,7 @@ import { StringSHA1 } from '../../../../base/common/hash.js';
 import { localize } from '../../../../nls.js';
 import type { SlashCommandParameter, SlashCommandValues } from '../../../../workbench/contrib/chat/common/slashCommandParameters.js';
 import { isSceneCoverage, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
-import type { ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import type { ProjectScope, ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { parseThemeRecipe, validThemeName, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
 
@@ -142,12 +142,23 @@ export function normalizeThemeName(text: string): string {
 	return text.trim().replace(/\s+/gu, ' ').toLowerCase();
 }
 
-export function themeParameters(themes: () => readonly string[], projects: () => Promise<readonly string[]>): readonly SlashCommandParameter[] {
+const themeCommands = ['off', 'inherit'];
+function reserved(name: string): boolean {
+	return themeCommands.includes(normalizeThemeName(name));
+}
+
+export function themeMode(value: string | undefined): ProjectScope | undefined {
+	const mode = value?.toLowerCase();
+	return mode === 'chat' || mode === 'code' ? mode : undefined;
+}
+
+export function themeParameters(themes: () => readonly string[], projects: (mode?: ProjectScope) => Promise<readonly string[]>): readonly SlashCommandParameter[] {
 	const allowOption = (values: SlashCommandValues) => !!values.theme && !values.scope;
 	return [
 		{
-			name: 'theme', description: localize('sessions.scene.themeArgument', 'Theme'), choices: themes,
-			matchesUnquoted: name => themes().some(theme => normalizeThemeName(theme) === normalizeThemeName(name)),
+			name: 'theme', description: localize('sessions.scene.themeArgument', 'Theme'),
+			choices: () => [...themes().filter(name => !reserved(name)), ...themeCommands],
+			matchesUnquoted: name => reserved(name) || themes().some(theme => normalizeThemeName(theme) === normalizeThemeName(name)),
 		},
 		{
 			name: 'scope', description: localize('sessions.scene.scope', 'Apply to'), rest: true,
@@ -155,12 +166,15 @@ export function themeParameters(themes: () => readonly string[], projects: () =>
 			choices: async () => ['global', 'chat', 'code',
 				...(await projects()).map(name => /^(chat|code|global|@.*)$/iu.test(name) ? '@' + name : name)],
 		},
-		{ name: 'project', kind: 'option', description: localize('sessions.scene.projectArgument', 'Project name'), choices: projects, suggestWhen: allowOption },
+		{
+			name: 'project', kind: 'option', description: localize('sessions.scene.projectArgument', 'Project name'),
+			choices: values => projects(themeMode(values.mode)), suggestWhen: allowOption,
+		},
 		{ name: 'mode', kind: 'option', description: localize('sessions.scene.modeArgument', 'Chat or Code'), choices: ['chat', 'code'], suggestWhen: allowOption },
 		{
 			name: 'coverage', kind: 'option', description: localize('sessions.scene.coverage', 'Background coverage'),
 			choices: ['content', 'window', 'default'],
-			suggestWhen: values => !!values.theme && !['off', 'inherit'].includes(values.theme.toLowerCase()),
+			suggestWhen: values => !!values.theme && !reserved(values.theme),
 		},
 	];
 }
@@ -168,8 +182,8 @@ export function themeParameters(themes: () => readonly string[], projects: () =>
 /** Match the longest full theme name first, so both names can contain spaces. */
 export function resolveThemeCommand(parsed: SlashCommandValues | undefined, scenes: readonly ThemeChoice[], projects: readonly Pick<ProjectSummary, 'id' | 'name' | 'archived'>[]): ThemeCommand {
 	if (!parsed?.theme) return { error: 'arguments' };
-	const mode = parsed.mode?.toLowerCase();
-	if (mode !== undefined && mode !== 'chat' && mode !== 'code') return { error: 'arguments' };
+	const mode = themeMode(parsed.mode);
+	if (parsed.mode !== undefined && !mode) return { error: 'arguments' };
 	const project = parsed.project && normalizeThemeName(parsed.project);
 	const input = normalizeThemeName([parsed.theme, parsed.scope].filter(Boolean).join(' '));
 	const candidates = new Map<string, Set<string | undefined>>();
@@ -183,8 +197,8 @@ export function resolveThemeCommand(parsed: SlashCommandValues | undefined, scen
 	add('off', '');
 	add('inherit', undefined);
 	for (const scene of scenes) {
-		add(scene.label, scene.id);
-		add(scene.key, scene.id);
+		if (!reserved(scene.label)) add(scene.label, scene.id);
+		if (!reserved(scene.key)) add(scene.key, scene.id);
 	}
 	const name = [...candidates.keys()].sort((a, b) => b.length - a.length)[0];
 	if (!name) return { error: 'theme' };

@@ -5,12 +5,13 @@ import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { modSlots, type ModPlacement, type ModSlot, type ModSlotMount } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import { modSlots, type ModBandUpdate, type ModPlacement, type ModSlot, type ModSlotMount } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import { modActions } from './composerBand.js';
 
 /** The workbench owns every insertion point. No selector, node or listener comes from a Mod. */
 export class ModSlots extends Disposable {
 	private readonly mounts = new Map<ModSlot, ModSlotMount>();
-	private active?: { readonly slot: ModSlot; readonly close: () => void; };
+	private readonly active = new Set<{ readonly slot: ModSlot; readonly close: () => void; }>();
 	get names(): readonly ModSlot[] { return [...modSlots, ...this.mounts.keys()]; }
 
 	registerSlot(name: `host.${string}`, mount: ModSlotMount): IDisposable {
@@ -18,12 +19,14 @@ export class ModSlots extends Disposable {
 		this.mounts.set(name, mount);
 		return toDisposable(() => {
 			this.mounts.delete(name);
-			if (this.active?.slot === name) this.clear();
+			this.clear(name);
 		});
 	}
 
-	clear(): void {
-		this.active?.close();
+	clear(slot?: ModSlot): void {
+		for (const view of this.active) {
+			if (!slot || view.slot === slot) view.close();
+		}
 	}
 
 	protected override disposeCore(): void {
@@ -32,50 +35,38 @@ export class ModSlots extends Disposable {
 		super.disposeCore();
 	}
 
-	show(root: HTMLElement, pane: HTMLElement, placement: ModPlacement): void {
+	show(root: HTMLElement, pane: HTMLElement, placement: ModPlacement): ModBandUpdate {
 		const { view, signal, extensionId, command } = placement;
 		if (view.kind !== 'band' || !view.slot || view.slot === 'abovePrompt') throw new TypeError('Expected a named Mod slot');
 		const slot = view.slot;
-		this.clear();
+		// Rows participate in layout. Fixed positions like toast and underlay can only fit one view.
+		if (slot !== 'statusLine' && slot !== 'belowPrompt' && slot !== 'transcript' && slot !== 'sidebar') this.clear(slot);
 		const doc = pane.ownerDocument;
 		const store = new DisposableStore();
 		const element = h(doc, 'section', {
 			className: 'ash-mod-slot',
-			attributes: { 'data-mod-slot': slot, 'aria-label': view.title + ' · ' + extensionId },
+			attributes: { 'data-mod-slot': slot },
 		});
 		const close = () => {
-			if (this.active?.close !== close) return;
-			this.active = undefined;
+			if (!this.active.delete(entry)) return;
 			store.dispose();
 			placement.dismiss();
 		};
+		const entry = { slot, close };
 		const compact = slot === 'titlebar' || slot === 'statusLine';
 		const header = h(doc, 'div', { className: 'ash-mod-slot-header' });
 		const source = h(doc, 'code', { attributes: { title: extensionId } });
 		source.textContent = '/' + command;
 		const title = h(doc, 'strong');
-		title.textContent = view.title;
 		header.append(source, title);
-		element.append(header);
-		if (view.text) {
-			const body = h(doc, 'span', { className: 'ash-mod-slot-text' });
-			body.textContent = view.text;
-			if (compact) body.title = view.text;
-			element.append(body);
-		}
-		if (view.actions.length) {
-			const actions = h(doc, 'div', { className: 'ash-mod-slot-actions' });
-			for (const action of view.actions) {
-				store.add(new Button(actions, {
-					label: action.label, size: 'small', presentation: 'secondary',
-					onClick: () => placement.action(action.id),
-				}));
-			}
-			element.append(actions);
-		}
+		const body = h(doc, 'span', { className: 'ash-mod-slot-text' });
+		const actions = h(doc, 'div', { className: 'ash-mod-slot-actions' });
+		element.append(header, body, actions);
+		let closeButton: Button | undefined;
+		const closeLabel = (name: string) => localize('mod.close', 'Close {0}', name);
 		if (slot !== 'underlay') {
-			store.add(new Button(compact ? element : header, {
-				label: localize('mod.close', 'Close {0}', view.title), icon: Lxicon.closeLarge, iconOnly: true, presentation: 'quiet', size: 'small', onClick: close,
+			closeButton = store.add(new Button(compact ? element : header, {
+				label: closeLabel(view.title), icon: Lxicon.closeLarge, iconOnly: true, presentation: 'quiet', size: 'small', onClick: close,
 			}));
 			store.add(addDisposableListener(element, 'keydown', event => {
 				if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
@@ -85,15 +76,27 @@ export class ModSlots extends Disposable {
 				pane.querySelector<HTMLElement>('.ash-chat-input-editor [role="textbox"], .ash-chat-textarea-input')?.focus();
 			}));
 		}
+		const buttons = store.add(modActions(actions, placement, () => closeButton?.focus()));
+		const update: ModBandUpdate = next => {
+			title.textContent = next.title;
+			element.setAttribute('aria-label', next.title + ' · ' + extensionId);
+			if (closeButton) closeButton.label = closeLabel(next.title);
+			body.hidden = !next.text;
+			body.textContent = next.text ?? '';
+			if (compact) body.title = body.textContent;
+			buttons.update(next.actions);
+		};
+		update(view);
 		store.add(toDisposable(() => element.remove()));
 		try {
 			const mount = this.mounts.get(slot);
 			if (mount) store.add(mount(element, pane));
 			else this.mount(slot, root, pane, element, store, close);
-			this.active = { slot, close };
+			this.active.add(entry);
 			signal.addEventListener('abort', close);
 			store.add(toDisposable(() => signal.removeEventListener('abort', close)));
 			if (signal.aborted) close();
+			return update;
 		} catch (error) {
 			store.dispose();
 			throw error;

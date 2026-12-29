@@ -27,6 +27,10 @@
 	flex-wrap: wrap;
 }
 
+.ash-mod-slot-actions:empty {
+	display: none;
+}
+
 .ash-mod-slot-header code {
 	color: var(--ash-description-foreground);
 	font-family: var(--ash-font-family-monospace);

@@ -772,6 +772,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		},
 	} };
 }
+let testMods: ReturnType<typeof import('./modsFixture.js').createModsFixture> | undefined;
 if (new URL(location.href).searchParams.has('search') || new URL(location.href).searchParams.has('sidebarGroups')) {
 	const updatedAt = Number(new URL(location.href).searchParams.get('projectUpdatedAt') ?? Date.now());
 	const createdAt = Number(new URL(location.href).searchParams.get('projectCreatedAt') ?? updatedAt);
@@ -790,7 +791,14 @@ if (new URL(location.href).searchParams.has('search') || new URL(location.href).
 			projects: {
 				...disconnectedApi.projects,
 				onDidChange: projectChanges.event,
-				list: async () => [project],
+				list: async scope => {
+					if (testMods) await testMods.beforeList();
+					if (!new URL(location.href).searchParams.has('scopedProjects') || scope !== 'chat') return [project];
+					return [
+						{ ...project, id: 'chat-project', sessionIds: [] },
+						{ ...project, id: 'chat-only', name: 'Chat only', sessionIds: [] },
+					];
+				},
 				read: async id => {
 					if (project.id !== id) throw new Error('Project not found');
 					return project;
@@ -1178,35 +1186,20 @@ if (new URL(location.href).searchParams.has('automations')) {
 	};
 }
 let registerTestSlot: (() => void) | undefined;
-let placeTestMod: ((name: string) => Promise<void>) | undefined;
 const homeEffect = new URL(location.href).searchParams.has('homeEffect');
 if (homeEffect || new URL(location.href).searchParams.has('scenes')) {
 	const { createBuiltinExtensionFixture } = await import('./builtinExtensionsFixture.js');
 	globalThis.ashWebWorkbenchHost = { api: { ...globalThis.ashWebWorkbenchHost!.api, extensions: createBuiltinExtensionFixture(homeEffect ? ['ash.snow', 'test.firefly'] : 'ash.theme-examples') } };
 	if (new URL(location.href).searchParams.has('modSlots')) {
 		const { IModSurfaceService } = await import('../../../src/ash/workbench/services/extensions/browser/modSurface.js');
+		const { ILogService } = await import('../../../src/ash/platform/log/common/log.js');
+		const { createModsFixture } = await import('./modsFixture.js');
 		registerWorkbenchServiceContribution({
 			service: createServiceIdentifier<object>('test.modSlots'),
 			dependencies: [],
 			install: ({ register, container }) => {
 				registerTestSlot = () => {
-					const service = container.get(IModSurfaceService);
-					register(service.registerSlot('host.inspector', (card, pane) => {
-						const host = pane.ownerDocument.createElement('aside');
-						host.className = 'test-mod-inspector';
-						host.append(card);
-						pane.prepend(host);
-						return toDisposable(() => host.remove());
-					}));
-					placeTestMod = async name => {
-						const slot = service.slots.find(id => id === name);
-						if (!slot) throw new Error('No such Mod slot');
-						await service.capture()({
-							command: 'fixture', extensionId: 'test.mod', modId: 'fixture', signal: new AbortController().signal,
-							view: { kind: 'band', id: 'example', slot, title: 'Fixture', text: 'Preview', actions: [] },
-							action: () => {}, dismiss: () => {},
-						});
-					};
+					testMods = register(createModsFixture(container.get(IModSurfaceService), container.get(ILogService)));
 				};
 				return {};
 			},
@@ -1270,7 +1263,7 @@ window.addEventListener('pagehide', stopObservingErrors, { once: true });
 declare global {
 	interface Window {
 		ashSessionsIntegration: {
-			placeTestMod?(name: string): Promise<void>;
+			readonly testMods?: typeof testMods;
 			readonly subscriptionLogouts: readonly string[];
 			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
@@ -1305,6 +1298,7 @@ declare global {
 			setTheme(id: string): Promise<void>;
 			setTestShortcut(enabled: boolean): void;
 			setWorkspaceFolderCount(count: number): void;
+			getConfiguration(key: string): unknown;
 			updateConfiguration(key: string, value: unknown): Promise<void>;
 			setUpdateState(value: UpdateState): void;
 			getUpdateInstallCount(): number;
@@ -1316,7 +1310,7 @@ declare global {
 const testShortcut = new DisposableStore();
 window.addEventListener('pagehide', () => testShortcut.dispose(), { once: true });
 window.ashSessionsIntegration = {
-	placeTestMod,
+	testMods,
 	subscriptionLogouts, removeWorkSubscription,
 	setDisplayLanguage(locale) {
 		setNlsMessages(locale, productLanguagePackCatalogs.find(catalog => catalog.locale === locale)!.bundles);
@@ -1377,6 +1371,7 @@ window.ashSessionsIntegration = {
 	},
 	setTheme: id => workbench.configurationService.updateValue('workbench.colorTheme', id),
 	setWorkspaceFolderCount: count => setWorkspaceFolderCount(count),
+	getConfiguration: key => workbench.configurationService.getValue(key),
 	updateConfiguration: (key, value) => workbench.configurationService.updateValue(key, value),
 };
 document.body.dataset.ready = 'true';

@@ -13,7 +13,7 @@ import { IExtensionResourceLoaderService } from '../../../../platform/extensionR
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type ProjectScope, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ColorScheme } from '../../../../platform/theme/common/theme.js';
@@ -33,10 +33,10 @@ import { ITitleService } from '../../../../workbench/services/title/browser/titl
 import { getSessionsTitlebarPart } from '../../../browser/parts/titlebarPart.js';
 import { HomeEffect } from './homeEffect.js';
 import { SceneGallery, type GalleryScene, type ThemeChange } from './sceneGallery.js';
-import { showModBand } from './composerBand.js';
+import { ModBand } from './composerBand.js';
 import { ModSlots } from './modSlots.js';
-import { SceneBackdrop } from './sceneBackdrop.js';
-import { encodeScene, normalizeThemeName, recipeId, resolveScene, resolveThemeCommand, selectScene, storedRecipe, storedScene, ThemeLibrary, themeParameters, type SceneSelection } from './themeCatalog.js';
+import { SceneBackdrop, SceneStill } from './sceneBackdrop.js';
+import { encodeScene, normalizeThemeName, recipeId, resolveScene, resolveThemeCommand, selectScene, storedRecipe, storedScene, ThemeLibrary, themeMode, themeParameters, type SceneSelection } from './themeCatalog.js';
 import { parseThemeRecipe, validThemeName, type ThemeArtwork, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
 
 const prefix = 'sessions.scene.';
@@ -81,12 +81,15 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private readonly library: ThemeLibrary;
 	private projectList: readonly ProjectSummary[] = [];
 	private readonly failed = new Set<InstalledScene>();
+	private readonly prepared = this._register(new MutableDisposable<SceneStill>());
 	private memberships = new Map<string, string>();
 	private projectRevision = 0;
 	private pending = false;
-	private picker?: { hide(): void; };
+	private picker?: { hide(): void; readonly kind: 'theme' | 'band'; };
 	private readonly commands = this._register(new DisposableStore());
-	private catalogRevision = 0;
+	private surfaceRevision = 0;
+	private nextRequest = 0;
+	private foregroundRequest = 0;
 	private preview?: SceneSelection;
 	private pickerTarget?: Target;
 	private surfaceTarget?: Target;
@@ -170,7 +173,11 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		super();
 		this.library = new ThemeLibrary(storage);
 		const dismiss = () => {
+			this.surfaceRevision++;
+			this.foregroundRequest = ++this.nextRequest;
+			this.prepared.clear();
 			this.surfaces.clear();
+			this.surfaceTarget = undefined;
 			this.picker?.hide();
 		};
 		this._register(registerAction2(class extends Action2 {
@@ -186,15 +193,20 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			}
 			run() { return browse(); }
 		}));
-		let projectChoices: Promise<readonly string[]> | undefined;
-		this._register(projects.onDidChange(() => { projectChoices = undefined; }));
+		const projectChoices = new Map<ProjectScope, Promise<readonly string[]>>();
 		this._register(slash.registerSlashCommand({
 			parameters: themeParameters(
-				() => [...this.library.read().map(theme => theme.name), ...Array.from(this.scenes.values(), item => item.scene.label), 'off', 'inherit'],
-				() => projectChoices ??= projects.list(this.mode).then(list => list.filter(project => !project.archived).map(project => project.name)).catch(() => {
-					projectChoices = undefined;
-					return [];
-				}),
+				() => [...this.library.read().map(theme => theme.name), ...Array.from(this.scenes.values(), item => item.scene.label)],
+				(mode = this.mode) => {
+					const cached = projectChoices.get(mode);
+					if (cached) return cached;
+					const choices = projects.list(mode).then(list => list.filter(project => !project.archived).map(project => project.name)).catch(() => {
+						if (projectChoices.get(mode) === choices) projectChoices.delete(mode);
+						return [];
+					});
+					projectChoices.set(mode, choices);
+					return choices;
+				},
 			),
 			command: 'theme', detail: localize('sessions.scene.browse', 'Browse Animated Themes'),
 			argumentHint: localize('sessions.scene.arguments', '[theme] [--project "name"] [--mode chat|code] [--coverage content|window|default]'), ui: { runOnAccept: true },
@@ -218,15 +230,18 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		}));
 		this._register(themes.onDidColorThemeChange(() => this.schedule()));
 		this._register(accessibility.onDidChangeReducedMotion(() => this.schedule()));
-		this._register(projects.onDidChange(() => { if (this.hasProjectScenes() || this.picker) void this.refreshProjects(); }));
+		this._register(projects.onDidChange(() => {
+			projectChoices.clear();
+			if (this.hasProjectScenes() || this.picker) void this.refreshProjects();
+		}));
 		this._register(contexts.onDidChangeContext(event => {
 			if (event.keys.has(AgentWindowModeContext.key)) {
-				projectChoices = undefined;
+				projectChoices.clear();
 				this.projectRevision++;
 				this.projectList = [];
 				this.memberships.clear();
 				if (this.hasProjectScenes() || this.picker) void this.refreshProjects();
-				this.picker?.hide();
+				dismiss();
 			} else if (!this.effects.size || !homeContexts.some(key => event.keys.has(key.key))) return;
 			this.schedule();
 		}));
@@ -240,12 +255,12 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	}
 
 	private refreshScenes(): void {
-		this.surfaces.clear();
-		this.surfaceTarget = undefined;
-		this.picker?.hide();
-		this.catalogRevision++;
+		// Live bands are owned by their registration signals. Theme previews use the scene catalog.
+		if (this.picker?.kind === 'theme') this.picker.hide();
+		this.surfaceRevision++;
 		this.commands.clear();
 		this.failed.clear();
+		this.prepared.clear();
 		this.scenes.clear();
 		for (const { description, value } of this.extensions.getExtensionPointContributions<readonly ExtensionModContribution[]>(modsExtensionPoint.name)) {
 			for (const mod of value) {
@@ -311,7 +326,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		return { slot };
 	}
 
-	private get mode(): 'chat' | 'code' {
+	private get mode(): ProjectScope {
 		return this.contexts.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat';
 	}
 
@@ -350,8 +365,8 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	}
 
 	private render(): void {
-		if (this.picker && !this.sameTarget(this.pickerTarget)) this.picker.hide();
-		if (this.surfaceTarget && !this.sameTarget(this.surfaceTarget)) {
+		if (this.picker && !this.sameTarget(this.pickerTarget, this.picker.kind)) this.picker.hide();
+		if (this.surfaceTarget && !this.sameTarget(this.surfaceTarget, 'band')) {
 			this.surfaces.clear();
 			this.surfaceTarget = undefined;
 		}
@@ -420,23 +435,52 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 					continue;
 				}
 				const generation = this.extensions.currentCatalog.generation;
-				void backdrop.show(scene.scene, path => this.resources.readExtensionResourceBytes({ generation, extensionId: scene.extensionId, path })).catch(() => {
+				const read = (path: string) => this.resources.readExtensionResourceBytes({ generation, extensionId: scene.extensionId, path });
+				const still = this.prepared.value;
+				void backdrop.show(scene.scene, read, still?.scene === scene.scene ? still.image : undefined).catch(() => {
 					if (backdrop.isDisposed) return;
 					backdrop.dispose();
 					this.mounted.delete(slot);
 					if (this.failed.has(scene)) return;
 					this.failed.add(scene);
-					this.notifications.warn(localize('sessions.scene.failed', 'Could not load {0}. Check the scene files in {1}.', scene.scene.label, scene.extensionId));
+					this.warnUnavailable(scene);
 				});
 			}
 			entry.backdrop.setReducedMotion(this.accessibility.isMotionReduced());
 		}
 	}
 
-	private sameTarget(target: Target | undefined): boolean {
+	private warnUnavailable(scene: InstalledScene): void {
+		this.notifications.warn(localize('sessions.scene.failed', 'Could not load {0}. Check the scene files in {1}.', scene.scene.label, scene.extensionId));
+	}
+
+	/** Only a failed required image prevents the selection from being previewed or saved. */
+	private async prepareStill(id: string | undefined): Promise<InstalledScene | undefined> {
+		const scene = id && this.scenes.get(id);
+		if (!scene || scene.scene.art) {
+			this.prepared.clear();
+			return;
+		}
+		if (this.prepared.value?.scene !== scene.scene) {
+			const generation = this.extensions.currentCatalog.generation;
+			const bytes = this.resources.readExtensionResourceBytes({ generation, extensionId: scene.extensionId, path: scene.scene.still });
+			this.prepared.value = new SceneStill(scene.scene, this.layout.mainContainer.ownerDocument, bytes);
+		}
+		const prepared = this.prepared.value;
+		try {
+			await prepared.image;
+			this.failed.delete(scene);
+		} catch {
+			if (this.prepared.value === prepared) this.prepared.clear();
+			return scene;
+		}
+	}
+
+	private sameTarget(target: Target | undefined, kind: 'theme' | 'band' = 'theme'): boolean {
 		const current = this.target(this.views.activePane.get());
+		// A session keeps its bands when project lookup finishes and new theme scopes become available.
 		return current?.slot === target?.slot && current?.session === target?.session && current?.thread === target?.thread
-			&& current?.draft === target?.draft && current?.project === target?.project;
+			&& current?.draft === target?.draft && (kind === 'band' || current?.project === target?.project);
 	}
 
 	/** Option previews share the card's thumbnail without mounting any of its actions. */
@@ -465,7 +509,6 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		const recipe = draft ? undefined : parseThemeRecipe(source);
 		const theme = draft ? draft.scenes[0].art : recipe;
 		if (!theme) return undefined;
-		if (draft) this.library.add(draft.scenes.map(draftId));
 		const card = h(document, 'div', { className: 'ash-theme-card' });
 		const image = this.themeThumbnail(theme, document, lifetime);
 		const footer = h(document, 'div', { className: 'ash-theme-footer' });
@@ -492,11 +535,31 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			card.append(details);
 		}
 		if (recipe) this.renderThemeActions(footer, recipe, lifetime);
-		else if (draft) lifetime.add(new Button(footer, {
+		else if (draft) this.renderDraftActions(footer, draft, lifetime);
+		return card;
+	}
+
+	private renderDraftActions(footer: HTMLElement, draft: ExtensionModContribution, lifetime: DisposableStore): void {
+		const actions = h(footer.ownerDocument, 'div', { className: 'ash-theme-actions' });
+		footer.append(actions);
+		lifetime.add(new Button(actions, {
 			label: localize('sessions.scene.browse', 'Browse Animated Themes'), presentation: 'secondary', size: 'small',
 			onClick: () => void this.choose({ title: draft.gallery?.title ?? draft.id, draft }).catch(error => this.notifications.error(error)),
 		}));
-		return card;
+		const ids = draft.scenes.map(draftId);
+		const label = ids.length === 1 ? localize('sessions.scene.addTheme', 'Add to themes') : localize('sessions.scene.addAllThemes', 'Add all to themes');
+		const add = lifetime.add(new Button(actions, {
+			label, presentation: 'secondary', size: 'small', onClick: () => this.library.add(ids, true),
+		}));
+		const update = () => {
+			const added = ids.every(id => this.library.get(id));
+			add.label = added ? localize('sessions.scene.added', 'Added') : label;
+			add.enabled = !added;
+		};
+		lifetime.add(this.storage.onDidChangeValue(event => {
+			if (event.scope === StorageScope.PROFILE && ThemeLibrary.isEntry(event.key)) update();
+		}));
+		update();
 	}
 
 	private renderThemeActions(footer: HTMLElement, recipe: ThemeRecipe, lifetime: DisposableStore): void {
@@ -508,6 +571,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		let original: SceneSelection | undefined;
 		let saving = false;
 		const controller = {
+			kind: 'theme' as const,
 			hide: () => {
 				if (this.picker !== controller) return;
 				this.picker = this.pickerTarget = this.preview = undefined;
@@ -518,15 +582,24 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		};
 		const start = async () => {
 			if (this.picker === controller) return true;
+			if (recipe.scope.startsWith('project-') && recipe.scope !== `project-${this.mode}`) {
+				const mode = recipe.scope === 'project-chat' ? localize('sessions.scene.chat', 'Chat') : localize('sessions.scene.code', 'Code');
+				this.notifications.warn(localize('sessions.scene.projectMode', 'Open a project in {0} to preview this theme.', mode));
+				return false;
+			}
+			const request = ++this.nextRequest;
+			this.beginForeground(request);
 			const pane = this.views.activePane.get();
+			const paneSelection = pane?.selection.get();
+			const revision = this.surfaceRevision;
 			if (recipe.scope.startsWith('project')) await this.refreshProjects();
-			if (lifetime.isDisposed || this.isDisposed || pane !== this.views.activePane.get()) return false;
+			if (lifetime.isDisposed || this.isDisposed || request !== this.foregroundRequest || revision !== this.surfaceRevision
+				|| pane !== this.views.activePane.get() || pane?.selection.get() !== paneSelection) return false;
 			const target = this.target(pane);
 			if (recipe.scope.startsWith('project') && !target?.project) {
 				this.notifications.warn(localize('sessions.scene.unavailable', 'Open a chat in the project to preview its theme.'));
 				return false;
 			}
-			this.picker?.hide();
 			original = this.read(recipe.scope, target?.project);
 			this.picker = controller;
 			this.pickerTarget = target;
@@ -640,30 +713,41 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		}), ...items];
 	}
 
+	/** Order foreground views by the invocation time of each worker or host action. */
+	private beginForeground(request: number): boolean {
+		if (request < this.foregroundRequest) return false;
+		this.foregroundRequest = request;
+		this.prepared.clear();
+		this.surfaces.clear('pane');
+		this.picker?.hide();
+		return true;
+	}
+
 	capture(): ReturnType<IModSurfaceService['capture']> {
 		const pane = this.views.activePane.get();
 		const selection = pane?.selection.get();
-		const revision = this.catalogRevision;
+		const revision = this.surfaceRevision;
+		const request = ++this.nextRequest;
 		return async placement => {
 			if (this.isDisposed || placement.signal.aborted || this.views.activePane.get() !== pane
-				|| pane?.selection.get() !== selection || this.catalogRevision !== revision) {
+				|| pane?.selection.get() !== selection || this.surfaceRevision !== revision) {
 				placement.dismiss();
 				return;
 			}
 			const { view, command, extensionId, modId } = placement;
 			if (view.kind === 'scenes') {
 				const installed = view.source === 'all' ? undefined : [...this.scenes.values()].filter(item => item.extensionId === extensionId && item.modId === modId);
-				return this.choose({ placement, title: view.title, command, installed, query: view.query });
+				return this.choose({ placement, title: view.title, command, installed, query: view.query }, request);
 			}
 			const target = this.target(pane);
-			this.picker?.hide();
+			const foreground = !view.slot || view.slot === 'abovePrompt' || view.slot === 'pane';
+			if (foreground && !this.beginForeground(request)) return placement.dismiss();
 			if (view.slot && view.slot !== 'abovePrompt') {
 				if (!target) { placement.dismiss(); return; }
+				if (this.surfaceTarget && !this.sameTarget(this.surfaceTarget, 'band')) this.surfaces.clear();
 				this.surfaceTarget = target;
-				this.surfaces.show(this.layout.mainContainer, target.slot, placement);
-				return;
+				return this.surfaces.show(this.layout.mainContainer, target.slot, placement);
 			}
-			this.surfaces.clear();
 			const close = () => {
 				if (this.picker !== controller) return;
 				this.picker = this.pickerTarget = undefined;
@@ -671,11 +755,12 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 				band.dispose();
 				placement.dismiss();
 			};
-			const controller = { hide: close };
-			const band = showModBand(this.layout.mainContainer, target?.slot.querySelector<HTMLElement>('.ash-chat-input-container') ?? undefined, placement, close);
+			const controller = { hide: close, kind: 'band' as const };
+			const band = new ModBand(this.layout.mainContainer, target?.slot.querySelector<HTMLElement>('.ash-chat-input-container') ?? undefined, placement, close);
 			this.picker = controller;
 			this.pickerTarget = target;
 			placement.signal.addEventListener('abort', close);
+			return next => band.update(next);
 		};
 	}
 
@@ -725,7 +810,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		return { deleted: true };
 	}
 
-	private themeSettings(project?: string) {
+	private themeSettings(project?: string, projects = this.projectList) {
 		const scopes: { id: ThemeScope; label: string; }[] = [
 			{ id: 'global', label: localize('sessions.scene.global', 'Global') },
 			{ id: 'chat', label: localize('sessions.scene.chat', 'Chat') },
@@ -733,8 +818,9 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		];
 		if (project) scopes.push(
 			{ id: 'project', label: localize('sessions.scene.project', 'This project') },
-			{ id: 'project-chat', label: localize('sessions.scene.projectChat', 'This project · Chat') },
-			{ id: 'project-code', label: localize('sessions.scene.projectCode', 'This project · Code') },
+			this.mode === 'chat'
+				? { id: 'project-chat', label: localize('sessions.scene.projectChat', 'This project · Chat') }
+				: { id: 'project-code', label: localize('sessions.scene.projectCode', 'This project · Code') },
 		);
 
 		const current = (scope: ThemeScope) => this.read(scope, project);
@@ -747,7 +833,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			const visible = (!scope.startsWith('project') || projectId === project)
 				&& priority.includes(scope) && priority.indexOf(scope) <= priority.indexOf(activeScope);
 			if (!visible) {
-				const name = this.projectList.find(item => item.id === projectId)?.name;
+				const name = projects.find(item => item.id === projectId)?.name;
 				const label = scope.startsWith('project') ? name : scopes.find(item => item.id === scope)?.label;
 				this.notifications.info(localize('sessions.scene.saved', 'Theme preference saved for {0}. The current view uses a different scope.', label ?? projectId ?? scope));
 			}
@@ -755,19 +841,25 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		return { scopes, current, activeScope, save };
 	}
 
-	private async choose(browse: Browse): Promise<void> {
-		this.surfaces.clear();
-		this.picker?.hide();
+	private async choose(browse: Browse, request = ++this.nextRequest): Promise<void> {
+		if (!this.beginForeground(request)) return browse.placement?.dismiss();
 		const pane = this.views.activePane.get();
 		const selection = pane?.selection.get();
 		if (!this.extensions.currentCatalog.extensions.length) await this.extensions.start();
-		const revision = this.catalogRevision;
-		if (selection?.kind === 'session' || browse.direct) await this.refreshProjects();
-		if (this.isDisposed || browse.placement?.signal.aborted || revision !== this.catalogRevision || this.picker || this.views.activePane.get() !== pane || pane?.selection.get() !== selection) return;
+		const revision = this.surfaceRevision;
+		const active = () => !this.isDisposed && !browse.placement?.signal.aborted && revision === this.surfaceRevision
+			&& request === this.foregroundRequest && this.views.activePane.get() === pane && pane?.selection.get() === selection;
+		if (!active()) return browse.placement?.dismiss();
+		// A same-name project in the other mode has its own ID and must not change pane memberships.
+		const mode = browse.direct?.project && themeMode(browse.direct.mode);
+		const otherProjects = mode && mode !== this.mode ? await this.projects.list(mode).catch(() => []) : undefined;
+		if (!otherProjects && (selection?.kind === 'session' || browse.direct)) await this.refreshProjects();
+		if (!active()) return browse.placement?.dismiss();
 		this.failed.clear();
 		const target = this.target(pane);
 		const project = target?.project;
-		const { scopes, current, activeScope, save } = this.themeSettings(project);
+		const projects = otherProjects ?? this.projectList;
+		const { scopes, current, activeScope, save } = this.themeSettings(project, projects);
 		const custom = new Map(this.library.read().map(item => [item.id, item.name]));
 		const include = (id: string | undefined) => {
 			if (!id || custom.has(id)) return;
@@ -777,7 +869,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		for (const { id } of scopes) include(current(id)?.id);
 		const scenes = this.galleryItems(browse, custom);
 		if (browse.direct) {
-			const command = resolveThemeCommand(browse.direct, scenes, this.projectList);
+			const command = resolveThemeCommand(browse.direct, scenes, projects);
 			if ('error' in command) {
 				if (command.error === 'arguments') {
 					this.notifications.warn(localize('sessions.scene.syntax', 'Use /theme "name" with optional --project "name", --mode chat|code and --coverage content|window|default.'));
@@ -790,37 +882,69 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 						: localize('sessions.scene.missingTheme', 'Theme not found. Use /theme to see available themes.'));
 				return;
 			}
-			const previous = this.read(command.scope, command.project);
-			return save(command.scope, selectScene(command.value, previous, command.coverage), command.project);
+			try {
+				const failed = await this.prepareStill(command.value);
+				if (!active() || !this.sameTarget(target)) return;
+				if (failed) return this.warnUnavailable(failed);
+				const previous = this.read(command.scope, command.project);
+				await save(command.scope, selectScene(command.value, previous, command.coverage), command.project);
+			} finally {
+				if (request === this.foregroundRequest) this.prepared.clear();
+			}
+			return;
 		}
 		const close = () => {
 			if (this.picker !== controller) return;
+			this.prepared.clear();
 			this.preview = this.picker = this.pickerTarget = undefined;
 			browse.placement?.signal.removeEventListener('abort', close);
 			gallery.dispose();
 			this.schedule();
 			browse.placement?.dismiss();
 		};
-		const controller = { hide: close };
+		const controller = { hide: close, kind: 'theme' as const };
+		let attempt = 0;
+		let saving = false;
 		const gallery = new SceneGallery(this.layout.mainContainer, {
 			title: browse.title, command: browse.command ?? 'theme', query: browse.query, scenes, scopes,
 			anchor: target?.slot.querySelector<HTMLElement>('.ash-chat-input-container') ?? undefined,
 			initialScope: activeScope,
 			current, contextMenus: this.contextMenus,
 			manage: (item, action) => this.manageTheme(item, action, () => this.picker === controller),
-			preview: (selection, scope) => {
+			preview: async (selection, scope) => {
+				if (saving) return;
+				const request = ++attempt;
 				const mode = scope === 'project-chat' ? 'chat' : scope === 'project-code' ? 'code' : this.mode;
 				const inherited = scope === 'project' ? current(mode) : scope.startsWith('project-') ? current('project') ?? current(mode) : undefined;
-				this.preview = selection ?? inherited ?? current('global') ?? { id: '' };
+				const preview = selection ?? inherited ?? current('global') ?? { id: '' };
+				const failed = await this.prepareStill(preview.id);
+				if (request !== attempt || this.picker !== controller) return;
+				this.preview = failed ? undefined : preview;
 				this.schedule();
 			},
-			apply: (selection, scope, original) => {
+			apply: async (selection, scope, original) => {
+				if (saving) return;
+				const request = ++attempt;
+				const failed = await this.prepareStill(selection?.id);
+				if (request !== attempt || this.picker !== controller) return;
 				if (!this.sameTarget(target)) return close();
+				if (failed) {
+					this.preview = undefined;
+					this.schedule();
+					return this.warnUnavailable(failed);
+				}
 				const latest = current(scope);
 				if (latest?.id !== original?.id || latest?.coverage !== original?.coverage) {
 					this.notifications.warn(localize('sessions.scene.changed', 'The background changed in another window. Reopen the picker to choose again.'));
 				} else {
-					void save(scope, selection, project).catch(error => this.notifications.error(error));
+					saving = true;
+					// An immediate click can confirm the still before its hover preview finishes.
+					// Mount the validated image while it is still owned by this selection.
+					if (this.prepared.value) {
+						this.preview = selection;
+						this.schedule();
+					}
+					await save(scope, selection, project).catch(error => this.notifications.error(error));
 				}
 				close();
 			},

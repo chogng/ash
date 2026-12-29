@@ -2,7 +2,7 @@ import './media/sceneBackdrop.css';
 import './media/themePalette.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Color } from '../../../../base/common/color.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
 import { paintTheme, type ThemeArtwork } from './themeRecipe.js';
 
@@ -21,6 +21,45 @@ export function sceneImageSize(bytes: Uint8Array): number {
 		if (kind === 0x49454e44 && offset === bytes.length) return width * height;
 	}
 	throw new TypeError('Incomplete scene PNG');
+}
+
+const pixelBudget = 8 * 1024 * 1024;
+
+interface SceneImage {
+	readonly blob: Blob;
+	readonly pixels: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+function imageUrl(blob: Blob, lifetime: DisposableStore): string {
+	const url = URL.createObjectURL(blob);
+	lifetime.add(toDisposable(() => URL.revokeObjectURL(url)));
+	return url;
+}
+
+async function decodeSceneImage(doc: Document, bytes: Uint8Array, available: number, lifetime: DisposableStore) {
+	const pixels = sceneImageSize(bytes);
+	if (pixels > available) throw new RangeError('Scene exceeds pixel budget');
+	const blob = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
+	const url = imageUrl(blob, lifetime);
+	const image = doc.createElement('img');
+	image.src = url;
+	await image.decode();
+	return { url, image: { blob, pixels, width: image.naturalWidth, height: image.naturalHeight } };
+}
+
+/** Shares a validated still for one selection. Cancellation releases even a pending decode. */
+export class SceneStill extends Disposable {
+	readonly image: Promise<SceneImage>;
+
+	constructor(readonly scene: ExtensionScene, doc: Document, bytes: Promise<Uint8Array>) {
+		super();
+		this.image = bytes.then(async data => {
+			this.assertNotDisposed();
+			return (await decodeSceneImage(doc, data, pixelBudget, this._store)).image;
+		}).finally(() => this._store.clear());
+	}
 }
 
 /** Owns one slot's decorative layers. No per-frame work or callbacks into the extension host. */
@@ -108,49 +147,54 @@ export class SceneBackdrop extends Disposable {
 		}));
 	}
 
-	async show(scene: ExtensionScene, read: (path: string) => Promise<Uint8Array>, thumbnail = false): Promise<void> {
-		if (scene.art) return this.showTheme(scene.art, thumbnail);
+	async show(scene: ExtensionScene, read: (path: string) => Promise<Uint8Array>, prepared?: Promise<SceneImage>): Promise<void> {
+		if (scene.art) return this.showTheme(scene.art);
 		const doc = this.element.ownerDocument;
-		const urls = new Map<string, string>();
-		let pixels = 0;
-		const paths = new Set([scene.still, ...scene.sprites.map(sprite => sprite.layer)]);
+		const images = new Map<string, { url: string; width: number; height: number; }>();
+		let available = pixelBudget;
+		const load = async (path: string, ready?: Promise<SceneImage>) => {
+			const source = await (ready ?? read(path));
+			if (this.isDisposed) return;
+			const { url, image } = 'blob' in source ? { url: imageUrl(source.blob, this._store), image: source }
+				: await decodeSceneImage(doc, source, available, this._store);
+			if (this.isDisposed) return;
+			available -= image.pixels;
+			images.set(path, { url, width: image.width, height: image.height });
+		};
+
+		await load(scene.still, prepared);
+		if (this.isDisposed) return;
+		const still = h(doc, 'div', { className: 'ash-scene-still' });
+		still.style.backgroundImage = 'url(' + images.get(scene.still)!.url + ')';
+		this.element.append(still);
+		this.mount();
+
+		// Only the still is required. Count shared files once and check frame geometry per sprite.
+		const paths = new Set(scene.sprites.map(sprite => sprite.layer));
 		if (scene.motion) paths.add(scene.motion.layer);
 		for (const path of paths) {
-			const bytes = await read(path);
+			if (images.has(path)) continue;
+			try { await load(path); } catch { /* Leave unavailable decorations out. */ }
 			if (this.isDisposed) return;
-			pixels += sceneImageSize(bytes);
-			if (pixels > 8 * 1024 * 1024) throw new RangeError('Scene exceeds pixel budget');
-			const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
-			urls.set(path, url);
-			this._register(toDisposable(() => URL.revokeObjectURL(url)));
-			const image = doc.createElement('img');
-			image.src = url;
-			await image.decode();
-			if (this.isDisposed) return;
-			if (scene.sprites.some(sprite => sprite.layer === path && image.naturalWidth !== image.naturalHeight * sprite.frames)) {
-				throw new TypeError('Scene sprites require square frames');
-			}
 		}
-
-		const still = h(doc, 'div', { className: 'ash-scene-still' });
-		still.style.backgroundImage = 'url(' + urls.get(scene.still) + ')';
-		this.element.append(still);
-		if (scene.motion) {
+		if (scene.motion && images.has(scene.motion.layer)) {
 			const layer = h(doc, 'div', { className: 'ash-scene-drift' });
-			layer.style.backgroundImage = 'url(' + urls.get(scene.motion.layer) + ')';
+			layer.style.backgroundImage = 'url(' + images.get(scene.motion.layer)!.url + ')';
 			this.element.append(layer);
 			this.animations.push(layer.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-50%)' }], {
 				duration: scene.motion.periodMs, iterations: Infinity,
 			}));
 		}
 		for (const sprite of scene.sprites) {
+			const image = images.get(sprite.layer);
+			if (!image || image.width !== image.height * sprite.frames) continue;
 			const layer = h(doc, 'div', { className: 'ash-scene-sprite' });
 			layer.style.left = sprite.x + '%';
 			layer.style.top = sprite.y + '%';
 			layer.style.width = sprite.width + '%';
 			const strip = doc.createElement('img');
 			strip.alt = '';
-			strip.src = urls.get(sprite.layer)!;
+			strip.src = image.url;
 			strip.style.width = sprite.frames * 100 + '%';
 			layer.append(strip);
 			this.element.append(layer);
@@ -164,6 +208,6 @@ export class SceneBackdrop extends Disposable {
 				{ transform: 'translate(-42%, ' + (-50 + sprite.travel / sprite.width * 100) + '%) rotate(10deg)' },
 			], { duration: sprite.periodMs, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' }));
 		}
-		this.mount();
+		this.updateMotion();
 	}
 }

@@ -200,10 +200,6 @@
 	gap: var(--ash-spacing-size60);
 }
 
-.ash-theme-footer > button {
-	flex-shrink: 0;
-}
-
 .ash-mod-source {
 	padding: 0 var(--ash-spacing-size120) var(--ash-spacing-size80);
 }

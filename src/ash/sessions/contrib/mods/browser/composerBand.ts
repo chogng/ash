@@ -5,8 +5,9 @@ import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
+import { ChatPillsWidget } from '../../../../workbench/browser/chatPills.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import type { ModPlacement } from '../../../../workbench/services/extensions/browser/modSurface.js';
+import type { ModBandView, ModPlacement } from '../../../../workbench/services/extensions/browser/modSurface.js';
 
 interface BandOptions {
 	readonly command: string;
@@ -20,6 +21,8 @@ export class ComposerBand extends Disposable {
 	readonly content: HTMLElement;
 	readonly toolbar: HTMLElement;
 	private readonly dialog: Dialog;
+	private readonly title: HTMLElement;
+	protected closeButton?: Button;
 
 	constructor(parent: HTMLElement, private readonly options: BandOptions) {
 		super();
@@ -37,39 +40,65 @@ export class ComposerBand extends Disposable {
 		const toolbar = this.toolbar = h(doc, 'div', { className: 'ash-scene-gallery-toolbar' });
 		const badge = h(doc, 'code');
 		badge.textContent = '/' + options.command;
-		const title = h(doc, 'span', { className: 'ash-scene-gallery-title' });
+		const title = this.title = h(doc, 'span', { className: 'ash-scene-gallery-title' });
 		title.textContent = options.title;
 		toolbar.append(badge, title);
 		content.append(toolbar);
 	}
 
-	addAction(parent: HTMLElement, label: string, onClick: () => void): void {
-		this._register(new Button(parent, { label, onClick, presentation: 'secondary', size: 'small' }));
+	protected setTitle(title: string): void {
+		this.title.textContent = title;
+		this.dialog.updateMessage(title);
 	}
 
 	show(): void {
 		const { toolbar, options } = this;
-		this._register(new Button(toolbar, { label: localize('sessions.scene.cancel', 'Cancel'), icon: Lxicon.closeLarge, iconOnly: true, presentation: 'quiet', size: 'small', onClick: options.close }));
+		this.closeButton = this._register(new Button(toolbar, { label: localize('sessions.scene.cancel', 'Cancel'), icon: Lxicon.closeLarge, iconOnly: true, presentation: 'quiet', size: 'small', onClick: options.close }));
 		void this.dialog.show().then(() => { if (!this.isDisposed) options.close(); });
 	}
 }
 
-export function showModBand(parent: HTMLElement, anchor: HTMLElement | undefined, placement: ModPlacement, close: () => void): ComposerBand {
-	const { view, command } = placement;
-	if (view.kind !== 'band') throw new TypeError('Expected a Mod band');
-	const band = new ComposerBand(parent, { anchor, command, title: view.title, close });
-	const doc = parent.ownerDocument;
-	if (view.text) {
-		const message = h(doc, 'div', { className: 'ash-mod-band-text' });
-		message.textContent = view.text;
-		band.content.append(message);
+type ModAction = ModBandView['actions'][number];
+
+/** Both kinds of band reconcile buttons by action ID, including reorders and removals. */
+export function modActions(container: HTMLElement, placement: ModPlacement, onRemoveFocused: () => void): ChatPillsWidget<ModAction> {
+	return new ChatPillsWidget<ModAction>(container, {
+		getId: action => action.id, onRemoveFocused,
+		create: action => {
+			const button = new Button(container, {
+				label: action.label, presentation: 'secondary', size: 'small',
+				onClick: async () => {
+					button.busy = true;
+					try { await placement.action(action.id); }
+					finally { button.busy = false; }
+				},
+			});
+			return Object.assign(button, { update: (next: ModAction) => { button.label = next.label; } });
+		},
+	});
+}
+
+export class ModBand extends ComposerBand {
+	private readonly message: HTMLElement;
+	private readonly actions: ChatPillsWidget<ModAction>;
+
+	constructor(parent: HTMLElement, anchor: HTMLElement | undefined, placement: ModPlacement, close: () => void) {
+		const { view, command } = placement;
+		if (view.kind !== 'band') throw new TypeError('Expected a Mod band');
+		super(parent, { anchor, command, title: view.title, close });
+		const doc = parent.ownerDocument;
+		this.message = h(doc, 'div', { className: 'ash-mod-band-text' });
+		const actions = h(doc, 'div', { className: 'ash-mod-band-actions' });
+		this.content.append(this.message, actions);
+		this.actions = this._register(modActions(actions, placement, () => this.closeButton?.focus()));
+		this.update(view);
+		this.show();
+		actions.querySelector('button')?.focus();
 	}
-	const actions = h(doc, 'div', { className: 'ash-mod-band-actions' });
-	band.content.append(actions);
-	for (const action of view.actions) {
-		band.addAction(actions, action.label, () => placement.action(action.id));
+
+	update(view: ModBandView): void {
+		this.setTitle(view.title);
+		this.message.textContent = view.text ?? '';
+		this.actions.update(view.actions);
 	}
-	band.show();
-	actions.querySelector('button')?.focus();
-	return band;
 }

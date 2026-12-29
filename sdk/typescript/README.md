@@ -10,7 +10,11 @@ Bind handlers synchronously in `mods.register(id, setup)`, including an `activat
 | `command.run`, `ui.action` | `ModInteractionContext` | Call `$.ui.place` or `$.ui.close` at most once per interaction.               |
 | `ui.dismiss`               | `ModContext`            | Clean up local state.                                                         |
 
-Disposing the registration withdraws the Mod's commands, cancels pending calls and removes its view. The host displays one view per Mod at a time. The native `/theme` picker above the composer includes declarative scenes from [theme-examples](../../extensions/theme-examples/package.json), other installed packs and generated themes. Other tools may target a fixed slot from `$.ui.slots`. The `underlay` slot accepts text only. See the [interactive example](../../examples/extensions/mod-slots) and the [Mod guide](../../docs/design/agent-mods.md).
+Disposing the registration withdraws the Mod's commands, cancels pending calls and removes its view. The host displays one view per Mod at a time. When an action refreshes a band in the same slot, reuse the view ID and action IDs to preserve keyboard focus.
+
+The native `/theme` picker above the composer includes declarative scenes from [theme-examples](../../extensions/theme-examples/package.json), other installed packs and generated themes. The picker, `abovePrompt` and `pane` share one foreground position. Opening a new foreground view discards older pending foreground requests.
+
+Other tools may target a fixed slot from `$.ui.slots`. Rows in `statusLine`, `belowPrompt`, `transcript` and `sidebar` can coexist across Mods. Other named slots fit one view each. For example, a toast can appear while a different Mod's status row and the theme picker remain visible. The `underlay` slot accepts text only. See the [interactive example](../../examples/extensions/mod-slots) and the [Mod guide](../../docs/design/agent-mods.md).
 
 For argument completion, set `parameters` when calling `$.command.register`. See the [counter example](../../examples/extensions/mod-slots/extension.js). Positionals follow declaration order. Each `kind: 'option'` consumes a named value such as `--step 2`. Only the final positional can use `rest`. Mark mandatory values with `required`. Validate free-form input in `command.run`. Its event includes parsed strings by name in `params` for declared parameters and always includes the trimmed text in `args`.
 
