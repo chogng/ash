@@ -15,12 +15,12 @@ export interface ArtifactMenuOptions {
 }
 
 // Use the Agent Window menu surface for every editor, including nested menus.
-export function artifactMenuPresentation(options: ArtifactMenuOptions, delegate?: Pick<IContextMenuDelegate, 'getActionViewItem' | 'submenuClassName'>) {
+export function artifactMenuPresentation(options: ArtifactMenuOptions, delegate?: Pick<IContextMenuDelegate, 'getMenuClassName' | 'getActionViewItem' | 'submenuClassName'>) {
 	const getActionViewItem: IContextMenuDelegate['getActionViewItem'] = (action, view) =>
 		options.getMenuActionViewItem?.(action, view) ?? delegate?.getActionViewItem?.(action, view);
 	const surface = 'ash-artifact-menu';
 	return {
-		getMenuClassName: () => options.menuClassName ? surface + ' ' + options.menuClassName : surface,
+		getMenuClassName: () => [surface, options.menuClassName, delegate?.getMenuClassName?.()].filter(Boolean).join(' '),
 		submenuClassName: delegate?.submenuClassName ?? (options.submenuClassName ? surface + ' ' + options.submenuClassName : surface),
 		getActionViewItem,
 		iconPlacement: 'leading-with-trailing-check' as const,

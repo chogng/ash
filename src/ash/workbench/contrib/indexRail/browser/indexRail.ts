@@ -18,20 +18,34 @@ type StripOptions<T> = IndexRailListOptions<T> & {
 	readonly steps?: { readonly previous: string; readonly next: string; };
 };
 
-export type IndexRailOptions<T> = StripOptions<T> | (IndexRailListOptions<T> & IndexRailRulerOptions<T>);
+/** A persistent row of items whose widths are supplied by their renderers. */
+type HorizontalOptions<T> = IndexRailListOptions<T> & {
+	readonly placement: 'horizontal';
+	/** Horizontal gestures belong to the renderer. ListView reorder handles only apply to inline lists and grids. */
+	readonly reorder?: never;
+};
 
-/** Shared selection, list and sizing for a compact strip or a proportional ruler. */
+export type IndexRailOptions<T> = StripOptions<T> | HorizontalOptions<T> | (IndexRailListOptions<T> & IndexRailRulerOptions<T>);
+
+/** Shared selection and navigation for a horizontal list, compact strip or proportional ruler. */
 export class IndexRail<T> extends Disposable {
 	readonly element: HTMLElement;
 	private readonly list: IndexRailList<T>;
-	private readonly track: IndexRailStrip<T> | IndexRailRuler<T>;
+	private readonly track?: IndexRailStrip<T> | IndexRailRuler<T>;
 	private autoSizedItems?: readonly T[];
 	private hostHeight = 0;
 
 	constructor(host: HTMLElement, options: IndexRailOptions<T>) {
 		super();
+		this.list = this._register(new IndexRailList(host.ownerDocument, options, () => this.track?.dismiss()));
+		if (options.placement === 'horizontal') {
+			this.element = this.list.element;
+			this.element.classList.replace('ash-index-rail-panel', 'ash-index-rail-horizontal');
+			this.element.setAttribute('aria-label', options.label);
+			host.append(this.element);
+			return;
+		}
 		this.element = h(host.ownerDocument, 'div', { className: 'ash-index-rail' });
-		this.list = this._register(new IndexRailList(host.ownerDocument, options, () => this.track.dismiss()));
 		this.track = options.placement === 'ruler'
 			? new IndexRailRuler(this.element, this.list, options)
 			: this._register(new IndexRailStrip(this.element, this.list, options));
@@ -40,21 +54,28 @@ export class IndexRail<T> extends Disposable {
 		this._register(observeElementSize(host, size => {
 			if (this.hostHeight === size.height) return;
 			this.hostHeight = size.height;
-			if (this.autoSizedItems) this.track.render(this.autoSizedItems, size.height);
+			if (this.autoSizedItems) this.track?.render(this.autoSizedItems, size.height);
 		}));
 	}
 
 	/** Omit height to follow the host. A separate viewport can supply its own height. */
 	setItems(items: readonly T[], height?: number): void {
+		if (!this.track) {
+			this.list.render(items);
+			return;
+		}
 		this.autoSizedItems = height === undefined ? items : undefined;
 		this.track.render(items, height ?? this.hostHeight);
 	}
 
-	setActive(id: string | undefined): void {
+	setActive(id: string | undefined, reveal = true): void {
 		if (this.list.activeId === id) return;
 		this.list.setActive(id);
-		this.track.updateMarks();
-		if (this.track instanceof IndexRailStrip) this.track.revealCurrent();
+		this.track?.updateMarks();
+		if (!reveal) return;
+		if (!this.track) {
+			if (this.element.scrollWidth > this.element.clientWidth) this.list.revealCurrent();
+		} else if (this.track instanceof IndexRailStrip) this.track.revealCurrent();
 	}
 
 	setInlineHost(host: HTMLElement | undefined, layout?: GridListLayout<T>): void {
@@ -62,7 +83,7 @@ export class IndexRail<T> extends Disposable {
 	}
 
 	close(): void {
-		this.track.close();
+		this.track?.close();
 	}
 }
 

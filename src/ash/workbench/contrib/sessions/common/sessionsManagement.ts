@@ -87,6 +87,7 @@ export interface ISessionsManagementService {
 	/** A prepared conversation already has its project, but a retry can change the artifact request. */
 	canEditUntitledSessionContext(untitledSessionId: string, field: 'projectId' | 'creationKind'): boolean;
 	setUntitledSessionCreationKind(untitledSessionId: string, kind: ChatCreationKind | undefined): boolean;
+	setUntitledSessionCreationDocument(untitledSessionId: string, kind: ChatCreationKind, documentId: string | undefined): boolean;
 	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined, effort?: ISessionComposerState['reasoningEffortSelection']): void;
 	setUntitledSessionDefaultModel(untitledSessionId: string, model: ModelRef | undefined, defaults: NonNullable<ISessionComposerState['modelDefaults']>, unavailableModel?: ModelRef): void;
 	setUntitledSessionReasoningEffort(untitledSessionId: string, effort: NonNullable<ISessionComposerState['reasoningEffortSelection']> | null): void;

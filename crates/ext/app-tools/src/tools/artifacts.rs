@@ -80,6 +80,23 @@ pub fn artifact_context(intent: &ash_protocol::ArtifactIntent) -> ash_protocol::
     };
     if matches!(
         intent,
+        ArtifactIntent::Create {
+            kind: ArtifactKind::Motion,
+            ..
+        } | ArtifactIntent::Bound {
+            kind: ArtifactKind::Motion,
+            ..
+        }
+    ) {
+        if matches!(intent, ArtifactIntent::Create { .. }) {
+            content.push_str(" Create a finite film with canvas edits. Add a clipped root frame per shot, all the same size (default 1280 by 720), side by side on the design canvas. Follow each with a scene edit using the frame id, name and duration in milliseconds. Match the requested total duration.");
+        } else {
+            content.push_str(" Read the film outline with object_id null. Use the returned IDs to edit the existing scenes. Read a scene or group by object_id for its child layers. Keep existing cuts and timing unless the user requests a change.");
+        }
+        content.push_str(" Put editable text, shapes and images inside each frame in local coordinates. Animate children with motion edits. Use ordered offsets from 0 to 1, absolute local x and y, rotation in degrees and opacity from 0 to 1. Repeat loops within a scene. Treat sound direction as a creative brief. Do not claim a generated soundtrack.");
+    }
+    if matches!(
+        intent,
         ArtifactIntent::Create { .. }
             | ArtifactIntent::Bound {
                 origin: ArtifactOrigin::Chat,
@@ -163,7 +180,9 @@ pub(super) fn add_instructions(result: &mut Value) -> Result<(), CoreError> {
             "Source rows are read-only, unfiltered literals. Use stable IDs and one-based columns. Dashboard controls and query filters intersect. Preserve other queries and widgets in setDashboard. Comparisons return percentages.",
         ArtifactKind::Slides =>
             "Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. Use its frame ID as parent for slide content.",
-        ArtifactKind::Design | ArtifactKind::Whiteboard | ArtifactKind::Motion =>
+        ArtifactKind::Motion =>
+            "Scenes are root frames in film order. Use scene with the frame ID to edit name, duration (100–600000 ms), caption or one-based position. Duration stretches the existing source interval. Use object IDs to update child artwork and motion. Read a scene, group or layer by object_id for details. Keep other scenes intact. Legacy canvases without scenes play as a single composition.",
+        ArtifactKind::Design | ArtifactKind::Whiteboard =>
             "Use object IDs to address edits. For text sizes use font. Use a null parent for root shapes. For motion, duration is in milliseconds, keyframes include offset, x, y, rotation and opacity, and repeat controls looping.",
     });
     Ok(())

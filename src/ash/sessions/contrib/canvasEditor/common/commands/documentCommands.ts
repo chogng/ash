@@ -3,11 +3,12 @@ import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } f
 import { TextCommands } from './textCommands.js';
 import { updateCanvasText, scaleCanvasText } from '../model/canvasText.js';
 import { mapInteractionActions } from '../model/canvasInteractions.js';
+import { cloneSceneChart } from '../model/canvasSceneChart.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasBounds, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import { getCanvasShapeEntries } from '../model/hitTest.js';
 import { withManualCanvasSize } from '../model/layout.js';
-import { flattenCanvasShapes, type CanvasAsset, type CanvasAutoLayout, type CanvasShape, type CanvasShapeGeometry } from '../model/canvasDocument.js';
+import { flattenCanvasShapes, translateCanvasMotion, type CanvasAsset, type CanvasAutoLayout, type CanvasShape, type CanvasShapeGeometry } from '../model/canvasDocument.js';
 import type { CanvasModel } from '../model/canvasModel.js';
 import { ResourceCommands } from './resourceCommands.js';
 import { ComponentCommands } from './componentCommands.js';
@@ -81,7 +82,7 @@ export class DocumentCommands {
 		return frame.id;
 	}
 
-	public updateShapes(shapes: readonly CanvasShape[], assets?: readonly CanvasAsset[]): void {
+	public updateShapes(shapes: readonly CanvasShape[], assets?: readonly CanvasAsset[], undoGroup?: object): void {
 		const updates = new Map(shapes.map(shape => [shape.id, shape]));
 		const update = (current: CanvasShape): CanvasShape => {
 			let shape = updates.get(current.id) ?? current;
@@ -90,11 +91,11 @@ export class DocumentCommands {
 			if (shape.kind === 'frame' || shape.kind === 'group') { shape = { ...shape, children: shape.children.map(update) }; }
 			// Moving the base object carries its animation; editing keyframes supplies a new motion value.
 			if (shape.motion && shape.motion === current.motion) {
-				return { ...shape, motion: { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, x: frame.x + shape.x - current.x, y: frame.y + shape.y - current.y, rotation: frame.rotation + shape.rotation - current.rotation })) } };
+				return { ...shape, motion: translateCanvasMotion(shape.motion, current, shape) };
 			}
 			return shape;
 		};
-		this.model.applyEdit(this.model.value.shapes.map(update), assets);
+		this.model.applyEdit(this.model.value.shapes.map(update), assets, undefined, undoGroup);
 	}
 
 	public updateGeometry(shape: CanvasShape, field: keyof CanvasFrame, value: number): void {
@@ -114,7 +115,8 @@ export class DocumentCommands {
 		return getCanvasShapeEntries(this.model.value.shapes).filter(entry => !entry.shape.locked && ids.has(entry.shape.id) && !entry.ancestors.some(id => ids.has(id)));
 	}
 
-	private createObjectCloner(shapes: readonly CanvasShape[], offset: CanvasPoint) {
+	/** Allocate IDs before copying so a whole subtree can be inserted with other changes in one edit. */
+	public createObjectCloner(shapes: readonly CanvasShape[], offset: CanvasPoint) {
 		const sources = shapes.filter(shape => !(shape.kind === 'frame' && shape.component?.kind === 'main'));
 		const cloneIds = new Map(flattenCanvasShapes(sources).map(shape => [shape.id, generateUuid()]));
 		const clone = (shape: CanvasShape): CanvasShape => {
@@ -125,6 +127,15 @@ export class DocumentCommands {
 				const from = cloneIds.get(copy.connector.from), to = cloneIds.get(copy.connector.to);
 				// A copied wire without its objects is an independent, editable path.
 				return { ...copy, connector: from && to ? { from, to } : undefined };
+			}
+			if (copy.kind === 'frame' && copy.scene) {
+				const { portrait, chart } = copy.scene;
+				const scene = {
+					...copy.scene,
+					...(chart && { chart: cloneSceneChart(chart, cloneIds) }),
+					...(portrait && { portrait: portrait.map(item => ({ ...item, id: cloneIds.get(item.id) ?? item.id })) }),
+				};
+				return { ...copy, scene, children: copy.children.map(clone) };
 			}
 			return copy.kind === 'frame' || copy.kind === 'group' ? { ...copy, children: copy.children.map(clone) } : copy;
 		};
@@ -397,7 +408,7 @@ export class DocumentCommands {
 }
 
 // Frames have independent child coordinates. Groups already scale their contents.
-function scaleObject(shape: CanvasShape, scale: number, center: CanvasPoint = { x: 0, y: 0 }): CanvasShape {
+export function scaleObject(shape: CanvasShape, scale: number, center: CanvasPoint = { x: 0, y: 0 }): CanvasShape {
 	const position = (point: CanvasPoint) => ({ x: center.x + (point.x - center.x) * scale, y: center.y + (point.y - center.y) * scale });
 	const scaled = {
 		...shape, ...position(shape), width: shape.width * scale, height: shape.height * scale,

@@ -4,7 +4,8 @@ import { localize, type ILocalizedString } from '../../../../nls.js';
 import type { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
 import type { CanvasKind } from '../common/canvasKinds.js';
 import type { CanvasEditorMode } from '../common/config/canvasEditorConfiguration.js';
-import type { CanvasDocument } from '../common/model/canvasDocument.js';
+import type { CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
+import type { CanvasImageSource } from './rendering/canvasMedia.js';
 
 export type CanvasShareLayout = 'pages' | 'presentation' | 'board' | 'motion';
 
@@ -26,6 +27,12 @@ interface CanvasDocumentOptions {
 		message(name: string): string;
 	};
 	readonly share?: CanvasShareLayout;
+	/** A sequence can project a film or cover without exposing the surrounding board. */
+	readonly sequence?: {
+		frames(document: CanvasDocument): readonly CanvasShape[] | undefined;
+		render(frames: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, animate: boolean): string;
+	};
+	toolView?(document: CanvasDocument): { format: string; inspect(objectId?: string): string; } | undefined;
 	exportActions?(document: CanvasWorkingCopy, defaults: readonly IAction[]): readonly IAction[];
 	toolsHelp?(): string;
 	suggestTitle?(document: CanvasDocument): string | undefined;

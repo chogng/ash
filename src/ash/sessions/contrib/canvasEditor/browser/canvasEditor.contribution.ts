@@ -157,7 +157,7 @@ AccessibleViewRegistry.register({
 
 registerAction2(class UndoCanvas extends Action2 {
 	constructor() {
-		super({ id: 'sessions.design.undo', title: localize2({ bundle: 'ash', key: 'sessions.design.undo' }, 'Undo'), keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true })), when: ContextKeyExpr.or(ContextKeyExpr.has('sessionsDesignCanvasActive'), ContextKeyExpr.has('sessionsDesignTextEditing')), priority: 1000 } });
+		super({ id: 'sessions.design.undo', title: localize2({ bundle: 'ash', key: 'sessions.design.undo' }, 'Undo'), keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true })), when: ContextKeyExpr.or(ContextKeyExpr.has('sessionsDesignCanvasActive'), ContextKeyExpr.has('sessionsDesignTextEditing'), ContextKeyExpr.has('sessionsCanvasPresentationFocused')), priority: 1000 } });
 	}
 	public override run(accessor: ServicesAccessor): void {
 		const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
@@ -167,7 +167,7 @@ registerAction2(class UndoCanvas extends Action2 {
 
 registerAction2(class RedoCanvas extends Action2 {
 	constructor() {
-		super({ id: 'sessions.design.redo', title: localize2({ bundle: 'ash', key: 'sessions.design.redo' }, 'Redo'), keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true, shiftKey: true })), secondary: [Keybinding.single(logicalKey('y', { primaryKey: true }))], when: ContextKeyExpr.or(ContextKeyExpr.has('sessionsDesignCanvasActive'), ContextKeyExpr.has('sessionsDesignTextEditing')), priority: 1000 } });
+		super({ id: 'sessions.design.redo', title: localize2({ bundle: 'ash', key: 'sessions.design.redo' }, 'Redo'), keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true, shiftKey: true })), secondary: [Keybinding.single(logicalKey('y', { primaryKey: true }))], when: ContextKeyExpr.or(ContextKeyExpr.has('sessionsDesignCanvasActive'), ContextKeyExpr.has('sessionsDesignTextEditing'), ContextKeyExpr.has('sessionsCanvasPresentationFocused')), priority: 1000 } });
 	}
 	public override run(accessor: ServicesAccessor): void {
 		const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;

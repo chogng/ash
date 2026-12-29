@@ -11,6 +11,8 @@ export interface ArtifactContent {
 	readonly format: string;
 	readonly readOnly?: boolean;
 	readonly version?: string;
+	/** Tool reads can expose a compact view. Revisions and history always use the complete content. */
+	inspect?(objectId?: string): string;
 	page?(offset: number): Record<string, unknown>;
 	commit(operation: Exclude<ArtifactHostOperation, { type: 'readBoundArtifact' | 'readBoundData' | 'createArtifact'; }>): Promise<{ content: string; version?: string; }>;
 }

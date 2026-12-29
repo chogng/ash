@@ -195,8 +195,7 @@ fn tool_parameters(tool: AppTool) -> Value {
         | AppTool::ListProjects
         | AppTool::ListSidebarSections
         | AppTool::CheckAppUpdate
-        | AppTool::FireConfetti
-        | AppTool::ReadBoundArtifact => json!({}),
+        | AppTool::FireConfetti => json!({}),
         AppTool::CompleteAttemptComparison => {
             json!({"verdict_json":{"type":"string","maxLength":16000}})
         }
@@ -284,6 +283,10 @@ fn tool_parameters(tool: AppTool) -> Value {
             "kind": inline_schema::<ArtifactKind>(),
             "title": {"type":"string", "minLength":1, "maxLength":200, "description":"Short descriptive title without a file extension."},
             "content": inline_schema::<ArtifactInitialContent>()
+        }),
+        AppTool::ReadBoundArtifact => json!({
+            "object_id": {"type":["string","null"], "minLength":1, "maxLength":128,
+                "description":"Use null for the document or film outline. For a Motion film, pass a scene or layer ID from a previous read to inspect that object and its direct children."}
         }),
         AppTool::EditBoundDocument => return artifacts::edit_parameters::<ArtifactDocumentEdit>(),
         AppTool::SearchArtifactAssets => json!({

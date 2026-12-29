@@ -20,7 +20,7 @@ import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
 import { ConfirmResult, IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { canvasPreviewScene, documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
+import { canvasPreviewScene, documentFromShapes, flattenCanvasShapes, maxSceneDuration, minSceneDuration, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import { encodeCanvasMedia, hashCanvasMedia, type CanvasImageSource } from './rendering/canvasMedia.js';
@@ -36,11 +36,16 @@ import { IUserDataProfileService } from '../../../../workbench/services/userData
 
 export type CanvasImageCopy = { id: string; title: string; blob: Blob; width: number; height: number; mediaType: CanvasAssetVersion['mediaType']; };
 
+type CanvasExport = { title: string; filename: string; extension: string; } & (
+	| { content: string; }
+	| { generate(signal: AbortSignal, report: (progress: number) => void): Promise<Uint8Array>; isCurrent?(): boolean; }
+);
+
 interface MediaDestination {
 	/** A dialog or decode can outlive the originating view without changing the model version. */
 	readonly isCurrent?: () => boolean;
 }
-type MediaPosition = CanvasPoint & MediaDestination & { readonly frameId?: string; };
+type MediaPosition = CanvasPoint & MediaDestination & { readonly frameId?: string; readonly fitEmptyScene?: boolean; };
 type MediaTarget = MediaPosition | (MediaDestination & ({ readonly placeholderId: string; } | { readonly imageId: string; }));
 
 function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
@@ -88,6 +93,11 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly model: CanvasModel;
 	private readonly changeEmitter = this._register(new Emitter<{ readonly message?: string; readonly autoSave?: boolean; }>());
 	public readonly onDidChange = this.changeEmitter.event;
+	private readonly exportEmitter = this._register(new Emitter<number | undefined>());
+	readonly onDidChangeExportProgress = this.exportEmitter.event;
+	private exporting: AbortController | undefined;
+
+	cancelExport(): void { this.exporting?.abort(); }
 	private readonly labelChange = this._register(new Emitter<void>());
 	public readonly onDidChangeLabel = this.labelChange.event;
 	private readonly dirtyChange = this._register(new Emitter<void>());
@@ -302,13 +312,13 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			if (kind === 'video') {
 				const name = basename(read.resource);
 				const mediaType = name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
-				const { width, height, poster } = await videoPoster(mainWindow.document, read.bytes, mediaType, this.lifetime.signal);
+				const { width, height, poster, duration } = await videoPoster(mainWindow.document, read.bytes, mediaType, this.lifetime.signal);
 				const sha256 = await hashCanvasMedia(poster);
 				const hash = await hashCanvasMedia(read.bytes);
 				return this.insertMedia(generateUuid(), name, {
 					id: generateUuid(), width, height, mediaType: 'image/png', sha256, path: `assets/${sha256}`,
 					video: { mediaType, sha256: hash, path: `assets/${hash}` },
-				}, poster, target, versionToken, read.bytes);
+				}, poster, target, versionToken, read.bytes, duration);
 			}
 			const metadata = await this.assets.importImage({ assetId: generateUuid(), versionId: generateUuid(), name: basename(read.resource), source: read.resource, bytes: read.bytes });
 			return await this.placeImage(metadata, target, versionToken);
@@ -378,7 +388,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return this.insertMedia(metadata.assetId, metadata.name, version, bytes, target, versionToken);
 	}
 
-	private insertMedia(assetId: string, name: string, version: CanvasAssetVersion, bytes: Uint8Array, target: MediaTarget, versionToken: string, video?: Uint8Array): string | undefined {
+	private insertMedia(assetId: string, name: string, version: CanvasAssetVersion, bytes: Uint8Array, target: MediaTarget, versionToken: string, video?: Uint8Array, seconds?: number): string | undefined {
 		if (this.isDisposed || target.isCurrent?.() === false) { return undefined; }
 		if (this.model.version !== versionToken) { throw new Error(localize('sessions.design.importChanged', 'The design changed while importing. Import again at the current location.')); }
 		const existing = this.model.value.assets.find(asset => asset.id === assetId);
@@ -388,6 +398,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const assets = [...this.model.value.assets.filter(saved => saved.id !== asset.id), asset];
 		const image = { kind: 'image' as const, assetId: asset.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 }, fill: '#ffffff' };
 		const commands = new DocumentCommands(this.model, () => 'frameId' in target ? target.frameId : undefined);
+		const frame = 'fitEmptyScene' in target && target.fitEmptyScene ? this.model.value.shapes.find(item => item.id === target.frameId) : undefined;
+		const scene = frame?.kind === 'frame' && !frame.locked && !frame.instance && !frame.children.length ? frame.scene : undefined;
 		let shape: CanvasShape;
 		if ('imageId' in target) {
 			const previous = flattenCanvasShapes(this.model.value.shapes).find(shape => shape.id === target.imageId);
@@ -399,14 +411,20 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			const { imagePlaceholder: _, ...geometry } = placeholder;
 			shape = { ...geometry, ...image };
 		} else {
-			const scale = Math.min(1, 480 / Math.max(version.width, version.height));
+			const scale = scene && frame ? Math.min(frame.width / version.width, frame.height / version.height) : Math.min(1, 480 / Math.max(version.width, version.height));
 			const width = version.width * scale;
 			const height = version.height * scale;
 			shape = { ...image, id: generateUuid(), x: target.x - width / 2, y: target.y - height / 2, width, height, rotation: 0 };
 		}
 		this.media.set(version.sha256, bytes);
 		if (version.video && video) { this.media.set(version.video.sha256, video); }
-		if ('placeholderId' in target || 'imageId' in target) { commands.updateShapes([shape], assets); }
+		if (scene && frame?.kind === 'frame') {
+			const duration = seconds && Number.isFinite(seconds) ? Math.max(minSceneDuration, Math.min(maxSceneDuration, Math.round(seconds * 1000))) : undefined;
+			const timing = duration ? { ...scene, duration, sourceStart: undefined, sourceDuration: undefined } : scene;
+			const child = { ...shape, x: (frame.width - shape.width) / 2, y: (frame.height - shape.height) / 2 };
+			commands.updateShapes([{ ...frame, scene: timing, children: [child] }], assets);
+		}
+		else if ('placeholderId' in target || 'imageId' in target) { commands.updateShapes([shape], assets); }
 		else { commands.insertShape(shape, assets); }
 		this.changeEmitter.fire({ message: localize('sessions.design.imageImported', 'Imported {0}', asset.name) });
 		return shape.id;
@@ -416,10 +434,12 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public async saveAs(resource: URI, signal: AbortSignal): Promise<void> { signal.throwIfAborted(); await this.saveDocument(resource); }
 	public async revert(signal: AbortSignal): Promise<void> { signal.throwIfAborted(); this.model.replace(parseCanvasDocument(this.savedContent)); }
 
-	public async exportDocument(output?: 'png' | { title: string; filename: string; extension: string; content: string; }): Promise<void> {
+	public async exportDocument(output?: 'png' | CanvasExport): Promise<void> {
 		await this.ready;
 		await this.autoSavePromise;
-		if (this.isFileOperationRunning) { return; }
+		if (this.isFileOperationRunning || this.isDisposed) { return; }
+		const generate = output && output !== 'png' && 'generate' in output ? output : undefined;
+		if (generate?.isCurrent?.() === false) return;
 		this.isFileOperationRunning = true;
 		this.changeEmitter.fire({});
 		try {
@@ -436,7 +456,21 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 			const resource = await this.fileDialogs.showSaveDialog({ title: output.title, defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(output.filename), filters: [{ name: output.extension.toUpperCase(), extensions: [output.extension] }] });
 			if (!resource || this.isDisposed) { return; }
-			if (png) {
+			if ('generate' in output) {
+				const controller = this.exporting = new AbortController();
+				const signal = AbortSignal.any([controller.signal, this.lifetime.signal]);
+				const current = () => !signal.aborted && this.model.value === document && generate?.isCurrent?.() !== false;
+				if (!current()) return;
+				this.exportEmitter.fire(0);
+				const bytes = await output.generate(signal, progress => {
+					if (!current()) controller.abort();
+					else this.exportEmitter.fire(progress);
+				});
+				if (!current()) return;
+				this.exporting = undefined;
+				this.exportEmitter.fire(undefined);
+				await this.files.writeFileBytes(resource, bytes, { create: true, overwrite: true });
+			} else if (png) {
 				const bytes = await renderCanvasPng(mainWindow.document, output.content, document.background);
 				if (this.isDisposed) { return; }
 				await this.files.writeFileBytes(resource, bytes, { create: true, overwrite: true });
@@ -445,8 +479,12 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 			if (!this.isDisposed) { this.changeEmitter.fire({ message: localize('sessions.design.exported', 'Exported {0}', basename(resource)) }); }
 		} catch (error) {
-			await this.dialogs.error(localize('sessions.design.exportFailed', 'Could not export the design.'), String(error));
+			if (!this.isDisposed && !this.exporting?.signal.aborted) await this.dialogs.error(localize('sessions.design.exportFailed', 'Could not export the design.'), String(error));
 		} finally {
+			if (this.exporting) {
+				this.exporting = undefined;
+				this.exportEmitter.fire(undefined);
+			}
 			this.isFileOperationRunning = false;
 			if (!this.isDisposed) { this.changeEmitter.fire({}); }
 		}

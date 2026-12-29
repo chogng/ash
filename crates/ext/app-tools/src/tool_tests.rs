@@ -830,6 +830,26 @@ fn artifact_asset_search_validates_inputs_and_preserves_image_parts() {
 }
 
 #[test]
+fn motion_scenes_use_the_existing_revision_checked_canvas_operation() {
+    let read = |args| AppToolService::operation(&call("read_bound_artifact", args));
+    assert!(read(json!({})).is_ok());
+    assert!(read(json!({"object_id":null})).is_ok());
+    assert!(read(json!({"object_id":"layer"})).is_ok());
+    assert!(read(json!({"object_id":"x".repeat(129)})).is_err());
+    assert!(read(json!({"object_id":"layer","binding":"another"})).is_err());
+    let edit = |scene| {
+        AppToolService::operation(&call(
+            "edit_bound_canvas",
+            json!({"revision": "a".repeat(64), "edits": [scene]}),
+        ))
+    };
+    assert!(edit(json!({"type":"scene","id":"intro","name":"Opening","duration":3500,"caption":"City","position":2})).is_ok());
+    assert!(edit(json!({"type":"scene","id":"intro","position":1})).is_ok());
+    assert!(edit(json!({"type":"scene","id":"intro","duration":-1})).is_err());
+    assert!(edit(json!({"type":"scene","id":"intro","binding":"elsewhere"})).is_err());
+}
+
+#[test]
 fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     use ash_protocol::ArtifactIntent;
     use ash_protocol::ArtifactKind;
@@ -851,6 +871,23 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     assert!(content.contains("Never infer a subject"));
     assert!(content.contains("ask a brief question without calling tools"));
     assert!(content.contains("read_bound_data"));
+    let (name, content) = guidance(ArtifactIntent::Create {
+        asset_grant: None,
+        kind: ArtifactKind::Motion,
+    });
+    assert_eq!(name, "ash.artifactRequest.motion");
+    assert!(content.contains("scene edit"));
+    assert!(content.contains("local coordinates"));
+    let (name, content) = guidance(ArtifactIntent::Bound {
+        asset_grant: None,
+        kind: ArtifactKind::Motion,
+        binding_id: "opaque-id".into(),
+        origin: ArtifactOrigin::Chat,
+    });
+    assert_eq!(name, "ash.boundArtifact");
+    assert!(content.contains("object_id"));
+    assert!(content.contains("existing scenes"));
+    assert!(!content.contains("Create a finite film"));
     let (name, content) = guidance(ArtifactIntent::Bound {
         asset_grant: None,
         kind: ArtifactKind::Design,
@@ -859,6 +896,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     });
     assert_eq!(name, "ash.boundArtifact");
     assert!(content.contains("design"));
+    assert!(!content.contains("scene edit"));
     assert!(!content.contains("shell-command"));
     let (_, content) = guidance(ArtifactIntent::External {
         binding_id: "opaque-id".into(),

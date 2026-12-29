@@ -1,4 +1,6 @@
 .ash-context-view-menu {
+	/* Moving a popup away from the window edge must not change its measured width. */
+	inline-size: max-content;
 	color: var(--ash-menu-style-foreground-color, var(--ash-menu-foreground));
 	background: var(
 		--ash-menu-style-background-color,
@@ -39,6 +41,7 @@
 /* Menu shares the ActionBar root but owns its row layout in either import order. */
 .ash-action-bar.ash-menu {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 0;
 }
 
@@ -341,6 +344,7 @@
 
 		& > .ash-menu-hint {
 			order: 2;
+			flex-shrink: 4;
 			font-variant-numeric: tabular-nums;
 			min-width: 0;
 			max-width: 160px;

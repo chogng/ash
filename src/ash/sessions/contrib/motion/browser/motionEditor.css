@@ -1,0 +1,360 @@
+.ash-motion-showing > .ash-sessions-design-stage > :not(.ash-motion-editor) {
+	display: none;
+}
+
+/* The film and its controls stay inside the viewport, clear of the canvas edge fades. */
+.ash-motion-showing > .ash-sessions-design-stage::before,
+.ash-motion-showing > .ash-sessions-design-stage::after {
+	content: none;
+}
+
+.ash-motion-editor,
+.ash-motion-main {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+	grid-auto-rows: max-content;
+	min-width: 0;
+	min-height: 0;
+}
+
+.ash-motion-editor {
+	position: relative;
+	flex: 1;
+	background: var(--ash-canvas-workspace-background);
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+	container: motion-editor / size;
+	outline: none;
+}
+
+.ash-motion-editor[hidden],
+.ash-motion-inspector[hidden],
+.ash-motion-hover-time[hidden] {
+	display: none;
+}
+
+.ash-motion-main {
+	container-type: inline-size;
+}
+
+.ash-motion-stage {
+	position: relative;
+	min-height: 0;
+	min-width: 0;
+	display: grid;
+	place-items: center;
+	overflow: hidden;
+	outline: none;
+}
+
+.ash-motion-stage:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+
+.ash-motion-picture {
+	position: absolute;
+	inset: var(--ash-spacing-size120);
+	container-type: size;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
+	user-select: none;
+}
+
+.ash-motion-picture > svg {
+	width: min(100%, calc(100cqh * var(--ash-motion-aspect-ratio)));
+	height: auto;
+	display: block;
+}
+
+.ash-motion-hover-time {
+	position: absolute;
+	inset-block-end: var(--ash-spacing-size160);
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-menu-background);
+	color: var(--ash-menu-foreground);
+	font-variant-numeric: tabular-nums;
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+}
+
+.ash-motion-export:not([hidden]) {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size120);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-motion-export > .ash-progress-bar {
+	flex: 1;
+	min-width: 0;
+}
+
+.ash-motion-strip {
+	gap: var(--ash-spacing-size20);
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size120)
+		var(--ash-spacing-size120);
+	user-select: none;
+	touch-action: pan-y;
+}
+
+.ash-motion-editor.empty .ash-motion-strip {
+	margin: var(--ash-spacing-size120);
+	height: var(--ash-spacing-size40);
+	padding: 0;
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-widget-border);
+}
+
+.ash-motion-scene {
+	position: relative;
+	display: flex;
+	flex-basis: 0;
+	box-sizing: border-box;
+	min-width: 112px;
+	height: 66px;
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-motion-scene:has(> .ash-motion-shot[aria-current]) {
+	outline: var(--ash-strokeThickness) solid var(--ash-foreground);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-motion-scene[data-drop="before"] {
+	box-shadow: inset 2px 0 var(--ash-focusBorder);
+}
+
+.ash-motion-scene[data-drop="after"] {
+	box-shadow: inset -2px 0 var(--ash-focusBorder);
+}
+
+.ash-motion-shot {
+	display: flex;
+	flex: 1;
+	gap: var(--ash-spacing-size80);
+	align-items: center;
+	padding: var(--ash-spacing-size100);
+	min-width: 0;
+	text-align: start;
+	background: transparent;
+	border: none;
+	border-radius: inherit;
+	color: inherit;
+	font: inherit;
+	font-size: var(--ash-fontSize-label1);
+	cursor: pointer;
+}
+
+.ash-motion-shot:hover {
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-motion-shot:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+}
+
+.ash-motion-shot > svg {
+	width: min(45%, 72px);
+	max-height: 42px;
+	height: auto;
+	border-radius: var(--ash-cornerRadius-small);
+	pointer-events: none;
+}
+
+.ash-motion-shot-info {
+	display: grid;
+	gap: var(--ash-spacing-size20);
+	min-width: 0;
+}
+
+.ash-motion-shot-info > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-motion-length {
+	font-size: var(--ash-fontSize-label2);
+	color: var(--ash-description-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-motion-scene > .ash-button {
+	position: absolute;
+	inset-inline-end: var(--ash-spacing-size20);
+	top: 0;
+	opacity: 0;
+}
+
+.ash-motion-scene:is(
+		:hover,
+		:focus-within,
+		:has(> .ash-motion-shot[aria-current])
+	)
+	> .ash-button {
+	opacity: 1;
+}
+
+.ash-motion-resize {
+	display: none;
+	position: absolute;
+	inset-inline-end: calc(-1 * var(--ash-spacing-size40));
+	top: 30%;
+	bottom: 30%;
+	width: var(--ash-spacing-size100);
+	cursor: ew-resize;
+}
+
+.ash-motion-scene:has(> .ash-motion-shot[aria-current]) > .ash-motion-resize {
+	display: grid;
+	place-items: center;
+}
+
+.ash-motion-resize::after {
+	content: "";
+	width: var(--ash-spacing-size40);
+	height: 100%;
+	border-radius: var(--ash-cornerRadius-small);
+	background: var(--ash-foreground);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-canvas-workspace-background);
+}
+
+.ash-motion-playhead {
+	position: absolute;
+	inset-block: calc(-1 * var(--ash-spacing-size40));
+	width: var(--ash-strokeThickness);
+	background: var(--ash-foreground);
+	box-shadow: 0 0 0 var(--ash-strokeThickness)
+		var(--ash-canvas-workspace-background);
+	opacity: 0.8;
+	pointer-events: none;
+}
+
+.ash-motion-inspector {
+	grid-area: 1 / 2;
+	width: 280px;
+	max-width: 100%;
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-widget-border);
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	box-sizing: border-box;
+	background: var(--ash-editor-background);
+}
+
+.ash-motion-inspector-head,
+.ash-motion-scene-nav,
+.ash-motion-options,
+.ash-motion-words {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-motion-inspector-head {
+	justify-content: space-between;
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size80);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-widget-border);
+}
+
+.ash-motion-scene-nav {
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size80)
+		var(--ash-spacing-size40) var(--ash-spacing-size120);
+}
+
+.ash-motion-scene-nav > span {
+	flex: 1;
+}
+
+.ash-motion-fields {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size100);
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120)
+		var(--ash-spacing-size160);
+	overflow-y: auto;
+	min-height: 0;
+}
+
+.ash-motion-fields > * {
+	flex: none;
+}
+
+.ash-motion-fields .ash-input-box-multiline {
+	--ash-multiline-min-height: calc(1lh + 2 * var(--ash-spacing-size60));
+}
+
+.ash-motion-field {
+	display: grid;
+	grid-template-columns: minmax(70px, 30%) minmax(0, 1fr);
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+}
+
+.ash-motion-words {
+	justify-content: space-between;
+	margin-top: var(--ash-spacing-size120);
+}
+
+.ash-motion-palettes {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-motion-palettes > button {
+	flex-direction: column;
+	height: auto;
+	padding-block: var(--ash-spacing-size60);
+}
+
+.ash-motion-palette {
+	display: flex;
+	width: 100%;
+	height: 20px;
+	border: 1px solid var(--ash-widget-border);
+	border-radius: var(--ash-cornerRadius-small);
+	overflow: hidden;
+}
+
+.ash-motion-palette > span {
+	flex: 1;
+}
+
+.ash-motion-editor.presenting .ash-motion-strip {
+	display: none;
+}
+
+.ash-motion-editor.presenting .ash-motion-picture {
+	inset: 0;
+}
+
+/* Keep the film and playback controls clear of the inspector in narrow splits. */
+@container motion-editor (width < 600px) {
+	.ash-motion-main {
+		display: contents;
+		container-type: normal;
+	}
+
+	.ash-motion-inspector {
+		grid-area: 2 / 1;
+		width: 100%;
+		height: min(40cqh, 280px);
+		border-inline-start: none;
+		border-block: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	}
+}
+
+:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-motion-scene:has(> .ash-motion-shot[aria-current]) {
+	outline: 2px solid var(--ash-contrastBorder);
+}

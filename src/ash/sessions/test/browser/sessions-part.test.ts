@@ -266,6 +266,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		},
 		canEditUntitledSessionContext(): boolean { return false; },
 		setUntitledSessionCreationKind(): never { throw new Error('Unexpected artifact draft edit'); },
+		setUntitledSessionCreationDocument(): never { throw new Error('Unexpected artifact draft edit'); },
 		setUntitledSessionModel() { },
 		setUntitledSessionDefaultModel() { },
 		setUntitledSessionReasoningEffort() { },

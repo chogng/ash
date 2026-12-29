@@ -7,6 +7,8 @@ import { getNumberMenuItem } from './sheetNumberMenu.js';
 import { getSheetMenuItem, SheetValueMenu } from './sheetTextMenu.js';
 import { commentKey, tableClipboardActions, tableInsertMenu } from './sheetSelectionActions.js';
 
+export const sheetMenuOptions = { menuClassName: 'ash-sheet-menu', submenuClassName: 'ash-sheet-menu' } as const;
+
 export interface SheetContextActions {
 	readonly ask?: IAction;
 	readonly editing?: {

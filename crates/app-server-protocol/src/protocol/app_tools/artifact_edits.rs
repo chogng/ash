@@ -56,6 +56,18 @@ pub enum ArtifactCanvasEdit {
     },
     /// Remove motion from an existing object.
     ClearMotion { id: String },
+    /// Turn a Motion root frame into a scene or adjust it. Duration in milliseconds is required for a new scene. Position is one-based. An empty caption clears it.
+    Scene {
+        id: String,
+        #[ts(optional = nullable)]
+        name: Option<String>,
+        #[ts(optional = nullable)]
+        duration: Option<u32>,
+        #[ts(optional = nullable)]
+        position: Option<u32>,
+        #[ts(optional = nullable)]
+        caption: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]

@@ -3871,6 +3871,50 @@ test('Sheet clearing a formatted range preserves formulas, merges, widths and un
 	await expect(cell('B2')).toHaveCSS('text-decoration-line', 'none');
 });
 
+test('Sheet menus stay in the editor when submenus stack or chart choices expand', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const menuRect = (name: string): Promise<DOMRectReadOnly> => item(name).evaluate(el => el.closest('.ash-context-view')!.getBoundingClientRect().toJSON());
+	for (const width of [1680, 1280]) {
+		await page.setViewportSize({ width, height: 815 });
+		await button('Number format').click();
+		const row = item('Date and time');
+		await row.press('ArrowRight');
+		await expect(item('Pick a date')).toBeInViewport({ ratio: 1 });
+		const parent = await menuRect('Date and time');
+		const child = await menuRect('Pick a date');
+		const bounds = (await sheet.boundingBox())!;
+		expect(child.left).toBeGreaterThanOrEqual(bounds.x);
+		expect(child.right).toBeLessThanOrEqual(bounds.x + bounds.width);
+		if (width === 1680) {
+			expect(child.left >= parent.right || child.right <= parent.left).toBe(true);
+		} else {
+			expect(child.left).toBeCloseTo(parent.left, 0);
+			expect(child.bottom).toBeLessThanOrEqual((await row.boundingBox())!.y);
+		}
+		await page.screenshot({ path: testInfo.outputPath('sheet-menu-' + width + '.png') });
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await expect(button('Number format')).toBeFocused();
+	}
+	await button('Chart').click();
+	const prompt = page.getByRole('textbox', { name: 'Ask Ash for a chart or any visual' });
+	await prompt.fill('Compare sales');
+	const compact = await menuRect('More types');
+	await item('More types').hover();
+	await expect(item('Sparklines')).toBeInViewport({ ratio: 1 });
+	await expect(item('More types')).toBeHidden();
+	await expect(prompt).toHaveValue('Compare sales');
+	await expect(prompt).toBeFocused();
+	const expanded = await menuRect('Sparklines');
+	expect(expanded.top).toBeLessThan(compact.top);
+	expect(expanded.bottom).toBeCloseTo(compact.bottom, 0);
+	await page.screenshot({ path: testInfo.outputPath('sheet-menu-expanded.png') });
+});
+
 test('Sheet alignment stays available in the narrow toolbar overflow', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
@@ -4141,6 +4185,53 @@ test('Sheets footer separates the add and tab menu triggers and keeps keyboard n
 	}
 	await second.press('Shift+F11');
 	await expect(footer.getByRole('tab', { name: 'Sheet3' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Sheets keeps the floating tools above the shared footer and exposes hidden tabs in a narrow editor', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const footer = sheet.locator('.ash-editor-footer-control');
+	const tools = sheet.locator('.ash-floating-toolbar');
+	const tab = (name: string) => footer.getByRole('tab', { name, exact: true });
+	const more = footer.getByRole('button', { name: 'More Tabs', exact: true });
+	for (let i = 0; i < 7; i++) await footer.getByRole('button', { name: 'Add sheet', exact: true }).click();
+	const title = 'Long name of the eighth budget';
+	await tab('Sheet8').dblclick();
+	const rename = footer.getByRole('textbox', { name: 'Rename sheet' });
+	await rename.fill(title);
+	await rename.press('Enter');
+	await expect(tab(title)).toHaveAttribute('aria-selected', 'true');
+	await sheet.evaluate(element => element.style.maxWidth = '260px');
+	await expect(more).toBeInViewport({ ratio: 1 });
+	await expect(tab(title)).toBeInViewport({ ratio: 1 });
+	await expect(footer.getByRole('button', { name: 'Sheet actions for ' + title })).toBeInViewport({ ratio: 1 });
+	const bar = (await tools.boundingBox())!;
+	const bottom = (await footer.boundingBox())!;
+	const editor = (await sheet.boundingBox())!;
+	expect(bar.y + bar.height).toBeLessThanOrEqual(bottom.y);
+	expect(bottom.y + bottom.height).toBe(editor.y + editor.height);
+	await sheet.screenshot({ path: testInfo.outputPath('sheet-footer-narrow.png') });
+	await more.press('Enter');
+	const first = page.getByRole('menuitem', { name: 'Sheet1', exact: true });
+	await expect(first).toBeInViewport({ ratio: 1 });
+	const menu = page.locator('.ash-artifact-menu.ash-sheet-menu').filter({ has: first });
+	await expect(menu).toHaveClass(/ash-menu-show-inline-actions/);
+	const popup = (await menu.boundingBox())!;
+	expect(popup.y + popup.height).toBeLessThanOrEqual(bottom.y);
+	expect(popup.x).toBeGreaterThanOrEqual(editor.x);
+	await sheet.screenshot({ path: testInfo.outputPath('sheet-footer-overflow.png') });
+	await page.keyboard.press('Escape');
+	await expect(more).toBeFocused();
+	await more.click();
+	await first.click();
+	await expect(tab('Sheet1')).toHaveAttribute('aria-selected', 'true');
+	await page.setViewportSize({ width: 1650, height: 820 });
+	await sheet.evaluate(element => element.style.removeProperty('max-width'));
+	await expect(more).toBeHidden();
+	await expect(footer.getByRole('tab')).toHaveCount(8);
+	await expect(tab('Sheet1')).toHaveAttribute('aria-selected', 'true');
+	await sheet.screenshot({ path: testInfo.outputPath('sheet-footer-wide.png') });
 });
 
 test('Sheets rename in place on double-click and keep the clicked sheet as the menu target', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {

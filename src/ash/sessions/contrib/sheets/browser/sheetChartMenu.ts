@@ -1,7 +1,7 @@
 import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
-import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
+import { MenuActionViewItem, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
@@ -108,6 +108,7 @@ class ChartPromptItem extends ActionViewItem {
 export function getChartMenuItem(action: IAction, options: MenuActionViewItemOptions): ActionViewItem | undefined {
 	if (action instanceof ChartPrompt) return new ChartPromptItem(action, options);
 	if (action instanceof ChartOption) return new ChartOptionItem(action, options);
+	if (action instanceof SubmenuAction && action.id === 'sheet.chart.more') return new SubmenuMenuActionViewItem(action, { ...options, expandInline: true });
 	return undefined;
 }
 

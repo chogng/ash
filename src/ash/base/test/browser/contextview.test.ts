@@ -162,6 +162,44 @@ test('automatic menu alignment tracks the nearest region without changing other 
 	assert.equal(view.element.style.left, '250px');
 });
 
+test('a submenu inherits the inline region and stacks above or below its row when neither side fits', () => {
+	const document = environment.window.document;
+	const container = requiredElement<HTMLElement>('main');
+	const region = h(document, 'section');
+	const anchor = h(document, 'button');
+	const row = h(document, 'button');
+	container.append(region);
+	region.append(anchor);
+	using cleanup = toDisposable(() => region.remove());
+	using registration = registerMenuRegions(document, { selector: 'section', containInline: 'section' });
+	using parent = new ContextView(container);
+	using child = new ContextView(container);
+	let left = 100;
+	let top = 400;
+	region.getBoundingClientRect = () => rectangle(left, 0, 800 - left, 600);
+	anchor.getBoundingClientRect = () => rectangle(500, 540, 30, 28);
+	parent.element.getBoundingClientRect = () => rectangle(500, 200, 200, 340);
+	row.getBoundingClientRect = () => rectangle(506, top, 188, 28);
+	child.element.getBoundingClientRect = () => rectangle(0, 0, 240, 120);
+	parent.show({ anchor, content: h(document, 'div', {}, row), presentation: 'menu' });
+	child.show({
+		anchor: row, horizontalAnchor: parent.element, anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
+		content: h(document, 'div'), presentation: 'menu', gap: 2,
+	});
+	assert.equal(child.element.style.left, '258px');
+	left = 450;
+	child.layout();
+	assert.equal(child.element.style.left, '500px');
+	assert.equal(child.element.style.top, '278px');
+	top = 60;
+	child.layout();
+	assert.equal(child.element.style.top, '90px');
+	assert.equal(child.element.style.getPropertyValue('--ash-context-view-viewport-width'), '350px');
+	left = 100;
+	child.layout();
+	assert.equal(child.element.style.left, '258px');
+});
+
 function createRightMenuRegion(store: DisposableStore) {
 	const document = environment.window.document;
 	const region = h(document, 'section');

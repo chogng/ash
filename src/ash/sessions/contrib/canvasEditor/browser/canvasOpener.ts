@@ -9,13 +9,17 @@ import { artifactDetailEntry, artifactPropertiesContainerId, type ArtifactWorksp
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
+import { boundArtifactSessionEntry, draftArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 import { getArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { ArtifactEditor } from '../../artifact/browser/artifactEditor.js';
 import { activeCanvasKey } from '../../artifact/browser/artifactStorage.js';
 import { activeModeKey } from '../../artifact/browser/artifactWorkspaceOpener.js';
 
 export const restoreCanvasCommand = 'sessions.restore.artifactsCanvas';
+
+export function openCanvasDraft(accessor: ServicesAccessor, document: CanvasWorkingCopy): Promise<void> {
+	return accessor.get(IAgentWindowService).openEntry({ ...canvasEntry(accessor, document), ...draftArtifactSessionEntry(accessor) }, undefined, { preserveFocus: true });
+}
 
 export function openCanvasDocument(accessor: ServicesAccessor, source: ArtifactWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions): Promise<void> {
 	const document = typeof source === 'string' ? accessor.get(ICanvasWorkingCopyService).getDocument(source) : source;

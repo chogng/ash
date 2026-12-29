@@ -1,0 +1,11 @@
+.ash-editor-footer-control {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-auto-rows: max-content;
+	flex: none;
+	min-width: 0;
+}
+
+.ash-editor-footer-control[hidden] {
+	display: none;
+}

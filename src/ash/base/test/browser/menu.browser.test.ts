@@ -106,6 +106,21 @@ suite('Menu browser behavior', () => {
 		});
 	}
 
+	test('a popup measures new labels independently of its previous position at the right edge', async () => {
+		await open('nested');
+		const sizes = await browser.page.evaluate(() => {
+			window.ashMenuTest.popup(innerWidth - 12, 12);
+			const popup = document.querySelector<HTMLElement>('.ash-context-view-menu:popover-open')!;
+			const initial = popup.getBoundingClientRect().width;
+			popup.querySelector('.ash-button-label')!.textContent = 'A longer menu action that needs more space';
+			const atEdge = popup.getBoundingClientRect().width;
+			popup.style.left = '12px';
+			return { initial, atEdge, awayFromEdge: popup.getBoundingClientRect().width };
+		});
+		expect(sizes.awayFromEdge).toBeGreaterThan(sizes.initial);
+		expect(sizes.atEdge).toBe(sizes.awayFromEdge);
+	});
+
 	for (const side of ['right', 'left'] as const) {
 		test(`positions the submenu outside the parent's ${side} edge and aligns the first row to the trigger`, async () => {
 			await open('nested');

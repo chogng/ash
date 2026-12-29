@@ -43,6 +43,39 @@ test('Menu constructs recursive action graphs one level at a time and releases o
 	}
 });
 
+test('inline submenu expansion retains siblings, restores focus and forgets stale actions', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using globals = installEditorTestDom(dom, ['Node']);
+	const [{ SubmenuAction }, { Menu, SubmenuMenuActionViewItem, unthemedMenuStyles }] = await Promise.all([
+		import('../../common/actions.js'),
+		import('../../browser/ui/menu/menu.js'),
+	]);
+	const leaf = (id: string) => ({ id, label: id, tooltip: '', enabled: true, run(): void { } });
+	const actions = [leaf('before'), new SubmenuAction('more', 'More', [leaf('one'), leaf('two')]), leaf('after')];
+	const menu = new Menu(dom.window.document.body, actions, {
+		actionViewItemProvider: (action, options) => action instanceof SubmenuAction
+			? new SubmenuMenuActionViewItem(action, { ...options, expandInline: true }) : undefined,
+	}, unthemedMenuStyles);
+	try {
+		const buttons = () => [...menu.getContainer().querySelectorAll('button')];
+		const [before, more, after] = buttons();
+		more.click();
+		assert.deepEqual(buttons().map(button => button.textContent), ['before', 'one', 'two', 'after']);
+		assert.equal(dom.window.document.activeElement, buttons()[1]);
+		assert.equal(menu.collapseInline(), true);
+		assert.equal(dom.window.document.activeElement, buttons()[1]);
+		assert.equal(buttons()[0], before);
+		assert.equal(buttons()[2], after);
+		menu.trigger(1);
+		menu.setActions([leaf('new')]);
+		assert.equal(menu.collapseInline(), false);
+		assert.equal(buttons()[0].textContent, 'new');
+	} finally {
+		menu.dispose();
+		dom.window.close();
+	}
+});
+
 test('Menu reads child state on first expansion and reuses controls when reopened', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using globals = installEditorTestDom(dom, ['Node']);

@@ -64,6 +64,12 @@ export interface ICanvasEditorContribution extends IDisposable {
 	readonly onDidChangeScene?: Event<void>;
 	readonly exportFormats?: ReadonlyMap<string, () => Promise<void>>;
 	getScene?(): CanvasScene;
+	/** A presentation can anchor review to its current frame independently of the design selection. */
+	readonly presentedFrame?: {
+		readonly id: string | undefined;
+		reveal(id: string): HTMLElement | undefined;
+		insertionPoint(event?: DragEvent): CanvasPoint | undefined;
+	};
 	setActive?(active: boolean): void;
 	setVisible?(visible: boolean): void;
 	focus?(): boolean;
@@ -135,6 +141,9 @@ export interface CanvasEditorContributionContext {
 	editText(id: string, returnTo?: string): void;
 	ensureVisible(bounds: CanvasBounds): void;
 	getMode(): CanvasEditorMode;
+	setMode(mode: CanvasEditorMode): void;
+	revealShape(id: string): void;
+	comment(id: string, anchor: HTMLElement): void;
 	getInteraction(): CanvasInteraction;
 	finishEditing(): void;
 	importVideo(): Promise<void>;

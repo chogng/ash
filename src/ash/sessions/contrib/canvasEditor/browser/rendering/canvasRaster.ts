@@ -64,7 +64,7 @@ export async function videoPoster(owner: Document, bytes: Uint8Array, type: Canv
 		const { videoWidth: width, videoHeight: height } = video;
 		if (!width || !height) { throw new Error(localize('sessions.design.videoDecodeFailed', 'This video could not be decoded. Choose a playable MP4 or WebM file.')); }
 		const scale = Math.min(1, 1920 / Math.max(width, height));
-		return { width, height, poster: await rasterize(owner, video, width * scale, height * scale) };
+		return { width, height, duration: video.duration, poster: await rasterize(owner, video, width * scale, height * scale) };
 	} finally {
 		cleanup.abort();
 		resource.dispose();

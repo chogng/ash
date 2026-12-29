@@ -8,6 +8,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
+import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { createCanvasShareSource } from './canvasShare.js';
 import { shareCommand } from '../../share/browser/shareActions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -60,7 +61,7 @@ for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 			const current = document.model.value;
 			const content = serializeCanvasDocument(current);
 			return run({
-				content, format: 'ash-canvas-json',
+				content, format: 'ash-canvas-json', ...getCanvasDocumentOptions(kind)?.toolView?.(current),
 				commit: async edit => {
 					if (edit.type !== 'editBoundCanvas') throw mismatchedEdit();
 					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();

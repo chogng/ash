@@ -125,7 +125,9 @@ pub enum AppToolOperation {
         title: String,
         content: ArtifactInitialContent,
     },
-    ReadBoundArtifact {},
+    ReadBoundArtifact {
+        object_id: Option<String>,
+    },
     SearchArtifactAssets {
         query: String,
         offset: u32,
@@ -365,7 +367,7 @@ impl AppToolService {
         let needs_instructions = matches!(
             operation,
             AppToolOperation::CreateArtifact { .. }
-                | AppToolOperation::ReadBoundArtifact {}
+                | AppToolOperation::ReadBoundArtifact { .. }
                 | AppToolOperation::ReadBoundData { .. }
         );
         let mut result = self
@@ -432,7 +434,12 @@ impl AppToolService {
                 bounded(title, 200)?;
                 artifacts::validate_creation(*kind, content)?;
             }
-            AppToolOperation::ReadBoundArtifact {} | AppToolOperation::ReadBoundData { .. } => {}
+            AppToolOperation::ReadBoundArtifact { object_id } => {
+                if let Some(id) = object_id {
+                    bounded(id, 128)?;
+                }
+            }
+            AppToolOperation::ReadBoundData { .. } => {}
             AppToolOperation::SearchArtifactAssets { query, .. } => {
                 if query.chars().count() > 256 {
                     return Err(CoreError::Policy("Artifact asset query is too long".into()));

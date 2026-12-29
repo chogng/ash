@@ -7,7 +7,7 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
-import type { CanvasKeyframe, CanvasMotion, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasMotion, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { designMotionDuration, sampleDesignMotion } from '../common/motion.js';
 import type { CanvasScene } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 
@@ -140,6 +140,7 @@ export class DesignMotionWidget extends Disposable {
 	}
 
 	public setActive(isActive: boolean): void {
+		if (this.isActive === isActive) return;
 		this.isActive = isActive;
 		this.domNode.classList.toggle('visible', isActive);
 		if (!isActive) { this.stop(); this.setTime(0); }
@@ -185,7 +186,7 @@ export class DesignMotionWidget extends Disposable {
 			motion = { duration: 1000, loop: false, keyframes: [{ ...frame, offset: 0 }, { ...frame, offset: 1 }] };
 			this.frameIndex = 1;
 		} else {
-			const frame: CanvasKeyframe = { ...sampleDesignMotion({ ...shape, motion: { ...motion, loop: false } }, this.time), offset: Math.min(1, this.time / motion.duration) };
+			const frame = sampleDesignMotion(shape, this.time);
 			const keyframes = [...motion.keyframes.filter(current => current.offset !== frame.offset), frame].sort((a, b) => a.offset - b.offset);
 			this.frameIndex = keyframes.indexOf(frame);
 			motion = { ...motion, keyframes };

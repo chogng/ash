@@ -16,6 +16,7 @@ import { filterRows, isFilterView, type SheetFilterView } from '../common/sheetF
 import type { SheetCalculation } from '../common/sheetFormula.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { CellAddress, Worksheet } from '../common/worksheet.js';
+import { sheetMenuOptions } from './sheetContextMenu.js';
 import { filterViewPopover, editViewLabel, newViewLabel, popoverActions } from './sheetFilterPopover.js';
 import { SheetViewGrid } from './sheetViewGrid.js';
 
@@ -75,7 +76,7 @@ export class SheetFilterViews extends Disposable {
 			showContextMenu: request => {
 				this.trigger = request.dropdownTrigger;
 				this.menus.showContextMenu({
-					...request, ...artifactMenuPresentation({ menuClassName: 'ash-sheet-menu' }, request),
+					...request, ...artifactMenuPresentation(sheetMenuOptions, request),
 					focusRestore: this.trigger, ariaLabel: action.label, getCheckedActionsRepresentation: () => 'radio',
 				});
 			},

@@ -23,7 +23,7 @@ export class CanvasComments extends Disposable {
 	private readonly placement = this._register(new DisposableStore());
 	private pending?: Pick<CanvasCommentPin, 'id' | 'point'>;
 
-	constructor(private readonly context: CanvasEditorContributionContext, editor: CanvasEditorWidget,
+	constructor(private readonly context: CanvasEditorContributionContext, private readonly editor: CanvasEditorWidget,
 		private readonly pages: () => CanvasFrameNavigator | undefined, services: IInstantiationService) {
 		super();
 		this.layer = h(context.ownerDocument, 'div', { className: 'ash-comment-pins' });
@@ -37,9 +37,9 @@ export class CanvasComments extends Disposable {
 				...(workingCopy.model.value.commentPins ?? []).map(pin => this.pointTarget(pin)),
 			],
 			reveal: target => this.reveal(target.id),
-			canAdd: () => selection.ids.size === 1 ? !commands.components.isInstanceChild([...selection.ids][0]) : !this.pages() || !!this.pages()?.selectedId,
+			canAdd: () => editor.presentedFrame ? !!editor.presentedFrame.id : selection.ids.size === 1 ? !commands.components.isInstanceChild([...selection.ids][0]) : !this.pages() || !!this.pages()?.selectedId,
 			add: () => {
-				const id = selection.ids.size === 1 ? [...selection.ids][0] : this.pages()?.selectedId;
+				const id = editor.presentedFrame?.id ?? (selection.ids.size === 1 ? [...selection.ids][0] : this.pages()?.selectedId);
 				if (id) this.open(id);
 				else this.place();
 			},
@@ -117,6 +117,7 @@ export class CanvasComments extends Disposable {
 	}
 
 	private reveal(id: string): HTMLElement | undefined {
+		if (this.editor.presentedFrame) return this.editor.presentedFrame.reveal(id);
 		const pin = this.context.workingCopy.model.value.commentPins?.find(item => 'point:' + item.id === id);
 		if (pin) {
 			this.context.ensureVisible({ ...pin.point, width: 1, height: 1 });
@@ -143,7 +144,7 @@ export class CanvasComments extends Disposable {
 	update(entries: readonly ShapeEntry[], enabled: boolean): void {
 		this.view.setVisible(enabled);
 		if (!enabled) this.placement.clear();
-		if (!enabled || this.view.activeId && !this.view.activeId.startsWith('point:') && !entries.some(entry => entry.shape.id === this.view.activeId)) this.view.hide();
+		if (!enabled || !this.editor.presentedFrame && this.view.activeId && !this.view.activeId.startsWith('point:') && !entries.some(entry => entry.shape.id === this.view.activeId)) this.view.hide();
 		this.view.layout();
 		const { panX, panY, scale } = this.context.viewport;
 		const remaining = new Set(this.markers.keys());

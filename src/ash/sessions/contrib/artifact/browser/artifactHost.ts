@@ -83,7 +83,10 @@ async function applyArtifactOperation(binding: ArtifactSessionBinding, operation
 	const resource = binding.resource.toString();
 	const kind = binding.kind;
 	const title = binding.creation?.title;
-	if (!target.page && new TextEncoder().encode(target.content).length > maxContentBytes) {
+	const objectId = operation.type === 'readBoundArtifact' ? operation.objectId : undefined;
+	if (objectId !== undefined && !target.inspect) throw mismatchedEdit();
+	const view = target.inspect?.(objectId) ?? target.content;
+	if (!target.page && new TextEncoder().encode(view).length > maxContentBytes) {
 		if (operation.type === 'createArtifact') return creationResult(binding, true, { tooLarge: true });
 		throw contentTooLarge();
 	}
@@ -97,7 +100,7 @@ async function applyArtifactOperation(binding: ArtifactSessionBinding, operation
 		return { kind, title, revision, format: target.format, ...page };
 	}
 	if (operation.type === 'readBoundArtifact') return {
-		kind, title, revision, format: target.format, readOnly: target.readOnly, content: target.content,
+		kind, title, revision, format: target.format, readOnly: target.readOnly, content: view,
 	};
 	if (revision !== operation.revision) throw revisionConflict();
 	const saved = await target.commit(operation);

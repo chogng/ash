@@ -24,7 +24,7 @@ import { CancellationToken, CancellationTokenSource, throwIfCancelled } from '..
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { generateUuid } from '../../../../base/common/uuid.js';
+import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import { observableSignalFromEvent, observableValue, type IReader } from '../../../../base/common/observable.js';
 import {
 	getMainChat,
@@ -670,6 +670,16 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return this.updateChatDraft(untitledSessionId, 'creationKind', kind);
 	}
 
+	setUntitledSessionCreationDocument(untitledSessionId: string, kind: NonNullable<ISessionComposerState['creationKind']>, documentId: string | undefined): boolean {
+		const current = this.editableChatDraft(untitledSessionId, 'creationKind');
+		if (!current || current.creationKind !== kind || (documentId !== undefined && !isUUID(documentId))) return false;
+		if (current.creationDocumentId !== documentId) {
+			this.untitledSessions = this.untitledSessions.map(draft => draft === current ? { ...draft, creationDocumentId: documentId } : draft);
+			this._onDidChange.fire();
+		}
+		return true;
+	}
+
 	setUntitledSessionProject(untitledSessionId: string, projectId: string | undefined): boolean {
 		return this.updateChatDraft(untitledSessionId, 'projectId', projectId);
 	}
@@ -686,7 +696,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const current = this.editableChatDraft(untitledSessionId, key);
 		if (!current) return false;
 		if (current[key] !== value) {
-			this.untitledSessions = this.untitledSessions.map(draft => draft === current ? { ...draft, [key]: value } : draft);
+			const next = { ...current, [key]: value };
+			if (key === 'creationKind') next.creationDocumentId = undefined;
+			this.untitledSessions = this.untitledSessions.map(draft => draft === current ? next : draft);
 			this._onDidChange.fire();
 		}
 		return true;
@@ -893,7 +905,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (this.isDisposed) return;
 		this.materializations.delete(untitledSessionId);
 		this.untitledSessions = this.untitledSessions.map(draft => draft.untitledSessionId === untitledSessionId
-			? { ...draft, creationId: generateUuid(), creationKind: undefined } : draft);
+			? { ...draft, creationId: generateUuid(), creationKind: undefined, creationDocumentId: undefined } : draft);
 		// Catalog refresh may already contain a newer projection of the accepted request.
 		if (!this._sessions.some(session => session.sessionId === active.session.sessionId)) {
 			this.owner(active.session.sessionId).catalog.publishCreated(active.session);

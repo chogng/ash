@@ -116,6 +116,23 @@ function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | u
 	} catch { return undefined; }
 }
 
+/** A first request can target a local template. Remove its provisional binding if dispatch fails. */
+export function prepareArtifactSessionBinding(storage: IStorageService, binding: ArtifactSessionBinding) {
+	const key = artifactBindingKey(binding.sessionId, binding.threadId);
+	if (readThreadBindings(storage, key).length) return undefined;
+	const prepared = withBindingId(binding);
+	storeBindings(storage, key, [prepared]);
+	return {
+		bindingId: prepared.bindingId,
+		ready: storage.flush(),
+		rollback: () => {
+			const current = readThreadBindings(storage, key);
+			const keep = current.filter(item => item.bindingId !== prepared.bindingId || item.creation);
+			if (keep.length !== current.length) storeBindings(storage, key, keep);
+		},
+	};
+}
+
 export async function saveArtifactSessionBinding(storage: IStorageService, binding: ArtifactSessionBinding): Promise<void> {
 	const key = artifactBindingKey(binding.sessionId, binding.threadId);
 	const current = readThreadBindings(storage, key);

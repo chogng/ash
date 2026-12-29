@@ -178,7 +178,12 @@ pub enum AppHostOperation {
         title: String,
         content: ArtifactInitialContent,
     },
-    ReadBoundArtifact {},
+    ReadBoundArtifact {
+        /// For Motion, inspect a scene or layer from the current film outline.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        object_id: Option<String>,
+    },
     SearchArtifactAssets {
         query: String,
         offset: u32,

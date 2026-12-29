@@ -1207,6 +1207,71 @@ test('Registered properties panes only borrow their own active canvas and releas
 	assert.equal(slides.element.querySelectorAll('.ash-design-resources, .ash-interaction-properties, .ash-design-guide-row').length, 0);
 });
 
+test('Motion shares edits, isolates playheads and inserts assets into the displayed scene', async () => {
+	using child = services.createChild();
+	using copies = registerCanvasWorkingCopies(child);
+	using editors = child.createInstance(CanvasEditorService);
+	child.registerInstance(ICanvasEditorService, editors);
+	const host = browser.window.document.createElement('section');
+	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
+	const film = () => copies.createArtifactDocument('motion', createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
+	const doc = film();
+	using first = child.createInstance(CanvasWorkspace, doc);
+	using second = child.createInstance(CanvasWorkspace, doc);
+	using other = child.createInstance(CanvasWorkspace, film());
+	for (const pane of [first, second, other]) {
+		pane.create(host);
+		pane.setVisible(true);
+	}
+	second.domNode.querySelectorAll<HTMLButtonElement>('.ash-motion-shot')[1].click();
+	assert.equal(first.canvasEditor.presentedFrame?.id, doc.model.value.shapes[0].id);
+	assert.equal(second.canvasEditor.presentedFrame?.id, doc.model.value.shapes[1].id);
+	await second.canvasEditor.insertAsset({ kind: 'text', text: 'Orbits' });
+	const closing = doc.model.value.shapes[1];
+	assert.equal(doc.model.value.shapes.length, 2);
+	assert.ok(closing.kind === 'frame' && closing.children.some(layer => layer.kind === 'text' && layer.text === 'Orbits'));
+	assert.doesNotMatch(first.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
+	assert.match(second.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
+	assert.doesNotMatch(other.domNode.querySelector('.ash-motion-strip')!.textContent!, /Orbits/u);
+	first.setVisible(false);
+	assert.equal(first.canvasEditor.presentedFrame?.id, undefined);
+	second.canvasEditor.undo();
+	assert.doesNotMatch(second.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
+	first.setVisible(true);
+	assert.equal(first.canvasEditor.presentedFrame?.id, doc.model.value.shapes[0].id);
+	assert.equal(second.canvasEditor.presentedFrame?.id, closing.id);
+});
+
+test('Motion shares only visible timed scenes, resumes split animations and omits editing metadata', async () => {
+	using child = services.createChild();
+	using copies = registerCanvasWorkingCopies(child);
+	const { createCanvasShareSource } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
+	const { text } = await import('./fixtures/artifactExampleShapes.js');
+	const [first, second] = createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '9:16' });
+	const extra = text(20, 20, 200, 'Unpublished', 15, '#000000');
+	const film = copies.createArtifactDocument('motion', [
+		{ ...first, scene: { ...first.scene, sourceStart: 100, sourceDuration: 1250 }, children: [...first.children, { ...extra, visible: false }] },
+		{ ...second, speakerNotes: 'Secret notes', scene: { ...second.scene, caption: 'End <script>' } },
+		{ ...extra, id: generateUuid() },
+	]);
+	const share = createCanvasShareSource(film)!;
+	const files = await share.render();
+	assert.ok(Array.isArray(files));
+	assert.equal(files.length, 1);
+	const html = files[0].content;
+	assert.match(html, /prefers-reduced-motion: no-preference/u);
+	assert.match(html, /animation-delay:-200ms/u);
+	assert.match(html, /scene 2500ms linear 2500ms 1 forwards/u);
+	assert.match(html, /viewBox="0 0 720 1280"/u);
+	assert.match(html, /End &lt;script&gt;/u);
+	assert.doesNotMatch(html, /Unpublished|Secret notes|data-shape-id|<script/u);
+	assert.ok(!html.includes(film.model.value.documentId));
+	film.model.applyEdit([{ ...first, visible: false }, extra]);
+	assert.equal(share.canRender?.(), false);
+	assert.deepEqual(await share.render(), []);
+});
+
 test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
@@ -4599,13 +4664,23 @@ test('Artifact creation saves the first content and supports immediate versioned
 		const title = 'Example ' + kind;
 		const table = kind === 'sheet' || kind === 'data';
 		const id = generateUuid();
+		const titleId = generateUuid();
+		const animation = kind === 'motion' ? [
+			{ type: 'scene' as const, id, name: 'Introduction', duration: 4200 },
+			{ type: 'add' as const, id: titleId, parent: id, shape: { kind: 'text' as const, text: 'Open house', bounds: { x: 120, y: 180, width: 900, height: 240 }, fill: '#112233', font: 96 } },
+			{
+				type: 'motion' as const, id: titleId, duration: 1000, repeat: false, keyframes: [
+					{ offset: 0, x: 120, y: 260, rotation: 0, opacity: 0 }, { offset: 1, x: 120, y: 180, rotation: 0, opacity: 1 },
+				]
+			},
+		] : [];
 		const request = {
 			type: 'createArtifact', kind, title,
 			content: kind === 'data' ? { type: 'data' as const, rows: [['Cost'], ['12']], header: true, queries: null, widgets: null }
 				: kind === 'sheet' ? { type: 'sheet' as const, rows: [['Cost'], ['12']] } : {
 					type: 'canvas' as const, edits: [{
 						type: 'add' as const, id, parent: null, shape: { kind: 'frame' as const, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, fill: '#ffffff', clip: true },
-					}]
+					}, ...animation]
 				},
 		} as const;
 		writePendingCreationKind(fixture.storage, target, kind);
@@ -4618,6 +4693,13 @@ test('Artifact creation saves the first content and supports immediate versioned
 		await assert.rejects(tools.execute(caller, request, signal));
 		const read = async () => await tools.execute(caller, kind === 'data' ? { type: 'readBoundData', offset: 0 } : { type: 'readBoundArtifact' }, signal) as { content: string; revision: string; };
 		assert.match(JSON.stringify(await read()), new RegExp(table ? 'Cost' : id));
+		if (kind === 'motion') {
+			const outline = JSON.parse((await read()).content);
+			assert.equal(outline.duration, 4200);
+			assert.equal(outline.scenes[0].texts[0].id, titleId);
+			const detail = await tools.execute(caller, { type: 'readBoundArtifact', objectId: titleId }, signal) as { content: string; };
+			assert.equal(JSON.parse(detail.content).motion.keyframes[1].y, 180);
+		}
 		const edit = await tools.execute(caller, table
 			? kind === 'data' ? { type: 'editBoundData', revision: result.revision, edits: [{ type: 'setHeader', header: true }] }
 				: { type: 'editBoundSheet', revision: result.revision, edits: [{ type: 'cells', row: 2, column: 1, rows: [['14']] }] }
@@ -4989,6 +5071,63 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 	verifyImage();
 });
 
+test('Bound Motion tools read a large film by scene and still detect edits outside the outline', async () => {
+	using fixture = new AutoSaveFixture();
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
+	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
+	const film = () => createMotionTemplate({ template: motionTemplates()[0], ratio: '16:9', seconds: 15 });
+	const document = canvases.createArtifactDocument('motion', [...film(), film()[0]]);
+	assert.equal(await document.flushAutoSave(), true);
+	assert.ok(serializeCanvasDocument(document.model.value).length > 512 * 1024);
+	const target = { sessionId: 'session-film', threadId: 'thread-film' };
+	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: document.resource, kind: 'motion', bindingId: 'film' });
+	const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind: 'motion', origin: 'chat', bindingId: 'film' } as const };
+	const tools = fixture.child.createInstance(ArtifactHost);
+	const signal = new AbortController().signal;
+	const read = async (objectId?: string) => await tools.execute(caller, { type: 'readBoundArtifact', objectId }, signal) as { content: string; format: string; revision: string; };
+	const outline = await read();
+	assert.equal(outline.format, 'ash-motion-json');
+	assert.ok(outline.content.length < 8192);
+	const { scenes } = JSON.parse(outline.content);
+	assert.equal(scenes.length, 6);
+	const q3 = scenes[1];
+	assert.equal(q3.texts[0].text, '18%');
+	assert.equal(q3.chart.headline, q3.texts[0].id);
+	const frame = await read(q3.id);
+	assert.equal(frame.revision, outline.revision);
+	assert.equal(JSON.parse(frame.content).scene.duration, 3500);
+	const group = await read(JSON.parse(frame.content).children[0].id);
+	assert.ok(JSON.parse(group.content).children.length);
+	await assert.rejects(read(generateUuid()), /layer is no longer available/);
+	const animated = flattenCanvasShapes(document.model.value.shapes).find(layer => layer.motion && layer.kind !== 'text');
+	assert.ok(animated?.motion);
+	assert.deepEqual(JSON.parse((await read(animated.id)).content).motion.keyframes, animated.motion.keyframes);
+	new DocumentCommands(document.model).updateShape({ ...animated, x: animated.x + 1 });
+	const changed = await read();
+	assert.equal(changed.content, outline.content);
+	assert.notEqual(changed.revision, outline.revision);
+	const adjust = (revision: string) => tools.execute(caller, {
+		type: 'editBoundCanvas', revision, edits: [
+			{ type: 'scene', id: q3.id, duration: 5000, caption: 'Updated commute data' },
+			{ type: 'update', id: q3.chart.headline, fields: { text: '24%' } },
+		],
+	}, signal);
+	await assert.rejects(adjust(outline.revision), /changed/);
+	const saved = await adjust(changed.revision);
+	const current = await read();
+	assert.equal(current.revision, saved.revision);
+	const updated = JSON.parse(current.content).scenes;
+	assert.equal(updated[1].duration, 5000);
+	assert.equal(updated[1].caption, 'Updated commute data');
+	assert.equal(updated[2].texts[0].text, '24 in');
+	assert.equal(document.isDirty, false);
+	document.model.undo();
+	assert.equal((await read()).revision, changed.revision);
+});
+
 test('Bound artifact tools preserve the canvas identity across all creation types', async () => {
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
@@ -5010,6 +5149,7 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 		const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind, origin: 'chat', bindingId: 'first' } as const };
 		const read = await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { content: string; revision: string; };
 		assert.equal(parseCanvasDocument(read.content).shapes.length, 0);
+		await assert.rejects(tools.execute(caller, { type: 'readBoundArtifact', objectId: generateUuid() }, signal), /does not match/);
 		const id = generateUuid();
 		const sibling = generateUuid();
 		const bounds = { x: 0, y: 0, width: 100, height: 100 };

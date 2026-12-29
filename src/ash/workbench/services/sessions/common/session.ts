@@ -384,6 +384,8 @@ export interface ISessionComposerState {
 	readonly providerId?: string;
 	readonly untitledSessionId: string;
 	readonly creationKind?: ChatCreationKind;
+	/** The local document edited by this draft before it has a durable thread. */
+	readonly creationDocumentId?: string;
 	/** Composer placement for this draft only. Never sent to session/create. */
 	readonly mode?: 'chat' | 'code';
 	/** A reusable composer rotates this backend creation identity after a background send. */

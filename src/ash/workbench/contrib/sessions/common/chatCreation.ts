@@ -22,6 +22,7 @@ const creationInstructions: Record<ChatCreationKind, string> = {
 };
 
 /** The stable context name survives accepted Turn persistence and history replay. */
-export function getChatCreationContext(kind: ChatCreationKind): ResolvedChatContext {
-	return { name: creationContextPrefix + kind, content: creationInstructions[kind] };
+export function getChatCreationContext(kind: ChatCreationKind, preferences?: string, local = false): ResolvedChatContext {
+	const content = [!local && creationInstructions[kind], preferences].filter(Boolean).join('\n');
+	return { name: creationContextPrefix + kind, content };
 }

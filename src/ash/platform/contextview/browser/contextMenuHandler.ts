@@ -178,6 +178,7 @@ export class ContextMenuHandler extends Disposable {
 				focusRestore: delegate.focusRestore,
 				layer: delegate.layer ?? 10,
 				dropdownTrigger: delegate.dropdownTrigger,
+				onEscape: () => menu.collapseInline(),
 				onHide: finish,
 			});
 		} catch (error) {

@@ -1,4 +1,9 @@
 .ash-artifacts-workspace {
+	--ash-canvas-workspace-background: color-mix(
+		in srgb,
+		var(--ash-foreground) 7%,
+		var(--ash-editor-background)
+	);
 	display: flex;
 	flex-direction: column;
 	width: 100%;

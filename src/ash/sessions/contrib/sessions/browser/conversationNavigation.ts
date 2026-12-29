@@ -107,6 +107,12 @@ export function registerConversationNavigation(services: InstantiationService, l
 				updatedAt: chat.updatedAt.get()?.getTime(),
 			}))),
 		appendToActiveDraft: (text, media) => {
+			// Opening the Chat entry replaces a side-by-side editor. A mounted composer already owns the draft.
+			if (layout.isPartVisible('sessions') && (isAgentSessionVisible() || isCompactChat())) {
+				content.appendToDraft(text, media);
+				sessionsPart.focus();
+				return;
+			}
 			const draft = sessions.activeUntitledSession?.untitledSessionId;
 			const active = sessions.active;
 			void host.showConversation().then(() => {

@@ -44,7 +44,7 @@ import { type ISession, type ISessionComposerState, getChatSessionArtifacts, cha
 import { captureChatDraft, resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
-import { EXTERNAL_DOCUMENT_SCHEME, isCodeArtifactThread, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { EXTERNAL_DOCUMENT_SCHEME, getActiveArtifactBinding, isCodeArtifactThread, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { getChatCreationContext } from '../../../workbench/contrib/sessions/common/chatCreation.js';
@@ -774,6 +774,8 @@ function creationDraftFixture(kind: ChatCreationKind = 'docs') {
 		completeBackgroundSend: () => { backgroundSends++; drafts = [{ ...draft, creationKind: undefined }]; },
 	} as unknown as ISessionsManagementService;
 	class RetainedChat extends AshChatModel {
+		template?: { instruction: string; resource: URI | undefined; ready?: Promise<void>; };
+		protected override captureArtifactDraft() { return this.template ?? super.captureArtifactDraft(); }
 		retarget(selection: ChatWidgetSelection): void { this.bindSelection(selection); }
 	}
 	const open = (selection: ChatWidgetSelection) => f.resources.add(new RetainedChat(selection, 'session', sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, undefined, undefined));
@@ -1237,7 +1239,52 @@ test('Data creation loads the enabled built-in dashboard skill and restricts acc
 	assert.deepEqual(f.starts[0].input[1], { type: 'toolSelection', artifact: { type: 'create', kind: 'data' }, disabled: [] });
 });
 
+test('Motion waits for the restored film before choosing a first-turn tool', async () => {
+	const f = creationDraftFixture('motion'); using resources = f.resources;
+	await f.model.initialize();
+	const loaded = new DeferredPromise<void>();
+	f.model.template = { instruction: 'New project', resource: undefined, ready: loaded.p };
+	const send = f.model.send('Change the chart');
+	await turnTask();
+	assert.equal(f.starts.length, 0);
+	const resource = URI.parse('ash-artifacts:/motion/79130868-0c5b-4932-bb56-08c70ed99437');
+	f.model.template = { instruction: 'Edit this film', resource };
+	await loaded.complete();
+	await send;
+	const binding = getActiveArtifactBinding(f.storage, f.session.sessionId, 'A');
+	assert.equal(binding?.resource.toString(), resource.toString());
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', artifact: { type: 'bound', kind: 'motion', bindingId: binding!.bindingId, origin: 'chat' }, disabled: [] });
+});
+
 for (const background of [false, true]) {
+	test(`Motion ${background ? 'background' : 'foreground'} first send keeps the captured template and rolls back a rejected binding`, async () => {
+		const f = creationDraftFixture('motion'); using resources = f.resources;
+		await f.model.initialize();
+		const resource = URI.parse('ash-artifacts:/motion/city');
+		const instruction = 'Motion preferences: 16:9, 15 seconds.';
+		const binding = () => getActiveArtifactBinding(f.storage, f.session.sessionId, 'A');
+		const send = () => background ? f.model.sendInBackground('Update Q3', undefined, []) : f.model.send('Update Q3');
+		let reject = true;
+		f.turnApi.start = async input => {
+			assert.equal(binding()?.resource.toString(), resource.toString());
+			if (reject) throw new Error('First send failed');
+			f.starts.push(input);
+			return { turnId: 'accepted', sequence: 2 };
+		};
+		f.model.template = { instruction, resource };
+		await assert.rejects(send(), /First send failed/);
+		assert.equal(binding(), undefined);
+		reject = false;
+		const accepted = send();
+		f.model.template = { instruction: 'Different draft', resource: URI.parse('ash-artifacts:/motion/other') };
+		await accepted;
+		assert.equal(binding()?.resource.toString(), resource.toString());
+		assert.deepEqual(f.starts[0].input, [
+			{ type: 'toolSelection', artifact: { type: 'bound', kind: 'motion', bindingId: binding()!.bindingId, origin: 'chat' }, disabled: [] },
+			{ type: 'context', name: 'ash.creation.motion', content: instruction }, { type: 'text', text: 'Update Q3' },
+		]);
+	});
+
 	test(`Chat Docs ${background ? 'background' : 'foreground'} first send puts creation intent in the actual request`, async () => {
 		const f = creationDraftFixture(); using resources = f.resources;
 		await f.model.initialize();

@@ -23,7 +23,7 @@
 	);
 
 	display: grid;
-	grid-template-rows: minmax(0, 1fr) auto 36px;
+	grid-template-rows: minmax(0, 1fr) auto auto;
 	grid-template-columns: minmax(0, 1fr);
 	width: 100%;
 	height: 100%;
@@ -872,8 +872,14 @@
 	accent-color: var(--ash-sheet-accent);
 }
 
-.ash-sheet-footer {
+.ash-sheets-editor > .ash-editor-footer-control {
 	grid-row: 3;
+}
+
+.ash-sheet-footer {
+	box-sizing: border-box;
+	min-height: 36px;
+	min-width: 0;
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size40);
@@ -890,7 +896,8 @@
 
 .ash-sheet-footer .ash-tab-list {
 	--ash-tab-height: var(--ash-toolbar-actionSize);
-	--ash-tabList-contentInset: 0px;
+	--ash-tabList-contentInset: var(--ash-spacing-size20);
+	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-tab-list-item-radius: var(--ash-button-border-radius);
 	container-type: inline-size;
 	flex: 1;
@@ -901,8 +908,7 @@
 	--ash-input-box-text-inset: var(--ash-spacing-size80);
 	--ash-tabList-itemContentInset: var(--ash-input-box-text-inset);
 	--ash-split-action-checked-background: var(--ash-tab-surface);
-	margin-inline: var(--ash-spacing-size20);
-	max-width: min(180px, 100cqi);
+	max-width: min(180px, 100cqi - var(--ash-spacing-size40));
 }
 
 .ash-sheet-footer .ash-tab .ash-split-action-dropdown:has(> button:disabled) {
@@ -1120,6 +1126,7 @@
 .ash-sheet-menu .ash-sheet-chart-prompt {
 	box-sizing: border-box;
 	width: min(300px, 75vw);
+	max-width: 100%;
 	padding: 0 var(--ash-menu-content-inset) var(--ash-spacing-size60);
 	margin-bottom: var(--ash-spacing-size40);
 	border-bottom: var(--ash-strokeThickness) solid

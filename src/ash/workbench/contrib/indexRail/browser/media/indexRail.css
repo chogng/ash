@@ -2,6 +2,13 @@
 	inline-size: var(--ash-spacing-size320);
 }
 
+.ash-index-rail-horizontal {
+	display: flex;
+	min-width: 0;
+	overflow: auto hidden;
+	scrollbar-width: thin;
+}
+
 .ash-index-rail > details {
 	position: relative;
 }

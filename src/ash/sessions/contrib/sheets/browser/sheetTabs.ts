@@ -1,6 +1,5 @@
-import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
+import type { IContextMenuDelegate, IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
-import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { TabList, type TabListOptions } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../base/common/keybindings.js';
@@ -18,6 +17,7 @@ import type { WorkbookModel } from '../common/workbookModel.js';
 import type { Worksheet } from '../common/worksheet.js';
 import type { SheetImportSource } from './sheetImport.js';
 import { pickSheetColor, sheetColorActions } from './sheetColorMenu.js';
+import { sheetMenuOptions } from './sheetContextMenu.js';
 
 interface SheetTabHost {
 	activate(index: number): void;
@@ -30,6 +30,7 @@ interface SheetTabHost {
 export class SheetTabs extends Disposable {
 	static readonly addKey = resolveKeybinding(Keybinding.single(logicalKey('F11', { shiftKey: true })));
 	private readonly tabs: TabList<number>;
+	private readonly dropdown: IContextMenuProvider;
 	private readonly renameSession = this._register(new MutableDisposable<DisposableStore>());
 	private state = '';
 	private readOnly = false;
@@ -38,7 +39,7 @@ export class SheetTabs extends Disposable {
 		footer: HTMLElement,
 		private readonly source: WorkbookModel,
 		private readonly host: SheetTabHost,
-		@IContextMenuService private readonly menus: IContextMenuService,
+		@IContextMenuService menus: IContextMenuService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
@@ -50,19 +51,21 @@ export class SheetTabs extends Disposable {
 		};
 		const options = localize({ bundle: 'ash.artifacts', key: 'addSheetOptions' }, 'Add sheet options');
 		const dropdown: IAction = { id: 'sheet.addOptions', label: options, tooltip: options, enabled: true, run() { } };
-		const toolbar = this._register(new WorkbenchToolBar(footer, menus, {
+		this.dropdown = artifactDropdownProvider(menus, sheetMenuOptions);
+		const toolbar = this._register(new WorkbenchToolBar(footer, this.dropdown, {
 			ariaLabel: label,
 			actionViewItemProvider: (action, viewOptions) => new DropdownWithPrimaryActionViewItem(
 				action, dropdown, () => [
 					{ ...add, keybinding: SheetTabs.addKey, label: localize({ bundle: 'ash.artifacts', key: 'addBlankSheet' }, 'Add blank sheet'), icon: Lxicon.file },
 					new Separator(), ...this.addActions(),
-				], artifactDropdownProvider(menus, { menuClassName: 'ash-sheet-menu' }),
+				], this.dropdown,
 				{ ...viewOptions, iconOnly: true, separateButtons: true, openMenuOnVerticalArrows: true },
 			),
 		}));
 		toolbar.setActions([{ ...add, icon: Lxicon.addLarge }]);
 		this.tabs = this._register(new TabList<number>(footer, {
-			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), presentation: 'inset', revealOnResize: true,
+			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), presentation: 'inset',
+			overflowMenu: { provider: this.dropdown },
 			onActivate: index => host.activate(index),
 			renderTab: this.renderTab,
 		}));
@@ -153,12 +156,10 @@ export class SheetTabs extends Disposable {
 
 	private showMenu(tab: HTMLElement, request: Omit<IContextMenuDelegate, 'getAnchor'>): void {
 		const trigger = request.dropdownTrigger ?? tab.querySelector<HTMLElement>('.ash-split-action-dropdown button:enabled');
-		this.menus.showContextMenu({
+		this.dropdown.showContextMenu({
 			...request,
-			getAnchor: () => tab, anchorPosition: AnchorPosition.Above,
+			getAnchor: () => tab,
 			menuTarget: { element: tab, getExpandedTrigger: () => trigger },
-			getMenuClassName: () => 'ash-sheet-menu', submenuClassName: 'ash-sheet-menu',
-			iconPlacement: 'leading-with-trailing-check',
 			getCheckedActionsRepresentation: () => 'radio',
 		});
 	}

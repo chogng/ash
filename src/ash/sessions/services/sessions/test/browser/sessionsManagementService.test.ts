@@ -550,6 +550,27 @@ test('Ash Chat project selection preserves draft execution settings and locks du
 	assert.equal(management.setUntitledSessionCreationKind(id, 'docs'), true);
 });
 
+test('a Motion draft keeps its own local document across restore and releases it on a type change', () => {
+	using management = createManagement(sessionHost([]));
+	const first = management.createNewSession('First', undefined, undefined, true, undefined, { mode: 'chat' }).composer!.untitledSessionId;
+	const second = management.createNewSession('Second', undefined, undefined, true, undefined, { mode: 'chat' }).composer!.untitledSessionId;
+	const documentId = '79130868-0c5b-4932-bb56-08c70ed99437';
+	for (const id of [first, second]) assert.equal(management.setUntitledSessionCreationKind(id, 'motion'), true);
+	assert.equal(management.setUntitledSessionCreationDocument(first, 'motion', documentId), true);
+	assert.equal(management.setUntitledSessionCreationDocument(first, 'motion', '../another'), false);
+	assert.equal(management.setUntitledSessionCreationDocument(second, 'slides', documentId), false);
+	assert.equal(management.setUntitledSessionProject(first, 'team'), true);
+	const saved = JSON.parse(JSON.stringify(management.untitledSessions.find(draft => draft.untitledSessionId === first)));
+	assert.equal(isUntitledSession(saved), true);
+	assert.equal(saved.creationDocumentId, documentId);
+	assert.equal(isUntitledSession({ ...saved, creationDocumentId: '../another' }), false);
+	assert.equal(isUntitledSession({ ...saved, creationKind: undefined }), false);
+	assert.equal(management.untitledSessions.find(draft => draft.untitledSessionId === second)?.creationDocumentId, undefined);
+	management.setUntitledSessionCreationKind(first, 'slides');
+	management.setUntitledSessionCreationKind(first, 'motion');
+	assert.equal(management.untitledSessions.find(draft => draft.untitledSessionId === first)?.creationDocumentId, undefined);
+});
+
 test('an environment requiring variables cannot send when its saved secret is missing', async () => {
 	using management = createManagement(sessionHost([]));
 	await management.initialize();

@@ -305,7 +305,7 @@ The [canvas workspace contract](README.md#画布工作区) describes the availab
 | Design 对话 | [Design contribution](../design/browser/design.contribution.ts) 打开共享 SessionsPart，保留 Artifacts 入口与画布，向当前对话草稿添加固定文档与选区快照 | 文档与任务绑定、素材字节上下文、候选修改预览、版本检查与采用；目前不自动编辑设计 |
 | 编辑与文件  | [README](README.md) 描述统一历史、素材包保存重开、图片备份、保存冲突与实例生命周期                                                                     | Library 接入、素材版本替换及多成果编辑                                           |
 | Library     | [Artifacts README](README.md#依赖与状态归属) 说明已提供图片目录、导入、搜索、收藏、集合与采用入口                                                      | Design 内的素材选择器、版本替换与删除回收；不复制 Design 编辑模型                |
-| Motion      | [motion.ts](../motion/common/motion.ts) 与文档关键帧支持位置、旋转和透明度动画                                                                         | 片段、音轨、统一成片时间线与视频导出                                             |
+| Motion      | [Scene editing and playback](../motion/README.md), source video sound, keyframes and local film export                                                 | Independent audio tracks, mixing and narration editing                           |
 | Code        | [designCodeGenerator.ts](../design/browser/code/designCodeGenerator.ts) 从设计对象生成 HTML/CSS/SVG                                                    | 组件映射、应用行为与运行预览；当前导出不支持代码反向修改设计                     |
 | 图片生成    | [图片服务](../../../../../crates/docs/extensions.md#图片服务与署名策略) 支持生成、图片编辑和产物保存                                                   | 设计素材版本、选区和引用生命周期                                                 |
 | workflows   | [Team 工作流](../../../../../docs/workflows.md#team-workflow) 服务于 `/team`                                                                           | 媒体节点定义、类型校验、依赖执行与局部重跑                                       |

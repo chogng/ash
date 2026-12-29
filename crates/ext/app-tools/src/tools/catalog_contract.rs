@@ -119,7 +119,7 @@ declare_tools! {
     AutomationStop => ("automation_stop", Automations, "automation_run_id"),
     CreateArtifact => ("create_artifact", Artifacts, "artifact_create"),
     SearchArtifactAssets => ("search_artifact_assets", Artifacts, "artifact_assets"),
-    ReadBoundArtifact => ("read_bound_artifact", Artifacts, "empty"),
+    ReadBoundArtifact => ("read_bound_artifact", Artifacts, "artifact_read"),
     EditBoundDocument => ("edit_bound_document", Artifacts, "document_edit"),
     ReadBoundData => ("read_bound_data", Artifacts, "data_read"),
     EditBoundData => ("edit_bound_data", Artifacts, "data_edit"),

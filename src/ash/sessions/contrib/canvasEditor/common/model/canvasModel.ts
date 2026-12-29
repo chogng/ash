@@ -8,6 +8,7 @@ import { recordCanvasOverrides, resolveCanvasComponents } from './components.js'
 import { emptyCanvasResources, getCanvasLibraryShapes, recordCanvasResourceEdits, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
 import { resolveCanvasLayout } from './layout.js';
+import { resolveSceneCharts } from './canvasSceneChart.js';
 
 /** Owns committed edits. A pointer gesture commits once, so undo restores the whole gesture. */
 export class CanvasModel extends Disposable {
@@ -94,7 +95,7 @@ export class CanvasModel extends Disposable {
 	}
 
 	public applyEdit(shapes: readonly CanvasShape[], assets: readonly CanvasAsset[] = this.document.assets, resources: CanvasResources | undefined = this.document.resources, undoGroup?: object): void {
-		const edits = recordCanvasResourceEdits(shapes, this.document.shapes);
+		const edits = recordCanvasResourceEdits(resolveSceneCharts(shapes, this.document.shapes), this.document.shapes);
 		const source = resolveCanvasResources(recordCanvasOverrides(edits, this.document.shapes), resources);
 		const layout = resolveCanvasLayout(source, this.document.shapes, this.measureText);
 		const components = resolveCanvasResources(resolveCanvasComponents(layout, resolveCanvasResources(getCanvasLibraryShapes(resources), resources), this.measureText), resources);

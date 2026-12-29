@@ -1,0 +1,262 @@
+.ash-motion-starter {
+	width: min(100%, 480px);
+	max-height: 100%;
+	min-height: 0;
+	margin-inline: auto;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: safe center;
+	gap: var(--ash-spacing-size200);
+	overflow: hidden auto;
+	padding: var(--ash-spacing-size160) var(--ash-spacing-size240);
+	box-sizing: border-box;
+	color: var(--ash-foreground);
+	container: motion-starter / inline-size;
+}
+
+.ash-motion-starter > * {
+	flex: none;
+}
+
+.ash-motion-starter[hidden] {
+	display: none;
+}
+
+.ash-motion-brief {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-motion-starter > h2 {
+	margin: 0;
+	font-size: var(--ash-fontSize-heading2);
+	font-weight: var(--ash-fontWeight-semiBold);
+	letter-spacing: -0.022em;
+	text-align: center;
+	text-wrap: balance;
+}
+
+.ash-motion-fan {
+	position: relative;
+	width: 100%;
+	height: min(188px, calc(35cqi + var(--ash-spacing-size360)));
+	touch-action: pan-y;
+}
+
+.ash-motion-template {
+	position: absolute;
+	top: 0;
+	left: 50%;
+	width: min(208px, 49cqi);
+	min-width: 0;
+	transform-origin: bottom center;
+	background: var(--ash-editor-background);
+	color: inherit;
+	font: inherit;
+	font-size: var(--ash-fontSize-label1);
+	border: 0;
+	border-radius: var(--ash-cornerRadius-xLarge);
+	padding: 0;
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+	overflow: hidden;
+	user-select: none;
+	cursor: pointer;
+	transition:
+		transform 350ms cubic-bezier(0.2, 0.8, 0.2, 1),
+		opacity 250ms;
+}
+
+.ash-motion-template[data-offset="0"] {
+	transform: translateX(-50%);
+	z-index: 2;
+	font-size: var(--ash-fontSize-body1);
+	box-shadow: 0 4px 16px var(--ash-widget-shadow);
+}
+
+.ash-motion-template[data-offset="-1"] {
+	transform: translate(-110%, 11%) rotate(-7deg) scale(0.84);
+	z-index: 1;
+	text-align: left;
+}
+
+.ash-motion-template[data-offset="1"] {
+	transform: translate(10%, 11%) rotate(7deg) scale(0.84);
+	z-index: 1;
+	text-align: right;
+}
+
+.ash-motion-template[inert] {
+	opacity: 0;
+	transform: translate(-50%, 26%) scale(0.7);
+}
+
+.ash-motion-template > svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 16 / 9;
+	pointer-events: none;
+}
+
+.ash-motion-template > span {
+	display: block;
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size80);
+	line-height: 1.5;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-motion-template > b {
+	display: none;
+	position: absolute;
+	top: var(--ash-spacing-size80);
+	right: var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-button-background);
+	color: var(--ash-button-foreground);
+	width: var(--ash-spacing-size200);
+	height: var(--ash-spacing-size200);
+	place-items: center;
+}
+
+.ash-motion-template.checked > b {
+	display: grid;
+}
+
+.ash-motion-dots {
+	display: flex;
+	align-items: center;
+}
+
+.ash-motion-dots > button:not(.ash-button) {
+	display: grid;
+	place-items: center;
+	width: var(--ash-spacing-size240);
+	height: var(--ash-spacing-size240);
+	background: transparent;
+	color: var(--ash-description-foreground);
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+}
+
+.ash-motion-dots > button:not(.ash-button)::after {
+	content: "";
+	height: var(--ash-spacing-size60);
+	width: var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-medium);
+	background: currentColor;
+}
+
+.ash-motion-dots > button[aria-current="true"]:not(.ash-button)::after {
+	width: var(--ash-spacing-size160);
+	color: var(--ash-foreground);
+}
+
+.ash-motion-starter
+	:is(
+		.ash-motion-template,
+		.ash-motion-dots > button:not(.ash-button)
+	):focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size20);
+}
+
+.ash-chat-show-welcome:has(> .ash-artifact-starter-active)
+	> :is(.ash-chat-welcome, .ash-chat-prompt-starters),
+.ash-compact-chat-view
+	> .ash-chat-show-welcome:has(> .ash-artifact-starter-active)::after,
+.native-chat-composer.ash-artifact-starter-active
+	> :is(
+		.ash-sessions-native-chat-welcome-heading,
+		.ash-sessions-native-chat-tip-slot
+	),
+.has-conversation > .ash-motion-draft {
+	display: none;
+}
+
+:is(.ash-native-chat, .ash-chat)
+	> .ash-chat-input-part.ash-artifact-starter-active:not(
+		.has-conversation,
+		[hidden]
+	) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	justify-content: flex-end;
+	min-height: 0;
+	max-height: 100%;
+}
+
+.ash-artifact-starter-active > .ash-chat-input-container {
+	flex: none;
+}
+
+.ash-motion-draft {
+	display: contents;
+}
+
+.ash-motion-draft > .ash-motion-starter {
+	flex: 1 1 auto;
+	width: min(480px, calc(100% + var(--ash-chat-content-inset) * 2));
+	align-self: center;
+	margin-inline: 0;
+	padding-inline: var(--ash-spacing-size240);
+}
+
+.ash-motion-draft-card:not([hidden]) {
+	margin: auto 0 var(--ash-spacing-size120);
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size120);
+	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-motion-draft-icon {
+	display: grid;
+	place-items: center;
+	border-radius: var(--ash-cornerRadius-medium);
+	width: var(--ash-spacing-size360);
+	height: var(--ash-spacing-size400);
+}
+
+.ash-motion-draft-card > div {
+	display: grid;
+	min-width: 0;
+	flex: 1;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-motion-draft-card > div > * {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ash-motion-draft-card strong {
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-motion-draft-card > div > span {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ash-motion-template {
+		transition: none;
+	}
+}
+
+:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-motion-template {
+	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
+}

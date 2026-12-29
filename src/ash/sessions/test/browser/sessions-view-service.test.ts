@@ -1529,6 +1529,7 @@ class FakeSessionService implements ISessionsManagementService {
 	canEditUntitledSessionContext(): boolean { return false; }
 
 	setUntitledSessionCreationKind(): never { throw new Error('Unexpected artifact draft edit'); }
+	setUntitledSessionCreationDocument(): never { throw new Error('Unexpected artifact draft edit'); }
 	setUntitledSessionModel(_untitledSessionId: string, _model: ModelRef): void { }
 	setUntitledSessionDefaultModel(_untitledSessionId: string, _model: ModelRef | undefined): void { }
 	setUntitledSessionReasoningEffort() { }

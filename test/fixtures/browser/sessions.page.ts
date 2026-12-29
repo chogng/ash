@@ -184,7 +184,8 @@ let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
 let searchArtifactAssets: (text: string, scope?: 'pinnedSlides' | 'docs', selection?: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedDraft: (kind: 'data' | 'sheet') => Promise<string>;
-let chooseImportFile: (content: string | number[], extension: 'csv' | 'xls' | 'xlsx' | 'xlsm', expected: readonly string[]) => Promise<void>;
+let chooseImportFile: (content: string | number[] | undefined, extension: 'csv' | 'xls' | 'xlsx' | 'xlsm' | 'mp4' | 'webm', expected: readonly string[]) => Promise<void>;
+let chooseExportFile: (extension: 'mp4' | 'gif' | 'png') => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
@@ -222,17 +223,30 @@ registerWorkbenchServiceContribution({
 			const draft = [...service.forKind(kind).drafts.get().values()].find(item => item.kind === kind)!;
 			return (await context.container.get(IFileService).readFile(service.resource(draft))).content;
 		};
-		let sheetFolder: URI | undefined;
-		chooseImportFile = async (content, extension, expected) => {
-			if (!sheetFolder) {
+		let fixtureFolder: URI | undefined;
+		const fixtureFile = async (name: string) => {
+			if (!fixtureFolder) {
 				const provider = context.register(new HTMLFileSystemProvider(indexedDB, window));
 				const root = await navigator.storage.getDirectory();
-				sheetFolder = await provider.registerDirectoryHandle(await root.getDirectoryHandle('inputs', { create: true }));
+				fixtureFolder = await provider.registerDirectoryHandle(await root.getDirectoryHandle('inputs', { create: true }));
 			}
-			const resource = sheetFolder.joinPathSegment('sample.' + extension);
+			return fixtureFolder.joinPathSegment(name);
+		};
+		chooseExportFile = async extension => {
+			const resource = await fixtureFile('export.' + extension);
+			const dialog = context.container.get(IFileDialogService);
+			const original = dialog.showSaveDialog;
+			dialog.showSaveDialog = async options => {
+				dialog.showSaveDialog = original;
+				if (!options.filters?.[0]?.extensions.includes(extension)) throw new Error('Unexpected export for ' + extension);
+				return resource;
+			};
+		};
+		chooseImportFile = async (content, extension, expected) => {
+			const resource = await fixtureFile((content === undefined ? 'export.' : 'sample.') + extension);
 			const files = context.container.get(IFileService);
 			if (typeof content === 'string') await files.writeFile({ resource, content });
-			else await files.writeFileBytes(resource, new Uint8Array(content), { create: true, overwrite: true });
+			else if (content) await files.writeFileBytes(resource, new Uint8Array(content), { create: true, overwrite: true });
 			const dialog = context.container.get(IFileDialogService);
 			const original = dialog.showOpenDialog;
 			dialog.showOpenDialog = async options => {
@@ -1255,6 +1269,9 @@ declare global {
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
 			searchArtifactAssets: typeof searchArtifactAssets;
 			readSavedDraft: typeof readSavedDraft;
+			chooseExportFile: typeof chooseExportFile;
+			chooseExportedVideo(): Promise<void>;
+			chooseMotionVideo(bytes: number[]): Promise<void>;
 			chooseSheetCsv(content: string): Promise<void>;
 			chooseDataCsv(content: string): Promise<void>;
 			chooseSheetExcel(bytes: number[], extension?: 'xls' | 'xlsx' | 'xlsm'): Promise<void>;
@@ -1309,6 +1326,9 @@ window.ashSessionsIntegration = {
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
 	searchArtifactAssets: (text, scope, selection) => searchArtifactAssets(text, scope, selection),
 	readSavedDraft: kind => readSavedDraft(kind),
+	chooseExportFile: extension => chooseExportFile(extension),
+	chooseExportedVideo: () => chooseImportFile(undefined, 'mp4', ['mp4', 'webm']),
+	chooseMotionVideo: bytes => chooseImportFile(bytes, 'webm', ['mp4', 'webm']),
 	chooseSheetCsv: content => chooseImportFile(content, 'csv', ['csv']),
 	chooseDataCsv: content => chooseImportFile(content, 'csv', ['csv', 'tsv']),
 	chooseSheetExcel: (bytes, extension = 'xlsx') => chooseImportFile(bytes, extension, ['xlsx', 'xlsm', 'xls']),

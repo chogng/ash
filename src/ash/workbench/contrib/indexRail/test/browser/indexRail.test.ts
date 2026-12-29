@@ -15,6 +15,46 @@ function overlayWindow() {
 	return window;
 }
 
+test('horizontal IndexRail retains keyed buttons, focus and active state across reorders', () => {
+	const window = overlayWindow();
+	try {
+		const { document } = window;
+		const selected: string[] = [];
+		const released: string[] = [];
+		using rail = new IndexRail<string>(document.body, {
+			label: 'Pages', placement: 'horizontal', selectOnNavigate: true,
+			getId: id => id,
+			createItem: ({ button, id, store }) => {
+				store.add(toDisposable(() => released.push(id)));
+				return { update: (item, index) => { button.textContent = item + index; } };
+			},
+			onSelect: (id, source) => {
+				selected.push(source + ':' + id);
+				rail.setActive(id);
+			},
+		});
+		rail.setItems(['a', 'b', 'c']);
+		rail.setActive('a');
+		const [a, b] = rail.element.querySelectorAll('button');
+		a.focus();
+		a.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+		assert.equal(document.activeElement, b);
+		assert.equal(b.getAttribute('aria-current'), 'true');
+		assert.equal(a.tabIndex, -1);
+		rail.setItems(['b', 'a']);
+		assert.deepEqual(released, ['c']);
+		assert.equal(rail.element.firstElementChild, b);
+		assert.equal(document.activeElement, b);
+		assert.equal(b.textContent, 'b0');
+		assert.equal(b.tabIndex, 0);
+		a.click();
+		assert.deepEqual(selected, ['navigate:b', 'activate:a']);
+		assert.equal(b.hasAttribute('aria-current'), false);
+	} finally {
+		window.close();
+	}
+});
+
 test('IndexRail defers overlay rows and refreshes retained items only when the list is needed', () => {
 	const window = overlayWindow();
 	try {

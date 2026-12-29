@@ -30,7 +30,7 @@ import { sheetBorderMenu, type BorderTool } from './sheetBorderMenu.js';
 import { sheetChartMenu } from './sheetChartMenu.js';
 import { SheetColorMenu } from './sheetColorMenu.js';
 import { askAvailable, canDeleteColumn, canDeleteRow, canRedo, canUndo, editable, hasDropdown } from './sheetContextKeys.js';
-import type { SheetContextActions } from './sheetContextMenu.js';
+import { sheetMenuOptions, type SheetContextActions } from './sheetContextMenu.js';
 import { dropdownCommands } from './sheetDropdownMenu.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { getNumberMenuItem, sheetNumberMenu } from './sheetNumberMenu.js';
@@ -69,8 +69,7 @@ export class SheetToolbar extends Disposable {
 			}
 			return getNumberMenuItem(action, options) ?? getSheetMenuItem(action, options);
 		};
-		const menuClassName = 'ash-sheet-menu';
-		this.dropdown = artifactDropdownProvider(menus, { menuClassName, getMenuActionViewItem: menuItem });
+		this.dropdown = artifactDropdownProvider(menus, { ...sheetMenuOptions, getMenuActionViewItem: menuItem });
 		this.toolbar = this._register(scoped.createInstance(FloatingToolbar, host, {
 			menuId: Menus.ArtifactFloatingToolbar,
 			toolbarOptions: artifactFloatingToolbarOptions,

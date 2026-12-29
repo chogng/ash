@@ -18,13 +18,15 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { rangeLabel } from './ruleLabels.js';
+import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { maxDropdownOptions, type SheetDropdown } from '../common/sheetDropdowns.js';
 import type { SheetRange } from '../common/sheetRanges.js';
 import { parseSheetRange, type Worksheet } from '../common/worksheet.js';
 import { dropdownProblem } from '../common/dropdownValues.js';
 import { addOption, dropdownColors, dropdownErrors, dropdownLabel, dropdownPresets, optionName, presetsLabel } from './dropdownOptions.js';
+import { rangeLabel } from './ruleLabels.js';
 import { pickSheetColor } from './sheetColorMenu.js';
+import { sheetMenuOptions } from './sheetContextMenu.js';
 
 interface DraftOption { label: string; color: string; original?: string; }
 interface DropdownResult { list: SheetDropdown; renamed: Map<string, string>; }
@@ -134,8 +136,8 @@ export async function editDropdownOptions(accessor: ServicesAccessor, owner: HTM
 				},
 			], {
 				showContextMenu: delegate => menus.showContextMenu({
-					...delegate, iconPlacement: 'leading-with-trailing-check',
-					getMenuClassName: () => 'ash-sheet-menu', getCheckedActionsRepresentation: () => 'radio',
+					...delegate, ...artifactMenuPresentation(sheetMenuOptions, delegate),
+					getCheckedActionsRepresentation: () => 'radio',
 				}),
 			}));
 			swatch.element.style.setProperty('--ash-sheet-option-color', option.color);

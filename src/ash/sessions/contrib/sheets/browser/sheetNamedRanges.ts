@@ -15,6 +15,7 @@ import { artifactMenuPresentation } from '../../artifact/browser/widget/artifact
 import type { SheetRange } from '../common/sheetRanges.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import { fitsSheet, parseSheetRange, rangeLabel, validRangeName, type NamedRange, type Worksheet } from '../common/worksheet.js';
+import { sheetMenuOptions } from './sheetContextMenu.js';
 
 const title = localize({ bundle: 'ash.artifacts', key: 'namedRanges' }, 'Named ranges');
 const small = { ...defaultButtonStyles, size: 'small' } as const;
@@ -62,7 +63,7 @@ export class SheetNamedRanges extends Disposable {
 			actionViewItemProvider: (action, options) => {
 				this.menu = new DropdownMenuActionViewItem(action, () => this.actions(), {
 					showContextMenu: request => menus.showContextMenu({
-						...request, ...artifactMenuPresentation({ menuClassName: 'ash-sheet-menu' }, request),
+						...request, ...artifactMenuPresentation(sheetMenuOptions, request),
 						getAnchor: () => this.address.element, focusRestore: request.dropdownTrigger, iconPlacement: 'none', ariaLabel: title,
 					}),
 				}, { ...options, compactIndicator: true });

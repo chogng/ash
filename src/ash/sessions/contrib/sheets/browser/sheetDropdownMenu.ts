@@ -5,9 +5,11 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import type { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { maxDropdownOptions, validOptionName, type DropdownOption, type SheetDropdown } from '../common/sheetDropdowns.js';
 import { dropdownValues, joinDropdownValues } from '../common/dropdownValues.js';
 import { addOption, dropdownColors, dropdownPresets, editOptions, presetsLabel, removeDropdown } from './dropdownOptions.js';
+import { sheetMenuOptions } from './sheetContextMenu.js';
 import { SheetMenuSearch, SheetMenuSearchItem } from './sheetMenuSearch.js';
 
 export interface DropdownActions {
@@ -72,13 +74,15 @@ export function showDropdown(menus: IContextMenuService, anchor: HTMLTextAreaEle
 		getAnchor: () => anchor.parentElement ?? anchor,
 		menuTarget: { element: anchor, getExpandedTrigger: () => anchor },
 		ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownOptions' }, 'Options for {0}', address),
-		getMenuClassName: () => 'ash-sheet-menu ash-sheet-dropdown-menu', iconPlacement: 'leading-with-trailing-check',
+		...artifactMenuPresentation(sheetMenuOptions, {
+			getMenuClassName: () => 'ash-sheet-dropdown-menu',
+			getActionViewItem: (action, view) => {
+				if (action === search) return new SheetMenuSearchItem(search, view);
+				if (list.multiple && options.includes(action)) return new MultipleChoiceItem(action, view);
+				return undefined;
+			},
+		}),
 		getActions: () => [search, ...root],
 		getCheckedActionsRepresentation: action => list.multiple && options.includes(action) ? 'checkbox' : 'radio',
-		getActionViewItem: (action, view) => {
-			if (action === search) return new SheetMenuSearchItem(search, view);
-			if (list.multiple && options.includes(action)) return new MultipleChoiceItem(action, view);
-			return undefined;
-		},
 	});
 }

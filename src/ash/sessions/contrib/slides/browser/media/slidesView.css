@@ -1,9 +1,5 @@
 .ash-artifacts-workspace[data-artifact-mode="slides"] {
-	--ash-fade-surface: color-mix(
-		in srgb,
-		var(--ash-foreground) 7%,
-		var(--ash-editor-background)
-	);
+	--ash-fade-surface: var(--ash-canvas-workspace-background);
 	background-color: var(--ash-fade-surface);
 
 	.ash-sessions-design-view {

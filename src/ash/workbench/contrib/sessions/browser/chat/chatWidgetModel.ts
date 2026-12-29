@@ -64,7 +64,7 @@ import { AgentWindowModeContext } from '../../common/sessionContextKeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../../../../base/common/platform.js';
 import { getChatCreationContext, isChatArtifactInstruction } from '../../common/chatCreation.js';
-import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, recordCodeArtifactThread } from '../../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, prepareArtifactSessionBinding, recordCodeArtifactThread } from '../../common/artifactSessionBinding.js';
 import type { ArtifactIntent } from '../../../../../platform/agentHost/common/agent.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../common/newChatDraftState.js';
 import { SessionArtifactType } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
@@ -1093,12 +1093,20 @@ export class ChatWidgetModel extends Disposable {
 		const signal = options?.signal ? AbortSignal.any([sendSignal, options.signal]) : sendSignal;
 		const operation = this.captureOperation({ ...options, signal });
 		const creationKind = this.creationKind;
+		let starter = creationKind && !this.items.length ? this.captureArtifactDraft() : undefined;
+		let provisional: ReturnType<typeof prepareArtifactSessionBinding>;
 		const captured = this.activeSession && this.captureArtifact(this.activeSession, creationKind);
 		if (draft) this.firstRequestGeneration = operation.generation;
 		const stateRequest = ++this.stateRequest;
 		let modelBlock: Error | undefined;
 		try {
 			this.requireCurrentOperation(operation);
+			if (starter?.ready) {
+				await this.awaitOperationPreparation(starter.ready, operation);
+				if (this.creationKind !== creationKind) throw canceled();
+				starter = this.captureArtifactDraft();
+				if (!starter?.resource) throw canceled();
+			}
 			await this.awaitOperationPreparation(this.initialize(), operation);
 			if (this.historyStatus) throw new Error(this.historyStatus.message);
 			if (this.readOnly) {
@@ -1175,8 +1183,15 @@ export class ChatWidgetModel extends Disposable {
 				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
 			}
 			const turn = activeTurn(thread);
-			const { boundArtifact, toolScope } = captured ?? this.captureArtifact(active, creationKind);
 			const local = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
+			if (local && draft && creationKind && starter?.resource) {
+				const sessionId = active.session.sessionId, threadId = active.threadId;
+				provisional = prepareArtifactSessionBinding(this.storage, { sessionId, threadId, kind: creationKind, resource: starter.resource, owner: 'chat' });
+				if (!provisional) throw canceled();
+				await this.awaitOperationPreparation(provisional.ready, operation);
+				if (getActiveArtifactBinding(this.storage, sessionId, threadId)?.bindingId !== provisional.bindingId) throw canceled();
+			}
+			const { boundArtifact, toolScope } = captured ?? this.captureArtifact(active, creationKind);
 			const pending = local && !boundArtifact ? creationKind : undefined;
 			const intent = toolScope?.artifact;
 			const assetIds = contexts?.flatMap(item => item.artifactAssetId ? [item.artifactAssetId] : []) ?? [];
@@ -1196,7 +1211,8 @@ export class ChatWidgetModel extends Disposable {
 					&& skill.id.name === 'ash-data-dashboard' && skill.enabled && skill.compatible);
 				if (guide) skills = [{ id: guide.id, version: { type: 'pinnedDigest', digest: guide.contentDigest } }];
 			}
-			const artifactContext = !local && thread.turns.length === 0 && creationKind ? getChatCreationContext(creationKind) : undefined;
+			const artifactContext = thread.turns.length === 0 && creationKind && (!local || starter?.instruction)
+				? getChatCreationContext(creationKind, starter?.instruction, local) : undefined;
 			if (question && (this.interaction || this.asyncQuestion?.interaction !== question)) throw canceled();
 			const interpretation = question ? 'literal' : this.commandInterpretation;
 			const taskCommand = !question && isTaskSlashCommand(text);
@@ -1224,6 +1240,7 @@ export class ChatWidgetModel extends Disposable {
 			const startsCodeThread = thread.turns.length === 0 && this.isCodeConversation && !boundArtifact
 				&& (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
 			const accepted = () => {
+				provisional = undefined;
 				if (startsCodeThread) recordCodeArtifactThread(this.storage, active.session.sessionId, active.threadId);
 			};
 			if (draft) {
@@ -1285,6 +1302,7 @@ export class ChatWidgetModel extends Disposable {
 			this.setError(error);
 			throw error;
 		} finally {
+			provisional?.rollback();
 			if (draft && this.firstRequestGeneration === operation.generation) this.firstRequestGeneration = undefined;
 		}
 	}
@@ -2240,6 +2258,9 @@ export class ChatWidgetModel extends Disposable {
 	protected prepareArtifactAssets?: (sessionId: string, threadId: string, kind: ChatCreationKind, text: string, assetIds: readonly string[], signal: AbortSignal | undefined, binding?: { bindingId: string; resource: URI; }) => Promise<string | undefined> | undefined;
 
 	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
+
+	/** Snapshot the visible template and preferences before any asynchronous materialization. */
+	protected captureArtifactDraft(): { readonly instruction: string; readonly resource?: URI; readonly ready?: Promise<void>; } | undefined { return undefined; }
 
 	private captureArtifact(active: IActiveSessionThread | undefined, pending: ChatCreationKind | undefined) {
 		if (active && (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) !== LOCAL_AGENT_HOST_PROVIDER_ID) return {};

@@ -1,5 +1,6 @@
 import type { ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
 import { isRecord } from '../../../../base/common/types.js';
+import { isUUID } from '../../../../base/common/uuid.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
 import { type ISessionComposerState, type ModelRef, type SessionEnvironmentSelection, isChatCreationKind } from '../common/session.js';
@@ -132,6 +133,7 @@ export function isUntitledSession(value: unknown): value is ISessionComposerStat
 	return isRecord(value) && nonEmptyString(value.untitledSessionId) && typeof value.title === 'string'
 		&& (value.mode === undefined || value.mode === 'chat' || value.mode === 'code')
 		&& (value.creationKind === undefined || isChatCreationKind(value.creationKind))
+		&& (value.creationDocumentId === undefined || value.creationKind !== undefined && nonEmptyString(value.creationDocumentId) && isUUID(value.creationDocumentId))
 		&& (value.creationId === undefined || nonEmptyString(value.creationId))
 		&& (value.model === undefined || isRecord(value.model) && nonEmptyString(value.model.provider) && nonEmptyString(value.model.model))
 		&& (value.forkSource === undefined || isRecord(value.forkSource) && nonEmptyString(value.forkSource.sessionId) && nonEmptyString(value.forkSource.threadId))

@@ -59,6 +59,7 @@ export interface MenuActionViewItemOptions extends ActionViewItemOptions {
 }
 
 interface MenuItemHostOptions extends MenuActionViewItemOptions {
+	readonly onExpandInline?: (item: SubmenuMenuActionViewItem, selectFirst: boolean) => void;
 	readonly onInvalidFocus?: () => void;
 	readonly onDidChangeIconColumn?: () => void;
 }
@@ -361,7 +362,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 
 	constructor(
 		action: SubmenuAction,
-		private readonly options: MenuActionViewItemOptions = {},
+		private readonly options: MenuActionViewItemOptions & { readonly expandInline?: boolean; } = {},
 	) {
 		super(action, options);
 		this.submenuAction = action;
@@ -370,6 +371,11 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		this.contextViewContainer = options.contextViewContainer;
 		this.getKeyBinding = options.getKeyBinding;
 		this.onWillOpenSubmenu = options.onWillOpenSubmenu;
+	}
+
+	/** A static list can replace its disclosure row without opening another popup. */
+	private get expandsInline(): boolean {
+		return !!this.options.expandInline && !!this.menuOptions.onExpandInline && !this.submenuAction.loadActions && this.submenuAction.actions.length > 0;
 	}
 
 	override render(container: HTMLElement): void {
@@ -386,12 +392,14 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		}
 		this.button.element.setAttribute('role', 'menuitem');
 		this.button.element.classList.add('ash-submenu-trigger');
-		this.button.element.setAttribute('aria-haspopup', 'menu');
+		if (!this.expandsInline) this.button.element.setAttribute('aria-haspopup', 'menu');
 		this.button.element.setAttribute('aria-expanded', 'false');
 		const indicator = h(ownerDocument, 'span');
 		indicator.className = this.iconPlacement === 'leading' ? 'ash-submenu-indicator' : 'ash-submenu-indicator ash-menu-trailing-slot';
 		indicator.setAttribute('aria-hidden', 'true');
-		appendIcon(getWindowIcon(ownerDocument, Lxicon.chevronRightCompact, Lxicon.chevronRight), indicator);
+		appendIcon(this.expandsInline
+			? getWindowIcon(ownerDocument, Lxicon.chevronDownCompact, Lxicon.chevronDown)
+			: getWindowIcon(ownerDocument, Lxicon.chevronRightCompact, Lxicon.chevronRight), indicator);
 		this.button.element.append(indicator);
 		this._register(addDisposableListener(container, 'mouseenter', (event) => {
 			this.lastPointerPosition = { x: event.clientX, y: event.clientY };
@@ -443,6 +451,10 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 
 	open(selectFirst = true): void {
 		if (!this.button) return;
+		if (this.expandsInline) {
+			this.menuOptions.onExpandInline?.(this, selectFirst);
+			return;
+		}
 		// ActionBar renders detached rows. Resolve the host after the trigger has joined its tree.
 		const trigger = this.button.element;
 		const sharedView = this.options.submenuOptions?.submenuContextView;
@@ -528,6 +540,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 				layer: this.submenuLayer,
 				focusRestore: ContextViewFocusRestore.None,
 				isTargetWithin: (target) => this.menu?.contains(target) ?? false,
+				onEscape: () => this.menu?.collapseInline() ?? false,
 				onHide: this.options.submenuOptions?.submenuContextView ? reason => this.onSubmenuHidden(reason) : undefined,
 			});
 			if (!shown) return;
@@ -698,6 +711,7 @@ interface MenuEntry {
 
 /** Keyboard-focusable action menu with shared nested-submenu behavior. */
 export class Menu extends ActionBar {
+	private inlineHistory: { actions: readonly IAction[]; index: number; }[] | undefined;
 	private focusedEntry: MenuEntry | undefined;
 	private lastPointerPosition: { x: number; y: number; } | undefined;
 	private readonly submenuPointerIntent = getHoverDelegate().submenuPointerIntent;
@@ -887,7 +901,8 @@ export class Menu extends ActionBar {
 				break;
 			}
 			case 'Escape':
-				if (event.key === 'Escape') this.cancel();
+			case 'ArrowLeft':
+				if (!this.collapseInline()) this.cancel();
 				break;
 			case 'Enter':
 			case ' ':
@@ -909,9 +924,6 @@ export class Menu extends ActionBar {
 					if (submenu) submenu.open(true);
 					else handled = false;
 				}
-				break;
-			case 'ArrowLeft':
-				this.cancel();
 				break;
 			default: {
 				const matches = this.entries.filter(entry => this.isFocusable(entry) && entry.item instanceof MenuButtonActionViewItem
@@ -974,8 +986,31 @@ export class Menu extends ActionBar {
 	}
 
 	override setActions(actions: readonly IAction[], options?: { readonly retainOpenDropdowns?: boolean; }): void {
+		this.inlineHistory = undefined;
 		super.setActions(actions, options);
 		this.updateIconColumn();
+	}
+
+	private expandInline(item: SubmenuMenuActionViewItem, selectFirst: boolean): void {
+		const index = this.entries.findIndex(entry => entry.item === item);
+		const action = this.entries[index]?.action;
+		if (!(action instanceof SubmenuAction)) return;
+		this.closeSubmenus();
+		const actions = this.entries.map(entry => entry.action);
+		(this.inlineHistory ??= []).push({ actions, index });
+		super.setActions([...actions.slice(0, index), ...action.actions, ...actions.slice(index + 1)]);
+		this.updateIconColumn();
+		if (selectFirst) this.focus(index);
+	}
+
+	/** Escape goes back one level without replacing sibling controls such as a search field. */
+	collapseInline(): boolean {
+		const previous = this.inlineHistory?.pop();
+		if (!previous) return false;
+		super.setActions(previous.actions);
+		this.updateIconColumn();
+		this.focus(previous.index);
+		return true;
 	}
 
 	override updateActions(actions: readonly IAction[]): void {
@@ -1015,6 +1050,7 @@ export class Menu extends ActionBar {
 	protected override createActionViewItem(action: IAction): ActionViewItem {
 		const itemOptions: MenuItemHostOptions = {
 			setMenuActions: actions => this.setActions(actions),
+			onExpandInline: (item, selectFirst) => this.expandInline(item, selectFirst),
 			onInvalidFocus: () => this.focusFirst(),
 			onDidChangeIconColumn: () => this.updateIconColumn(),
 			menuStyles: this.styles,

@@ -13,6 +13,8 @@ rail.setItems(sections);
 rail.setActive(currentSectionId);
 ```
 
+Use `placement: 'horizontal'` for a persistent row such as the [Motion storyboard](../../../sessions/contrib/motion/browser/motionStrip.ts). The rail retains items by ID and manages selection, focus and keyboard navigation. The renderer supplies item widths and pointer gestures. During a drag, call `setActive(id, false)` to keep the viewport steady.
+
 数据变化后调用 `setItems`。组件默认跟随容器高度，使用独立滚动视口的视图可以传入第二个参数指定可用高度。滚动或切页后调用 `setActive` 更新当前位置。这个方法不会触发 `onSelect`。
 
 浮层收起时，`setItems` 更新标记并释放已移除的条目。[IndexRailList](browser/indexRailList.ts) 的浮层和内嵌网格都通过 [ListView](../../../base/browser/ui/list/listView.ts) 挂载可视范围及上下各两行缓冲。标尺只显示选中的分组。

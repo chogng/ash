@@ -117,6 +117,55 @@ export interface CanvasMotion {
 	readonly keyframes: readonly CanvasKeyframe[];
 }
 
+/** Moving artwork shifts its entire path unless the edit also supplies new keyframes. */
+export function translateCanvasMotion(motion: CanvasMotion, from: Pick<CanvasFrame, 'x' | 'y' | 'rotation'>, to: Pick<CanvasFrame, 'x' | 'y' | 'rotation'>): CanvasMotion {
+	if (to.x === from.x && to.y === from.y && to.rotation === from.rotation) return motion;
+	return {
+		...motion, keyframes: motion.keyframes.map(frame => ({
+			...frame, x: frame.x + to.x - from.x, y: frame.y + to.y - from.y, rotation: frame.rotation + to.rotation - from.rotation,
+		}))
+	};
+}
+
+/** A shared percentage is displayed by ordinary, editable scene layers. The link survives a cut. */
+export type CanvasSceneChart = { readonly link: string; readonly headline: string; } & (
+	| { readonly kind: 'columns'; readonly columns: readonly { readonly bar: string; readonly label: string; }[]; readonly primary: number; readonly height: number; readonly maximum: number; }
+	| { readonly kind: 'dots'; readonly markers: readonly string[]; }
+);
+
+/** In a tall output, align a group's local focus point with a fraction of the scene height. */
+export interface CanvasSceneAnchor {
+	readonly id: string;
+	readonly x: number;
+	readonly y: number;
+	readonly at: number;
+	readonly scale: number;
+	readonly bleed?: boolean;
+}
+
+/** Root frames with timing play in paint order. A cut retains its interval in the original animation, in milliseconds. */
+export interface CanvasSceneTiming {
+	readonly duration: number;
+	readonly sourceStart?: number;
+	readonly sourceDuration?: number;
+	readonly caption?: string;
+	readonly chart?: CanvasSceneChart;
+	readonly portrait?: readonly CanvasSceneAnchor[];
+	/** Unanchored artwork is fitted to this output without changing its keyframes. */
+	readonly ratio?: '16:9' | '9:16' | '1:1' | '4:5';
+}
+
+export const minSceneDuration = 100;
+export const maxSceneDuration = 600000;
+
+export function retimeScene(scene: CanvasSceneTiming, duration: number): CanvasSceneTiming {
+	if (!Number.isInteger(duration) || duration < minSceneDuration || duration > maxSceneDuration) {
+		throw new TypeError(localize('sessions.motion.invalidDuration', 'Scene length must be between 0.1 and 600 seconds.'));
+	}
+	const { sourceDuration = scene.duration, ...rest } = scene;
+	return { ...rest, duration, ...(sourceDuration === duration ? {} : { sourceDuration }) };
+}
+
 export const canvasEndpointStyles = ['butt', 'round', 'square', 'line-arrow', 'triangle-arrow', 'reverse-triangle', 'diamond-arrow', 'circle-arrow'] as const;
 export type CanvasEndpoint = typeof canvasEndpointStyles[number];
 
@@ -145,7 +194,7 @@ export type CanvasShape = CanvasShapeGeometry & (
 	| ({ readonly kind: 'text'; readonly text: string; readonly fontSize: number; } & CanvasTextProperties)
 	| { readonly kind: 'path'; readonly connector?: CanvasConnector; readonly network?: CanvasVectorNetwork; readonly nodes: readonly CanvasPathNode[]; readonly closed: boolean; readonly strokeWidth: number; readonly subpaths?: readonly CanvasPathContour[]; readonly fillRule?: 'nonzero' | 'evenodd'; readonly strokeCap?: 'butt' | 'round' | 'square'; readonly strokeAlignment?: 'center' | 'inside' | 'outside'; readonly cornerSmoothing?: number; readonly strokeJoin?: 'miter' | 'round' | 'bevel'; readonly stroke?: string; readonly dashArray?: readonly number[]; readonly widthPoints?: readonly CanvasWidthPoint[]; }
 	| { readonly kind: 'group'; readonly children: readonly CanvasShape[]; readonly contentWidth: number; readonly contentHeight: number; readonly booleanOperation?: CanvasBooleanOperation; }
-	| { readonly kind: 'frame'; readonly children: readonly CanvasShape[]; readonly clip: boolean; readonly speakerNotes?: string; readonly autoLayout?: CanvasAutoLayout; readonly component?: CanvasComponent; readonly instance?: { readonly componentId: string; }; }
+	| { readonly kind: 'frame'; readonly children: readonly CanvasShape[]; readonly clip: boolean; readonly scene?: CanvasSceneTiming; readonly speakerNotes?: string; readonly autoLayout?: CanvasAutoLayout; readonly component?: CanvasComponent; readonly instance?: { readonly componentId: string; }; }
 	| { readonly kind: 'image'; readonly assetId: string; readonly assetVersionId: string; readonly crop: CanvasImageCrop; }
 );
 
@@ -213,6 +262,7 @@ function freezeShape(shape: CanvasShape): CanvasShape {
 	for (const key of resourceShapeKeys) { const value = Reflect.get(shape, key); if (value && typeof value === 'object') { shape = { ...shape, [key]: freezeCanvasResources(Array.isArray(value) ? [...value] : { ...value }) }; } }
 	if (shape.overrides) { shape = { ...shape, overrides: Object.freeze([...shape.overrides]) }; }
 	if (shape.kind === 'frame') {
+		if (shape.scene) { shape = { ...shape, scene: freezeCanvasResources({ ...shape.scene }) }; }
 		if (shape.instance) { shape = { ...shape, instance: Object.freeze({ ...shape.instance }) }; }
 		const component = shape.component;
 		if (component) { shape = { ...shape, component: Object.freeze(component.kind === 'set' ? { ...component, properties: Object.freeze([...component.properties]) } : { ...component, ...(component.variant ? { variant: Object.freeze({ ...component.variant }) } : {}) }) }; }
@@ -457,6 +507,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 		case 'frame':
 			if (!Array.isArray(value.children) || typeof value.clip !== 'boolean') { throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame')); }
 			keys.push('children', 'clip');
+			if (value.scene !== undefined) { keys.push('scene'); }
 			if (value.speakerNotes !== undefined) {
 				if (typeof value.speakerNotes !== 'string') { throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame')); }
 				keys.push('speakerNotes');
@@ -465,7 +516,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			if (value.component !== undefined) { keys.push('component'); }
 			if (value.instance !== undefined) { keys.push('instance'); }
 			if (value.instance !== undefined && (!isRecord(value.instance) || typeof value.instance.componentId !== 'string' || !isUUID(value.instance.componentId) || Object.keys(value.instance).length !== 1 || value.component !== undefined)) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
-			shape = { ...geometry, kind: 'frame', clip: value.clip, ...(value.speakerNotes === undefined ? {} : { speakerNotes: value.speakerNotes }), children: value.children.map(child => parseShape(child, ids)), ...(value.autoLayout === undefined ? {} : { autoLayout: parseAutoLayout(value.autoLayout) }), ...(value.component === undefined ? {} : { component: parseComponent(value.component) }), ...(value.instance === undefined ? {} : { instance: value.instance as { componentId: string; } }) };
+			shape = { ...geometry, kind: 'frame', clip: value.clip, ...(value.scene === undefined ? {} : { scene: parseSceneTiming(value.scene) }), ...(value.speakerNotes === undefined ? {} : { speakerNotes: value.speakerNotes }), children: value.children.map(child => parseShape(child, ids)), ...(value.autoLayout === undefined ? {} : { autoLayout: parseAutoLayout(value.autoLayout) }), ...(value.component === undefined ? {} : { component: parseComponent(value.component) }), ...(value.instance === undefined ? {} : { instance: value.instance as { componentId: string; } }) };
 			break;
 		case 'group':
 			if (!Array.isArray(value.children) || value.children.length < 1 || !isPositiveNumber(value.contentWidth) || !isPositiveNumber(value.contentHeight)
@@ -541,6 +592,53 @@ function parseAutoLayout(value: unknown): CanvasAutoLayout {
 		}
 	}
 	return value as unknown as CanvasAutoLayout;
+}
+
+function parseSceneChart(value: unknown): CanvasSceneChart {
+	const id = (item: unknown): item is string => typeof item === 'string' && isUUID(item);
+	const column = (item: unknown): item is { bar: string; label: string; } => isRecord(item) && Object.keys(item).length === 2 && id(item.bar) && id(item.label);
+	if (isRecord(value) && id(value.link) && id(value.headline)) {
+		const { kind, link, headline } = value;
+		if (kind === 'dots' && Object.keys(value).length === 4 && Array.isArray(value.markers) && value.markers.length > 0 && value.markers.every(id)) {
+			return { kind, link, headline, markers: value.markers };
+		}
+		if (kind === 'columns' && Object.keys(value).length === 7 && Array.isArray(value.columns) && value.columns.every(column)
+			&& typeof value.primary === 'number' && Number.isInteger(value.primary) && value.primary >= 0 && value.primary < value.columns.length
+			&& isPositiveNumber(value.height) && isPositiveNumber(value.maximum)) {
+			return { kind, link, headline, columns: value.columns, primary: value.primary, height: value.height, maximum: value.maximum };
+		}
+	}
+	throw new TypeError(localize('sessions.motion.invalidChart', 'Invalid scene chart.'));
+}
+
+function isSceneAnchor(value: unknown): value is CanvasSceneAnchor {
+	return isRecord(value) && typeof value.id === 'string' && isUUID(value.id) && isFiniteNumber(value.x) && isFiniteNumber(value.y)
+		&& isFiniteNumber(value.at) && value.at >= 0 && value.at <= 1 && isPositiveNumber(value.scale)
+		&& (value.bleed === undefined || typeof value.bleed === 'boolean')
+		&& Object.keys(value).every(key => ['id', 'x', 'y', 'at', 'scale', 'bleed'].includes(key));
+}
+
+function parseSceneTiming(value: unknown): CanvasSceneTiming {
+	if (!isRecord(value) || !isPositiveNumber(value.duration) || !Number.isInteger(value.duration)
+		|| value.duration < minSceneDuration || value.duration > maxSceneDuration
+		|| value.sourceStart !== undefined && (!isFiniteNumber(value.sourceStart) || value.sourceStart < 0)
+		|| value.sourceDuration !== undefined && !isPositiveNumber(value.sourceDuration)
+		|| (value.sourceStart ?? 0) + (value.sourceDuration ?? value.duration) > maxSceneDuration + 1e-6
+		|| value.caption !== undefined && typeof value.caption !== 'string'
+		|| value.ratio !== undefined && value.ratio !== '16:9' && value.ratio !== '9:16' && value.ratio !== '1:1' && value.ratio !== '4:5'
+		|| value.portrait !== undefined && (!Array.isArray(value.portrait) || !value.portrait.every(isSceneAnchor))
+		|| Object.keys(value).some(key => !['duration', 'sourceStart', 'sourceDuration', 'caption', 'ratio', 'chart', 'portrait'].includes(key))) {
+		throw new TypeError(localize('sessions.motion.invalidScene', 'Invalid scene timing or caption.'));
+	}
+	return {
+		duration: value.duration,
+		...(value.sourceStart !== undefined && { sourceStart: value.sourceStart }),
+		...(value.sourceDuration !== undefined && { sourceDuration: value.sourceDuration }),
+		...(value.caption !== undefined && { caption: value.caption }),
+		...(value.ratio !== undefined && { ratio: value.ratio }),
+		...(value.chart !== undefined && { chart: parseSceneChart(value.chart) }),
+		...(value.portrait !== undefined && { portrait: value.portrait }),
+	};
 }
 
 function parseMotion(value: unknown): CanvasMotion {

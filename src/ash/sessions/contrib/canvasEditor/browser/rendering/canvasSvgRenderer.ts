@@ -213,8 +213,13 @@ export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<st
 	svg.setAttribute('height', `${bounds.height + padding * 2}`);
 	const backdrop: SVGGraphicsElement[] = [];
 	for (const shape of document.shapes) { const rendered = renderCanvasShape(shape, undefined, images, backdrop); svg.append(rendered); backdrop.push(rendered); }
-	for (const guide of svg.querySelectorAll('[data-layout-guide], [data-design-hit-area]')) { guide.remove(); }
 	if (animate) animateCanvasSvg(svg, document.shapes);
+	return serializeCanvasSvg(svg, links);
+}
+
+/** Export only the painted geometry, approved links and any presentation styles. */
+export function serializeCanvasSvg(svg: SVGSVGElement, links?: ReadonlyMap<string, string>): string {
+	for (const guide of svg.querySelectorAll('[data-layout-guide], [data-design-hit-area]')) { guide.remove(); }
 	for (const element of svg.querySelectorAll('[data-shape-id], [data-paint-id], [data-design-fills]')) {
 		const href = links?.get(element.getAttribute('data-shape-id') ?? '');
 		if (href && !element.closest('a, defs, mask, clipPath, filter')) {

@@ -2,7 +2,8 @@ import { isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { CanvasKind } from '../../common/canvasKinds.js';
-import { parseCanvasDocument, type CanvasAsset, type CanvasDocument, type CanvasMotion } from '../../common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, retimeScene, translateCanvasMotion, type CanvasAsset, type CanvasDocument, type CanvasMotion, type CanvasSceneTiming } from '../../common/model/canvasDocument.js';
+import { resolveSceneCharts } from '../../common/model/canvasSceneChart.js';
 
 interface EditableShape {
 	assetId?: string;
@@ -11,6 +12,8 @@ interface EditableShape {
 	readonly id: string;
 	readonly kind: string;
 	children?: string[];
+	name?: string;
+	scene?: CanvasSceneTiming;
 	motion?: CanvasMotion;
 	x: number;
 	y: number;
@@ -29,6 +32,7 @@ export function canvasEdits(kind: CanvasKind, serialized: string, edits: readonl
 	// Start from the native codec's own snapshot. Only object records and their ownership lists can change.
 	const manifest = JSON.parse(serialized) as { assets: Record<string, CanvasAsset>; artifactOrder: string[]; artifacts: Record<string, EditableComposition>; };
 	const { roots, objects } = manifest.artifacts[manifest.artifactOrder[0]];
+	const changedText = new Set<string>();
 	const find = (id: string) => {
 		if (!Object.hasOwn(objects, id)) throw invalidObject();
 		return objects[id];
@@ -71,11 +75,16 @@ export function canvasEdits(kind: CanvasKind, serialized: string, edits: readonl
 				const shape = find(edit.id);
 				const { fields } = edit;
 				if (shape.kind !== 'text' && (fields.text != null || fields.font != null)) throw invalidObject();
+				const previous = { x: shape.x, y: shape.y, rotation: shape.rotation };
 				for (const key of ['x', 'y', 'width', 'height', 'rotation'] as const) {
 					if (fields[key] != null) shape[key] = fields[key];
 				}
+				if (shape.motion) shape.motion = translateCanvasMotion(shape.motion, previous, shape);
 				if (fields.fill != null) shape.fill = fields.fill;
-				if (fields.text != null) shape.text = fields.text;
+				if (fields.text != null) {
+					if (fields.text !== shape.text) changedText.add(shape.id);
+					shape.text = fields.text;
+				}
 				if (fields.font != null) shape.fontSize = fields.font;
 				break;
 			}
@@ -100,9 +109,33 @@ export function canvasEdits(kind: CanvasKind, serialized: string, edits: readonl
 			case 'clearMotion':
 				delete find(edit.id).motion;
 				break;
+			case 'scene': {
+				const frame = find(edit.id);
+				if (kind !== 'motion' || frame.kind !== 'frame' || !roots.includes(edit.id)) {
+					throw new Error(localize('sessions.motion.sceneFrameRequired', 'A scene needs a top-level frame in a Motion document.'));
+				}
+				const duration = edit.duration ?? frame.scene?.duration;
+				if (duration === undefined) throw new Error(localize('sessions.motion.missingDuration', 'A new scene needs a duration in milliseconds.'));
+				const timing = retimeScene(frame.scene ?? { duration }, duration);
+				frame.scene = edit.caption == null ? timing : { ...timing, caption: edit.caption || undefined };
+				if (edit.name != null) frame.name = edit.name;
+				if (edit.position != null) {
+					const scenes = roots.filter(id => find(id).scene);
+					if (!Number.isInteger(edit.position) || edit.position < 1 || edit.position > scenes.length) throw invalidObject();
+					scenes.splice(scenes.indexOf(edit.id), 1);
+					scenes.splice(edit.position - 1, 0, edit.id);
+					let index = 0;
+					for (const [slot, id] of roots.entries()) {
+						if (find(id).scene) roots[slot] = scenes[index++];
+					}
+				}
+				break;
+			}
 		}
 	}
-	return parseCanvasDocument(JSON.stringify(manifest));
+	const next = parseCanvasDocument(JSON.stringify(manifest));
+	const shapes = kind === 'motion' && changedText.size ? resolveSceneCharts(next.shapes, changedText) : next.shapes;
+	return shapes === next.shapes ? next : documentFromShapes(shapes, next, next.assets);
 }
 
 function invalidObject(): Error {

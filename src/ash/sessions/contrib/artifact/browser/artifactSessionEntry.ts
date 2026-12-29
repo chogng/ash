@@ -4,9 +4,11 @@ import { CommandsRegistry } from '../../../../platform/commands/common/commands.
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { readArtifactSessionBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, readArtifactSessionBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 export function selectedArtifactChat(view: ISessionsService): { sessionId: string; threadId: string; } | undefined {
@@ -16,6 +18,67 @@ export function selectedArtifactChat(view: ISessionsService): { sessionId: strin
 	}
 	const selected = view.codeHost.selection.get();
 	return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
+}
+
+export interface ArtifactChatTarget {
+	readonly resource: URI;
+	readonly kind: ChatCreationKind;
+	readonly documentId: string;
+}
+
+/** An explicit Chat action follows the film. Ordinary tab changes keep the window's current chat. */
+export async function selectArtifactChat(accessor: ServicesAccessor, target: ArtifactChatTarget): Promise<() => boolean> {
+	const view = accessor.get(ISessionsService);
+	const storage = accessor.get(IStorageService);
+	const entry = boundArtifactSessionEntry(accessor, target.resource);
+	if (entry.prepareSession) {
+		if (!await entry.prepareSession()) return () => false;
+		return () => {
+			const current = selectedArtifactChat(view);
+			const active = current && getActiveArtifactBinding(storage, current.sessionId, current.threadId);
+			return !!active && extUri.isEqual(active.resource, target.resource);
+		};
+	}
+	const management = accessor.get(ISessionsManagementService);
+	const compact = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);
+	const selection = () => compact ? view.compactPane.selection.get() : view.codeHost.selection.get();
+	const owner = management.untitledSessions.find(draft => draft.creationKind === target.kind && draft.creationDocumentId === target.documentId);
+	let id = owner?.untitledSessionId;
+	if (!id) {
+		// Prepare before mounting the composer so its starter opens the existing document.
+		id = management.createNewSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat' }).composer!.untitledSessionId;
+		if (!management.setUntitledSessionCreationKind(id, target.kind) || !management.setUntitledSessionCreationDocument(id, target.kind, target.documentId)) {
+			management.discardUntitledSession(id, { onlyIfParked: true });
+			return () => false;
+		}
+	}
+	const selected = () => {
+		const current = selection();
+		return current?.kind === 'untitled' && current.session.untitledSessionId === id && current.session.creationDocumentId === target.documentId;
+	};
+	if (!selected()) {
+		if (compact) await view.restoreChatSelection({ kind: 'draft', id });
+		else await view.openUntitledSession(id);
+	}
+	return selected;
+}
+
+/** A local preview belongs to the current composer until the first turn supplies a durable thread. */
+export function draftArtifactSessionEntry(accessor: ServicesAccessor): Partial<IAgentWindowEntry> {
+	const view = accessor.get(ISessionsService);
+	const compact = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);
+	const selection = () => compact ? view.compactPane.selection.get() : view.codeHost.selection.get();
+	const draft = selection();
+	if (draft?.kind !== 'untitled') return {};
+	return {
+		focus: 'conversation',
+		...(compact ? { chatSource: ASH_CHAT_SOURCE } : { conversationKind: 'chat' }),
+		prepareSession: async () => {
+			const current = selection();
+			if (current?.kind !== 'untitled' || current.session.untitledSessionId !== draft.session.untitledSessionId) return false;
+			return compact ? ASH_CHAT_SELECTED_CONTEXT : CHAT_SELECTED_CONTEXT;
+		},
+	};
 }
 
 /** Reopening an editor must resolve its association before the conversation pane mounts. */

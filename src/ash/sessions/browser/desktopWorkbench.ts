@@ -258,12 +258,15 @@ function createSessionsWorkbenchGridDescriptor(
 	return { root, orientation: Orientation.HORIZONTAL, width: dimension.width, height: dimension.height };
 }
 
+const artifactMenuRegion = '[data-artifact-mode]';
 const menuRegions = {
 	selector: [
+		artifactMenuRegion,
 		'[data-part]', 'dialog', '[role="dialog"]', '.ash-sessions-titlebar-session-content',
 		'.ash-sessions-titlebar-editor-region', '.ash-session-pane', '.ash-chat-input-container',
 		'.ash-catalog-header', '.ash-automation-card', '.ash-symphony-columns .has-actions',
 	].join(', '),
+	containInline: artifactMenuRegion,
 	preferRight: { selector: '[data-part="sidebar"]', gap: 4 },
 };
 

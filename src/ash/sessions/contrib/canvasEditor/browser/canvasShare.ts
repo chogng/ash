@@ -11,9 +11,13 @@ import type { CanvasImageSource } from './rendering/canvasMedia.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 
 export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Document, signal: AbortSignal) {
-	const scene = canvasPreviewScene(document.model.value);
+	const snapshot = document.model.value;
+	const sequence = getCanvasDocumentOptions(document.kind)?.sequence;
+	const frames = sequence?.frames(snapshot);
+	const scene = canvasPreviewScene(frames ? { ...snapshot, shapes: frames } : snapshot);
 	if (!scene.shapes.length) return undefined;
-	const svg = exportCanvasSvg(scene, document.getEmbeddedImageSources(scene));
+	const images = document.getEmbeddedImageSources(scene);
+	const svg = frames && sequence ? sequence.render(scene.shapes.map(visibleShape), images, false) : exportCanvasSvg(scene, images);
 	const image = owner.createElement('img');
 	image.alt = '';
 	image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -34,7 +38,8 @@ export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Do
 }
 
 export function createCanvasShareSource(document: CanvasWorkingCopy, active: () => boolean = () => true): IShareSource | undefined {
-	const layout = getCanvasDocumentOptions(document.kind)?.share;
+	const options = getCanvasDocumentOptions(document.kind);
+	const layout = options?.share;
 	if (!layout) return undefined;
 	// A retained workspace can switch documents without changing its working copy URI.
 	const resource = document.resource.with({ fragment: document.model.value.documentId });
@@ -48,9 +53,17 @@ export function createCanvasShareSource(document: CanvasWorkingCopy, active: () 
 		get exportActions() { return getCanvasExportActions(document); },
 		createPreview: (owner, signal) => createCanvasPreview(document, owner, signal),
 		isCurrent: () => active() && !document.isDisposed && !document.isBusy && document.model.value.documentId === resource.fragment,
-		canRender: () => document.model.value.shapes.some(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame),
+		canRender: () => (options.sequence?.frames(document.model.value) ?? document.model.value.shapes).some(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame),
 		render: () => {
 			const snapshot = document.model.value;
+			const sequence = options.sequence;
+			const frames = sequence?.frames(snapshot);
+			if (frames && sequence) {
+				if (!frames.length) return [];
+				const shapes = frames.map(visibleShape);
+				const svg = sequence.render(shapes, document.getEmbeddedImageSources({ ...snapshot, shapes }), true);
+				return [pageFile(snapshot, '', `<section>${svg}</section>`)];
+			}
 			return generateCanvasShareFiles(snapshot, document.getEmbeddedImageSources(snapshot), layout);
 		},
 	};

@@ -18,6 +18,7 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/editorFooterControl.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { ArtifactDraftWidget } from '../../artifact/browser/artifactDraftEditor.js';
@@ -44,7 +45,7 @@ import { rangeLabel } from './ruleLabels.js';
 import { editChart } from './sheetChartDialog.js';
 import { pickSheetColor } from './sheetColorMenu.js';
 import { historyFocus, filterViewActive } from './sheetContextKeys.js';
-import { addLinkLabel, editLinkLabel, getSheetContextMenuItem, sheetContextActions } from './sheetContextMenu.js';
+import { addLinkLabel, editLinkLabel, getSheetContextMenuItem, sheetContextActions, sheetMenuOptions } from './sheetContextMenu.js';
 import { editDropdownOptions } from './sheetDropdownDialog.js';
 import { showDropdown, type DropdownActions } from './sheetDropdownMenu.js';
 import { SheetFilterViews } from './sheetFilterViews.js';
@@ -159,8 +160,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		} satisfies FormulaBarHost));
 		bar.append(this.formulaBar.element);
 		this.setTitle(title);
-		const footer = h(document, 'div', { className: 'ash-sheet-footer' });
-		const tabs = this._register(instantiation.createInstance(SheetTabs, footer, source, {
+		const tabRow = h(document, 'div', { className: 'ash-sheet-footer' });
+		const tabs = this._register(instantiation.createInstance(SheetTabs, tabRow, source, {
 			activate: (index: number) => this.activateSheet(index),
 			change: (run: () => void) => this.changeWorkbook(run),
 			focusGrid: () => this.focus(),
@@ -170,10 +171,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		const tools = h(document, 'div', { className: 'ash-sheet-tools' });
 		this.lines = sheetLineActions(this);
 		this.toolbar = this._register(scoped.createInstance(SheetToolbar, tools, this));
-		const menuClassName = 'ash-sheet-menu';
 		this.contextMenu = this._register(scoped.createInstance(ArtifactContextMenu, {
+			...sheetMenuOptions,
 			getActionsContext: () => this,
-			menuClassName, submenuClassName: menuClassName,
 			getMenuActionViewItem: getSheetContextMenuItem,
 		}));
 		this._register(toDisposable(() => this.imports.abort()));
@@ -183,7 +183,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			change: (run, adjusting) => this.change(run, adjusting),
 			finish: () => this.finishEdit(),
 		}));
-		this.domNode.append(this.grid.element, tools, this.formulaBar.namesPanel, this.dynamic.element, footer);
+		this.domNode.append(this.grid.element, tools, this.formulaBar.namesPanel, this.dynamic.element);
+		this._register(new EditorFooterControl(this.domNode, tabRow));
 		for (const target of [this.dynamic.element, this.grid.element, this.formulaBar.input, tools]) {
 			historyFocus.bindTo(this._register(scope.createScoped(target))).set(true);
 		}

@@ -79,6 +79,8 @@ export interface ContextViewOptions {
 
 interface MenuRegions {
 	readonly selector: string;
+	/** Constrain menus to the region's width and stack submenus when neither side fits. */
+	readonly containInline?: string;
 	/** Default placement for action menus in matching regions. Explicit axes take precedence. */
 	readonly preferRight?: { readonly selector: string; readonly gap: number; };
 }
@@ -117,7 +119,7 @@ export class ContextView
 	private readonly submenus = new Set<ContextView>();
 	private restoreFocusTo: HTMLElement | undefined;
 	private options: ContextViewOptions | undefined;
-	private menuRegion: { element: Element; rightGap?: number; } | undefined;
+	private menuRegion: { element: Element; rightGap?: number; containInline?: boolean; } | undefined;
 	private pointerShield: HTMLElement | undefined;
 
 	constructor(container: HTMLElement | ShadowRoot) {
@@ -220,14 +222,14 @@ export class ContextView
 		const target = restore === ContextViewFocusRestore.Previous ? DOM.getActiveElement(ownerDocument) : restore;
 		this.restoreFocusTo = DOM.isHTMLElement(target) && target.ownerDocument === ownerDocument ? target : undefined;
 		const regions = menuRegions.get(ownerDocument);
-		// Window policy replaces edge preferences only for button menus. Pointer menus,
-		// submenus and centered panels keep their own positioning.
+		// Window policy replaces edge preferences only for button menus.
 		if (regions && isMenu && isElementAnchor
 			&& options.anchorAxisAlignment !== AnchorAxisAlignment.Horizontal && options.anchorAlignment !== AnchorAlignment.Center) {
 			const element = DOM.closestAcrossShadowRoots(anchor, regions.selector) ?? ownerDocument.documentElement;
 			const right = regions.preferRight;
 			this.menuRegion = {
 				element,
+				containInline: !!regions.containInline && element.matches(regions.containInline),
 				rightGap: right && options.presentation === 'menu' && element.matches(right.selector) ? right.gap : undefined,
 			};
 		}
@@ -236,6 +238,8 @@ export class ContextView
 		const source = isElementAnchor ? anchor : trigger ?? (DOM.isHTMLElement(restore) ? restore : owner);
 		const parent = isMenu && source ? ContextView.getContainingView(source) : undefined;
 		if (parent) {
+			// Submenus are separate popovers, outside the trigger's original DOM region.
+			if (options.horizontalAnchor && parent.menuRegion?.containInline) this.menuRegion = parent.menuRegion;
 			// A child may live beside its owner in the top layer, including point menus.
 			parent.submenus.add(this);
 			this.visibleListeners.add(toDisposable(() => parent.submenus.delete(this)));
@@ -415,9 +419,16 @@ export class ContextView
 			return;
 		}
 		const viewport = getViewport(targetWindow);
+		const region = this.menuRegion?.element.getBoundingClientRect();
+		let available = viewport;
+		if (region && this.menuRegion?.containInline) {
+			const left = Math.max(viewport.left, region.left);
+			const right = Math.min(viewport.left + viewport.width, region.right);
+			if (right > left) available = { ...viewport, left, width: right - left };
+		}
 		const zoom = DOM.getDomNodeZoomLevel(this.element);
 		// Measure after constraining the surface in its own CSS pixels. Client rects already include zoom.
-		this.element.style.setProperty('--ash-context-view-viewport-width', `${viewport.width / zoom}px`);
+		this.element.style.setProperty('--ash-context-view-viewport-width', `${available.width / zoom}px`);
 		this.element.style.setProperty('--ash-context-view-viewport-height', `${viewport.height / zoom}px`);
 		const bounds = this.element.getBoundingClientRect();
 		// The shield covers the viewport. Recompute the button hole when its scroll host moves.
@@ -430,9 +441,18 @@ export class ContextView
 			const bottom = rect.bottom / zoom;
 			this.pointerShield.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px)`;
 		}
-		// Account for the surface inset before viewport fitting so rows can line up.
+		const rightGap = this.menuRegion?.rightGap;
+		const gap = (options.gap ?? rightGap ?? 0) * zoom;
+		const besideRegion = region && rightGap !== undefined && options.anchorAxisAlignment === undefined
+			&& region.right + gap + bounds.width <= available.left + available.width;
+		const horizontal = options.horizontalAnchor?.getBoundingClientRect() ?? anchor;
+		// When neither side fits, open against the trigger row within the parent menu's column.
+		const stacked = this.menuRegion?.containInline && options.horizontalAnchor && options.anchorAxisAlignment === AnchorAxisAlignment.Horizontal
+			&& horizontal.left - gap - bounds.width < available.left
+			&& horizontal.left + horizontal.width + gap + bounds.width > available.left + available.width;
+		// Only side-by-side menus need the surface inset for row alignment.
 		let top = anchor.top;
-		if (options.anchorAxisAlignment === AnchorAxisAlignment.Horizontal) {
+		if (!stacked && options.anchorAxisAlignment === AnchorAxisAlignment.Horizontal) {
 			const { alignBottomTo, alignTopTo } = options;
 			if (alignBottomTo) {
 				const rowBottom = alignBottomTo.getBoundingClientRect().bottom - bounds.top + options.content.scrollTop * zoom;
@@ -441,20 +461,21 @@ export class ContextView
 				top -= alignTopTo.getBoundingClientRect().top - bounds.top + options.content.scrollTop * zoom;
 			}
 		}
-		const region = this.menuRegion?.element.getBoundingClientRect();
-		const rightGap = this.menuRegion?.rightGap;
-		const gap = (options.gap ?? rightGap ?? 0) * zoom;
-		const besideRegion = region && rightGap !== undefined && options.anchorAxisAlignment === undefined
-			&& region.right + gap + bounds.width <= viewport.left + viewport.width;
-		const axis = besideRegion ? AnchorAxisAlignment.Horizontal : options.anchorAxisAlignment;
-		const horizontal = options.horizontalAnchor?.getBoundingClientRect() ?? anchor;
 		const anchorRect = { left: horizontal.left, top, width: besideRegion ? region.right - horizontal.left : horizontal.width, height: anchor.height };
-		const result = layout2d(viewport, bounds, anchorRect, {
-			anchorAlignment: besideRegion ? AnchorAlignment.Left : region ? AnchorAlignment.Auto : options.anchorAlignment,
-			alignmentRegion: region,
-			anchorPosition: besideRegion ? AnchorPosition.Below : options.anchorPosition,
-			anchorAxisAlignment: axis,
-			gap,
+		let axis = options.anchorAxisAlignment;
+		let alignment = region && !options.horizontalAnchor ? AnchorAlignment.Auto : options.anchorAlignment;
+		let preferred = options.anchorPosition;
+		if (stacked) {
+			axis = AnchorAxisAlignment.Vertical;
+			alignment = AnchorAlignment.Left;
+			preferred = AnchorPosition.Above;
+		} else if (besideRegion) {
+			axis = AnchorAxisAlignment.Horizontal;
+			alignment = AnchorAlignment.Left;
+			preferred = AnchorPosition.Below;
+		}
+		const result = layout2d(available, bounds, anchorRect, {
+			anchorAlignment: alignment, alignmentRegion: region, anchorPosition: preferred, anchorAxisAlignment: axis, gap,
 		});
 		const titlebar = getVisibleWCOTitlebarAreaRect(targetWindow);
 		const controls = titlebar && {
