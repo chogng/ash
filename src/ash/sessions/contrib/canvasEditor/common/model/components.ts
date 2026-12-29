@@ -62,11 +62,12 @@ export function resolveCanvasComponents(shapes: readonly CanvasShape[], libraryS
 		const compatible = previous?.kind === source.kind ? previous : undefined;
 		const overrides = compatible?.overrides ?? [];
 		// A discussion belongs to the placed object, independently of its component definition.
-		const { comments: _comments, commentsResolved: _resolved, ...inherited } = source;
+		const { comments: _comments, commentsResolved: _resolved, commentsStartedBy: _startedBy, ...inherited } = source;
 		const result = {
 			...inherited, id: previous?.id ?? generateUuid(),
 			...(compatible?.comments ? { comments: compatible.comments } : {}),
 			...(compatible?.commentsResolved ? { commentsResolved: true } : {}),
+			...(compatible?.commentsStartedBy !== undefined ? { commentsStartedBy: compatible.commentsStartedBy } : {}),
 		} as CanvasShape;
 		Reflect.deleteProperty(result, 'component'); Reflect.deleteProperty(result, 'sourceId'); Reflect.deleteProperty(result, 'overrides');
 		if (root && previous?.kind === 'frame') {

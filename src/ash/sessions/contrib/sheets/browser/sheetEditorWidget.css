@@ -427,27 +427,12 @@
 	display: none;
 }
 
-.ash-sheet-comment-pin {
+.ash-sheet-cell .ash-sheet-comment-pin {
+	--ash-comment-pin-size: 24px;
 	position: absolute;
 	z-index: 2;
 	top: 0;
 	right: 0;
-	width: 16px;
-	height: 16px;
-	padding: 0;
-	border: none;
-	background: transparent;
-	cursor: pointer;
-}
-
-.ash-sheet-comment-pin::before {
-	content: "";
-	position: absolute;
-	top: 0;
-	right: 0;
-	border-top: 7px solid var(--ash-focusBorder);
-	border-left: 7px solid transparent;
-	pointer-events: none;
 }
 
 .ash-sheet-grid.hide-gridlines .ash-sheet-cell {

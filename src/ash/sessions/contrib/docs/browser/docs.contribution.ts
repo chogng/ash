@@ -4,9 +4,6 @@ import { DocsPropertiesViewPane } from './docsPropertiesView.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IDocsService } from '../common/docsService.js';
 import { DocsService } from './docsService.js';
-import { DocsCommentsFocused } from './docsCommentsWidget.js';
-import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
-import { KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { basename, extUri } from '../../../../base/common/resources.js';
@@ -47,15 +44,6 @@ import { createDocsBackupContribution } from './docsBackupContribution.js';
 registerArtifactProperties(DocsPropertiesViewPane);
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);
-
-// Comment controls own their undo history.
-for (const keybinding of [KeyMod.CtrlCmd | KeyCode.KeyZ, KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyZ, KeyMod.CtrlCmd | KeyCode.KeyY]) {
-	KeybindingsRegistry.registerKeybindingPassThrough({
-		keybinding,
-		when: DocsCommentsFocused.isEqualTo(true),
-		priority: KeybindingWeight.WorkbenchContrib + 10,
-	});
-}
 
 DocumentTypes.enableFileEditors();
 

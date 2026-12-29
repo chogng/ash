@@ -1054,10 +1054,10 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	await expect(docs).toContainText('Review the visual direction');
 	const body = docs.locator('.stanza-arkdown-prose');
 	await expect(body).toHaveAttribute('data-arkdown-engine', 'wasm');
-	await expect(docs.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
+	await expect(docs.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0);
 	const header = editor.locator('.ash-artifact-editor-header:visible');
 	const actions = header.getByRole('toolbar', { name: 'Docs actions' });
-	await expect(actions.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
+	await expect(actions.getByRole('button', { name: 'Comment', exact: true })).toBeVisible();
 	await expect(actions.getByRole('button', { name: 'Show Properties' })).toBeVisible();
 	await actions.getByRole('button', { name: 'Artifact menu' }).click();
 	await expect(page.getByRole('menuitem', { name: 'Collaborate', exact: true })).toBeVisible();
@@ -1097,8 +1097,8 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await page.locator('.ash-artifacts-card.docs').click();
 	const toolbar = page.locator('.ash-docs-workspace:visible > .ash-floating-toolbar');
 	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
-	const comments = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comments', exact: true });
-	await expect(toolbar.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
+	const comments = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
+	await expect(toolbar.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0);
 	await expect(comments).toBeVisible();
 	await expect(more).toHaveCount(1);
 	await page.setViewportSize({ width: 600, height: 700 });
@@ -2152,7 +2152,7 @@ test('Sheet filter views sort and copy visible results without editing or reorde
 	await expect(sheet.getByRole('grid', { name: 'Review' })).toHaveAttribute('aria-readonly', 'true');
 	await expect(menu).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toBeHidden();
-	await expect(button('Show all comments')).toBeHidden();
+	await expect(button('Comment')).toBeHidden();
 	await expect(sheet.getByRole('rowheader')).toHaveText(['1', '4', '2']);
 	await expect(cell('C3')).toHaveCount(0);
 	await expect(cell('D4')).toHaveValue('640');
@@ -2176,7 +2176,7 @@ test('Sheet filter views sort and copy visible results without editing or reorde
 	await page.keyboard.press('Escape');
 	await expect(cell('C3')).toBeFocused();
 	await expect(menu).toHaveAttribute('aria-pressed', 'false');
-	await expect(button('Show all comments')).toBeVisible();
+	await expect(button('Comment')).toBeVisible();
 	await expect(cell('C2')).toHaveValue('2400');
 	await expect(cell('C3')).toHaveValue('1200');
 	await expect(cell('C4')).toHaveValue('800');
@@ -4600,6 +4600,221 @@ test('Sheet CSV import preserves existing cells and Ask Ash drafts only the sele
 	await expect(draft).not.toContainText('East');
 });
 
+for (const kind of ['brand', 'whiteboard'] as const) {
+	test(`${kind} can place multiple comments and leave review mode without changing the canvas`, async ({ page }) => {
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.' + kind);
+		const surface = page.locator('.ash-canvas-viewport:visible');
+		const primary = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
+		await primary.click();
+		const pins = page.getByRole('button', { name: /^Comments at/ });
+		for (const x of [100, 200]) {
+			await surface.click({ position: { x, y: 100 } });
+			const input = page.getByRole('textbox', { name: 'Comment text' });
+			await input.fill('Check position ' + x);
+			await input.press('Enter');
+		}
+		await expect(pins).toHaveCount(2);
+		await expect(primary).toHaveAttribute('aria-pressed', 'true');
+		await page.keyboard.press('Escape');
+		await expect(primary).toHaveAttribute('aria-pressed', 'false');
+		await surface.click({ position: { x: 300, y: 100 } });
+		await expect(page.getByRole('textbox', { name: 'Comment text' })).toHaveCount(0);
+	});
+}
+
+test('Data review follows dashboard items, source tables and saved comments', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'Casey'));
+	const open = async () => {
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.data').click();
+	};
+	await open();
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	const primary = header.getByRole('button', { name: 'Comment', exact: true });
+	const options = header.getByRole('button', { name: 'Comment options' });
+	const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
+	const input = panel.getByRole('textbox', { name: 'Comment text' });
+	const card = page.locator('.ash-data-card[data-visual="line"]');
+	const pin = card.getByRole('button', { name: /^Comments at/ });
+	await primary.click();
+	await expect(primary).toHaveAttribute('aria-pressed', 'true');
+	await card.locator('h3').click();
+	await input.fill('Explain the trend');
+	await input.press('Enter');
+	await expect(pin).toBeVisible();
+	await expect(pin).toHaveAttribute('aria-description', 'Casey');
+	const savedBubble = await pin.evaluate(el => getComputedStyle(el, '::before').backgroundImage);
+	expect(savedBubble).toContain('data:image/svg+xml');
+	await options.click();
+	await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Show all comments', 'Hide comment pins']);
+	await page.screenshot({ path: testInfo.outputPath('comment-options.png') });
+	await page.getByRole('menuitem', { name: 'Hide comment pins' }).click();
+	await expect(pin).toBeHidden();
+	await expect(primary).toHaveAttribute('aria-pressed', 'true');
+	await options.click();
+	await page.getByRole('menuitem', { name: 'Show comment pins' }).click();
+	await pin.click();
+	await expect(panel).toContainText('Explain the trend');
+	await input.press('Escape');
+	await primary.click();
+	await expect(primary).toHaveAttribute('aria-pressed', 'false');
+	await header.getByRole('button', { name: 'Source data', exact: true }).click();
+	await primary.click();
+	await page.locator('.ash-data-source-preview td').first().click();
+	await input.fill('Verify the source');
+	await input.press('Enter');
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedDraft('data'))).toContain('Verify the source');
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await open();
+	await expect(pin).toHaveAttribute('aria-description', 'Casey');
+	await expect.poll(() => pin.evaluate(el => getComputedStyle(el, '::before').backgroundImage)).toBe(savedBubble);
+	await options.click();
+	await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+	await expect(primary).toHaveAttribute('aria-pressed', 'true');
+	await expect(panel.getByRole('article')).toHaveCount(2);
+	await expect(panel.locator('.ash-comment-avatar')).toHaveText(['C', 'C']);
+	await expect(panel.locator('.ash-comment-author')).toHaveText(['You', 'You']);
+	await panel.screenshot({ path: testInfo.outputPath('data-comment-list.png') });
+	await panel.getByRole('article').filter({ hasText: 'Verify the source' }).getByRole('button').click();
+	await expect(page.locator('.ash-data-source-preview')).toBeVisible();
+	await expect(panel).toContainText('Verify the source');
+	await expect(primary).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Slides review outlines the current slide and keeps the profile initial in the cursor', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.setViewportSize({ width: 1512, height: 870 });
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'casey'));
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.slides').first().click();
+	const button = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
+	const slide = page.locator('.ash-sessions-design-shapes > svg[data-shape-id]:visible').first();
+	const area = page.locator('.ash-canvas-review-page:visible');
+	await button.click();
+	await expect(button.locator('.ash-icon-shape-comment-filled')).toBeVisible();
+	await expect(area).toHaveCSS('outline-style', 'solid');
+	const checkOutline = async () => {
+		const canvas = (await slide.boundingBox())!;
+		const bounds = (await area.boundingBox())!;
+		for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(bounds[key] - canvas[key])).toBeLessThan(2);
+	};
+	await checkOutline();
+	await page.mouse.move(1300, 450);
+	await page.screenshot({ path: testInfo.outputPath('slides-review.png') });
+	const cursor = await slide.evaluate(async element => {
+		const src = getComputedStyle(element).cursor.match(/^url\("([^"]+)"\)/)?.[1];
+		if (!src) return;
+		const image = new Image();
+		image.src = src;
+		await image.decode();
+		const preview = document.createElement('canvas');
+		preview.width = image.naturalWidth * 2;
+		preview.height = image.naturalHeight * 2;
+		preview.getContext('2d')!.drawImage(image, 0, 0, preview.width, preview.height);
+		const svg = new DOMParser().parseFromString(decodeURIComponent(src.split(',')[1]), 'image/svg+xml');
+		return { text: svg.querySelector('text')?.textContent, png: preview.toDataURL().split(',')[1] };
+	});
+	expect(cursor?.text).toBe('C');
+	await testInfo.attach('comment-cursor', { body: Buffer.from(cursor!.png, 'base64'), contentType: 'image/png' });
+	await slide.click({ position: { x: 30, y: 30 }, force: true });
+	const input = page.getByRole('textbox', { name: 'Comment text' });
+	await input.fill('Check this slide');
+	await input.press('Enter');
+	const pin = page.getByRole('button', { name: /^Shape comments/ }).first();
+	await expect(pin).toHaveAttribute('aria-description', 'casey');
+	const bubble = await pin.evaluate(el => getComputedStyle(el, '::before').backgroundImage);
+	expect(bubble).toContain('data:image/svg+xml');
+	expect(await slide.evaluate(el => getComputedStyle(el).cursor)).toContain(bubble);
+	await page.screenshot({ path: testInfo.outputPath('slides-comment-pin.png') });
+	await pin.hover();
+	await expect(page.getByRole('tooltip')).toContainText('Check this slide');
+	await expect(page.getByRole('tooltip')).toContainText('casey');
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'Zoë'));
+	await expect(pin).toHaveAttribute('aria-description', 'casey');
+	expect(await pin.evaluate(el => getComputedStyle(el, '::before').backgroundImage)).toBe(bubble);
+	await page.setViewportSize({ width: 1380, height: 800 });
+	await expect(checkOutline).toPass({ timeout: 3000 });
+	await page.keyboard.press('Escape');
+	await expect(button).toHaveAttribute('aria-pressed', 'false');
+	await expect(area).toHaveCount(0);
+});
+
+test('Docs review anchors a word and opens its discussion from the shared comments list', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'Casey'));
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	const primary = header.getByRole('button', { name: 'Comment', exact: true });
+	const options = header.getByRole('button', { name: 'Comment options' });
+	const docs = page.locator('.ash-docs-workspace:visible');
+	const body = docs.getByRole('textbox', { name: 'Document body', exact: true });
+	const width = (await body.boundingBox())!.width;
+	await primary.click();
+	await expect(primary.locator('.ash-icon-shape-comment-filled')).toBeVisible();
+	await expect(docs.locator('.ash-comment-review-area')).toHaveCSS('outline-style', 'solid');
+	await docs.getByText('Studio launch brief', { exact: true }).click({ position: { x: 6, y: 12 } });
+	const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
+	const input = panel.getByRole('textbox', { name: 'Comment text' });
+	const composerAvatar = panel.locator('.ash-comment-composer .ash-comment-avatar');
+	await expect(composerAvatar).toHaveText('C');
+	await expect(composerAvatar).toHaveCSS('width', '24px');
+	await expect(composerAvatar).toHaveCSS('height', '24px');
+	await input.fill('A note on the title');
+	await input.press('Enter');
+	const mark = docs.locator('[data-comment-id]').filter({ hasText: 'Studio' });
+	await expect(mark).toHaveClass(/ash-arkdown-comment/);
+	const pin = docs.getByRole('button', { name: 'Comments at Studio', exact: true });
+	await expect(pin).toBeVisible();
+	await expect(pin).toHaveAttribute('aria-description', 'Casey');
+	await pin.click();
+	await expect(panel.locator('article p')).toHaveText('A note on the title');
+	await expect(pin).toHaveAttribute('aria-expanded', 'true');
+	await input.press('Escape');
+	await expect(panel).toBeHidden();
+	await mark.click();
+	await expect(input).toBeFocused();
+	await expect(panel.locator('article p')).toHaveText('A note on the title');
+	await expect(docs.getByRole('complementary', { name: 'Comments' })).toHaveCount(0);
+	expect((await body.boundingBox())!.width).toBe(width);
+	const postedAvatar = panel.locator('article .ash-comment-avatar');
+	await expect(postedAvatar).toHaveText('C');
+	await expect(composerAvatar).toHaveText('C');
+	await expect(panel.locator('.ash-comment-author')).toHaveText('You');
+	const aligned = async () => {
+		const avatar = (await composerAvatar.boundingBox())!;
+		const field = (await input.boundingBox())!;
+		expect(avatar.x).toBe((await postedAvatar.boundingBox())!.x);
+		expect(avatar.y).toBe(field.y);
+		expect(field.x).toBe((await panel.locator('article p').boundingBox())!.x);
+		expect(field.x).toBe((await panel.getByRole('button', { name: 'Ask Ash', exact: true }).boundingBox())!.x);
+	};
+	await aligned();
+	await page.screenshot({ path: testInfo.outputPath('docs-comment-thread.png') });
+	await panel.getByRole('button', { name: 'Edit comment', exact: true }).click();
+	await expect(composerAvatar).toHaveCount(0);
+	await expect(postedAvatar).toBeVisible();
+	await expect(input).toHaveValue('A note on the title');
+	await panel.screenshot({ path: testInfo.outputPath('docs-edit-comment.png') });
+	await input.press('Escape');
+	await options.click();
+	await page.getByRole('menuitem', { name: 'Hide comment pins' }).click();
+	await expect(mark).not.toHaveClass(/ash-arkdown-comment/);
+	await expect(pin).toBeHidden();
+	await options.click();
+	await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+	await page.getByRole('article').filter({ hasText: 'A note on the title' }).getByRole('button', { name: 'Studio', exact: true }).click();
+	await expect(panel.locator('article p')).toHaveText('A note on the title');
+	await expect(input).toBeFocused();
+	await input.fill('Review reply\nAnother line\nMore details\nFinal note');
+	await aligned();
+	await input.press('Enter');
+	await expect(panel).toBeHidden();
+	await expect(primary).toHaveAttribute('aria-pressed', 'true');
+	await body.press('Escape');
+	await expect(primary).toHaveAttribute('aria-pressed', 'false');
+	await expect(docs.locator('.ash-comment-review-area')).toHaveCount(0);
+});
+
 test('Data dashboard filters all visuals, edits fields and persists the layout with the source', { tag: '@artifact-examples' }, async ({ page }) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	const open = async () => {
@@ -5031,9 +5246,9 @@ test('Artifact details share the conversation and dock their views in the editor
 		}).not.toBe('');
 		await card.click();
 		await expect(header.locator('.ash-artifact-title')).toBeHidden();
-		const comments = header.getByRole('toolbar').getByRole('button', { name: /^(Show all comments|Comments)$/u });
-		if (kind === 'data') await expect(comments).toHaveCount(0);
-		else await expect(comments).toBeVisible();
+		const comments = header.getByRole('toolbar').getByRole('button', { name: 'Comment', exact: true });
+		await expect(comments).toBeVisible();
+		await expect(header.getByRole('button', { name: 'Comment options' })).toBeVisible();
 		if (kind === 'slides') {
 			await expect(header.locator('.ash-floating-toolbar')).toHaveCount(0);
 			await expect(header.getByRole('button', { name: 'View', exact: true })).toBeVisible();
@@ -5097,9 +5312,10 @@ test('Artifact details share the conversation and dock their views in the editor
 			await page.getByRole('menuitem', { name: 'Row below', exact: true }).click();
 			await expect(pane.locator('dd').first()).toHaveText('5');
 		} else if (kind === 'motion') {
-			await comments.click();
-			const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
-			await expect(panel.getByRole('button', { name: 'Add comment' })).toBeEnabled();
+			await header.getByRole('button', { name: 'Comment options' }).click();
+			await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+			await expect(page.getByRole('dialog', { name: 'Comments', exact: true })).toBeVisible();
+			await expect(comments).toHaveAttribute('aria-pressed', 'true');
 			await page.keyboard.press('Escape');
 			await expect(comments).toBeFocused();
 			await expect(pane.getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
@@ -5118,6 +5334,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	await expect(conversation).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.brand');
 	await expect(editor.locator('[data-artifact-mode="brand"]:visible')).toBeVisible();
+	await expect(header.getByRole('button', { name: 'Comment options' })).toBeVisible();
 	await showProperties.click();
 	const brandPane = dock.locator('[data-view-id="workbench.sessions.auxiliaryBar.brandProperties.view"]');
 	await expect(brandPane).toBeVisible();
@@ -5499,13 +5716,25 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		await page.keyboard.press('Escape');
 		if (kind === 'design') await canvas.press('f');
 		if (kind === 'sheet') await page.evaluate(() => window.ashSessionsIntegration.setArtifactSheetCell(1, 3, '=C2*3'));
+		if (kind === 'data') {
+			await action('Comment').click();
+			await page.locator('.ash-data-card[data-visual="table"] h3').click();
+			const text = page.getByRole('textbox', { name: 'Comment text' });
+			await text.fill('Private reviewer note');
+			await text.press('Enter');
+			await expect(page.locator('.ash-data-comment-pin')).toBeVisible();
+		}
 		if (kind === 'docs') {
-			await action('Comments').click();
-			const panel = page.getByRole('complementary', { name: 'Comments', exact: true });
-			await panel.getByRole('button', { name: 'New comment', exact: true }).click();
+			await action('Comment options').click();
+			await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+			await page.getByRole('dialog', { name: 'Comments', exact: true }).getByRole('button', { name: 'Add comment' }).click();
+			const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
 			await panel.getByRole('textbox', { name: 'Comment text' }).fill('Private reviewer note');
 			await panel.getByRole('button', { name: 'Post comment' }).click();
-			await expect(panel.locator('.ash-docs-comment-body')).toHaveText('Private reviewer note');
+			await expect(panel).toBeHidden();
+			await action('Comment options').click();
+			await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+			await expect(panel.locator('article p')).toHaveText('Private reviewer note');
 			await panel.getByRole('button', { name: 'Close comments' }).click();
 		}
 		expect(operations).toEqual(['PUT', 'PATCH']);
@@ -5521,7 +5750,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 			expect(uploads[1][0].content).toContain('7200');
 			expect(uploads[1][0].content).not.toContain('=C2*3');
 		}
-		if (kind === 'docs') expect(uploads[1][0].content).not.toMatch(/Private reviewer note|ash-comments/);
+		if (kind === 'docs' || kind === 'data') expect(uploads[1][0].content).not.toMatch(/Private reviewer note|ash-comments/);
 		await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await action('Share').click();

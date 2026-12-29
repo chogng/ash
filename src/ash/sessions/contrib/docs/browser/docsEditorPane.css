@@ -124,6 +124,11 @@
 	min-height: 0;
 }
 
+.ash-docs-comment-pins > .ash-artifact-comment-pin {
+	--ash-comment-pin-size: 30px;
+	inset-inline-end: 2px;
+}
+
 /* Docs uses compact editing controls; canvas workspaces keep their larger tool targets. */
 .ash-docs-workspace > .ash-floating-toolbar {
 	margin: var(--ash-spacing-size160) auto;

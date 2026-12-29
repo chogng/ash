@@ -131,6 +131,7 @@ export class CanvasEditorWidget extends Disposable {
 			setMode: mode => this.setMode(mode),
 			revealShape: id => this.revealShape(id),
 			comment: (id, anchor) => this.comments.open(id, anchor),
+			createCommentPin: (parent, open) => this.comments.view.createPin(parent, open),
 			setTool: tool => this.setTool(tool),
 			editText: (id, returnTo) => this.text.edit(id, returnTo),
 			ensureVisible: bounds => this.ensureVisible(bounds),
@@ -522,6 +523,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public setTool(tool: CanvasTool): void {
+		this.comments.view.setReviewing(false);
 		if (this.workingCopy.isPageBased && (tool === CanvasTool.Hand || tool === CanvasTool.Pen)) { return; }
 		if (this.workingCopy.isBusy || this.interaction === 'none') { return; }
 		this.text.finish();
@@ -532,6 +534,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public setMode(mode: CanvasEditorMode): void {
+		this.comments.view.setReviewing(false);
 		if (this.workingCopy.isPageBased && mode !== CanvasEditorMode.Design) return;
 		if (mode !== CanvasEditorMode.Design && mode !== CanvasEditorMode.Draw && !this.contributions.byMode.has(mode)) return;
 		this.cancelGesture();
@@ -772,9 +775,13 @@ export class CanvasEditorWidget extends Disposable {
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties, this.pageView?.pages.selectedFrame);
 		const canComment = this.visible && this.interaction !== 'none' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
-		this.comments.update(canComment && this.tool === CanvasTool.Select ? entries : [], canComment);
+		this.comments.update(canComment && (this.tool === CanvasTool.Select || this.comments.view.isReviewing) ? entries : [], canComment);
 		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes, entries);
 		this.viewChange.fire();
+	}
+
+	public hitTest(point: CanvasPoint): CanvasShape | undefined {
+		return hitTestCanvasShapes(this.activeContribution?.getScene?.().shapes ?? this.visibleShapes, point);
 	}
 
 	private handleContextMenu(event: MouseEvent): void {
@@ -783,8 +790,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.cancelGesture();
 		const bounds = this.canvas.domNode.getBoundingClientRect();
 		const point = this.camera.toWorld({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
-		const shapes = this.activeContribution?.getScene?.().shapes ?? this.visibleShapes;
-		const hit = hitTestCanvasShapes(shapes, point);
+		const hit = this.hitTest(point);
 		const shape = hit?.id === this.pageView?.pages.selectedId ? undefined : hit;
 		// An empty page has its own commands. On an infinite canvas keep the multi-selection.
 		if (!this.workingCopy.isBusy && (shape ? !this.selection.ids.has(shape.id) : this.pageView && this.selection.ids.size)) {

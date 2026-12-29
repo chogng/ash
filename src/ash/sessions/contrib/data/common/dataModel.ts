@@ -1,7 +1,9 @@
+import { localize } from '../../../../nls.js';
+import type { ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { toCsv } from '../../../common/delimitedText.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { automaticLayout, withoutSourceItems, type DataContent } from './dataDocument.js';
+import { automaticLayout, hasDataTarget, withoutSourceItems, type DataContent } from './dataDocument.js';
 import { executeQuery, profile, type DataFilter, type DataProfile, type DataQuery, type DataWidget, type QueryResult } from './dataQuery.js';
 import { type DataSet, type DataSource, type SourceInput } from './dataSources.js';
 
@@ -26,7 +28,7 @@ export class DataModel {
 	public exportText(): string { return toCsv(this.rows); }
 	public serializeContent() { return { data: this.content }; }
 	public get isBlank(): boolean {
-		return this.datasets.length === 1 && !this.current.source && !this.dashboard.controls.length
+		return !Object.keys(this.content.comments ?? {}).length && this.datasets.length === 1 && !this.current.source && !this.dashboard.controls.length
 			&& !this.dashboard.widgets.length && !this.content.queries.length
 			&& this.rows.length === 1 && this.columnCount === 1 && this.rows[0][0] === '';
 	}
@@ -63,7 +65,23 @@ export class DataModel {
 		return value;
 	}
 
+	public setComment(id: string, thread: ResourceCommentThread | undefined): void {
+		if (!hasDataTarget(id, new Set(this.dashboard.widgets.map(item => item.id)), new Set(this.datasets.map(item => item.id)))) {
+			throw new Error(localize('comments.unavailable', 'The comment target is no longer available.'));
+		}
+		const comments = { ...this.document.comments };
+		if (thread) comments[id] = thread;
+		else delete comments[id];
+		this.restore({ ...this.document, comments });
+	}
+
 	public restore(content: DataContent): void {
+		if (content.comments) {
+			const widgets = new Set(content.dashboard.widgets.map(item => item.id));
+			const sources = new Set(content.sources.map(item => item.id));
+			const entries = Object.entries(content.comments).filter(([id]) => hasDataTarget(id, widgets, sources));
+			content = { ...content, comments: entries.length ? Object.fromEntries(entries) : undefined };
+		}
 		this.document = content;
 		if (!this.dashboard.widgets.some(item => item.id === this.selectedWidgetId)) this.selectedWidgetId = undefined;
 		this.changed();

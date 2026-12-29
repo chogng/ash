@@ -432,6 +432,7 @@ test('Motion scrubs, retimes and moves scenes with the pointer and returns from 
 });
 
 test('Motion adds a scene to a chat draft, accepts a comment and cancels an export without a partial file', async ({ page }, testInfo) => {
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'Casey'));
 	const player = await openCityFilm(page);
 	await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 	await player.locator('.ash-motion-shot').nth(1).click();
@@ -441,10 +442,16 @@ test('Motion adds a scene to a chat draft, accepts a comment and cancels an expo
 	const comment = page.getByRole('textbox', { name: 'Comment text' });
 	await comment.fill('Check the Q3 number');
 	await page.getByRole('button', { name: 'Post comment' }).click();
-	await page.getByRole('button', { name: 'Show all comments', exact: true }).click();
+	await expect(page.locator('.ash-motion-comment-pin:visible')).toHaveAttribute('aria-description', 'Casey');
+	await page.getByRole('button', { name: 'Comment options', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Show all comments', exact: true }).click();
 	await expect(page.getByText('Check the Q3 number', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('motion-comment.png') });
 	await page.keyboard.press('Escape');
+	await player.locator('.ash-motion-stage').click();
+	await expect(page.getByRole('dialog', { name: 'Comments' })).toContainText('Check the Q3 number');
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Comment', exact: true }).click();
 	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('gif'));
 	await player.getByRole('button', { name: 'Export motion' }).click();
 	await page.getByRole('menuitem', { name: 'Export animated GIF', exact: true }).click();

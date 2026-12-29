@@ -7,7 +7,7 @@ import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/c
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { artifactCommentsMenu, artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
+import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -130,10 +130,7 @@ export class DocsToolbar extends Disposable {
 		register('image', localize2({ bundle: 'ash.docs', key: 'insertImage' }, 'Insert image'), Lxicon.imageSimple, floating('navigation_1', 2), owner => owner.insertImage());
 		register('checklist', localize2({ bundle: 'ash.docs', key: 'checklist' }, 'Checklist'), checklistIcon, floating('navigation_1', 3), (_, widget) => widget.setListKind('task'));
 		register('dropdown', localize2({ bundle: 'ash.docs', key: 'insertDropdown' }, 'Insert dropdown'), Lxicon.dropdown, floating('navigation_1', 4), owner => owner.insertDropdown());
-		register('comments', localize2({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), Lxicon.shapeComment, [
-			{ ...artifactCommentsMenu, when: docs },
-			{ id: Menus.ArtifactContext, when: docs },
-		], owner => owner.showComments(), available.isEqualTo(true));
+		register('comments', localize2({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), Lxicon.shapeComment, { id: Menus.ArtifactContext, when: docs }, owner => owner.showComments(), available.isEqualTo(true));
 		register('askAsh', localize2({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), undefined, floating('navigation_1', 6), owner => owner.askAsh(), ask.isEqualTo(true));
 		register('bulletedList', localize2({ bundle: 'ash.docs', key: 'bulletedList' }, 'Bulleted list'), Lxicon.listUnordered, floating('more_1', 1),
 			(_, widget) => widget.setListKind('bullet'), editable, list.isEqualTo('bullet'));

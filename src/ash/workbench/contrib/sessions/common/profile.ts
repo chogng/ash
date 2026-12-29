@@ -46,6 +46,10 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).updateConfiguratio
 	}],
 });
 
+export function profileInitial(name: string): string | undefined {
+	return new Intl.Segmenter().segment(name.trim()).containing(0)?.segment.toLocaleUpperCase();
+}
+
 export function observeGreetingName(configuration: IConfigurationService) {
 	const fullName = observableConfigValue(ProfileConfiguration.fullName, '', configuration);
 	const preferredName = observableConfigValue(ProfileConfiguration.preferredName, '', configuration);

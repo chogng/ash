@@ -1,3 +1,6 @@
+import { localize } from '../../../../nls.js';
+import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
+import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import { dataShareSource } from './dataShare.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
@@ -124,6 +127,7 @@ class DataSourceMenu extends ToolBarMenu {
 
 export class DataEditorWidget extends Disposable {
 	readonly shareSource;
+	readonly comments: ArtifactComments;
 	public readonly domNode: HTMLElement;
 	private refreshing = false;
 	private readonly dashboard: HTMLElement;
@@ -179,7 +183,23 @@ export class DataEditorWidget extends Disposable {
 			contextMenuProvider: this.dropdown,
 		} satisfies IFloatingToolbarOptions));
 		this.domNode.append(this.dashboard, this.toolbar.element);
+		this.comments = this._register(new ArtifactComments(this.domNode, {
+			title: () => this.domNode.getAttribute('aria-label') ?? '',
+			surface: () => this.preview.value?.domNode ?? this.dashboard,
+			commentAt: event => {
+				const card = event ? (event.target as Element).closest<HTMLElement>('[data-widget-id]') : this.dashboard.querySelector<HTMLElement>('.ash-data-card.selected');
+				const id = this.preview.value ? 'source:' + source.current.id : card ? 'widget:' + card.dataset.widgetId : 'dashboard';
+				this.comments.open(this.commentTarget(id), card ?? this.preview.value?.domNode ?? this.comments.element);
+			},
+			list: () => Object.keys(source.content.comments ?? {}).map(id => this.commentTarget(id)),
+			reveal: target => this.revealComment(target.id),
+			write: (target, thread) => source.setComment(target.id, thread),
+			togglePins: visible => this.domNode.classList.toggle('hide-comment-pins', !visible),
+			focus: () => this.focus(),
+		}, instantiation));
+		this.comments.bindToolbar(editorToolbar);
 		this._register(addDisposableListener(this.domNode, 'paste', event => {
+			if (this.comments.contains(event.target as Node)) return;
 			const text = event.clipboardData?.getData('text/plain');
 			if (!this.preview.value && text) {
 				event.preventDefault();
@@ -188,12 +208,44 @@ export class DataEditorWidget extends Disposable {
 		}));
 		this._register(autorun(reader => {
 			source.version.read(reader);
+			this.comments.hide();
 			this.updateEditorToolbar();
 			this.menu.hide();
 			this.toolbar.actions.hideDropdown();
 			this.pages.clear();
 			if (!this.preview.value) this.render();
 		}));
+	}
+
+	private commentTarget(id: string): CommentTarget {
+		const widget = id.startsWith('widget:') && this.source.dashboard.widgets.find(item => item.id === id.slice(7));
+		const source = id.startsWith('source:') && this.source.datasets.find(item => item.id === id.slice(7));
+		const label = widget ? visualTitle(this.source, widget) : source ? labels.source + ' · ' + (source.source?.name ?? labels.manual) : labels.dashboard;
+		return { id, label, thread: this.source.content.comments?.[id] };
+	}
+
+	private revealComment(id: string): HTMLElement | undefined {
+		if (id.startsWith('source:')) {
+			if (this.source.current.id !== id.slice(7)) this.source.selectSource(id.slice(7));
+			this.switchTo('source');
+			return this.preview.value?.domNode;
+		}
+		this.switchTo('dashboard');
+		const index = this.source.dashboard.widgets.findIndex(item => 'widget:' + item.id === id);
+		if (index < 0) { this.dashboard.scrollTop = 0; return undefined; }
+		this.select(index);
+		const card = this.dashboard.querySelector<HTMLElement>('.ash-data-card.selected');
+		card?.scrollIntoView({ block: 'nearest' });
+		return card ?? undefined;
+	}
+
+	private renderCommentPin(parent: HTMLElement, id: string, lifetime = this.content): void {
+		const thread = this.source.content.comments?.[id];
+		if (!thread || thread.resolved) return;
+		const target = this.commentTarget(id);
+		const pin = lifetime.add(this.comments.createPin(parent, anchor => this.comments.open(target, anchor)));
+		pin.element.classList.add('ash-data-comment-pin');
+		pin.update(id, localize('comments.at', 'Comments at {0}', target.label), thread);
 	}
 
 	private updateEditorToolbar(): void {
@@ -296,18 +348,21 @@ export class DataEditorWidget extends Disposable {
 	private switchTo(view: View): void {
 		if ((view === 'source') === !!this.preview.value) return;
 		this.hideMenus();
+		this.comments.hide();
 		this.dashboard.hidden = view === 'source';
 		if (view === 'source') {
 			this.source.selectedWidgetId = undefined;
 			this.toolbar.element.style.display = 'none';
 			this.content.clear();
 			this.dashboard.replaceChildren();
-			const preview = this.preview.value = new DataSourcePreview(this.doc, this.source);
+			const preview = this.preview.value = new DataSourcePreview(this.doc, this.source,
+				(header, lifetime) => this.renderCommentPin(header, 'source:' + this.source.current.id, lifetime));
 			this.domNode.append(preview.domNode);
 		} else {
 			this.preview.clear();
 			this.render();
 		}
+		this.comments.layout();
 		this.updateEditorToolbar();
 	}
 
@@ -430,6 +485,7 @@ export class DataEditorWidget extends Disposable {
 			welcome.append(h(doc, 'h2', {}, labels.empty), h(doc, 'p', {}, labels.hint), buttons);
 			this.content.add(new Button(buttons, { ...defaultButtonStyles, presentation: 'primary', label: labels.import, icon: Lxicon.folderOpened, onClick: () => void this.importData('file') }));
 			this.content.add(new Button(buttons, { ...defaultButtonStyles, presentation: 'secondary', label: labels.paste, icon: Lxicon.paste, onClick: () => void this.importData('clipboard') }));
+			this.renderCommentPin(welcome, 'dashboard');
 			dashboard.append(welcome);
 			return;
 		}
@@ -438,6 +494,7 @@ export class DataEditorWidget extends Disposable {
 		const filter = analysis.filters.length > 0;
 		const summary = h(doc, 'div', { className: 'ash-data-summary' });
 		summary.append(h(doc, 'span', {}, filter ? labels.filtered + '  ' + analysis.filtered.length + ' / ' + analysis.records.length : labels.dashboard));
+		this.renderCommentPin(summary, 'dashboard');
 		const filterButton = this.content.add(new Button(summary, {
 			...defaultButtonStyles, presentation: filter ? 'secondary' : 'quiet', icon: Lxicon.listFilter,
 			label: filterLabel(analysis),
@@ -469,6 +526,7 @@ export class DataEditorWidget extends Disposable {
 					this.select(index);
 					if (this.visuals) this.openMenu(owner, this.visuals.menu, event);
 				};
+				this.renderCommentPin(heading, 'widget:' + item.id);
 				const edit = this.content.add(new Button(heading, {
 					...defaultButtonStyles, label: labels.edit, title: labels.edit, icon: Lxicon.ellipsisLarge, iconOnly: true, presentation: 'quiet',
 					onClick: () => show(edit.element),

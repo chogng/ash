@@ -47,7 +47,10 @@ test('Named ranges reject ambiguous names, oversized references, stale edits and
 
 test('Cell threads persist with the workbook, follow shifted cells and leave plain CSV unchanged', () => {
 	const book = new WorkbookModel('comments', 'sheet', [['one'], ['two']], undefined, () => { });
-	const thread = { messages: [{ id: 'c1249df2-4be1-4a27-b301-ec0f671ea5ce', body: 'Check', createdAt: 123 }] };
+	const thread = {
+		startedBy: { authorId: 'ebabc29f-4355-40d3-80ee-444552f52f94', authorName: 'Casey' },
+		messages: [{ id: 'c1249df2-4be1-4a27-b301-ec0f671ea5ce', body: 'Check', createdAt: 123, authorId: '93a3577e-a3a5-47c9-8a0c-45b61935d1bc', authorName: 'Zoë' }],
+	};
 	book.setComments({ A2: thread });
 	assert.equal(isWorkbook(book.content), true);
 	assert.equal(book.exportText().includes('Check'), false);

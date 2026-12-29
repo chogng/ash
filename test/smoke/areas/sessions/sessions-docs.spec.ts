@@ -23,25 +23,25 @@ test('Docs comment focus keeps the outer window layout fixed', { tag: ['@electro
 		}, true);
 	});
 	await docs.getByRole('toolbar', { name: 'Selection formatting', exact: true }).getByRole('button', { name: 'Add comment', exact: true }).click();
-	const comments = docs.getByRole('complementary', { name: 'Comments', exact: true });
-	const popup = docs.getByRole('dialog', { name: 'Add comment', exact: true });
-	const floatingInput = popup.getByRole('textbox', { name: 'Comment text', exact: true });
-	await expect(floatingInput).toBeFocused();
-	await expect(comments).toBeHidden();
+	const popup = page.getByRole('dialog', { name: 'Comments', exact: true });
+	const input = popup.getByRole('textbox', { name: 'Comment text', exact: true });
+	await expect(input).toBeFocused();
+	await expect(docs.getByRole('complementary', { name: 'Comments', exact: true })).toHaveCount(0);
 	expect(await docs.boundingBox()).toEqual(before);
 	await page.screenshot({ path: testInfo.outputPath('docs-floating-comment.png') });
-	await floatingInput.fill('Review layout');
-	await floatingInput.press('Enter');
+	await input.fill('Review layout');
+	await input.press('Enter');
 	await expect(popup).toBeHidden();
-	const input = comments.getByRole('textbox', { name: 'Comment text', exact: true });
-	await expect(comments.locator('.ash-docs-comment-body')).toHaveText('Review layout');
+	const mark = body.locator('[data-comment-id]').first();
+	await mark.click();
+	await expect(popup.locator('article p')).toHaveText('Review layout');
 	await input.fill('Unsent reply');
 	await input.press('Escape');
-	await expect(comments).toBeHidden();
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comments', exact: true }).click();
+	await expect(popup).toBeHidden();
+	await mark.click();
 	await expect(input).toHaveValue('Unsent reply');
-	await comments.getByRole('button', { name: 'Resolve thread', exact: true }).click();
-	await expect(comments.getByRole('button', { name: 'New comment', exact: true })).toBeFocused();
+	await popup.getByRole('button', { name: 'Resolve thread', exact: true }).click();
+	await expect(body).toBeFocused();
 	expect(await docs.boundingBox()).toEqual(before);
 	expect(await page.locator('.ash-grid, .ash-workbench-editor').evaluateAll(elements =>
 		elements.filter(element => element.scrollLeft || element.scrollTop).map(element => [element.className, element.scrollLeft, element.scrollTop]),
@@ -49,7 +49,7 @@ test('Docs comment focus keeps the outer window layout fixed', { tag: ['@electro
 	expect(await page.evaluate(() => (window as unknown as { layoutScrollShifts: number[][]; }).layoutScrollShifts)).toEqual([]);
 });
 
-test('Docs opens the selection comment composer in Simplified Chinese', { tag: ['@electron-ui'] }, async ({ target, workbench, restartWorkbench }) => {
+test('Docs opens the selection comment composer in Simplified Chinese', { tag: ['@electron-ui'] }, async ({ target, workbench, restartWorkbench }, testInfo) => {
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
 	await language.fill('简体中文');
@@ -63,12 +63,20 @@ test('Docs opens the selection comment composer in Simplified Chinese', { tag: [
 	await page.keyboard.insertText('文档选区');
 	await body.press('ControlOrMeta+a');
 	await doc.getByRole('toolbar', { name: '选区格式', exact: true }).getByRole('button', { name: '添加评论', exact: true }).click();
-	const popup = doc.getByRole('dialog', { name: '添加评论', exact: true });
+	const popup = page.getByRole('dialog', { name: '评论', exact: true });
 	const input = popup.getByRole('textbox', { name: '评论内容', exact: true });
 	await expect(input).toBeFocused();
 	await expect(input).toHaveAttribute('placeholder', '撰写评论…');
 	await input.press('Escape');
 	await expect(body).toBeFocused();
+	await body.press('ControlOrMeta+Alt+m');
+	await input.fill('Review layout');
+	await input.press('Enter');
+	await body.locator('[data-comment-id]').first().click();
+	await expect(popup.locator('article .ash-comment-avatar')).toBeVisible();
+	await expect(popup.locator('.ash-comment-composer .ash-comment-avatar')).toBeVisible();
+	await expect(popup.locator('.ash-comment-author')).toBeVisible();
+	await popup.screenshot({ path: testInfo.outputPath('docs-comment-zh-CN.png') });
 });
 
 for (const locale of ['en', 'zh-CN'] as const) {

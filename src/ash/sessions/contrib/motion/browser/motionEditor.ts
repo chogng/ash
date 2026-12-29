@@ -9,6 +9,7 @@ import { MutableDisposable, toDisposable } from '../../../../base/common/lifecyc
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import { defaultButtonStyles, defaultProgressBarStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/editorFooterControl.js';
 import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
@@ -17,7 +18,7 @@ import type { CanvasEditorContributionContext } from '../../canvasEditor/browser
 import { CanvasMediaPreview, type CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { getCanvasRenderBounds } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
-import { flattenCanvasShapes, minSceneDuration } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes, minSceneDuration, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
 import { isMotionFrame, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
 import { MotionCommands, sceneLabel } from '../common/motionCommands.js';
 import { DesignMotionWidget } from './designMotionWidget.js';
@@ -34,6 +35,7 @@ import { createMotionTemplate } from '../common/motionTemplates.js';
 export class MotionEditor extends DesignMotionWidget {
 	readonly overlay: HTMLElement;
 	private readonly stage: HTMLElement;
+	private commentPin?: ArtifactCommentPin;
 	private readonly stageContent: HTMLElement;
 	private readonly panel: MotionInspector;
 	private readonly filmstrip: MotionStrip;
@@ -78,7 +80,7 @@ export class MotionEditor extends DesignMotionWidget {
 		this.preview.hidden = true;
 		this.stage.append(this.preview);
 		this._register(addDisposableListener(this.stage, 'click', event => {
-			if ((event.target as Element).closest('.ash-motion-starter')) return;
+			if ((event.target as Element).closest('.ash-motion-starter, .ash-motion-comment-pin')) return;
 			this.stage.focus();
 			this.togglePlay();
 		}));
@@ -158,6 +160,9 @@ export class MotionEditor extends DesignMotionWidget {
 		if (!this.active || this.editing) return undefined;
 		return {
 			id: this.current?.frame.id,
+			surface: this.stage,
+			reviewArea: this.renderer.value?.element,
+			pause: () => this.pause(),
 			insertionPoint: (event?: DragEvent) => {
 				const frame = this.current?.frame;
 				if (!frame || frame.locked || frame.instance || frame.component?.kind === 'set' || !this.canEdit(frame)) return undefined;
@@ -227,6 +232,7 @@ export class MotionEditor extends DesignMotionWidget {
 		this.lastShot = undefined;
 		this.renderer.clear();
 		this.stageContent.replaceChildren();
+		if (this.commentPin) this.commentPin.hidden = true;
 		this.overlay.classList.toggle('empty', !this.film.duration);
 		if (!this.film.duration) {
 			this.panel.hide();
@@ -278,6 +284,18 @@ export class MotionEditor extends DesignMotionWidget {
 		}
 		if (this.lastShot !== shot) {
 			this.lastShot = shot;
+			const thread = shapeCommentThread(shot.frame);
+			if (thread && !thread.resolved) {
+				if (!this.commentPin) {
+					this.commentPin = this._register(this.context.createCommentPin(this.stage, anchor => {
+						this.pause();
+						if (this.current) this.context.comment(this.current.frame.id, anchor);
+					}));
+					this.commentPin.element.classList.add('ash-motion-comment-pin');
+				}
+				this.commentPin.update(shot.frame.id, localize('sessions.motion.comment', 'Comment on scene'), thread);
+				this.commentPin.hidden = false;
+			} else if (this.commentPin) this.commentPin.hidden = true;
 			this.stage.setAttribute('aria-label', localize('sessions.motion.stageLabel', 'Preview, {0}', shot.frame.name || sceneLabel(shot.index)));
 			this.panel.update(shot, this.film);
 		}

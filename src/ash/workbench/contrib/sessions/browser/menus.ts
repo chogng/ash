@@ -37,6 +37,7 @@ export const Menus = {
 	NewSessionChatInputToolbar: new MenuId('NewSessionChatInputToolbar'),
 	/** Fixed editor actions below the artifact tabs. */
 	ArtifactEditorToolbar: new MenuId('ArtifactEditorToolbar'),
+	ArtifactCommentOptions: new MenuId('sessions.artifacts.commentOptions'),
 	/** Editing tools floating over the artifact content. */
 	ArtifactFloatingToolbar: new MenuId('ArtifactFloatingToolbar'),
 	ArtifactContext: new MenuId('ArtifactContext'),

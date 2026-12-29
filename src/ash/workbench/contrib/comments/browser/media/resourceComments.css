@@ -38,6 +38,9 @@
 }
 
 .ash-resource-comments {
+	--ash-comment-indent: calc(
+		var(--ash-spacing-size240) + var(--ash-spacing-size80)
+	);
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -57,6 +60,10 @@
 	}
 
 	.ash-comment-location {
+		display: -webkit-box;
+		-webkit-line-clamp: 3;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
 		color: var(--ash-muted-foreground);
 		overflow-wrap: anywhere;
 	}
@@ -72,6 +79,20 @@
 		}
 	}
 
+	.ash-comment-composer:not([hidden]) {
+		display: grid;
+		grid-template-columns: var(--ash-comment-indent) minmax(0, 1fr);
+		align-items: start;
+
+		> .ash-input-box {
+			grid-column: 2;
+		}
+
+		+ .ash-comment-actions {
+			padding-inline-start: var(--ash-comment-indent);
+		}
+	}
+
 	.ash-resource-comment-list {
 		max-height: min(320px, 38vh);
 		overflow: auto;
@@ -83,7 +104,64 @@
 		padding-block: var(--ash-spacing-size60);
 	}
 
+	article > .ash-button {
+		max-width: 100%;
+	}
+
+	article header {
+		flex-wrap: wrap;
+		gap: var(--ash-spacing-size40);
+	}
+
+	.ash-comment-avatar {
+		inline-size: var(--ash-spacing-size240);
+		block-size: var(--ash-spacing-size240);
+		margin-inline-end: var(--ash-spacing-size40);
+		font-size: var(--ash-fontSize-label2);
+	}
+
+	.ash-comment-byline {
+		display: flex;
+		align-items: baseline;
+		flex: 1;
+		min-width: 0;
+		flex-wrap: wrap;
+		column-gap: var(--ash-spacing-size80);
+
+		time {
+			flex: none;
+			max-width: 100%;
+			overflow-wrap: anywhere;
+		}
+	}
+
+	.ash-comment-author {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-weight: var(--ash-fontWeight-medium);
+	}
+
+	.ash-comment-preview-author {
+		color: var(--ash-muted-foreground);
+	}
+
+	article:has(.ash-comment-avatar) {
+		padding-block: var(--ash-spacing-size80);
+		padding-inline-start: var(--ash-comment-indent);
+
+		header {
+			margin-inline-start: calc(-1 * var(--ash-comment-indent));
+		}
+
+		> .ash-button {
+			margin-block-start: var(--ash-spacing-size40);
+		}
+	}
+
 	time {
+		flex: 1;
 		color: var(--ash-muted-foreground);
 		font-size: var(--ash-fontSize-label2);
 	}

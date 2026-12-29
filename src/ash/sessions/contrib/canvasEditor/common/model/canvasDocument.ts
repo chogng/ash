@@ -12,13 +12,14 @@ import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { canvasPropertyTypes, canvasStyleFields, freezeCanvasResources, parseCanvasResources, parseCanvasResourceProperties, resourceShapeKeys, validateCanvasShapeResources, getCanvasLibraryShapes, type CanvasBindableProperty, type CanvasBindings, type CanvasResources, type CanvasStyleKind, type CanvasLayoutGuide } from './canvasResources.js';
 import { parseInteractionProperties, interactionFrames, interactionScrollScope, flattenInteractionActions, validateInteractionExpressions, type CanvasInteraction } from './canvasInteractions.js';
 import type { CanvasFrame, CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
-import { isCommentList, isCommentThread, type ResourceComment, type ResourceCommentThread } from '../../../../../platform/comments/common/comments.js';
+import { isCommentAuthor, isCommentList, isCommentThread, type CommentAuthor, type ResourceComment, type ResourceCommentThread } from '../../../../../platform/comments/common/comments.js';
 
 /** Geometry is in design pixels, independent of zoom and the display's pixel ratio. */
 export interface CanvasShapeGeometry extends CanvasFrame {
 	readonly id: string;
 	readonly comments?: readonly ResourceComment[];
 	readonly commentsResolved?: true;
+	readonly commentsStartedBy?: CommentAuthor | null;
 	readonly fill: string;
 	readonly fills?: readonly CanvasPaint[];
 	readonly blendMode?: CanvasBlendMode | 'pass-through';
@@ -229,6 +230,10 @@ export interface CanvasAsset {
 }
 
 /** The immutable tree owns live content; the file codec writes an indexed object table. */
+export function shapeCommentThread(shape: CanvasShape): ResourceCommentThread | undefined {
+	return shape.comments?.length ? { messages: shape.comments, resolved: shape.commentsResolved, startedBy: shape.commentsStartedBy } : undefined;
+}
+
 export interface CanvasCommentPin {
 	readonly id: string;
 	readonly point: CanvasPoint;
@@ -256,6 +261,7 @@ export interface CanvasDocument {
 
 function freezeShape(shape: CanvasShape): CanvasShape {
 	if (shape.comments) { shape = { ...shape, comments: freezeCanvasResources(shape.comments) }; }
+	if (shape.commentsStartedBy) shape = { ...shape, commentsStartedBy: Object.freeze({ ...shape.commentsStartedBy }) };
 	if (shape.fills) { shape = { ...shape, fills: freezeCanvasResources(shape.fills) }; }
 	if (shape.kind === 'text') { shape = { ...shape }; for (const key of canvasTextKeys) { if (shape[key] === undefined) { Reflect.deleteProperty(shape, key); } } for (const key of ['textRuns', 'fontFeatures', 'fontVariations'] as const) { if (shape[key]) { shape = { ...shape, [key]: freezeCanvasResources(shape[key]) }; } } }
 	if (shape.interactions) { shape = { ...shape, interactions: freezeCanvasResources(shape.interactions) }; }
@@ -529,11 +535,17 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 		default: throw new TypeError(localize('sessions.design.invalidShapeKind', 'Invalid design shape kind'));
 	}
 	if (value.comments !== undefined) {
-		if (!isCommentList(value.comments) || value.commentsResolved !== undefined && (value.commentsResolved !== true || !value.comments.length)) {
+		if (!isCommentList(value.comments)
+			|| value.commentsStartedBy !== undefined && value.commentsStartedBy !== null && !isCommentAuthor(value.commentsStartedBy)
+			|| value.commentsResolved !== undefined && (value.commentsResolved !== true || !value.comments.length)) {
 			throw new TypeError(localize('sessions.design.invalidShapeProperty', 'Invalid design shape property'));
 		}
-		keys.push('comments', 'commentsResolved');
-		shape = { ...shape, comments: value.comments.map(({ id, body, createdAt }) => ({ id, body, createdAt })), ...(value.commentsResolved ? { commentsResolved: true } : {}) };
+		keys.push('comments', 'commentsResolved', 'commentsStartedBy');
+		shape = {
+			...shape, comments: value.comments.map(message => ({ ...message })),
+			...(value.commentsStartedBy !== undefined ? { commentsStartedBy: value.commentsStartedBy } : {}),
+			...(value.commentsResolved ? { commentsResolved: true } : {}),
+		};
 	}
 	if (Object.keys(value).some(key => !keys.includes(key))) { throw new TypeError(localize('sessions.design.invalidShapeProperty', 'Invalid design shape property')); }
 	return shape;

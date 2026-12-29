@@ -146,21 +146,25 @@ test('Slides shape comments follow their object through save, reload and undo wi
 	const page = commands.addFrame({ x: 320, y: 240 });
 	const id = commands.addShape('rectangle', { x: 200, y: 180 });
 	const shape = () => flattenCanvasShapes(model.value.shapes).find(item => item.id === id)!;
-	const message = { id: generateUuid(), body: 'Move this to the left.', createdAt: Date.now() };
-	commands.updateShape({ ...shape(), comments: [message] });
+	const message = { id: generateUuid(), authorId: generateUuid(), authorName: 'Casey', body: 'Move this to the left.', createdAt: Date.now() };
+	const starter = { authorId: generateUuid(), authorName: 'Robin' };
+	commands.updateShape({ ...shape(), comments: [message], commentsStartedBy: starter });
 	commands.updateGeometry(shape(), 'x', 30);
 	const saved = serializeCanvasDocument(model.value);
 	model.replace(parseCanvasDocument(saved));
 	assert.deepEqual(shape().comments, [message]);
+	assert.deepEqual(shape().commentsStartedBy, starter);
 	assert.equal(shape().x, 30);
 	assert.equal(Object.isFrozen(shape().comments![0]), true);
 	commands.duplicate(new Set([page]));
 	assert.equal(flattenCanvasShapes(model.value.shapes).filter(s => s.comments?.length).length, 1);
+	assert.equal(flattenCanvasShapes(model.value.shapes).filter(s => s.commentsStartedBy).length, 1);
 	commands.removeShapes(new Set([id]));
 	assert.equal(shape(), undefined);
 	model.undo();
 	assert.deepEqual(shape().comments, [message]);
-	for (const invalid of [null, [{ ...message, body: '  ' }], [message, message], [{ ...message, createdAt: 'yesterday' }]]) {
+	assert.deepEqual(shape().commentsStartedBy, starter);
+	for (const invalid of [null, [{ ...message, body: '  ' }], [message, message], [{ ...message, createdAt: 'yesterday' }], [{ ...message, authorId: 'invalid' }], [{ ...message, authorName: ' ' }], [{ ...message, authorId: undefined }]]) {
 		const file = JSON.parse(saved);
 		file.artifacts[model.value.artifactId].objects[id].comments = invalid;
 		assert.throws(() => parseCanvasDocument(JSON.stringify(file)), TypeError);

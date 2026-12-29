@@ -1,4 +1,5 @@
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
+import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import type { CanvasTextShape, CanvasTextStyle, CanvasTextToggle } from '../common/model/canvasText.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -66,6 +67,9 @@ export interface ICanvasEditorContribution extends IDisposable {
 	getScene?(): CanvasScene;
 	/** A presentation can anchor review to its current frame independently of the design selection. */
 	readonly presentedFrame?: {
+		readonly surface: HTMLElement;
+		readonly reviewArea?: Element;
+		pause(): void;
 		readonly id: string | undefined;
 		reveal(id: string): HTMLElement | undefined;
 		insertionPoint(event?: DragEvent): CanvasPoint | undefined;
@@ -144,6 +148,7 @@ export interface CanvasEditorContributionContext {
 	setMode(mode: CanvasEditorMode): void;
 	revealShape(id: string): void;
 	comment(id: string, anchor: HTMLElement): void;
+	createCommentPin(parent: HTMLElement, open: (anchor: HTMLElement) => void): ArtifactCommentPin;
 	getInteraction(): CanvasInteraction;
 	finishEditing(): void;
 	importVideo(): Promise<void>;

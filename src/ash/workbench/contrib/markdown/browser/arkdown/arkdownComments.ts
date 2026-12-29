@@ -1,3 +1,4 @@
+import type { CommentAuthor } from '../../../../../platform/comments/common/comments.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { Selection } from '../../../../../editor/common/core/selection.js';
@@ -54,7 +55,7 @@ export class ArkdownComments {
 			const thread = threads.get(event.threadId);
 			switch (event.op) {
 				case 'create':
-					if (!thread) threads.set(event.threadId, { id: event.threadId, state: DocsCommentState.Open, quote: event.quote, messages: [event.message] });
+					if (!thread) threads.set(event.threadId, { id: event.threadId, state: DocsCommentState.Open, quote: event.quote, startedBy: { authorId: event.message.authorId, authorName: event.message.authorName }, messages: [event.message] });
 					break;
 				case 'reply':
 					if (thread && !deletedMessages.has(event.message.id) && !thread.messages.some(message => message.id === event.message.id)) threads.set(thread.id, { ...thread, messages: [...thread.messages, event.message] });
@@ -98,7 +99,7 @@ export class ArkdownComments {
 	capture(range: ArkdownRange, quote: string): DocsCommentDraft | undefined {
 		return quote.trim() && range.start !== range.end ? { version: this.snapshot.version, range: { ...range }, quote } : undefined;
 	}
-	create(body: string, authorId: string, draft?: DocsCommentDraft): string {
+	create(body: string, author: string | CommentAuthor, draft?: DocsCommentDraft): string {
 		const state = this.editable();
 		if (draft && draft.version !== state.version) throw new Error(localize({ bundle: 'ash.docs', key: 'commentSelectionChanged' }, 'The document changed. Select the text again before adding this comment.'));
 		const id = generateUuid(), edits: ArkdownEdit[] = [];
@@ -120,12 +121,12 @@ export class ArkdownComments {
 			const map = (offset: number, inclusive: boolean): number => offset + [...insertions].reduce((delta, [at, text]) => delta + (at < offset || inclusive && at === offset ? text.length : 0), 0);
 			selection = { start: map(draft.range.start, true), end: map(draft.range.end, false) };
 		}
-		this.append(id, { op: 'create', message: this.message(body, authorId), ...(draft ? { quote: draft.quote.slice(0, 1000) } : {}) }, edits, selection);
+		this.append(id, { op: 'create', message: this.message(body, author), ...(draft ? { quote: draft.quote.slice(0, 1000) } : {}) }, edits, selection);
 		return id;
 	}
-	reply(threadId: string, body: string, authorId: string): void {
+	reply(threadId: string, body: string, author: string | CommentAuthor): void {
 		if (this.thread(threadId).state === DocsCommentState.Resolved) throw new Error(localize({ bundle: 'ash.docs', key: 'commentReopenFirst' }, 'Reopen this thread before replying.'));
-		this.append(threadId, { op: 'reply', message: this.message(body, authorId) });
+		this.append(threadId, { op: 'reply', message: this.message(body, author) });
 	}
 	editMessage(threadId: string, messageId: string, body: string): void {
 		if (!this.thread(threadId).messages.some(message => message.id === messageId)) throw this.missing();
@@ -150,7 +151,9 @@ export class ArkdownComments {
 		for (const node of this.cached!.nodes) visit(node);
 		this.append(threadId, { op: 'delete_thread' }, edits);
 	}
-	private message(body: string, authorId: string): DocsCommentMessage { return { id: generateUuid(), authorId, body: body.trim(), createdAt: Date.now() }; }
+	private message(body: string, author: string | CommentAuthor): DocsCommentMessage {
+		return { id: generateUuid(), ...(typeof author === 'string' ? { authorId: author } : author), body: body.trim(), createdAt: Date.now() };
+	}
 	private thread(id: string): DocsCommentThread {
 		const thread = this.editable().threads.find(thread => thread.id === id);
 		if (!thread) throw this.missing();

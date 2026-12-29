@@ -3,7 +3,7 @@ import { test } from 'mocha';
 import { DocsCommentState, readDocsCommentEvent, writeDocsCommentEvent, type DocsCommentEvent } from '../../../../../workbench/contrib/markdown/common/arkdownComments.js';
 
 const base = { version: 1 as const, id: '11111111-1111-4111-8111-111111111111', threadId: '22222222-2222-4222-8222-222222222222', clock: 1 };
-const message = { id: '33333333-3333-4333-8333-333333333333', authorId: '44444444-4444-4444-8444-444444444444', body: '中文🙂\n<script>plain text</script>\n```', createdAt: 1234 };
+const message = { id: '33333333-3333-4333-8333-333333333333', authorId: '44444444-4444-4444-8444-444444444444', authorName: 'Zoë', body: '中文🙂\n<script>plain text</script>\n```', createdAt: 1234 };
 
 test('comment records round trip each operation with Unicode, fences and CRLF', () => {
 	const values: DocsCommentEvent[] = [
@@ -23,6 +23,7 @@ test('comment persistence rejects unknown schemas, identifiers, operations, size
 	const invalid = [null, [], {}, { ...create, version: 2 }, { ...create, id: 'bad" onclick="bad()' }, { ...create, threadId: null },
 		{ ...create, clock: 0 }, { ...create, clock: 0.5 }, { ...create, clock: Number.MAX_SAFE_INTEGER }, { ...create, op: 'unknown' },
 		{ ...create, message: { ...message, body: ' ' } }, { ...create, message: { ...message, body: 'x'.repeat(8001) } },
+		{ ...create, message: { ...message, authorName: 'x'.repeat(129) } },
 		{ ...create, message: { ...message, createdAt: -1 } }, { ...create, message: { ...message, authorId: 'unknown' } },
 		{ ...create, quote: 'x'.repeat(1001) }, { ...base, op: 'state', state: 'other' }];
 	for (const value of invalid) assert.equal(readDocsCommentEvent('```ash-comments\n' + JSON.stringify(value) + '\n```'), undefined);

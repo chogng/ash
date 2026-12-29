@@ -86,3 +86,26 @@
 .ash-artifact-title-actions:not(:has(.ash-artifact-title-menu)) > .ash-toolbar {
 	justify-content: flex-end;
 }
+
+.ash-artifact-comment-action .ash-split-action-primary .ash-button.checked {
+	--ash-actionBar-toggledBackground: color-mix(
+		in srgb,
+		var(--ash-accent-foreground) 11%,
+		transparent
+	);
+	color: var(--ash-accent-foreground);
+}
+
+.ash-comment-review:is(.ash-comment-review-area),
+.ash-comment-review .ash-comment-review-area {
+	--ash-fade-override: none;
+	outline: 1.5px solid var(--ash-contrastBorder, #4b9f37);
+	outline-offset: -2px;
+}
+
+/* The hotspot is the lower left corner of the comment bubble. */
+.ash-comment-review,
+.ash-comment-review
+	:not(button, button *, [role="toolbar"], [role="toolbar"] *) {
+	cursor: var(--ash-comment-cursor) !important;
+}

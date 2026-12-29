@@ -22,7 +22,7 @@ import type { ArkdownEditorMode } from '../../../src/ash/workbench/contrib/markd
 import type { DocsTypography, DocsFontFamily } from '../../../src/ash/workbench/contrib/markdown/common/arkdownTypography.js';
 import type { ArkdownTextColor } from '../../../src/ash/workbench/contrib/markdown/browser/arkdown/arkdownRuntime.js';
 import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
-import { DocsCommentsWidget } from '../../../src/ash/sessions/contrib/docs/browser/docsCommentsWidget.js';
+import { DocsComments } from '../../../src/ash/sessions/contrib/docs/browser/docsComments.js';
 import { DocsCommentState } from '../../../src/ash/workbench/contrib/markdown/common/arkdownComments.js';
 import type { DocsCommentDraft } from '../../../src/ash/workbench/contrib/markdown/browser/arkdown/arkdownComments.js';
 import { ArkdownComments } from '../../../src/ash/workbench/contrib/markdown/browser/arkdown/arkdownComments.js';
@@ -58,7 +58,7 @@ window.addEventListener('pagehide', () => { comments?.dispose(); imageToolbarRes
 
 let model: TextModel | undefined;
 let editor: ArkdownEditor | undefined;
-let comments: DocsCommentsWidget | undefined;
+let comments: DocsComments | undefined;
 const errors: string[] = [];
 let docx: DocsWorkingCopy | undefined;
 const fixture = {
@@ -218,8 +218,8 @@ const fixture = {
 	undo() { editor!.undo(); },
 	redo() { editor!.redo(); },
 	showComments() {
-		if (!comments) { comments = services.createInstance(DocsCommentsWidget, document.getElementById('root')!, () => 'Draft document'); comments.setEditor(editor!); }
-		comments.show();
+		if (!comments) { comments = services.createInstance(DocsComments, document.getElementById('root')!, document.getElementById('root')!, () => 'Draft document', () => {}); comments.setEditor(editor!); }
+		comments.showAll();
 	},
 	requestComment() { editor!.requestComment(); },
 	async switchDocument(source: string) {

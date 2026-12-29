@@ -4,7 +4,7 @@ import { autorun, observableFromEvent } from '../../../../base/common/observable
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
-import { ProfileConfiguration } from '../../../../workbench/contrib/sessions/common/profile.js';
+import { ProfileConfiguration, profileInitial } from '../../../../workbench/contrib/sessions/common/profile.js';
 import { parseAvatar, renderAvatar } from '../../avatar/browser/avatar.js';
 
 const avatarKey = 'sessions.profile.avatar';
@@ -26,7 +26,7 @@ export function bindProfileAvatar(element: HTMLElement, configuration: IConfigur
 	return autorun(reader => {
 		const name = fullName.read(reader).trim();
 		const image = avatar.read(reader);
-		const initial = !image && name ? new Intl.Segmenter().segment(name).containing(0)?.segment.toLocaleUpperCase() : undefined;
+		const initial = !image && name ? profileInitial(name) : undefined;
 		renderAvatar(element, image, initial || Lxicon.account);
 		updateLabel?.(name);
 	});
