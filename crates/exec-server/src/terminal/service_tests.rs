@@ -581,6 +581,37 @@ fn slow_terminal_consumer_retains_every_output_byte() {
 }
 
 #[cfg(unix)]
+fn wait_for_terminal_backpressure(state: &Mutex<TerminalState>) -> u64 {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let paused_sequence = loop {
+        {
+            let state = state.lock().unwrap();
+            // PTY reads can be small enough to fill the chunk budget first.
+            assert_eq!(state.acknowledged_sequence, 0);
+            if state.output_bytes >= OUTPUT_HIGH_WATER_BYTES
+                || state.chunks.len() >= OUTPUT_HIGH_WATER_CHUNKS
+            {
+                break state.next_sequence;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "producer did not reach backpressure at {} bytes in {} chunks",
+                state.output_bytes,
+                state.chunks.len()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // Without an acknowledgement, the drainer must stop before evicting output.
+    std::thread::sleep(Duration::from_millis(30));
+    let state = state.lock().unwrap();
+    assert_eq!(state.next_sequence, paused_sequence);
+    assert!(state.output_bytes <= MAX_OUTPUT_BYTES);
+    assert!(state.chunks.len() <= MAX_OUTPUT_CHUNKS);
+    paused_sequence
+}
+
+#[cfg(unix)]
 #[test]
 fn removing_a_backpressured_terminal_releases_its_process_and_drainer() {
     enum Removal {
@@ -628,19 +659,7 @@ fn removing_a_backpressured_terminal_releases_its_process_and_drainer() {
             let session = sessions.get(&created.terminal_id).unwrap();
             (Arc::downgrade(&session.state), session.process.clone())
         };
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let full =
-                state.upgrade().unwrap().lock().unwrap().output_bytes >= OUTPUT_HIGH_WATER_BYTES;
-            if full {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "producer did not reach backpressure"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_for_terminal_backpressure(&state.upgrade().unwrap());
         assert!(!process.has_exited());
         match removal {
             Removal::Close => service.close(1, &created.terminal_id).unwrap(),
@@ -687,21 +706,7 @@ fn backpressure_is_isolated_and_a_detached_producer_resumes_after_attach() {
     let state = service.sessions.lock().unwrap()[&created.terminal_id]
         .state
         .clone();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if state.lock().unwrap().output_bytes >= OUTPUT_HIGH_WATER_BYTES {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    // No acknowledgement: the bounded drainer must remain paused, rather than
-    // evicting unread bytes or occupying the runtime's other worker.
-    std::thread::sleep(Duration::from_millis(30));
-    let paused_sequence = state.lock().unwrap().next_sequence;
-    std::thread::sleep(Duration::from_millis(30));
-    assert_eq!(state.lock().unwrap().next_sequence, paused_sequence);
-    assert!(state.lock().unwrap().output_bytes <= MAX_OUTPUT_BYTES);
+    let paused_sequence = wait_for_terminal_backpressure(&state);
 
     let mut other = terminal_request(TerminalLifecycle::ConnectionOwned);
     other.execution = Some(TerminalExecution::Process {

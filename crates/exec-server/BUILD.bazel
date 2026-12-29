@@ -4,6 +4,8 @@ ash_rust_crate(
     name = "exec-server",
     crate_name = "exec_server",
     crate_features = ["server", "local-sandbox"],
+    # The interactive shell tests type Unicode into Bash and Zsh through a PTY.
+    test_env = {"LC_ALL": "C.UTF-8"},
 )
 
 ash_rust_binary(
