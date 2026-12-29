@@ -652,16 +652,21 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		});
 	}
 	const codeProjectCreation = new URL(location.href).searchParams.has('codeProjectCreation');
+	const projectThreads = new URL(location.href).searchParams.has('projectThreads');
 	const codeProjectEdit = new URL(location.href).searchParams.has('codeProjectEdit');
 	const codeProjectPrimary = new URL(location.href).searchParams.has('codeProjectPrimary');
 	let failCodeSave = codeProjectCreation;
 	let failColorSave = codeProjectEdit;
-	if (codeProjectEdit || codeProjectPrimary) {
+	if (codeProjectEdit || codeProjectPrimary || projectThreads) {
 		const id = 'code-project';
 		const materials = codeProjectPrimary
 			? ['first', 'second'].map(name => ({ kind: 'folder' as const, name, resource: URI.file(`/workspace/${name}`) }))
 			: [];
-		projects.set(id, { id, name: 'Code project', scope: 'code', description: '', materials, primaryFolder: materials[0]?.resource, revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
+		const sessionIds = projectThreads ? [sessionIdentity('Host A', 'same', 'local-agent-host')] : [];
+		projects.set(id, { id, name: 'Code project', scope: 'code', description: '', materials, primaryFolder: materials[0]?.resource, revision: 1, archived: false, sessionCount: sessionIds.length, sessionIds,
+			...(projectThreads && { description: 'Check the release before publishing.', repositoryUrls: ['https://github.com/example/research'] }),
+		});
+		if (projectThreads) projects.set('second', { id: 'second', name: 'Another project', scope: 'code', description: '', materials: [], revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
 	}
 	const catalogCreation = new URL(location.href).searchParams.has('catalogCreation');
 	if (codeProjectCreation || catalogCreation) {
@@ -677,12 +682,15 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			return [URI.file(`/workspace/${name}`)];
 		};
 	}
-	const scheduled = new Set<string>();
+	const scheduled = new Set<string>(projectThreads ? ['code-project'] : []);
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost.api,
-		...(catalogCreation && { symphony: {
+		...((catalogCreation || projectThreads) && { symphony: {
 			onDidChange: projectChanges.event,
-			read: async () => ({ workflows: [], conversations: [] }),
+			read: async () => ({ workflows: [], conversations: projectThreads ? [
+				{ id: 'task', projectId: 'code-project', title: 'Verify release notes', identifier: 'DEV-1', stage: 'inReview', status: 'completed', labels: [] },
+				{ id: 'foreign', projectId: 'second', title: 'Unrelated issue', identifier: 'DEV-2', stage: 'done', status: 'completed', labels: [] },
+			] : [] }),
 			projects: {
 				list: async () => [...projects.values()].filter(project => scheduled.has(project.id)).map(project => ({
 					...project, createdAtMs: 1, updatedAtMs: 1, sourceFolders: [], repositoryUrls: project.repositoryUrls ?? [],

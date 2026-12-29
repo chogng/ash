@@ -937,7 +937,7 @@ export class SessionsPreferences extends Disposable {
 			id: 'layout',
 			title: layoutTitle,
 			description: '',
-			settings: [defaults.get(SessionsConfiguration.showSessionActivityBar), activityBarPosition],
+			settings: [defaults.get(SessionsConfiguration.showSessionActivityBar), activityBarPosition, defaults.get(SessionsConfiguration.layoutScope)],
 		}];
 		const appearanceGroups: readonly ISettingsGroup[] = [...environment.runtime === 'electron' ? [{
 			id: 'layout',

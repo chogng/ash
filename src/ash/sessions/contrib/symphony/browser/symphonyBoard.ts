@@ -1,3 +1,4 @@
+import { registerBoardNavigation } from '../../workflows/browser/taskBoard.js';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { getHoverDelegate, setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -218,27 +219,7 @@ export class SymphonyBoard extends Disposable {
 				event.stopPropagation();
 			}
 		}));
-		this._register(addDisposableListener(board, 'keydown', event => {
-			const card = (event.target as HTMLElement).closest<HTMLButtonElement>('.ash-symphony-card');
-			const list = card?.closest('ul');
-			if (!card || !list || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-			const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
-			const siblings = [...board.querySelectorAll<HTMLButtonElement>('.ash-symphony-card')].filter(button => {
-				const group = button.closest('ul')!;
-				return horizontal ? group.dataset.row === list.dataset.row : group.dataset.column === list.dataset.column;
-			});
-			const index = siblings.indexOf(card);
-			let next: HTMLButtonElement | undefined;
-			switch (event.key) {
-				case 'ArrowUp': next = siblings[index - 1]; break;
-				case 'ArrowDown': next = siblings[index + 1]; break;
-				case 'Home': next = siblings[0]; break;
-				case 'End': next = siblings.at(-1); break;
-				case 'ArrowLeft': next = siblings.slice(0, index).reverse().find(button => button.closest('ul') !== list); break;
-				case 'ArrowRight': next = siblings.slice(index + 1).find(button => button.closest('ul') !== list); break;
-			}
-			if (next) { event.preventDefault(); next.focus(); }
-		}));
+		this._register(registerBoardNavigation(board));
 	}
 
 	private updateVisibleCards(): void {
@@ -294,6 +275,7 @@ export class SymphonyBoard extends Disposable {
 		board.hidden = !layout.visible;
 		board.setAttribute('aria-label', listMode ? localize('symphony.display.issueList', 'Issue list') : localize('symphony.issueBoard', 'Issue board'));
 		grid.classList.toggle('list', listMode);
+		grid.classList.toggle('ash-task-list', listMode);
 		grid.classList.toggle('grouped-rows', display.rows !== 'none');
 		const statusBoard = !listMode && display.columns === 'status';
 		grid.style.gridTemplateColumns = listMode || !layout.columns.length ? '' : `repeat(${layout.columns.length}, minmax(316px, 340px))`;
@@ -357,7 +339,7 @@ export class SymphonyBoard extends Disposable {
 				if (!copies) cards.set(item.id, copies = []);
 				let card = this.cards.get(item.id)?.[copies.length];
 				if (!card) {
-					const button = h(document, 'button', { className: 'ash-symphony-card', attributes: { type: 'button', 'data-conversation': item.id } });
+					const button = h(document, 'button', { className: 'ash-symphony-card ash-task-card', attributes: { type: 'button', 'data-conversation': item.id } });
 					card = { row: h(document, 'li', {}, button), button, content: '', hovers: new DisposableStore() };
 					this.intersection?.observe(button);
 				}

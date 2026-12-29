@@ -9,7 +9,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
-import { sidebarListStyles } from '../../../../workbench/contrib/sessions/browser/parts/sidebar/sidebarRenderers.js';
+import { sidebarListStyles } from '../../../../workbench/contrib/sessions/browser/parts/sidebar/sidebarStyles.js';
 import { contactsTitle } from './bot.js';
 import { showBotItemMenu, type IBotItemAction } from './botActions.js';
 import { renderBotAvatar } from './botAvatar.js';

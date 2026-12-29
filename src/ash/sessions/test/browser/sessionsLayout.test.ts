@@ -1096,7 +1096,7 @@ suite('sessions browser component', () => {
 		await expect(input).toBeFocused();
 		await expect(input).toHaveValue('Review');
 		await expectInlineInput(input);
-		await expect(root.locator('.ash-sidebar-group-chevron')).toBeHidden();
+		await expect(root.locator('.ash-sessions-list-section-chevron')).toBeHidden();
 		expect(await input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 6]);
 		await page.screenshot({ path: info.outputPath('group-inline-rename.png') });
 		for (const invalid of ['   ', 'x'.repeat(129)]) {

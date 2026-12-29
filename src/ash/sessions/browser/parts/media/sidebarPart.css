@@ -30,7 +30,7 @@ html[data-window-material] .ash-sessions-window .ash-workbench-sidebar {
 	);
 }
 
-.ash-sessions-window .ash-sidebar-group {
+.ash-sessions-window .ash-sessions-list-section {
 	font-size: var(--ash-sessions-sidebar-heading-size);
 	font-weight: var(--ash-fontWeight-medium);
 }
@@ -44,8 +44,7 @@ html[data-window-material] .ash-sessions-window .ash-workbench-sidebar {
 	.ash-workbench-sidebar:is(
 		[data-active-composite="sessions.chat.navigation"],
 		[data-active-composite="sessions.navigation.chats"],
-		[data-active-composite="sessions.navigation.code"],
-		[data-active-composite="sessions.navigation.symphony"]
+		[data-active-composite="sessions.navigation.code"]
 	)
 	> .ash-pane-composite-title {
 	display: none;
@@ -121,15 +120,6 @@ html[data-window-material] .ash-sessions-window .ash-workbench-sidebar {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	justify-content: flex-end;
-}
-
-.ash-sessions-sidebar-links {
-	box-sizing: border-box;
-	min-height: 0;
-	height: 100%;
-	overflow: auto;
-	padding-block: var(--ash-spacing-size20) var(--ash-spacing-size120);
-	padding-inline: var(--ash-sessions-sidebar-row-inset);
 }
 
 .ash-sessions-sidebar-footer .ash-sessions-activity-bottom.labeled {

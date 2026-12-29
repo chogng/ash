@@ -92,7 +92,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			modelOptions: { identityProvider: { getId: element => element.id }, preserveCollapseStateByIdentity: false },
 			indent: 0,
 			defaultIndent: 0,
-			virtualDelegate: renderedRows,
+			virtualDelegate: renderedRows.delegate,
 			virtualized: virtual,
 			onWillRender: () => projectMotion?.willRender(),
 			renderers: renderedRows.renderers,
@@ -102,7 +102,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
 			},
 			dnd,
-			rowClassName: element => element.section === undefined ? undefined : 'ash-sidebar-tree-group',
+			rowClassName: element => element.section === undefined ? undefined : 'ash-sessions-list-section-row',
 			renderTwistie: (element, state) => {
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
 			},
@@ -119,7 +119,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		}
 		this.dragAndDrop = dnd;
 		this._register(dnd);
-		this.element.classList.add('ash-sidebar-tree', 'ash-sessions-list-tree');
+		this.element.classList.add('ash-sessions-list-tree');
 		this.element.tabIndex = -1;
 		// The shared tree owns the indent outside the conversation button.
 		this._register(this.onPointer(({ element, browserEvent }) => {

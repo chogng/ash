@@ -10,6 +10,7 @@ import type { AgentWindowMode } from '../../../../platform/native/common/nativeH
 export type { AgentWindowMode } from '../../../../platform/native/common/nativeHost.js';
 
 export const AGENT_WINDOW_CONTRIBUTION_ID = 'workbench.contrib.agentWindow';
+export const AGENT_WINDOW_ENTRY_VISIBILITY_KEY = 'sessions.layout.entryVisibility';
 export const AGENT_WINDOW_MODE_STORAGE_KEY = 'sessions.layout.windowMode';
 export const OPEN_AGENT_WINDOW_MODE_COMMAND = 'sessions.open.mode';
 export const OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND = 'sessions.open.mode.chat';
@@ -26,6 +27,12 @@ export interface IConversationWorkingSet {
 	readonly detailsContainerId?: string;
 	/** Native Chat threads participate in the session catalog. Extension entries may have no catalog owner. */
 	readonly thread?: { readonly sessionId: string; readonly threadId: string; };
+}
+
+/** A page can switch working sets while the same editor remains mounted. */
+export interface IPageWorkingSet {
+	readonly id: string | undefined;
+	readonly detailsContainerId?: string;
 }
 
 /** Features describe their shared hosts; resource categories and workspace models stay with the feature. */
@@ -56,6 +63,7 @@ export interface IAgentWindowEntry {
 	readonly onDidActivateEditor?: (input: IResourceEditorInput) => void;
 	/** An editor entry docks this view container in its EditorPart. */
 	readonly detailsContainerId?: string;
+	readonly pageWorkingSet?: IObservable<IPageWorkingSet>;
 	readonly showDetailsByDefault?: boolean;
 	readonly editorInput?: IResourceEditorInput;
 	/** Update feature-owned restoration state after Save As changes the resource. */

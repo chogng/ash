@@ -1,9 +1,11 @@
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
-import type { IObservable } from '../../../../base/common/observable.js';
+import type { IObservable, ISettableObservable } from '../../../../base/common/observable.js';
+import type { ProjectScope, ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { SerializedEditorInput } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import type { IPageWorkingSet } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 export interface ISessionEditorWorkingSetRestoreState {
 	readonly owner: { readonly sessionResource: URI; readonly chatResource: URI | undefined; } | undefined;
@@ -16,10 +18,13 @@ export const LEGACY_CODE_BROWSER_STATE_KEY = 'sessions.browser.editorState';
 
 export const conversationWorkingSetKey = (id: string): string => 'chat:' + id;
 export const isConversationWorkingSet = (key: string | undefined): boolean => key?.startsWith('chat:') === true;
+export const projectWorkingSetKey = (scope: ProjectScope | 'catalog', id: string): string => `project:${scope}:${id}`;
+export const isProjectWorkingSet = (key: string | undefined): boolean => key?.startsWith('project:') === true;
 
-/** Both entry types supply an owner to the same restoration queue. */
+/** Each entry supplies its owner to the same restoration queue. */
 export interface ISessionEditorWorkingSetHost {
 	readonly restoreEnabled: IObservable<boolean>;
+	readonly pageWorkingSet?: IObservable<IPageWorkingSet | undefined>;
 	readonly conversation?: IObservable<{ readonly id: string; readonly draftId?: string; } | undefined>;
 	/** These editors stay with their owner when a new draft adopts the other tabs. */
 	readonly isSessionScopedEditor: (input: IResourceEditorInput | SerializedEditorInput) => boolean;
@@ -36,6 +41,10 @@ export interface ISessionEditorWorkingSetService {
 	readonly restoreState: IObservable<ISessionEditorWorkingSetRestoreState>;
 	readonly isRestoringEditors: boolean;
 	readonly activeWorkingSetId?: string;
+	/** A retained view binds to the selection saved with its working set. */
+	getViewState(workingSetId: string, viewId: string): ISettableObservable<string | undefined>;
+	/** Reconcile only the scope of a complete local project catalog, including archived projects. */
+	pruneProjectWorkingSets(scope: ProjectScope, projects: readonly Pick<ProjectSummary, 'id'>[]): void;
 	start(host: ISessionEditorWorkingSetHost): void;
 	whenSettled(): Promise<void>;
 	captureOutgoingEditors(): Promise<void>;

@@ -214,15 +214,15 @@ export class DesktopMain extends Disposable {
 				const { createStartupCommandPalette } = await import('./startupCommandPalette.js');
 				if (startingCommands && !this.isDisposed) palette.value = createStartupCommandPalette(profileServices, window, local, storage, this.options.splashTheme, pickFolder);
 			}).catch(error => { if (!this.isDisposed) onUnexpectedError(error); });
-			const [expectsTerminalTransfer, defaultLogLevels, workspace, userThemes, hostColorScheme, { startWorkbench }] = await Promise.all([
+			const [expectsTerminalTransfer, defaultLogLevels, workspace, userThemes, hostColorScheme, { startWorkbench }, windowStorage] = await Promise.all([
 				invoke<unknown>(WINDOW_TERMINAL_TRANSFER_STARTUP_CHANNEL),
 				mainProcessService.getChannel('logger').call<unknown>('getDefaultLogLevels'),
 				workspaceReady,
 				userThemesReady,
 				local.nativeHost.getOSColorScheme(),
 				workbenchModule,
-				contributionsReady,
 				storageReady,
+				contributionsReady,
 			]);
 			this.assertNotDisposed();
 			if (typeof expectsTerminalTransfer !== 'boolean') throw new TypeError('Invalid terminal window startup intent');
@@ -308,6 +308,7 @@ export class DesktopMain extends Disposable {
 				workspace,
 				createLifecycleService: services => {
 					lifecycleService = services.createInstance(ElectronLifecycleService, { ownerWindow: window, onError: onUnexpectedError });
+					this._register(lifecycleService.onDidShutdown(() => windowStorage.close()));
 					this._register(lifecycleService.onWillShutdown(event => event.join(logger.flush().catch(error => console.error('Could not flush Desktop logs during shutdown', error)), 'Desktop logs flush')));
 					return lifecycleService;
 				},

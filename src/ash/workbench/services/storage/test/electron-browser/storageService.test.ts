@@ -12,7 +12,7 @@ import { JSDOM } from 'jsdom';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IMainProcessService } from '../../../../../platform/ipc/common/mainProcessService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { StorageScope, StorageTarget, WillSaveStateReason } from '../../../../../platform/storage/common/storage.js';
 import { StorageMainService } from '../../../../../platform/storage/electron-main/storageMainService.js';
 import { StorageDatabaseChannel } from '../../../../../platform/storage/electron-main/storageIpc.js';
 import { NativeWorkbenchStorageService } from '../../electron-browser/storageService.js';
@@ -231,7 +231,7 @@ suite('Desktop window storage', () => {
 		}
 	});
 
-	test('two window caches converge after concurrent writes, remove and workspace switching', async () => {
+	test('two window caches converge across writes and workspace switches and ignore teardown after closing', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		const browser = new JSDOM('', { url: 'https://ash.test' });
 		try {
@@ -283,6 +283,21 @@ suite('Desktop window storage', () => {
 			assert.equal(first.get('layout', StorageScope.WORKSPACE), undefined);
 			await first.switchWorkspace('first');
 			assert.equal(first.get('layout', StorageScope.WORKSPACE), 'first-workspace');
+			using save = first.onWillSaveState(({ reason }) => {
+				if (reason === WillSaveStateReason.SHUTDOWN) first.store('layout', 'final', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			});
+			await first.flush(WillSaveStateReason.SHUTDOWN);
+			first.close();
+			const beforeTeardown = sentWrites;
+			first.remove('layout', StorageScope.WORKSPACE);
+			first.store('collapsed', true, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			assert.equal(sentWrites, beforeTeardown);
+			assert.equal(first.get('layout', StorageScope.WORKSPACE), 'final');
+			assert.equal(second.get('layout', StorageScope.WORKSPACE), 'final');
+			assert.equal(first.get('collapsed', StorageScope.WORKSPACE), undefined);
+			second.store('layout', 'other window', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			await second.flush();
+			assert.equal(first.get('layout', StorageScope.WORKSPACE), 'final');
 		} finally {
 			browser.window.close();
 			await rm(directory, { recursive: true, force: true });

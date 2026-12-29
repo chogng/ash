@@ -342,12 +342,20 @@ focusTest('Code connects tool commands to the shared editor groups', async ({ ap
 	await commands.runCommand('workbench.agentSessions.action.viewChanges');
 	await expect(editor.locator('.ash-session-changes-editor')).toBeVisible();
 	await expect(editor.locator('.ash-editor-group:visible')).toHaveCount(1);
-	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();
+	const untitled = page.getByRole('tab', { name: 'Untitled-1', exact: true });
+	if (await untitled.isVisible()) await untitled.click();
+	else {
+		await page.getByRole('button', { name: 'More Tabs', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Untitled-1', exact: true }).click();
+	}
+	await expect(untitled).toHaveAttribute('aria-selected', 'true');
 	await expect(page.locator('[data-code-card], .ash-code-editor-card')).toHaveCount(0);
 	if (target.appServerMode === 'required') {
 		await commands.runCommand('ash.sessions.togglePanel');
 		const terminal = editor.locator('.ash-terminal-editor:visible .xterm-helper-textarea');
 		await expect(terminal).toBeFocused();
+		// Toggle requests coalesce while the shell is still opening.
+		await expect(editor.locator('.ash-terminal-editor:visible .xterm-rows')).toContainText(/\S/u);
 		await page.keyboard.press('Control+' + String.fromCharCode(96));
 		await expect(terminal).toHaveCount(0);
 	}
@@ -433,6 +441,10 @@ test.describe('Sessions from an Electron Workbench', () => {
 			await nested.click();
 			await expect(auxiliary.getByRole('treeitem', { name: /child\.ts$/u })).toBeVisible();
 			await new QuickAccess(page).runCommand('sessions.files.action.collapseExplorerFolders');
+			const root = auxiliary.getByRole('treeitem', { name: basename(testWorkspace.directory), exact: true });
+			await expect(root).toHaveAttribute('aria-expanded', 'false');
+			await expect(nested).toBeHidden();
+			await root.click();
 			await expect(nested).toHaveAttribute('aria-expanded', 'false');
 			await expect(auxiliary.getByRole('treeitem', { name: /child\.ts$/u })).toBeHidden();
 			await auxiliary.getByRole('treeitem', { name: 'main.ts', exact: true }).dblclick();
@@ -451,13 +463,21 @@ test.describe('Sessions from an Electron Workbench', () => {
 			await new QuickAccess(page).runCommand('ash.sessions.toggleDetails');
 			await expect(auxiliary).toBeVisible();
 			expect(await editor.input.evaluate((element, original) => element === original, input)).toBe(true);
+			// The working set retains live dirty inputs when switching between Chat and Code.
+			await editor.waitForEditorFocus();
+			await page.keyboard.press('ControlOrMeta+A');
+			await page.keyboard.insertText('const value = 43;\n');
+			await editor.waitForEditorContents(text => text === 'const value = 43;\n');
 			expect(await new Workbench(page).switchAgentWindowMode('chat')).toBe(chatPage);
 			await expect(chatPage.locator('.ash-desktop-auxiliarybar')).toBeHidden();
 			await expect(chatPage.locator('.ash-native-chat-widget')).toBeVisible();
 			expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 			await expect(editors).toBeVisible();
-			await editor.waitForEditorContents(text => text === 'const value = 42;\n');
+			await expect(auxiliary).toBeVisible();
+			await editor.waitForEditorContents(text => text === 'const value = 43;\n');
 			expect(await editor.input.evaluate((element, original) => element === original, input)).toBe(true);
+			await editor.input.press('ControlOrMeta+S');
+			await expect.poll(() => readFile(testWorkspace.file, 'utf8')).toBe('const value = 43;\n');
 			await input?.dispose();
 		} else {
 			expect(await new Workbench(page).switchAgentWindowMode('chat')).toBe(chatPage);

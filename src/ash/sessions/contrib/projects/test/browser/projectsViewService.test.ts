@@ -23,7 +23,8 @@ import { IMemoriesService, type Memory } from '../../../../../platform/memories/
 import { IProjectService, type Project, type ProjectMaterial } from '../../../../../platform/projects/common/projectService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ProjectsViewService } from '../../browser/projectsViewService.js';
-import { type IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { projectThreadsId, type IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 
 class ProjectsFixture extends Disposable {
 	public readonly services = this._register(new InstantiationService());
@@ -31,6 +32,7 @@ class ProjectsFixture extends Disposable {
 	public readonly mode = AgentWindowModeContext.bindTo(this.context);
 	public readonly changed = this._register(new Emitter<void>());
 	public readonly projectsView: IProjectsViewService;
+	public readonly workingSetCatalogs: { scope: string; ids: string[]; }[] = [];
 	public readonly storage: IStorageService;
 	public projects: Project[] = [];
 	public pending: DeferredPromise<readonly Project[]> | undefined;
@@ -44,6 +46,9 @@ class ProjectsFixture extends Disposable {
 		this._register(toDisposable(() => browser.window.close()));
 		this.services.registerInstance(IStorageService, storage);
 		this.services.registerInstance(IContextKeyService, this.context);
+		this.services.registerInstance(ISessionEditorWorkingSetService, {
+			pruneProjectWorkingSets: (scope, projects) => { this.workingSetCatalogs.push({ scope, ids: projects.map(project => project.id) }); },
+		} as ISessionEditorWorkingSetService);
 		const scopes = new Map<string, string>();
 		this.services.registerInstance(IProjectService, {
 			addSession: async (project, sessionId) => {
@@ -99,11 +104,33 @@ class ProjectsFixture extends Disposable {
 }
 
 suite('Projects browsing', () => {
+	test('the same ID in local Chat, catalog and Code selects distinct working sets', async () => {
+		using fixture = new ProjectsFixture();
+		const view = fixture.projectsView;
+		const page = view.pageWorkingSet;
+		assert.equal(page.get().id, undefined);
+		await view.create('shared', 'Local', '', []);
+		assert.equal(page.get().id, 'project:chat:shared');
+		assert.equal(page.get().detailsContainerId, undefined);
+		view.openConversationProject('shared');
+		assert.equal(page.get().id, 'project:catalog:shared');
+		assert.equal(page.get().detailsContainerId, undefined);
+		await view.openProject('shared');
+		assert.equal(page.get().id, 'project:chat:shared');
+		fixture.mode.set('code');
+		assert.equal(page.get().id, undefined);
+		await view.create('shared', 'Repository', '', []);
+		assert.deepEqual(page.get(), { id: 'project:code:shared', detailsContainerId: projectThreadsId });
+		view.showProjects();
+		assert.equal(page.get().id, undefined);
+	});
+
 	test('switching modes clears the selection and ignores a late project list from the previous mode', async () => {
 		using fixture = new ProjectsFixture();
 		const view = fixture.projectsView;
 		await view.create('notes', 'Notes', '', []);
 		assert.equal(view.state.get().selectedId, 'notes');
+		fixture.workingSetCatalogs.length = 0;
 		const pending = fixture.pending = new DeferredPromise<readonly Project[]>();
 		const loading = view.reload();
 		fixture.pending = undefined;
@@ -113,6 +140,7 @@ suite('Projects browsing', () => {
 		await pending.complete([fixture.projects[0]]);
 		await loading;
 		assert.deepEqual(view.getProjects(), []);
+		assert.deepEqual(fixture.workingSetCatalogs, [{ scope: 'code', ids: [] }]);
 		await view.create('repo', 'Repo', '', []);
 		assert.deepEqual(view.getProjects().map(project => project.id), ['repo']);
 		fixture.mode.set('chat');
@@ -179,10 +207,12 @@ suite('Projects browsing', () => {
 
 	test('archive, restore and delete update the owning catalog and clear unavailable selection and pin state', async () => {
 		using fixture = new ProjectsFixture();
+		const retained = () => fixture.workingSetCatalogs.at(-1);
 		await fixture.projectsView.create('archive', 'Archive', '', []);
 		assert.equal(await fixture.projectsView.archive(fixture.projects[0]), true);
 		assert.equal(fixture.projectsView.state.get().selectedId, undefined);
 		assert.deepEqual(fixture.projectsView.getProjects(), []);
+		assert.deepEqual(retained(), { scope: 'chat', ids: ['archive'] });
 		assert.equal(await fixture.projectsView.restore(fixture.projects[0]), true);
 		assert.deepEqual(fixture.projectsView.getProjects().map(project => project.id), ['archive']);
 		await fixture.projectsView.create('delete', 'Delete', '', []);
@@ -191,6 +221,10 @@ suite('Projects browsing', () => {
 		assert.equal(fixture.projectsView.isPinned('delete'), false);
 		assert.equal(fixture.projectsView.state.get().selectedId, undefined);
 		assert.deepEqual(fixture.projects.map(project => project.id), ['archive']);
+		assert.deepEqual(retained(), { scope: 'chat', ids: ['archive'] });
+		await fixture.services.get(IProjectService).remove(fixture.projects[0]!);
+		await fixture.projectsView.reload();
+		assert.deepEqual(retained(), { scope: 'chat', ids: [] });
 	});
 
 	test('creates a project containing multiple material types and restores it through its owner', async () => {

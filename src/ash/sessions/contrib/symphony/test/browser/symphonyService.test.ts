@@ -414,7 +414,7 @@ suite('Built-in Symphony presentation', () => {
 		};
 		await service.refresh();
 		assert.equal(service.state.get().projects.length, 2);
-		assert.deepEqual(service.sidebarPreferences.get().pinned, []);
+		assert.deepEqual(service.projectListPreferences.get().pinned, []);
 		assert.equal(service.state.get().project, undefined);
 		assert.deepEqual(currentIssues(), []);
 		service.selectProject('project:one');
@@ -448,7 +448,7 @@ suite('Built-in Symphony presentation', () => {
 		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ['one', 'local', 'two']);
 	});
 
-	test('project cards and sidebar keep pinned projects first for each sort order', () => {
+	test('project cards and the project switcher keep pinned projects first for each sort order', () => {
 		const projects = ['Bravo', 'Alpha', 'Charlie'].map((name, index) => ({
 			id: 'project:' + name, workflows: [],
 			projectRecord: { ...projectRecord(name, name), createdAtMs: 3 - index, updatedAtMs: index },

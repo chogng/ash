@@ -361,7 +361,7 @@ suite('Sessions list toolbar', () => {
 				const icon = create.locator('[data-ash-icon-id="add-large"]');
 				await expect(icon).toBeVisible();
 				await expect(icon).toHaveCSS('font-size', '20px');
-				await expect(list.locator('[data-project-id="search-project"] .ash-sidebar-group-chevron')).toBeHidden();
+				await expect(list.locator('[data-project-id="search-project"] .ash-sessions-list-section-chevron')).toBeHidden();
 				expect((await create.boundingBox())!.y).toBeLessThan((await list.locator('[data-project-id="search-project"]').boundingBox())!.y);
 				const bounds = (await list.boundingBox())!;
 				await page.screenshot({
@@ -415,7 +415,7 @@ suite('Sessions list toolbar', () => {
 			const collapse = page.getByRole('menuitem', { name: chinese ? '收起所有项目' : 'Collapse All Projects', exact: true });
 			const expand = page.getByRole('menuitem', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });
 			await expect(conversation).toHaveCount(1);
-			const chevron = project.locator('.ash-sidebar-group-chevron');
+			const chevron = project.locator('.ash-sessions-list-section-chevron');
 			await expect(chevron.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
 			await project.hover();
 			await expect(chevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
@@ -514,7 +514,7 @@ suite('Sessions list toolbar', () => {
 
 					const icon = mode === 'chat' ? 'projects' : 'folder';
 					await expect(toggle.locator(`[data-ash-icon-id="${icon}"]`)).toBeVisible();
-					await expect(toggle.locator('.ash-sidebar-group-chevron')).toBeHidden();
+					await expect(toggle.locator('.ash-sessions-list-section-chevron')).toBeHidden();
 					await toggle.click();
 					await expect(toggle).not.toHaveAttribute('aria-expanded');
 					await expect(list.locator('[data-parent-project-id="search-project"]')).toHaveCount(0);
@@ -550,7 +550,7 @@ suite('Sessions list toolbar', () => {
 					const more = ungrouped.getByRole('button', { name: moreName, exact: true });
 					const menu = page.getByRole('menu');
 
-					const chevron = toggle.locator('.ash-sidebar-group-chevron');
+					const chevron = toggle.locator('.ash-sessions-list-section-chevron');
 					await expect(chevron.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
 					await expect(toggle).toHaveCSS('column-gap', '6px');
 					await toggle.hover();

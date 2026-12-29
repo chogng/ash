@@ -89,13 +89,13 @@ export interface SessionItemData {
 	readonly pullRequest?: { readonly icon?: ThemeIcon; readonly description: string; };
 }
 
-export const sessionTemplateIds = ['section', 'project', 'session', 'catalog', 'reference', 'draft', 'command', 'status'] as const;
-export type SessionTemplateId = typeof sessionTemplateIds[number];
+export type SessionItemKind = 'session' | 'thread' | 'catalog' | 'reference' | 'draft' | 'showMore';
+export type SessionListElementKind = SessionItemKind | 'section' | 'group' | 'project' | 'status';
 
 /** Identifies one tree row, including a nested thread or fork reference. */
 export interface SessionListElement {
 	readonly id: string;
-	readonly template: SessionTemplateId;
+	readonly kind: SessionListElementKind;
 	readonly section?: string;
 	readonly projectId?: string;
 	readonly sectionOrderId?: string;

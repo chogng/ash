@@ -2,6 +2,7 @@ import type { IDimension } from '../../base/browser/dom.js';
 import { Disposable, MutableDisposable } from '../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
+import type { DockedView } from '../common/views.js';
 import { ViewContainerLocation } from '../../workbench/common/views.js';
 import { IPaneCompositePartService } from '../../workbench/services/panecomposite/browser/panecomposite.js';
 import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
@@ -40,6 +41,7 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 		this.group = undefined;
 		this.bar.setVisible(false);
 		if (!docked) {
+			this.bar.setDockedView(undefined);
 			this.dock.clear();
 			this.attachment.clear();
 			host.setContentInsets(NO_GRID_EDGE_INSETS);
@@ -56,13 +58,13 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 		this.attachment.value = dock.dock(this.bar, home);
 	}
 
-	layout(options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: string | undefined, group?: IEditorGroupView): void {
+	layout(options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: DockedView | undefined, group?: IEditorGroupView): void {
 		if (!this.dock.value) return;
 		const host = this.host;
 		this.group = group;
 		this.dock.value.setContainer(group?.domNode ?? this.content, this.bar);
+		const target = this.bar.setDockedView(properties) ?? SESSIONS_FILES_CONTAINER_ID;
 		if (options.requestedSize !== undefined) {
-			const target = properties ?? SESSIONS_FILES_CONTAINER_ID;
 			if (this.bar.activeCompositeId !== target && this.pending !== target) {
 				this.pending = target;
 				// Selecting the view must not reopen the outer Grid leaf.

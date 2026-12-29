@@ -49,6 +49,8 @@ suite('Sessions Canvas ownership', () => {
 		services.registerInstance(ISessionEditorWorkingSetService, {
 			restoreState: constObservable({ owner: undefined, restoring: false, applying: false }),
 			isRestoringEditors: false,
+			getViewState: () => assert.fail('Canvas does not select a view'),
+			pruneProjectWorkingSets: () => assert.fail('Canvas does not reconcile project catalogs'),
 			start: () => assert.fail('Canvas does not start working-set restoration'),
 			whenSettled: async () => { },
 			captureOutgoingEditors: async () => { },

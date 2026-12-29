@@ -14,8 +14,6 @@ import {
 import { Emitter, Event } from '../../base/common/event.js';
 import { combinedDisposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { clamp } from '../../base/common/numbers.js';
-import { isRecord } from '../../base/common/types.js';
-import { localize } from '../../nls.js';
 import {
 	BrowserLayoutService,
 	getContainerDimension,
@@ -215,7 +213,6 @@ function storedEditorWidth(value: number | undefined, fallback: number): number 
 	return value !== undefined && Number.isFinite(value) && value >= EDITOR_PART_MINIMUM_WIDTH ? value : fallback;
 }
 
-const sidePaneLastOpenKey = 'sessions.layout.sidePane.lastOpen';
 const sidePaneShareKey = 'sessions.layout.sidePane.share';
 const sidePaneHeightShareKey = 'sessions.layout.sidePane.heightShare';
 const sidePanePositionKey = 'sessions.layout.sidePane.position';
@@ -412,7 +409,6 @@ export class DesktopWorkbenchLayout
 	private customViewVisible = false;
 	private customEditorSidebar: { visible: boolean; width: number; } | undefined;
 	private editorParts: EditorParts | undefined;
-	private reopenFilesDetails = true;
 	private auxiliaryBarDocked: Parameters<IAgentWorkbenchLayoutService['setAuxiliaryBarDocked']>[0];
 	private readonly auxiliaryContainers = this._register(new DisposableMap<IAuxiliaryWindow, DisposableStore>());
 	private focusedContainer: HTMLElement | undefined;
@@ -455,14 +451,6 @@ export class DesktopWorkbenchLayout
 			options.legacyWindowMode,
 		);
 		const state = this.stateModel.state;
-		const lastOpen = storageService.get(sidePaneLastOpenKey, StorageScope.PROFILE);
-		if (lastOpen !== undefined) {
-			const composition: unknown = JSON.parse(lastOpen);
-			if (!isRecord(composition) || typeof composition.editor !== 'boolean' || typeof composition.details !== 'boolean') {
-				throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
-			}
-			this.reopenFilesDetails = composition.details;
-		}
 		this.sidebarWidth = state.sidebar.width;
 		this.requestedSidePaneWidth = state.editor.width;
 		this.sidePaneWidth = state.editor.width;
@@ -783,7 +771,7 @@ export class DesktopWorkbenchLayout
 		if (typeof this.auxiliaryBarDocked === 'object') {
 			const width = this.isPartRequested('auxiliarybar') && this.isPartVisible('editor') && !this.customViewVisible
 				? this.detailsWidth : undefined;
-			this.editorParts!.mainPart.layoutProductDetails(width, this.auxiliaryBarDocked.containerId);
+			this.editorParts!.mainPart.layoutProductDetails(width, this.auxiliaryBarDocked);
 		}
 		this.updateLayoutChrome();
 		if (this.partUpdateDepth > 0) return;
@@ -1050,10 +1038,7 @@ export class DesktopWorkbenchLayout
 		if (!editors || this.customViewVisible || !this.contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return this.isSidePaneVisible();
 		const code = this.contextKeys.getValue(SessionsCodeEditorContext.key) === true;
 		if (this.isSidePaneVisible()) {
-			if (code) {
-				this.reopenFilesDetails = editors.filesDetailsOpen;
-				this.storageService.store(sidePaneLastOpenKey, JSON.stringify({ editor: true, details: this.reopenFilesDetails }), StorageScope.PROFILE, StorageTarget.MACHINE);
-			}
+			// The working set retains the Files request while its parent is hidden.
 			this.hidePart('editor');
 			this.focus();
 			return this.isSidePaneVisible();
@@ -1070,7 +1055,6 @@ export class DesktopWorkbenchLayout
 		if (!group && code) editors.mainPart.hideDetails();
 		this.updateParts(() => {
 			if (group) editors.activateGroup(group.id);
-			if (group && code && this.reopenFilesDetails) editors.mainPart.showDetails();
 			this.showPart('editor');
 		});
 		if (!this.isSidePaneVisible()) {
@@ -1155,7 +1139,7 @@ export class DesktopWorkbenchLayout
 		if (partId === 'auxiliarybar') {
 			this.detailsWidth = dimension.width;
 			if (this.auxiliaryBarDocked) {
-				if (typeof this.auxiliaryBarDocked === 'object' && this.isPartVisible(partId)) this.editorParts!.mainPart.layoutProductDetails(this.detailsWidth, this.auxiliaryBarDocked.containerId);
+				if (typeof this.auxiliaryBarDocked === 'object' && this.isPartVisible(partId)) this.editorParts!.mainPart.layoutProductDetails(this.detailsWidth, this.auxiliaryBarDocked);
 				this.saveState();
 				return;
 			}

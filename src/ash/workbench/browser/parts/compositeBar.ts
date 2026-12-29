@@ -303,8 +303,19 @@ export class CompositeBar extends Disposable {
 		this.renderTabs(visible);
 	}
 
+	private scope: readonly string[] | undefined;
+
+	/** Limit the selector to the containers offered by the current host. */
+	setContainerScope(ids: readonly string[] | undefined): void {
+		if (this.scope === ids) return;
+		this.scope = ids;
+		this.render();
+	}
+
 	private render(): void {
-		const availableContainers = this.viewDescriptorService.getViewContainers(this.location);
+		const registered = this.viewDescriptorService.getViewContainers(this.location);
+		const scope = this.scope;
+		const availableContainers = scope ? registered.filter(container => scope.includes(container.id)) : registered;
 		const availableIds = new Set(availableContainers.map(container => container.id));
 		for (const id of this.compositeActions.keys()) {
 			if (!availableIds.has(id)) this.compositeActions.deleteAndDispose(id);

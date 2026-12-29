@@ -19,14 +19,16 @@ import { IProjectsViewService } from '../../../../workbench/contrib/sessions/bro
 
 const showProjectsCommand = 'sessions.show.projects';
 
-CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
-	accessor.get(IAgentWindowService).openEntry(
+CommandsRegistry.register(showProjectsCommand, (accessor, source) => {
+	const projects = accessor.get(IProjectsViewService);
+	return accessor.get(IAgentWindowService).openEntry(
 		{
 			id: 'projects',
 			agentWindowMode: 'current',
 			activityContext: 'sessions.activity.projectsSelected',
 			content: 'editor',
 			showEditorTabs: false,
+			pageWorkingSet: projects.pageWorkingSet,
 			restoreCommand: showProjectsCommand,
 			editorInput: {
 				resource: URI.from({ scheme: 'ash-projects', path: '/page' }),
@@ -38,8 +40,8 @@ CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 		},
 		undefined,
 		entryOpenOptions(source),
-	),
-);
+	);
+});
 
 export async function revealProjectsEditor(editor: IEditorPart, commands: ICommandService): Promise<ProjectsEditor | undefined> {
 	// A custom view such as Scheduled can hide the editor without deactivating its pane.

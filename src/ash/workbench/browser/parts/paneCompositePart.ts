@@ -261,7 +261,7 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 			&& this.viewTitleActionsDomNode.childElementCount === 0 && this.partTitleActionsDomNode.hidden;
 	}
 
-	private storeActiveComposite(compositeId: string): void {
+	protected storeActiveComposite(compositeId: string): void {
 		const storage = this.storageService;
 		const key = this.activeCompositeStorageKey;
 		if (compositeId === this.viewDescriptorService.getDefaultViewContainer(this.location)?.id) {

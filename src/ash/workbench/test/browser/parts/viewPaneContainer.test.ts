@@ -5,46 +5,6 @@ import { useBrowserTests } from '../../../../../../test/unit/browser/context.js'
 
 suite('viewpaneLayout browser component', () => {
 	const browserTests = useBrowserTests();
-	for (const locale of ['en', 'zh-CN']) {
-		test(`Symphony project navigation remains accessible in a short pane (${locale})`, async function () {
-			const { page } = browserTests;
-			const testInfo = browserTests.info;
-
-			const errors: string[] = [];
-			page.on('pageerror', error => errors.push(error.message));
-			await page.goto(`/viewpaneLayout.html?view=symphony&locale=${locale}`);
-			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			const label = locale === 'zh-CN' ? '项目' : 'Projects';
-			const projects = page.getByRole('tree', { name: label, exact: true });
-			const group = projects.getByRole('treeitem', { name: label, exact: true });
-			const all = projects.getByRole('treeitem', { name: locale === 'zh-CN' ? '全部项目' : 'All projects', exact: true });
-			const project = projects.getByRole('treeitem', { name: 'fixture', exact: true });
-			await expect(all).toHaveCount(0);
-			await expect(project).toBeInViewport({ ratio: 1 });
-			await expect(project).toHaveAttribute('aria-selected', 'true');
-			await projects.focus();
-			await projects.press('ArrowUp');
-			await expect(project).toHaveAttribute('aria-selected', 'true');
-			await projects.press('Enter');
-			await expect(group).toHaveAttribute('aria-expanded', 'false');
-			await expect(project).toHaveCount(0);
-			await projects.press('ArrowRight');
-			await projects.press('ArrowDown');
-			await projects.press('Enter');
-			await expect(project).toHaveAttribute('aria-selected', 'true');
-			const header = page.locator('.ash-pane-view-header-button');
-			await header.press('ArrowLeft');
-			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(0);
-			await header.press('ArrowRight');
-			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(1);
-			await projects.focus();
-			await testInfo.attach('short-symphony-pane', { body: await page.locator('#root').screenshot(), contentType: 'image/png' });
-			await page.evaluate(() => window.viewpaneLayoutIntegration.dispose());
-			expect(await page.evaluate(() => window.viewpaneLayoutIntegration.watchers())).toBe(0);
-			expect(errors).toEqual([]);
-		});
-	}
-
 	test('Debug Console keeps its output and expression reachable after a wrapping error', async function () {
 		const { page } = browserTests;
 

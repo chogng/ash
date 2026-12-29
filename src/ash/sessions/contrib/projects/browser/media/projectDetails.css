@@ -1,0 +1,99 @@
+.ash-project-details,
+.ash-project-context,
+.ash-project-threads {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+	height: 100%;
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-project-details [hidden] {
+	display: none;
+}
+
+.ash-project-details .ash-projects-detail-card {
+	border: none;
+}
+
+.ash-project-details .ash-projects-detail-card > * {
+	padding: var(--ash-spacing-size120);
+}
+
+.ash-project-details .ash-projects-detail-card > * + * {
+	border-block-start: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-widget-border));
+}
+
+.ash-project-details h2 {
+	margin: 0;
+}
+
+.ash-project-repositories p {
+	margin: var(--ash-spacing-size40) 0;
+	overflow-wrap: anywhere;
+}
+
+.ash-project-threads :is(h2, small) {
+	font-size: var(--ash-fontSize-body2);
+	color: var(--ash-description-foreground);
+}
+
+.ash-project-threads h2 {
+	display: flex;
+	gap: var(--ash-spacing-size60);
+	align-items: center;
+	padding: var(--ash-spacing-size100) var(--ash-spacing-size120);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-project-threads ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.ash-project-threads > .ash-scrollbar-viewport > .ash-scrollbar-content {
+	width: 100%;
+}
+
+.ash-project-threads .ash-task-list,
+.ash-project-threads .ash-project-kanban,
+.ash-project-threads .ash-projects-muted {
+	padding: var(--ash-spacing-size80);
+}
+
+.ash-project-threads .ash-task-list .ash-task-card {
+	background-color: transparent;
+	box-shadow: none;
+	border: none;
+}
+
+.ash-project-threads .ash-task-list .ash-task-card:hover {
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-project-kanban {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(
+		clamp(144px, calc((100% - var(--ash-spacing-size100)) / 2), 220px),
+		1fr
+	);
+	gap: var(--ash-spacing-size100);
+	align-items: start;
+}
+
+.ash-project-kanban section {
+	background: var(--task-board-lane);
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-project-kanban ul {
+	display: grid;
+	gap: var(--ash-spacing-size80);
+	padding: 0 var(--ash-spacing-size80) var(--ash-spacing-size80);
+}

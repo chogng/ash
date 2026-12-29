@@ -18,6 +18,7 @@ import { MainEditorPart } from './editorPart.js';
 import { DesktopAuxiliaryBarPart } from './desktopAuxiliaryBarPart.js';
 import { editorTool, editorToolHeader, usesWorkspaceFileTree } from './editorTool.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
+import type { DockedView } from '../../common/views.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { SessionsConfiguration, type SessionsDetailsPosition } from '../../../workbench/services/sessions/common/configuration.js';
@@ -37,7 +38,7 @@ export class DesktopMainEditorPart extends MainEditorPart {
 	private supportsFilesDetails: () => boolean = () => true;
 	private details: DesktopDetailPanelCoordinator | undefined;
 	private detailsDocked = true;
-	private propertiesContainer: string | undefined;
+	private propertiesContainer: DockedView | undefined;
 	private productWidth: number | undefined;
 	private resizeProduct: ((width: number) => void) | undefined;
 	private detailsRequested = false;
@@ -123,8 +124,8 @@ export class DesktopMainEditorPart extends MainEditorPart {
 		this.layoutDetails();
 	}
 
-	public layoutProductDetails(width: number | undefined, containerId: string): void {
-		this.propertiesContainer = containerId;
+	public layoutProductDetails(width: number | undefined, view: DockedView): void {
+		this.propertiesContainer = view;
 		this.productWidth = width;
 		this.layoutDetails();
 	}
@@ -191,7 +192,6 @@ export class DesktopMainEditorPart extends MainEditorPart {
 		const changed = !this.detailsRequested || bar.activeCompositeId !== SESSIONS_FILES_CONTAINER_ID;
 		this.detailsRequested = true;
 		this.showEditors = this.fileGroups.some(group => !!group.activeInput);
-		this.storage.store('sessions.code.filesVisible', true, StorageScope.PROFILE, StorageTarget.MACHINE);
 		this.layoutDetails();
 		if (changed) this.detailsVisibility.fire();
 	}
@@ -199,7 +199,6 @@ export class DesktopMainEditorPart extends MainEditorPart {
 	public hideDetails(): void {
 		const changed = this.detailsRequested;
 		this.detailsRequested = false;
-		this.storage.store('sessions.code.filesVisible', false, StorageScope.PROFILE, StorageTarget.MACHINE);
 		this.layoutDetails();
 		if (changed) this.detailsVisibility.fire();
 	}
