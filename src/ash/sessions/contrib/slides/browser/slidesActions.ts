@@ -284,6 +284,7 @@ registerSlideAction(Menus.SlidesMedia, 4, {
 (Object.keys(slideShapes) as SlideShape[]).forEach((kind, order) => {
 	registerSlideAction(Menus.SlidesShapes, order, {
 		id: kind, title: slideShapes[kind], toggled: SlidesToolContext.Shape.isEqualTo(kind),
+		icon: kind === 'rectangle' ? Lxicon.square : undefined,
 		run: (workspace, _accessor, source) => source === 'shortcut' ? workspace.tools.activate(kind) : workspace.tools.insertShape(kind),
 	});
 });

@@ -59,7 +59,7 @@ export class SheetTabs extends Disposable {
 					{ ...add, keybinding: SheetTabs.addKey, label: localize({ bundle: 'ash.artifacts', key: 'addBlankSheet' }, 'Add blank sheet'), icon: Lxicon.file },
 					new Separator(), ...this.addActions(),
 				], this.dropdown,
-				{ ...viewOptions, iconOnly: true, separateButtons: true, openMenuOnVerticalArrows: true },
+				{ ...viewOptions, iconOnly: true, openMenuOnVerticalArrows: true },
 			),
 		}));
 		toolbar.setActions([{ ...add, icon: Lxicon.addLarge }]);

@@ -10,6 +10,7 @@ import { type ICodeEditor, type IOverlayWidget, OverlayWidgetPositionPreference 
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
 import { localize } from '../../../../../nls.js';
 import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../../platform/actions/browser/floatingToolbar.js';
+import { MenuId } from '../../../../../platform/actions/common/actions.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -54,8 +55,8 @@ export class ChatEditingCodeEditorIntegration extends Disposable implements IOve
 	private showToolbar(): void {
 		const editor = this.editor;
 		const toolbar = this.toolbar = this.overlay.add(this.instantiation.createInstance(FloatingToolbar, editor.getContainerDomNode(), {
+			menuId: MenuId.ChatEditingReviewToolbar,
 			ariaLabel: localize('chatEditing.toolbar', 'Review Agent changes'),
-			compact: true,
 			responsiveBehavior: {
 				// Preserve the file decision and countdown controls ahead of individual changes.
 				overflowsLast: action => action.id === 'chatEditing.accept' || action.id === 'chatEditing.reject' || action.id === 'chatEditing.cancelAutoAccept',

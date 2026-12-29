@@ -1,5 +1,4 @@
 .ash-floating-toolbar {
-	--ash-toolbar-actionSize: 32px;
 	--ash-button-foreground: var(--ash-foreground);
 	--ash-actionBar-toggledBackground: color-mix(
 		in srgb,
@@ -18,16 +17,24 @@
 	align-items: center;
 	position: relative;
 	flex: 0 0 auto;
-	gap: var(--ash-spacing-size160);
+	gap: var(--ash-spacing-size40);
 	box-sizing: border-box;
 	width: fit-content;
 	max-width: 100%;
-	padding: var(--ash-spacing-size60);
-	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	padding: var(--ash-spacing-size40);
+	border: var(--ash-strokeThickness) solid;
+	border-color: var(
+		--ash-contrastBorder,
+		color-mix(
+			in srgb,
+			var(--ash-foreground) 11%,
+			var(--ash-editor-background)
+		)
+	);
 	border-radius: var(--ash-cornerRadius-xLarge);
 	background: var(--ash-menu-background);
 	color: var(--ash-foreground);
-	box-shadow: 0 4px 16px var(--ash-widget-shadow);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
 	overflow: clip;
 	font-size: var(--ash-fontSize-label1);
 }
@@ -39,22 +46,7 @@
 	display: none;
 }
 
-.ash-floating-toolbar.compact {
-	--ash-toolbar-actionSize: 28px;
-	gap: var(--ash-spacing-size40);
-	padding: var(--ash-spacing-size40);
-	border-color: var(
-		--ash-contrastBorder,
-		color-mix(
-			in srgb,
-			var(--ash-foreground) 11%,
-			var(--ash-editor-background)
-		)
-	);
-	box-shadow: 0 2px 8px var(--ash-widget-shadow);
-}
-
-.ash-floating-toolbar.compact .ash-action-view-item-separator {
+.ash-floating-toolbar .ash-action-view-item-separator {
 	box-sizing: content-box;
 	border-inline: var(--ash-spacing-size40) solid transparent;
 	background-clip: content-box;
@@ -69,11 +61,6 @@
 	align-items: center;
 	min-width: 0;
 	white-space: nowrap;
-}
-
-.ash-floating-toolbar:not(.compact) .ash-action-view-item-separator {
-	width: var(--ash-spacing-size80);
-	background: transparent;
 }
 
 [data-color-scheme="hcDark"] .ash-floating-toolbar,

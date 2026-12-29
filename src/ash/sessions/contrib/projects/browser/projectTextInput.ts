@@ -1,10 +1,9 @@
 import { addDisposableListener, getActiveElement, getWindow, h, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
-import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
-import { Action, type IAction } from '../../../../base/common/actions.js';
+import { Action, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { AnchorPosition } from '../../../../base/common/layout.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -19,10 +18,11 @@ import { Selection, SelectionDirection } from '../../../../editor/common/core/se
 import { IModelService } from '../../../../editor/common/services/model.js';
 import { PlaceholderTextContribution } from '../../../../editor/contrib/placeholderText/browser/placeholderTextContribution.js';
 import { localize } from '../../../../nls.js';
-import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 
 const blockPrefix = /^([ \t]*)(?:(#{1,6}|[-+*]|\d+[.)])([ \t]+|$))?/u;
 
@@ -38,26 +38,14 @@ function inlineMarker(source: string, start: number, end: number, marker: string
 	return undefined;
 }
 
-class InlineFormatActionViewItem extends ButtonActionViewItem {
-	override render(container: HTMLElement): void {
-		super.render(container);
-		if (this.action.onDidChange) {
-			this._register(this.action.onDidChange(() => {
-				this.button.checked = this.action.checked;
-				this.button.enabled = this.action.enabled;
-			}));
-		}
-	}
-}
-
 /** An editable Markdown source field with selection actions and an always reachable block menu. */
 export class ProjectTextInput extends Disposable {
 	readonly element: HTMLElement;
 	private readonly editor: CodeEditorWidget;
 	private readonly model;
-	private readonly selectionToolbar: WorkbenchToolBar;
+	private readonly selectionToolbar: FloatingToolbar;
 	private readonly selectionWidget: IContentWidget;
-	private blockMenu!: DropdownMenuActionViewItem;
+	private readonly blockAction: Action;
 	private readonly linkAction: Action;
 	private readonly linkField: HTMLElement;
 	private readonly linkInput: InputBox;
@@ -75,9 +63,7 @@ export class ProjectTextInput extends Disposable {
 	private showAtCaret = false;
 	private focusToolbarOnRender = false;
 	private readOnly = false;
-	private menuOpen = false;
 	private linkOpen = false;
-	private displayedBlock: (typeof this.blocks)[number] | undefined;
 
 	constructor(
 		owner: HTMLElement,
@@ -124,26 +110,36 @@ export class ProjectTextInput extends Disposable {
 		}));
 		const input = this.editor.controller.textArea ?? this.editor.controller.element;
 		input.setAttribute('aria-description', localize('projects.textFormattingHint', 'Select text for inline formatting. Right-click or press Shift+F10 or Alt+F10 to open formatting controls at the cursor.'));
-		const blockAction: IAction = { id: 'projects.markdown.block', label: this.blocks[0].label, enabled: true, tooltip: formatting, run: () => { } };
-		const popup = h(document, 'div', { className: 'ash-project-text-selection-toolbar' });
-		this.selectionToolbar = this._register(new WorkbenchToolBar(popup, menus, {
+		const blockAction = this.blockAction = this._register(new Action('projects.markdown.block', this.blocks[0].label));
+		blockAction.tooltip = formatting;
+		this.selectionToolbar = this._register(instantiation.createInstance(FloatingToolbar, host, {
+			menuId: Menus.ProjectTextToolbar,
 			ariaLabel: formatting,
-			highlightToggledItems: true,
+			responsiveBehavior: {
+				overflowsLast: action => action === blockAction,
+				getOverflowAction: action => action === blockAction ? new SubmenuAction(action.id, formatting, this.blockActions()) : action,
+			},
 			actionViewItemProvider: (action, options) => {
-				if (action !== blockAction) return action instanceof Action ? new InlineFormatActionViewItem(action, options) : undefined;
+				if (action !== blockAction) return undefined;
 				const blockMenus: IContextMenuProvider = {
 					showContextMenu: delegate => menus.showContextMenu({
 						...delegate, anchorPosition: AnchorPosition.Above, iconPlacement: 'leading-with-trailing-check', getCheckedActionsRepresentation: () => 'radio',
 					}),
 				};
-				const menu = this.blockMenu = new DropdownMenuActionViewItem(action, () => this.blockActions(), blockMenus, options);
-				this._register(menu.onDidChangeVisibility(open => {
-					this.menuOpen = open;
-					queueMicrotask(() => this.refreshToolbar());
-				}));
-				return menu;
+				return new class extends DropdownMenuActionViewItem {
+					override render(container: HTMLElement): void {
+						super.render(container);
+						this.setLabel(this.action.label);
+					}
+					override setLabel(label: string): void {
+						super.setLabel(label, localize('projects.formatBlockLabel', 'Block style: {0}', label));
+					}
+				}(action, () => this.blockActions(), blockMenus, { ...options, iconOnly: false });
 			},
-		}));
+		} satisfies IFloatingToolbarOptions));
+		const popup = this.selectionToolbar.element;
+		popup.classList.add('ash-project-text-selection-toolbar');
+		this._register(this.selectionToolbar.actions.onDidChangeDropdownVisibility(() => queueMicrotask(() => this.refreshToolbar())));
 		this.inlineActions = [
 			{ id: 'bold', label: localize('projects.formatBold', 'Bold'), icon: Lxicon.bold, marker: '**' },
 			{ id: 'italic', label: localize('projects.formatItalic', 'Italic'), icon: Lxicon.italic, marker: '_' },
@@ -200,8 +196,7 @@ export class ProjectTextInput extends Disposable {
 				if (position === null || !this.focusToolbarOnRender) return;
 				this.focusToolbarOnRender = false;
 				if (!this.editor.hasTextFocus()) return;
-				if (this.linkAction.enabled) this.selectionToolbar.focus(0);
-				else this.blockMenu.focus();
+				this.selectionToolbar.actions.getActionAnchor(this.linkAction.enabled ? this.linkAction.id : blockAction.id)?.focus();
 			},
 		};
 		popup.hidden = true;
@@ -253,7 +248,7 @@ export class ProjectTextInput extends Disposable {
 			if (this.linkOpen && event.key === 'Escape') {
 				stopEvent(event);
 				this.closeLink();
-				this.selectionToolbar.focus(0);
+				this.selectionToolbar.actions.getActionAnchor(this.linkAction.id)?.focus();
 			} else if (this.linkOpen && event.key === 'Enter' && event.target === this.linkInput.inputElement) {
 				stopEvent(event);
 				this.applyLink();
@@ -263,7 +258,7 @@ export class ProjectTextInput extends Disposable {
 				this.showAtCaret = true;
 				this.focusToolbarOnRender = true;
 				this.refreshToolbar();
-			} else if (event.key === 'Escape' && !popup.hidden && !this.menuOpen) {
+			} else if (event.key === 'Escape' && !popup.hidden && !this.selectionToolbar.actions.isDropdownVisible) {
 				stopEvent(event);
 				this.dismissed = true;
 				this.focusToolbarOnRender = false;
@@ -289,7 +284,7 @@ export class ProjectTextInput extends Disposable {
 		const popup = this.selectionWidget.getDomNode();
 		const selection = this.editor.getSelection();
 		const focused = this.editor.hasTextFocus() || popup.contains(getActiveElement(this.element.ownerDocument));
-		popup.hidden = this.readOnly || this.dismissed || this.selecting || !selection || selection.isEmpty() && !this.showAtCaret || !(focused || this.menuOpen || this.linkOpen);
+		popup.hidden = this.readOnly || this.dismissed || this.selecting || !selection || selection.isEmpty() && !this.showAtCaret || !(focused || this.selectionToolbar.actions.isDropdownVisible || this.linkOpen);
 		if (!popup.hidden && selection) {
 			const source = this.model.getValue();
 			const start = this.model.getOffsetAt(selection.getStartPosition());
@@ -303,10 +298,10 @@ export class ProjectTextInput extends Disposable {
 		}
 		this.editor.layoutContentWidget(this.selectionWidget);
 		const block = this.currentBlock();
-		if (block === this.displayedBlock) return;
-		this.displayedBlock = block;
-		const label = localize('projects.formatBlockLabel', 'Block style: {0}', block.label);
-		this.blockMenu.setLabel(block.label, label);
+		if (block.label !== this.blockAction.label) {
+			this.blockAction.label = block.label;
+			this.selectionToolbar.actions.scheduleRelayout();
+		}
 	}
 
 	private currentBlock() {
@@ -383,7 +378,7 @@ export class ProjectTextInput extends Disposable {
 		this.linkInput.value = '';
 		this.linkInput.showValidation('');
 		this.linkField.hidden = false;
-		this.selectionToolbar.element.hidden = true;
+		this.selectionToolbar.actions.element.hidden = true;
 		this.editor.layoutContentWidget(this.selectionWidget);
 		this.linkInput.focus();
 	}
@@ -391,7 +386,7 @@ export class ProjectTextInput extends Disposable {
 	private closeLink(): void {
 		this.linkOpen = false;
 		this.linkField.hidden = true;
-		this.selectionToolbar.element.hidden = false;
+		this.selectionToolbar.actions.element.hidden = false;
 	}
 
 	private applyLink(): void {

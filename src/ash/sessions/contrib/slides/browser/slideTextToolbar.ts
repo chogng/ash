@@ -12,6 +12,7 @@ import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/b
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import type { CanvasEditorContributionContext, ICanvasTextContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { createCanvasColorPicker } from '../../canvasEditor/browser/widget/canvasColorPicker.js';
@@ -62,18 +63,13 @@ export class SlideTextToolbar extends Disposable {
 		super();
 		const provider = artifactDropdownProvider(menus);
 		this.picker = this._register(createCanvasColorPicker(instantiation, context.ownerDocument, {
-			color: colorLabel, value: colorLabel, opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'),
+			swatchOnly: true, color: colorLabel, value: colorLabel, opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'),
 		}));
 		this._register(this.picker.onDidCommitColor(color => this.format({ fill: Color.Format.CSS.formatHexA(color, true) })));
 		const options: IFloatingToolbarOptions = {
+			menuId: Menus.SlidesTextToolbar,
 			ariaLabel: localize('sessions.artifacts.slides.textToolbar', 'Text formatting'),
-			compact: true, horizontalInset: 8, contextMenuProvider: provider,
-			getActionClassName: action => {
-				if (action instanceof TextStyleMenu) return 'ash-slide-text-style';
-				if (action.id === 'slides.text.align') return 'ash-slide-text-alignment';
-				if (action.id === 'slides.text.bullet' || action.id === 'slides.text.number') return 'ash-slide-text-list';
-				return undefined;
-			},
+			horizontalInset: 8, contextMenuProvider: provider,
 			responsiveBehavior: { overflowsLast: action => action.id === 'slides.text.style' || action.id === 'slides.text.color' },
 			actionViewItemProvider: (action, options) => {
 				if (action.id === 'slides.text.color') return new TextColorItem(action, this.picker);

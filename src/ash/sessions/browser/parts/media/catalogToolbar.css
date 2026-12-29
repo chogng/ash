@@ -47,10 +47,10 @@
 
 .ash-toolbar-search-field > .ash-button.icon-only {
 	grid-area: 1 / 2;
-	min-width: var(--ash-spacing-size240);
-	min-height: var(--ash-spacing-size240);
-	width: var(--ash-spacing-size240);
-	height: var(--ash-spacing-size240);
+	min-width: var(--ash-sessions-compact-action-size);
+	min-height: var(--ash-sessions-compact-action-size);
+	width: var(--ash-sessions-compact-action-size);
+	height: var(--ash-sessions-compact-action-size);
 	padding: 0;
 	margin-inline-end: var(--ash-spacing-size20);
 	color: var(--ash-description-foreground);

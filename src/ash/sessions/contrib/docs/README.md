@@ -51,7 +51,7 @@ Chat 和 Code 共用 [Arkdown](ARKDOWN.md)。Chat 的 Docs 提供文档工具栏
 
 Arkdown 的 Markdown 入口接续文档导出命令：Markdown 导出保留源码，纯文本导出读取正文投影；文件导出提供 `.docx`、`.pdf` 和 `.md`，标题栏菜单与命令共用格式目录和保存策略。DOCX 使用标准 OOXML，保留可编辑的正文、标题、列表、链接、图片和表格。PDF 使用白底 A4 分页图像，文字不可选择或搜索；Markdown 保留源码。二进制导出解析独立的 Markdown 快照，不依赖当前编辑器视图或虚拟化范围，也不修改工作副本。超过解析复杂度限制时保留原文并切换到可编辑源码，可缩减内容后返回正文视图。
 
-Comments in the top toolbar opens the document sidebar. The bottom toolbar contains Typography, Table, Image, Checklist, Dropdown, More and Ask Ash.
+The shared [Comment split button](../artifact/browser/artifactComments.ts) starts comment mode. Click a word or select text to anchor a comment. The selection toolbar, keyboard shortcut, highlighted text and comments list all open the same [ResourceComments](../../../workbench/contrib/comments/browser/resourceComments.ts) popup. [DocsComments](browser/docsComments.ts) translates each change into one Arkdown operation so the text anchor and comment stay in the same undo history. A detached discussion keeps its last quote in the list. Open discussions show an author bubble in the right margin aligned with the first marked passage. Document comments and detached discussions appear at the top. Hiding pins also hides text highlights. The bottom toolbar contains Typography, Table, Image, Checklist, Dropdown, More and Ask Ash.
 
 字体菜单提供正文与标题层级，选中态读取 Arkdown 当前选区；加粗与斜体由选区工具栏、正文快捷键和文档右键菜单提供。更多菜单提供列表、代码块、分隔线、日期与页面宽度；源码切换及讨论文档位于「作品菜单」和右键菜单。讨论文档打开关联对话。Ask Ash 把选区或文档加入聊天草稿，不发送消息。图片入口选择本地 PNG、JPEG、GIF 或 WebP 文件，也支持粘贴和拖入。图片嵌入 Markdown；每张图片最大 8 MB。HTTP/HTTPS 图片仍可从 Markdown 渲染。选中图片后可对齐、复制、修改替代文本、设置尺寸或删除；左右手柄支持等比缩放，图片编辑共用文档撤销。尺寸与对齐保存在保留的 GFM 图片标题 `ash-image:` 中，普通图片标题保留在该元数据内。
 

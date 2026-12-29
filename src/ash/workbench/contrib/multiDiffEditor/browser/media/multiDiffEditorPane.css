@@ -161,8 +161,6 @@
 	.ash-dropdown-with-primary-primary
 	> .ash-button {
 	min-width: 104px;
-	border-radius: var(--ash-cornerRadius-small) 0 0
-		var(--ash-cornerRadius-small);
 }
 
 .stanza-multi-diff-editor-file-actions .ash-toolbar {

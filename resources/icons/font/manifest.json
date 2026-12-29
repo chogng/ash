@@ -560,7 +560,8 @@
     "unmute-large": "E232",
     "whiteboard-large": "E233",
     "projects-remove": "E234",
-    "chat-versions": "E235"
+    "chat-versions": "E235",
+    "shape-comment-filled": "E236"
   },
   "sources": {
     "ide": {
@@ -1083,6 +1084,7 @@
       "search-selection": "81322a76f113ba0d3599d8eafab0a3826c6e2d774b9c945ffd340a76796c2bb6",
       "search": "571c181ebe312a950071721a7d0f0b966c44c8a5c148b22c4db8bd23cbee5b5c",
       "settings": "5794d138f857e520ecede9dd640898f8a2ca0c3dfb49ed9d553a91940cf42427",
+      "shape-comment-filled": "d6cd32db6b7e6e63e02eba147e9804fa5d75b4bf66e798938ea00aca7b154d5d",
       "shape-comment": "4bc9aabdfbcfc9b88f630c14f5b07532a8f591b7e62fbbfcaaa01b72d440158f",
       "shape": "bff02eb7b80d24938a9ebce5a7822b668c61af77d15d4641ac8733e7f2c70cce",
       "share": "d917bc087889191d0c51785ed626ec75f5568ad4ecf8b48e5c1846022a99e294",

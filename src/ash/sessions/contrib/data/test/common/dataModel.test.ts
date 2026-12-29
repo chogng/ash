@@ -243,3 +243,38 @@ test('Rebinding an item keeps it after source changes on either source', () => {
 	assert.ok(data.dashboard.widgets.includes(item));
 	assert.equal(data.result(data.queryFor(item)!).series[0].points[0].value, 10);
 });
+
+test('Review threads persist by target ID, follow reordered cards and disappear with their target', () => {
+	const data = make([['Day', 'Views'], ['Monday', '120'], ['Tuesday', '200']]);
+	const thread = { messages: [{ id: 'eae69ac6-b52f-4e44-9754-3ea9be77f31b', body: 'Verify this', createdAt: 100 }] };
+	const key = 'widget:' + data.dashboard.widgets[0].id;
+	data.setComment(key, thread);
+	data.setComment('dashboard', thread);
+	data.setComment('source:source', thread);
+	const saved = JSON.parse(JSON.stringify(data.serializeContent().data));
+	assert.ok(isDataContent(saved));
+	assert.equal(data.exportText().includes('Verify this'), false);
+	assert.ok(!isDataContent({ ...saved, comments: { [key]: { messages: [] } } }));
+	assert.ok(!isDataContent({ ...saved, comments: { 'widget:missing': thread } }));
+	assert.ok(!isDataContent({ ...saved, comments: { 'source:missing': thread } }));
+	data.setDashboard(data.content.queries, [...data.dashboard.widgets].reverse());
+	assert.deepEqual(data.content.comments, saved.comments);
+	data.setDashboard(data.content.queries, data.dashboard.widgets.slice(0, -1));
+	assert.equal(data.content.comments?.[key], undefined);
+	assert.throws(() => data.setComment(key, thread));
+	data.replaceSource({ rows: [['New']] }, true, 'second');
+	data.selectSource('source');
+	data.removeSource();
+	assert.deepEqual(data.content.comments, { dashboard: thread });
+	data.restore(saved);
+	assert.deepEqual(data.content.comments, saved.comments);
+});
+
+test('A dashboard comment alone keeps a blank draft until the last message is deleted', () => {
+	const data = make([['']]);
+	assert.equal(data.isBlank, true);
+	data.setComment('dashboard', { messages: [{ id: 'eae69ac6-b52f-4e44-9754-3ea9be77f31b', body: 'Start here', createdAt: 100 }] });
+	assert.equal(data.isBlank, false);
+	data.setComment('dashboard', undefined);
+	assert.equal(data.isBlank, true);
+});

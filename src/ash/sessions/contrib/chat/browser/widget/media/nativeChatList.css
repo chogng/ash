@@ -479,15 +479,17 @@
 }
 
 .ash-chat-created-artifact-row {
-	--ash-toolbar-actionSize: max(
-		28px,
-		var(--ash-sessions-inline-action-size, 24px)
-	);
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	align-items: center;
 	max-width: 520px;
 	margin-top: 12px;
+}
+
+@media (pointer: coarse) {
+	.ash-chat-created-artifact-row {
+		--ash-toolbar-actionSize: var(--ash-sessions-inline-action-size);
+	}
 }
 
 .ash-chat-created-artifact {
@@ -501,7 +503,8 @@
 	min-height: 64px;
 	padding: 12px calc(16px - var(--ash-strokeThickness));
 	padding-inline-end: calc(
-		28px + var(--ash-toolbar-actionSize) - var(--ash-strokeThickness)
+		var(--ash-spacing-size160) + var(--ash-toolbar-actionSize) +
+			var(--ash-spacing-size120) - var(--ash-strokeThickness)
 	);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);

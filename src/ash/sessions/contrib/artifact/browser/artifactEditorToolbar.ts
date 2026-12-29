@@ -24,7 +24,8 @@ import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/brows
 import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { artifactMenuPresentation } from './widget/artifactContextMenu.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
-import { artifactCommentsAction, ArtifactCommentsActionViewItem } from './artifactComments.js';
+import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
+import './artifactComments.js';
 
 const hasShare = new RawContextKey<boolean>('sessions.artifacts.canShare', false);
 const sharing = new RawContextKey<boolean>('sessions.artifacts.sharing', false);
@@ -47,7 +48,6 @@ export class ArtifactEditorToolbar extends Disposable {
 	private readonly titleIcon: HTMLElement;
 	private readonly titleText: HTMLElement;
 	private titleMenu: SubmenuEntryActionViewItem | undefined;
-	private commentsItem: ArtifactCommentsActionViewItem | undefined;
 	readonly scope: IContextKeyService;
 	private readonly shareSource = observableValue<IShareSource | undefined>(this, undefined);
 	private readonly showTitle: IContextKey<boolean>;
@@ -98,6 +98,9 @@ export class ArtifactEditorToolbar extends Disposable {
 			busy.set(!!source && sharingResources.read(reader).has(source.resource.toString()));
 		}));
 		const isTitle = (action: IAction): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === titleMenu;
+		const contextMenuProvider: IMenuWorkbenchToolBarOptions['contextMenuProvider'] = {
+			showContextMenu: delegate => contextMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
+		};
 		const options: IMenuWorkbenchToolBarOptions = {
 			ariaLabel, presentation: 'inherit-foreground', highlightToggledItems: true, contextKeyService: scope,
 			responsiveBehavior: responsiveBehavior && {
@@ -108,17 +111,19 @@ export class ArtifactEditorToolbar extends Disposable {
 					: responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action,
 			},
 			actionContext: workspace, iconOnly: true,
-			getActionClassName: action => isTitle(action) ? 'ash-artifact-title-menu' : undefined,
-			contextMenuProvider: {
-				showContextMenu: delegate => contextMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
-			},
+			getActionClassName: action => isTitle(action) ? 'ash-artifact-title-menu'
+				: action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCommentOptions ? 'ash-artifact-comment-action' : undefined,
+			contextMenuProvider,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			actionViewItemProvider: (action, options) => {
 				if (action instanceof MenuItemAction && action.id === shareCommand.id) {
 					return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'primary' });
 				}
-				if (action instanceof MenuItemAction && action.id === artifactCommentsAction) {
-					return this.commentsItem = new ArtifactCommentsActionViewItem(action, options);
+				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCommentOptions) {
+					const [primary, ...menu] = action.actions;
+					return new DropdownWithPrimaryActionViewItem(primary, action, menu, {
+						showContextMenu: delegate => contextMenuProvider.showContextMenu({ ...delegate, gap: 4 }),
+					}, { ...options, openMenuOnVerticalArrows: true });
 				}
 				if (isTitle(action)) {
 					const trigger = responsiveBehavior?.enabled ? new SubmenuItemAction({ ...action.item, icon: Lxicon.artifacts }, action.actions) : action;
@@ -140,7 +145,7 @@ export class ArtifactEditorToolbar extends Disposable {
 	}
 
 	get commentsAnchor(): HTMLElement | undefined {
-		return this.commentsItem?.anchor ?? this.toolbar.getOverflowAnchor();
+		return this.toolbar.getActionAnchor('submenu.' + Menus.ArtifactCommentOptions.id);
 	}
 
 	/** Move the existing menu and its action context with a detached editor. */

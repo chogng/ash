@@ -1,17 +1,19 @@
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
-import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../nls.js';
 import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { getDocsMenuActionViewItem, type DocsSelectionAction } from './docsToolbar.js';
 
 /** Places shared toolbar controls beside the editor-owned selection without taking its focus. */
 export class DocsSelectionToolbar extends Disposable {
 	private readonly domNode: HTMLElement;
-	private readonly toolbar: WorkbenchToolBar;
+	private readonly toolbar: FloatingToolbar;
 	private selecting = false;
 	private dismissed = false;
 	private renderedState: string | undefined;
@@ -24,12 +26,10 @@ export class DocsSelectionToolbar extends Disposable {
 		private readonly getEditor: () => ArkdownEditor | undefined,
 		private readonly getActions: () => readonly IAction[],
 		@IContextMenuService contextMenus: IContextMenuService,
+		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		const document = container.ownerDocument;
-		this.domNode = h(document, 'div', { className: 'ash-docs-selection-toolbar', attributes: { 'data-arkdown-selection-controls': '' } });
-		this.domNode.hidden = true;
-		container.append(this.domNode);
 		const menus = {
 			showContextMenu: (delegate: Parameters<IContextMenuService['showContextMenu']>[0]) => {
 				contextMenus.showContextMenu({
@@ -49,15 +49,20 @@ export class DocsSelectionToolbar extends Disposable {
 				});
 			},
 		};
-		this.toolbar = this._register(new WorkbenchToolBar(this.domNode, menus, {
+		this.toolbar = this._register(instantiation.createInstance(FloatingToolbar, container, {
+			menuId: Menus.DocsSelectionToolbar,
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'selectionFormatting' }, 'Selection formatting'),
-			highlightToggledItems: true,
-			iconOnly: true,
+			horizontalInset: 8, contextMenuProvider: menus,
 		}));
+		this.domNode = this.toolbar.element;
+		this.domNode.classList.add('ash-docs-selection-toolbar');
+		this.domNode.setAttribute('data-arkdown-selection-controls', '');
+		this.domNode.hidden = true;
+		container.append(this.domNode);
 		// Pointer activation keeps the native selection painted. Keyboard focus still uses the shared toolbar.
 		this._register(addDisposableListener(this.domNode, 'mousedown', event => event.preventDefault()));
 		this._register(addDisposableListener(document, 'pointerdown', event => {
-			if (this.domNode.contains(event.target as Node) || this.toolbar.isDropdownVisible) return;
+			if (this.domNode.contains(event.target as Node) || this.toolbar.actions.isDropdownVisible) return;
 			this.selecting = event.button === 0 && !!this.getEditor()?.domNode.contains(event.target as Node);
 			this.hide();
 		}, true));
@@ -81,7 +86,7 @@ export class DocsSelectionToolbar extends Disposable {
 		}));
 		this._register(addDisposableListener(document, 'focusin', () => this.update()));
 		this._register(addDisposableListener(container, 'keydown', event => {
-			if (event.key === 'Escape' && !this.domNode.hidden && !this.toolbar.isDropdownVisible) {
+			if (event.key === 'Escape' && !this.domNode.hidden && !this.toolbar.actions.isDropdownVisible) {
 				event.preventDefault();
 				event.stopPropagation();
 				this.dismissed = true;
@@ -94,7 +99,7 @@ export class DocsSelectionToolbar extends Disposable {
 	}
 
 	update(): void {
-		if (this.isDisposed || this.toolbar.isDropdownVisible) return;
+		if (this.isDisposed || this.toolbar.actions.isDropdownVisible) return;
 		const editor = this.getEditor();
 		const active = this.container.ownerDocument.activeElement;
 		const bounds = editor?.getSelectionBounds();
@@ -108,13 +113,16 @@ export class DocsSelectionToolbar extends Disposable {
 			action.id, action.enabled, action.checked,
 			action instanceof SubmenuAction ? action.actions.map(item => [item.id, item.enabled, item.checked]) : undefined,
 		]));
+		const wasHidden = this.domNode.hidden;
+		this.domNode.hidden = false;
 		if (editor !== this.renderedEditor || image !== this.renderedImage || state !== this.renderedState) {
 			this.toolbar.setActions(actions);
 			this.renderedState = state;
 			this.renderedEditor = editor;
 			this.renderedImage = image;
+		} else if (wasHidden) {
+			this.toolbar.actions.relayout();
 		}
-		this.domNode.hidden = false;
 		const parent = this.container.getBoundingClientRect();
 		const size = this.domNode.getBoundingClientRect();
 		const left = Math.max(8, Math.min(bounds.left + bounds.width / 2 - parent.left - size.width / 2, parent.width - size.width - 8));
@@ -130,7 +138,7 @@ export class DocsSelectionToolbar extends Disposable {
 		this.selecting = false;
 		this.update();
 		if (this.domNode.hidden) return false;
-		if (focus) this.toolbar.focus();
+		if (focus) this.toolbar.actions.focus();
 		return true;
 	}
 
@@ -141,16 +149,10 @@ export class DocsSelectionToolbar extends Disposable {
 	close(): void {
 		this.dismissed = true;
 		this.selectionIdentity = undefined;
-		this.toolbar.hideDropdown();
+		this.toolbar.actions.hideDropdown();
 		this.hide();
 		this.toolbar.setActions([]);
 		this.renderedState = undefined;
 		this.renderedEditor = undefined;
-	}
-
-	protected override disposeCore(): void {
-		this.toolbar.hideDropdown();
-		this.domNode.remove();
-		super.disposeCore();
 	}
 }

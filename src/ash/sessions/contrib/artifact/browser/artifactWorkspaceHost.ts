@@ -181,7 +181,9 @@ export class ArtifactWorkspaceHost extends Disposable {
 			throw error;
 		}
 	}
-	public getWorkspaceAccessibilityHelp(): string | undefined { return this.workspace.getAccessibilityHelp?.(); }
+	public getWorkspaceAccessibilityHelp(): string {
+		return [this.workspace.comments?.help, this.workspace.getAccessibilityHelp?.()].filter(Boolean).join('\n') + '\n';
+	}
 	public getAccessibleContent(): string {
 		return [this.workspace.title, getArtifactWorkspace(this.document.mode)?.help, this.workspace.getAccessibleContent()].filter(Boolean).join('\n');
 	}

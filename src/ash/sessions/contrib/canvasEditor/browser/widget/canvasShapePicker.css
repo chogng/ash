@@ -1,0 +1,12 @@
+.ash-canvas-shape-picker {
+	display: grid;
+	grid-auto-rows: var(--ash-toolbar-actionSize);
+	gap: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size60);
+}
+
+.ash-canvas-shape-picker > .ash-button.icon-only {
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+}

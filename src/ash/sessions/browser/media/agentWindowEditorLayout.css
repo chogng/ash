@@ -1,6 +1,6 @@
 .ash-sessions-window .ash-editor-tab-strip .ash-workbench-tabs-control {
 	--ash-tab-height: var(--ash-toolbar-actionSize);
-	--ash-tabList-closeActionSize: var(--ash-spacing-size240);
+	--ash-tabList-closeActionSize: var(--ash-sessions-compact-action-size);
 	--ash-tabList-itemContentInset: var(--ash-spacing-size100);
 	/* Leave space for Add Tab and the strip insets. The floor follows the
 	 * space for three tabs, independent of which tabs currently overflow. */

@@ -1,12 +1,11 @@
+import { CanvasTool } from '../common/config/canvasEditorConfiguration.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { status } from '../../../../base/browser/ui/aria/aria.js';
-import type { CanvasCommentPin } from '../common/model/canvasDocument.js';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
+import { shapeCommentThread, type CanvasCommentPin } from '../common/model/canvasDocument.js';
+import { h } from '../../../../base/browser/dom.js';
+import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import { canvasBounds } from '../../canvas/common/canvasGeometry.js';
@@ -18,18 +17,21 @@ import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
 export class CanvasComments extends Disposable {
 	private readonly layer: HTMLElement;
-	private readonly markers = this._register(new DisposableMap<string, Button>());
+	private readonly pageOutline: HTMLElement;
+	private readonly markers = this._register(new DisposableMap<string, ArtifactCommentPin>());
 	readonly view: ArtifactComments;
-	private readonly placement = this._register(new DisposableStore());
 	private pending?: Pick<CanvasCommentPin, 'id' | 'point'>;
 
 	constructor(private readonly context: CanvasEditorContributionContext, private readonly editor: CanvasEditorWidget,
 		private readonly pages: () => CanvasFrameNavigator | undefined, services: IInstantiationService) {
 		super();
-		this.layer = h(context.ownerDocument, 'div', { className: 'ash-comment-pins' });
+		this.pageOutline = h(context.ownerDocument, 'div', { className: 'ash-canvas-review-page' });
+		context.canvasDomNode.append(this.pageOutline);
+		this._register(toDisposable(() => this.pageOutline.remove()));
+		this.layer = h(context.ownerDocument, 'div', { className: 'ash-artifact-comment-pins' });
 		editor.addOverlay(this.layer);
 		this._register(toDisposable(() => this.layer.remove()));
-		const { workingCopy, commands, selection } = context;
+		const { workingCopy, commands } = context;
 		this.view = this._register(new ArtifactComments(context.editorDomNode, {
 			title: () => workingCopy.name,
 			list: () => [
@@ -37,12 +39,16 @@ export class CanvasComments extends Disposable {
 				...(workingCopy.model.value.commentPins ?? []).map(pin => this.pointTarget(pin)),
 			],
 			reveal: target => this.reveal(target.id),
-			canAdd: () => editor.presentedFrame ? !!editor.presentedFrame.id : selection.ids.size === 1 ? !commands.components.isInstanceChild([...selection.ids][0]) : !this.pages() || !!this.pages()?.selectedId,
-			add: () => {
-				const id = editor.presentedFrame?.id ?? (selection.ids.size === 1 ? [...selection.ids][0] : this.pages()?.selectedId);
-				if (id) this.open(id);
-				else this.place();
+			surface: () => editor.presentedFrame?.surface ?? context.canvasDomNode,
+			reviewArea: () => editor.presentedFrame?.reviewArea ?? (this.pages()?.selectedFrame ? this.pageOutline : undefined),
+			onReviewChange: active => {
+				if (active) {
+					context.finishEditing();
+					editor.presentedFrame?.pause();
+				}
+				if (this.pages() || context.getTool() !== CanvasTool.Select) context.renderCanvas();
 			},
+			commentAt: event => this.commentAt(event),
 			write: (target, thread) => {
 				if (target.id.startsWith('point:')) {
 					const pins = workingCopy.model.value.commentPins ?? [];
@@ -57,10 +63,18 @@ export class CanvasComments extends Disposable {
 				}
 				const shape = this.entries().find(entry => entry.shape.id === target.id)?.shape;
 				if (!shape || workingCopy.isBusy || commands.components.isInstanceChild(shape.id)) throw new Error(localize('comments.unavailable', 'The comment target is no longer available.'));
-				const { comments: _old, commentsResolved: _resolved, ...rest } = shape;
-				commands.updateShape({ ...rest, ...(thread ? { comments: thread.messages } : {}), ...(thread?.resolved ? { commentsResolved: true } : {}) });
+				const { comments: _old, commentsResolved: _resolved, commentsStartedBy: _original, ...rest } = shape;
+				commands.updateShape({
+					...rest, ...(thread && { comments: thread.messages }),
+					...(thread?.resolved && { commentsResolved: true }),
+					...(thread?.startedBy !== undefined && { commentsStartedBy: thread.startedBy }),
+				});
 			},
-			togglePins: visible => this.layer.hidden = !visible,
+			togglePins: visible => {
+				this.layer.hidden = !visible;
+				context.editorDomNode.classList.toggle('hide-comment-pins', !visible);
+				if (visible) context.renderCanvas();
+			},
 			focus: () => context.focusCanvas(),
 		}, services));
 		this._register(workingCopy.model.onDidChange(kind => {
@@ -73,32 +87,32 @@ export class CanvasComments extends Disposable {
 		return { id: 'point:' + pin.id, label: 'X ' + Math.round(pin.point.x) + ', Y ' + Math.round(pin.point.y), thread: pin.thread, resume: pin.thread ? undefined : () => { this.pending = pin; } };
 	}
 
-	private place(): void {
-		this.placement.clear();
-		const { canvasDomNode, ownerDocument } = this.context;
-		const hint = localize('comments.placeCanvas', 'Click to comment. Enter selects the center. Escape cancels.');
-		const surface = h(ownerDocument, 'div', { className: 'ash-canvas-place-comment', attributes: { tabindex: '0', 'aria-label': hint } },
-			h(ownerDocument, 'span', {}, hint));
-		canvasDomNode.after(surface);
-		this.placement.add(toDisposable(() => surface.remove()));
-		const select = (clientX: number, clientY: number) => {
-			this.placement.clear();
-			this.pending = { id: generateUuid(), point: this.context.toDesignPoint({ clientX, clientY }) };
-			this.view.open(this.pointTarget(this.pending));
+	private commentAt(event?: MouseEvent): void {
+		const { canvasDomNode, selection, workingCopy, commands } = this.context;
+		const presentation = this.editor.presentedFrame;
+		presentation?.pause();
+		const surface = presentation?.surface ?? canvasDomNode;
+		if (workingCopy.isBusy) return;
+		const point = event ? this.context.toDesignPoint(event) : this.editor.viewportCenter();
+		const selected = selection.ids.size === 1 ? [...selection.ids][0] : this.pages()?.selectedId;
+		const id = presentation ? presentation.id : event ? this.editor.hitTest(point)?.id : selected;
+		if (!id && (presentation || this.pages())) return;
+		const anchor = () => {
+			const box = surface.getBoundingClientRect();
+			const { panX, panY, scale } = this.context.viewport;
+			if (presentation) return { left: event?.clientX ?? box.left + box.width / 2, top: event?.clientY ?? box.top + box.height / 2, width: 1, height: 1 };
+			return { left: box.left + panX + point.x * scale, top: box.top + panY + point.y * scale, width: 1, height: 1 };
 		};
-		this.placement.add(addDisposableListener(surface, 'click', event => select(event.clientX, event.clientY)));
-		this.placement.add(addDisposableListener(surface, 'blur', () => this.placement.clear()));
-		this.placement.add(addDisposableListener(surface, 'keydown', event => {
-			if (event.key === 'Escape') { this.placement.clear(); this.context.focusCanvas(); }
-			else if (event.key === 'Enter') {
-				const box = surface.getBoundingClientRect();
-				select(box.left + box.width / 2, box.top + box.height / 2);
-			} else return;
-			event.preventDefault();
-			event.stopPropagation();
-		}));
-		surface.focus({ preventScroll: true });
-		status(hint);
+		if (id) {
+			const entries = this.entries();
+			const index = entries.findIndex(item => item.shape.id === id);
+			if (index < 0 || commands.components.isInstanceChild(id) && !entries[index].shape.comments?.length) return;
+			if (!event && !presentation) this.view.open(this.target(entries[index], index), this.markers.get(id)?.element);
+			else this.view.open(this.target(entries[index], index), surface, undefined, anchor);
+		} else {
+			this.pending = { id: generateUuid(), point };
+			this.view.open(this.pointTarget(this.pending), surface, undefined, anchor);
+		}
 	}
 
 	private entries(): readonly ShapeEntry[] {
@@ -111,7 +125,7 @@ export class CanvasComments extends Disposable {
 		return {
 			id: shape.id, label: [page, canvasShapeLabel(shape)].filter(Boolean).join(' · '),
 			detail: [describeCanvasShape(shape, position), shape.kind === 'text' ? shape.text : undefined, shape.id].filter(Boolean).join(' · '),
-			thread: shape.comments?.length ? { messages: shape.comments, resolved: shape.commentsResolved } : undefined,
+			thread: shapeCommentThread(shape),
 			readOnly: this.context.commands.components.isInstanceChild(shape.id),
 		};
 	}
@@ -143,13 +157,30 @@ export class CanvasComments extends Disposable {
 
 	update(entries: readonly ShapeEntry[], enabled: boolean): void {
 		this.view.setVisible(enabled);
-		if (!enabled) this.placement.clear();
 		if (!enabled || !this.editor.presentedFrame && this.view.activeId && !this.view.activeId.startsWith('point:') && !entries.some(entry => entry.shape.id === this.view.activeId)) this.view.hide();
 		this.view.layout();
 		const { panX, panY, scale } = this.context.viewport;
+		const frame = this.view.isReviewing && this.pages()?.selectedFrame;
+		if (frame) {
+			const style = this.pageOutline.style;
+			style.left = panX + frame.x * scale + 'px';
+			style.top = panY + frame.y * scale + 'px';
+			style.width = frame.width * scale + 'px';
+			style.height = frame.height * scale + 'px';
+		}
 		const remaining = new Set(this.markers.keys());
 		const hidden = new Set<string>();
 		let width: number | undefined;
+		let height: number | undefined;
+		const position = (marker: ArtifactCommentPin, x: number, y: number, w = 0, h = 0) => {
+			width ??= this.layer.clientWidth;
+			height ??= this.layer.clientHeight;
+			marker.hidden = x < 0 || y + h < 0 || x - w > width || y > height;
+			if (marker.hidden) return;
+			// Align the bubble tip with the anchor while keeping the whole button clickable at the edges.
+			marker.element.style.left = Math.max(0, Math.min(x - 5, width - 36)) + 'px';
+			marker.element.style.top = Math.max(0, Math.min(y - 30, height - 36)) + 'px';
+		};
 		for (const { shape, world, ancestors } of entries) {
 			if (shape.visible === false) hidden.add(shape.id);
 			if (shape.commentsResolved || !shape.comments?.length || hidden.has(shape.id) || ancestors.some(id => hidden.has(id))) continue;
@@ -158,22 +189,14 @@ export class CanvasComments extends Disposable {
 			const label = localize('sessions.artifacts.slides.shapeComments', 'Shape comments ({0})', shape.comments.length);
 			let marker = this.markers.get(id);
 			if (!marker) {
-				marker = this.markers.set(id, new Button(this.layer, {
-					label, icon: Lxicon.shapeComment, iconOnly: true, presentation: 'secondary',
-					onClick: () => {
-						this.context.finishEditing();
-						this.open(id, this.reveal(id));
-					},
+				marker = this.markers.set(id, this.view.createPin(this.layer, () => {
+					this.context.finishEditing();
+					this.open(id, this.reveal(id));
 				}));
-				marker.element.setAttribute('aria-haspopup', 'dialog');
-			} else if (marker.label !== label) marker.label = label;
+			}
+			marker.update(id, label, shapeCommentThread(shape)!);
 			const bounds = canvasBounds([world]);
-			const right = panX + (bounds.x + bounds.width) * scale;
-			const top = panY + bounds.y * scale;
-			width ??= this.layer.clientWidth;
-			marker.element.style.left = `clamp(4px, ${right - 12}px, 100% - 28px)`;
-			marker.element.style.top = `max(4px, ${top - 34}px)`;
-			marker.hidden = right < 0 || top + bounds.height * scale < 0 || right - bounds.width * scale > width;
+			position(marker, panX + (bounds.x + bounds.width) * scale, panY + bounds.y * scale, bounds.width * scale, bounds.height * scale);
 		}
 		if (enabled && !this.pages()) for (const pin of this.context.workingCopy.model.value.commentPins ?? []) {
 			if (pin.thread.resolved) continue;
@@ -182,16 +205,13 @@ export class CanvasComments extends Disposable {
 			remaining.delete(id);
 			let marker = this.markers.get(id);
 			if (!marker) {
-				marker = this.markers.set(id, new Button(this.layer, {
-					label: localize('comments.at', 'Comments at {0}', target.label), icon: Lxicon.shapeComment, iconOnly: true, presentation: 'secondary',
-					onClick: () => {
-						const current = this.context.workingCopy.model.value.commentPins?.find(item => item.id === pin.id);
-						if (current) this.view.open(this.pointTarget(current), this.markers.get(id)?.element);
-					},
+				marker = this.markers.set(id, this.view.createPin(this.layer, anchor => {
+					const current = this.context.workingCopy.model.value.commentPins?.find(item => item.id === pin.id);
+					if (current) this.view.open(this.pointTarget(current), anchor);
 				}));
 			}
-			marker.element.style.left = panX + pin.point.x * scale - 12 + 'px';
-			marker.element.style.top = panY + pin.point.y * scale - 12 + 'px';
+			marker.update(id, localize('comments.at', 'Comments at {0}', target.label), pin.thread);
+			position(marker, panX + pin.point.x * scale, panY + pin.point.y * scale);
 		}
 		for (const id of remaining) this.markers.deleteAndDispose(id);
 	}

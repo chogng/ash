@@ -118,7 +118,6 @@ html[data-window-material] .ash-sessions-window .ash-workbench-sidebar {
 
 .ash-sessions-sidebar-footer > .ash-toolbar {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
-	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	justify-content: flex-end;
 }
 

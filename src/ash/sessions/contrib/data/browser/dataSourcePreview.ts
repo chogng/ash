@@ -17,7 +17,7 @@ export class DataSourcePreview extends Disposable {
 	private row = 0;
 	private column = 0;
 
-	constructor(private readonly doc: Document, private readonly source: DataModel) {
+	constructor(private readonly doc: Document, private readonly source: DataModel, private readonly renderComment?: (header: HTMLElement, lifetime: DisposableStore) => void) {
 		super();
 		this.domNode = h(doc, 'section', { className: 'ash-data-source-preview', attributes: { 'aria-label': labels.source, tabindex: '0' } });
 		this._register(toDisposable(() => this.domNode.remove()));
@@ -58,6 +58,7 @@ export class DataSourcePreview extends Disposable {
 			button(1);
 			header.append(group);
 		}
+		this.renderComment?.(header, this.controls);
 		const table = h(doc, 'table', { attributes: { 'aria-label': labels.source } });
 		for (const [index, values] of this.visibleRows().entries()) {
 			const row = table.insertRow();

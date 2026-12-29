@@ -2664,6 +2664,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "shape-comment-filled",
+      "files": {
+        "20": "agent-window/shape-comment-filled.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "sheet-40",
       "files": {
         "20": "agent-window/sheet-40.svg"

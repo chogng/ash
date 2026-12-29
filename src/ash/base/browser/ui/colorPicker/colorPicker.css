@@ -210,7 +210,28 @@
 	color: var(--ash-error-foreground);
 }
 
-.ash-color-picker-input {
+.ash-color-picker-input.swatch-only {
+	display: flex;
+	flex: none;
+
+	> .ash-button {
+		width: var(--ash-toolbar-actionSize);
+		height: var(--ash-toolbar-actionSize);
+		padding: 0;
+		border: 0;
+	}
+
+	> .ash-button:enabled:is(:hover, [aria-expanded="true"]) {
+		background: var(--ash-toolbar-hoverBackground);
+	}
+
+	.ash-color-picker-input-preview {
+		width: var(--ash-spacing-size200);
+		height: var(--ash-spacing-size200);
+	}
+}
+
+.ash-color-picker-input:where(:not(.swatch-only)) {
 	--ash-color-picker-value: transparent;
 	display: flex;
 	align-items: stretch;
@@ -220,10 +241,31 @@
 	border: var(--ash-strokeThickness) solid var(--ash-input-border);
 	border-radius: var(--ash-cornerRadius-small);
 	color: var(--ash-input-foreground);
-}
 
-.ash-color-picker-input:focus-within {
-	border-color: var(--ash-focusBorder);
+	&:focus-within {
+		border-color: var(--ash-focusBorder);
+	}
+
+	/* High-contrast input borders can already use the focus color. */
+	.ash-high-contrast &:focus-within {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: 2px;
+	}
+
+	> .ash-color-picker-input-swatch {
+		min-width: var(--ash-spacing-size320);
+		width: var(--ash-spacing-size320);
+		padding: var(--ash-spacing-size40);
+		border: 0;
+		border-radius: var(--ash-cornerRadius-small) 0 0
+			var(--ash-cornerRadius-small);
+		background: transparent;
+		flex-shrink: 0;
+
+		&:focus-visible {
+			outline: none;
+		}
+	}
 }
 
 .ash-color-picker-input-fields,
@@ -237,27 +279,6 @@
 .ash-color-picker-input-fields[hidden],
 .ash-color-picker-input-content[hidden] {
 	display: none;
-}
-
-/* High-contrast input borders can already use the focus color. */
-.ash-high-contrast .ash-color-picker-input:focus-within {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: 2px;
-}
-
-.ash-color-picker-input > .ash-color-picker-input-swatch {
-	min-width: var(--ash-spacing-size320);
-	width: var(--ash-spacing-size320);
-	padding: var(--ash-spacing-size40);
-	border: 0;
-	border-radius: var(--ash-cornerRadius-small) 0 0
-		var(--ash-cornerRadius-small);
-	background: transparent;
-	flex-shrink: 0;
-}
-
-.ash-color-picker-input > .ash-color-picker-input-swatch:focus-visible {
-	outline: none;
 }
 
 .ash-color-picker-input-preview {

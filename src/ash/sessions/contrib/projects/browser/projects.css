@@ -174,7 +174,7 @@
 }
 
 .ash-projects-detail-card .ash-projects-section-heading {
-	min-block-size: var(--ash-spacing-size280);
+	min-block-size: var(--ash-toolbar-actionSize);
 }
 
 .ash-projects-composer > .ash-chat {

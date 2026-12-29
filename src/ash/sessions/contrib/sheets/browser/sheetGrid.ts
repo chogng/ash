@@ -7,11 +7,11 @@ import { findFirstIdxMonotonousOrArrLen } from '../../../../base/common/arraysFi
 import { Color } from '../../../../base/common/color.js';
 import { Event } from '../../../../base/common/event.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
+import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
 import { GridColumnLayout, type GridWindow, GridVirtualizer } from '../../../../base/common/virtualizer.js';
 import { localize } from '../../../../nls.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import { WorkbenchList } from '../../../../platform/list/browser/listService.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import { ruleNumber } from '../common/conditionalFormats.js';
@@ -61,6 +61,7 @@ const rowHeaderIds = new IdGenerator('ash-sheet-row-');
 const noMerges = new SheetMerges(undefined, 0);
 
 interface GridActions {
+	createCommentPin(parent: HTMLElement, key: string): ArtifactCommentPin;
 	worker: SheetWorkerStartup;
 	calculated(): void;
 	resizeColumn(column: number, width: number): void;
@@ -109,6 +110,7 @@ function limitOverflow(labels: OverflowText[], gaps: [OverflowText, OverflowText
 
 /** The scroll extent includes blank cells. List also keeps focused rows and offscreen merge owners mounted. */
 export class SheetGrid extends Disposable {
+	private readonly pins = this._register(new DisposableMap<HTMLElement, ArtifactCommentPin>());
 	readonly element: HTMLDivElement;
 	readonly handle: HTMLElement;
 	private readonly canvas: HTMLElement;
@@ -535,6 +537,7 @@ export class SheetGrid extends Disposable {
 
 	render(): void {
 		this.size();
+		const unusedPins = new Set(this.pins.keys());
 		const readOnly = !!this.order || !!this.source.sheet.protected;
 		const selectionLocked = readOnly || isProtected(this.source.sheet, this.range);
 		const { scrollLeft, scrollTop, clientWidth, clientHeight } = this.element;
@@ -611,14 +614,15 @@ export class SheetGrid extends Disposable {
 				const editing = active && this.editing;
 				const key = cellName({ row: sourceRow, column: c });
 				const thread = !this.order && this.source.sheet.comments?.[key];
-				const commented = !!thread && !thread.resolved;
-				if (commented !== cell.classList.contains('has-comment')) {
-					cell.classList.toggle('has-comment', commented);
-					if (commented) cell.append(h(this.document, 'button', {
-						className: 'ash-sheet-comment-pin',
-						attributes: { type: 'button', 'aria-label': localize('comments.at', 'Comments at {0}', key) },
-					}));
-					else cell.querySelector('.ash-sheet-comment-pin')?.remove();
+				cell.classList.toggle('has-comment', !!thread && !thread.resolved);
+				if (thread && !thread.resolved && 'createCommentPin' in this.options) {
+					let pin = this.pins.get(cell);
+					if (!pin) {
+						pin = this.pins.set(cell, this.options.createCommentPin(cell, key));
+						pin.element.classList.add('ash-sheet-comment-pin');
+					}
+					pin.update(this.source.activeSheet + ':' + key, localize('comments.at', 'Comments at {0}', key), thread);
+					unusedPins.delete(cell);
 				}
 				const link = !this.order && this.source.sheet.links?.[key];
 				cell.classList.toggle('linked', !!link);
@@ -723,6 +727,7 @@ export class SheetGrid extends Disposable {
 				else this.layout.measure(r, lastRow, c, rowHeight.default);
 			}
 		}
+		for (const cell of unusedPins) this.pins.deleteAndDispose(cell);
 		// Batch measurements after all text and column widths have been written.
 		for (const { row, bottom, column, text } of measured) {
 			this.layout.measure(row, bottom, column, text.scrollHeight + 6);
@@ -796,7 +801,7 @@ export class SheetGrid extends Disposable {
 			if (match) chip.style.setProperty('--ash-sheet-option-color', match.color);
 			strip.append(chip);
 		}
-		appendDropdownIndicator(strip.lastElementChild as HTMLElement, { compactIndicator: true, indicator: Lxicon.chevronDownMicro });
+		appendDropdownIndicator(strip.lastElementChild as HTMLElement, { embedded: true });
 		input.before(strip);
 		return strip;
 	}

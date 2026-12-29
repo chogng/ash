@@ -19,26 +19,13 @@
 	);
 }
 
-.ash-whiteboard-shapes {
-	display: grid;
-	grid-template-columns: repeat(5, 32px);
-	gap: var(--ash-spacing-size40);
-	padding: var(--ash-spacing-size60);
-
-	.ash-button.ash-button-standard {
-		width: 32px;
-		height: 32px;
-		padding: 0;
-	}
-
-	svg {
-		width: 20px;
-		height: 20px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.5;
-		stroke-linejoin: round;
-	}
+.ash-whiteboard-shapes svg {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linejoin: round;
 }
 
 .ash-whiteboard-port {

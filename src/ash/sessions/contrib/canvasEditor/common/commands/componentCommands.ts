@@ -66,7 +66,7 @@ export class ComponentCommands {
 		return frame.id;
 	}
 	public makeInstance(source: Frame): Frame {
-		const { component: _component, sourceId: _source, overrides: _overrides, comments: _comments, commentsResolved: _resolved, ...frame } = source;
+		const { component: _component, sourceId: _source, overrides: _overrides, comments: _comments, commentsResolved: _resolved, commentsStartedBy: _startedBy, ...frame } = source;
 		return { ...frame, id: generateUuid(), instance: { componentId: source.id }, children: [] };
 	}
 	public createInstance(id: string): string | undefined {

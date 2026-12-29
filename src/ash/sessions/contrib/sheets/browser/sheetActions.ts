@@ -91,7 +91,7 @@ export function registerSheetActions(): void {
 		precondition: editing, toggled: hasDropdown.isEqualTo(true)
 	}, editor => editor.openDropdown());
 	registerSheetAction({
-		id: 'sheet.ask', title: localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chatSession,
+		id: 'sheet.ask', title: localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat,
 		menu: menu('navigation_4', 7, ContextKeyExpr.and(sheet, askAvailable.isEqualTo(true))), precondition: ContextKeyExpr.and(sheetGridActive, askAvailable.isEqualTo(true))
 	}, editor => editor.ask());
 	registerSheetAction({

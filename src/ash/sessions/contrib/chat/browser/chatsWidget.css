@@ -1,7 +1,8 @@
 .ash-library-chats .ash-project-recent {
+	--ash-toolbar-actionSize: var(--ash-sessions-compact-action-size);
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
-	grid-template-rows: var(--ash-spacing-size240) var(--ash-spacing-size200);
+	grid-template-rows: var(--ash-toolbar-actionSize) var(--ash-spacing-size200);
 	align-content: center;
 	column-gap: var(--ash-spacing-size120);
 	box-sizing: border-box;
@@ -10,9 +11,8 @@
 }
 
 .ash-library-chats .ash-project-recent-heading {
-	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	grid-column: 1;
-	height: var(--ash-spacing-size240);
+	height: var(--ash-toolbar-actionSize);
 }
 
 .ash-library-chats

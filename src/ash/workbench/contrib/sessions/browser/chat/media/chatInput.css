@@ -146,6 +146,8 @@
 .ash-sessions-workspace-picker.ash-button {
 	min-width: 0;
 	max-width: 100%;
+	height: var(--ash-toolbar-actionSize);
+	min-height: var(--ash-toolbar-actionSize);
 	color: inherit;
 }
 

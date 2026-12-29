@@ -13,20 +13,22 @@ import { createTestMenuToolbarServices } from './testMenuToolbarServices.js';
 suite('FloatingToolbar', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('sizes instance actions to the supplied viewport without creating a menu', () => {
+	test('keeps instance actions and late menu contributions in one responsive toolbar', () => {
 		const dom = new JSDOM('<!doctype html><body><main></main></body>');
 		try {
-			using services = createTestMenuToolbarServices({
-				createMenu() { throw new Error('Unexpected contribution menu'); },
-				getMenuActions() { throw new Error('Unexpected menu lookup'); },
-			}, { showContextMenu() { } });
 			using context = new ContextKeyService();
+			const menuId = MenuId.for('test.floatingToolbar.dynamic');
+			const menus = new MenuService({
+				onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
+				async executeCommand() { throw new Error('Unexpected command'); },
+			}, context);
+			using services = createTestMenuToolbarServices(menus, { showContextMenu() { } });
 			services.registerInstance(IContextKeyService, context);
 			const document = dom.window.document;
 			const host = document.querySelector('main')!;
 			let width = 120;
 			using toolbar = services.createInstance(FloatingToolbar, host, {
-				ariaLabel: 'Local controls', horizontalInset: 10,
+				menuId, ariaLabel: 'Local controls', horizontalInset: 10,
 				responsiveBehavior: { getAvailableWidth: () => width },
 			});
 			document.body.append(toolbar.element);
@@ -40,6 +42,18 @@ suite('FloatingToolbar', () => {
 			assert.equal(toolbar.element.style.maxWidth, '50px');
 			assert.equal(toolbar.actions.getItemsLength(), 2);
 			assert.equal(toolbar.element.querySelectorAll('.ash-toolbar-more-actions').length, 1);
+			using registration = MenusRegistry.appendMenuItem(menuId, {
+				command: { id: 'test.floatingToolbar.extra', title: 'Extra' }, group: 'navigation',
+			});
+			assert.equal(toolbar.element.querySelectorAll('.ash-toolbar-more-actions').length, 1);
+			width = 240;
+			toolbar.actions.relayout();
+			const labels = () => [...toolbar.element.querySelectorAll('button')].map(button => button.getAttribute('aria-label'));
+			assert.deepEqual(labels(), ['Extra', 'one', 'two', 'three']);
+			toolbar.setActions(actions.slice(1));
+			assert.deepEqual(labels(), ['Extra', 'two', 'three']);
+			registration.dispose();
+			assert.deepEqual(labels(), ['two', 'three']);
 		} finally {
 			dom.window.close();
 		}

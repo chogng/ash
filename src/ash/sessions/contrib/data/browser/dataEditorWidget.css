@@ -442,3 +442,16 @@
 	min-width: 10ch;
 	max-width: 48ch;
 }
+
+.ash-data-comment-pin {
+	position: relative;
+}
+
+.ash-data-card-heading .ash-data-comment-pin,
+.ash-data-summary .ash-data-comment-pin {
+	margin-inline-start: auto;
+}
+
+.ash-data-workspace.hide-comment-pins .ash-data-comment-pin {
+	display: none;
+}

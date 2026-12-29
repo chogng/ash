@@ -1,3 +1,4 @@
+import { expectFloatingToolbarLayout } from '../../../../../../../../test/automation/floatingToolbar.js';
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../../test/unit/browser/context.js';
@@ -13,6 +14,7 @@ suite('chatEditing browser component', () => {
 		const add = toolbar.getByRole('button', { name: 'Add comment' });
 		const next = toolbar.getByRole('button', { name: 'Next comment' });
 		await expect(next).toBeDisabled();
+		await expectFloatingToolbarLayout(toolbar);
 		await add.click();
 		const composer = page.getByRole('textbox', { name: 'Comment for the agent' });
 		await composer.fill('Check this line');
@@ -40,6 +42,7 @@ suite('chatEditing browser component', () => {
 		const host = page.locator('#review-editor');
 		const toolbar = host.getByRole('toolbar', { name: 'Review Agent changes' });
 		await expect(toolbar).toBeVisible();
+		await expectFloatingToolbarLayout(toolbar);
 		await host.evaluate(element => { element.style.width = '115px'; });
 		const more = toolbar.getByRole('button', { name: 'More Actions' });
 		await expect(more).toHaveCount(1);

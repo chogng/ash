@@ -1,3 +1,4 @@
+import { expectFloatingToolbarLayout } from '../../../../../test/automation/floatingToolbar.js';
 import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../../../test/automation/sessionsSettings.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { EditorGroup } from '../../../../../test/automation/editors.js';
@@ -15,6 +16,55 @@ import { expectCenteredIcon, expectIconLayout } from '../../../../../test/unit/b
 suite('sessions browser component', () => {
 	const browserTests = useBrowserTests();
 	const runtimeErrors = new WeakMap<Page, string[]>();
+
+	test('Agent Window toolbar sizing follows the window across Chat, the library and Code', async () => {
+		const { page } = browserTests;
+		const windowRoot = page.locator('.ash-sessions-window').first();
+		const setSizes = async (standard: number, compact: number) => {
+			await windowRoot.evaluate((node, [standard, compact]) => {
+				node.style.setProperty('--ash-toolbar-actionSize', `${standard}px`);
+				node.style.setProperty('--ash-sessions-compact-action-size', `${compact}px`);
+			}, [standard, compact]);
+		};
+		const square = async (button: Locator, size: number) => {
+			await expect(button).toHaveCSS('width', `${size}px`);
+			await expect(button).toHaveCSS('height', `${size}px`);
+		};
+
+		await page.goto('/sessions.html?artifacts&artifactExamples');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const navigation = page.locator('.ash-sessions-navigation');
+		const mode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
+		const footer = page.locator('.ash-sessions-sidebar-footer');
+		const inbox = footer.getByRole('button', { name: 'Inbox' });
+		const group = page.locator('.ash-sessions-list-more:visible button').first();
+		await square(inbox, 28);
+		await square(group, 24);
+		await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
+		const library = page.locator('.ash-library');
+		const more = library.locator('.ash-library-card-toolbar button').first();
+		await square(more, 28);
+		for (const [size, compact] of [[30, 26], [26, 22]] as const) {
+			await setSizes(size, compact);
+			await square(inbox, size);
+			await square(page.locator('.ash-sessions-titlebar-left').getByRole('button', { name: 'Back', exact: true }), size);
+			await expect(mode).toHaveCSS('height', `${size}px`);
+			await square(group, compact);
+			await square(navigation.getByRole('button', { name: 'New project', exact: true }), compact);
+			await square(library.getByRole('button', { name: 'Grid view', exact: true }), size);
+			await square(more, size);
+		}
+
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await mode.click();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.showSessionActivityBar', true));
+		await setSizes(30, 26);
+		await square(group, 26);
+		await square(page.locator('.ash-session-activity-strip .ash-toolbar button:visible').first(), 26);
+		await expect(page.getByRole('button', { name: /^Run on:/ })).toHaveCSS('height', '30px');
+		await expect(page.getByRole('button', { name: 'Choose project', exact: true })).toHaveCSS('height', '30px');
+	});
 
 	test('Code sidebar hover places time beside the title and shows the execution branch in Chinese', async () => {
 		const { page } = browserTests;
@@ -1640,7 +1690,7 @@ suite('sessions browser component', () => {
 		await expect(more).toHaveCSS('border-top', '1px solid rgb(212, 212, 212)');
 		const cover = (await sheet.locator('.ash-library-illustration').boundingBox())!;
 		const button = (await more.boundingBox())!;
-		expect([button.width, button.height]).toEqual([32, 32]);
+		expect([button.width, button.height]).toEqual([28, 28]);
 		expect(button.y - cover.y).toBeCloseTo(16);
 		expect(cover.x + cover.width - button.x - button.width).toBeCloseTo(16);
 		await more.click();
@@ -1701,6 +1751,7 @@ suite('sessions browser component', () => {
 		await expect(data.locator('.ash-data-header')).toHaveCount(0);
 		await expect(header.locator('[data-action-id="submenu.sessions.artifacts.titleActions"]')).toHaveCount(1);
 		await expect(data.locator('.ash-floating-toolbar [data-action-id="submenu.data.add"]')).toBeVisible();
+		await expectFloatingToolbarLayout(data.locator('.ash-floating-toolbar'));
 		await header.getByRole('button', { name: 'Source options' }).click();
 		await expect(page.getByRole('menuitemcheckbox', { name: 'First row as headers' })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -1710,7 +1761,16 @@ suite('sessions browser component', () => {
 		await header.getByRole('button', { name: 'Dashboard' }).click();
 		await expect(data.locator('.ash-floating-toolbar')).toBeVisible();
 
-		// A narrow editor group must retain both segments as commands in overflow.
+		// An overflowed split button still offers both the mode toggle and its commands.
+		await header.evaluate(node => { node.style.maxWidth = '120px'; });
+		await header.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByRole('menuitem', { name: 'Comment options', exact: true }).hover();
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Comment', exact: true })).toBeVisible();
+		await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+		await expect(page.getByRole('dialog', { name: 'Comments', exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(header.getByRole('button', { name: 'More Actions' })).toBeFocused();
+		await page.keyboard.press('Escape');
 		await header.evaluate(node => { node.style.maxWidth = '250px'; });
 		await header.getByRole('button', { name: 'More Actions' }).click();
 		await page.getByRole('menuitem', { name: 'Data view', exact: true }).hover();
@@ -1722,11 +1782,12 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		await expect(header.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
 		await expect(header.getByRole('toolbar', { name: 'Sheet navigation' }).locator('[data-action-id="sheet.filterViews"]')).toBeVisible();
-		await expect(header.locator('.ash-artifact-title-actions [data-action-id="sessions.artifacts.comments"]')).toBeVisible();
+		await expect(header.locator('.ash-artifact-title-actions [data-action-id="submenu.sessions.artifacts.commentOptions"]')).toBeVisible();
 		await expect(header.getByRole('toolbar').getByRole('textbox')).toHaveCount(0);
 		const toolbar = page.locator('.ash-artifact-draft-pane:visible .ash-floating-toolbar');
 		await expect(toolbar.locator('[data-action-id="sheet.bold"]')).toBeVisible();
 		await expect(toolbar.locator('[data-action-id="sheet.ask"]')).toBeVisible();
+		await expectFloatingToolbarLayout(toolbar);
 		await expect(toolbar.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
 	});
 
@@ -1760,6 +1821,112 @@ suite('sessions browser component', () => {
 		await expect(cell).toHaveValue('2400');
 	});
 
+	test('Review cursor follows profile and account changes without guessing among connections', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?artifacts&artifactExamples&subscriptionLogout=work');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const button = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
+		const surface = page.locator('.ash-sheets-editor:visible .ash-comment-review');
+		await button.click();
+		await expect(surface).toHaveCSS('outline-style', 'solid');
+		const cursor = () => surface.evaluate(el => {
+			const data = getComputedStyle(el).cursor.match(/^url\("data:image\/svg\+xml,([^"]+)"\)/)?.[1];
+			return data && new DOMParser().parseFromString(decodeURIComponent(data), 'image/svg+xml').querySelector('text')?.textContent;
+		});
+		await expect.poll(cursor).toBe('');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'Casey'));
+		await surface.getByRole('textbox', { name: 'Cell A1', exact: true }).click();
+		const field = page.getByRole('textbox', { name: 'Comment text' });
+		const pin = surface.getByRole('button', { name: 'Comments at A1' });
+		const bubble = () => pin.evaluate(el => {
+			const data = el.style.getPropertyValue('--ash-comment-bubble').split(',')[1].slice(0, -2);
+			const svg = new DOMParser().parseFromString(decodeURIComponent(data), 'image/svg+xml');
+			return { initial: svg.querySelector('text')?.textContent, color: svg.querySelector('path')?.getAttribute('fill') };
+		});
+		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
+		const rows = panel.getByRole('article');
+		const composer = panel.locator('.ash-comment-composer');
+		const expectAvatar = async (row: Locator, initial: string, color: string) => {
+			const avatar = row.locator('.ash-comment-avatar');
+			await expect(avatar).toHaveAttribute('aria-hidden', 'true');
+			await expect(avatar).toHaveText(initial);
+			await expect(avatar).toHaveCSS('width', '24px');
+			await expect(avatar).toHaveCSS('height', '24px');
+			await expect(avatar).toHaveCSS('color', 'rgb(255, 255, 255)');
+			await expect(avatar).toHaveCSS('background-color', Color.Format.CSS.formatRGB(Color.fromHex(color)));
+		};
+		const all = async () => {
+			await page.getByRole('button', { name: 'Comment options' }).click();
+			await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+		};
+		await expectAvatar(composer, 'C', '#4b9f37');
+		await panel.screenshot({ path: info.outputPath('sheet-comment-new.png') });
+		await field.fill('Original post');
+		await field.press('Enter');
+		await expect.poll(bubble).toEqual({ initial: 'C', color: '#4b9f37' });
+		await pin.click();
+		await expectAvatar(rows, 'C', '#4b9f37');
+		await expect(rows.locator('.ash-comment-author')).toHaveText('You');
+		await expectAvatar(composer, 'C', '#4b9f37');
+		await field.fill('Reply from another account');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', undefined));
+		await expect.poll(cursor).toBe('');
+		await page.evaluate(() => window.ashSessionsIntegration.removeWorkSubscription!());
+		await expect.poll(cursor).toBe('G');
+		const other = await bubble();
+		expect(other.initial).toBe('C');
+		expect(other.color).toMatch(/^#[0-9a-f]{6}$/);
+		expect(other.color).not.toBe('#4b9f37');
+		await expectAvatar(rows, 'C', other.color!);
+		await expect(rows.locator('.ash-comment-author')).toHaveText('Casey');
+		await expect(pin).toHaveAttribute('aria-expanded', 'true');
+		await expectAvatar(composer, 'G', '#4b9f37');
+		await expect(field).toHaveValue('Reply from another account');
+		await expect(field).toBeFocused();
+		await field.press('Enter');
+		await expect(pin).toHaveAttribute('aria-expanded', 'false');
+		await expect.poll(bubble).toEqual(other);
+		await all();
+		await expectAvatar(rows, 'C', other.color!);
+		await expect(rows.locator('.ash-comment-author')).toHaveText('Casey');
+		await panel.screenshot({ path: info.outputPath('sheet-comment-list.png') });
+		await rows.getByRole('button', { name: /!A1/ }).click();
+		const first = rows.first();
+		await expectAvatar(first, 'C', other.color!);
+		await expectAvatar(rows.last(), 'G', '#4b9f37');
+		await expectAvatar(composer, 'G', '#4b9f37');
+		await expect(rows.locator('.ash-comment-author')).toHaveText(['Casey', 'You']);
+		await panel.screenshot({ path: info.outputPath('sheet-comment-thread.png') });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await expectAvatar(first, 'C', other.color!);
+		await expectAvatar(rows.last(), 'G', '#4b9f37');
+		await expectAvatar(composer, 'G', '#4b9f37');
+		await panel.screenshot({ path: info.outputPath('sheet-comment-thread-dark.png') });
+		await first.getByRole('button', { name: 'Delete comment', exact: true }).click();
+		await expect.poll(bubble).toEqual(other);
+		await all();
+		await expectAvatar(rows, 'C', other.color!);
+		await expect(rows.locator('.ash-comment-author')).toHaveText('Casey');
+		await expect(rows.locator('p')).toHaveText('You · Reply from another account');
+		await rows.getByRole('button', { name: /!A1/ }).click();
+		await expectAvatar(rows, 'G', '#4b9f37');
+		await expect(panel.getByRole('article')).toHaveCount(1);
+		await expect(panel).toContainText('Reply from another account');
+		await panel.getByRole('button', { name: 'Resolve thread' }).click();
+		await expect(pin).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'casey'));
+		await expect.poll(cursor).toBe('C');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', '  Zoë'));
+		await expect.poll(cursor).toBe('Z');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', undefined));
+		await expect.poll(cursor).toBe('G');
+		await expect(button.locator('.ash-icon-shape-comment-filled')).toBeVisible();
+		await button.click();
+		await expect(surface).toHaveCount(0);
+	});
+
 	test('Sheet comments restore the selected cell and append only on Ask Ash', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?artifacts&artifactExamples');
@@ -1767,18 +1934,26 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
 		const sheet = page.locator('.ash-sheets-editor:visible');
-		const all = page.locator('.ash-artifact-editor-header:visible [role="toolbar"]').getByRole('button', { name: 'Show all comments' });
-		await expect(all).toHaveAttribute('aria-haspopup', 'dialog');
-		await all.click();
+		const header = page.locator('.ash-artifact-editor-header:visible');
+		const comment = header.getByRole('button', { name: 'Comment', exact: true });
+		const options = header.getByRole('button', { name: 'Comment options' });
+		const all = async () => {
+			await options.click();
+			await page.getByRole('menuitem', { name: 'Show all comments' }).click();
+		};
+		await comment.press('ArrowDown');
+		await expect(page.getByRole('menuitem', { name: 'Hide comment pins' })).toBeVisible();
 		await page.keyboard.press('Escape');
-		await expect(all).toBeFocused();
+		await all();
+		await expect(comment).toHaveAttribute('aria-pressed', 'true');
+		await page.keyboard.press('Escape');
+		await expect(comment).toBeFocused();
 		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
 		const draft = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
-		await all.click();
+		await all();
 		await panel.getByRole('button', { name: 'Close comments' }).click();
-		await expect(all).toBeFocused();
-		await all.click();
-		await panel.getByRole('button', { name: 'Add comment' }).click();
+		await expect(comment).toBeFocused();
+		await sheet.getByRole('textbox', { name: 'Cell A1', exact: true }).click();
 		const input = panel.getByRole('textbox', { name: 'Comment text' });
 		await input.fill('Check this total');
 		await input.press('Enter');
@@ -1787,7 +1962,7 @@ suite('sessions browser component', () => {
 		await expect(panel).toContainText('Check this total');
 		await input.press('Escape');
 		await expect(draft).not.toContainText('Check this total');
-		await all.click();
+		await all();
 		await panel.getByRole('article').getByRole('button', { name: /!A1/ }).click();
 		await panel.getByRole('button', { name: 'Ask Ash', exact: true }).click();
 		await expect(draft).toContainText('Check this total');
@@ -6193,27 +6368,32 @@ suite('sessions browser component', () => {
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		await canvas.getByRole('button', { name: 'Desktop', exact: true }).click();
-		await expect(canvas.getByRole('button', { name: 'Show all comments' })).toHaveCount(0);
-		const all = page.locator('.ash-artifact-editor-header:visible [role="toolbar"]').getByRole('button', { name: 'Show all comments' });
+		const comment = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
 		const panel = page.getByRole('dialog', { name: 'Comments', exact: true });
-		await all.click();
-		await panel.getByRole('button', { name: 'Add comment' }).click();
+		await comment.click();
+		await expect(comment).toHaveAttribute('aria-pressed', 'true');
+		const surface = canvas.locator('.ash-canvas-viewport');
+		await expect(surface).toHaveClass(/ash-comment-review/);
+		await expect(surface).toHaveCSS('cursor', /url\(/);
+		await expect(comment.locator('.ash-icon-shape-comment-filled')).toBeVisible();
+		await expect(surface).toHaveCSS('outline-style', 'solid');
+		await page.keyboard.press('Enter');
 		const input = panel.getByRole('textbox', { name: 'Comment text' });
 		await expect(input).toBeVisible();
 		await input.fill('Keep this frame');
 		await input.press('Enter');
 		await expect(canvas.getByRole('button', { name: /^Shape comments/ })).toHaveCount(1);
-		await canvas.press('Escape');
-		await all.click();
-		await panel.getByRole('button', { name: 'Add comment' }).click();
-		await expect(canvas.locator('.ash-canvas-place-comment')).toBeFocused();
-		await page.keyboard.press('Enter');
+		await surface.click({ position: { x: 10, y: 10 } });
 		await input.fill('Center here');
 		await input.press('Enter');
 		const marker = canvas.getByRole('button', { name: /^Comments at/ });
 		await expect(marker).toBeVisible();
 		await marker.click();
 		await expect(panel).toContainText('Center here');
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await expect(comment).toHaveAttribute('aria-pressed', 'false');
+		await expect(surface).not.toHaveClass(/ash-comment-review/);
 	});
 
 	test('Design frame choices stay centered above the toolbar and create a fitted frame from the keyboard', async () => {
@@ -7624,8 +7804,9 @@ suite('sessions browser component', () => {
 		await expect(detached.locator('.ash-toolbar')).toHaveCount(1);
 		const detachedTools = popup.getByRole('region', { name: 'Design canvas' }).locator('.ash-floating-toolbar');
 		await expect(detachedTools).toHaveCount(1);
-		const comments = detached.getByRole('button', { name: 'Show all comments' });
-		await comments.click();
+		const comments = detached.getByRole('button', { name: 'Comment', exact: true });
+		await detached.getByRole('button', { name: 'Comment options' }).click();
+		await popup.getByRole('menuitem', { name: 'Show all comments' }).click();
 		await expect(popup.getByRole('dialog', { name: 'Comments', exact: true })).toBeVisible();
 		await popup.keyboard.press('Escape');
 		await expect(comments).toBeFocused();
@@ -7634,7 +7815,7 @@ suite('sessions browser component', () => {
 		await detached.getByRole('button', { name: 'Return to main window', exact: true }).click();
 		await expect.poll(() => popup.isClosed()).toBe(true);
 		await expect(add).toBeVisible();
-		await expect(header.getByRole('button', { name: 'Show all comments' })).toBeVisible();
+		await expect(header.getByRole('button', { name: 'Comment options' })).toBeVisible();
 		await expect(header.locator('.ash-toolbar')).toHaveCount(1);
 		await expect(page.locator('.ash-floating-toolbar')).toHaveCount(toolbarCount);
 		await expect(canvas.locator('.ash-floating-toolbar')).toHaveCount(1);
@@ -7773,9 +7954,22 @@ suite('sessions browser component', () => {
 		await page.getByRole('button', { name: 'Blank', exact: true }).click();
 		await expect(tools.getByRole('button')).toHaveCount(6);
 		await expect(button('Ask Ash')).toBeVisible();
+		await expectFloatingToolbarLayout(tools);
 		const iconColor = (name: string) => button(name).locator('.ash-icon').first().evaluate(icon => getComputedStyle(icon).color);
+		await expect(button('Rectangle').locator('.ash-icon-square')).toHaveCSS('font-size', '20px');
+		for (const [name, primary, width] of [['Insert media', 'Insert media', 42], ['Shape tools', 'Rectangle', 16]] as const) {
+			const trigger = button(name);
+			const chevron = trigger.locator('.ash-dropdown-menu-indicator > .ash-icon');
+			await expect(chevron).toHaveAttribute('data-ash-icon-id', 'chevron-down-micro');
+			await expect(chevron).toHaveCSS('font-size', '8px');
+			await expect(chevron).toHaveCSS('color', await iconColor(primary));
+			expect(await chevron.boundingBox()).toMatchObject({ width: 8, height: 8 });
+			expect(await trigger.boundingBox()).toMatchObject({ width, height: 28 });
+		}
 		expect(await iconColor('Table')).toBe(await iconColor('Text'));
-		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true }).click();
+		const view = page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true });
+		await expect(view.locator('.ash-dropdown-menu-indicator > .ash-icon')).toHaveCSS('font-size', '12px');
+		await view.click();
 		const menu = page.locator('.ash-slides-view-menu');
 		const check = menu.getByRole('menuitemcheckbox', { name: 'One slide' }).locator('.ash-icon-check-large:visible');
 		const accent = await canvas.evaluate(element => getComputedStyle(element).getPropertyValue('--ash-accent-foreground').trim());
@@ -7799,6 +7993,14 @@ suite('sessions browser component', () => {
 		const rectangle = grid.getByRole('button', { name: 'Rectangle', exact: true, pressed: true });
 		const rounded = grid.getByRole('button', { name: 'Rounded rectangle' });
 		await expect(rectangle).toBeFocused();
+		const windowRoot = page.locator('.ash-sessions-window').first();
+		for (const size of ['30px', '']) {
+			await windowRoot.evaluate((node, value) => node.style.setProperty('--ash-toolbar-actionSize', value), size);
+			await expect(rectangle).toHaveCSS('width', size || '28px');
+			await expect(rectangle).toHaveCSS('height', size || '28px');
+		}
+		await expect(rectangle.locator('.ash-icon-square')).toBeVisible();
+		await expect(rounded.locator('.ash-slide-shape-icon')).toBeVisible();
 		await expect(rounded).toHaveCSS('background-color', transparent);
 		await rounded.hover();
 		await expect(rounded).toHaveCSS('background-color', menuHover);
@@ -7927,7 +8129,13 @@ suite('sessions browser component', () => {
 		await expect(text).toBeFocused();
 		await expect(bar).toBeVisible();
 		await canvas.screenshot({ path: info.outputPath('slides-text-toolbar.png') });
+		await expectFloatingToolbarLayout(bar);
 		await expect(button('Body 30')).toBeVisible();
+		for (const [primary, menu] of [['Underline', 'Decoration'], ['Bulleted list', 'Lists']]) {
+			const split = bar.locator('.ash-split-action.separated').filter({ has: page.getByRole('button', { name: primary, exact: true }) });
+			await expect(split.getByRole('button', { name: menu, exact: true })).toBeVisible();
+			await expect(button(menu).locator('.ash-dropdown-menu-indicator > .ash-icon')).toHaveCSS('font-size', '8px');
+		}
 		const box = (await text.boundingBox())!;
 		const toolbar = (await canvas.locator('.ash-slide-text-toolbar').boundingBox())!;
 		expect(toolbar.x + toolbar.width / 2).toBeCloseTo(box.x + box.width / 2, -1);
@@ -8395,6 +8603,7 @@ suite('sessions browser component', () => {
 		await rectangle.click();
 		await expect(canvas.locator('[data-canvas-resize]:visible')).toHaveCount(4);
 		await expect(bar.getByRole('toolbar', { name: 'Shape formatting' })).toBeVisible();
+		await expectFloatingToolbarLayout(bar);
 		const box = (await objects.boundingBox())!;
 		const toolbar = (await bar.boundingBox())!;
 		expect(toolbar.x + toolbar.width / 2).toBeCloseTo(box.x + box.width / 2, -1);
@@ -8526,12 +8735,17 @@ suite('sessions browser component', () => {
 		await expect(panel.getByRole('article')).toHaveCount(2);
 		await panel.getByRole('button', { name: 'Resolve thread' }).click();
 		await expect(marker).toHaveCount(1);
-		await page.locator('.ash-artifact-editor-header:visible [role="toolbar"]').getByRole('button', { name: 'Show all comments' }).click();
-		await expect(panel.getByRole('article')).toHaveCount(2);
-		await panel.getByRole('button', { name: 'Hide comment pins' }).click();
+		const choose = async (name: string) => {
+			await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment options' }).click();
+			await page.getByRole('menuitem', { name, exact: true }).click();
+		};
+		await choose('Hide comment pins');
 		await expect(marker).toHaveCount(0);
-		await panel.getByRole('button', { name: 'Show comment pins' }).click();
+		await choose('Show comment pins');
 		await expect(marker).toHaveCount(1);
+		await choose('Show all comments');
+		await expect(canvas.locator('.ash-canvas-review-page.ash-comment-review-area')).toBeVisible();
+		await expect(panel.getByRole('article')).toHaveCount(2);
 		await panel.getByRole('button', { name: 'Ask Ash about open comments' }).click();
 		const draft = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
 		await expect(draft).toContainText('Keep this square.');
@@ -8887,6 +9101,8 @@ suite('sessions browser component', () => {
 		await create.press('Enter');
 		const form = page.getByRole('dialog', { name: 'Create pull request' });
 		await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('feature');
+		const actions = form.getByRole('button', { name: 'Pull request action', exact: true });
+		await expect(actions.locator('.ash-icon-chevron-down-micro')).toHaveCSS('font-size', '8px');
 		await page.keyboard.press('Escape');
 		await expect(create).toBeFocused();
 		const other = tasks.getByRole('button', { name: /^Task from Host B(?:\.|$)/u });

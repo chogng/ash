@@ -56,6 +56,10 @@
 	font-size: var(--ash-lxiconFontSize-compact);
 }
 
+.ash-icon.ash-dropdown-indicator-micro {
+	font-size: var(--ash-lxiconFontSize-micro);
+}
+
 .ash-dropdown-content {
 	box-sizing: border-box;
 }

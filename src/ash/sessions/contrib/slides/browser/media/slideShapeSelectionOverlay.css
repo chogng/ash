@@ -60,65 +60,6 @@
 	position: absolute;
 	margin: 0;
 	z-index: 1;
-	gap: 0;
-	--ash-actionBar-gap: 0px;
-
-	&.ash-slide-text-toolbar {
-		--ash-actionBar-gap: var(--ash-spacing-size20);
-
-		.ash-slide-text-style {
-			.ash-button {
-				padding-inline: var(--ash-spacing-size60);
-				gap: var(--ash-spacing-size20);
-			}
-
-			.ash-icon-label-description {
-				margin-inline-start: var(--ash-spacing-size60);
-			}
-		}
-
-		.ash-split-action:not(.separated) {
-			--ash-split-action-dropdown-width: var(--ash-spacing-size160);
-		}
-
-		.ash-slide-text-list {
-			.ash-split-action-primary .ash-button {
-				width: var(--ash-spacing-size200);
-				min-width: var(--ash-spacing-size200);
-			}
-		}
-
-		.ash-slide-text-alignment > .ash-button {
-			padding-inline: var(--ash-spacing-size20);
-			gap: 0;
-		}
-	}
-
-	.ash-color-picker-input {
-		background: transparent;
-		border: none;
-		min-height: var(--ash-toolbar-actionSize);
-		flex: none;
-	}
-
-	.ash-color-picker-input-fields {
-		display: none;
-	}
-
-	.ash-color-picker-input-swatch {
-		width: var(--ash-toolbar-actionSize);
-		min-width: 0;
-		border-radius: var(--ash-cornerRadius-small);
-	}
-
-	.ash-color-picker-input-swatch:focus-visible {
-		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	}
-
-	.ash-color-picker-input-preview {
-		width: var(--ash-spacing-size200);
-		height: var(--ash-spacing-size200);
-	}
 }
 
 .ash-canvas-viewport.moving ~ .ash-slide-selection-toolbar {

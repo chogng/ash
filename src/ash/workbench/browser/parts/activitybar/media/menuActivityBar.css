@@ -1,5 +1,4 @@
 .ash-toolbar.ash-menu-activity-bar {
-	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	flex: 0 0 auto;
 	align-self: flex-start;
 	max-block-size: 100%;

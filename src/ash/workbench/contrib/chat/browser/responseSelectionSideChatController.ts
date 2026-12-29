@@ -54,7 +54,6 @@ export class ResponseSelectionSideChatController extends Disposable {
 		this.toolbar = this._register(instantiation.createInstance(FloatingToolbar, viewport, {
 			menuId: MenuId.ChatResponseSelection,
 			contextKeyService: scope,
-			compact: true,
 			iconOnly: false,
 			horizontalInset: selectionInset,
 			ariaLabel: localize('chat.selection.toolbar', 'Selected text actions'),

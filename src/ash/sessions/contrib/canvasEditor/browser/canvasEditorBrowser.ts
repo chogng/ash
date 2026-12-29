@@ -1,4 +1,5 @@
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
+import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import type { CanvasTextShape, CanvasTextStyle, CanvasTextToggle } from '../common/model/canvasText.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -50,7 +51,7 @@ export interface CanvasShapeDrag {
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
 	/** A dedicated menu presentation replaces the shared canvas controls. */
-	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'compact' | 'horizontalInset' | 'actionViewItemProvider'>;
+	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'horizontalInset' | 'actionViewItemProvider'>;
 	readonly registeredToolKeys?: ReadonlySet<string>;
 	getDocumentActions?(): readonly IAction[];
 	getSelectionActions?(shape: CanvasShape): readonly IAction[];
@@ -66,6 +67,9 @@ export interface ICanvasEditorContribution extends IDisposable {
 	getScene?(): CanvasScene;
 	/** A presentation can anchor review to its current frame independently of the design selection. */
 	readonly presentedFrame?: {
+		readonly surface: HTMLElement;
+		readonly reviewArea?: Element;
+		pause(): void;
 		readonly id: string | undefined;
 		reveal(id: string): HTMLElement | undefined;
 		insertionPoint(event?: DragEvent): CanvasPoint | undefined;
@@ -85,7 +89,7 @@ export interface ICanvasPropertiesContribution {
 	readonly components: HTMLElement;
 	readonly resources: HTMLElement;
 	readonly shapeSections: readonly HTMLElement[];
-	createFillControl(): HTMLElement;
+	createFillControl(presentation?: 'field' | 'swatch'): HTMLElement;
 	readonly layoutGuide: HTMLElement;
 	getExportSection(label?: string): HTMLElement;
 	/** Explicit page color or its live preview. An untouched page has neither. */
@@ -144,6 +148,7 @@ export interface CanvasEditorContributionContext {
 	setMode(mode: CanvasEditorMode): void;
 	revealShape(id: string): void;
 	comment(id: string, anchor: HTMLElement): void;
+	createCommentPin(parent: HTMLElement, open: (anchor: HTMLElement) => void): ArtifactCommentPin;
 	getInteraction(): CanvasInteraction;
 	finishEditing(): void;
 	importVideo(): Promise<void>;

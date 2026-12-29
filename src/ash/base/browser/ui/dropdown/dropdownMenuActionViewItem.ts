@@ -3,6 +3,7 @@ import type {
 	IContextMenuProvider,
 } from '../../contextmenu.js';
 import { h } from '../../dom.js';
+import { isAgentWindow } from '../../window.js';
 import type { IAction } from '../../../common/actions.js';
 import { Emitter } from '../../../common/event.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
@@ -10,6 +11,18 @@ import type { Button } from '../button/button.js';
 import { appendDropdownIndicator, DropdownMenu, type DropdownIndicatorOptions, type DropdownMenuActions } from './dropdown.js';
 
 export type { DropdownMenuActions } from './dropdown.js';
+
+/** Instance actions and contributed submenus share the same split button surfaces. */
+export function createSplitActionParts(container: HTMLElement, primary: IAction, options: ActionViewItemOptions & { readonly separateButtons?: boolean; }) {
+	const quiet = (options.buttonPresentation ?? 'quiet') === 'quiet';
+	container.classList.add('ash-split-action');
+	container.classList.toggle('primary', options.buttonPresentation === 'primary');
+	container.classList.toggle('separated', options.separateButtons ?? (quiet && isAgentWindow(container.ownerDocument)));
+	const primaryContainer = h(container.ownerDocument, 'div', { className: 'ash-split-action-primary' });
+	primaryContainer.classList.toggle('icon', primary.icon !== undefined);
+	const dropdownContainer = h(container.ownerDocument, 'div', { className: 'ash-split-action-dropdown' });
+	return { primaryContainer, dropdownContainer };
+}
 
 export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions, DropdownIndicatorOptions {
 	/** Toolbars normally hide the indicator on icon-only actions. */
@@ -88,7 +101,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		const indicator = h(container.ownerDocument, 'span');
 		indicator.className = 'ash-dropdown-menu-indicator';
 		indicator.setAttribute('aria-hidden', 'true');
-		appendDropdownIndicator(indicator, { compactIndicator: this.compactIndicator });
+		appendDropdownIndicator(indicator, { compactIndicator: this.compactIndicator, embedded: this.actionViewItemOptions.iconOnly });
 		button.element.append(indicator);
 	}
 

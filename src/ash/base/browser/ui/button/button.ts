@@ -12,9 +12,7 @@ import { setAriaAttribute } from '../aria/aria.js';
 import type { AnchorPosition } from '../contextview/contextview.js';
 import { getHoverDelegate, type IManagedHover } from '../hover/hoverDelegate.js';
 import { IconLabel } from '../iconlabel/iconlabel.js';
-import { DropdownMenu, type IActionProvider } from '../dropdown/dropdown.js';
-import { getWindowIcon } from '../lxicons/lxicon.js';
-import { Lxicon } from '../../../common/lxicons.js';
+import { DropdownMenu, getDropdownIndicatorIcon, type IActionProvider } from '../dropdown/dropdown.js';
 import { localize } from '../../../../nls.js';
 
 /** Controls whether a button centers its complete content group or its text label. */
@@ -297,7 +295,7 @@ export class ButtonWithDropdown extends Disposable {
 			label: menuLabel,
 			ariaLabel: menuLabel,
 			title: menuLabel,
-			icon: getWindowIcon(container.ownerDocument, Lxicon.chevronDown, Lxicon.chevronDownCompact),
+			icon: getDropdownIndicatorIcon(container.ownerDocument, { embedded: true }),
 			iconOnly: true,
 			contentAlignment: 'groupCentered',
 			checked: undefined,

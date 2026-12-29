@@ -2,7 +2,8 @@
 	align-items: center;
 }
 
-.ash-toolbar.empty {
+.ash-toolbar.empty,
+.ash-toolbar[hidden] {
 	display: none;
 }
 
@@ -139,6 +140,9 @@
 	gap: var(--ash-spacing-size20);
 }
 
-.ash-toolbar .ash-dropdown-menu-indicator-visible .ash-dropdown-menu-indicator {
+.ash-toolbar
+	.ash-dropdown-menu-indicator-visible
+	.ash-dropdown-menu-indicator
+	> .ash-icon:not(.ash-dropdown-indicator-micro) {
 	color: var(--ash-description-foreground);
 }

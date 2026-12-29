@@ -11,7 +11,7 @@ import { IActionViewItemService } from '../../../../platform/actions/browser/act
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { MenuWorkbenchToolBar, ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
+import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
 import { MenuId, MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -87,7 +87,7 @@ export class SheetToolbar extends Disposable {
 				if (format) {
 					const primary = Object.assign(item, { keybinding: format[3] });
 					if (item.id === 'sheet.underline') return new DropdownWithPrimaryActionViewItem(primary, this.textMenu(), this.textActions, this.dropdown,
-						{ ...options, iconOnly: true, separateButtons: true });
+						{ ...options, iconOnly: true });
 					return new MenuEntryActionViewItem(primary, { ...options, iconOnly: true });
 				}
 				return item.id.startsWith('sheet.') ? new MenuEntryActionViewItem(item, { ...options, iconOnly: true }) : undefined;
@@ -95,7 +95,6 @@ export class SheetToolbar extends Disposable {
 			horizontalInset: 16,
 			actionContext: editor,
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetActions' }, 'Sheet actions'),
-			compact: true,
 			contextMenuProvider: this.dropdown,
 		} satisfies IFloatingToolbarOptions));
 		host.append(this.toolbar.element);
@@ -151,7 +150,7 @@ export class SheetToolbar extends Disposable {
 		this.state = state;
 		const action = (id: string, label: string, icon: Icon | undefined, run: () => unknown, enabled = true): IToolBarAction =>
 			({ id: 'sheet.' + id, label, tooltip: label, icon, enabled, run });
-		const ask = canAsk ? action('ask', localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), Lxicon.chatSession, () => editor.ask()) : undefined;
+		const ask = canAsk ? action('ask', localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), Lxicon.chat, () => editor.ask()) : undefined;
 		const updateContext = () => scope.bufferChangeEvents(() => {
 			scope.setContext(editable.key, !locked);
 			scope.setContext(askAvailable.key, canAsk);
@@ -240,6 +239,6 @@ export class SheetToolbar extends Disposable {
 			},
 		};
 		updateContext();
-		if (this.toolbar.actions instanceof MenuWorkbenchToolBar) this.toolbar.actions.refresh();
+		this.toolbar.actions.refresh();
 	}
 }

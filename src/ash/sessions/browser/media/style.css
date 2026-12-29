@@ -21,9 +21,13 @@
 	--ash-sessions-sidebar-heading-size: 13px;
 	--ash-sessions-sidebar-row-inset: var(--ash-spacing-size80);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size20);
+	/* Match the default virtual row height in SessionsTreeDelegate. */
+	--ash-sessions-sidebar-row-height: var(--ash-spacing-size320);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	--ash-toolbar-iconForeground: var(--ash-button-foreground);
-	--ash-sessions-inline-action-size: var(--ash-spacing-size240);
+	/* Fixed rows and rails stay compact when flexible inline controls grow for touch. */
+	--ash-sessions-compact-action-size: var(--ash-spacing-size240);
+	--ash-sessions-inline-action-size: var(--ash-sessions-compact-action-size);
 	--ash-sessions-scrollbar-thumb-size: 6px;
 	--ash-menu-divider-gap: var(--ash-spacing-size40);
 	--ash-sessions-soft-shadow: 0 2px 8px
@@ -375,16 +379,14 @@
 
 .ash-sessions-window .ash-workbench-sidebar {
 	--ash-sessions-sidebar-row-radius: var(--ash-cornerRadius-large);
-	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size40);
 }
 
-.ash-sessions-window,
-.ash-sessions-window .ash-workbench-sidebar {
-	--ash-sessions-sidebar-row-height: calc(
-		var(--ash-toolbar-actionSize) + 2 *
-			var(--ash-sessions-sidebar-item-inset)
-	);
+.ash-sessions-window
+	.ash-workbench-sidebar
+	:is(.ash-sessions-activity-host.top, .ash-sessions-list),
+.ash-sessions-window .ash-session-activity-strip {
+	--ash-toolbar-actionSize: var(--ash-sessions-compact-action-size);
 }
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
@@ -465,6 +467,10 @@
 	.ash-button[aria-haspopup]
 	:is(.ash-icon-chevron-down, .ash-icon-chevron-down-compact) {
 	--ash-button-icon-font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.ash-sessions-window .ash-button[aria-haspopup] .ash-icon-chevron-down-micro {
+	--ash-button-icon-font-size: var(--ash-lxiconFontSize-micro);
 }
 
 .ash-sessions-window .ash-chat-citation-chevron .ash-icon {
@@ -586,7 +592,7 @@
 }
 
 .ash-sessions-window .ash-image-preview-popup-header {
-	min-block-size: var(--ash-spacing-size280);
+	min-block-size: var(--ash-toolbar-actionSize);
 	gap: var(--ash-spacing-size80);
 }
 
@@ -799,7 +805,7 @@
 }
 
 .ash-sessions-window .ash-menu {
-	--ash-menu-row-action-size: var(--ash-spacing-size240);
+	--ash-menu-row-action-size: var(--ash-sessions-compact-action-size);
 	--ash-menu-submenu-reserved-space: calc(
 		var(--ash-menu-trailing-icon-size) + var(--ash-spacing-size80)
 	);
@@ -907,6 +913,13 @@
 	--ash-button-icon-size: var(--ash-menu-row-action-size);
 }
 
+.ash-sessions-window
+	.ash-input-box-with-actions
+	> .ash-action-bar
+	> .ash-action-view-item {
+	--ash-button-icon-size: var(--ash-sessions-compact-action-size);
+}
+
 .ash-sessions-window .ash-keybinding-label-keycap kbd {
 	box-shadow: none;
 }
@@ -949,8 +962,44 @@
 	--ash-button-danger-hover-opacity: 16%;
 }
 
-/* Embedded workbench controls can request quiet. Give them the same palette
- * as secondary actions, leaving toolbars, menus and navigation to paint rows. */
+.ash-sessions-window .ash-segmented-control {
+	--ash-segmented-control-option-size: var(--ash-toolbar-actionSize);
+}
+
+/* Menu rows, input adornments and navigation rows have their own geometry. */
+.ash-sessions-window
+	.ash-action-bar:where(
+		[role="toolbar"]:not(
+			.ash-toolbar,
+			.ash-sessions-navigation,
+			.ash-menu *,
+			.ash-input-box *
+		)
+	)
+	> .ash-action-view-item
+	> .ash-button {
+	height: var(--ash-toolbar-actionSize);
+	min-height: var(--ash-toolbar-actionSize);
+	padding-block: 0;
+
+	&.icon-only {
+		width: var(--ash-toolbar-actionSize);
+		min-width: var(--ash-toolbar-actionSize);
+		padding: 0;
+	}
+}
+
+.ash-sessions-window
+	.ash-floating-toolbar
+	.highlight-toggled
+	.ash-button-quiet.checked {
+	color: var(--ash-accent-foreground);
+}
+
+/* Floating toolbars can opt a labelled action into the secondary palette. */
+.ash-sessions-window
+	.ash-floating-toolbar
+	.ash-button-secondary:where(:not(.icon-only)),
 :is(.ash-sessions-window, .ash-sessions-directory-permission-dialog)
 	:is(.ash-button-secondary, .ash-button-quiet):where(
 		:not(
@@ -986,7 +1035,7 @@
 }
 
 .ash-sessions-window .ash-button-standard:where(.icon-only) {
-	min-width: var(--ash-spacing-size280);
+	min-width: var(--ash-sessions-control-height);
 	padding: var(--ash-spacing-size40);
 }
 
@@ -1201,9 +1250,12 @@
 	}
 
 	&.ash-input-box-with-actions {
-		/* Match the vertical clearance of a centered 24px action inside the field. */
+		/* Match the vertical clearance of a centered action inside the field. */
 		--ash-input-box-action-inset: calc(
-			(var(--ash-sessions-control-height) - var(--ash-spacing-size240)) /
+			(
+					var(--ash-sessions-control-height) -
+						var(--ash-sessions-compact-action-size)
+				) /
 				2
 		);
 
@@ -1399,6 +1451,10 @@
 }
 
 /* The directory permission prompt can open before the Sessions workbench exists. */
+.ash-sessions-window .ash-dialog {
+	--ash-dialog-form-header-height: var(--ash-toolbar-actionSize);
+}
+
 .ash-sessions-window .ash-dialog,
 .ash-sessions-directory-permission-dialog {
 	box-shadow:
@@ -1413,7 +1469,6 @@
 		var(--ash-spacing-size240) var(--ash-spacing-size240);
 	--ash-dialog-form-viewport-margin: var(--ash-spacing-size200);
 	--ash-dialog-form-radius: var(--ash-cornerRadius-xxLarge);
-	--ash-dialog-form-header-height: var(--ash-spacing-size280);
 	--ash-dialog-nonmodal-backdrop: var(--ash-dialog-backdropBackground);
 
 	@media (max-width: 480px), (max-height: 480px) {

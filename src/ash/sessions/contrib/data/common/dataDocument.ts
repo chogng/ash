@@ -1,3 +1,4 @@
+import { isCommentThread, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { isTableRows, maxTableCells } from '../../../common/delimitedText.js';
@@ -7,6 +8,8 @@ import { isSource, type DataSet, type SourceInput } from './dataSources.js';
 export const visualTypes = ['metric', 'bar', 'line', 'table', 'text'] as const;
 export interface DataContent {
 	readonly schema: 'data-v1';
+	/** Threads follow a dashboard, source or widget across layout changes. */
+	readonly comments?: Readonly<Record<string, ResourceCommentThread>>;
 	readonly sources: readonly DataSet[];
 	readonly activeSourceId: string;
 	readonly queries: readonly DataQuery[];
@@ -45,6 +48,10 @@ function validQuery(query: Record<string, unknown>, width: number): boolean {
 		&& (comparison === null || comparisons.some(c => c === comparison) && (comparison === 'share' || grain !== null));
 }
 
+export function hasDataTarget(id: string, widgets: ReadonlySet<string>, sources: ReadonlySet<string> | ReadonlyMap<string, number>): boolean {
+	return id === 'dashboard' || id.startsWith('widget:') && widgets.has(id.slice(7)) || id.startsWith('source:') && sources.has(id.slice(7));
+}
+
 export function isDataContent(value: unknown): value is DataContent {
 	if (!isRecord(value) || value.schema !== 'data-v1' || !Array.isArray(value.sources)
 		|| !Array.isArray(value.queries) || !isRecord(value.dashboard) || !Array.isArray(value.dashboard.controls)
@@ -77,7 +84,8 @@ export function isDataContent(value: unknown): value is DataContent {
 			: !identifier(widget.queryId) || scalar.get(widget.queryId) !== (widget.type === 'metric')) return false;
 		ids.add(widget.id);
 	}
-	return true;
+	return value.comments === undefined || isRecord(value.comments) && !Array.isArray(value.comments)
+		&& Object.entries(value.comments).every(([id, thread]) => hasDataTarget(id, ids, widths) && isCommentThread(thread));
 }
 
 export function baseQuery(sourceId: string, profile: DataProfile, metric = false): DataQuery {

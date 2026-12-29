@@ -142,6 +142,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		} satisfies IMenuWorkbenchToolBarOptions));
 		this.grid = this._register(new SheetGrid(document, source, config, {
 			worker,
+			createCommentPin: (parent, key) => this.comments.createPin(parent, anchor => {
+				if (this.select(parseAddress(key)!)) this.comments.open(this.commentTarget(this.source.activeSheet, key), anchor);
+			}),
 			calculated: () => this.updateToolbar(),
 			resizeColumn: (column, width) => this.change(() => source.setColumnWidth(column, width)),
 			resizeRow: (row, height) => this.change(() => source.setRowHeight(row, height)),
@@ -192,8 +195,15 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			title: () => this.domNode.getAttribute('aria-label') ?? '',
 			list: () => source.sheets.flatMap((sheet, index) => sheet.hidden ? [] :
 				Object.keys(sheet.comments ?? {}).map(key => this.commentTarget(index, key))),
-			canAdd: () => !this.selectionProtected,
-			add: () => this.comment(),
+			surface: () => this.grid.element,
+			onReviewChange: active => { if (active) this.finishEdit(); },
+			commentAt: event => {
+				if (event) {
+					const input = (event.target as Element).closest('.ash-sheet-cell')?.querySelector('textarea');
+					if (!input || !this.select({ row: Number(input.dataset.row), column: Number(input.dataset.column) })) return;
+				}
+				this.comment();
+			},
 			reveal: target => {
 				const [index, key] = target.id.split(':');
 				this.activateSheet(Number(index));
@@ -539,12 +549,6 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}));
 		this._register(addDisposableListener(grid.ownerDocument, 'pointercancel', () => drag = undefined));
 		this._register(addDisposableListener(grid, 'click', event => {
-			const target = event.target as HTMLElement;
-			if (target.classList.contains('ash-sheet-comment-pin')) {
-				const cell = addressOf(target.parentElement?.querySelector('textarea') ?? null);
-				if (cell && this.select(cell)) this.comments.open(this.commentTarget(this.source.activeSheet, cellName(cell)), target);
-				return;
-			}
 			if (this.multiple || this.editing || event.shiftKey || event.target !== this.grid.activeInput) return;
 			if ((event.metaKey || event.ctrlKey) && this.source.sheet.links?.[cellName(this.active)]) this.openLink();
 			else if (dropdownAt(this.source.sheet.dropdowns, this.active)) this.openDropdown();

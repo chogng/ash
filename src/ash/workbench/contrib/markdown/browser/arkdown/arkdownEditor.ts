@@ -100,10 +100,11 @@ export class ArkdownEditor extends Disposable {
 		readonly threadId?: string;
 		readonly draft?: DocsCommentDraft;
 		readonly getAnchor?: () => DOMRect | undefined;
-		readonly focus?: boolean;
 	}>());
 	readonly onDidRequestComment = this.commentRequested.event;
 	private activeComment: string | undefined;
+	private readonly commentMarks = new Map<string, HTMLElement>();
+	private commentMarkersVisible = true;
 	private readonly tables: ArkdownTableController;
 	private readonly mathPresentation = this._register(new MutableDisposable());
 	private mathRenderer: MarkedKatexSupport | undefined;
@@ -228,7 +229,7 @@ export class ArkdownEditor extends Disposable {
 				}
 			}
 			const id = (event.target as Element).closest<HTMLElement>('[data-comment-id]')?.dataset.commentId;
-			if (id && this.comments.snapshot.threads.some(thread => thread.id === id)) this.commentRequested.fire({ threadId: id });
+			if (this.commentMarkersVisible && id && this.comments.snapshot.threads.some(thread => thread.id === id)) this.commentRequested.fire({ threadId: id });
 		}));
 		this._register(addDisposableListener(document, 'selectionchange', () => {
 			if (this.composition || !this.hasFocus() || !this.containsSelection()) return;
@@ -440,12 +441,33 @@ export class ArkdownEditor extends Disposable {
 		if (this.mode !== 'rich' || this.tables.hasCellSelection) return undefined;
 		return this.comments.capture(this.readSelection(), this.prose.ownerDocument.defaultView?.getSelection()?.toString() ?? '');
 	}
+	/** Keep a dragged range. A single press anchors the comment to the word under the pointer. */
+	requestCommentAt(event: MouseEvent): void {
+		const id = (event.target as Element).closest<HTMLElement>('[data-comment-id]')?.dataset.commentId;
+		const document = this.prose.ownerDocument;
+		const selection = document.getSelection();
+		// A click on a highlighted word can leave the previous selection intact.
+		if (this.commentMarkersVisible && id && this.comments.snapshot.threads.some(thread => thread.id === id)) {
+			this.commentRequested.fire({ threadId: id });
+			return;
+		}
+		if (selection?.isCollapsed && this.mode === 'rich') {
+			const caret = document.caretRangeFromPoint(event.clientX, event.clientY);
+			const text = caret?.startContainer;
+			if (caret && text && text.nodeType === text.TEXT_NODE && this.prose.contains(text)) {
+				const words = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text.textContent ?? '');
+				const word = words.containing(caret.startOffset);
+				if (word?.isWordLike) selection.setBaseAndExtent(text, word.index, text, word.index + word.segment.length);
+			}
+		}
+		this.requestComment();
+	}
 	requestComment(): void {
-		if (this.tables.hasCellSelection) { this.commentRequested.fire({ focus: true }); return; }
+		if (this.tables.hasCellSelection) { this.commentRequested.fire({}); return; }
 		const range = this.readSelection();
 		const id = range.start === range.end ? [...this.comments.snapshot.anchors].find(([, anchor]) => anchor.range.start <= range.start && anchor.range.end >= range.end)?.[0] : undefined;
 		if (id) {
-			this.commentRequested.fire({ threadId: id, focus: true });
+			this.commentRequested.fire({ threadId: id });
 			return;
 		}
 		const draft = this.captureCommentSelection();
@@ -456,22 +478,34 @@ export class ArkdownEditor extends Disposable {
 			if (this.mode !== 'rich' || this.comments.isReadonly || draft.version !== this.model.getVersionId()) return undefined;
 			return this.getTextSelectionBounds(selected, draft.range);
 		} : undefined;
-		this.commentRequested.fire({ draft, getAnchor, focus: true });
+		this.commentRequested.fire({ draft, getAnchor });
+	}
+	setCommentMarkersVisible(visible: boolean): void {
+		this.commentMarkersVisible = visible;
+		this.setActiveComment(this.activeComment);
+	}
+	getCommentMark(id: string): HTMLElement | undefined {
+		return this.commentMarks.get(id);
 	}
 	setActiveComment(id: string | undefined): void {
 		this.activeComment = id;
 		const open = new Set(this.comments.snapshot.threads.filter(thread => thread.state === DocsCommentState.Open).map(thread => thread.id));
+		this.commentMarks.clear();
 		for (const anchor of this.prose.querySelectorAll<HTMLElement>('[data-comment-id]')) {
-			anchor.classList.toggle('ash-arkdown-comment', open.has(anchor.dataset.commentId!));
-			anchor.classList.toggle('ash-arkdown-comment-active', anchor.dataset.commentId === id);
+			const key = anchor.dataset.commentId!;
+			if (!this.commentMarks.has(key)) this.commentMarks.set(key, anchor);
+			anchor.classList.toggle('ash-arkdown-comment', this.commentMarkersVisible && open.has(key));
+			anchor.classList.toggle('ash-arkdown-comment-active', this.commentMarkersVisible && key === id);
 		}
 	}
-	revealComment(id: string): void {
+	revealComment(id: string): HTMLElement | undefined {
 		const anchor = this.comments.snapshot.anchors.get(id);
 		if (!anchor) return;
 		if (this.mode !== 'rich') this.setMode('rich');
 		this.setActiveComment(id);
-		this.prose.querySelector<HTMLElement>(`[data-comment-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+		const mark = this.getCommentMark(id);
+		mark?.scrollIntoView({ block: 'nearest' });
+		return mark;
 	}
 	/** Viewport geometry for a live rich-text selection; the editor retains ownership of its DOM. */
 	getSelectionBounds(): DOMRect | undefined {

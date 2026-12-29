@@ -15,7 +15,7 @@ export function dataVersions(store: IArtifactDraftService, data: DataModel): Art
 		lines(content) {
 			const value = parse(content);
 			return [
-				...JSON.stringify({ queries: value.queries, dashboard: value.dashboard }, undefined, 2).split('\n'),
+				...JSON.stringify({ queries: value.queries, dashboard: value.dashboard, comments: value.comments }, undefined, 2).split('\n'),
 				...value.sources.flatMap(({ id, rows, source, header }) => [
 					(id === value.activeSourceId ? '● ' : '') + (source?.name ?? labels.manual) + ' · ' + id,
 					JSON.stringify({ header, kind: source?.kind, updatedAt: source?.updatedAt }),

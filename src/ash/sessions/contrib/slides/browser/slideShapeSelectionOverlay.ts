@@ -9,6 +9,7 @@ import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../platf
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { toggleArtifactDetails } from '../../artifact/browser/artifactProperties.js';
 import { artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { canvasBounds } from '../../canvas/common/canvasGeometry.js';
@@ -51,8 +52,9 @@ export class SlideShapeSelectionOverlay extends Disposable {
 			canvasAlignmentOptions.map(([axis, alignment, label]) => this.action(axis + alignment, label, () => context.commands.align(selection.ids, axis, alignment))), Lxicon.alignLeft);
 
 		const options: IFloatingToolbarOptions = {
+			menuId: Menus.SlidesShapeToolbar,
 			ariaLabel: localize('sessions.artifacts.slides.shapeToolbar', 'Shape formatting'),
-			compact: true, horizontalInset: 8, contextMenuProvider: provider,
+			horizontalInset: 8, contextMenuProvider: provider,
 			actionViewItemProvider: (action, options) => action instanceof SubmenuAction
 				? new DropdownMenuActionViewItem(action, action.actions, provider, { ...options, iconOnly: true, indicator: action === align ? 'visible' : 'automatic', compactIndicator: true })
 				: undefined,
@@ -61,7 +63,7 @@ export class SlideShapeSelectionOverlay extends Disposable {
 		const bar = this.toolbar.element;
 		bar.hidden = true;
 		bar.classList.add('ash-slide-selection-toolbar', 'ash-slide-shape-toolbar');
-		this.toolbar.prependControl(editor.properties.createFillControl());
+		this.toolbar.prependControl(editor.properties.createFillControl('swatch'));
 		const comment: IAction = {
 			id: 'sessions.artifacts.slides.comment', label: localize({ bundle: 'ash.docs', key: 'addComment' }, 'Add comment'), tooltip: '', enabled: true,
 			icon: Lxicon.shapeComment, run: () => {

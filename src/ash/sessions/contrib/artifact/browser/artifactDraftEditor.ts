@@ -16,6 +16,7 @@ import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from './artifactAssets.js';
+import type { ArtifactComments } from './artifactComments.js';
 import { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPinService } from './artifactPinService.js';
@@ -27,6 +28,7 @@ import './widget/artifactSurface.css';
 const panes = new WeakMap<Element, ArtifactDraftEditor>();
 
 export interface ArtifactDraftWidget extends IDisposable {
+	readonly comments: ArtifactComments;
 	readonly domNode: HTMLElement;
 	readonly source: ArtifactDraft;
 	readonly shareSource: IShareSource;
@@ -152,6 +154,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	override setVisible(visible: boolean): void {
 		if (!visible) {
 			this.artifactEditorToolbar.resetTitleInteraction();
+			this.widget.value?.comments.setReviewing(false);
 			this.widget.value?.hideMenus();
 		}
 		this.assets.value?.setActive(visible);
@@ -168,7 +171,10 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		const root = element.closest('.ash-artifact-draft-pane, .ash-artifact-editor-header');
 		return root ? panes.get(root) : undefined;
 	}
-	public getAccessibilityHelp(): string { return this.widget.value?.getAccessibilityHelp() ?? ''; }
+	public getAccessibilityHelp(): string {
+		const widget = this.widget.value;
+		return widget ? [widget.getAccessibilityHelp(), widget.comments.help].join('\n') : '';
+	}
 	public getAccessibleContent(): string { return this.widget.value?.getAccessibleContent() ?? ''; }
 
 	protected async showVersions(source: ArtifactDraft): Promise<void> {

@@ -121,7 +121,7 @@ export class DocumentCommands {
 		const cloneIds = new Map(flattenCanvasShapes(sources).map(shape => [shape.id, generateUuid()]));
 		const clone = (shape: CanvasShape): CanvasShape => {
 			// A review thread belongs to its original object, even when duplicating its parent.
-			const { comments: _comments, commentsResolved: _resolved, ...source } = shape;
+			const { comments: _comments, commentsResolved: _resolved, commentsStartedBy: _startedBy, ...source } = shape;
 			const copy = { ...source, id: cloneIds.get(shape.id)!, ...(shape.interactions ? { interactions: shape.interactions.map(interaction => ({ ...interaction, actions: mapInteractionActions(interaction.actions, action => ({ ...action, ...(action.destination ? { destination: cloneIds.get(action.destination) ?? action.destination } : {}) })) })) } : {}) };
 			if (copy.kind === 'path' && copy.connector) {
 				const from = cloneIds.get(copy.connector.from), to = cloneIds.get(copy.connector.to);

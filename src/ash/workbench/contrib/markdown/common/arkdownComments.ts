@@ -1,5 +1,5 @@
 import { isUUID } from '../../../../base/common/uuid.js';
-import { commentMaxLength, type ResourceComment } from '../../../../platform/comments/common/comments.js';
+import { commentMaxLength, isCommentAuthor, type CommentAuthor, type ResourceComment } from '../../../../platform/comments/common/comments.js';
 
 export const DOCS_COMMENT_MAX_LENGTH = commentMaxLength;
 export const DOCS_COMMENTS_MAX_SOURCE_LENGTH = 1024 * 1024;
@@ -14,6 +14,7 @@ export interface DocsCommentThread {
 	readonly id: string;
 	readonly state: DocsCommentState;
 	readonly quote?: string;
+	readonly startedBy?: CommentAuthor;
 	readonly messages: readonly DocsCommentMessage[];
 }
 export type DocsCommentEventPayload =
@@ -49,10 +50,10 @@ function decode(value: unknown): DocsCommentEvent | undefined {
 	switch (value.op) {
 		case 'create': case 'reply': {
 			const message = value.message;
-			if (!record(message) || typeof message.id !== 'string' || !isUUID(message.id) || typeof message.authorId !== 'string' || !isUUID(message.authorId) || !body(message.body) || !timestamp(message.createdAt)) return undefined;
+			if (!record(message) || typeof message.id !== 'string' || !isUUID(message.id) || !isCommentAuthor(message) || !body(message.body) || !timestamp(message.createdAt)) return undefined;
 			if (value.op === 'create' && value.quote !== undefined && (typeof value.quote !== 'string' || value.quote.length > 1000)) return undefined;
 			return {
-				...base, op: value.op, message: { id: message.id.toLowerCase(), authorId: message.authorId.toLowerCase(), body: message.body, createdAt: message.createdAt },
+				...base, op: value.op, message: { id: message.id.toLowerCase(), authorId: message.authorId.toLowerCase(), ...(message.authorName && { authorName: message.authorName }), body: message.body, createdAt: message.createdAt },
 				...(value.op === 'create' && typeof value.quote === 'string' ? { quote: value.quote } : {})
 			};
 		}

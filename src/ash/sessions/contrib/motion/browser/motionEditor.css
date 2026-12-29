@@ -358,3 +358,14 @@
 	.ash-motion-scene:has(> .ash-motion-shot[aria-current]) {
 	outline: 2px solid var(--ash-contrastBorder);
 }
+
+.ash-motion-comment-pin {
+	position: absolute;
+	inset-block-start: var(--ash-spacing-size120);
+	inset-inline-end: var(--ash-spacing-size120);
+}
+
+.hide-comment-pins .ash-motion-comment-pin,
+.ash-motion-editor.presenting .ash-motion-comment-pin {
+	display: none;
+}

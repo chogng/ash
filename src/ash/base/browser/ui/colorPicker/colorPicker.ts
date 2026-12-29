@@ -15,6 +15,8 @@ const focusedPickers = new WeakMap<HTMLElement, ColorPicker>();
 export interface ColorPickerInputOptions {
 	readonly color: string;
 	readonly value: string;
+	/** Show only the color button. The popup still offers the full editor. */
+	readonly swatchOnly?: boolean;
 	/** Omit to keep opacity editing in the popup only. */
 	readonly opacity?: string;
 	readonly getPalettes?: () => readonly { readonly label: string; readonly colors: readonly Color[]; }[];
@@ -82,6 +84,11 @@ export class ColorPicker extends Disposable {
 			this.swatch.element.setAttribute('aria-expanded', 'false');
 			this.swatchDomNode = h(ownerDocument, 'span', { className: 'ash-color-picker-input-preview', attributes: { 'aria-hidden': 'true' } });
 			this.swatch.element.append(this.swatchDomNode);
+			if (input.swatchOnly) {
+				this.domNode.classList.add('swatch-only');
+				this.render();
+				return;
+			}
 			// The composed row owns the shared frame and focus indicator; InputBox retains each field's validation.
 			const inputBoxStyles = { inputBackground: 'transparent', inputForeground: 'inherit', inputBorder: 'transparent' };
 			this.inputFieldsDomNode = h(ownerDocument, 'div', { className: 'ash-color-picker-input-fields' });
@@ -374,10 +381,10 @@ export class ColorPicker extends Disposable {
 
 	private render(): void {
 		const color = this.selectedColor;
+		this.swatchDomNode?.style.setProperty('--ash-color-picker-value', Color.Format.CSS.formatHexA(color, true));
 		if (this.compactValueInput) {
 			this.compactValueInput.value = Color.Format.CSS.formatHex(color).slice(1).toUpperCase();
 			if (this.compactAlphaInput) this.compactAlphaInput.value = String(round(color.rgba.a * 100));
-			this.swatchDomNode!.style.setProperty('--ash-color-picker-value', Color.Format.CSS.formatHexA(color, true));
 			for (const inputBox of [this.compactValueInput, this.compactAlphaInput]) {
 				if (!inputBox) continue;
 				this.editedInputs.delete(inputBox.inputElement);

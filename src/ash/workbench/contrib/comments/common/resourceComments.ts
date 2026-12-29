@@ -7,6 +7,8 @@ export interface CommentTarget {
 	readonly detail?: string;
 	readonly thread?: ResourceCommentThread;
 	readonly readOnly?: boolean;
+	readonly anchorRemoved?: boolean;
+	readonly messageLabel?: (index: number) => string;
 	readonly resume?: () => void;
 }
 

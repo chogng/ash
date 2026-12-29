@@ -1,10 +1,10 @@
 import { defaultButtonStyles } from '../../theme/browser/defaultStyles.js';
 import '../../../base/browser/ui/dropdown/dropdown.css';
 import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
-import { addDisposableListener, stopEvent, h } from '../../../base/browser/dom.js';
+import { addDisposableListener, stopEvent } from '../../../base/browser/dom.js';
 import { observeElementSize } from '../../../base/browser/observer.js';
 import { ActionViewItem, ButtonActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
-import { DropdownMenuActionViewItem, type DropdownMenuActions } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { createSplitActionParts, DropdownMenuActionViewItem, type DropdownMenuActions } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import type { IAction, IActionRunner } from '../../../base/common/actions.js';
 import { Emitter } from '../../../base/common/event.js';
 import { DisposableStore, MutableDisposable } from '../../../base/common/lifecycle.js';
@@ -17,7 +17,7 @@ export interface IDropdownWithPrimaryActionViewItemOptions extends ActionViewIte
 	readonly primaryButton?: HTMLButtonElement;
 	/** Paint the selected state on the split action, respecting separate button surfaces. */
 	readonly highlightChecked?: boolean;
-	/** Draw the shared hover background on two separate rounded surfaces. */
+	/** Override the window default for two separate rounded hover surfaces. */
 	readonly separateButtons?: boolean;
 	/** Allow Up and Down on the primary button to open the menu in a horizontal toolbar. */
 	readonly openMenuOnVerticalArrows?: boolean;
@@ -89,9 +89,8 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 		if (this.primaryButton || this.dropdownButton) {
 			throw new Error(`Action view item is already rendered: ${this.action.id}`);
 		}
-		container.classList.add('ash-dropdown-with-primary-action-view-item', 'ash-split-action');
-		container.classList.toggle('separated', this.viewItemOptions.separateButtons === true);
-		container.classList.toggle('primary', this.viewItemOptions.buttonPresentation === 'primary');
+		const { primaryContainer, dropdownContainer } = createSplitActionParts(container, this.action, this.viewItemOptions);
+		container.classList.add('ash-dropdown-with-primary-action-view-item');
 		container.classList.toggle('disabled', !this.action.enabled);
 		if (this.viewItemOptions.highlightChecked) {
 			container.classList.add('highlight-checked');
@@ -100,17 +99,14 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 			if (this.action.onDidChange) this._register(this.action.onDidChange(updateChecked));
 		}
 
-		const primaryContainer = h(container.ownerDocument, 'div');
-		primaryContainer.className = 'ash-dropdown-with-primary-primary ash-split-action-primary';
-		primaryContainer.classList.toggle('icon', this.action.icon !== undefined);
+		primaryContainer.classList.add('ash-dropdown-with-primary-primary');
 		if (this.viewItemOptions.primaryButton) primaryContainer.append(this.viewItemOptions.primaryButton);
 		else this.primaryItem!.render(primaryContainer);
 		const primaryButton = primaryContainer.querySelector<HTMLButtonElement>('button');
 		assertDefined(primaryButton, `Primary action button was not rendered: ${this.action.id}`);
 		this.primaryButton = primaryButton;
 
-		const dropdownContainer = h(container.ownerDocument, 'div');
-		dropdownContainer.className = 'ash-dropdown-with-primary-dropdown ash-split-action-dropdown';
+		dropdownContainer.classList.add('ash-dropdown-with-primary-dropdown');
 		this.dropdownContainer = dropdownContainer;
 		this.renderDropdownItem();
 
@@ -190,7 +186,7 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 			dropdownAction,
 			dropdownActions,
 			this.contextMenuProvider,
-			{ ...this.viewItemOptions, compactIndicator: true },
+			{ ...this.viewItemOptions, iconOnly: true, compactIndicator: true },
 		);
 		this.dropdownItem.value = item;
 		item.actionRunner = this.actionRunner;
