@@ -27,6 +27,8 @@ export interface ModPathLayer {
 export type ModScene = {
 	readonly id: string;
 	readonly label: string;
+	/** Optional compact name for the single-line gallery caption. */
+	readonly shortLabel?: string;
 	/** Scene's default backdrop area. Users can override it in /theme. */
 	readonly coverage: 'content' | 'window';
 } & (

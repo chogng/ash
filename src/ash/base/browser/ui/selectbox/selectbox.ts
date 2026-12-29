@@ -40,7 +40,7 @@ export interface SelectBoxOptions extends DropdownIndicatorOptions {
 }
 
 /** Visual treatment for the select trigger while retaining the same behavior. */
-export type SelectBoxPresentation = 'default' | 'field';
+export type SelectBoxPresentation = 'default' | 'field' | 'quiet';
 
 export interface SelectBoxSelection {
 	readonly value: string;

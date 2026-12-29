@@ -216,6 +216,8 @@ test('scene manifests reject unsafe resources, unsupported code, excessive motio
 	}), { id: 'ash.demo', publisher: 'ash', name: 'demo', version: '1' });
 	assert.equal(parse([scene]).contributes.mods[0]!.scenes[0]!.still, 'art/reef.png');
 	assert.equal(parse([{ ...scene, coverage: 'content' }]).contributes.mods[0]!.scenes[0]!.coverage, 'content');
+	assert.equal(parse([{ ...scene, shortLabel: 'Sea' }]).contributes.mods[0]!.scenes[0]!.shortLabel, 'Sea');
+	assert.throws(() => parse([{ ...scene, shortLabel: 123 }]));
 	assert.throws(() => parse([{ ...scene, coverage: undefined }]));
 	assert.throws(() => parse([{ ...scene, coverage: 'sidebar' }]));
 	assert.throws(() => parse([scene, scene]));
@@ -835,9 +837,9 @@ suite('Agent Window conversation scenes', () => {
 		await expect(pane).toBeVisible();
 		await expect(root).toHaveCount(0);
 		await enter('/theme');
-		await expect(coverage).toHaveText('Theme default');
+		await expect(coverage).toHaveText('Default');
 		await coverage.click();
-		await expect(page.getByRole('option', { name: /Theme default/ })).toContainText('Content only');
+		await expect(page.getByRole('option', { name: /Default/ })).toContainText('Content only');
 		await page.getByRole('option', { name: 'Full window', exact: true }).click();
 		await expect(tile).toBeFocused();
 		await expect(root).toBeVisible();
@@ -856,7 +858,7 @@ suite('Agent Window conversation scenes', () => {
 		await expect(coverage).toHaveText('Full window');
 		await expect(tile).toHaveAttribute('aria-pressed', 'true');
 		await coverage.click();
-		await page.getByRole('option', { name: /Theme default/ }).click();
+		await page.getByRole('option', { name: /Default/ }).click();
 		await tile.click();
 		await expect(pane).toBeVisible();
 		await expect(root).toHaveCount(0);
@@ -920,6 +922,41 @@ suite('Agent Window conversation scenes', () => {
 		await expect(page.locator('.ash-scene-gallery').getByRole('button', { name: 'Petal Dusk' })).toHaveCount(0);
 	});
 
+	test('a theme spreads from the focused thumbnail with a soft edge and respects reduced motion', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await enter('/theme');
+		await page.keyboard.press('End');
+		const slot = page.locator('.ash-sessions-chat-slot.active');
+		const effect = await page.waitForFunction(() => {
+			const animation = document.getAnimations().find(a =>
+				a.effect instanceof KeyframeEffect && a.effect.pseudoElement === '::view-transition-new(root)');
+			const effect = animation?.effect;
+			if (!animation || !(effect instanceof KeyframeEffect) || !effect.target) return;
+			const tile = document.querySelector('.ash-scene-tile.is-preview .ash-theme-thumbnail')!.getBoundingClientRect();
+			const area = effect.target.getBoundingClientRect();
+			animation.currentTime = Number(effect.getTiming().duration) / 2;
+			const style = getComputedStyle(effect.target, effect.pseudoElement);
+			const [x, y] = style.getPropertyValue('--ash-scene-origin').split(' ').map(parseFloat);
+			const radius = parseFloat(style.getPropertyValue('--ash-scene-radius'));
+			const stops = style.maskImage.match(/[\d.]+%/g)?.map(parseFloat) ?? [];
+			return {
+				content: effect.target.matches('.ash-sessions-chat-slot.active'),
+				fromThumbnail: Math.abs(area.left + x - tile.left - tile.width / 2) < 1 && Math.abs(area.top + y - tile.top - tile.height / 2) < 1,
+				easesOut: radius > 50 && radius < 100,
+				softEdge: style.maskImage.startsWith('radial-gradient(') && stops.at(-1)! > stops[0],
+				radii: effect.getKeyframes().map(frame => frame['--ash-scene-radius']),
+			};
+		});
+		assert.deepEqual(await effect.jsonValue(), { content: true, fromThumbnail: true, easesOut: true, softEdge: true, radii: ['0%', '100%'] });
+		await page.keyboard.press('ArrowLeft');
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.keyboard.press('Home');
+		await expect(slot.locator(':scope > .ash-scene-backdrop')).toHaveCount(0);
+		await expect.poll(() => slot.evaluate(node => node.matches(':active-view-transition-type(ash-scene)'))).toBe(false);
+	});
+
 	test('preview, cancel, apply, reduce motion and remove the packaged scene', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?scenes&locale=en');
@@ -945,7 +982,7 @@ suite('Agent Window conversation scenes', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-dark'));
 		await expect(background).toBeVisible();
 		await enter('/theme');
-		await gallery.getByRole('button', { name: 'No background' }).click();
+		await gallery.getByRole('button', { name: 'Ash Dark' }).click();
 		await expect(background).toHaveCount(0);
 	});
 
@@ -1138,7 +1175,7 @@ suite('Agent Window conversation scenes', () => {
 		await enter('/theme');
 		const gallery = page.locator('.ash-scene-gallery');
 		await expect(gallery.getByRole('combobox', { name: 'Apply to' })).toContainText('This project');
-		await gallery.getByRole('button', { name: 'Inherit background' }).click();
+		await gallery.getByRole('button', { name: 'Inherit' }).click();
 		await expect(root.locator('.ash-theme-sky')).toBeVisible();
 		await expect(slots.locator('.ash-scene-sprite')).toHaveCount(0);
 		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
@@ -1189,11 +1226,11 @@ suite('Agent Window conversation scenes', () => {
 		const gallery = page.locator('.ash-scene-gallery');
 		const coverage = gallery.getByRole('combobox', { name: '背景覆盖范围' });
 		await gallery.getByRole('button', { name: '珊瑚浅海' }).hover();
-		await expect(coverage).toHaveText('跟随主题');
+		await expect(coverage).toHaveText('默认');
 		await expect(page.locator('.ash-sessions-chat-slot.active > .ash-scene-backdrop .ash-scene-sprite')).toHaveCount(2);
 		await expect(page.locator('.ash-sessions-window > .ash-scene-backdrop')).toHaveCount(0);
 		await coverage.click();
-		await expect(page.getByRole('option', { name: /跟随主题/ })).toContainText('仅主内容区');
+		await expect(page.getByRole('option', { name: /默认/ })).toContainText('仅主内容区');
 		await page.getByRole('option', { name: '整个窗口', exact: true }).click();
 		await gallery.getByRole('button', { name: '珊瑚浅海' }).click();
 		await expect(gallery).toHaveCount(0);
@@ -1220,17 +1257,95 @@ suite('Agent Window conversation scenes', () => {
 		const tiles = strip.locator('.ash-scene-tile');
 		await expect(strip).toBeVisible();
 		await expect.poll(() => strip.evaluate(node => node.scrollWidth)).toBeGreaterThan(9000);
+		const height = await strip.evaluate(node => node.clientHeight);
 		assert.ok(await tiles.count() < 24);
 		await page.keyboard.press('End');
 		await expect(strip.locator('.is-preview')).toBeFocused();
 		await expect(strip.locator('.is-preview')).toBeInViewport();
 		await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeGreaterThan(8000);
+		assert.equal(await strip.evaluate(node => node.clientHeight), height);
 		await page.keyboard.press('Home');
 		await expect(strip.locator('.is-preview')).toBeFocused();
 		await expect(strip.locator('.is-preview')).toBeInViewport();
 		await expect.poll(() => strip.evaluate(node => node.scrollLeft)).toBeLessThan(20);
 		assert.ok(await tiles.count() < 24);
 		await page.keyboard.press('Escape');
+	});
+
+	test('the gallery scrolls by wheel, gesture and arrow and indicates only the available directions', async () => {
+		const { page } = browser;
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await enter('/theme');
+		const gallery = page.locator('.ash-scene-gallery');
+		const viewport = gallery.locator('.ash-scene-gallery-grid');
+		const left = gallery.getByRole('button', { name: 'Scroll left' });
+		const right = gallery.getByRole('button', { name: 'Scroll right' });
+		const row = await gallery.boundingBox();
+		const composer = await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container').boundingBox();
+		assert.ok(row && composer && row.x === composer.x && row.y + row.height < composer.y);
+		await expect(viewport).toHaveCSS('mask-image', 'none');
+		await expect(left).toBeHidden();
+		await expect(right).toBeHidden();
+		await page.setViewportSize({ width: 810, height: 720 });
+		await expect(right).toBeVisible();
+		await expect(left).toBeHidden();
+		await expect(viewport).toHaveCSS('mask-image', /linear-gradient/);
+		const thumbnail = await viewport.locator('.ash-theme-thumbnail').first().boundingBox();
+		const arrow = await right.boundingBox();
+		assert.ok(thumbnail && arrow && Math.abs(arrow.y + arrow.height / 2 - thumbnail.y - thumbnail.height / 2) < 1);
+		await viewport.hover();
+		await page.mouse.wheel(0, 100);
+		await expect(left).toBeVisible();
+		await expect(right).toBeVisible();
+		await left.hover();
+		await page.mouse.wheel(0, -500);
+		await expect(left).toBeHidden();
+		await viewport.hover();
+		await page.mouse.wheel(1500, 0);
+		await expect(right).toBeHidden();
+		await expect(left).toBeVisible();
+		await expect(viewport.locator('.ash-scene-tile').last()).toBeInViewport({ ratio: 1 });
+		await left.click();
+		await expect(right).toBeVisible();
+		await right.press('Enter');
+		await expect(right).toBeHidden();
+		await expect(viewport.locator('.ash-scene-tile').first()).toHaveAttribute('aria-pressed', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', 'ash-high-contrast-dark'));
+		await expect(viewport).toHaveCSS('mask-image', 'none');
+		await expect(left).toBeVisible();
+	});
+
+	test('the gallery frames only the focused thumbnail and falls back to the label in high contrast', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await enter('/theme');
+		const gallery = page.locator('.ash-scene-gallery');
+		const tile = gallery.locator('.ash-scene-tile.is-preview');
+		const thumbnail = tile.locator('.ash-theme-thumbnail');
+		const cancel = gallery.getByRole('button', { name: 'Cancel' });
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(id => window.ashSessionsIntegration.updateConfiguration('workbench.colorTheme', id), theme);
+			await page.keyboard.press('ArrowRight');
+			await expect(tile).toBeFocused();
+			const highContrast = theme.startsWith('ash-high-contrast');
+			if (!highContrast) await expect(gallery.locator('.ash-scene-tile').first()).toHaveText(theme === 'ash-dark' ? 'Ash Dark' : 'Ash Light');
+			await expect(thumbnail).toBeVisible({ visible: !highContrast });
+			if (!highContrast) await expect(tile).toHaveCSS('outline-style', 'none');
+			const target = highContrast ? tile : thumbnail;
+			await expect(target).toHaveCSS('outline-style', 'solid');
+			await expect(target).toHaveCSS('outline-width', '2px');
+			const ring = await target.evaluate(node => getComputedStyle(node).outlineColor);
+			await page.keyboard.press('Shift+Tab');
+			await expect(cancel).toBeFocused();
+			await expect(cancel).toHaveCSS('outline-color', ring);
+			await expect(tile).toHaveCSS('outline-style', 'none');
+			if (!highContrast) await expect(thumbnail).not.toHaveCSS('outline-color', ring);
+			await page.keyboard.press('Tab');
+			await expect(tile).toBeFocused();
+		}
 	});
 
 	test('the gallery tracks the selected scene and a narrow composer', async () => {
@@ -1243,9 +1358,19 @@ suite('Agent Window conversation scenes', () => {
 		await new QuickAccess(page).runCommand('sessions.browseConversationScenes');
 		const strip = page.locator('.ash-scene-gallery');
 		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toHaveAttribute('aria-pressed', 'true');
+		const grid = strip.locator('.ash-scene-gallery-grid');
+		await expect(grid.locator('.ash-scene-tile-label')).toHaveText([
+			/^Ash (Light|Dark)$/, 'Lagoon', 'Windward', 'Polar Night', 'Blossom', 'Lanterns', 'Rain', 'Moonrise',
+		]);
+		await expect(grid.locator('[aria-pressed="true"] .ash-scene-tile-label')).toHaveCSS('text-align', 'center');
+		const clippedNames = () => grid.locator('.ash-scene-tile-label').evaluateAll(labels =>
+			labels.filter(label => label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight).map(label => label.textContent));
+		assert.ok(await grid.evaluate(node => node.scrollWidth <= node.clientWidth));
+		assert.deepEqual(await clippedNames(), []);
 		await page.setViewportSize({ width: 660, height: 625 });
 		await page.keyboard.press('End');
 		await expect(strip.locator('.is-preview')).toBeInViewport();
+		assert.deepEqual(await clippedNames(), []);
 		await expect(strip.getByRole('combobox', { name: 'Background coverage' })).toBeInViewport();
 		assert.ok(await strip.locator('.ash-scene-gallery-toolbar').evaluate(node => node.scrollWidth <= node.clientWidth));
 		await expect(art).toHaveCount(0);
@@ -1270,7 +1395,9 @@ suite('Agent Window conversation scenes', () => {
 		await expect(labels.filter({ hasText: /^(?:theme|custom-theme|scene)$/ })).toHaveText(['theme']);
 		await expect(theme.locator('.ash-icon-symbol-color')).toBeVisible();
 		await theme.click();
-		await expect(strip.locator('code')).toHaveText('/theme');
+		const toolbar = strip.locator('.ash-scene-gallery-toolbar');
+		await expect(toolbar.getByText('Theme', { exact: true })).toBeVisible();
+		await expect(toolbar).not.toContainText(/\/theme|Esc Close/);
 		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(strip).toHaveCount(0);
@@ -1278,8 +1405,19 @@ suite('Agent Window conversation scenes', () => {
 		await page.keyboard.type('/theme');
 		await expect(page.getByText('Browse Animated Themes', { exact: true })).toBeVisible();
 		await page.keyboard.press('Enter');
-		await expect(strip.locator('code')).toHaveText('/theme');
-		await strip.getByRole('combobox', { name: 'Apply to' }).click();
+		await expect(strip).toHaveAccessibleName('Theme');
+		const scope = toolbar.getByRole('combobox', { name: 'Apply to' });
+		for (const picker of [scope, toolbar.getByRole('combobox', { name: 'Background coverage' })]) {
+			await expect(picker).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+			await expect(picker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		}
+		await scope.hover();
+		await expect(scope).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await scope.press('Enter');
+		await expect(scope).toHaveAttribute('aria-expanded', 'true');
+		await page.keyboard.press('Escape');
+		await expect(scope).toBeFocused();
+		await scope.click();
 		await expect(page.getByRole('option', { name: 'This conversation' })).toHaveCount(0);
 		await page.getByRole('option', { name: 'Chat', exact: true }).click();
 		await strip.getByRole('button', { name: 'Coral Lagoon' }).click();
@@ -1485,7 +1623,10 @@ suite('Agent Window conversation scenes', () => {
 		await expect(background).toHaveCount(0);
 		await enter('/theme');
 		await expect(personal).toHaveCount(1);
-		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toBeVisible();
+		const tiles = strip.locator('.ash-scene-tile');
+		await expect(tiles.nth(0)).toHaveAccessibleName(/^Ash (Light|Dark)$/);
+		await expect(tiles.nth(1)).toHaveAccessibleName('Petal Dusk');
+		await expect(tiles.nth(2)).toHaveAccessibleName('Coral Lagoon');
 		await personal.hover();
 		await expect(background.locator('.ash-theme-sky')).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -1508,7 +1649,7 @@ suite('Agent Window conversation scenes', () => {
 		await expect(page.locator('.ash-theme-card')).toHaveCount(0);
 		await enter('/theme');
 		await expect(personal).toHaveCount(1);
-		await expect(strip.locator('.is-preview')).toHaveText('No background');
+		await expect(strip.locator('.is-preview')).toHaveText(/^Ash (Light|Dark)$/);
 		await expect(background).toHaveCount(0);
 	});
 
@@ -1527,7 +1668,8 @@ suite('Agent Window conversation scenes', () => {
 		const strip = page.locator('.ash-scene-gallery');
 		const root = page.locator('.ash-sessions-window > .ash-scene-backdrop');
 		const original = strip.getByRole('button', { name: 'Petal Dusk', exact: true });
-		const renamed = strip.getByRole('button', { name: 'My Night', exact: true });
+		const longName = 'My Night Under the Northern Lights';
+		const renamed = strip.getByRole('button', { name: longName, exact: true });
 		const dialog = page.locator('dialog:modal');
 		await enter('/theme Petal Dusk');
 		await expect(root).toBeVisible();
@@ -1541,13 +1683,21 @@ suite('Agent Window conversation scenes', () => {
 		await dialog.getByRole('textbox').fill('Coral Lagoon');
 		await dialog.getByRole('button', { name: 'Rename' }).click();
 		await expect(dialog).toContainText('already in use');
-		await dialog.getByRole('textbox').fill('My Night');
+		await dialog.getByRole('textbox').fill(longName);
 		await dialog.getByRole('button', { name: 'Rename' }).click();
 		await expect(renamed).toHaveAttribute('aria-pressed', 'true');
+		await renamed.hover();
+		await expect(page.locator('.ash-hover-compact')).toContainText(longName);
+		await page.mouse.move(10, 10);
+		const label = renamed.locator('.ash-scene-tile-label');
+		await expect(label).toHaveCSS('text-overflow', 'ellipsis');
+		await expect(label).toHaveCSS('white-space', 'nowrap');
+		assert.ok(await label.evaluate(node => node.scrollWidth > node.clientWidth));
+		assert.equal(await label.evaluate(node => node.clientWidth), await renamed.locator('.ash-theme-thumbnail').evaluate(node => node.clientWidth));
 		await expect(renamed).toBeFocused();
-		await expect(page.locator('.ash-theme-card strong')).toHaveText('My Night');
+		await expect(page.locator('.ash-theme-card strong')).toHaveText(longName);
 		await page.keyboard.press('Escape');
-		await enter('/theme "My Night" --project "Search project fixture" --mode code --coverage content');
+		await enter(`/theme "${longName}" --project "Search project fixture" --mode code --coverage content`);
 		await enter('/theme');
 		await expect(strip.getByRole('combobox', { name: 'Apply to' })).toContainText('This project · Code');
 		await expect(strip.getByRole('combobox', { name: 'Background coverage' })).toHaveText('Content only');
@@ -1560,7 +1710,7 @@ suite('Agent Window conversation scenes', () => {
 		await page.getByRole('menuitem', { name: 'Delete' }).click();
 		await dialog.getByRole('button', { name: 'Delete' }).click();
 		await expect(renamed).toHaveCount(0);
-		await expect(strip.getByRole('button', { name: 'Inherit background' })).toBeFocused();
+		await expect(strip.getByRole('button', { name: 'Inherit' })).toBeFocused();
 		await expect(strip.getByRole('combobox', { name: 'Background coverage' })).toBeDisabled();
 		await page.keyboard.press('Escape');
 		await expect(root).toHaveCount(0);
@@ -1573,6 +1723,8 @@ suite('Agent Window conversation scenes', () => {
 		await page.locator('.ash-theme-card').getByRole('button', { name: 'Preview', exact: true }).click();
 		await expect(strip).toHaveCount(0);
 		await page.locator('.ash-theme-card').getByRole('button', { name: 'Apply', exact: true }).click();
+		// The preview is already visible while the profile write is still pending.
+		await expect(page.locator('.ash-theme-card').getByRole('button', { name: 'Added' })).toBeDisabled();
 		await expect(root).toBeVisible();
 		await enter('/theme');
 		await expect(original).toHaveAttribute('aria-pressed', 'true');
@@ -1640,8 +1792,8 @@ suite('Agent Window conversation scenes', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await enter('/theme');
 		const strip = page.locator('.ash-scene-gallery');
-		await expect(strip.locator('code')).toHaveText('/theme');
-		await expect(strip.getByRole('button', { name: 'No background' })).toBeVisible();
+		await expect(strip).toHaveAccessibleName('Theme');
+		await expect(strip.getByRole('button', { name: /^Ash (Light|Dark)$/ })).toBeVisible();
 		await expect(strip.getByRole('button', { name: 'Coral Lagoon' })).toHaveCount(0);
 		assert.deepEqual(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions), []);
 	});

@@ -35,7 +35,7 @@ import { HomeEffect } from './homeEffect.js';
 import { SceneGallery, type GalleryScene, type ThemeChange } from './sceneGallery.js';
 import { ModBand } from './composerBand.js';
 import { ModSlots } from './modSlots.js';
-import { SceneBackdrop, SceneStill } from './sceneBackdrop.js';
+import { revealScene, SceneBackdrop, SceneStill } from './sceneBackdrop.js';
 import { encodeScene, normalizeThemeName, recipeId, resolveScene, resolveThemeCommand, selectScene, storedRecipe, storedScene, ThemeLibrary, themeMode, themeParameters, type SceneSelection } from './themeCatalog.js';
 import { parseThemeRecipe, validThemeName, type ThemeArtwork, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
 
@@ -91,6 +91,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 	private nextRequest = 0;
 	private foregroundRequest = 0;
 	private preview?: SceneSelection;
+	private reveal?: ViewTransition;
 	private pickerTarget?: Target;
 	private surfaceTarget?: Target;
 	private readonly surfaces = this._register(new ModSlots());
@@ -186,7 +187,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			}
 			run() { dismiss(); }
 		}));
-		const browse = (direct?: SlashCommandValues) => this.choose({ title: localize('sessions.scene.backgrounds', 'Animated backgrounds'), direct });
+		const browse = (direct?: SlashCommandValues) => this.choose({ title: localize('sessions.scene.themeArgument', 'Theme'), direct });
 		this._register(registerAction2(class extends Action2 {
 			constructor() {
 				super({ id: 'sessions.browseConversationScenes', title: localize2('sessions.scene.browse', 'Browse Animated Themes'), f1: true });
@@ -213,6 +214,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		}, (args, _resource, _options, params) => browse(args.trim() ? params : undefined)));
 		this._register(toDisposable(() => {
 			this.picker?.hide();
+			this.reveal?.skipTransition();
 			for (const { backdrop } of this.mounted.values()) backdrop.dispose();
 			this.mounted.clear();
 			for (const slot of this.inherited) slot.classList.remove('ash-inherit-window-scene');
@@ -228,8 +230,14 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			if (e.external && e.key.startsWith(prefix + 'project')) void this.refreshProjects();
 			this.schedule();
 		}));
-		this._register(themes.onDidColorThemeChange(() => this.schedule()));
-		this._register(accessibility.onDidChangeReducedMotion(() => this.schedule()));
+		this._register(themes.onDidColorThemeChange(() => {
+			this.reveal?.skipTransition();
+			this.schedule();
+		}));
+		this._register(accessibility.onDidChangeReducedMotion(() => {
+			if (this.accessibility.isMotionReduced()) this.reveal?.skipTransition();
+			this.schedule();
+		}));
 		this._register(projects.onDidChange(() => {
 			projectChoices.clear();
 			if (this.hasProjectScenes() || this.picker) void this.refreshProjects();
@@ -354,6 +362,35 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		return resolveScene(this.read(`project-${this.mode}`, project) ?? this.read('project', project), this.read(this.mode), this.read('global') ?? { id: '' });
 	}
 
+	private coversWindow({ id, coverage }: SceneSelection): boolean {
+		return (coverage ?? this.scenes.get(id)?.scene.coverage ?? storedRecipe(id)?.coverage) === 'window';
+	}
+
+	private previewScene(selection: SceneSelection, thumbnail: HTMLElement): Promise<void> | undefined {
+		const previous = this.preview ?? this.effective(this.pickerTarget?.project);
+		this.preview = selection;
+		const wasFull = this.coversWindow(previous);
+		const full = this.coversWindow(selection);
+		if (previous.id === selection.id && wasFull === full) return this.reveal?.updateCallbackDone;
+
+		this.reveal?.skipTransition();
+		const surface = full || wasFull ? this.layout.mainContainer : this.pickerTarget?.slot;
+		const transition = surface && !this.accessibility.isMotionReduced()
+			? revealScene(surface, thumbnail, () => {
+				// Skipping a transition still runs its update. Only the latest preview owns the swap.
+				if (this.reveal === transition) this.schedule();
+			}) : undefined;
+		this.reveal = transition;
+		if (!transition) {
+			this.schedule();
+			return;
+		}
+		void transition.finished.then(() => {
+			if (this.reveal === transition) this.reveal = undefined;
+		});
+		return transition.updateCallbackDone;
+	}
+
 	// Wait for SessionsService to reconcile the grid before looking up each pane's current DOM.
 	private schedule(): void {
 		if (this.pending || this.isDisposed) return;
@@ -396,15 +433,13 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		};
 		if (scheme === ColorScheme.Light || scheme === ColorScheme.Dark) {
 			// Only the focused pane can extend its scene underneath the window chrome.
-			const coversWindow = ({ id, coverage }: SceneSelection) =>
-				(coverage ?? this.scenes.get(id)?.scene.coverage ?? storedRecipe(id)?.coverage) === 'window';
 			const focused = this.preview ?? this.effective(active?.project);
-			if (coversWindow(focused)) collect(root, focused.id);
+			if (this.coversWindow(focused)) collect(root, focused.id);
 			for (const pane of this.views.panes.get()) {
 				const target = this.target(pane);
 				if (!target) continue;
 				const selection = target.slot === active?.slot ? focused : this.effective(target.project);
-				if (desired.has(root) && selection.id === focused.id && coversWindow(selection)) inherited.add(target.slot);
+				if (desired.has(root) && selection.id === focused.id && this.coversWindow(selection)) inherited.add(target.slot);
 				else collect(target.slot, selection.id);
 			}
 		}
@@ -685,6 +720,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		const generation = this.extensions.currentCatalog.generation;
 		const make = (scene: ExtensionScene | { id: string; label: string; art: ThemeArtwork; coverage: ThemeRecipe['coverage']; }, id: string, extensionId?: string): GalleryScene => ({
 			id, key: scene.id, label: scene.label, coverage: scene.coverage,
+			shortLabel: extensionId && 'shortLabel' in scene ? scene.shortLabel : undefined,
 			personal: !extensionId && !browse.placement && this.library.has(id),
 			thumbnail: (host, lifetime) => {
 				const backdrop = lifetime.add(new SceneBackdrop(host));
@@ -756,7 +792,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 				placement.dismiss();
 			};
 			const controller = { hide: close, kind: 'band' as const };
-			const band = new ModBand(this.layout.mainContainer, target?.slot.querySelector<HTMLElement>('.ash-chat-input-container') ?? undefined, placement, close);
+			const band = new ModBand(this.layout.mainContainer, placement, close);
 			this.picker = controller;
 			this.pickerTarget = target;
 			placement.signal.addEventListener('abort', close);
@@ -895,6 +931,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		}
 		const close = () => {
 			if (this.picker !== controller) return;
+			if (!saving) this.reveal?.skipTransition();
 			this.prepared.clear();
 			this.preview = this.picker = this.pickerTarget = undefined;
 			browse.placement?.signal.removeEventListener('abort', close);
@@ -905,24 +942,30 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		const controller = { hide: close, kind: 'theme' as const };
 		let attempt = 0;
 		let saving = false;
+		const resolvePreview = (selection: SceneSelection | undefined, scope: ThemeScope) => {
+			const mode = scope === 'project-chat' ? 'chat' : scope === 'project-code' ? 'code' : this.mode;
+			const inherited = scope === 'project' ? current(mode) : scope.startsWith('project-') ? current('project') ?? current(mode) : undefined;
+			return selection ?? inherited ?? current('global') ?? { id: '' };
+		};
 		const gallery = new SceneGallery(this.layout.mainContainer, {
-			title: browse.title, command: browse.command ?? 'theme', query: browse.query, scenes, scopes,
-			anchor: target?.slot.querySelector<HTMLElement>('.ash-chat-input-container') ?? undefined,
+			title: browse.title, command: browse.command, query: browse.query, scenes, scopes,
 			initialScope: activeScope,
-			current, contextMenus: this.contextMenus,
+			current, contextMenus: this.contextMenus, themes: this.themes,
 			manage: (item, action) => this.manageTheme(item, action, () => this.picker === controller),
-			preview: async (selection, scope) => {
+			preview: async (selection, scope, thumbnail) => {
 				if (saving) return;
 				const request = ++attempt;
-				const mode = scope === 'project-chat' ? 'chat' : scope === 'project-code' ? 'code' : this.mode;
-				const inherited = scope === 'project' ? current(mode) : scope.startsWith('project-') ? current('project') ?? current(mode) : undefined;
-				const preview = selection ?? inherited ?? current('global') ?? { id: '' };
+				const preview = resolvePreview(selection, scope);
 				const failed = await this.prepareStill(preview.id);
 				if (request !== attempt || this.picker !== controller) return;
-				this.preview = failed ? undefined : preview;
-				this.schedule();
+				if (failed) {
+					this.preview = undefined;
+					this.schedule();
+					return;
+				}
+				await this.previewScene(preview, thumbnail);
 			},
-			apply: async (selection, scope, original) => {
+			apply: async (selection, scope, original, thumbnail) => {
 				if (saving) return;
 				const request = ++attempt;
 				const failed = await this.prepareStill(selection?.id);
@@ -938,12 +981,9 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 					this.notifications.warn(localize('sessions.scene.changed', 'The background changed in another window. Reopen the picker to choose again.'));
 				} else {
 					saving = true;
-					// An immediate click can confirm the still before its hover preview finishes.
-					// Mount the validated image while it is still owned by this selection.
-					if (this.prepared.value) {
-						this.preview = selection;
-						this.schedule();
-					}
+					// A click can precede hover. Wait only for the scene swap, never the whole animation.
+					await this.previewScene(resolvePreview(selection, scope), thumbnail);
+					if (this.picker !== controller || !this.sameTarget(target)) return close();
 					await save(scope, selection, project).catch(error => this.notifications.error(error));
 				}
 				close();

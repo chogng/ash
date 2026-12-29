@@ -2,10 +2,14 @@
   "displayName": "动态主题示例",
   "description": "预览和选择 Ash 智能体窗口的动态背景。",
   "lagoon": "珊瑚浅海",
+  "lagoonShort": "珊瑚浅海",
   "windward": "海风来信",
   "polar-night": "极夜微光",
   "blossom": "暮樱",
+  "blossomShort": "暮樱",
   "lanterns": "流萤山谷",
+  "lanternsShort": "流萤山谷",
   "rain": "烟雨青湖",
+  "rainShort": "烟雨青湖",
   "moonrise": "月下流云"
 }

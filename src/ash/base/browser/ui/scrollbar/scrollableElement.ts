@@ -243,11 +243,7 @@ export class ScrollableElement extends Disposable {
 		this._register(addDisposableListener(viewport, 'scroll', () =>
 			this.handleNativeScroll(),
 		));
-		if (options.handleMouseWheel !== false) {
-			this._register(addDisposableListener(viewport, 'wheel', (event: WheelEvent) =>
-				this.handleWheel(event),
-				{ passive: false }));
-		}
+		if (options.handleMouseWheel !== false) this.registerWheelTarget(viewport);
 		this._register(addDisposableListener(element, 'keydown', (event: KeyboardEvent) =>
 			this.handleContainerKeydown(event),
 		));
@@ -426,6 +422,11 @@ export class ScrollableElement extends Disposable {
 			previous.top === this._state.top
 		) return;
 		this.activity.onScroll();
+	}
+
+	/** Overlay controls outside the viewport can share its wheel handling. */
+	protected registerWheelTarget(target: HTMLElement): void {
+		this._register(addDisposableListener(target, 'wheel', event => this.handleWheel(event), { passive: false }));
 	}
 
 	private handleWheel(browserEvent: WheelEvent): void {
