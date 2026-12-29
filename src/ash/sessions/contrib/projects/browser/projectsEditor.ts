@@ -3,14 +3,15 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../../workbench/common/editor.js';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
-import { Button, type IButtonOptions } from '../../../../base/browser/ui/button/button.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun, derived, observableValue, type IReader } from '../../../../base/common/observable.js';
+import { autorun, derived, observableValue, type IReader, type ISettableObservable } from '../../../../base/common/observable.js';
+import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -20,9 +21,9 @@ import { getFlatContextMenuActions } from '../../../../platform/actions/browser/
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
-import type { CatalogProjectMemoryMode } from '../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
+import { ProjectContextSections } from './views/projectContextView.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { IProjectsViewService, type ProjectsState, projectNameLabel, validateProjectName } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { IProjectsViewService, type ProjectsState, projectNameLabel, selectedProjectSummary, validateProjectName } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService } from './projectDialogService.js';
@@ -41,12 +42,15 @@ import './projects.css';
 type ProjectTab = 'overview' | 'sources';
 
 interface ProjectDetail extends IDisposable {
+	readonly workingSetId: string;
 	readonly element: HTMLElement;
 	readonly conversations: HTMLElement;
-	readonly panels: Record<ProjectTab, HTMLElement>;
-	readonly instructions: HTMLElement;
-	readonly memory: HTMLElement;
-	readonly files: HTMLElement;
+	readonly context?: {
+		readonly selectedTab: ISettableObservable<string | undefined>;
+		readonly instructions: HTMLElement;
+		readonly memory: HTMLElement;
+		readonly files: HTMLElement;
+	};
 }
 
 /** Hosts the Projects overview and opened project details. */
@@ -58,6 +62,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private readonly content = this._register(new DisposableStore());
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());
 	private projectMaterials!: ProjectMaterials;
+	private sections!: ProjectContextSections;
 	private projectActions!: ProjectsActions;
 	private home!: HTMLElement;
 	private list!: ProjectsList;
@@ -67,7 +72,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private pageHeader!: HTMLElement;
 	private tabs!: TabList<ProjectTab>;
 	private readonly tabPrefix = generateUuid();
-	private activeTab: ProjectTab = 'overview';
 	private tabItems!: readonly TabListItem<ProjectTab>[];
 	private readonly projectInputs = this._register(new DisposableMap<string, ProjectChatInput>());
 	private readonly catalogDetailsRequest = this._register(new MutableDisposable());
@@ -82,6 +86,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 
 	constructor(
 		@IProjectsViewService private readonly projects: IProjectsViewService,
+		@ISessionEditorWorkingSetService private readonly workingSets: ISessionEditorWorkingSetService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IThemeService themeService: IThemeService,
@@ -125,6 +130,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			properties: { tabIndex: -1 },
 			attributes: { 'aria-label': title },
 		});
+		this.sections = new ProjectContextSections(this.domNode, this.content);
 		this.projectMaterials = this._register(
 			this.instantiationService.createInstance(ProjectMaterials, this.domNode, (message: string) => this.showError(message)),
 		);
@@ -184,7 +190,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			const data = details?.data.read(reader);
 			const directory = this.projectMaterials.directory.read(reader);
 			const shown = this.shown.read(reader);
-			const materialsKey = state.selected ? `local:${state.selected.id}` : details?.key;
+			const materialsKey = state.scope === 'code' ? undefined : state.selected ? `local:${state.selected.id}` : details?.key;
 			this.projectMaterials.setProject(shown ? materialsKey : undefined, directory);
 			const loadedMaterials = shown && load?.key === details?.key && load?.phase === 'loaded'
 				? data?.materials?.filter(file => file.kind === 'file') : undefined;
@@ -264,7 +270,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.tabs = this._register(new TabList<ProjectTab>(navigation, {
 			ariaLabel: localize('projects.tabs', 'Project pages'),
 			presentation: 'navigation',
-			onActivate: tab => this.selectTab(tab),
+			onActivate: tab => this.projectDetail.value?.context?.selectedTab.set(tab),
 		}));
 		this.tabItems = ([
 			{ value: 'overview', label: localize('projects.overview', 'Overview') },
@@ -272,14 +278,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		] as const).map(({ value, label }) => ({
 			id: value, value, label, tabId: `${this.tabPrefix}-${value}`, panelId: `${this.tabPrefix}-${value}-panel`,
 		}));
-	}
-
-	private selectTab(tab: ProjectTab): void {
-		const detail = this.projectDetail.value;
-		if (!detail) return;
-		this.activeTab = tab;
-		this.tabs.setTabs(this.tabItems, tab);
-		for (const item of this.tabItems) detail.panels[item.value].hidden = item.value !== tab;
 	}
 
 	public openProject(id: string, local: boolean): void {
@@ -377,24 +375,24 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 
 	private render(state: ProjectsState, groups: readonly ChatListGroup[], selected: ChatListGroup | undefined,
 		data: ReturnType<CatalogProjectDetails['data']['get']>, detailsPhase: 'loading' | 'loaded' | 'error' | undefined): void {
-		const pending = state.loading && !state.selected ? state.projects.find(project => project.id === state.selectedId && !project.archived) : undefined;
-		const pendingId = pending?.id;
-		const loadingProject = pendingId !== undefined;
-		const projectName = selected?.title ?? state.selected?.name ?? pending?.name;
-		const projectId = selected?.key ?? state.selected?.id ?? pendingId;
+		const local = selectedProjectSummary(state);
+		const loadingProject = !!local && !state.selected;
+		const projectName = selected?.title ?? local?.name;
+		const projectId = selected?.key ?? local?.id;
+		const workingSetId = this.projects.pageWorkingSet.get().id;
 		// Metadata can refresh while the editor has a selection or an IME composition.
 		// Keep the same detail DOM and composer in that case, replacing only its supporting content.
 		const focused = getActiveElement(this.domNode.ownerDocument) as HTMLElement;
 		const focusedInComposer = this.activeProjectInput?.element.contains(focused) ?? false;
 		const focusKey = this.body.contains(focused) ? focused.dataset.projectControl : undefined;
 		const detail = this.projectDetail.value;
-		const sameProject = detail !== undefined && detail.element.dataset.projectDetail === projectId;
+		const sameProject = detail !== undefined && detail.workingSetId === workingSetId && projectId !== undefined;
 		if (!sameProject) {
 			this.projectActions.cancelPendingEdit();
 			this.projectMaterials.clearSelection();
 			this.projectDetail.clear();
 		}
-		const scrollport = sameProject ? detail.panels[this.activeTab].querySelector('.ash-projects-detail-viewport') : undefined;
+		const scrollport = sameProject ? detail.element.querySelector('.ash-projects-tab-panel:not([hidden]) .ash-projects-detail-viewport') : undefined;
 		const scrollTop = scrollport?.scrollTop;
 		this.content.clear();
 		const catalogInputs = new Set(groups.flatMap(group => group.project?.composer ? [group.project.composer.key] : []));
@@ -423,9 +421,10 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
 		this.home.hidden = projectId !== undefined;
 		this.list.setVisible(this.shown.get() && !this.home.hidden);
-		if (projectId !== undefined) {
+		if (projectId !== undefined && workingSetId !== undefined) {
 			const project = selected ?? groups.find(group => group.key === state.selectedId);
-			this.renderProject(projectId, project, state, data, detailsPhase);
+			const target = sameProject ? detail : this.createProjectDetail(projectId, workingSetId);
+			this.renderProject(target, projectId, project, state, data, detailsPhase);
 		} else {
 			this.activeProjectInput?.setVisible(false);
 			this.activeProjectInput = undefined;
@@ -441,30 +440,23 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		if (scrollport && scrollTop) scrollport.scrollTop = scrollTop;
 	}
 
-	private button(parent: HTMLElement, options: IButtonOptions, key?: string): Button {
-		const button = this.content.add(new Button(parent, { ...defaultButtonStyles, presentation: 'secondary', ...options }));
-		if (key) {
-			button.element.dataset.projectControl = key;
-		}
-		return button;
-	}
-
-	private renderProject(id: string, group: ChatListGroup | undefined, state: ProjectsState,
+	private renderProject(detail: ProjectDetail, id: string, group: ChatListGroup | undefined, state: ProjectsState,
 		data: ReturnType<CatalogProjectDetails['data']['get']>, detailsPhase: 'loading' | 'loaded' | 'error' | undefined): void {
-		const detail = this.projectDetail.value ?? this.createProjectDetail(id);
-		const { conversations, instructions, memory, files } = detail;
+		const { conversations, context } = detail;
 		const localProject = state.selected;
 		const conversationProject = group?.project;
 		const details = conversationProject?.details;
-		files.replaceChildren();
-		memory.replaceChildren();
-		memory.hidden = true;
 		// The local draft belongs to the project ID and survives the details read.
 		const isLocal = state.selectedId === id;
 		this.renderProjectComposer(conversations, id, isLocal ? undefined : conversationProject?.composer, isLocal);
+		if (!context) return;
+		const { instructions, memory, files } = context;
+		files.replaceChildren();
+		memory.replaceChildren();
+		memory.hidden = true;
 		if (isLocal && !localProject) {
-			instructions.replaceChildren(this.renderProjectInstructions(undefined, undefined, true));
-			this.renderProjectMemory(memory, undefined);
+			instructions.replaceChildren(this.sections.renderProjectInstructions(undefined, undefined, true));
+			this.sections.renderProjectMemory(memory, undefined);
 			files.append(h(files.ownerDocument, 'p', { className: 'ash-projects-muted' },
 				localize('projects.loadingDetails', 'Loading project details…')));
 			return;
@@ -481,17 +473,17 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		const openMemory = (restoreFocus: () => void) => {
 			this.projectDialogs.showProjectMemories(this.domNode, memoryTarget, isCurrent, restoreFocus);
 		};
-		if (localProject || conversationProject) this.renderProjectMemory(memory, () => {
+		if (localProject || conversationProject) this.sections.renderProjectMemory(memory, () => {
 			openMemory(() => memory.querySelector<HTMLButtonElement>('[data-project-control="memory"]')?.focus());
 		}, data?.memoryMode);
 		if (localProject) {
-			instructions.replaceChildren(this.renderProjectInstructions(localProject.description,
+			instructions.replaceChildren(this.sections.renderProjectInstructions(localProject.description,
 				() => this.showProjectDialog({ project: localProject, instructionsOnly: true })));
 			files.append(this.projectMaterials.renderLocal(files, localProject, this.projects.state.get().busy, isCurrent, this.content));
 		} else if (details) {
 			const failed = detailsPhase === 'error' || detailsPhase === 'loaded' && !data?.materials;
 			const editDetails = conversationProject?.editDetails;
-			instructions.replaceChildren(this.renderProjectInstructions(data?.description,
+			instructions.replaceChildren(this.sections.renderProjectInstructions(data?.description,
 				data?.canEdit && editDetails ? () => { void this.projectActions.editConversationProject(editDetails, true); } : undefined));
 			files.append(this.projectMaterials.renderCatalog(files, details.key, {
 				rows: data?.materials,
@@ -510,27 +502,24 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		}
 	}
 
-	private renderProjectMemory(section: HTMLElement, openMemory: (() => void) | undefined, mode?: CatalogProjectMemoryMode): void {
-		const document = section.ownerDocument;
-		section.hidden = false;
-		section.setAttribute('aria-label', localize('projects.projectMemories', 'Project memory'));
-		const heading = h(document, 'div', { className: 'ash-projects-section-heading' },
-			h(document, 'h2', {}, localize('projects.memoryHeading', 'Memory')));
-		this.button(heading, { label: localize('projects.viewMemory', 'View memory'), size: 'small', enabled: !!openMemory, onClick: openMemory }, 'memory');
-		section.append(heading);
-		if (mode) section.append(h(document, 'p', { className: 'ash-projects-muted' },
-			mode === 'default' ? localize('projects.defaultMemory', 'Default memory') : localize('projects.projectOnlyMemory', 'Project-only memory')));
-	}
-
-	private createProjectDetail(id: string): ProjectDetail {
+	private createProjectDetail(id: string, workingSetId: string): ProjectDetail {
 		const document = this.domNode.ownerDocument;
 		const element = h(document, 'div', { className: 'ash-projects-detail ash-catalog-content' });
 		element.dataset.projectDetail = id;
+		const lifetime = new DisposableStore();
+		lifetime.add(toDisposable(() => element.remove()));
+		const conversations = h(document, 'div', { className: 'ash-projects-conversations' });
+		element.append(conversations);
+		this.body.append(element);
+		const state = this.projects.state.get();
+		if (state.scope === 'code') {
+			const detail = Object.assign(lifetime, { workingSetId, element, conversations });
+			this.projectDetail.value = detail;
+			return detail;
+		}
 		const instructions = h(document, 'div', { className: 'ash-projects-instructions-content' });
 		const memory = h(document, 'section', { className: 'ash-projects-memory-content', properties: { hidden: true } });
 		const files = h(document, 'div', { className: 'ash-projects-file-content' });
-		const lifetime = new DisposableStore();
-		lifetime.add(toDisposable(() => element.remove()));
 		const createPanel = (tab: ProjectTab, ...sections: HTMLElement[]) => {
 			const panel = h(document, 'div', {
 				className: 'ash-projects-tab-panel',
@@ -545,13 +534,16 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			return panel;
 		};
 		const panels = { overview: createPanel('overview', instructions, memory), sources: createPanel('sources', files) };
-		const conversations = h(document, 'div', { className: 'ash-projects-conversations' });
-		if (this.projects.state.get().scope === 'chat') lifetime.add(this.instantiationService.createInstance(ProjectRecents, conversations, id));
-		element.append(conversations, h(document, 'div', { className: 'ash-projects-page' }, this.pageHeader, panels.overview, panels.sources));
-		this.body.append(element);
-		const detail: ProjectDetail = Object.assign(lifetime, { element, conversations, panels, instructions, memory, files });
+		lifetime.add(this.instantiationService.createInstance(ProjectRecents, conversations, id));
+		element.append(h(document, 'div', { className: 'ash-projects-page' }, this.pageHeader, panels.overview, panels.sources));
+		const selectedTab = this.workingSets.getViewState(workingSetId, this.id);
+		const detail = Object.assign(lifetime, { workingSetId, element, conversations, context: { instructions, memory, files, selectedTab } });
 		this.projectDetail.value = detail;
-		this.selectTab('overview');
+		lifetime.add(autorun(reader => {
+			const tab = selectedTab.read(reader) === 'sources' ? 'sources' : 'overview';
+			this.tabs.setTabs(this.tabItems, tab);
+			for (const item of this.tabItems) panels[item.value].hidden = item.value !== tab;
+		}));
 		return detail;
 	}
 
@@ -584,46 +576,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			layout.prepend(input.element);
 		}
 		input.setVisible(this.isVisible());
-	}
-
-	private renderProjectInstructions(
-		description: string | undefined,
-		edit: (() => void) | undefined,
-		loading = false,
-	): HTMLElement {
-		const document = this.domNode.ownerDocument;
-		const label = localize('projects.instructions', 'Instructions');
-		const heading = h(
-			document,
-			'div',
-			{ className: 'ash-projects-section-heading' },
-			h(document, 'h2', {}, label),
-		);
-		if (edit || loading) {
-			const editLabel = description
-				? localize('projects.editInstructions', 'Edit instructions')
-				: localize('projects.addInstructions', 'Add instructions');
-			this.button(heading, {
-				label: editLabel,
-				title: editLabel,
-				icon: description ? Lxicon.edit : Lxicon.addLarge,
-				iconOnly: true,
-				enabled: !!edit,
-				onClick: edit,
-			}, 'instructions');
-		}
-		const guidance = h(document, 'section', {
-			className: 'ash-projects-guidance', attributes: { 'aria-label': label },
-		}, heading);
-		if (loading) {
-			guidance.append(h(document, 'p', { className: 'ash-projects-muted', attributes: { 'aria-hidden': 'true' } }));
-		} else if (description) {
-			guidance.append(h(document, 'p', { className: 'ash-projects-description' }, description));
-		} else if (edit) {
-			guidance.append(h(document, 'p', { className: 'ash-projects-muted' },
-				localize('projects.noInstructions', 'Add instructions for this project.')));
-		}
-		return guidance;
 	}
 
 	private showError(message: string): void {

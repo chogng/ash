@@ -1,19 +1,21 @@
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun, observableFromEvent, observableSignalFromEvent, observableValue } from '../../../../base/common/observable.js';
+import { autorun, observableFromEvent, observableSignalFromEvent, observableValue, type ISettableObservable } from '../../../../base/common/observable.js';
 import { extUri, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import type { ProjectScope, ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -26,14 +28,15 @@ import { getSessionById, ISessionsManagementService } from '../../../../workbenc
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { type SessionsViewSelection, referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { type SessionsViewSelection, type SessionsViewReference, referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { SessionsConfiguration, type SessionsLayoutScope } from '../../../../workbench/services/sessions/common/configuration.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { ChatConversationPageContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { projectContextId, projectThreadsId } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { AGENT_WINDOW_ENTRY_VISIBILITY_KEY, IAgentWindowService, type IPageWorkingSet } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, isProjectWorkingSet, projectWorkingSetKey, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { hasSessionWorkspaceProjection } from '../../../../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import { DOCS_EDITOR_ID } from '../../docs/common/docs.js';
 
@@ -41,6 +44,51 @@ const conversationEditorsKey = 'sessions.layout.conversationEditors';
 const emptyWindowKey = 'window:documents';
 const layoutStateKey = 'sessions.singlePane.layoutState';
 const resourceEditorInputType = 'workbench.editorInput.resource';
+
+export interface ISessionPartVisibility {
+	/** The outer side pane can be collapsed while Files remains requested inside it. */
+	readonly editor: boolean;
+	readonly auxiliarybar: boolean;
+	readonly editorContentHidden?: boolean;
+}
+
+class WorkingSetLayout extends Disposable {
+	editorWorkingSet?: EditorWorkingSet;
+	partVisibility?: ISessionPartVisibility;
+	private views?: Map<string, ISettableObservable<string | undefined>>;
+
+	constructor(private readonly onViewChange: () => void) { super(); }
+
+	get viewState(): Record<string, string> | undefined {
+		if (!this.views) return undefined;
+		const selected: Record<string, string> = Object.create(null);
+		for (const [id, state] of this.views) {
+			const value = state.get();
+			if (value !== undefined) selected[id] = value;
+		}
+		return Object.keys(selected).length ? selected : undefined;
+	}
+
+	getViewState(id: string, initial?: string): ISettableObservable<string | undefined> {
+		const existing = this.views?.get(id);
+		if (existing) return existing;
+		const state = observableValue<string | undefined>(this, initial);
+		(this.views ??= new Map()).set(id, state);
+		this._register(state.onDidChange(this.onViewChange));
+		return state;
+	}
+}
+
+const closedSidePane: ISessionPartVisibility = { editor: false, auxiliarybar: false };
+const sharedVisibilityKeys = { 'chat-shared': 'visibility:chat-shared', 'session-shared': 'visibility:session-shared' } as const;
+const sessionScopeKey = (sessionId: string) => 'session-shared:' + sessionId;
+const sharedChatScopeKey = (thread: string) => 'chat-shared:' + thread;
+
+/** Keep the existing per-thread keys and separate saved layouts when the user changes modes. */
+function codeWorkingSetKey(reference: SessionsViewReference, scope: SessionsLayoutScope): string {
+	if (reference.kind === 'untitled' || scope === 'chat') return referenceKey(reference)!;
+	return scope === 'session-shared' ? sessionScopeKey(reference.sessionId) : sharedChatScopeKey(referenceKey(reference)!);
+}
 
 /** Coordinates side pane actions and editor working sets for the selected session. */
 export abstract class BaseLayoutController extends Disposable implements ISessionEditorWorkingSetService {
@@ -80,9 +128,12 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		});
 	}
 
-	private readonly workingSets = new Map<string, EditorWorkingSet>();
-
-	private readonly partVisibility = new Map<string, { readonly editor: boolean; readonly auxiliarybar: boolean; }>();
+	private readonly workingSets = this._register(new DisposableMap<string, WorkingSetLayout>());
+	private activePage: IPageWorkingSet | undefined;
+	private activeVisibilityKey: string | undefined;
+	private visibilityAtRequest: ISessionPartVisibility | undefined;
+	private multipleCodePanes = false;
+	private configuredScope: SessionsLayoutScope | undefined;
 	private readonly state = observableValue<ISessionEditorWorkingSetRestoreState>(this, { owner: undefined, restoring: false, applying: false });
 	public readonly restoreState = this.state;
 	private readonly retainedEditors = new Set<IResourceEditorInput>();
@@ -110,11 +161,34 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		@INotificationService private readonly notifications: INotificationService,
 		@ILogService private readonly logService: ILogService,
 		@ILifecycleService private readonly lifecycle: ILifecycleService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
 	}
 
-	public get activeWorkingSetId(): string | undefined { return this.activeWorkingSet; }
+	public get activeWorkingSetId(): string | undefined {
+		return this.activePage ? this.activePage.id : this.activeWorkingSet;
+	}
+
+	private layoutFor(key: string): WorkingSetLayout {
+		return this.workingSets.get(key) ?? this.workingSets.set(key, new WorkingSetLayout(() => this.storeLayouts()));
+	}
+
+	public getViewState(workingSetId: string, viewId: string): ISettableObservable<string | undefined> {
+		// View selections can be followed immediately by a reload, before a periodic save.
+		return this.layoutFor(workingSetId).getViewState(viewId);
+	}
+
+	public pruneProjectWorkingSets(scope: ProjectScope, projects: readonly Pick<ProjectSummary, 'id'>[]): void {
+		const prefix = projectWorkingSetKey(scope, '');
+		const live = new Set(projects.map(project => projectWorkingSetKey(scope, project.id)));
+		if (this.removeExpiredLayouts(key => key.startsWith(prefix) && !live.has(key))) this.storeLayouts();
+	}
+
+	/** Read once after configuration is ready, before the first Code selection. */
+	private get layoutScope(): SessionsLayoutScope {
+		return this.configuredScope ??= this.configuration.getValue<SessionsLayoutScope>(SessionsConfiguration.layoutScope);
+	}
 
 	public get isRestoringEditors(): boolean {
 		return this.restoring || this.layout.isEditorPartAutoVisibilitySuppressed();
@@ -134,7 +208,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 	public hasDraftEditors(draftId: string): boolean {
 		const key = `untitled:${draftId}`;
 		return (this.activeWorkingSet === key && this.editor.documentGroups.some(group => !this.editor.isGroupEmpty(group.id)))
-			|| !!this.workingSets.get(key)?.groups.some(group => group.editors.length > 0);
+			|| !!this.workingSets.get(key)?.editorWorkingSet?.groups.some(group => group.editors.length > 0);
 	}
 
 	private loadState(): void {
@@ -151,14 +225,23 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				// The editor owns validation and deserialization of its persisted working sets.
 				if (entry.editorWorkingSet) {
 					const saved = entry.editorWorkingSet as unknown as EditorWorkingSet;
-					this.workingSets.set(entry.sessionResource, isConversationWorkingSet(entry.sessionResource) ? saved : removeLegacyPageEditors(saved));
+					this.layoutFor(entry.sessionResource).editorWorkingSet = isConversationWorkingSet(entry.sessionResource) ? saved : removeLegacyPageEditors(saved);
 				}
 
 				if (entry.partVisibility !== undefined) {
-					if (!isRecord(entry.partVisibility) || typeof entry.partVisibility.editor !== 'boolean' || typeof entry.partVisibility.auxiliarybar !== 'boolean') {
+					if (!isRecord(entry.partVisibility) || typeof entry.partVisibility.editor !== 'boolean' || typeof entry.partVisibility.auxiliarybar !== 'boolean'
+						|| (entry.partVisibility.editorContentHidden !== undefined && typeof entry.partVisibility.editorContentHidden !== 'boolean')) {
 						throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
 					}
-					this.partVisibility.set(entry.sessionResource, { editor: entry.partVisibility.editor, auxiliarybar: entry.partVisibility.auxiliarybar });
+					this.layoutFor(entry.sessionResource).partVisibility = {
+						editor: entry.partVisibility.editor, auxiliarybar: entry.partVisibility.auxiliarybar,
+						...(entry.partVisibility.editorContentHidden === true && { editorContentHidden: true }),
+					};
+				}
+				if (isRecord(entry.views)) {
+					for (const [viewId, value] of Object.entries(entry.views)) {
+						if (typeof value === 'string') this.layoutFor(entry.sessionResource).getViewState(viewId, value);
+					}
 				}
 			}
 		}
@@ -169,13 +252,61 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			const migrated = new Map<string, EditorWorkingSet>();
 			for (const [id, state] of Object.entries(stored)) {
 				const key = conversationWorkingSetKey(id.startsWith('files:') ? id.slice(6) : id);
-				if (this.workingSets.has(key)) continue;
+				if (this.workingSets.get(key)?.editorWorkingSet) continue;
 				const saved = parseEditorWorkingSet(state as EditorWorkingSet, Math.max(0, ...this.editor.groups.map(group => group.id)));
 				const previous = migrated.get(key);
 				migrated.set(key, previous ? this.editor.mergeWorkingSets(previous, saved) : { ...saved, id: key });
 			}
-			for (const [key, saved] of migrated) this.workingSets.set(key, saved);
+			for (const [key, saved] of migrated) this.layoutFor(key).editorWorkingSet = saved;
 		}
+		this.migrateProjectLayouts();
+	}
+
+	/** Import the former page, composite and Threads preferences before the window reads entry visibility. */
+	private migrateProjectLayouts(): void {
+		const project = (id: string) => this.layoutFor(projectWorkingSetKey('code', id));
+		const obsoleteKeys: [key: string, scope: StorageScope][] = [];
+		let visibility: Record<string, unknown> | undefined;
+		const raw = this.storage.get(AGENT_WINDOW_ENTRY_VISIBILITY_KEY, StorageScope.PROFILE);
+		if (raw?.includes('projects')) {
+			const entries: unknown = JSON.parse(raw);
+			if (isRecord(entries)) {
+				for (const [owner, state] of Object.entries(entries)) {
+					const id = legacyProjectId(owner);
+					if (!id || !isRecord(state) || typeof state.details !== 'boolean') continue;
+					project(id).partVisibility ??= { editor: true, auxiliarybar: state.details };
+					delete entries[owner];
+					visibility = entries;
+				}
+			}
+		}
+		const tabsPrefix = 'editor-details.activeViewContainer.';
+		for (const key of this.storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
+			if (!key.startsWith(tabsPrefix)) continue;
+			const id = legacyProjectId(key.slice(tabsPrefix.length));
+			if (!id) continue;
+			const tab = this.storage.get(key, StorageScope.WORKSPACE);
+			if (tab === projectThreadsId || tab === projectContextId) project(id).getViewState('auxiliarybar', tab);
+			obsoleteKeys.push([key, StorageScope.WORKSPACE]);
+		}
+		const threadsPrefix = 'sessions.projects.threads.layout.';
+		for (const key of this.storage.keys(StorageScope.PROFILE, StorageTarget.USER)) {
+			if (!key.startsWith(threadsPrefix)) continue;
+			const mode = this.storage.get(key, StorageScope.PROFILE);
+			if (mode === 'list' || mode === 'board') project(key.slice(threadsPrefix.length)).getViewState(projectThreadsId, mode);
+			obsoleteKeys.push([key, StorageScope.PROFILE]);
+		}
+		if (!visibility && !obsoleteKeys.length) return;
+		this.storeLayouts();
+		if (visibility) this.storage.store(AGENT_WINDOW_ENTRY_VISIBILITY_KEY, JSON.stringify(visibility), StorageScope.PROFILE, StorageTarget.MACHINE);
+		for (const [key, scope] of obsoleteKeys) this.storage.remove(key, scope);
+	}
+
+	private transferWorkingSet(from: string, to: string): void {
+		const saved = this.workingSets.deleteAndLeak(from);
+		if (!saved) return;
+		if (saved.editorWorkingSet) saved.editorWorkingSet = { ...saved.editorWorkingSet, id: to };
+		this.workingSets.set(to, saved);
 	}
 
 	public start(host: ISessionEditorWorkingSetHost): void {
@@ -183,6 +314,9 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		this.host = host;
 		this._register(toDisposable(() => this.directoryRestore.abort()));
 		this.registerEditorVisibility(host);
+		this._register(this.layout.onDidChangePartVisibility(({ partId }) => {
+			if (partId === 'auxiliarybar' && this.capturePageVisibility()) this.storeLayouts();
+		}));
 		this._register(this.storage.onWillSaveState(() => this.saveState()));
 		this._register(this.lifecycle.onWillShutdown(event => event.join(this.whenSettled().then(() => this.saveState()), 'session editor layout')));
 		// The service scope outlives editor Parts; stop capturing state before those Parts are released.
@@ -196,43 +330,32 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		const workspaceChanged = observableSignalFromEvent(this, this.workspace.onDidChangeWorkspace);
 		const workspaceFolders = observableFromEvent(this, this.workspace.onDidChangeWorkspaceFolders, () => this.workspace.getWorkspace().folders);
 		this._register(this.management.onDidReplaceSession(({ from: { sessionId: draft }, to: session, chat }) => {
-			const created = { sessionId: session.sessionId, threadId: chat.threadId };
 			const from = `untitled:${draft}`;
-			const to = this.materializedKey(created);
-			if (!to) return;
-			const saved = this.workingSets.get(from);
-			if (saved) {
-				this.workingSets.set(to, { ...saved, id: to });
-				this.workingSets.delete(from);
-			}
-
-			const visibility = this.partVisibility.get(from);
-			if (visibility) {
-				this.partVisibility.set(to, visibility);
-				this.partVisibility.delete(from);
-			}
+			const to = codeWorkingSetKey({ kind: 'session', sessionId: session.sessionId, threadId: chat.threadId }, this.layoutScope);
+			this.transferWorkingSet(from, to);
 			if (this.activeWorkingSet === from) {
 				this.activeWorkingSet = to;
-				this.revision++;
+				if (this.activeVisibilityKey === from) this.activeVisibilityKey = to;
+				if (this.requestedWorkingSet === from) this.revision++;
 			}
 			if (this.requestedWorkingSet === from) {
 				this.requestedWorkingSet = to;
 			}
 		}));
 		this._register(autorun(reader => {
-			const conversation = host.conversation?.read(reader);
-			const selection = conversation ? undefined : this.sessions.codeHost.selection.read(reader);
-			const key = conversation ? conversationWorkingSetKey(conversation.id) : selection ? this.sessionKey(selection)
+			const page = host.pageWorkingSet?.read(reader);
+			const conversation = page ? undefined : host.conversation?.read(reader);
+			const selection = conversation || page ? undefined : this.sessions.codeHost.selection.read(reader);
+			const key = page ? page.id : conversation ? conversationWorkingSetKey(conversation.id) : selection ? this.sessionKey(selection)
 				: isConversationWorkingSet(this.activeWorkingSet) ? emptyWindowKey : undefined;
-			const owner = selection ? referenceKey(referenceForSelection(selection)) : key;
-			const restoreAllowed = host.restoreEnabled.read(reader) && (!!conversation || this.sessions.codePanes.read(reader).filter(pane => pane.selection.read(reader)).length === 1 || key === emptyWindowKey);
+			const owner = selection ? referenceKey(referenceForSelection(selection)) : page ? 'page' : key;
+			const restoreAllowed = !!page || host.restoreEnabled.read(reader);
+			// Editors follow the focused pane. The window controls visibility while panes are side by side.
+			const multipleCodePanes = !!selection && this.sessions.codePanes.read(reader).filter(pane => pane.selection.read(reader)).length > 1;
 			if (conversation?.draftId && key) {
 				const from = conversationWorkingSetKey(conversation.draftId);
 				if (from !== key && !this.workingSets.has(key) && (this.activeWorkingSet === from || this.workingSets.has(from))) {
-					const saved = this.workingSets.get(from);
-					if (saved) this.workingSets.set(key, { ...saved, id: key });
-					this.workingSets.delete(from);
-					this.partVisibility.delete(from);
+					this.transferWorkingSet(from, key);
 					if (this.activeWorkingSet === from) this.activeWorkingSet = key;
 				}
 			}
@@ -240,15 +363,20 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			// Directory readiness follows the selected Thread or draft folder, even when the working set owner stays the same.
 			const draftFolderChanged = key !== this.activeWorkingSet && draftRoot !== this.requestedDraftRoot;
 			this.requestedDraftRoot = draftRoot;
-			if (key !== this.requestedWorkingSet || owner !== this.requestedOwner || draftFolderChanged || restoreAllowed !== this.restoreAllowed) {
+			const ownerChanged = key !== this.requestedWorkingSet || owner !== this.requestedOwner || multipleCodePanes !== this.multipleCodePanes;
+			if (ownerChanged || draftFolderChanged || restoreAllowed !== this.restoreAllowed) {
 				// A session-owned tab can open before the first directory has loaded.
 				// Capture it under that session before the draft replaces the pending request.
-				if (selection?.kind === 'untitled' && !this.activeWorkingSet && this.requestedWorkingSet
-					&& !this.workingSets.has(this.requestedWorkingSet) && this.requestedWorkingSet !== key
+				if (selection?.kind === 'untitled' && !this.activeWorkingSet && this.requestedWorkingSet && this.requestedOwner !== 'page'
+					&& !this.workingSets.get(this.requestedWorkingSet)?.editorWorkingSet && this.requestedWorkingSet !== key
 					&& this.editor.documentInputs.some(host.isSessionScopedEditor)) {
 					this.activeWorkingSet = this.requestedWorkingSet;
 				}
-				if (key !== this.requestedWorkingSet || owner !== this.requestedOwner) this.captureEditors();
+				if (ownerChanged) this.captureEditors();
+				this.activePage = undefined;
+				this.visibilityAtRequest = selection && restoreAllowed && !multipleCodePanes && host.isDocumentEntry() && host.canCapture()
+					? this.readPartVisibility() : undefined;
+				this.multipleCodePanes = multipleCodePanes;
 				this.requestedWorkingSet = key;
 				this.requestedOwner = owner;
 				this.restoreAllowed = restoreAllowed;
@@ -262,7 +390,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			} else if (selection) {
 				workspaceFolders.read(reader);
 			}
-			if (!restoreAllowed || !key) {
+			if (!restoreAllowed || (!key && !page)) {
 				this.state.set({ ...this.state.get(), restoring: false, applying: false }, undefined);
 				return;
 			}
@@ -280,7 +408,19 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				if (this.isDisposed || revision !== this.revision) {
 					return;
 				}
-				const saved = key === this.activeWorkingSet ? undefined : this.workingSets.get(key);
+				if (page) {
+					// Pages share the restore queue and cover the live document groups.
+					this.activePage = page;
+					this.restoring = true;
+					try {
+						this.applyPageWorkingSet(page, key ? this.workingSets.get(key)?.partVisibility : undefined);
+					} finally {
+						this.restoring = false;
+					}
+					return;
+				}
+				if (!key) return;
+				const saved = key === this.activeWorkingSet ? undefined : this.workingSets.get(key)?.editorWorkingSet;
 				// An empty Code layout has no inputs to resolve. Waiting for its directory
 				// would leave newly opened Code tabs attached to the outgoing Chat.
 				const enteringEmptyCode = isConversationWorkingSet(this.activeWorkingSet) && !saved?.groups.some(group => group.editors.length);
@@ -320,7 +460,11 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				}
 				this.restoring = true;
 				try {
-					await this.applyEditorVisibility(host, signal, this.partVisibility.get(key));
+					this.activeVisibilityKey = selection?.kind === 'session' && this.layoutScope !== 'chat' && this.workspace.getWorkspace().folders.length
+						? sharedVisibilityKeys[this.layoutScope] : key;
+					const firstVisit = selection?.kind === 'session' && !this.workingSets.get(key)?.editorWorkingSet && !this.editor.hasDocumentEditors;
+					const savedVisibility = this.workingSets.get(this.activeVisibilityKey)?.partVisibility ?? (firstVisit ? closedSidePane : undefined);
+					await this.applyEditorVisibility(host, signal, this.visibilityForRestore(savedVisibility));
 				} finally {
 					this.restoring = false;
 				}
@@ -332,7 +476,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				if (revision === this.revision && !this.isDisposed) {
 					const selectedOwner = selection?.kind === 'session' ? {
 						sessionResource: URI.from({ scheme: 'ash-session', path: '/' + selection.active.session.sessionId }),
-						chatResource: URI.from({ scheme: 'ash-thread', path: '/' + selection.active.threadId }),
+						chatResource: this.layoutScope === 'session-shared' ? undefined : URI.from({ scheme: 'ash-thread', path: '/' + selection.active.threadId }),
 					} : undefined;
 					this.state.set({ owner: selectedOwner, restoring: false, applying: false }, undefined);
 				}
@@ -341,7 +485,8 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 	}
 
 	protected abstract registerEditorVisibility(host: ISessionEditorWorkingSetHost): void;
-	protected abstract applyEditorVisibility(host: ISessionEditorWorkingSetHost, signal: AbortSignal, visibility: { readonly editor: boolean; readonly auxiliarybar: boolean; } | undefined): Promise<void>;
+	protected abstract applyPageWorkingSet(page: IPageWorkingSet, visibility: ISessionPartVisibility | undefined): void;
+	protected abstract applyEditorVisibility(host: ISessionEditorWorkingSetHost, signal: AbortSignal, visibility: ISessionPartVisibility | undefined): Promise<void>;
 
 	public async whenSettled(): Promise<void> {
 		let pending: Promise<void>;
@@ -370,17 +515,54 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		if (this.startupCheckpointReached) await this.checkpoint();
 	}
 
+	private readPartVisibility(): ISessionPartVisibility {
+		return {
+			editor: this.layout.isPartRequested('editor'),
+			auxiliarybar: this.layout.isPartRequested('auxiliarybar'),
+			...(this.editor.filesDetailsOpen && this.editor.fileEditorsVisible && !this.editor.mainPart.isEditorVisible && { editorContentHidden: true }),
+		};
+	}
+
+	private visibilityForRestore(saved: ISessionPartVisibility | undefined): ISessionPartVisibility | undefined {
+		if (this.multipleCodePanes) return undefined;
+		const before = this.visibilityAtRequest;
+		if (!before || !saved) return saved;
+		// Keep explicit changes made while directories or editors were loading. Expanding
+		// only the outer panel still restores the destination's own Files preference.
+		const current = this.readPartVisibility();
+		if (current.auxiliarybar !== before.auxiliarybar) return current;
+		return current.editor !== before.editor ? { ...saved, editor: current.editor } : saved;
+	}
+
+	private capturePageVisibility(force = false): boolean {
+		const page = this.activePage;
+		if (!page?.id || !page.detailsContainerId || page.id !== this.requestedWorkingSet) return false;
+		if (!force && (this.isRestoringEditors || !this.host?.canCapture())) return false;
+		const auxiliarybar = this.layout.isPartRequested('auxiliarybar');
+		if ((this.workingSets.get(page.id)?.partVisibility?.auxiliarybar ?? true) === auxiliarybar) return false;
+		this.layoutFor(page.id).partVisibility = auxiliarybar ? undefined : { editor: true, auxiliarybar };
+		return true;
+	}
+
 	private captureEditors(force = false): boolean {
+		if (this.activePage) {
+			this.capturePageVisibility(force);
+			return false;
+		}
+		// Never recapture the departing owner with the incoming layout during directory hydration.
+		if (this.activeWorkingSet !== this.requestedWorkingSet) return false;
 		if (this.activeWorkingSet && this.host?.restoreEnabled.get() && (force || (!this.isRestoringEditors && this.host.canCapture()))) {
 			let snapshot = this.editor.saveWorkingSet(this.activeWorkingSet);
-			const previous = this.workingSets.get(this.activeWorkingSet);
+			const previous = this.workingSets.get(this.activeWorkingSet)?.editorWorkingSet;
 			if (previous && !this.layout.isPartVisible('editor') && this.editor.groups.some(group => group.inputs.some(input => this.shouldRetainEditor(input)))
 				&& snapshot.groups.length === previous.groups.length && snapshot.groups.every(group => group.id !== undefined && previous.groups.some(saved => saved.id === group.id))) {
 				// A hidden retained page has no new geometry. Preserve its split sizes while still capturing changes to tabs.
 				snapshot = { ...snapshot, ...(previous.layout ? { layout: previous.layout } : {}), groups: snapshot.groups.map(group => ({ ...group, size: previous.groups.find(saved => saved.id === group.id)!.size })) };
 			}
-			this.workingSets.set(this.activeWorkingSet, snapshot);
-			if (!isConversationWorkingSet(this.activeWorkingSet)) this.partVisibility.set(this.activeWorkingSet, { editor: this.layout.isPartRequested('editor'), auxiliarybar: this.layout.isPartRequested('auxiliarybar') });
+			this.layoutFor(this.activeWorkingSet).editorWorkingSet = snapshot;
+			if (!this.multipleCodePanes && this.host.isDocumentEntry() && !isConversationWorkingSet(this.activeWorkingSet)) {
+				this.layoutFor(this.activeVisibilityKey ?? this.activeWorkingSet).partVisibility = this.readPartVisibility();
+			}
 			return true;
 		}
 		return false;
@@ -395,17 +577,16 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		if (this.activeWorkingSet === key) {
 			return;
 		}
-		this.captureEditors();
 		let from = this.activeWorkingSet;
 		if (isConversationWorkingSet(key) && !from && this.editor.documentInputs.length > 0) {
 			// A window can have live documents before its first Code selection.
 			from = this.activeWorkingSet = emptyWindowKey;
-			this.workingSets.set(from, this.editor.saveWorkingSet(from));
+			this.layoutFor(from).editorWorkingSet = this.editor.saveWorkingSet(from);
 		}
-		let saved = this.workingSets.get(key);
+		let saved = this.workingSets.get(key)?.editorWorkingSet;
 		if (!saved && selection && !isConversationWorkingSet(this.activeWorkingSet) && (selection.kind === 'untitled' || this.activeWorkingSet === undefined)) {
 			// Reuse the live groups when all their tabs can move to the draft.
-			const outgoing = this.activeWorkingSet ? this.workingSets.get(this.activeWorkingSet) : undefined;
+			const outgoing = this.activeWorkingSet ? this.workingSets.get(this.activeWorkingSet)?.editorWorkingSet : undefined;
 			saved = outgoing && createDraftWorkingSet(outgoing, key, host.isSessionScopedEditor);
 			if (!saved) {
 				this.activeWorkingSet = key;
@@ -432,11 +613,18 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 	private saveState(forceCapture = false): boolean {
 		this.pruneWorkingSets();
 		const captured = this.captureEditors(forceCapture);
-		const keys = new Set([...this.workingSets.keys(), ...this.partVisibility.keys()]);
-		keys.delete(emptyWindowKey);
-		this.storage.store(layoutStateKey, JSON.stringify([...keys].map(sessionResource => ({ sessionResource, editorWorkingSet: this.workingSets.get(sessionResource), partVisibility: this.partVisibility.get(sessionResource) }))), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.storeLayouts();
 		this.storage.remove(conversationEditorsKey, StorageScope.WORKSPACE);
 		return captured;
+	}
+
+	private storeLayouts(): void {
+		const entries = [];
+		for (const [sessionResource, { editorWorkingSet, partVisibility, viewState: views }] of this.workingSets) {
+			if (sessionResource === emptyWindowKey || (!editorWorkingSet && !partVisibility && !views)) continue;
+			entries.push({ sessionResource, editorWorkingSet, partVisibility, views });
+		}
+		this.storage.store(layoutStateKey, JSON.stringify(entries), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	private pruneWorkingSets(): void {
@@ -444,42 +632,52 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		if (this.lifecycle.phase < LifecyclePhase.Restored || this.management.state !== 'ready') {
 			return;
 		}
-		const live = new Set([
-			...this.management.sessions.filter(session => session.isArchived.get() === false).flatMap(session => session.chats.get().filter(chat => chat.isArchived.get() === false).map(chat => this.persistedSessionKey(session, chat.threadId))),
-			...this.management.untitledSessions.map(session => `untitled:${session.untitledSessionId}`),
-		]);
-		// The Code catalog cannot determine whether an external Chat owner was deleted.
-		const expired = (key: string) => !isConversationWorkingSet(key) && key !== emptyWindowKey && !live.has(key);
-		for (const key of this.workingSets.keys()) {
-			if (expired(key)) {
-				this.workingSets.delete(key);
+		const live = new Set<string>(Object.values(sharedVisibilityKeys));
+		for (const session of this.management.sessions) {
+			if (session.isArchived.get()) continue;
+			live.add(sessionScopeKey(session.sessionId));
+			for (const chat of session.chats.get()) {
+				if (chat.isArchived.get()) continue;
+				const thread = referenceKey({ kind: 'session', sessionId: session.sessionId, threadId: chat.threadId })!;
+				live.add(thread);
+				live.add(sharedChatScopeKey(thread));
 			}
 		}
+		for (const draft of this.management.untitledSessions) live.add(`untitled:${draft.untitledSessionId}`);
+		// Chat and Project lifetimes are independent of the Code session catalog.
+		this.removeExpiredLayouts(key => !isConversationWorkingSet(key) && !isProjectWorkingSet(key) && key !== emptyWindowKey && !live.has(key));
+	}
 
-		for (const key of this.partVisibility.keys()) {
-			if (expired(key)) this.partVisibility.delete(key);
+	private removeExpiredLayouts(expired: (key: string) => boolean): boolean {
+		const before = this.workingSets.size;
+		for (const key of this.workingSets.keys()) {
+			if (expired(key)) this.workingSets.deleteAndDispose(key);
 		}
-		if (this.activeWorkingSet && expired(this.activeWorkingSet)) {
-			this.activeWorkingSet = undefined;
-		}
+		if (this.activePage?.id && expired(this.activePage.id)) this.activePage = undefined;
+		if (this.activeWorkingSet && expired(this.activeWorkingSet)) this.activeWorkingSet = undefined;
+		if (this.activeVisibilityKey && expired(this.activeVisibilityKey)) this.activeVisibilityKey = undefined;
+		return this.workingSets.size < before;
 	}
 
 	private sessionKey(selection: SessionsViewSelection): string {
-		if (selection.kind === 'session') {
-			return this.persistedSessionKey(selection.active.session, selection.active.threadId);
+		if (selection.kind === 'untitled') {
+			// Promotion can publish the new session before the catalog index is refreshed.
+			const created = this.management.getSessionReplacement(selection.session.untitledSessionId);
+			if (created && getSessionById(this.management, created.sessionId)) {
+				return codeWorkingSetKey({ kind: 'session', sessionId: created.sessionId, threadId: created.threadId }, this.layoutScope);
+			}
 		}
-		const created = this.management.getSessionReplacement(selection.session.untitledSessionId);
-		return (created && this.materializedKey(created)) ?? `untitled:${selection.session.untitledSessionId}`;
+		return codeWorkingSetKey(referenceForSelection(selection), this.layoutScope);
 	}
+}
 
-	private materializedKey(created: { readonly sessionId: string; readonly threadId: string; }): string | undefined {
-		// Promotion publishes the new session before the catalog index is refreshed.
-		const session = getSessionById(this.management, created.sessionId);
-		return session && this.persistedSessionKey(session, created.threadId);
-	}
-
-	private persistedSessionKey(session: ISession, threadId: string): string {
-		return `session:${JSON.stringify([session.sessionId, threadId])}`;
+function legacyProjectId(owner: string): string | undefined {
+	if (!owner.startsWith('["projects",')) return undefined;
+	try {
+		const pair: unknown = JSON.parse(owner);
+		return Array.isArray(pair) && pair.length === 2 && typeof pair[1] === 'string' ? pair[1] : undefined;
+	} catch {
+		return undefined;
 	}
 }
 

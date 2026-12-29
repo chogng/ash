@@ -17,8 +17,6 @@ import {
 import { getGitHubRepositoryFromRemoteUrl } from '../../../../platform/github/common/githubUrls.js';
 import { defaultDisplay, readDisplay, sameDisplay } from './symphonyDisplay.js';
 
-export const SymphonyNavigationId = 'sessions.navigation.symphony';
-export const SymphonyProjectsViewId = SymphonyNavigationId + '.view';
 export const SymphonyMonitorResource = URI.from({ scheme: 'ash-symphony', path: '/monitor' });
 const projectSelectionKey = 'sessions.symphony.projectId';
 const issueSelectionKey = 'sessions.symphony.selected';
@@ -28,7 +26,7 @@ const displayKeyPrefix = 'sessions.symphony.display.';
 
 export type SymphonyProjectSortOrder = 'updated' | 'created' | 'name';
 
-export interface SymphonySidebarPreferences {
+export interface SymphonyProjectListPreferences {
 	readonly sortOrder: SymphonyProjectSortOrder;
 	readonly pinned: readonly string[];
 }
@@ -40,7 +38,7 @@ export interface SymphonyProject {
 	readonly workflows: readonly SymphonyWorkflow[];
 }
 
-export function sortedProjects(projects: readonly SymphonyProject[], { pinned, sortOrder }: SymphonySidebarPreferences, query = ''): SymphonyProject[] {
+export function sortedProjects(projects: readonly SymphonyProject[], { pinned, sortOrder }: SymphonyProjectListPreferences, query = ''): SymphonyProject[] {
 	const time = ({ projectRecord }: SymphonyProject): number => sortOrder === 'updated' ? projectRecord.updatedAtMs ?? 0
 		: sortOrder === 'created' ? projectRecord.createdAtMs ?? 0 : 0;
 	const pins = new Set(pinned);
@@ -68,7 +66,7 @@ interface PendingPull {
 
 export interface ISymphonyService {
 	readonly state: IObservable<SymphonyViewState>;
-	readonly sidebarPreferences: IObservable<SymphonySidebarPreferences>;
+	readonly projectListPreferences: IObservable<SymphonyProjectListPreferences>;
 	readonly display: IObservable<SymphonyDisplayOptions>;
 	setDisplay(display: SymphonyDisplayOptions | undefined): void;
 	setDefaultDisplay(): Promise<void>;
@@ -221,7 +219,7 @@ function projectBoards(workflows: readonly SymphonyWorkflow[], catalog: readonly
 /** Window-local presentation cache. Core owns messages/usage and Symphony owns scheduling. */
 export class SymphonyService extends Disposable implements ISymphonyService {
 	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], project: undefined, loaded: false, canManageScope: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
-	public readonly sidebarPreferences = observableValue<SymphonySidebarPreferences>(this, { sortOrder: 'updated', pinned: [] });
+	public readonly projectListPreferences = observableValue<SymphonyProjectListPreferences>(this, { sortOrder: 'updated', pinned: [] });
 	public readonly state = this.view;
 	private readonly displayProject = this.view.map(state => state.project?.projectRecord);
 	private readonly displayRevision = observableValue(this, 0);
@@ -248,13 +246,13 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		this.sidebarPreferences.set(this.readSidebarPreferences());
+		this.projectListPreferences.set(this.readProjectListPreferences());
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.PROFILE && event.key === displayKeyPrefix + this.view.get().project?.projectRecord.id) {
 				this.displayRevision.set(this.displayRevision.get() + 1);
 			}
 			if (event.scope === StorageScope.PROFILE && (event.key === sortOrderKey || event.key.startsWith(pinKeyPrefix))) {
-				this.sidebarPreferences.set(this.readSidebarPreferences());
+				this.projectListPreferences.set(this.readProjectListPreferences());
 			}
 		}));
 		this.available = !!backend;
@@ -278,7 +276,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		this.refreshing = this.read().finally(() => { this.refreshing = undefined; });
 		return this.refreshing;
 	}
-	private readSidebarPreferences(): SymphonySidebarPreferences {
+	private readProjectListPreferences(): SymphonyProjectListPreferences {
 		const order = this.storage.get(sortOrderKey, StorageScope.PROFILE);
 		return {
 			sortOrder: order === 'created' || order === 'name' ? order : 'updated',

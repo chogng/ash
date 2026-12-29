@@ -9,6 +9,8 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 export type SessionsBackgroundColor = 'warm' | 'cool';
 const detailsPositions = ['top', 'bottom', 'left', 'right', 'floating'] as const;
 export type SessionsDetailsPosition = (typeof detailsPositions)[number];
+const layoutScopes = ['session-shared', 'chat-shared', 'chat'] as const;
+export type SessionsLayoutScope = (typeof layoutScopes)[number];
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 type SessionsChatInputLayout = 'auto' | 'compact' | 'stacked';
@@ -51,6 +53,30 @@ export const SessionsConfiguration = Object.freeze({
 		parse(value: unknown) {
 			if (typeof value === 'string' && value.length <= 12304) return value;
 			throw new TypeError(localize('sessions.scene.invalid', 'Choose a chat background from the available scenes.'));
+		},
+	}),
+	layoutScope: configurationRegistry.registerConfiguration<SessionsLayoutScope>({
+		key: 'sessions.layoutScope',
+		defaultValue: 'chat',
+		scope: ConfigurationScope.WINDOW,
+		tags: ['experimental'],
+		schema: { type: 'string', enum: [...layoutScopes] },
+		parse(value: unknown) {
+			const scope = layoutScopes.find(scope => scope === value);
+			if (scope) return scope;
+			throw new TypeError(localize('sessions.layoutScope.invalid', 'Choose a Code layout scope.'));
+		},
+		setting: {
+			valueType: 'select',
+			get title() { return localize('sessions.layoutScope.title', 'Code layout scope'); },
+			get description() { return localize('sessions.layoutScope.description', 'Choose how Code remembers editor tabs and side panel visibility. Workspace sessions can share panel visibility. Reload the window to apply changes.'); },
+			get options() {
+				return [
+					{ value: 'chat', label: localize('sessions.layoutScope.chat', 'Tabs and panel per thread') },
+					{ value: 'chat-shared', label: localize('sessions.layoutScope.chatShared', 'Tabs per thread, shared panel') },
+					{ value: 'session-shared', label: localize('sessions.layoutScope.sessionShared', 'Tabs per session, shared panel') },
+				] as const;
+			},
 		},
 	}),
 	detailsPosition: configurationRegistry.registerConfiguration<SessionsDetailsPosition>({

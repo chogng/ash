@@ -12,6 +12,8 @@ import { PaneCompositePart } from '../../../workbench/browser/parts/paneComposit
 import '../../../workbench/browser/parts/auxiliarybar/media/auxiliaryBarPart.css';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../workbench/common/views.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
+import { getDockedViewTabs } from '../../common/views.js';
+import { IPaneCompositePartService } from '../../../workbench/services/panecomposite/browser/panecomposite.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 
 type AuxiliaryBarPartOptions = { readonly id: string; readonly activeCompositeStorageKey?: string; } | { readonly side: 'left' | 'right'; };
@@ -69,6 +71,7 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 				viewsAriaLabel: 'Auxiliary sidebar views',
 				viewsAriaLabelKey: { bundle: 'ash.regions', key: 'auxiliarySidebarViews' },
 				compositeBarVisible: false,
+				compositeBarPresentation: 'label',
 				titleActions: side ? undefined : {
 					contextMenuProvider: contextMenus,
 					menuId: MenuId.AuxiliaryBarTitle,
@@ -79,6 +82,10 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 					if (side) {
 						this.showComposite(id, !preserveFocus);
 						return this.getComposite(id) ?? null;
+					}
+					if (getDockedViewTabs(id)) {
+						const panes = instantiationService.get(IPaneCompositePartService);
+						return (await panes.openPaneComposite(id, ViewContainerLocation.AuxiliaryBar, false, { reveal: false })) ?? null;
 					}
 					return instantiationService.invokeFunction(accessor =>
 						accessor.get(IViewsService).openViewContainer(id, !preserveFocus),
@@ -107,7 +114,11 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 		const composite = this.activeCompositeId ? this.getComposite(this.activeCompositeId) : undefined;
 		if (!composite) return;
 		const projection = composite.partTitleProjection;
+		const tabs = getDockedViewTabs(composite.getId());
+		this.compositeBar.setContainerScope(tabs);
+		this.setCompositeBarVisible(!!tabs);
+		this.domNode.classList.toggle('has-docked-tabs', !!tabs);
 		this.fallbackTitle.textContent = composite.title;
-		this.setTitleProjection({ ...projection, content: projection?.content ?? this.fallbackTitle });
+		this.setTitleProjection({ ...projection, content: tabs ? undefined : projection?.content ?? this.fallbackTitle });
 	}
 }

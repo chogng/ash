@@ -374,7 +374,7 @@ for (const locale of ['en', 'zh-CN'])
 	});
 
 for (const locale of ['en', 'zh-CN'])
-	test(`Workspace mode switches Chat and Code pages in this window and retains the draft (${locale})`, async ({
+	test(`Workspace mode switches Chat and Code pages in this window and retains each draft (${locale})`, async ({
 		page,
 	}, testInfo) => {
 		await page.goto(`/sessions.html?locale=${locale}`);
@@ -393,11 +393,13 @@ for (const locale of ['en', 'zh-CN'])
 		const root = await page.locator('.ash-sessions-window').elementHandle();
 		const url = page.url();
 		const pageCount = page.context().pages().length;
-		const draft = 'A retained draft across workspace pages';
+		const draft = 'Chat draft before switching modes';
+		const codeDraft = 'Code draft before switching modes';
 		await pane.locator('.ash-chat-input-editor').getByRole('textbox').focus();
 		await page.keyboard.insertText(draft);
 		await expect(draftWidget).toHaveAttribute('data-untitled-session-id', /.+/);
-		const session = await draftWidget.getAttribute('data-untitled-session-id');
+		const chatId = await draftWidget.getAttribute('data-untitled-session-id');
+		let codeId: string | null = null;
 		await expect(chat.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chat');
 		for (const mode of [code, chat]) {
 			await mode.click();
@@ -408,8 +410,20 @@ for (const locale of ['en', 'zh-CN'])
 			const sidebar = await page.locator('[data-part="sidebar"]').boundingBox();
 			const bounds = await modes.boundingBox();
 			expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(sidebar!.x + sidebar!.width);
-			await expect(pane.locator('.ash-chat-input-editor')).toContainText(draft);
-			await expect(draftWidget).toHaveAttribute('data-untitled-session-id', session!);
+			const editor = pane.locator('.ash-chat-input-editor');
+			if (mode === code) {
+				await expect(draftWidget).toHaveAttribute('data-untitled-session-id', /.+/);
+				codeId = await draftWidget.getAttribute('data-untitled-session-id');
+				expect(codeId).not.toBe(chatId);
+				await expect(editor).not.toContainText(draft);
+				await editor.getByRole('textbox').focus();
+				await page.keyboard.insertText(codeDraft);
+				await expect(editor).toContainText(codeDraft);
+			} else {
+				await expect(draftWidget).toHaveAttribute('data-untitled-session-id', chatId!);
+				await expect(editor).toContainText(draft);
+				await expect(editor).not.toContainText(codeDraft);
+			}
 			expect(page.url()).toBe(url);
 			expect(page.context().pages()).toHaveLength(pageCount);
 			expect(await root!.evaluate(element => element === document.querySelector('.ash-sessions-window'))).toBe(
@@ -418,6 +432,8 @@ for (const locale of ['en', 'zh-CN'])
 		}
 		await code.click();
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
+		await expect(draftWidget).toHaveAttribute('data-untitled-session-id', codeId!);
+		await expect(pane.locator('.ash-chat-input-editor')).toContainText(codeDraft);
 		await page.screenshot({ path: testInfo.outputPath(`code-page-${locale}.png`) });
 		await chat.click();
 		await expect(chat).toHaveAttribute('aria-pressed', 'true');
@@ -433,24 +449,26 @@ for (const locale of ['en', 'zh-CN'])
 		const code = modes.getByRole('button', { name: 'Code', exact: true });
 		const chat = modes.getByRole('button', { name: 'Ash', exact: true });
 		const navigation = page.locator('.ash-sessions-navigation');
-		const symphony = navigation.getByRole('button', { name: chinese ? '交响曲' : 'Symphony', exact: true });
+		const discussions = navigation.getByRole('button', { name: chinese ? '讨论' : 'Discussions', exact: true });
 		const dialog = await customizeSidebar(page);
 		await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
 		await dialog.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
 		await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
-		await dialog.getByRole('button', { name: chinese ? '将 交响曲 固定到侧栏' : 'Pin Symphony to Sidebar', exact: true }).click();
+		await expect(dialog.locator('[data-action-id="sessions.open.symphony"]')).toHaveCount(0);
+		await dialog.getByRole('button', { name: chinese ? '从侧栏取消固定 讨论' : 'Unpin Discussions from Sidebar', exact: true }).click();
+		await dialog.getByRole('button', { name: chinese ? '将 讨论 固定到侧栏' : 'Pin Discussions to Sidebar', exact: true }).click();
 		await page.keyboard.press('Escape');
-		await expect(symphony).toHaveCount(0);
+		await expect(discussions).toHaveCount(0);
 		await code.click();
-		await expect(symphony).toBeVisible();
+		await expect(discussions).toBeVisible();
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
-		await expect(symphony).toBeVisible();
-		await symphony.press('Shift+F10');
+		await expect(discussions).toBeVisible();
+		await discussions.press('Shift+F10');
 		await page.getByRole('menuitem', { name: chinese ? '从侧栏取消固定' : 'Unpin from Sidebar', exact: true }).click();
-		await expect(symphony).toHaveCount(0);
+		await expect(discussions).toHaveCount(0);
 		await chat.click();
-		await expect(symphony).toHaveCount(0);
+		await expect(discussions).toHaveCount(0);
 	});
 
 test('Sessions reports browser errors and rejected promises once without rethrowing', async ({ page }) => {
@@ -651,8 +669,10 @@ for (const locale of ['en', 'zh-CN'])
 		await page.screenshot({ path: test.info().outputPath('scheduled-chat.png') });
 	});
 
-test('Code adds a second group on Split Down and restores it after Chat', async ({ page }) => {
-	await page.goto('/sessions.html?emptyEditorArea');
+test('Code adds a second group on Split Down and restores it after a project and Chat', async ({ page }) => {
+	// Keep both labels in the lower strip visible when the Files dock is open.
+	await page.setViewportSize({ width: 1920, height: 960 });
+	await page.goto('/sessions.html?emptyEditorArea&projectCreation&codeProjectPrimary');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	const code = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 	await code.click();
@@ -668,26 +688,34 @@ test('Code adds a second group on Split Down and restores it after Chat', async 
 	await expect(files).toHaveCount(2);
 	await page.evaluate(() => window.ashSessionsIntegration.openTerminalTab!());
 	const terminal = page.getByRole('tab', { name: 'Fixture Terminal' });
+	const upperFiles = page.locator('.ash-sessions-titlebar-editor-region').getByRole('tab', { name: 'Files', exact: true });
+	const lowerFiles = groups.last().getByRole('tab', { name: 'Files', exact: true });
 	const verifySplit = async () => {
 		await expect(groups).toHaveCount(2);
 		await expect(terminal).toHaveAttribute('aria-selected', 'true');
-		await expect(files.first()).toHaveAttribute('aria-selected', 'true');
-		await expect(files.last()).toHaveAttribute('aria-selected', 'false');
+		await expect(upperFiles).toHaveAttribute('aria-selected', 'true');
+		await expect(lowerFiles).toHaveAttribute('aria-selected', 'false');
 		const [upper, lower] = await groups.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
 		expect(upper.bottom).toBeLessThanOrEqual(lower.top);
 		expect(upper.width).toBe(lower.width);
 	};
 	await verifySplit();
-	await files.last().click();
+	await lowerFiles.click();
 	await expect(terminal).toHaveAttribute('aria-selected', 'false');
-	await expect(files.first()).toHaveAttribute('aria-selected', 'true');
+	await expect(upperFiles).toHaveAttribute('aria-selected', 'true');
 	await terminal.click();
+	await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+	await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
+	await page.getByRole('tab', { name: 'Context', exact: true }).click();
+	await expect(terminal).toBeHidden();
+	await page.getByRole('button', { name: 'Back', exact: true }).click();
+	await verifySplit();
 	await page.evaluate(() => window.ashSessionsIntegration.openChat());
 	await expect(groups).toHaveCount(1);
 	await expect(terminal).toHaveCount(0);
 	await code.click();
 	await verifySplit();
-	await files.first().press('Delete');
+	await upperFiles.press('Delete');
 	await expect(groups).toHaveCount(1);
 	await expect(terminal).toHaveAttribute('aria-selected', 'true');
 	await expect(files).toHaveCount(1);
@@ -722,7 +750,9 @@ for (const locale of ['en', 'zh-CN'])
 		const draft = 'Synthetic retained conversation draft';
 		const selectedTitle = await pane.getAttribute('aria-label');
 		const retainedGrid = await conversations.locator('.ash-sessions-chat-grid').elementHandle();
-		const retainedSession = await conversations.locator('.ash-sessions-chat-slot').elementHandle();
+		const draftWidget = conversations.locator('.ash-sessions-chat-slot.active [data-untitled-session-id]');
+		await expect(draftWidget).toHaveAttribute('data-untitled-session-id', /.+/);
+		const chatId = await draftWidget.getAttribute('data-untitled-session-id');
 		await expect(pane).toHaveCount(1);
 		await input.focus();
 		await page.keyboard.type(draft);
@@ -745,14 +775,15 @@ for (const locale of ['en', 'zh-CN'])
 					element => element.isConnected && element === document.querySelector('.ash-sessions-chat-grid'),
 				),
 			).toBe(true);
-			expect(
-				await retainedSession!.evaluate(
-					element => element.isConnected && element === document.querySelector('.ash-sessions-chat-slot'),
-				),
-			).toBe(true);
-
-			await expect(pane).toHaveAttribute('aria-label', selectedTitle!);
-			await expect(pane.locator('.ash-chat-input-editor')).toContainText(draft);
+			// The grid stays mounted. Each mode attaches its own conversation and input.
+			if (entry === 'Code') {
+				await expect(draftWidget).not.toHaveAttribute('data-untitled-session-id', chatId!);
+				await expect(pane.locator('.ash-chat-input-editor')).not.toContainText(draft);
+			} else {
+				await expect(draftWidget).toHaveAttribute('data-untitled-session-id', chatId!);
+				await expect(pane).toHaveAttribute('aria-label', selectedTitle!);
+				await expect(pane.locator('.ash-chat-input-editor')).toContainText(draft);
+			}
 			await input.focus();
 			await expect(input).toBeFocused();
 			const bounds = await conversations.evaluate(element => {
@@ -768,15 +799,18 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(conversations.getByRole('tab')).toHaveCount(0);
 		await expect(input).toBeVisible();
 		await page.screenshot({ path: testInfo.outputPath(`conversation-without-tabs-${locale}.png`) });
-		const draftWidget = conversations.locator('[data-untitled-session-id]');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(draftWidget).toHaveAttribute('data-untitled-session-id', /.+/);
 		const closedIdentity = await draftWidget.getAttribute('data-untitled-session-id');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		expect(closedIdentity).not.toBe(chatId);
+		await input.focus();
+		await page.keyboard.insertText('Draft to close');
+		await expect(pane.locator('.ash-chat-input-editor')).toContainText('Draft to close');
 		const quickAccess = new QuickAccess(page);
 		await quickAccess.open('>sessionsViewPane.closeSession');
 		await quickAccess.select(chinese ? '关闭会话' : 'Close Session');
 		await expect(draftWidget).not.toHaveAttribute('data-untitled-session-id', closedIdentity!);
-		await expect(pane.locator('.ash-chat-input-editor')).not.toContainText(draft);
+		await expect(pane.locator('.ash-chat-input-editor')).not.toContainText('Draft to close');
 		await expect
 			.poll(() =>
 				page.evaluate(identity => {
@@ -880,7 +914,7 @@ test('Artifacts canvas responds to wheel, drag and keyboard input', async ({ pag
 });
 
 test('Code binds the selected project folder and lists associated conversations under the project', async ({ page }) => {
-	await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&environmentSetup&locale=zh-CN');
+	await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project&environmentSetup&locale=zh-CN');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	const sidebar = page.locator('.ash-sessions-list');
@@ -940,17 +974,21 @@ test('Code keeps saved conversations without a workspace in Recents', async ({ p
 	const sidebar = page.locator('.ash-sessions-list');
 	const mode = page.locator('.ash-window-mode-control');
 	const legacy = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+	const recent = sidebar.locator('[data-row-order-id][data-parent-section="recent"]').filter({ hasText: 'Task from Host B' });
 	const legacyPane = page.locator('.ash-sessions-chat-slot').getByRole('region', { name: 'Task from Host B', exact: true });
-	await legacy.click();
-	await expect(legacyPane).toBeVisible();
-
+	// A missing workspace does not change the mode that created the session.
+	await expect(legacy).toBeHidden();
 	await mode.getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(sidebar.getByRole('button', { name: 'Task from Host A', exact: true })).toBeVisible();
-	await expect(sidebar.locator('[data-row-order-id][data-parent-section="recent"]').filter({ hasText: 'Task from Host B' })).toBeVisible();
+	await expect(recent).toBeVisible();
+	await legacy.click();
 	await expect(legacyPane).toBeVisible();
 
 	await mode.getByRole('button', { name: 'Ash', exact: true }).click();
-	await legacy.click();
+	await expect(legacy).toBeHidden();
+	await expect(legacyPane).toBeHidden();
+	await mode.getByRole('button', { name: 'Code', exact: true }).click();
+	await expect(recent).toBeVisible();
 	await expect(legacyPane).toBeVisible();
 });
 
@@ -1493,9 +1531,7 @@ for (const locale of ['en', 'zh-CN']) {
 	});
 }
 
-test('Sidebar grouping and sorting apply to project conversations and stay independent by mode', async ({ page }, testInfo) => {
-	await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&projectNeedsInput&locale=en');
-	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+test('Sidebar grouping and sorting apply to unpinned project conversations and stay independent by mode', async ({ page }, testInfo) => {
 	const list = page.locator('.ash-sessions-list:visible');
 	const menu = list.getByRole('button', { name: 'Group and sort', exact: true });
 	const project = list.locator('[data-project-id="search-project"]');
@@ -1510,8 +1546,10 @@ test('Sidebar grouping and sorting apply to project conversations and stay indep
 		await expect(menu).toBeFocused();
 	};
 	for (const mode of ['chat', 'code']) {
+		await page.goto(`/sessions.html?multiHost&sessionMode=${mode}&sidebarGroups&projectPicker&projectNeedsInput&locale=en`);
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		if (mode === 'code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(project).toBeVisible();
+		await expect(project).toHaveCount(0);
 		await expect(session).toHaveCount(1);
 		await session.click();
 		await choose('Group by Projects & groups', 'Status', mode + '-group-by.png');
@@ -1522,21 +1560,23 @@ test('Sidebar grouping and sorting apply to project conversations and stay indep
 		await expect(session).toHaveCount(1);
 		await choose('Sort by Last activity', 'Name', mode + '-sort-by.png');
 		await choose('Group by Status', 'None');
-		await expect(list.locator('[data-parent-section="recent"] .ash-sessions-list-item')).toHaveText(['Task from Host A', 'Task from Host B']);
+		await expect(list.locator('[data-parent-section="recent"][data-row-order-id] .ash-sessions-list-item')).toHaveText(['Task from Host A', 'Task from Host B']);
 		await choose('Sort by Name', 'Descending');
-		await expect(list.locator('[data-parent-section="recent"] .ash-sessions-list-item')).toHaveText(['Task from Host B', 'Task from Host A']);
+		await expect(list.locator('[data-parent-section="recent"][data-row-order-id] .ash-sessions-list-item')).toHaveText(['Task from Host B', 'Task from Host A']);
 	}
 	await choose('Group by None', 'Projects & groups');
-	await expect(list.locator('[data-parent-project-id="search-project"]')).toContainText('Task from Host A');
+	await expect(project).toHaveCount(0);
+	await expect(list.locator('[data-parent-section="recent"]').filter({ hasText: 'Task from Host A' })).toBeVisible();
 	await expect(session).toHaveCount(1);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
-	await expect(project).toHaveCount(0);
-	await expect(list.locator('[data-parent-section="recent"]')).toHaveCount(2);
+	await menu.press('Enter');
+	await expect(page.getByRole('menuitem', { name: 'Group by None', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
 });
 
 for (const locale of ['en', 'zh-CN'])
 	test(`Sidebar groups retain pins and separate Chat and Code expansion (${locale})`, async ({ page }, testInfo) => {
-		await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
+		await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const chinese = locale === 'zh-CN';
 		const list = page.locator('.ash-sessions-list:visible');
@@ -1549,25 +1589,20 @@ for (const locale of ['en', 'zh-CN'])
 		const pinnedRows = list.locator('[data-parent-section=pinned]');
 		const projects = list.locator('[data-project-id="search-project"]');
 		const chatProject = projects.getByRole('button', { name: 'Search project fixture', exact: true });
-		const labels = ['Search project fixture', chinese ? '未分组' : 'Ungrouped'];
+		const labels = [chinese ? '置顶' : 'Pinned', chinese ? '未分组' : 'Ungrouped'];
 		await expect(list.locator('input')).toHaveCount(0);
 		await expect(groups).toHaveText(labels);
-		await expect(pinned).toHaveCount(0);
+		await expect(pinned).toBeVisible();
 		await expect(list.locator('[data-section=projects]')).toHaveCount(0);
 		await expect(chatProject).toBeVisible();
 		const taskB = list.getByRole('button', { name: 'Task from Host B', exact: true });
 		const pinnedB = pinnedRows.getByRole('button', { name: 'Task from Host B', exact: true });
-		await taskB.focus();
-		await taskB.press('Shift+F10');
-		await page.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true }).click();
-		await expect(pinnedB).toBeVisible();
-		await expect(list.getByRole('button', { name: 'Task from Host B', exact: true })).toHaveCount(1);
-		await expect(groups).toHaveText([chinese ? '置顶' : 'Pinned', ...labels]);
+		await expect(taskB).toHaveCount(0);
 		for (const heading of await groups.all()) {
 			expect(
 				await heading.evaluate(element => {
 					const label = element.querySelector('.ash-sessions-list-section-label')!.getBoundingClientRect();
-					const chevron = element.querySelector('.ash-sidebar-group-chevron')!.getBoundingClientRect();
+					const chevron = element.querySelector('.ash-sessions-list-section-chevron')!.getBoundingClientRect();
 					return chevron.left >= label.right && chevron.left - label.right <= 10;
 				}),
 			).toBe(true);
@@ -1580,13 +1615,17 @@ for (const locale of ['en', 'zh-CN'])
 		await recent.press('ArrowDown');
 		await expect(recent).toBeFocused();
 		await codeMode.click();
-		await expect(groups).toHaveText([chinese ? '置顶' : 'Pinned', ...labels]);
+		await expect(groups).toHaveText(labels);
 		await expect(recent).toHaveAttribute('aria-expanded', 'true');
+		await taskB.focus();
+		await taskB.press('Shift+F10');
+		await page.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true }).click();
 		await expect(pinnedB).toBeVisible();
 		await expect(taskB).toHaveCount(1);
+		await expect(groups).toHaveText(labels);
 		await expect(page.locator('[data-part="sidebar"]').getByRole('button', { name: chinese ? '分组和排序' : 'Group and sort', exact: true })).toBeVisible();
 		const projectToggle = projects.locator(':scope > h3 button');
-		const projectChevron = projectToggle.locator('.ash-sidebar-group-chevron');
+		const projectChevron = projectToggle.locator('.ash-sessions-list-section-chevron');
 		await expect(projectChevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
 		await expect(projectChevron).toHaveCSS('visibility', 'visible');
 		await projectToggle.hover();
@@ -1668,23 +1707,22 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(projectToggle).toHaveAttribute('aria-expanded', 'false');
 		await chatMode.click();
 		await expect(recent).toHaveAttribute('aria-expanded', 'false');
-		await expect(pinnedB).toBeVisible();
-		await pinnedB.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: chinese ? '取消置顶' : 'Unpin', exact: true }).click();
-		await expect(pinned).toHaveCount(0);
-		await expect(recent).toBeFocused();
+		await expect(taskB).toHaveCount(0);
+		await expect(pinned).toBeVisible();
 		await recent.press('ArrowRight');
-		await expect(taskB).toBeVisible();
 		await page.screenshot({ path: testInfo.outputPath(`sidebar-chat-groups-${locale}.png`) });
 		await codeMode.click();
 		await expect(projectToggle).toHaveAttribute('aria-expanded', 'false');
+		await expect(pinnedB).toBeVisible();
+		await pinnedB.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: chinese ? '取消置顶' : 'Unpin', exact: true }).click();
+		await expect(pinnedB).toHaveCount(0);
 		await projectToggle.press('ArrowRight');
 		await expect(taskA).toBeVisible();
 		const recentRows = list.locator('[data-parent-section="recent"]');
 		await expect(recentRows.getByRole('button', { name: 'Task from Host B', exact: true })).toBeVisible();
 		await chatMode.click();
-		await chatProject.press('ArrowRight');
-		await expect(taskA).toBeVisible();
+		await expect(taskA).toHaveCount(0);
 		await chatProject.press('Shift+F10');
 		await page.getByRole('menuitem', { name: chinese ? '打开项目' : 'Open project', exact: true }).click();
 		await expect(page.locator('.ash-projects')).toHaveAccessibleName('Search project fixture');

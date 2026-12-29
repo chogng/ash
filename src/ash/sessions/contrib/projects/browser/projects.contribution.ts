@@ -1,9 +1,9 @@
 import { IProjectDialogService, ProjectDialogService } from './projectDialogService.js';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { type MenuId, MenusRegistry, Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ActivityBarItemContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ActivityBarItemContext, AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { localize, localize2 } from '../../../../nls.js';
 import {
 	AccessibleContentProvider,
@@ -27,13 +27,21 @@ import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type Sideba
 import { openProjectsCommand, revealProjectsEditor } from './projectsViewActions.js';
 import { ProjectsEditor } from './projectsEditor.js';
 import { ProjectsViewService } from './projectsViewService.js';
-import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { IProjectsViewService, projectContextId, projectThreadsId } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IProjectMaterialFileService, ProjectMaterialFileService } from './projectMaterialFileService.js';
 import { CodeProjectEditingFocused } from './codeProjectDialog.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { createProject } from './createProjectAction.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { AuxiliaryBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
+import { ViewContainerLocation } from '../../../../workbench/common/views.js';
+import { registerDockedViewTabs, SessionsViewRegistry } from '../../../common/views.js';
+import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
+import { ProjectThreadsView } from './views/projectThreadsView.js';
+import { ProjectContextView } from './views/projectContextView.js';
 import './projectsRepairActions.js';
 
 registerSingleton(IProjectDialogService, ProjectDialogService, InstantiationType.Delayed);
@@ -45,6 +53,34 @@ registerEditorPane({
 	name: localize('projects.title', 'Projects'),
 	canOpen: input => (input.resource.scheme === 'ash-projects' ? EditorPaneMatch.Default : EditorPaneMatch.None),
 	create: options => options.instantiationService!.createInstance(ProjectsEditor),
+});
+
+for (const [id, title, pane] of [
+	[projectThreadsId, localize('projects.threads', 'Threads'), ProjectThreadsView],
+	[projectContextId, localize('projects.context', 'Context'), ProjectContextView],
+] as const) {
+	SessionsViewRegistry.registerStaticViewContainer({ id, title, location: ViewContainerLocation.AuxiliaryBar, registerActions: false });
+	SessionsViewRegistry.registerStaticViews(id, [{
+		id: id + '.view', title, ctorDescriptor: new SyncDescriptor(pane), canToggleVisibility: false, canMoveView: false,
+	}]);
+}
+registerDockedViewTabs(projectThreadsId, projectContextId);
+
+const inCodeProject = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), SessionsEntryDetailsContext.isEqualTo(projectThreadsId));
+registerAction2(class ToggleProjectDetails extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.projects.toggleDetails', title: localize2('projects.toggleDetails', 'Toggle Project Details'),
+			icon: Lxicon.layoutSidebarRight, precondition: inCodeProject, toggled: AuxiliaryBarVisibleContext.isEqualTo(true),
+			menu: { id: Menus.TitleBarRightLayout, group: 'navigation', order: 2, when: inCodeProject },
+		});
+	}
+	override run(accessor: ServicesAccessor): void {
+		if (!accessor.get(IContextKeyService).contextMatchesRules(inCodeProject)) return;
+		const layout = accessor.get(IAgentWorkbenchLayoutService);
+		if (layout.isPartVisible('auxiliarybar')) layout.hidePart('auxiliarybar');
+		else layout.showPart('auxiliarybar');
+	}
 });
 
 CommandsRegistry.register(CREATE_PROJECT_COMMAND, createProject);
@@ -188,6 +224,14 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 				);
 			}
 			const projects = accessor.get(IProjectsViewService);
+			const project = projects.state.get();
+			if (type === AccessibleViewType.Help && project.scope === 'code' && project.selected) {
+				return new AccessibleContentProvider(
+					AccessibleViewProviderId.Projects, { type },
+					() => localize('projects.code.detailsHelp', 'Use Toggle Project Details to show or hide the dock. Select Threads to open a conversation or task. Choose List view or Kanban view to group work by status. Use the arrow keys to move between tasks. Select Context to edit instructions, view memory, and manage project sources. Choose Projects in the title bar to return to the list.'),
+					() => focused.focus(), AccessibilityVerbositySettingId.Projects,
+				);
+			}
 			return new AccessibleContentProvider(
 				AccessibleViewProviderId.Projects,
 				{ type },
@@ -201,6 +245,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 						+ ' ' + localize('projects.repairHelp', 'Use the Command Palette to run Archive Sessions in Archived Projects or Link Unassigned Code Sessions to Folder Projects. Use Space to select sessions and Enter to apply the selected changes.')
 						: [
 							projects.getAccessibleContent(),
+							focused.closest<HTMLElement>('.ash-project-details')?.innerText,
 							...Array.from(focused?.closest('.ash-projects')?.querySelectorAll<HTMLElement>(
 								'.ash-projects-detail-content, .ash-projects-home:not([hidden])',
 							) ?? [], item => item.innerText),

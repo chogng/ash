@@ -1,6 +1,7 @@
 import { menuButtonTarget } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h, stopEvent, svg } from '../../../../base/browser/dom.js';
 import { type IMouseWheelEvent, StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
+import { observeElementSize, observeResize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions, ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -13,7 +14,7 @@ import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../
 import { MouseWheelClassifier } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -21,6 +22,7 @@ import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { type IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IndexRail, type IndexRailItem } from '../../../../workbench/contrib/indexRail/browser/indexRail.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactAssetsAction } from '../../artifact/browser/artifactAssets.js';
@@ -34,18 +36,24 @@ import { type CanvasImageSource, CanvasMediaPreview } from '../../canvasEditor/b
 import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
+import { rulerInset, SlideRulers } from './slideRulers.js';
 import './media/slidesView.css';
 
 export const SlidesActive = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
 export const SlidesViewContext = {
 	GridView: new RawContextKey<boolean>('sessions.artifacts.slides.gridView', false),
-	ShowThumbnails: new RawContextKey<boolean>('sessions.artifacts.slides.showThumbnails', true),
+	ShowThumbnails: new RawContextKey<boolean>('sessions.artifacts.slides.showThumbnails', false),
 	ShowNotes: new RawContextKey<boolean>('sessions.artifacts.slides.showNotes', false),
 	ShowRulers: new RawContextKey<boolean>('sessions.artifacts.slides.showRulers', false),
 };
 
 const scrollThreshold = 24;
 const scrollIdleMs = 140;
+const minEditorWidthForSidebar = 640;
+const autoShowSidebarWidth = 1024;
+const sidebarHysteresis = 16;
+const compactRailWidth = 40;
 
 interface SlideThumbnailActions {
 	canDrag(): boolean;
@@ -57,24 +65,29 @@ interface SlideThumbnailActions {
 
 /** All view state is per editor. Only the speaker notes belong to the document. */
 export class SlidesView extends Disposable {
+	readonly panMargin = 48;
 	private readonly grid;
 	private readonly thumbnails;
 	private readonly notes;
 	private readonly rulers;
+	private readonly notesArea: HTMLElement;
 	private readonly text: InputBox<true>;
-	private readonly guides: SVGSVGElement;
+	private readonly guides: SlideRulers;
 	private readonly strip: SlideThumbnailList;
-	private wide = false;
+	private editorWidthRange?: 'narrow' | 'medium' | 'wide';
+	private thumbnailPreference: boolean | undefined;
+	private showInNarrowEditor = false;
 	private readonly wheelClassifier = new MouseWheelClassifier();
 	private lastScrollTime = -Infinity;
 	private scrollDistance = 0;
-	private lastGuides = '';
 
 	constructor(private readonly editor: CanvasEditorWidget, private readonly pages: CanvasFrameNavigator,
-		private readonly contexts: IContextKeyService, actions: SlideThumbnailActions, updateNotes: (notes: string, group: object) => void) {
+		private readonly contexts: IContextKeyService, private readonly storage: IStorageService,
+		actions: SlideThumbnailActions, updateNotes: (notes: string, group: object) => void) {
 		super();
 		this.grid = SlidesViewContext.GridView.bindTo(contexts);
 		this.thumbnails = SlidesViewContext.ShowThumbnails.bindTo(contexts);
+		this.thumbnailPreference = storage.getBoolean(SlidesViewContext.ShowThumbnails.key, StorageScope.PROFILE);
 		this.notes = SlidesViewContext.ShowNotes.bindTo(contexts);
 		this.rulers = SlidesViewContext.ShowRulers.bindTo(contexts);
 		const owner = editor.domNode.ownerDocument;
@@ -82,15 +95,10 @@ export class SlidesView extends Disposable {
 			if (this.grid.get()) this.setGrid(false);
 			editor.focus();
 		}));
-		this._register(editor.onDidLayout(({ width }) => {
-			// Allow 160px for the sidebar and two 16px margins around a 560px slide.
-			const wide = width >= 752;
-			if (!width || this.wide === wide) return;
-			this.wide = wide;
-			this.refresh();
-		}));
-		this.guides = svg(owner, 'svg', { className: 'ash-slide-rulers', attributes: { 'aria-hidden': 'true' } });
-		editor.addOverlay(this.guides);
+		// The workbench can lay out the editor at full width before restoring the chat pane.
+		this._register(observeElementSize(editor.domNode, ({ width }) => this.layoutThumbnails(width)));
+		this.guides = new SlideRulers(owner);
+		editor.addOverlay(this.guides.element);
 		this._register(editor.onDidChangeView(() => this.updateOverlays()));
 		this._register(addDisposableListener(pages.previewDomNode, 'wheel', event => {
 			if (!pages.isPresenting || event.ctrlKey || event.metaKey) return;
@@ -99,14 +107,26 @@ export class SlidesView extends Disposable {
 			wheel.stop();
 		}, { passive: false }));
 		const label = localize('sessions.artifacts.slides.notes', 'Speaker notes');
-		this.text = this._register(new InputBox<true>(editor.domNode, {
-			flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'field', ariaLabel: label, placeholder: label,
+		// Reserve a stable band so wrapping the notes cannot resize the page they follow.
+		this.notesArea = h(owner, 'div', { className: 'ash-slide-notes-area' });
+		this.text = this._register(new InputBox<true>(this.notesArea, {
+			flexibleHeight: true, multiline: { sizing: 'auto' }, ariaLabel: label, placeholder: label,
 		}));
-		this.text.element.classList.add('ash-slide-notes');
+		this.text.inputElement.classList.add('ash-slide-notes');
 		this.text.inputElement.spellcheck = true;
+		editor.toolbar.element.before(this.notesArea);
+		const followNotes = this._register(new MutableDisposable());
+		this._register(this.text.onDidFocus(() => {
+			// Observe after page layout, only while editing. Move the zoomed page instead of scrolling its host.
+			followNotes.value = observeResize([editor.domNode, this.notesArea], () => {
+				const area = this.notesArea.getBoundingClientRect();
+				const field = this.text.inputElement.getBoundingClientRect();
+				editor.panPageBy(Math.max(0, area.left + 12 - field.left), Math.min(0, area.bottom - 8 - field.bottom));
+			});
+		}));
 		const { model } = editor.workingCopy;
 		let group = {};
-		this._register(this.text.onDidBlur(() => { group = {}; }));
+		this._register(this.text.onDidBlur(() => { followNotes.clear(); group = {}; }));
 		this._register(addDisposableListener(this.text.inputElement, 'input', () => updateNotes(this.text.value, group)));
 		const sync = () => {
 			const value = pages.selectedFrame?.speakerNotes ?? '';
@@ -123,6 +143,28 @@ export class SlidesView extends Disposable {
 	get enabled() { return !this.pages.isPresenting && this.contexts.contextMatchesRules(SlidesActive); }
 	get scale() { return this.editor.pageTransform.scale; }
 	get isGrid() { return !!this.grid.get() && !!this.pages.selectedId; }
+
+	/** Notes can start well above the reserved band when fit is limited by the slide width. */
+	get selectionArea() {
+		const { area, y, scale } = this.editor.pageTransform;
+		if (!area) return undefined;
+		const frame = this.pages.selectedFrame;
+		const bottom = area.y + area.height;
+		return {
+			left: area.x, right: area.x + area.width, top: area.y,
+			rulerTop: this.rulers.get() ? Math.max(area.y, y - rulerInset) : undefined,
+			bottom: frame && !this.notesArea.hidden ? Math.min(bottom, y + frame.height * scale) : bottom,
+		};
+	}
+
+	getFitPadding(width: number, height: number) {
+		// The compact rail floats over the page area. A pinned sidebar already has its own column.
+		const inset = this.panMargin / 2;
+		const side = this.thumbnails.get() ? inset : this.panMargin + (this.rulers.get() ? rulerInset : 0);
+		// Leave room for a 200 px slide in short editors, retaining at least 5% at each edge.
+		const vertical = this.rulers.get() ? inset : Math.min(inset, Math.max((height - 200) / 2, height * 0.05));
+		return { x: width > 2 * side ? side : width / 4, y: height > 2 * vertical ? vertical : height / 4 };
+	}
 
 	scroll(wheel: IMouseWheelEvent): void {
 		if (!this.pages.isPresenting && (!this.enabled || this.grid.get())) return;
@@ -149,9 +191,28 @@ export class SlidesView extends Disposable {
 		this.refresh();
 	}
 
+	private layoutThumbnails(width: number): void {
+		if (!width) return;
+		const wide = width >= autoShowSidebarWidth || (this.editorWidthRange === 'wide' && width > autoShowSidebarWidth - sidebarHysteresis);
+		const range = wide ? 'wide' : width >= minEditorWidthForSidebar ? 'medium' : 'narrow';
+		if (range === this.editorWidthRange) return;
+		// Keep a sidebar that was present on first open. An automatic expansion during a
+		// resize is temporary, so shrinking back restores the original compact view.
+		if (!this.editorWidthRange && wide) this.thumbnailPreference ??= true;
+		this.editorWidthRange = range;
+		const visible = range === 'narrow' ? this.showInNarrowEditor : this.thumbnailPreference ?? wide;
+		if (visible === this.thumbnails.get()) return;
+		this.thumbnails.set(visible);
+		this.refresh();
+	}
+
 	toggleThumbnails(): void {
-		this.thumbnails.set(!this.thumbnails.get());
-		this.setGrid(false);
+		const visible = !this.thumbnails.get();
+		this.thumbnailPreference = visible;
+		this.showInNarrowEditor = visible && this.editorWidthRange === 'narrow';
+		this.storage.store(SlidesViewContext.ShowThumbnails.key, visible, StorageScope.PROFILE, StorageTarget.MACHINE);
+		this.thumbnails.set(visible);
+		this.refresh();
 	}
 
 	toggleNotes(): void {
@@ -162,6 +223,7 @@ export class SlidesView extends Disposable {
 	toggleRulers(): void {
 		this.rulers.set(!this.rulers.get());
 		this.setGrid(false);
+		this.editor.layoutPage();
 	}
 
 	setZoom(scale: number | undefined): void {
@@ -177,52 +239,43 @@ export class SlidesView extends Disposable {
 	private refresh(): void {
 		const showGrid = this.isGrid;
 		const singleSlide = !showGrid && !!this.pages.selectedId;
-		const sidebar = singleSlide && this.wide && !!this.thumbnails.get();
+		const sidebar = singleSlide && !!this.thumbnails.get();
 		const classes = this.editor.domNode.classList;
 		classes.toggle('ash-slides-grid', showGrid);
 		classes.toggle('ash-slides-sidebar', sidebar);
 		classes.toggle('ash-slides-compact', singleSlide && !sidebar);
 		this.strip.setLayout(showGrid ? 'grid' : sidebar ? 'sidebar' : 'compact');
-		this.text.element.hidden = !singleSlide || !this.notes.get();
+		this.notesArea.hidden = !singleSlide || !this.notes.get();
 		this.updateOverlays();
 	}
 
 	private updateOverlays(): void {
 		const frame = this.pages.selectedFrame;
-		const { scale, x, y } = this.editor.pageTransform;
+		const { scale, x, y, area } = this.editor.pageTransform;
+		if (frame && area && !this.notesArea.hidden) {
+			// Project the page's bottom center into the notes area in the same render as the canvas.
+			const width = frame.width * scale;
+			this.text.inputElement.style.left = (x + width / 2 - area.x) + 'px';
+			this.text.inputElement.style.setProperty('--ash-notes-page-width', width + 'px');
+			this.text.inputElement.style.setProperty('--ash-notes-page-bottom', (y + frame.height * scale - area.y - area.height) + 'px');
+		}
 		// Blend the surface as the page crosses the number column so panning doesn't flash the rail.
 		const coverage = Math.min(1, 1 - x / 64);
 		this.editor.domNode.style.setProperty('--ash-slide-backdrop', frame && coverage > 0
 			? `color-mix(in srgb, ${frame.fill} ${coverage * 100}%, var(--ash-fade-surface))`
 			: '');
+	}
 
-		const key = frame && this.rulers.get() ? [scale, x, y, frame.width, frame.height].join(',') : '';
-		if (key === this.lastGuides) { return; }
-		this.lastGuides = key;
-		this.guides.replaceChildren();
-		if (!key || !frame) { return; }
-		const owner = this.guides.ownerDocument;
-		const unit = Math.pow(10, Math.floor(Math.log10(50 / scale)));
-		const step = unit * (unit * scale >= 50 ? 1 : unit * scale >= 25 ? 2 : unit * scale >= 10 ? 5 : 10);
-		for (const vertical of [false, true]) {
-			const length = vertical ? frame.height : frame.width;
-			const offset = vertical ? y : x;
-			const group = svg(owner, 'g');
-			const interval = step / 5;
-			const start = Math.max(0, Math.ceil(-offset / scale / interval));
-			const end = Math.min(length, ((vertical ? this.guides.clientHeight : this.guides.clientWidth) - offset) / scale);
-			for (let i = start; i * interval <= end; i++) {
-				const pos = offset + i * interval * scale;
-				const major = i % 5 === 0;
-				group.append(svg(owner, 'path', { attributes: { d: vertical ? `M0 ${pos}h${major ? 12 : 5}` : `M${pos} 0v${major ? 12 : 5}`, stroke: 'currentColor' } }));
-				if (major) {
-					const text = svg(owner, 'text', { attributes: { x: String(pos + 3), y: '12', fill: 'currentColor', transform: vertical ? `translate(20 0) rotate(90)` : '' } });
-					text.textContent = String(i * interval);
-					group.append(text);
-				}
-			}
-			this.guides.append(group);
+	updateRulers(entries: readonly ShapeEntry[]): void {
+		const frame = this.pages.selectedFrame;
+		const { x, y, area, scale } = this.editor.pageTransform;
+		if (!this.rulers.get() || !frame || !area) {
+			this.guides.clear();
+			return;
 		}
+		const selection = this.editor.selection.ids;
+		const selected = selection.size ? entries.filter(entry => selection.has(entry.shape.id)).map(entry => entry.world) : [];
+		this.guides.render(frame, { x, y }, scale, area, this.thumbnails.get() ? 0 : compactRailWidth, selected);
 	}
 }
 
@@ -278,6 +331,7 @@ class SlideThumbnailList extends Disposable {
 				const controls = this.layout !== 'compact' ? this.createThumbnailControls(row, actions) : undefined;
 				return {
 					element: controls?.entry,
+					markAnchor: preview,
 					update(frame, index, previous) {
 						const label = localize('sessions.artifacts.slides.number', 'Slide {0}', index + 1);
 						button.setAttribute('aria-label', frame.name ? label + ' · ' + frame.name : label);

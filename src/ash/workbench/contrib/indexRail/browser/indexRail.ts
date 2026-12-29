@@ -87,6 +87,11 @@ export class IndexRail<T> extends Disposable {
 	}
 }
 
+const hoverDelay = 60;
+const stepHoverDelay = 200;
+const stepHoverTolerance = 3;
+const leaveDelay = 100;
+
 class IndexRailStrip<T> extends Disposable {
 	private readonly details: HTMLDetailsElement;
 	private readonly handle: HTMLElement;
@@ -101,8 +106,9 @@ class IndexRailStrip<T> extends Disposable {
 	private pointerY?: number;
 	private stepEntry?: number;
 	private closingOnLeave = false;
-	private readonly showOnHover = this._register(new RunOnceScheduler(() => this.open(this.pointerY), 60));
-	private readonly hideOnLeave = this._register(new RunOnceScheduler(() => this.close('leave'), 100));
+	private suppressHover = false;
+	private readonly showOnHover = this._register(new RunOnceScheduler(() => this.open(this.pointerY), hoverDelay));
+	private readonly hideOnLeave = this._register(new RunOnceScheduler(() => this.close('leave'), leaveDelay));
 	private preview: Element | undefined;
 
 	constructor(private readonly element: HTMLElement, private readonly list: IndexRailList<T>, private readonly options: StripOptions<T>) {
@@ -140,8 +146,9 @@ class IndexRailStrip<T> extends Disposable {
 			this.list.focus();
 		};
 		this.details.onpointerenter = event => {
-			if (event.pointerType !== 'mouse' || event.buttons !== 0) return;
+			if (event.pointerType === 'touch') return;
 			this.hideOnLeave.cancel();
+			if (event.buttons || this.suppressHover) return;
 			if (!overlay) { this.open(); return; }
 			// Animated content crossing a stationary pointer must not undo Escape or activation.
 			if (this.overlay?.closing) {
@@ -151,23 +158,27 @@ class IndexRailStrip<T> extends Disposable {
 			if (this.details.open) return;
 			this.pointerY = event.clientY;
 			this.stepEntry = this.previous?.element.contains(event.relatedTarget as Node | null) || this.next?.element.contains(event.relatedTarget as Node | null) ? event.clientY : undefined;
-			this.showOnHover.schedule(this.stepEntry === undefined ? 60 : 200);
+			this.showOnHover.schedule(this.stepEntry === undefined ? hoverDelay : stepHoverDelay);
 		};
 		this.details.onpointermove = event => {
+			if (event.pointerType === 'touch' || this.suppressHover) return;
+			if (event.buttons) { this.showOnHover.cancel(); return; }
 			// Returning from a just-selected row to the handle need not leave <details>.
-			if (event.target === this.handle && event.pointerType === 'mouse' && !event.buttons && this.overlay?.closing) {
+			if (event.target === this.handle && this.overlay?.closing) {
 				this.open(event.clientY);
 				return;
 			}
 			if (!this.showOnHover.isScheduled()) return;
 			this.pointerY = event.clientY;
 			// Passing between the arrows should not open the list under a moving pointer.
-			if (this.stepEntry !== undefined && Math.abs(event.clientY - this.stepEntry) > 3) {
+			if (this.stepEntry !== undefined && Math.abs(event.clientY - this.stepEntry) > stepHoverTolerance) {
 				this.stepEntry = event.clientY;
-				this.showOnHover.schedule(200);
+				this.showOnHover.schedule(stepHoverDelay);
 			}
 		};
-		this.details.onpointerleave = () => {
+		this.details.onpointerleave = event => {
+			if (event.pointerType === 'touch') return;
+			this.suppressHover = false;
 			this.showOnHover.cancel();
 			this.clearPreview();
 			if (this.pinned || !this.details.open || this.overlay?.closing) return;
@@ -223,6 +234,7 @@ class IndexRailStrip<T> extends Disposable {
 		this.hideOnLeave.cancel();
 		if (this.element.hidden || !this.details.contains(this.panel)) return;
 		if (this.details.open && !this.overlay?.closing) return;
+		this.suppressHover = false;
 		// Populate on demand, before the overlay measures row spacing and scroll bounds.
 		this.details.open = true;
 		this.list.render(this.items, !!this.overlay);
@@ -241,6 +253,8 @@ class IndexRailStrip<T> extends Disposable {
 		this.hideOnLeave.cancel();
 		this.pinned = false;
 		this.closingOnLeave = reason === 'leave';
+		// Escape over the handle keeps it closed until the pointer leaves the trigger.
+		if (this.overlay && !this.overlay.closing) this.suppressHover = reason === 'dismiss' && this.handle.matches(':hover');
 		if (this.overlay) this.overlay.hide(reason === 'immediate');
 		else this.details.open = false;
 		this.clearPreview();

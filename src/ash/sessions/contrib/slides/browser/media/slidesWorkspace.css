@@ -3,10 +3,6 @@
 	display: none;
 }
 
-.ash-artifacts-workspace[data-artifact-mode="slides"] {
-	--ash-slide-sidebar-width: 160px;
-}
-
 /* The preview fills the editor up to the tab strip. */
 .ash-editor-title-control:has(
 	+ .ash-editor-group-content

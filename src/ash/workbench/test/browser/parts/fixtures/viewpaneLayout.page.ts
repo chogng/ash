@@ -20,7 +20,6 @@ import { IClipboardService } from '../../../../../platform/clipboard/common/clip
 import { BrowserContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
-import { createTestMenuToolbarServices } from '../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import '../../../../../base/browser/ui/styles.css';
@@ -28,7 +27,6 @@ import '../../../../browser/media/style.css';
 import { Pane, PaneView } from '../../../../../base/browser/ui/splitview/paneview.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { observableValue } from '../../../../../base/common/observable.js';
 import { localize, setNlsMessages } from '../../../../../nls.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -36,9 +34,6 @@ import { ContextKeyService, IContextKeyService } from '../../../../../platform/c
 import { bindTestColorTheme } from '../../../../../../../test/fixtures/browser/themeFixture.js';
 import { lightColorTheme, darkColorTheme, highContrastLightColorTheme, highContrastDarkColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../platform/theme/test/common/testThemeService.js';
-import { defaultDisplay } from '../../../../../sessions/contrib/symphony/browser/symphonyDisplay.js';
-import { SymphonyProjectsView } from '../../../../../sessions/contrib/symphony/browser/symphonyViews.js';
-import { ISymphonyService, type SymphonyViewState } from '../../../../../sessions/contrib/symphony/browser/symphonyService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { TestNotificationService } from '../../../../../../../test/fixtures/browser/notificationFixture.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -126,34 +121,6 @@ services.registerInstance(IStorageService, storage);
 services.registerInstance(ILogService, new NullLoggerService());
 services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService));
 const commands: string[] = [];
-let watchers = 0;
-const workflow = {
-	id: 'fixture', directory: '/fixture', tracker: 'local' as const,
-	enabled: true, planFirst: false, autoDispatch: false, customAutomation: false, requiredLabels: [], pullRequested: false, error: undefined,
-};
-const projectRecord = { id: 'fixture', name: 'fixture', description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: [URI.file(workflow.directory)] };
-const project = { id: 'project:fixture', projectRecord, directory: workflow.directory, workflows: [workflow] };
-const symphonyState = observableValue<SymphonyViewState>('layout fixture', {
-	workflows: [workflow], projects: [project], project, conversations: [], loaded: true, canManageScope: false,
-	selected: undefined, description: '', messages: [], loading: false, error: undefined,
-});
-const symphony: ISymphonyService = {
-	state: symphonyState,
-	display: observableValue('layout fixture display', defaultDisplay),
-	setDisplay: () => { }, setDefaultDisplay: async () => { },
-	updateIssueSetting: async () => { },
-	projectCatalog: undefined,
-	sidebarPreferences: observableValue<ReturnType<ISymphonyService['sidebarPreferences']['get']>>('layout fixture preferences', { sortOrder: 'updated', pinned: [] }),
-	available: true,
-	watch: () => { watchers++; return toDisposable(() => { watchers--; }); },
-	refresh: async () => { },
-	setProjectSortOrder: () => { }, setProjectPinned: () => { },
-	selectProject: id => symphonyState.set({ ...symphonyState.get(), project: id === project.id ? project : undefined }),
-	setIncluded: async () => false, editProject: async () => false,
-	select: () => { }, submit: async () => false, publish: async () => false,
-	readIssue: async () => { throw new Error('Issue editing is outside this fixture'); }, updateIssue: async () => false,
-	control: async () => { }, enable: async () => false, pull: async () => false,
-};
 const editors: IEditorService = {
 	activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [], onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None,
 	openEditor: async () => { throw new Error('Editor opening is outside this fixture'); }, focusActiveEditor: () => { },
@@ -266,12 +233,6 @@ function createProblemsPane(): ProblemsViewPane {
 	)));
 	return scope.createInstance(ProblemsViewPane, root, { id: 'fixture.problems', title: 'Problems' });
 }
-function createSymphonyPane(): SymphonyProjectsView {
-	const scope = resources.add(createTestMenuToolbarServices(menuService, contextMenus, services));
-	scope.registerInstance(ISymphonyService, symphony);
-	scope.registerInstance(IConfigurationService, configuration);
-	return scope.createInstance(SymphonyProjectsView, root, { id: 'fixture.symphony', title: localize('symphony.title', 'Symphony') });
-}
 const pane = resources.add(view === 'timeline' ? createTimelinePane() : view === 'empty'
 	? new EmptyView(root, { id: 'fixture.empty', title: 'Files' }, {
 		pickFolderAndOpen: async () => { throw new Error('Folder opening failed. '.repeat(12)); },
@@ -291,19 +252,15 @@ const pane = resources.add(view === 'timeline' ? createTimelinePane() : view ===
 						connection: { kind: 'ssh', generation: 1, authority: 'ssh+fixture', host: 'fixture' }, connectionState: 'connected',
 						onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None,
 					} as unknown as IAppServerRemoteAgentService)
-					: view === 'console'
-						? replScope.createInstance(Repl, root, { id: 'fixture.console', title: 'Console' })
-						: createSymphonyPane());
+					: replScope.createInstance(Repl, root, { id: 'fixture.console', title: 'Console' }));
 const panes = resources.add(new PaneView(root));
 panes.addPane(pane, 180);
-if (view !== 'symphony') {
-	panes.addPane(resources.add(new Pane(root, { id: 'fixture.sibling', title: 'Other view', minimumBodySize: 0 })), 0);
-}
+panes.addPane(resources.add(new Pane(root, { id: 'fixture.sibling', title: 'Other view', minimumBodySize: 0 })), 0);
 panes.layout(180, 280);
 pane.setVisible(true);
 timelineService?.setUri(URI.file('/fixture/file.txt'));
 window.viewpaneLayoutIntegration = {
-	commands, copiedProblems, watchers: () => watchers, dispose: () => resources.dispose(),
+	commands, copiedProblems, dispose: () => resources.dispose(),
 	timeline: {
 		requests: timelineRequests,
 		secondSourceRequests: () => secondTimelineRequests,
@@ -322,7 +279,6 @@ declare global {
 		viewpaneLayoutIntegration: {
 			readonly commands: readonly string[];
 			readonly copiedProblems: readonly string[];
-			watchers(): number;
 			dispose(): void;
 			readonly timeline: {
 				readonly requests: readonly { cursor: number; uri: string; }[];

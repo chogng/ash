@@ -1,20 +1,13 @@
 # Symphony board
 
 This Sessions page monitors the built-in Rust scheduler in
-[`crates/symphony`](../../../../../crates/symphony/README.md). The Activity Bar
-entry opens the project list in the stable `ash-symphony:/monitor` editor.
-Restoring a window can reopen the last selected board. Select a project in
-the list or sidebar to open its Issue board. The list shares the Projects layout, search and
-sorting controls. Symphony keeps its own project catalog, pins and sort order.
-Select **Projects** in the title bar to return to the list.
+[`crates/symphony`](../../../../../crates/symphony/README.md). Open a linked issue
+from a workflow to view its project board alongside the Code session list.
+Select **Projects** in the title bar to browse scheduled projects. Use the
+Projects page to add or remove projects from scheduling. Closing the board
+leaves running tasks and schedules intact.
 
-Choose **New project** and enter a name. **Lead or team** follows Symphony settings until
-a team, lead or members are selected for this project. A single
-Bot can work with selected **Members**. Choosing **Software development team** or
-another active team hides the member picker. Switching back to a Bot before creation
-restores those picks. **Pin to sidebar** starts checked for the first project.
-Press Enter in the name field to open the new project. **New issue** and
-**Pull issues** are available inside a project.
+**New issue** and **Pull issues** are available inside a project.
 
 **New issue** defaults to the project's GitHub repository when there is one.
 For multiple repositories, choose an **Issue destination**. Both **Add to backlog**
@@ -41,13 +34,15 @@ Deleting a project removes local issues, stops its tasks and sync, and clears
 the local board. GitHub issues remain in their repository and can be pulled
 again. Archive the project to keep its board for later.
 
-For an existing project, choose **Edit → Issue team**.
+Choose **Agent** on a project board to change its issue team.
 Selecting a team keeps the project's Bot roster intact. Returning to **Project Bots**
 uses that roster. Projects without Bots can choose **Use Symphony settings**. The choice
 applies when an issue first runs. A retry keeps the original team and conversation.
 
-**New issue** offers two modes of the same [built-in workflow](../../../../../crates/symphony/WORKFLOW.md),
-**Project maintenance** and **Feature development**. Development starts in read-only Plan mode. Human review offers **Revise plan**
+**New issue** uses the **Project maintenance** mode of the
+[built-in workflow](../../../../../crates/symphony/WORKFLOW.md). A workflow can
+also dispatch a **Feature development** issue. Development starts in read-only
+Plan mode. Human review offers **Revise plan**
 or **Approve plan and start**. The second action starts implementation in the same
 conversation. **Complete** accepts the implementation separately.
 
@@ -83,7 +78,6 @@ first sync. If automatic fetching is off, choose **Fetch labels**. Select one or
 labels to pull issues carrying all of them, or choose **All open issues**.
 Subsequent pulls start with the saved selection for that source. When automatic
 dispatch is off, synced issues stay in To do until dispatched.
-The sidebar lists pinned projects first. Selecting a project opens its board.
 Select a card to see the source, instructions,
 execution history, and linked GitHub pull requests. Pull-request associations
 and checks come from the same Sessions service used by Code conversations.

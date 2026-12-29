@@ -1116,6 +1116,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 
 	test('Code restores documents without opening Files when navigation was not selected', async () => {
 		using fixture = new EntryFixture({ code: { details: false, documents: true } });
+		fixture.storage.store('sessions.code.filesVisible', true, StorageScope.PROFILE, StorageTarget.MACHINE);
 		const input = { resource: URI.file('/workspace/sample.ts') };
 		fixture.documentInputs.push(input);
 		await fixture.service.openEntry(documentEntry);

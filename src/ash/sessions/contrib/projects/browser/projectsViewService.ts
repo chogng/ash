@@ -1,5 +1,6 @@
+import { ISessionEditorWorkingSetService, projectWorkingSetKey } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { observableValue, type IObservable } from '../../../../base/common/observable.js';
+import { observableFromEvent, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -7,7 +8,8 @@ import { IProjectService, type Project, type ProjectAppearance, type ProjectMate
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { duplicateProject } from './duplicateProject.js';
-import type { CatalogProjectAppearance, IProjectsViewService, ProjectOrderEntry, ProjectSortOrder, ProjectsState } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { projectThreadsId, selectedProjectSummary, type CatalogProjectAppearance, type IProjectsViewService, type ProjectOrderEntry, type ProjectSortOrder, type ProjectsState } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import type { IPageWorkingSet } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
 const sortOrderStorageKey = 'sessions.projects.sortOrder';
 // Keep saved catalog project appearances in their original profile namespace.
@@ -16,6 +18,15 @@ const catalogAppearancePrefix = 'sessions.chat.projectAppearance:';
 export class ProjectsViewService extends Disposable implements IProjectsViewService {
 	private readonly browsing = observableValue<ProjectsState>(this, { scope: 'chat', projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: false, loading: false, busy: false, message: undefined });
 	public readonly state: IObservable<ProjectsState> = this.browsing;
+	// A retained editor can read the selection while the same state change is reaching the dock.
+	public readonly pageWorkingSet = observableFromEvent<IPageWorkingSet>(this, this.state.onDidChange, () => {
+		const state = this.state.get();
+		const project = selectedProjectSummary(state);
+		if (project) {
+			return { id: projectWorkingSetKey(state.scope, project.id), detailsContainerId: state.scope === 'code' ? projectThreadsId : undefined };
+		}
+		return { id: state.conversationProjectId && projectWorkingSetKey('catalog', state.conversationProjectId) };
+	});
 	private scopeVersion = 0;
 	private loadSequence = 0;
 	private reloadRequested = false;
@@ -105,6 +116,8 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 			const selected = selectedId && projects.some(project => project.id === selectedId && !project.archived) ? await this.projects.read(selectedId, scope) : undefined;
 			if (this.isDisposed || sequence !== this.loadSequence) { return; }
 			this.patch({ projects, selected, selectedId: selected ? selectedId : undefined, hasLoaded: true, loading: false });
+			// The complete list includes archived projects and reflects removals from any window or sidebar.
+			this.services.getOptional(ISessionEditorWorkingSetService)?.pruneProjectWorkingSets(scope, projects);
 		} catch (error) {
 			if (!this.isDisposed && sequence === this.loadSequence) {
 				this.patch({ loading: false, message: error instanceof Error ? error.message : localize('projects.loadFailed', 'Could not load projects. Try again.') });
@@ -137,7 +150,7 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	public restore(project: ProjectSummary): Promise<boolean> { return this.mutate(() => this.projects.restore(project)); }
 	public async remove(project: ProjectSummary): Promise<boolean> {
 		const removed = await this.mutate(() => this.projects.remove(project), undefined, project.id);
-		if (removed) { this.storage.remove(`sessions.projects.pinned.${project.id}`, StorageScope.PROFILE); }
+		if (removed) this.storage.remove(`sessions.projects.pinned.${project.id}`, StorageScope.PROFILE);
 		return removed;
 	}
 

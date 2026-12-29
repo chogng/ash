@@ -175,25 +175,21 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 		await openSidebarItem(page, 'Scheduled');
 		await expect(page.locator('[data-custom-view-id="sessions.customView.scheduled"]')).toBeVisible();
 	}
-	await openSidebarItem(page, 'Symphony');
-	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
+	await expect(navigation.locator('[data-action-id="sessions.open.symphony"]')).toHaveCount(0);
 });
 
-test('Symphony, Customize and Discussions stay out of editor tabs when switching pages', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
+test('Customize and Discussions stay out of editor tabs when switching pages', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const quick = new QuickAccess(page);
 	const tabs = page.locator('.ash-editor-tab-strip');
-	const monitor = page.locator('[data-part="editor"]').getByRole('region', { name: 'Symphony', exact: true });
 	const expectNoProductTabs = async (): Promise<void> => {
-		await expect(tabs.getByRole('tab', { name: /^(Symphony|Customize|Discussions)$/u, includeHidden: true })).toHaveCount(0);
+		await expect(tabs.getByRole('tab', { name: /^(Customize|Discussions)$/u, includeHidden: true })).toHaveCount(0);
 	};
 
 	await quick.runCommand('sessions.open.customize');
 	await expect(page.locator('.ash-customize')).toBeVisible();
 	await quick.runCommand('sessions.open.discussions');
 	await expect(page.locator('.ash-contacts-directory')).toBeVisible();
-	await quick.runCommand('sessions.open.symphony');
-	await expect(monitor).toBeVisible();
 	await expectNoProductTabs();
 
 	await quick.runCommand('workbench.action.chat.openAgentDebugPanel');
@@ -202,7 +198,7 @@ test('Symphony, Customize and Discussions stay out of editor tabs when switching
 	await expectNoProductTabs();
 
 	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
-	await expect(monitor).toBeVisible();
+	await expect(page.locator('.ash-contacts-directory')).toBeVisible();
 	await expect(traceTab).toBeHidden();
 });
 
@@ -854,7 +850,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect(trace).toHaveCount(0);
 	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });
 	const creator = navigation.getByRole('button', { name: 'Your library', exact: true });
-	const editor = new Editor(page.locator('.ash-native-chat-widget:visible'));
+	const editor = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText('Retain the navigation draft');
 	await editor.waitForEditorContents(text => text === 'Retain the navigation draft');
@@ -903,16 +899,17 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const codeAuxiliary = page.locator('[data-part="auxiliarybar"]');
 	const codeAuxiliaryWasVisible = await codeAuxiliary.isVisible();
 	const dialog = await customizeSidebar(page);
-	await dialog.getByRole('button', { name: 'Pin Symphony to Sidebar', exact: true }).click();
+	await expect(dialog.locator('[data-action-id="sessions.open.symphony"]')).toHaveCount(0);
+	await dialog.getByRole('button', { name: 'Unpin Discussions from Sidebar', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Pin Discussions to Sidebar', exact: true }).click();
 	await page.keyboard.press('Escape');
-	const pinnedSymphony = navigation.getByRole('button', { name: 'Symphony', exact: true });
+	const pinnedDiscussions = navigation.getByRole('button', { name: 'Discussions', exact: true });
 	await expect(navigation.locator('[role="separator"]')).toHaveCount(0);
-	await pinnedSymphony.click();
-	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
+	await expect(pinnedDiscussions).toBeVisible();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
-	await expect(pinnedSymphony).toHaveCount(0);
+	await expect(pinnedDiscussions).toHaveCount(0);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	await expect(pinnedSymphony).toBeVisible();
+	await expect(pinnedDiscussions).toBeVisible();
 	await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -943,7 +940,8 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect(viewer.getByRole('status')).toContainText('Imported');
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(viewer).toBeHidden();
-	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();
+	await expect(pinnedDiscussions).toBeVisible();
+	await expect(page.locator('.ash-sessions-list[data-mode="code"]:visible')).toBeVisible();
 	await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanel');
 	await expect(viewer).toBeVisible();
 	await expect(trace).toHaveCount(0);

@@ -72,6 +72,7 @@ test('Agent Window profile preferences survive a workspace switch during both sa
 	await sessions.initialize(sessions.fileService);
 	const preferences = [
 		[SessionsConfiguration.detailsPosition, 'left'],
+		[SessionsConfiguration.layoutScope, 'chat-shared'],
 		[LocalizationConfiguration.locale, 'zh-CN'],
 		[SessionsConfiguration.showSessionActivityBar, true],
 		[SessionsConfiguration.sessionActivityBarFixedColumn, true],

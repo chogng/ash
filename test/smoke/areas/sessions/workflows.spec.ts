@@ -75,7 +75,7 @@ test('Workflow keeps the main conversation and linked work across reopen', { tag
 		for (const mode of ['Chat', 'Code']) {
 			await dialog.getByRole('button', { name: mode, exact: true }).click();
 			await expect(dialog.getByRole('button', { name: mode === 'Chat' ? 'Artifacts' : 'Discussions', exact: true })).toBeVisible();
-			await expect(dialog.getByRole('button', { name: /Workflows/ })).toHaveCount(0);
+			await expect(dialog.getByRole('button', { name: /Workflows|Symphony/ })).toHaveCount(0);
 		}
 		await page.keyboard.press('Escape');
 		await openRecentChat(page, main.sessionId);
@@ -139,6 +139,7 @@ test('Workflow keeps the main conversation and linked work across reopen', { tag
 		expect(await list()).toEqual(records);
 		await overview().getByRole('button', { name: /^Check export/ }).click();
 		await expect(page.locator('.ash-symphony-details')).toContainText('Check export');
+		await expect(page.locator('.ash-sessions-list[data-mode="code"]:visible')).toBeVisible();
 		await expect(overview()).toBeHidden();
 		await reopen();
 		await overview().getByRole('button', { name: 'Unlink Check packaging' }).click();

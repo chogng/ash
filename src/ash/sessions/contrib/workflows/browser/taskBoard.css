@@ -1,0 +1,48 @@
+.ash-symphony-monitor.has-project,
+.ash-project-threads {
+	--task-board-lane: color-mix(
+		in srgb,
+		var(--ash-foreground) 3%,
+		var(--ash-editor-background)
+	);
+	--task-board-stroke: var(
+		--ash-contrastBorder,
+		color-mix(in srgb, var(--ash-foreground) 13%, transparent)
+	);
+	--task-board-shadow: 0 1px 2px
+		color-mix(in srgb, var(--ash-widget-shadow) 18%, transparent);
+}
+
+.ash-task-card {
+	display: flex;
+	align-items: flex-start;
+	flex-direction: column;
+	gap: var(--ash-spacing-size60);
+	width: 100%;
+	padding: var(--ash-spacing-size100) var(--ash-spacing-size120);
+	box-sizing: border-box;
+	border: var(--ash-strokeThickness) solid var(--task-board-stroke);
+	box-shadow: var(--task-board-shadow);
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-editor-background);
+	color: var(--ash-foreground);
+	font: inherit;
+	text-align: start;
+	cursor: default;
+	overflow-wrap: anywhere;
+}
+
+.ash-task-card:hover {
+	background: var(--ash-list-hoverBackground);
+}
+
+/* In high contrast the card border and the focus ring can have the same color. */
+.ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-task-card:focus-visible {
+	outline-offset: calc(-3 * var(--ash-strokeThickness));
+}
+
+:where(.ash-task-list) .ash-task-card {
+	border-color: transparent;
+	border-bottom-color: var(--ash-border);
+}

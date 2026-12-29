@@ -8,7 +8,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ProjectCatalog } from '../../projects/browser/views/projectCatalog.js';
 import { symphonyIcon } from './symphonyDisplay.js';
 import { SymphonyProjectCommands } from './symphonyProjectCommands.js';
-import { ISymphonyService, projectIssueCounts, sortedProjects, type SymphonyProject, type SymphonySidebarPreferences } from './symphonyService.js';
+import { ISymphonyService, projectIssueCounts, sortedProjects, type SymphonyProject, type SymphonyProjectListPreferences } from './symphonyService.js';
 
 export function issueCountLabels({ pending, running, review }: { pending: number; running: number; review: number; }) {
 	return [
@@ -34,12 +34,12 @@ export class SymphonyProjectList extends ProjectCatalog {
 			create: () => commands.executeCommand<void>(SymphonyProjectCommands.add),
 			sort: order => symphony.setProjectSortOrder(order),
 		});
-		let rendered: { projects: readonly SymphonyProject[]; preferences: SymphonySidebarPreferences; query: string; } | undefined;
+		let rendered: { projects: readonly SymphonyProject[]; preferences: SymphonyProjectListPreferences; query: string; } | undefined;
 		this._register(autorun(reader => {
 			const state = symphony.state.read(reader);
 			if (!state.canManageScope || state.project) return;
 			this.canCreate.set(!state.loading);
-			const preferences = symphony.sidebarPreferences.read(reader);
+			const preferences = symphony.projectListPreferences.read(reader);
 			this.sortOrder.set(preferences.sortOrder);
 			const query = this.query.read(reader);
 			const counts = projectIssueCounts(state.projects, state.conversations);

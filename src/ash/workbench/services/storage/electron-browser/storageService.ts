@@ -29,6 +29,7 @@ export class NativeWorkbenchStorageService extends AbstractStorageService {
 	private readonly channel: IChannel;
 	private workspaceId: string;
 	private readonly flushScheduler: StorageFlushScheduler;
+	private closed = false;
 
 	constructor(private readonly options: StorageOptions, @IMainProcessService mainProcessService: IMainProcessService) {
 		super();
@@ -63,7 +64,15 @@ export class NativeWorkbenchStorageService extends AbstractStorageService {
 	public remove(key: string, scope: StorageScope): void { this.update(key, scope, null); }
 	public keys(scope: StorageScope, target: StorageTarget): readonly string[] { return Object.keys(this.snapshot(scope).entries).filter(key => this.snapshot(scope).entries[key]!.target === target).sort(); }
 	public isNew(scope: StorageScope): boolean { return this.snapshot(scope).isNew; }
+	/** Keep the final snapshot readable while Parts and services detach after a successful shutdown. */
+	public close(): void {
+		this.closed = true;
+		this.flushScheduler.dispose();
+		this.subscriptions.clear();
+	}
+
 	public async flush(reason = WillSaveStateReason.PERIODIC): Promise<void> {
+		if (this.closed) return;
 		await this.flushPending(reason, CancellationToken.None);
 	}
 	private async flushPending(reason: WillSaveStateReason, token: CancellationToken): Promise<void> {
@@ -83,6 +92,7 @@ export class NativeWorkbenchStorageService extends AbstractStorageService {
 	}
 	public async compareAndSwapApplicationSharedValue(key: string, expectedValue: string | undefined, newValue: string | undefined): Promise<boolean> {
 		await this.flush();
+		if (this.closed) return false;
 		const result = await this.channel.call<unknown>('compareAndSwapApplicationSharedValue', { key, expectedValue, newValue });
 		if (!isRecord(result) || typeof result.exchanged !== 'boolean') { throw new TypeError('Invalid storage comparison result'); }
 		this.accept(validateStorageSnapshot(result.snapshot));
@@ -91,6 +101,7 @@ export class NativeWorkbenchStorageService extends AbstractStorageService {
 
 	public async switchWorkspace(workspaceId: string): Promise<void> {
 		await this.flush(WillSaveStateReason.WORKSPACE_CHANGE);
+		if (this.closed) return;
 		this.workspaceId = workspaceId;
 		await this.initialize();
 	}
@@ -108,6 +119,7 @@ export class NativeWorkbenchStorageService extends AbstractStorageService {
 	}
 	private update(key: string, scope: StorageScope, entry: IStorageEntry | null): void {
 		this.assertNotDisposed();
+		if (this.closed) return;
 		if (!key.trim()) { throw new TypeError('Invalid storage key'); }
 		const current = this.snapshot(scope);
 		const previous = current.entries[key];

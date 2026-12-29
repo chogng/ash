@@ -50,7 +50,7 @@ export interface CanvasShapeDrag {
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
 	/** A dedicated menu presentation replaces the shared canvas controls. */
-	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'compact' | 'actionViewItemProvider'>;
+	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'compact' | 'horizontalInset' | 'actionViewItemProvider'>;
 	readonly registeredToolKeys?: ReadonlySet<string>;
 	getDocumentActions?(): readonly IAction[];
 	getSelectionActions?(shape: CanvasShape): readonly IAction[];

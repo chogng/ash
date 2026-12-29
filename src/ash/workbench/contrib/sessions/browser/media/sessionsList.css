@@ -33,6 +33,10 @@
 }
 
 .ash-sessions-list-tree.ash-tree {
+	--ash-list-row-radius: var(
+		--ash-sessions-sidebar-row-radius,
+		var(--ash-cornerRadius-medium)
+	);
 	--ash-list-row-inset-start: var(--ash-sessions-sidebar-row-inset);
 	--ash-list-row-inset-end: var(--ash-sessions-sidebar-row-inset);
 	--ash-list-row-padding-end: 0px;
@@ -92,7 +96,7 @@
 }
 
 .ash-sessions-list-tree
-	.ash-sidebar-tree-group[data-tree-depth="1"]:not([data-index="0"]) {
+	.ash-sessions-list-section-row[data-tree-depth="1"]:not([data-index="0"]) {
 	--sessions-row-gap: var(--ash-spacing-size80);
 	margin-block-start: var(--sessions-row-gap);
 }
@@ -207,6 +211,7 @@
 }
 
 .ash-sessions-list-label,
+.ash-sessions-list-section-label,
 .ash-sessions-list-title-viewport {
 	min-width: 0;
 	overflow: hidden;
@@ -332,6 +337,78 @@
 	}
 }
 
+.ash-sessions-list-section-row:not(:has(.ash-sessions-list-project-row)) {
+	--ash-list-style-list-hover-background: transparent;
+}
+
+/* Keep the menu's target visible when the pointer leaves its trigger. */
+.ash-sessions-list-section-row:has(
+	.ash-sessions-list-section.ash-context-menu-target
+) {
+	--ash-list-style-list-hover-background: var(--ash-sidebar-hover-background);
+}
+
+.ash-sessions-list-section {
+	min-width: 0;
+	flex: 1 1 auto;
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-sessions-list-section-heading {
+	margin: 0;
+	font: inherit;
+}
+
+.ash-sessions-list-section-toggle,
+.ash-sessions-list-section-static {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	width: 100%;
+	min-width: 0;
+	min-height: var(--ash-sessions-sidebar-row-height);
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	padding-inline-start: var(--ash-spacing-size100);
+	border: 0;
+	border-radius: var(
+		--ash-sessions-sidebar-row-radius,
+		var(--ash-cornerRadius-medium)
+	);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+}
+
+.ash-sessions-list-section-toggle {
+	cursor: default;
+}
+
+.ash-sessions-list-section-toggle:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+
+.ash-sessions-list-section-chevron {
+	--ash-icon-font-size: var(--ash-lxiconFontSize-compact);
+	display: inline-grid;
+	place-content: center start;
+	/* Reserve space for the loading spinner without moving the label. */
+	flex: 0 0 var(--ash-lxiconFontSize);
+	height: var(--ash-lxiconFontSize);
+}
+
+.ash-sessions-list-section-chevron > .ash-icon {
+	translate: 0 1px;
+}
+
+.ash-tree-row.expanded .ash-sessions-list-section-chevron-collapsed,
+.ash-tree-row:not(.expanded) .ash-sessions-list-section-chevron-expanded {
+	display: none;
+}
+
 :is(.ash-sessions-list-section-with-actions, .ash-sessions-list-project-row) {
 	display: flex;
 	align-items: center;
@@ -381,7 +458,8 @@
 
 /* Project names follow the item column and type, with the group disclosure after the label. */
 .ash-sessions-list-project-row {
-	.ash-sidebar-group-control {
+	.ash-sessions-list-section-toggle,
+	.ash-sessions-list-section-static {
 		padding-inline-start: var(--ash-spacing-size80);
 	}
 
@@ -438,7 +516,7 @@
 }
 
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-	.ash-tree-row:not(.ash-sidebar-tree-group) {
+	.ash-tree-row:not(.ash-sessions-list-section-row) {
 	padding-inline-end: max(
 		var(--ash-sessions-sidebar-item-inset),
 		calc(var(--ash-list-scrollbar-inset) - var(--ash-list-row-inset-end))
@@ -654,7 +732,7 @@
 .ash-sessions-list-section[data-section^="group:"].renaming {
 	position: relative;
 
-	.ash-sidebar-group-chevron {
+	.ash-sessions-list-section-chevron {
 		display: none;
 	}
 }

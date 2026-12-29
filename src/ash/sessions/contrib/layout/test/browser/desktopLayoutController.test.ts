@@ -1,9 +1,16 @@
 import { createDraftSession, copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { DesktopLayoutController } from '../../browser/desktopLayoutController.js';
 import { DOCS_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
-import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import type { IPageWorkingSet } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
+import type { DockedView } from '../../../../common/views.js';
+import type { SessionsPartVisibilityChangeEvent } from '../../../../browser/workbench.js';
+import { projectContextId, projectThreadsId } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY, projectWorkingSetKey } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
+import { SessionsConfiguration, type SessionsLayoutScope } from '../../../../../workbench/services/sessions/common/configuration.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -46,6 +53,125 @@ const storageKey = 'sessions.singlePane.layoutState';
 
 suite('DesktopLayoutController', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('projects restore their views and visibility through the queue without replacing covered document groups', async () => {
+		using fixture = await createFixture();
+		const { workingSets, editor } = fixture;
+		const code = workingSets.activeWorkingSetId!;
+		const original = workingSet(code, 'main.ts');
+		editor.set(original);
+		fixture.auxiliaryVisible = fixture.editorVisible = true;
+		await workingSets.captureOutgoingEditors();
+		const first = projectWorkingSetKey('code', 'a');
+		const second = projectWorkingSetKey('code', 'b');
+		const showProject = (id?: string) => fixture.pageWorkingSet.set({ id, detailsContainerId: id ? projectThreadsId : undefined });
+		showProject(first);
+		fixture.sessionsVisible = false;
+		await workingSets.whenSettled();
+		assert.equal(workingSets.activeWorkingSetId, first);
+		assert.equal(fixture.auxiliaryVisible, true);
+		const tab = fixture.dock!.selectedTab!;
+		tab.set(projectContextId);
+		workingSets.getViewState(first, projectThreadsId).set('board');
+		fixture.auxiliaryVisible = false;
+		fixture.partsChanged.fire({ partId: 'auxiliarybar', visible: false });
+		const entries = () => JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!) as { sessionResource: string; }[];
+		assert.deepEqual(entries().find(entry => entry.sessionResource === first), {
+			sessionResource: first, partVisibility: { editor: true, auxiliarybar: false },
+			views: { auxiliarybar: projectContextId, [projectThreadsId]: 'board' },
+		});
+		showProject(second);
+		await workingSets.whenSettled();
+		assert.equal(fixture.auxiliaryVisible, true);
+		assert.equal(fixture.dock!.selectedTab!.get(), undefined);
+		assert.equal(workingSets.getViewState(second, projectThreadsId).get(), undefined);
+		await fixture.storage.flush();
+		assert.equal(entries().some(entry => entry.sessionResource === second), false);
+		const chat = projectWorkingSetKey('chat', 'a');
+		workingSets.getViewState(chat, 'projects').set('sources');
+		showProject(first);
+		showProject(undefined);
+		await workingSets.whenSettled();
+		assert.equal(fixture.auxiliaryVisible, false);
+		assert.equal(fixture.dock?.containerId, undefined);
+		showProject(first);
+		await workingSets.whenSettled();
+		assert.equal(fixture.auxiliaryVisible, false);
+		assert.equal(fixture.dock?.selectedTab, tab);
+		assert.equal(tab.get(), projectContextId);
+		fixture.sessionsVisible = true;
+		fixture.pageWorkingSet.set(undefined);
+		await workingSets.whenSettled();
+		assert.equal(workingSets.activeWorkingSetId, code);
+		assert.equal(fixture.auxiliaryVisible, true);
+		assert.deepEqual(editor.current, original);
+		assert.deepEqual(editor.applied, []);
+		await fixture.storage.flush();
+		workingSets.pruneProjectWorkingSets('code', [{ id: 'a' }]);
+		assert.deepEqual(entries().map(entry => entry.sessionResource), [code, first, chat]);
+		workingSets.pruneProjectWorkingSets('code', []);
+		assert.deepEqual(entries().map(entry => entry.sessionResource), [code, chat]);
+	});
+
+	test('promoting a covered Code draft preserves the active project and the new session visibility', async () => {
+		using fixture = await createFixture();
+		const { workingSets } = fixture;
+		const draft = fixture.sessions.openNewSession('Draft');
+		await workingSets.whenSettled();
+		fixture.editor.set(workingSet('draft', 'draft.ts'));
+		fixture.editorVisible = fixture.auxiliaryVisible = true;
+		await workingSets.captureOutgoingEditors();
+		const id = projectWorkingSetKey('code', 'a');
+		fixture.pageWorkingSet.set({ id, detailsContainerId: projectThreadsId });
+		fixture.sessionsVisible = false;
+		await workingSets.whenSettled();
+		fixture.dock!.selectedTab!.set(projectContextId);
+		fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
+		await workingSets.whenSettled();
+		assert.equal(workingSets.activeWorkingSetId, id);
+		fixture.auxiliaryVisible = false;
+		fixture.partsChanged.fire({ partId: 'auxiliarybar', visible: false });
+		fixture.sessionsVisible = true;
+		fixture.pageWorkingSet.set(undefined);
+		await workingSets.whenSettled();
+		assert.equal(workingSets.activeWorkingSetId, 'session:["b","b-thread"]');
+		assert.equal(fixture.auxiliaryVisible, true);
+		assert.deepEqual(fixture.editor.applied, []);
+		await fixture.open('c');
+		await fixture.open('b');
+		assert.deepEqual(fixture.editor.current, workingSet('session:["b","b-thread"]', 'draft.ts'));
+		fixture.pageWorkingSet.set({ id, detailsContainerId: projectThreadsId });
+		await workingSets.whenSettled();
+		assert.equal(fixture.auxiliaryVisible, false);
+		assert.equal(fixture.dock!.selectedTab!.get(), projectContextId);
+	});
+
+	test('migrates only project preferences and keeps newer working-set choices across reload', async () => {
+		const id = 'a:"quoted"';
+		const owner = JSON.stringify(['projects', id]);
+		const key = projectWorkingSetKey('code', id);
+		const tabKey = 'editor-details.activeViewContainer.' + owner;
+		const modeKey = 'sessions.projects.threads.layout.' + id;
+		const other = { details: false, documents: true };
+		using fixture = new LayoutFixture([{ sessionResource: key, views: { [projectThreadsId]: 'board' } }]);
+		const { storage } = fixture;
+		storage.store('sessions.layout.entryVisibility', JSON.stringify({ chat: other, [owner]: other }), StorageScope.PROFILE, StorageTarget.MACHINE);
+		storage.store(tabKey, projectContextId, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		storage.store(modeKey, 'list', StorageScope.PROFILE, StorageTarget.USER);
+		storage.store('sessions.projects.threads.layout.b', 'board', StorageScope.PROFILE, StorageTarget.USER);
+		await initializeFixture(fixture);
+		assert.deepEqual(JSON.parse(storage.get('sessions.layout.entryVisibility', StorageScope.PROFILE)!), { chat: other });
+		assert.equal(storage.get(tabKey, StorageScope.WORKSPACE), undefined);
+		assert.equal(storage.get(modeKey, StorageScope.PROFILE), undefined);
+		using restored = await createFixture(JSON.parse(storage.get(storageKey, StorageScope.WORKSPACE)!));
+		restored.pageWorkingSet.set({ id: key, detailsContainerId: projectThreadsId });
+		await restored.workingSets.whenSettled();
+		assert.equal(restored.auxiliaryVisible, false);
+		assert.equal(restored.dock?.selectedTab?.get(), projectContextId);
+		assert.equal(restored.workingSets.getViewState(key, projectThreadsId).get(), 'board');
+		assert.equal(restored.workingSets.getViewState(projectWorkingSetKey('code', 'b'), projectThreadsId).get(), 'board');
+		assert.equal(restored.workingSets.getViewState(projectWorkingSetKey('chat', id), projectThreadsId).get(), undefined);
+	});
 
 	test('Chat groups wait for a pending Code restore and restore once per owner', async () => {
 		using fixture = new LayoutFixture();
@@ -132,6 +258,119 @@ suite('DesktopLayoutController', () => {
 		assert.deepEqual([restored.editorVisible, restored.auxiliaryVisible], [true, false]);
 	});
 
+	test('a first visit to an existing session does not inherit another session’s open side pane', async () => {
+		using fixture = await createFixture();
+		fixture.editor.set(workingSet('a', 'a.ts'));
+		fixture.editorVisible = fixture.auxiliaryVisible = true;
+		await fixture.open('b');
+		assert.equal(fixture.editor.current, 'empty');
+		assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [false, false]);
+		await fixture.open('a');
+		assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, true]);
+	});
+
+	for (const scope of ['chat', 'chat-shared', 'session-shared'] as const) {
+		test(`Code layout scope ${scope} restores the intended thread tabs and workspace visibility`, async () => {
+			using fixture = await createWorkspaceFixture(scope);
+			const main = workingSet('main', 'main.ts');
+			fixture.editor.set(main);
+			fixture.editorVisible = fixture.auxiliaryVisible = true;
+			await fixture.sessions.openThread('a', 'peer');
+			await fixture.workingSets.whenSettled();
+			assert.deepEqual(fixture.editor.current, scope === 'session-shared' ? main : 'empty');
+			assert.equal(fixture.workingSets.restoreState.get().owner?.chatResource?.path, scope === 'session-shared' ? undefined : '/peer');
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [scope !== 'chat', scope !== 'chat']);
+			fixture.editor.set(workingSet('peer', 'peer.ts'));
+			fixture.editorVisible = true;
+			fixture.auxiliaryVisible = false;
+			await fixture.open('b');
+			assert.equal(fixture.editor.current, 'empty');
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [scope !== 'chat', false]);
+			fixture.editor.set(workingSet('b', 'other.ts'));
+			fixture.editorVisible = false;
+			await fixture.open('a');
+			const expected = workingSet(fixture.workingSets.activeWorkingSetId!, scope === 'session-shared' ? 'peer.ts' : 'main.ts');
+			assert.deepEqual(fixture.editor.current, expected);
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [scope === 'chat', scope === 'chat']);
+			await fixture.storage.flush();
+			using restored = await createWorkspaceFixture(scope, JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!));
+			assert.deepEqual(restored.editor.current, expected);
+			assert.deepEqual([restored.editorVisible, restored.auxiliaryVisible], [scope === 'chat', scope === 'chat']);
+		});
+	}
+
+	for (const scope of ['chat-shared', 'session-shared'] as const) {
+		test(`${scope} keeps draft and workspace-free visibility separate from existing workspace sessions`, async () => {
+			using fixture = await createWorkspaceFixture(scope);
+			fixture.editorVisible = fixture.auxiliaryVisible = true;
+			await fixture.open('c');
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [false, false]);
+			fixture.editorVisible = true;
+			await fixture.open('a');
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, true]);
+			const draft = fixture.sessions.openNewSession('Draft');
+			await fixture.workingSets.whenSettled();
+			fixture.editor.set(workingSet('draft', 'draft.ts'));
+			fixture.editorVisible = fixture.auxiliaryVisible = false;
+			fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
+			await fixture.workingSets.whenSettled();
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, true]);
+			await fixture.open('c');
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, false]);
+			await fixture.open('b');
+			assert.deepEqual(fixture.editor.current, workingSet(fixture.workingSets.activeWorkingSetId!, 'draft.ts'));
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, true]);
+		});
+	}
+
+	test('reloading into a different Code layout scope keeps the default working set intact', async () => {
+		using normal = await createWorkspaceFixture('chat');
+		normal.editor.set(workingSet('main', 'original.ts'));
+		normal.editorVisible = true;
+		await normal.services.get(IConfigurationService).updateValue(SessionsConfiguration.layoutScope, 'chat-shared');
+		await normal.open('b');
+		await normal.open('a');
+		assert.equal(normal.workingSets.activeWorkingSetId, 'session:["a","a-thread"]');
+		await normal.storage.flush();
+		using shared = await createWorkspaceFixture('chat-shared', JSON.parse(normal.storage.get(storageKey, StorageScope.WORKSPACE)!));
+		assert.deepEqual(shared.editor.current, 'empty');
+		shared.editor.set(workingSet('main', 'shared.ts'));
+		await shared.storage.flush();
+		using returned = await createWorkspaceFixture('chat', JSON.parse(shared.storage.get(storageKey, StorageScope.WORKSPACE)!));
+		assert.deepEqual(returned.editor.current, workingSet('session:["a","a-thread"]', 'original.ts'));
+		assert.equal(returned.editorVisible, true);
+	});
+
+	test('side-by-side Code panes switch the focused working set without toggling the shared side pane', async () => {
+		using fixture = await createFixture();
+		const group = workingSet('a', 'first.ts').groups[0]!;
+		const selected = {
+			...workingSet('session:["a","a-thread"]'), groups: [{
+				...group, editors: [...group.editors, ...workingSet('a', 'second.ts').groups[0]!.editors], activeEditorIndex: 1,
+			}]
+		};
+		fixture.editor.set(selected);
+		fixture.editorVisible = true;
+		await fixture.sessions.openThread('b', 'b-thread', { sideBySide: true });
+		await fixture.workingSets.whenSettled();
+		assert.equal(fixture.sessions.codePanes.get().length, 2);
+		assert.equal(fixture.editor.current, 'empty');
+		assert.equal(fixture.editorVisible, true);
+		fixture.editor.set(workingSet('b', 'third.ts'));
+		fixture.editorVisible = false;
+		await fixture.open('a');
+		assert.equal(fixture.sessions.codePanes.get().length, 2);
+		assert.deepEqual(fixture.editor.current, selected);
+		assert.equal(fixture.editorVisible, false);
+		await fixture.open('b');
+		assert.deepEqual(fixture.editor.current, workingSet('session:["b","b-thread"]', 'third.ts'));
+		fixture.sessions.closeVisibleSelection(fixture.sessions.codeHost.selection.get()!);
+		await fixture.workingSets.whenSettled();
+		assert.equal(fixture.sessions.codePanes.get().length, 1);
+		assert.deepEqual(fixture.editor.current, selected);
+		assert.equal(fixture.editorVisible, true);
+	});
+
 	test('restoring an older Code working set removes page tabs and retains the selected file', async () => {
 		const saved = workingSet('session:["b","b-thread"]', 'retained.ts');
 		const file = saved.groups[0]!.editors[0]!;
@@ -174,9 +413,9 @@ suite('DesktopLayoutController', () => {
 		assert.deepEqual(fixture.editor.current, workingSet('session:["a","a-thread"]', 'a.ts'));
 		const restores = fixture.editor.applied.length;
 		fixture.sessionsVisible = false;
-		fixture.partsChanged.fire();
+		fixture.partsChanged.fire({ partId: 'sessions', visible: fixture.sessionsVisible });
 		fixture.sessionsVisible = true;
-		fixture.partsChanged.fire();
+		fixture.partsChanged.fire({ partId: 'sessions', visible: fixture.sessionsVisible });
 		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.applied.length, restores);
 	});
@@ -188,11 +427,20 @@ suite('DesktopLayoutController', () => {
 		fixture.sessions.openSession('b', 'b-thread');
 		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.applied.length, 0);
+		// A storage flush during workspace projection must not replace the outgoing snapshot.
+		fixture.editor.set('empty');
+		fixture.editorVisible = true;
 		await fixture.storage.flush();
 		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!).map((entry: { sessionResource: string; }) => entry.sessionResource), ['session:["a","a-thread"]']);
 		fixture.workspace.updateWorkspace({ id: 'b', folders: [] });
 		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.current, 'empty');
+		assert.equal(fixture.editorVisible, true, 'the user opened the panel while waiting for the workspace');
+		assert.equal(fixture.editor.mainPart.hasContent, true, 'an open empty pane offers the tab picker');
+		fixture.followWorkspace = true;
+		await fixture.open('a');
+		assert.deepEqual(fixture.editor.current, workingSet('session:["a","a-thread"]', 'a.ts'));
+		assert.equal(fixture.editorVisible, false);
 	});
 
 	test('editor restoration waits for directory hydration and does not settle against a source folder', async () => {
@@ -304,6 +552,20 @@ suite('DesktopLayoutController', () => {
 		assert.deepEqual(fixture.errors, []);
 	});
 
+	test('an explicit Files visibility change during restoration wins over the stored layout', async () => {
+		const saved = workingSet('session:["b","b-thread"]', 'b.ts');
+		using fixture = await createFixture([{ sessionResource: saved.id, editorWorkingSet: saved, partVisibility: { editor: false, auxiliarybar: false } }]);
+		const pending = new DeferredPromise<void>();
+		fixture.editor.pending = pending.p;
+		fixture.sessions.openSession('b', 'b-thread');
+		await fixture.editor.started.p;
+		fixture.editorVisible = fixture.auxiliaryVisible = true;
+		await pending.complete();
+		await fixture.workingSets.whenSettled();
+		assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, true]);
+		assert.deepEqual(fixture.editor.current, saved);
+	});
+
 	test('a covering entry retires an applying Thread restore before it can publish side-pane visibility', async () => {
 		const saved = workingSet('session:["b","b-thread"]', 'b.ts');
 		using fixture = await createFixture([{ sessionResource: saved.id, editorWorkingSet: saved, partVisibility: { editor: true, auxiliarybar: true } }]);
@@ -344,7 +606,7 @@ suite('DesktopLayoutController', () => {
 		await fixture.workingSets.whenSettled();
 		assert.deepEqual({ restores: fixture.editor.applied, editorVisible: fixture.editorVisible }, { restores: [], editorVisible: true });
 		fixture.sessionsVisible = true;
-		fixture.partsChanged.fire();
+		fixture.partsChanged.fire({ partId: 'sessions', visible: fixture.sessionsVisible });
 		await fixture.workingSets.whenSettled();
 		assert.deepEqual(fixture.editor.applied, ['empty']);
 	});
@@ -527,6 +789,8 @@ suite('DesktopLayoutController', () => {
 
 class TestEditors extends Disposable {
 	public groups: { inputs: { resource: URI; }[]; }[] = [];
+	public readonly mainPart = { hasContent: false };
+	public showEmptyGroup(): void { this.mainPart.hasContent = true; }
 	public get documentGroups() { return this.groups; }
 	public readonly filesDetailsOpen = false;
 	public started = new DeferredPromise<void>();
@@ -538,6 +802,7 @@ class TestEditors extends Disposable {
 	public pending: Promise<void> | undefined;
 	public set(value: EditorWorkingSetTarget): void {
 		this.current = value;
+		this.mainPart.hasContent = value !== 'empty' && value.groups.some(group => group.editors.length > 0);
 	}
 	public activateDocumentGroup(): void { }
 	public saveWorkingSet(id: string): EditorWorkingSet {
@@ -585,6 +850,7 @@ class TestCatalog extends Disposable {
 		if (this.sessions.some((session, index) => session !== previous[index])) this.changed.fire();
 	}
 	public async initialize(): Promise<void> { }
+	public async prepareThread(): Promise<void> { }
 	public selectThread(sessionId: string, threadId: string): void {
 		this.active = { session: this.sessions.find(session => session.sessionId === sessionId)!, threadId };
 		this.activeUntitledSession = undefined;
@@ -626,7 +892,9 @@ class LayoutFixture extends Disposable {
 	public readonly workspace: ConfigurationService;
 	public readonly errors: string[] = [];
 	public readonly loggedErrors: unknown[] = [];
-	public readonly partsChanged = this._register(new Emitter<void>());
+	public readonly partsChanged = this._register(new Emitter<SessionsPartVisibilityChangeEvent>());
+	public readonly pageWorkingSet = observableValue<IPageWorkingSet | undefined>('page details', undefined);
+	public dock: DockedView | undefined;
 	public readonly restoreEnabled = observableValue('document restoration', true);
 	public get sessionsVisible(): boolean { return this.restoreEnabled.get(); }
 	public set sessionsVisible(visible: boolean) { this.restoreEnabled.set(visible, undefined); }
@@ -643,6 +911,7 @@ class LayoutFixture extends Disposable {
 			this.storage.store(storageKey, JSON.stringify(saved), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		}
 		this.services.registerInstance(IStorageService, this.storage);
+		this.services.registerInstance(IConfigurationService, this._register(new InMemoryConfigurationService()));
 		this.services.registerInstance(IFileService, this._register(new TestConfigurationFiles()));
 		this.services.registerInstance(ILogService, this._register(new LogService({ sinks: [{ log: entry => this.loggedErrors.push(entry.error) }] })));
 		this.services.registerInstance(IUserDataProfileService, new UserDataProfileService());
@@ -658,6 +927,7 @@ class LayoutFixture extends Disposable {
 		this.services.registerInstance(IWorkspaceContextService, this.workspace);
 		this.services.registerInstance(ILayoutService, {
 			onDidChangePartVisibility: this.partsChanged.event,
+			setAuxiliaryBarDocked: (view: DockedView | undefined) => { this.dock = view; },
 			isEditorPartAutoVisibilitySuppressed: () => false,
 			isPartAvailable: (part: string) => part !== 'sessions' || this.sessionsVisible,
 			isPartRequested: (part: string) => part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
@@ -670,7 +940,9 @@ class LayoutFixture extends Disposable {
 		this._register(this.sessions.onDidChange(() => {
 			const selected = this.sessions.codeHost.selection.get();
 			if (this.followWorkspace && selected?.kind === 'session') {
-				this.workspace.updateWorkspace({ id: selected.active.session.sessionId, folders: [] });
+				const { session, threadId } = selected.active;
+				const root = session.getChat(threadId)?.workspace.get()?.root;
+				this.workspace.updateWorkspace({ id: session.sessionId, folders: root ? [{ id: root, index: 0, name: session.sessionId, uri: URI.file(root) }] : [] });
 			}
 		}));
 		this.workingSets = this._register(this.services.createInstance(DesktopLayoutController));
@@ -678,6 +950,7 @@ class LayoutFixture extends Disposable {
 	public start(): void {
 		this.workingSets.start({
 			conversation: this.conversation,
+			pageWorkingSet: this.pageWorkingSet,
 			restoreEnabled: this.restoreEnabled,
 			isSessionScopedEditor: isSessionTerminal,
 			canCapture: () => true,
@@ -694,6 +967,16 @@ class LayoutFixture extends Disposable {
 
 async function createFixture(saved?: readonly unknown[]): Promise<LayoutFixture> {
 	return initializeFixture(new LayoutFixture(saved));
+}
+
+async function createWorkspaceFixture(scope: SessionsLayoutScope, saved?: readonly unknown[]): Promise<LayoutFixture> {
+	const fixture = new LayoutFixture(saved);
+	await fixture.services.get(IConfigurationService).updateValue(SessionsConfiguration.layoutScope, scope);
+	const workspace = { authorityId: 'local', root: '/workspace' };
+	fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'c' ? session : copySession(session, {
+		chats: [copyChat(session.chats.get()[0]!, { workspace }), { threadId: 'peer', status: 'active', origin: { type: 'root' }, workspace }],
+	}));
+	return initializeFixture(fixture);
 }
 
 async function initializeFixture(fixture: LayoutFixture): Promise<LayoutFixture> {

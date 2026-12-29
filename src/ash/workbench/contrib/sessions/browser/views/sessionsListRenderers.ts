@@ -2,7 +2,7 @@ import '../../../../../base/browser/ui/edgeFade.css';
 import { addDisposableListener, getActiveElement, getWindow, h } from '../../../../../base/browser/dom.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { AbstractDisposable, Disposable, MutableDisposable, type IDisposable, toDisposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendIcon, getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, derived, type IObservable } from '../../../../../base/common/observable.js';
 import '../media/sessionsList.css';
@@ -31,7 +31,10 @@ import { ViewNotification } from '../../../../browser/parts/views/viewNotificati
 import type { IEditableData } from '../../../../common/views.js';
 import { sessionNameLabel } from './sessionsListCommon.js';
 import type { ISessionsListNotice, SessionsListMode } from '../sessionsListModelService.js';
-import { SidebarGroup } from '../parts/sidebar/sidebarGroup.js';
+import type { IListVirtualDelegate } from '../../../../../base/browser/ui/list/list.js';
+import type { ITreeNode, ITreeRenderer } from '../../../../../base/browser/ui/tree/tree.js';
+import type { ISessionGroup } from '../sessionGroupsService.js';
+import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { Menus } from '../menus.js';
 import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../projects/projectsActions.js';
 import { SessionStatusIcon, type ISessionStatusIcon } from '../sessionStatusIcon.js';
@@ -42,7 +45,7 @@ import { getArtifactIcon, getArtifactTitle } from '../artifact/artifactKindPrese
 import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { getSessionListStatus } from './sessionsListHelpers.js';
 import type { SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
-import type { SessionListElement, SessionTemplateId } from './sessionsListCommon.js';
+import type { SessionListElement, SessionListElementKind } from './sessionsListCommon.js';
 
 export class SessionNotificationRenderer extends Disposable {
 	constructor(container: HTMLElement, mode: SessionsListMode, notices: IObservable<readonly ISessionsListNotice[]>,
@@ -200,9 +203,9 @@ export class SessionListRowRenderer extends Disposable {
 	}
 }
 
-function prepareInlineRename(row: HTMLElement, template: SessionTemplateId): string {
+function prepareInlineRename(row: HTMLElement, kind: SessionListElementKind): string {
 	// Measure before hiding the label so leading icons keep their space.
-	const label = row.querySelector(template === 'project' || template === 'section' ? '.ash-sessions-list-section-label' : '.ash-sessions-list-label')!;
+	const label = row.querySelector(kind === 'project' || kind === 'group' ? '.ash-sessions-list-section-label' : '.ash-sessions-list-label')!;
 	const labelBounds = label.getBoundingClientRect();
 	const rowBounds = row.getBoundingClientRect();
 	const titleInset = getWindow(row).getComputedStyle(row).direction === 'rtl'
@@ -211,17 +214,17 @@ function prepareInlineRename(row: HTMLElement, template: SessionTemplateId): str
 	return `${titleInset}px`;
 }
 
-export function resumeInlineRename(row: HTMLElement, template: SessionTemplateId, editor: InlineEditInputBox): void {
-	editor.inputBox.element.style.setProperty('--sessions-rename-start', prepareInlineRename(row, template));
+export function resumeInlineRename(row: HTMLElement, kind: SessionListElementKind, editor: InlineEditInputBox): void {
+	editor.inputBox.element.style.setProperty('--sessions-rename-start', prepareInlineRename(row, kind));
 	editor.resume(row);
 }
 
-export function renderInlineRename(instantiation: IInstantiationService, row: HTMLElement, template: SessionTemplateId, data: IEditableData): InlineEditInputBox {
-	const inset = prepareInlineRename(row, template);
+export function renderInlineRename(instantiation: IInstantiationService, row: HTMLElement, kind: SessionListElementKind, data: IEditableData): InlineEditInputBox {
+	const inset = prepareInlineRename(row, kind);
 	const editor = instantiation.createInstance(InlineEditInputBox, row, data, {
 		...inlineRenameOptions,
-		ariaLabel: template === 'section' ? localize('sessions.list.groupName', 'Group name')
-			: template === 'project' ? localize('projects.appearanceProject', 'Project name') : sessionNameLabel,
+		ariaLabel: kind === 'group' ? localize('sessions.list.groupName', 'Group name')
+			: kind === 'project' ? localize('projects.appearanceProject', 'Project name') : sessionNameLabel,
 	});
 	editor.inputBox.element.style.setProperty('--sessions-rename-start', inset);
 	return editor;
@@ -238,15 +241,200 @@ export function getRowMoreMenuAnchor() {
 	return { anchorAxisAlignment: AnchorAxisAlignment.Vertical };
 }
 
-export type SessionListSectionKind = 'section' | 'project';
+export type SessionTemplate = SessionItemTemplate | SessionHeaderTemplate | SessionShowMoreTemplate | SessionPlaceholderTemplate;
 
-export class SessionListSection extends Disposable {
+export class SessionsTreeDelegate implements IListVirtualDelegate<SessionListElement> {
+	firstId?: string;
+
+	getHeight(element: SessionListElement): number {
+		if (element.kind === 'status') return 38;
+		if (element.parentSection !== undefined) return 34;
+		return element.id !== this.firstId && element.section !== undefined ? 40 : 32;
+	}
+
+	getTemplateId(element: SessionListElement): string {
+		switch (element.kind) {
+			case 'draft': return SessionItemRenderer.PENDING_TEMPLATE_ID;
+			case 'thread':
+			case 'reference': return SessionItemRenderer.CHAT_TEMPLATE_ID;
+			case 'showMore': return SessionShowMoreRenderer.TEMPLATE_ID;
+			case 'group': return SessionGroupRenderer.TEMPLATE_ID;
+			case 'section': return SessionSectionRenderer.TEMPLATE_ID;
+			case 'project': return SessionSectionRenderer.PROJECT_TEMPLATE_ID;
+			case 'status': return SessionPlaceholderRenderer.TEMPLATE_ID;
+			default: return SessionItemRenderer.TEMPLATE_ID;
+		}
+	}
+}
+
+type SessionNode = ITreeNode<SessionListElement>;
+
+abstract class SessionTreeRenderer<T extends SessionTemplate> implements ITreeRenderer<SessionListElement, unknown, T> {
+	abstract readonly templateId: string;
+	protected abstract createTemplate(document: Document): T;
+	abstract renderElement(node: SessionNode, index: number, template: T): void;
+
+	renderTemplate(container: HTMLElement): T {
+		const template = this.createTemplate(container.ownerDocument);
+		container.append(template.domNode);
+		return template;
+	}
+
+	disposeElement(_node: SessionNode, _index: number, template: T): void { template.reset(); }
+	disposeTemplate(template: T): void { template.dispose(); }
+}
+
+export type SessionItemActions = (token: CancellationToken) => IAction[] | Promise<IAction[]>;
+
+export class SessionItemRenderer extends SessionTreeRenderer<SessionItemTemplate> {
+	// Share the row controls, but recycle branches, pending drafts and top-level sessions separately.
+	static readonly TEMPLATE_ID = 'session-item';
+	static readonly CHAT_TEMPLATE_ID = 'session-chat-item';
+	static readonly PENDING_TEMPLATE_ID = 'pending-session';
+
+	constructor(
+		private readonly mode: SessionsListMode,
+		private readonly contextMenus: IContextMenuService,
+		private readonly instantiation: IInstantiationService,
+		private readonly delegate: {
+			showMenu(item: SessionListElement, delegate: IContextMenuDelegate): void;
+			activate(id: string): void;
+			toggleBranches(id: string): void;
+			readonly storage: IStorageService;
+			readonly hoverService: IHoverService | undefined;
+			isCurrent(id: string): boolean;
+			getActions(element: SessionListElement): SessionItemActions | undefined;
+			updateScheduledCard(template: SessionItemTemplate): void;
+		},
+		readonly templateId: string = SessionItemRenderer.TEMPLATE_ID,
+	) { super(); }
+
+	protected createTemplate(document: Document): SessionItemTemplate {
+		return new SessionItemTemplate(document, this.contextMenus, this.mode, this.instantiation,
+			this.delegate.showMenu, this.delegate.activate, this.delegate.toggleBranches);
+	}
+
+	renderElement({ element }: SessionNode, _index: number, template: SessionItemTemplate): void {
+		const { storage, hoverService } = this.delegate;
+		template.bind(element, this.delegate.isCurrent(element.id), storage, hoverService, this.delegate.getActions(element));
+		this.delegate.updateScheduledCard(template);
+	}
+}
+
+interface SessionHeaderDelegate {
+	bindHeader(element: SessionListElement, template: SessionHeaderTemplate): void;
+}
+
+export class SessionSectionRenderer extends SessionTreeRenderer<SessionHeaderTemplate> {
+	static readonly TEMPLATE_ID = 'session-section';
+	// Projects retain their own toolbar, preview and status controls across row reuse.
+	static readonly PROJECT_TEMPLATE_ID = 'session-project-section';
+
+	constructor(
+		private readonly instantiation: IInstantiationService,
+		private readonly mode: SessionsListMode,
+		private readonly delegate: SessionHeaderDelegate & {
+			bindProject(element: SessionListElement, template: SessionHeaderTemplate): void;
+		},
+		readonly templateId: string = SessionSectionRenderer.TEMPLATE_ID,
+	) { super(); }
+
+	protected createTemplate(document: Document): SessionHeaderTemplate {
+		const kind = this.templateId === SessionSectionRenderer.PROJECT_TEMPLATE_ID ? 'project' : 'section';
+		return this.instantiation.createInstance(SessionHeaderTemplate, document, kind, this.mode);
+	}
+
+	renderElement({ element }: SessionNode, _index: number, template: SessionHeaderTemplate): void {
+		this.delegate.bindHeader(element, template);
+		const { project, projectAppearance } = element.data.header!;
+		const appearance = project ?? projectAppearance;
+		template.update(element.data.title, {
+			icon: appearance?.icon ? getRegisteredIcon(appearance.icon, template.domNode.ownerDocument) : undefined,
+			color: appearance?.color ? `var(${colorCssVariable(appearance.color)})` : undefined,
+		});
+		if (element.projectId) this.delegate.bindProject(element, template);
+	}
+}
+
+export class SessionGroupRenderer extends SessionTreeRenderer<SessionHeaderTemplate> {
+	static readonly TEMPLATE_ID = 'session-group';
+	readonly templateId = SessionGroupRenderer.TEMPLATE_ID;
+
+	constructor(
+		private readonly instantiation: IInstantiationService,
+		private readonly mode: SessionsListMode,
+		private readonly delegate: SessionHeaderDelegate & {
+			showGroupMenu(element: SessionListElement, template: SessionHeaderTemplate, group: ISessionGroup, anchor: ContextMenuAnchor): void;
+		},
+	) { super(); }
+
+	protected createTemplate(document: Document): SessionHeaderTemplate {
+		return this.instantiation.createInstance(SessionHeaderTemplate, document, 'section', this.mode);
+	}
+
+	renderElement({ element }: SessionNode, _index: number, template: SessionHeaderTemplate): void {
+		this.delegate.bindHeader(element, template);
+		const { title, header } = element.data;
+		const group = header!.group!;
+		const open = header!.open;
+		template.update(title, {
+			open,
+			actionLabel: open ? localize('sessions.list.openComparison', 'Open comparison {0}', title) : undefined,
+			color: group.color ? `var(${colorCssVariable(group.color)})` : undefined,
+		});
+		template.setContextMenu(anchor => this.delegate.showGroupMenu(element, template, group, anchor));
+	}
+}
+
+class SessionShowMoreTemplate extends SessionListRowRenderer {
+	get domNode(): HTMLElement { return this.element; }
+	open?: () => void;
+
+	constructor(document: Document, instantiation: IInstantiationService) {
+		super(document, instantiation);
+		this._register(addDisposableListener(this.button, 'click', () => this.open?.()));
+	}
+
+	renderCollapse(): void { }
+	reset(): void { this.open = undefined; }
+}
+
+export class SessionShowMoreRenderer extends SessionTreeRenderer<SessionShowMoreTemplate> {
+	static readonly TEMPLATE_ID = 'session-show-more';
+	readonly templateId = SessionShowMoreRenderer.TEMPLATE_ID;
+
+	constructor(private readonly instantiation: IInstantiationService) { super(); }
+
+	protected createTemplate(document: Document): SessionShowMoreTemplate {
+		return new SessionShowMoreTemplate(document, this.instantiation);
+	}
+
+	renderElement({ element }: SessionNode, _index: number, template: SessionShowMoreTemplate): void {
+		template.setTitle(element.data.title, element.data.title);
+		template.open = element.data.item?.open;
+	}
+}
+
+export class SessionPlaceholderRenderer extends SessionTreeRenderer<SessionPlaceholderTemplate> {
+	static readonly TEMPLATE_ID = 'session-placeholder';
+	readonly templateId = SessionPlaceholderRenderer.TEMPLATE_ID;
+
+	protected createTemplate(document: Document): SessionPlaceholderTemplate {
+		return new SessionPlaceholderTemplate(document);
+	}
+
+	renderElement({ element }: SessionNode, _index: number, template: SessionPlaceholderTemplate): void {
+		template.domNode.textContent = element.data.title;
+	}
+}
+
+export class SessionHeaderTemplate extends Disposable {
 	private static nextStatusId = 0;
 	private readonly statusDescription: HTMLElement | undefined;
 	readonly domNode: HTMLElement;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview | undefined;
-	private readonly group: SidebarGroup;
+	private readonly heading: HTMLElement;
 	private readonly label: SessionListTitle;
 	private readonly icon: HTMLElement;
 	private readonly appearanceIcon: HTMLElement;
@@ -271,24 +459,26 @@ export class SessionListSection extends Disposable {
 
 	get title(): string { return this.label.title; }
 
-	constructor(document: Document, private readonly kind: SessionListSectionKind, private readonly mode: 'chat' | 'code',
+	constructor(document: Document, private readonly kind: 'section' | 'project', private readonly mode: 'chat' | 'code',
 		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService private readonly instantiation: IInstantiationService,
 		@ILabelService private readonly labels: ILabelService) {
 		super();
-		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label ash-sidebar-tree-label', kind === 'project' ? 'fade' : 'static'));
-		this.group = new SidebarGroup(document, this.label.element, 'trailing');
-		this.domNode = this.group.element;
-		this.domNode.classList.add('ash-sessions-list-section');
-		this.group.heading.classList.add('ash-sessions-list-section-heading');
-		this.button = this.group.button;
-		this.button.classList.add('ash-sessions-list-section-toggle');
+		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label', kind === 'project' ? 'fade' : 'static'));
+		this.domNode = h(document, 'section', { className: 'ash-sessions-list-section' });
+		this.heading = h(document, 'h3', { className: 'ash-sessions-list-section-heading' });
+		this.button = h(document, 'button', { className: 'ash-sessions-list-section-toggle', attributes: { type: 'button' } });
+		this.icon = h(document, 'span', { className: 'ash-sessions-list-section-chevron', attributes: { 'aria-hidden': 'true' } });
+		appendIcon(Lxicon.chevronRightCompact, this.icon).classList.add('ash-sessions-list-section-chevron-collapsed');
+		appendIcon(Lxicon.chevronDownCompact, this.icon).classList.add('ash-sessions-list-section-chevron-expanded');
+		this.button.append(this.label.element, this.icon);
+		this.heading.append(this.button);
+		this.domNode.append(this.heading);
 		this.preview = kind === 'project' ? this._register(new SessionListPreview(this.button, this.domNode)) : undefined;
-		this.icon = this.group.icon;
 		if (kind === 'project') {
 			this.icon.classList.add('ash-sessions-list-project-icon');
 			// The hover appends its own description ID while the preview is open.
 			this.statusDescription = h(document, 'span');
-			this.statusDescription.id = `ash-project-status-${++SessionListSection.nextStatusId}`;
+			this.statusDescription.id = `ash-project-status-${++SessionHeaderTemplate.nextStatusId}`;
 			this.statusDescription.hidden = true;
 			this.domNode.append(this.statusDescription);
 			setAriaAttribute(this.button, 'describedby', this.statusDescription.id);
@@ -491,8 +681,13 @@ export class SessionListSection extends Disposable {
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
 		this.collapsed = collapsed;
 		const interactive = collapsible || (this.kind === 'project' && !!this.contextMenu);
-		this.group.setInteractive(interactive);
-		this.group.heading.classList.toggle('ash-sessions-list-section-static', !interactive);
+		if (interactive && this.button.parentElement !== this.heading) {
+			this.button.prepend(this.label.element);
+			this.heading.replaceChildren(this.button);
+		} else if (!interactive && this.label.element.parentElement !== this.heading) {
+			this.heading.replaceChildren(this.label.element);
+		}
+		this.heading.classList.toggle('ash-sessions-list-section-static', !interactive);
 		if (collapsible) this.button.setAttribute('aria-expanded', String(!collapsed));
 		else this.button.removeAttribute('aria-expanded');
 		this.renderAppearanceIcon(collapsible && !collapsed);
@@ -539,7 +734,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 	private hoverService?: IHoverService;
 	private readonly clickListener;
 	private readonly contextListeners;
-	private getActions: ((token: CancellationToken) => IAction[] | Promise<IAction[]>) | undefined;
+	private getActions: SessionItemActions | undefined;
 	private moreDropdown: DropdownMenuActionViewItem | undefined;
 	constructor(ownerDocument: Document, contextMenus: IContextMenuService, private readonly mode: 'chat' | 'code',
 		instantiation: IInstantiationService,
@@ -626,7 +821,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 	}
 
 	bind(element: SessionListElement, current: boolean, storage: IStorageService, hoverService: IHoverService | undefined,
-		getActions?: (token: CancellationToken) => IAction[] | Promise<IAction[]>): void {
+		getActions?: SessionItemActions): void {
 		this.element = element;
 		const { title, item } = element.data;
 		if (!item) return;

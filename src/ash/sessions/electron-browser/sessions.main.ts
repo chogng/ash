@@ -237,6 +237,7 @@ export async function main(
 			hostColorScheme,
 			fullscreen,
 			zoomFactor,
+			windowStorage,
 		] = await Promise.all([
 			apiReady,
 			contributionsReady,
@@ -496,6 +497,7 @@ export async function main(
 						onError: onUnexpectedError,
 						startupKind: restoreEntry ? StartupKind.ReopenedWindow : undefined,
 					});
+					sessions.add(lifecycleService.onDidShutdown(() => windowStorage.close()));
 					sessions.add(
 						lifecycleService.onWillShutdown(event =>
 							event.join(

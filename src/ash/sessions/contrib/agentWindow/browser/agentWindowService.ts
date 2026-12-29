@@ -5,6 +5,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { editorTool } from '../../../browser/parts/editorTool.js';
 import { isArtifactEditorInput, libraryAssetEditorId, restoreArtifactEntry } from '../../../common/artifactEditors.js';
+import type { DockedView } from '../../../common/views.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../workbench/common/views.js';
@@ -32,7 +33,7 @@ import { IPaneCompositePartService } from '../../../../workbench/services/paneco
 import type { PaneCompositePartService } from '../../../../workbench/browser/parts/paneCompositePartService.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IConversationWorkingSet, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { AGENT_WINDOW_ENTRY_VISIBILITY_KEY as visibilityKey, AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IConversationWorkingSet, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
 import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionEditorWorkingSetService, isConversationWorkingSet } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -75,6 +76,11 @@ type ActiveEntry = IAgentWindowEntry & {
 	readonly sidebarFile?: IAgentWindowSidebarFile;
 };
 
+function editorDock(entry: ActiveEntry): DockedView | undefined {
+	if (!entry.detailsContainerId) return undefined;
+	return { host: entry.editorTool ?? 'page', containerId: entry.detailsContainerId };
+}
+
 function isChatConversationEntry(entry: IAgentWindowEntry | undefined): boolean {
 	return entry?.content === 'conversation' && entry.agentWindowMode !== 'code'
 		&& (entry.id === 'chat' || entry.chatSource !== undefined);
@@ -104,7 +110,6 @@ function captureCoveringFocus(container: HTMLElement): () => boolean {
 	};
 }
 
-const visibilityKey = 'sessions.layout.entryVisibility';
 const activeEntryKey = 'sessions.layout.activeEntry';
 const activeEntryModeKey = 'sessions.layout.activeEntryMode';
 const artifactEditorsKey = 'sessions.artifacts.editors';
@@ -153,7 +158,8 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	private get isSessionContent(): boolean { return !this.customViews.activeCustomView.get() && this.activeEntry.get()?.content !== 'editor'; }
 	public readonly sessionEditorRestorationEnabled = derived(reader => {
 		const entry = this.activeEntry.read(reader);
-		return !this.customViews.activeCustomView.read(reader) && entry?.content !== 'editor';
+		// The first restore must run with the destination entry and its dock installed.
+		return !!entry && entry.content !== 'editor' && !this.customViews.activeCustomView.read(reader);
 	});
 	public get isDocumentContent(): boolean { return this.documentContent.get(); }
 	public get newSessionCommand(): string | undefined { return this.customViews.activeCustomView.get() ? undefined : this.activeEntry.get()?.newSessionCommand; }
@@ -315,6 +321,21 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			layout.onDidChangePartVisibility,
 			this.sidebarFileAssociationChanged.event,
 		));
+		const editorParts = editor as EditorParts;
+		this.workingSets.start({
+			pageWorkingSet: derived(reader => this.customViews.activeCustomView.read(reader) ? undefined : this.activeEntry.read(reader)?.pageWorkingSet?.read(reader)),
+			conversation: derived(reader => {
+				const entry = this.activeEntry.read(reader);
+				if (!entry || !isChatConversationEntry(entry)) return undefined;
+				return entry.conversation;
+			}),
+			restoreEnabled: this.sessionEditorRestorationEnabled,
+			isSessionScopedEditor: isSessionTerminal,
+			canCapture: () => !this.isChangingContent && (!this.isSessionContent || this.isDocumentContent || this.chatConversation.get()),
+			isDocumentEntry: () => this.isDocumentContent,
+			onRestored: signal => this.reconcileDocumentTools(editorParts, signal),
+			onEmptyDraftReleased: id => this.sessions.discardUnusedDraft(id),
+		});
 		const savedVisibility = storage.get(visibilityKey, StorageScope.PROFILE);
 		const previousVisibility = [
 			storage.get('sessions.layout.modeState', StorageScope.PROFILE),
@@ -346,20 +367,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			storage.store(visibilityKey, JSON.stringify(Object.fromEntries(this.visibility)), StorageScope.PROFILE, StorageTarget.MACHINE);
 			storage.remove('sessions.singlePane.sidePaneVisibility', StorageScope.WORKSPACE);
 		}
-		const editorParts = editor as EditorParts;
-		this.workingSets.start({
-			conversation: derived(reader => {
-				const entry = this.activeEntry.read(reader);
-				if (!entry || !isChatConversationEntry(entry)) return undefined;
-				return entry.conversation;
-			}),
-			restoreEnabled: this.sessionEditorRestorationEnabled,
-			isSessionScopedEditor: isSessionTerminal,
-			canCapture: () => !this.isChangingContent && (!this.isSessionContent || this.isDocumentContent || this.chatConversation.get()),
-			isDocumentEntry: () => this.isDocumentContent,
-			onRestored: signal => this.reconcileDocumentTools(editorParts, signal),
-			onEmptyDraftReleased: id => this.sessions.discardUnusedDraft(id),
-		});
 		this._register(editorParts.setGroupScope(
 			() => true,
 			() => this.isDocumentContent,
@@ -637,7 +644,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				}
 				activeActivities = activities;
 				chatNavigationSelected.set(showingChat);
-				entryDetails.set(covered ? undefined : entry?.detailsContainerId);
+				entryDetails.set(covered ? undefined : entry?.pageWorkingSet?.read(reader).detailsContainerId ?? entry?.detailsContainerId);
 			});
 		}));
 	}
@@ -681,6 +688,16 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		return this.applyEntry(entry, initialize, options);
 	}
 
+	private restoreEditorDock(entry: ActiveEntry): void {
+		const dock = editorDock(entry);
+		const visible = this.visibility.get(entry.id)?.details ?? entry.showDetailsByDefault ?? true;
+		this.layout.updateParts(() => {
+			this.layout.setAuxiliaryBarDocked(dock);
+			if (visible && dock) this.layout.showPart('auxiliarybar');
+			else this.layout.hidePart('auxiliarybar');
+		});
+	}
+
 	/** Switching artifact tabs preserves the active conversation and layout. */
 	private selectArtifactTab(current: ActiveEntry & { readonly agentWindowMode: AgentWindowMode; }, tab: IAgentWindowEntry): void {
 		if (!tab.editorInput) return;
@@ -695,12 +712,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				showDetailsByDefault: tab.showDetailsByDefault, conversation: { ...current.conversation, id: tab.id },
 				prepareSession: undefined, focus: 'editor',
 			}, undefined);
-			const details = this.visibility.get(tab.id)?.details ?? tab.showDetailsByDefault ?? true;
-			this.layout.updateParts(() => {
-				this.layout.setAuxiliaryBarDocked(tab.detailsContainerId ? { containerId: tab.detailsContainerId, host: 'artifacts' } : undefined);
-				if (details && tab.detailsContainerId) this.layout.showPart('auxiliarybar');
-				else this.layout.hidePart('auxiliarybar');
-			});
+			this.restoreEditorDock(tab);
 			this.rememberEntry(tab, current.agentWindowMode, !!current.sessionsVisibility);
 		} finally {
 			this.isChangingContent = false;
@@ -830,15 +842,21 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				});
 				const productEditor = entry.content === 'editor';
 				const documents = entry.content === 'documents';
+				const sessionDocuments = documents && !!this.sessions.codeHost.selection.get();
 				const chatConversation = this.chatConversation.get();
-				if (chatConversation || documents && isChatConversationEntry(previousEntry)) {
+				if (entry.pageWorkingSet || chatConversation || documents && !sessionDocuments && isChatConversationEntry(previousEntry)) {
 					await this.workingSets.whenSettled();
 					if (this.isDisposed) return;
 				}
 				// Navigation visibility belongs to the window, independently of the page's side content.
 				const sidebarVisible = this.layout.isPartRequested('sidebar');
-				const state = this.visibility.get(documents ? documentEntry.id : chatConversation ? conversationKey : entry.id) ?? {
-					details: entry.showDetailsByDefault ?? entry.detailsContainerId !== undefined,
+				// The working-set controller restores the dock for bound Code sessions and retained pages.
+				const state = sessionDocuments || entry.pageWorkingSet ? {
+					documents: sessionDocuments && previousEntry?.content === 'documents' && this.layout.isPartRequested('editor'),
+					details: false,
+				} : this.visibility.get(documents ? documentEntry.id : chatConversation ? conversationKey : entry.id) ?? {
+					details: documents ? this.storage.getBoolean('sessions.code.filesVisible', StorageScope.PROFILE, false)
+						: entry.showDetailsByDefault ?? entry.detailsContainerId !== undefined,
 					documents: documents ? editorParts.hasDocumentEditors : this.hasConversationEditors,
 				};
 				const detailsContainerId = !documents && state.details ? entry.detailsContainerId : undefined;
@@ -852,14 +870,14 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					// Hide an outgoing conversation before separating editor details so transient minimum widths cannot shrink navigation.
 					if (!productEditor) { this.layout.setPrimaryPart('sessions'); }
 					if (!keepingSidebarFile) this.layout.setPartAvailable('sessions', !productEditor || entry.sessionsVisibility === 'visible');
-					this.layout.setAuxiliaryBarDocked(documents ? 'files' : productEditor && entry.detailsContainerId ? { containerId: entry.detailsContainerId, host: entry.editorTool ?? 'page' } : undefined);
+					if (!entry.pageWorkingSet) this.layout.setAuxiliaryBarDocked(documents ? 'files' : productEditor ? editorDock(entry) : undefined);
 					if (productEditor) { this.layout.setPrimaryPart('editor'); }
 					this.setVisible('editor', productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
 					if (showSidePane && (documents || chatConversation) && !(this.editor as EditorParts).mainPart.hasContent) {
 						(this.editor as EditorParts).showEmptyGroup();
 					}
 					if (detailsContainerId) this.layout.showPart('auxiliarybar');
-					else if (!documents) this.layout.hidePart('auxiliarybar');
+					else if (!documents && !entry.pageWorkingSet) this.layout.hidePart('auxiliarybar');
 				});
 				const focus = options?.focus ?? entry.focus ?? (entry.content === 'conversation' ? 'conversation' : 'editor');
 				const focusSidebar = !options?.preserveFocus && focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
@@ -872,17 +890,15 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				if (this.isDisposed) { return; }
 				this.setVisible('sidebar', sidebarVisible);
 				if (documents && !this.customViews.activeCustomView.get()) {
-					const filesDetailsOpen = (this.editor as EditorParts).filesDetailsOpen
-						|| this.storage.getBoolean('sessions.code.filesVisible', StorageScope.PROFILE, false);
-					// A retained Files preference must not open a side pane that is closed.
 					await this.workingSets.whenSettled();
 					if (this.isDisposed) return;
-					editorParts.activateDocumentGroup();
-					await this.reconcileDocumentTools(editorParts);
-					if (this.isDisposed) return;
-					if (this.layout.isPartRequested('editor') && filesDetailsOpen && editorParts.fileEditorsVisible) {
-						if (!editorParts.filesDetailsOpen) editorParts.mainPart.showDetails();
-						this.layout.showPart('editor');
+					if (!sessionDocuments) {
+						editorParts.activateDocumentGroup();
+						await this.reconcileDocumentTools(editorParts);
+						if (this.isDisposed) return;
+						if (state.details && this.layout.isPartRequested('editor') && editorParts.fileEditorsVisible && !editorParts.filesDetailsOpen) {
+							editorParts.mainPart.showDetails();
+						}
 					}
 					await this.workingSets.checkpointEntry();
 				}
@@ -1060,9 +1076,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 
 	private saveVisibility(): void {
 		const entry = this.activeEntry.get();
-		if (this.isDisposed || this.isChangingContent || !entry || this.customViews.activeCustomView.get()) { return; }
+		if (this.isDisposed || this.isChangingContent || !entry || entry.pageWorkingSet || this.customViews.activeCustomView.get()) { return; }
 		if (entry.editorTool === 'artifacts') this.saveArtifactEditors(this.editor as EditorParts);
 		const files = this.isDocumentContent ? (this.editor as EditorParts) : undefined;
+		if (files && this.sessions.codeHost.selection.get()) return;
 		const chatConversation = this.chatConversation.get();
 		const key = files ? documentEntry.id : chatConversation ? entry.conversation?.id ?? entry.id : entry.id;
 		// A file opened on its own does not become the conversation's side panel on return.

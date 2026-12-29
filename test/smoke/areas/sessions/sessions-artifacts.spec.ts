@@ -424,8 +424,13 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.setViewportSize({ width: 620, height: 860 });
 	await expect(creator).toHaveClass(/narrow/);
-	const tiles = creator.locator('.ash-new-artifact-button');
-	await expect.poll(async () => (await tiles.last().boundingBox())!.y).toBeGreaterThan((await tiles.first().boundingBox())!.y);
+	const row = creator.locator('.ash-new-artifact');
+	const tiles = row.locator('.ash-new-artifact-button');
+	expect(await tiles.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)).toBe(1);
+	await row.getByRole('button', { name: 'Scroll right' }).click();
+	await expect(row.getByRole('button', { name: 'Scroll left' })).toBeVisible();
+	await tiles.last().focus();
+	await expect(tiles.last()).toBeInViewport({ ratio: 1 });
 	await expect(design).toHaveCSS('min-width', '0px');
 });
 
@@ -517,7 +522,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	const help = page.locator('.ash-accessible-view-content');
 	const commands = new QuickAccess(page);
 	const entries = [
-		['sessions.newSession', 'add'],
+		['sessions.newSession', 'add-large'],
 		['sessions.open.projects', 'projects'],
 		['sessions.open.customize', 'briefcase'],
 	] as const;
@@ -549,23 +554,29 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(help).toHaveValue(/在 Artifacts 中，打开「新建」可选择作品类型/u);
 	await page.keyboard.press('Escape');
 	await commands.runCommand('sessions.artifacts.open.slides');
-	const pages = header.getByRole('combobox', { name: '页面', exact: true });
+	const pages = creator.locator('.ash-index-rail-marks > span');
 	const addSlide = header.getByRole('button', { name: '添加幻灯片', exact: true });
 	await creator.getByRole('button', { name: '空白', exact: true }).click();
 	await header.getByRole('button', { name: '视图', exact: true }).click();
-	await page.locator('.ash-slides-view-menu').getByText('幻灯片缩略图', { exact: true }).click();
+	const thumbnails = page.getByRole('menuitemcheckbox', { name: '幻灯片缩略图' });
+	if (await thumbnails.isChecked()) await thumbnails.click();
+	else await page.keyboard.press('Escape');
 	await addSlide.click();
-	await expect(pages.locator('option')).toHaveText(['第 1 页', '第 2 页']);
+	await expect(pages).toHaveCount(2);
 	await addSlide.click();
-	await expect(pages.locator('option:checked')).toHaveText('第 3 页');
+	await expect(pages).toHaveCount(3);
+	await expect(pages.last()).toHaveClass('active');
+	await creator.locator('.ash-index-rail summary').press('Enter');
+	await expect(creator.getByRole('navigation', { name: '幻灯片缩略图' }).locator('[aria-current="page"]')).toBeFocused();
+	await page.keyboard.press('Escape');
 	const showProperties = header.getByRole('button', { name: '显示画布属性', exact: true });
 	await showProperties.press('Enter');
 	const slideProperties = page.locator('[data-part="auxiliarybar"] [data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
-	const width = slideProperties.getByRole('group', { name: '幻灯片属性', exact: true }).getByRole('spinbutton', { name: '宽度', exact: true });
-	await width.press('Alt+F1');
+	const background = slideProperties.getByRole('button', { name: '幻灯片背景', exact: true });
+	await background.press('Alt+F1');
 	await expect(help).toHaveValue(/^幻灯片属性\n/u);
 	await page.keyboard.press('Escape');
-	await expect(width).toBeFocused();
+	await expect(background).toBeFocused();
 	await header.getByRole('button', { name: '隐藏画布属性', exact: true }).press('Enter');
 	await expect(slideProperties).toBeHidden();
 	await artifacts.press('Enter');
@@ -587,7 +598,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await commands.runCommand('sessions.artifacts.open.slides');
 	await expect(activeTab).toHaveText('未命名幻灯片');
 	await showProperties.press('Alt+F1');
-	await expect(help).toHaveValue(/窗口顶栏显示已打开的作品标签[\s\S]*属性按钮可打开当前作品的属性面板[\s\S]*点击 Artifacts 导航返回首页/u);
+	await expect(help).toHaveValue(/窗口顶栏显示已打开的作品标签[\s\S]*属性按钮可打开当前作品的属性面板[\s\S]*点击「资源库」可返回目录/u);
 	await page.keyboard.press('Escape');
 	await expect(showProperties).toBeFocused();
 	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');

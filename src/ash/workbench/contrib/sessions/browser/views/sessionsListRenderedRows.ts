@@ -2,17 +2,17 @@ import { setAriaAttribute } from '../../../../../base/browser/ui/aria/aria.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { ObjectTreeElementCollapseState, type ITreeNode, type ITreeRenderer } from '../../../../../base/browser/ui/tree/tree.js';
 import type { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
-import { sessionTemplateIds, type SessionListElement, type SessionTemplateId } from './sessionsListCommon.js';
+import type { SessionListElement } from './sessionsListCommon.js';
 import type { SessionsListDragAndDrop } from './sessionsListDragAndDrop.js';
-import { SessionItemTemplate, SessionListSection, SessionPlaceholderTemplate } from './sessionsListRenderers.js';
+import { SessionsTreeDelegate, type SessionTemplate } from './sessionsListRenderers.js';
 import { updateSessionIndent } from './sessionsListIndentGuides.js';
 
-export type SessionTemplate = SessionItemTemplate | SessionListSection | SessionPlaceholderTemplate;
+type SessionRenderer = ITreeRenderer<SessionListElement, unknown, SessionTemplate>;
 
-export interface SessionTemplateDelegate {
-	create(document: Document, type: SessionTemplateId): SessionTemplate;
-	bind(element: SessionListElement, template: SessionTemplate): void;
-	release(element: SessionListElement, template: SessionTemplate): void;
+interface RenderedRow {
+	readonly renderer: SessionRenderer;
+	readonly template: SessionTemplate;
+	readonly index: number;
 }
 
 function setRowAttributes(element: SessionListElement, row: HTMLElement): void {
@@ -25,7 +25,7 @@ function setRowAttributes(element: SessionListElement, row: HTMLElement): void {
 	if (catalogProject) row.dataset.catalogProject = 'true';
 	else delete row.dataset.catalogProject;
 	row.classList.toggle('ash-chat-navigation-project', !!catalogProject);
-	if (!element.section && element.template !== 'status') row.dataset.item = element.id;
+	if (!element.section && element.kind !== 'status') row.dataset.item = element.id;
 	else if (element.projectId !== undefined) row.dataset.item = 'project:' + element.projectId;
 	else delete row.dataset.item;
 	updateSessionIndent(row, element);
@@ -33,56 +33,46 @@ function setRowAttributes(element: SessionListElement, row: HTMLElement): void {
 
 /** RowCache owns the templates. This index contains only the bindings currently mounted by the tree. */
 export class SessionsListRenderedRows {
-	private readonly mounted = new Map<string, SessionTemplate>();
+	readonly delegate = new SessionsTreeDelegate();
+	readonly renderers: readonly SessionRenderer[];
+	private readonly mounted = new Map<string, RenderedRow>();
 	private readonly draggable = new WeakMap<SessionListElement, boolean>();
-	private firstId?: string;
 
-	constructor(private readonly delegate: SessionTemplateDelegate) { }
+	constructor(renderers: readonly SessionRenderer[], release: (element: SessionListElement, template: SessionTemplate) => void) {
+		this.renderers = renderers.map(renderer => ({
+			templateId: renderer.templateId,
+			renderTemplate: container => renderer.renderTemplate(container),
+			renderElement: (node, index, template) => {
+				const row = { renderer, template, index };
+				this.mounted.set(node.element.id, row);
+				setRowAttributes(node.element, template.domNode);
+				this.refresh(node, row);
+			},
+			disposeElement: (node, index, template) => {
+				this.mounted.delete(node.element.id);
+				release(node.element, template);
+				renderer.disposeElement?.(node, index, template);
+			},
+			disposeTemplate: template => renderer.disposeTemplate(template),
+		}));
+	}
 
-	get(id: string): SessionTemplate | undefined { return this.mounted.get(id); }
-	get visible(): Iterable<SessionTemplate> { return this.mounted.values(); }
+	get(id: string): SessionTemplate | undefined { return this.mounted.get(id)?.template; }
+	*visible(): Iterable<SessionTemplate> { for (const row of this.mounted.values()) yield row.template; }
 
-	readonly renderers: ITreeRenderer<SessionListElement, unknown, SessionTemplate>[] = sessionTemplateIds.map(templateId => ({
-		templateId,
-		renderTemplate: container => {
-			const template = this.delegate.create(container.ownerDocument, templateId);
-			container.append(template.domNode);
-			return template;
-		},
-		renderElement: (node, _index, template) => {
-			this.mounted.set(node.element.id, template);
-			setRowAttributes(node.element, template.domNode);
-			this.refresh(node, template);
-		},
-		disposeElement: ({ element }, _index, template) => {
-			this.mounted.delete(element.id);
-			this.delegate.release(element, template);
-			template.reset();
-		},
-		disposeTemplate: template => template.dispose(),
-	}));
-
-	private refresh(node: ITreeNode<SessionListElement>, template: SessionTemplate): void {
-		this.delegate.bind(node.element, template);
+	private refresh(node: ITreeNode<SessionListElement>, { renderer, index, template }: RenderedRow): void {
+		renderer.renderElement(node, index, template);
 		template.renderCollapse(node.collapsed, node.collapsible);
 		const row = template.domNode.closest<HTMLElement>('.ash-tree-row');
 		if (row) setAriaAttribute(row, 'label', this.getRowLabel(node.element));
 	}
 
-	getTemplateId(element: SessionListElement): string { return element.template; }
-
-	getHeight(element: SessionListElement): number {
-		if (element.template === 'status') return 38;
-		if (element.parentSection !== undefined) return 34;
-		return element.id !== this.firstId && element.section !== undefined ? 40 : 32;
-	}
-
 	getRowLabel(element: SessionListElement): string {
-		return this.mounted.get(element.id)?.button?.getAttribute('aria-label') ?? element.data.title;
+		return this.get(element.id)?.button?.getAttribute('aria-label') ?? element.data.title;
 	}
 
 	updateChildren(tree: WorkbenchObjectTree<SessionListElement>, branches: readonly ObjectTreeElement<SessionListElement>[], dragAndDrop: SessionsListDragAndDrop): void {
-		this.firstId = branches[0]?.element.id;
+		this.delegate.firstId = branches[0]?.element.id;
 		const sameStructure = (children: readonly ObjectTreeElement<SessionListElement>[], nodes: readonly ObjectTreeNode<SessionListElement>[]): boolean => {
 			let same = children.length === nodes.length;
 			for (const [index, branch] of children.entries()) {
@@ -91,7 +81,7 @@ export class SessionsListRenderedRows {
 				const old = node?.element;
 				const draggable = dragAndDrop.getDragURI(element) !== undefined;
 				this.draggable.set(element, draggable);
-				if (!old || old.id !== element.id || old.template !== element.template || old.projectId !== element.projectId
+				if (!old || old.id !== element.id || old.kind !== element.kind || old.projectId !== element.projectId
 					|| old.rowOrderId !== element.rowOrderId || old.sectionOrderId !== element.sectionOrderId
 					|| old.sessionCollapseId !== element.sessionCollapseId || old.groupDropTarget !== element.groupDropTarget
 					|| this.draggable.get(old) !== draggable || node.collapsible !== branch.collapsible
@@ -109,8 +99,8 @@ export class SessionsListRenderedRows {
 			for (const [index, branch] of children.entries()) {
 				const node = nodes[index];
 				node.element.data = branch.element.data;
-				const template = this.mounted.get(node.id);
-				if (template) this.refresh(node, template);
+				const row = this.mounted.get(node.id);
+				if (row) this.refresh(node, row);
 				if (branch.children) update(branch.children, node.children);
 			}
 		};

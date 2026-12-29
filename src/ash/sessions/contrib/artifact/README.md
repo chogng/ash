@@ -118,7 +118,21 @@ Slides registers a page view before the shared canvas creates its tools. The sli
 
 Design keeps its canvas background, frame and component actions, auto layout, pen, vector editing and HTML code export. Page workspaces skip these modes and their shortcuts. Selection, text, appearance, alignment, layer order and image cropping remain shared.
 
-Slides, Motion and the chat timeline share [IndexRail](../../../workbench/contrib/indexRail/browser/indexRail.ts). In One slide view, editors at least 752 px wide show a thumbnail sidebar by default. Narrower editors and editors with **View > Slide thumbnails** turned off show arrows and a current slide marker on the left. Hover over the marks, click them or focus them and press Enter to preview thumbnails without moving or resizing the slide. Escape closes the preview. Resizing the editor preserves the thumbnail setting.
+Slides, Motion and the chat timeline share [IndexRail](../../../workbench/contrib/indexRail/browser/indexRail.ts). In One slide view, **View > Slide thumbnails** toggles the sidebar. New editors use the last explicit choice saved on this device for the active profile. Resizing affects only the current editor.
+
+With no saved preference, an editor that opens at 1024 px or wider keeps the sidebar down to 640 px. An editor that starts compact expands at 1024 px and returns to compact at 1008 px. The sidebar scales from 147 to 192 px. Below 640 px, the editor starts compact even if the saved preference is to show thumbnails. Opening the sidebar at that width keeps it visible across resizes for the current editor.
+
+The page moves and scales in the same layout pass as the sidebar. **Fit the slide** centers the page in the remaining area with 24 px on each side when the sidebar is open and 48 px in compact mode. A height limit can leave the scale unchanged. Manual zoom below fit keeps its ratio to fit. Above fit, the page keeps its zoom and scroll position on each overflowing axis until the available space catches up.
+
+Rulers follow the slide edges and mark the selected objects' bounds. Compact navigation reserves another 24 px per side while rulers are visible. At manual zoom, the scales stay in the visible page area. Shape and text formatting tools use that same area and move above the selection when notes leave too little room below it.
+
+The bottom tools center in the same available area as the page. They move with the sidebar layout and stay 12 px above the editor bottom, including when speaker notes are open. Zooming, panning and hovering over compact thumbnails leave the tools in place.
+
+Speaker notes follow the bottom edge of the displayed slide as it moves and scales. The field normally matches the slide width. Text starts at the left edge and wraps at 780 px or sooner. On small slides, the field widens symmetrically to at least 240 px (520 px in short editors), leaving at least 12 px on each side of the stage when widening. The editor reserves 96 px for notes, or 72 px below 520 px of editor height. Long notes scroll within the available space so typing and reflow leave the page still.
+
+In compact mode, arrows change slides. Hovering over the marks opens a preview after 60 ms. Moving from an arrow onto the marks requires a 200 ms pause. Moving more than 3 px vertically restarts that pause. Leaving the preview starts a 100 ms grace period. Returning during the 200 ms closing animation reverses it from the current frame. The slide stays in place throughout.
+
+Click the marks or focus them and press Enter to open the preview immediately. Escape closes it and prevents another hover preview until the pointer leaves the marks.
 
 [SlidesWorkspace](../slides/browser/slidesWorkspace.ts) assembles the page navigator, layout picker, tools and [SlidesView](../slides/browser/slidesView.ts). It commits page order and speaker notes to the document. The view owns the grid, rulers, thumbnails, notes UI and zoom. `CanvasEditorWidget.usePageView` scopes rendering, selection and insertion to the current slide. Scrolling changes pages in fit mode or during a presentation and pans the canvas after manual zoom.
 

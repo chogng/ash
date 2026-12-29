@@ -34,9 +34,13 @@ export class CanvasViewport {
 		this.panY = 0;
 	}
 
+	public static fitScale(bounds: CanvasBounds, width: number, height: number, padding: CanvasPoint): number {
+		return Math.min((width - 2 * padding.x) / bounds.width, (height - 2 * padding.y) / bounds.height);
+	}
+
 	/** Centers content in the usable area; callers own the insets occupied by their editor controls. */
 	public fitBounds(bounds: CanvasBounds, width: number, height: number, padding: CanvasPoint, limits = { min: 0.2, max: 1 }): void {
-		this.scale = Math.max(limits.min, Math.min(limits.max, (width - 2 * padding.x) / bounds.width, (height - 2 * padding.y) / bounds.height));
+		this.scale = Math.max(limits.min, Math.min(limits.max, CanvasViewport.fitScale(bounds, width, height, padding)));
 		this.panX = width / 2 - (bounds.x + bounds.width / 2) * this.scale;
 		this.panY = height / 2 - (bounds.y + bounds.height / 2) * this.scale;
 	}

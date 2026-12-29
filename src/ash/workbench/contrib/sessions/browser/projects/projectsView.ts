@@ -2,6 +2,10 @@ import type { IObservable } from '../../../../../base/common/observable.js';
 import type { Project, ProjectAppearance, ProjectMaterial, ProjectScope, ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../../nls.js';
+import type { IPageWorkingSet } from '../../../../services/sessions/common/agentWindowService.js';
+
+export const projectThreadsId = 'workbench.sessions.auxiliaryBar.projectThreads';
+export const projectContextId = 'workbench.sessions.auxiliaryBar.projectContext';
 
 export type ProjectSortOrder = 'updated' | 'created' | 'name';
 
@@ -24,9 +28,17 @@ export interface ProjectsState {
 	readonly message: string | undefined;
 }
 
+/** Keep the editor and its dock on the same catalog item while its full record loads. */
+export function selectedProjectSummary(state: ProjectsState): ProjectSummary | undefined {
+	return state.selected ?? (state.loading && state.selectedId !== undefined
+		? state.projects.find(project => project.id === state.selectedId && !project.archived)
+		: undefined);
+}
+
 /** Projects navigation and view state for the current Agent Window mode. */
 export interface IProjectsViewService {
 	readonly state: IObservable<ProjectsState>;
+	readonly pageWorkingSet: IObservable<IPageWorkingSet>;
 	setSortOrder(sortOrder: ProjectSortOrder): void;
 	openProject(id: string): Promise<void>;
 	openConversationProject(id: string): void;

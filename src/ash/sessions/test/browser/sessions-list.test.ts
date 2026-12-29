@@ -5,7 +5,8 @@ import type { IAutomationService } from '../../../workbench/services/automation/
 import { IAutomationRunner } from '../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { mock } from 'node:test';
 import { SessionsListNotification } from '../../../workbench/contrib/sessions/browser/views/sessionsListNotification.js';
-import { SessionNotificationRenderer } from '../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
+import type { SessionListElementKind } from '../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
+import { SessionNotificationRenderer, SessionsTreeDelegate } from '../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
 import { SessionsListStateStorage } from '../../../workbench/contrib/sessions/browser/views/sessionsListStateStorage.js';
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { testSessionPanes } from './testSessionPanes.js';
@@ -110,6 +111,15 @@ const chatCatalogAccessibility: SessionsCatalogAccessibility = {
 	verbositySetting: AccessibilityVerbositySettingId.Chat,
 	hint: () => '',
 };
+
+test('the tree shares conversation layouts and isolates headers, branches, drafts and paging controls', () => {
+	const delegate = new SessionsTreeDelegate();
+	const template = (kind: SessionListElementKind) => delegate.getTemplateId({ id: kind, kind, data: { title: kind } });
+	const templates = ['section', 'group', 'project', 'session', 'thread', 'draft', 'showMore', 'status'] as const;
+	assert.equal(new Set(templates.map(template)).size, templates.length);
+	assert.equal(template('catalog'), template('session'));
+	assert.equal(template('reference'), template('thread'));
+});
 
 test('project menus and toolbar follow language changes without registering actions again', () => {
 	using context = new ContextKeyService();

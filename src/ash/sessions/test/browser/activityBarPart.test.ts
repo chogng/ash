@@ -89,8 +89,9 @@ test('Discussions is the only registered entry for Bots and Collab in the Agent 
 	}
 });
 
-test('the Agent Window has no standalone workflow commands', () => {
-	for (const id of ['sessions.open.workflows', 'sessions.newWorkflow', 'sessions.scheduleWorkflow']) {
+test('the Agent Window opens linked issues without a standalone Symphony or workflow entry', () => {
+	assert.equal(typeof CommandsRegistry.getCommand('sessions.open.symphonyIssue'), 'function');
+	for (const id of ['sessions.open.workflows', 'sessions.newWorkflow', 'sessions.scheduleWorkflow', 'sessions.open.symphony', 'sessions.symphony.sortProjects']) {
 		assert.equal(CommandsRegistry.getCommand(id), undefined, id);
 	}
 });
@@ -323,8 +324,8 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 		overrides: { 'sessions.newSession': false, 'sessions.customizeSidebar': false, 'sessions.open.projects': false, 'sessions.open.workflows': true },
 	}), StorageScope.PROFILE, StorageTarget.USER);
 	storage.store('sessions.sidebar.layout.code', JSON.stringify({
-		order: ['sessions.open.workflows', 'sessions.open.discussions'],
-		overrides: { 'sessions.open.workflows': true, 'sessions.open.discussions': true },
+		order: ['sessions.open.symphony', 'sessions.open.workflows', 'sessions.open.discussions'],
+		overrides: { 'sessions.open.symphony': true, 'sessions.open.workflows': true, 'sessions.open.discussions': true },
 	}), StorageScope.PROFILE, StorageTarget.USER);
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
 	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-activity-item')].map(button => button.textContent);
@@ -437,9 +438,9 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	contexts.setContext('sessions.activity.chatNavigationSelected', true);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
-	const keys = new Map(['chat', 'discussions', 'teams', 'projects', 'code', 'artifacts', 'symphony', 'customize'].map(id => [id, contexts.createKey<boolean>(`sessions.activity.${id}Selected`, id === 'chat')]));
+	const keys = new Map(['chat', 'discussions', 'teams', 'projects', 'code', 'artifacts', 'customize'].map(id => [id, contexts.createKey<boolean>(`sessions.activity.${id}Selected`, id === 'chat')]));
 	const select = (id: string): void => contexts.bufferChangeEvents(() => {
-		contexts.setContext('sessions.agentWindowMode', ['code', 'discussions', 'teams', 'symphony'].includes(id) ? 'code' : 'chat');
+		contexts.setContext('sessions.agentWindowMode', ['code', 'discussions', 'teams'].includes(id) ? 'code' : 'chat');
 		contexts.setContext('sessions.activity.chatNavigationSelected', id === 'chat');
 		for (const [candidate, key] of keys) { key.set(candidate === id); }
 	});
@@ -453,7 +454,7 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	services.registerInstance(IProjectsViewService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../../workbench/contrib/sessions/browser/projects/projectsView.js').IProjectsViewService);
 	resources.add(registry.register('sessions.open.customize', CommandsRegistry.getCommand('sessions.open.customize')!));
 	resources.add(registry.register('sessions.newSession', () => select(contexts.getValue('sessions.agentWindowMode') === 'code' ? 'code' : 'chat')));
-	for (const id of ['chat', 'discussions', 'teams', 'code', 'symphony']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }
+	for (const id of ['chat', 'discussions', 'teams', 'code']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }
 	for (const id of ['projects', 'artifacts']) {
 		resources.add(registry.register(`sessions.open.${id}`, CommandsRegistry.getCommand(`sessions.open.${id}`)!));
 	}

@@ -41,7 +41,8 @@
 	white-space: nowrap;
 }
 
-.ash-workbench-auxiliarybar .ash-pane-composite-title-part-actions {
+.ash-workbench-auxiliarybar
+	.ash-pane-composite-title-part-actions:not([hidden]) {
 	display: flex;
 	align-items: center;
 }

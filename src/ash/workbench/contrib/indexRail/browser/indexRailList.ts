@@ -19,6 +19,8 @@ export interface IndexRailItem {
 export interface IndexRailItemRenderer<T> {
 	/** Provide a wrapper containing the primary button for rows with additional actions. */
 	readonly element?: HTMLElement;
+	/** Align the collapsed mark with this part of the row when the overlay expands. */
+	readonly markAnchor?: Element;
 	update(item: T, index: number, previous: T | undefined): void;
 }
 
@@ -64,6 +66,7 @@ class Row<T> extends DisposableStore {
 			: { update: item => { button.textContent = options.getLabel(item); } };
 		this.element = this.renderer.element ?? button;
 		this.element.dataset.indexRailId = id;
+		this.renderer.markAnchor?.setAttribute('data-index-rail-anchor', '');
 		this.add(toDisposable(() => this.element.remove()));
 	}
 

@@ -58,6 +58,7 @@ interface ProjectMaterialPresentation extends ProjectMaterialRow {
 }
 
 interface ProjectMaterialsContent {
+	readonly heading?: string;
 	readonly rows: readonly ProjectMaterialPresentation[] | undefined;
 	readonly busy?: boolean;
 	readonly status?: { readonly text: string; readonly retry?: () => void; };
@@ -207,7 +208,7 @@ export class ProjectMaterials extends Disposable {
 		}
 	}
 
-	renderLocal(target: HTMLElement, project: Project, busy: boolean, isCurrent: ProjectMaterialsContent['isCurrent'], content: DisposableStore): HTMLElement {
+	renderLocal(target: HTMLElement, project: Project, busy: boolean, isCurrent: ProjectMaterialsContent['isCurrent'], content: DisposableStore, heading?: string): HTMLElement {
 		const localFiles = this.localFiles.value;
 		const previewKey = (resource: URI) => JSON.stringify([project.id, resource.toString()]);
 		const removeMaterials = async (ids: ReadonlySet<string>) => {
@@ -271,7 +272,7 @@ export class ProjectMaterials extends Disposable {
 			return { resource: URI.file(path), file };
 		}), 'file');
 		return this.render(target, `local:${project.id}`, {
-			busy, isCurrent,
+			heading, busy, isCurrent,
 			removeFiles: removeMaterials,
 			pickFiles: isWeb ? () => this.pickMaterials('file', resources => add(resources.map(resource => ({ resource })), 'file')) : async () => {
 				const files = await pickFiles({
@@ -329,7 +330,7 @@ export class ProjectMaterials extends Disposable {
 		const headingId = generateUuid();
 		const materials = h(document, 'section', { className: 'ash-projects-materials', attributes: { 'aria-labelledby': headingId } });
 		const heading = h(document, 'div', { className: 'ash-projects-section-heading' },
-			h(document, 'h2', { properties: { id: headingId } }, localize('projects.context', 'Context')));
+			h(document, 'h2', { properties: { id: headingId } }, model.heading ?? localize('projects.context', 'Context')));
 		const actions = h(document, 'div', { className: 'ash-projects-material-actions' });
 		heading.append(actions);
 		materials.append(heading);

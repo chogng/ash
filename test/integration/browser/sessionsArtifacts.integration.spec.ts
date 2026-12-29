@@ -1113,6 +1113,7 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 });
 
 test('Artifact tabs retain the canvas, switch title actions and close independently', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.setViewportSize({ width: 1840, height: 900 });
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	const tool = page.locator('.ash-tool-editor-workspace[data-editor-tool="artifacts"]');
 	const strip = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-region > .ash-editor-tab-strip-hosted');
@@ -5310,6 +5311,7 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 });
 
 test('Saved artifact title actions keep the same document across link, pin, rename, pop out and delete', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.setViewportSize({ width: 1840, height: 900 });
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 	const menu = header.getByRole('button', { name: 'Artifact menu' });
@@ -5356,7 +5358,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	const popup = await popupOpening;
 	await expect(page.getByRole('button', { name: 'Artifact is open in another window' })).toBeVisible();
 	const popupWorkspace = popup.locator('[data-artifact-mode="slides"]:visible');
-	await popup.setViewportSize({ width: 680, height: 740 });
+	await popup.setViewportSize({ width: 620, height: 740 });
 	const popupPages = popupWorkspace.locator('.ash-index-rail-marks:visible > span');
 	const popupCanvas = popupWorkspace.getByRole('region', { name: 'Design canvas', exact: true });
 	await popup.locator('.ash-artifact-popout-header').getByRole('button', { name: 'Add slide', exact: true }).click();
@@ -5906,7 +5908,13 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	await slides.getByRole('button', { name: 'Blank', exact: true }).click();
 	await header.getByRole('button', { name: 'Add slide', exact: true }).click();
 	await header.getByRole('button', { name: 'View', exact: true }).click();
-	await page.locator('.ash-slides-view-menu').getByText('Slide thumbnails', { exact: true }).click();
+	const thumbnails = page.getByRole('menuitemcheckbox', { name: 'Slide thumbnails' });
+	await expect(thumbnails).toHaveAttribute('aria-checked', 'false');
+	await thumbnails.click();
+	await expect(slides.getByRole('navigation', { name: 'Slide thumbnails' })).toBeVisible();
+	await header.getByRole('button', { name: 'View', exact: true }).click();
+	await expect(thumbnails).toHaveAttribute('aria-checked', 'true');
+	await thumbnails.click();
 	await expect(header.getByRole('combobox', { name: 'Pages', exact: true })).toHaveCount(0);
 	const slide = slides.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 	const selected = (await slide.getAttribute('data-shape-id'))!;

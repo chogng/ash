@@ -8,6 +8,7 @@ import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/c
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
@@ -47,7 +48,7 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		const pages = this.pages;
 		const tools = this.tools;
 		const menus = instantiation.get(IContextMenuService);
-		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, {
+		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, instantiation.get(IStorageService), {
 			menus, add: () => this.addSlide(), getActions: id => this.thumbnailActions(id),
 			canDrag: () => tools.enabled,
 			drop: (id, target, side, copy) => {
@@ -63,12 +64,14 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		this.objects = instantiation.createInstance(SlideObjectActions, this.editor, tools, pages);
 		this.editor.usePageView({
 			pages, importImage: () => tools.insertMedia('image'), scroll: wheel => this.view.scroll(wheel),
+			panMargin: this.view.panMargin, getFitPadding: (width, height) => this.view.getFitPadding(width, height),
 			reveal: id => { this.view.setGrid(false); pages.select(id); },
 		});
-		const overlay = this._register(instantiation.createInstance(SlideShapeSelectionOverlay, tools.context, this.editor));
+		const overlay = this._register(instantiation.createInstance(SlideShapeSelectionOverlay, tools.context, this.editor, this.view));
 		tools.bindPage(pages, entries => {
 			this.objects.updateSelection(entries);
 			overlay.update(entries);
+			this.view.updateRulers(entries);
 		});
 		this._register(pages.onDidChangePresentation(() => tools.context.renderCanvas()));
 		this.layoutPicker = this._register(new SlideLayoutPicker(tools.context, pages, (children, group) => {
