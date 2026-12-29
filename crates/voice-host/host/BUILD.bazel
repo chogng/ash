@@ -4,12 +4,6 @@ ash_rust_crate(
     name = "host",
     crate_name = "ash_audio_host",
     crate_features = ["host"],
-    extra_deps = [
-        "@crates//:cpal",
-        "@crates//:crossbeam-queue",
-        "@crates//:rubato",
-        "@crates//:sonora",
-    ],
 )
 
 ash_rust_binary(

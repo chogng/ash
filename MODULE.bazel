@@ -26,9 +26,9 @@ single_version_override(
     # preserves the exact zlib bytes already pinned by rules_rs.
     patches = [
         "//third_party/rules_rs:immutable_zlib_urls.patch",
-        "//third_party/rules_rs:nested_platform_features.patch",
         "//third_party/rules_rs:windows_gnullvm_exec_triples.patch",
         "//third_party/rules_rs:target_build_dependencies.patch",
+        "//third_party/rules_rs:reachable_platform_features.patch",
     ],
 )
 
@@ -202,6 +202,14 @@ crate.from_cargo(
     ],
 )
 use_repo(crate, "crates")
+
+# The audio binary is built with a non-default feature. Resolve its optional
+# dependencies and their transitive features through the Cargo manifest.
+crate.annotation(
+    crate = "ash-audio-host",
+    crate_features = ["host"],
+    repositories = ["crates"],
+)
 
 # Bazel links the same precompiled grammar C as Cargo. The binding build script
 # only validates/links prepared inputs, so Bazel supplies that link edge directly.

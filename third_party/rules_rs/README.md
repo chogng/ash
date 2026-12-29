@@ -14,16 +14,20 @@ compatibility patches:
   `bazel test //third_party/rules_rs:target-build-dependencies-test` and an actual
   Windows `bazel build //crates/mxc-sandbox:mxc-sandbox`.
 
-- `nested_platform_features.patch` preserves the dependency's platform set while
-  the resolver consumes a copy to track completed edges. Otherwise a Linux-only
-  consumer of a platform-independent optional dependency loses features enabled
-  by a nested feature in a later resolution round. zbus 6's `comms` feature
-  exposes this through missing zruntime broadcast, event and lock APIs. Remove
-  this patch when upstream keeps the platform predicate immutable. The regression
-  also verifies that these features do not leak into the unselected platform:
+- `reachable_platform_features.patch` tracks which packages the workspace uses
+  on each target. An optional crate in `Cargo.lock` contributes features only
+  after a dependency activates it, including when default features are disabled.
+  Otherwise the unused SQLx macros enable `sqlx-core/offline` and require
+  `Executor::describe` from a SQLite driver built without that feature.
+  The resolver tracks completed edges separately from their original target
+  predicates so later rounds can still enable nested features such as zbus 6's
+  `comms`. Remove the patch when upstream handles both cases. A binary that
+  selects a non-default workspace feature can expose it to the resolver with
+  `crate.annotation`, as the audio host does for `host`.
 
   ```bash
-  bazel test //third_party/rules_rs:nested-platform-features-test
+  bazel test //third_party/rules_rs:all
+  bazel build //crates/exec-server:ash-exec-server //crates/voice-host/host:ash-voice-host
   ```
 
 - `windows_gnullvm_exec_triples.patch`, which makes Windows Rust host tools use
