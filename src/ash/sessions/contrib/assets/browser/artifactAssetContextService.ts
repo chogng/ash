@@ -38,7 +38,7 @@ export interface IArtifactAssetContextService {
 }
 
 function unavailable(): Error {
-	return new Error(localize('sessions.assets.unavailableReference', 'The assets are unavailable. Check the pinned collection or select the assets again with @.'));
+	return new Error(localize('sessions.assets.unavailableReference', 'The assets are unavailable. Check the pinned folder or select the assets again with @.'));
 }
 
 function resolveMembership(snapshot: AssetLibrarySnapshot, references: readonly ArtifactAssetReference[]): Map<string, string[]> {

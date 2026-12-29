@@ -53,6 +53,8 @@ export const Menus = {
 	ArtifactCatalogToolbar: new MenuId('ArtifactCatalogToolbar'),
 	AssetCatalogToolbar: new MenuId('AssetCatalogToolbar'),
 	LibraryCatalogLayout: new MenuId('LibraryCatalogLayout'),
+	LibraryFolderToolbar: new MenuId('LibraryFolderToolbar'),
+	LibraryFolderContext: new MenuId('LibraryFolderContext'),
 	AssetCardToolbar: new MenuId('AssetCardToolbar'),
 	AssetCardContext: new MenuId('AssetCardContext'),
 	ArtifactCardToolbar: new MenuId('ArtifactCardToolbar'),

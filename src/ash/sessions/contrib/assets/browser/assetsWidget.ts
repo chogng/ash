@@ -5,6 +5,7 @@ import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import type { IAction } from '../../../../base/common/actions.js';
+import { Iterable } from '../../../../base/common/iterator.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
@@ -17,22 +18,27 @@ import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaul
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
-import { createLibraryMenuButton, LibraryItemWidget, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
-import { AssetCollectionToolbar } from './assetCollectionToolbar.js';
+import { emptyFolderLabel } from '../../library/browser/libraryFolders.js';
+import { createLibraryMenuButton, createLibraryMessage, LibraryItem, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
+import { AssetFolderToolbar } from './assetFolderToolbar.js';
 import { openLibraryAsset } from './assetEditor.js';
 import { renderAssetForm } from './assetForm.js';
-import { IAssetLibraryService, matchesAssetQuery, type AssetCollection, type SavedAsset } from './assetLibraryService.js';
+import { IAssetLibraryService, matchesAssetQuery, type ArtifactAsset, type AssetFolder, type SavedAsset } from './assetLibraryService.js';
 import { bindAssetActions } from './assetsActions.js';
 import { assetFilterId, createAssetFilterActions, type AssetFilter } from './assetsViewActions.js';
 import './media/assetsWidget.css';
 
-/** Library Assets section widget: search, filter, import, edit, preview and organize collections. */
+function assetIcon(asset: SavedAsset) {
+	return asset.kind === 'file' ? Lxicon.file : asset.kind === 'image' ? Lxicon.image : Lxicon.fileText;
+}
+
+/** Library Assets section widget: search, filter, import, edit, preview and organize folders. */
 export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	static readonly id = 'assets';
 	static get title(): string { return localize('sessions.assets.title', 'Assets'); }
 
 	private readonly tiles = this._register(new DisposableStore());
-	private readonly cards = new Map<string, LibraryItemWidget>();
+	private readonly cards = new Map<string, LibraryItem>();
 	private readonly editing = this._register(new DisposableStore());
 	private returnToAsset: string | undefined;
 	private pendingFocus: string | undefined;
@@ -40,7 +46,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	private readonly tools: HTMLElement;
 	private readonly importActions: HTMLElement;
 	private readonly toolbar: LibraryToolbar;
-	private readonly collections: AssetCollectionToolbar;
+	private readonly folderTools: AssetFolderToolbar;
 	private readonly search: SessionsSearchBox;
 	private readonly selectAll: Checkbox;
 	private readonly grid: HTMLElement;
@@ -54,7 +60,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	private revision = 0;
 
 	constructor(
-		{ scope, search, actions, content, panelId, layout }: ILibrarySectionHost,
+		{ scope, search, actions, content, panelId, layout, createItems }: ILibrarySectionHost,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IAssetLibraryService private readonly library: IAssetLibraryService,
@@ -79,35 +85,34 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		this.importActions = h(doc, 'div', { className: 'ash-asset-actions' });
 		this.tools.append(this.importActions);
 
-		this.collections = this._register(instantiation.createInstance(AssetCollectionToolbar, content));
-		this._register(this.collections.onDidChangeSelecting(selecting => {
-			content.classList.toggle('selecting', selecting);
+		this.grid = createItems();
+		this.grid.classList.add('ash-asset-grid');
+		let updated = Promise.resolve();
+		this.folderTools = this._register(instantiation.createInstance(AssetFolderToolbar, content, () => updated, () => this.search.focus()));
+		this._register(this.folderTools.onDidChangeSelecting(selecting => {
+			this.grid.classList.toggle('selecting', selecting);
 			this.importActions.hidden = selecting;
 		}));
-		this._register(this.collections.onDidChange(({ keepFilters, focusFolderId }) => {
+		this._register(this.folderTools.onDidChange(keepFilters => {
 			if (keepFilters) this.render();
 			else this.resetFilters();
-			if (focusFolderId) {
-				this.grid.querySelector<HTMLElement>(`[data-collection="${CSS.escape(focusFolderId)}"]`)?.focus();
-			}
 		}));
 
 		const bar = h(doc, 'div', { className: 'ash-assets-bar' });
 		this.form = h(doc, 'div', { className: 'ash-asset-form' });
 		this.form.hidden = true;
-		this.grid = h(doc, 'div', { className: 'ash-asset-grid ash-library-grid' });
 		content.append(bar, this.form, this.grid);
 
 		this.selectAll = this._register(new Checkbox(bar, {
 			...defaultCheckboxStyles, label: localize('sessions.assets.selectAll', 'Select all results'),
 			onChange: checked => {
-				this.collections.setSelected(this.matches, checked);
+				this.folderTools.setSelected(this.matches, checked);
 				this.render();
 			},
 		}));
 		this.selectAll.element.hidden = true;
 		this.bindImportAndDrop(bar, scope);
-		this._register(library.onDidChange(() => { if (this.visible) void this.refresh(); }));
+		this._register(library.onDidChange(() => { if (this.visible) updated = this.refresh(); }));
 	}
 
 	setVisible(visible: boolean): void {
@@ -132,7 +137,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	}
 
 	getAccessibilityHelp(): string {
-		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open an image in a preview tab. Use Left and Right Arrow to browse matching images and Escape to close the current preview. Press Shift+F10 on an image card to rename it. Open other cards to edit text or save a copy of a file. Choose Grid view or List view. Hover or focus an asset to select its checkbox, or press Shift+F10 for pin and removal actions. Select multiple assets to add them to a collection. Open a folder to browse a collection. An asset can belong to several collections. Removing it from the last one returns it to the Assets tab alongside the folders.');
+		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open an image in a preview tab. Use Left and Right Arrow to browse matching images and Escape to close the current preview. Press Shift+F10 on an image card to rename it. Open other cards to edit text or save a copy of a file. Choose Grid view or List view. Hover or focus an asset to select its checkbox, or press Shift+F10 for pin and removal actions. Select multiple assets to add them to a folder. An asset can belong to several folders. Use More actions to rename or delete a folder. Removing it from the last one returns it to the Assets tab alongside the folders.');
 	}
 
 	getAccessibleContent(): string {
@@ -144,9 +149,11 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		try {
 			const snapshot = await this.library.snapshot();
 			if (this.isDisposed || revision !== this.revision) return;
+			const restoreFocus = this.folderTools.navigation.rememberFocus();
 			this.assets = snapshot.assets;
-			this.collections.update(snapshot);
+			this.folderTools.update(snapshot);
 			this.render();
+			restoreFocus();
 			const pending = this.pendingFocus;
 			this.pendingFocus = undefined;
 			if (pending && this.search.hasFocus()) this.cards.get(pending)?.focus();
@@ -176,7 +183,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			tooltip: '', enabled: true, run: () => files.click(),
 		};
 		this.addMenu = this._register(new DropdownMenu(trigger.element,
-			() => this.collections.current ? [importFiles] : [importFiles, this.collections.createAction()], {
+			() => this.folderTools.current ? [importFiles] : [importFiles, this.folderTools.navigation.createAction()], {
 			showContextMenu: delegate => this.menus.showContextMenu({
 				...delegate, anchorAlignment: AnchorAlignment.Right, gap: 6,
 			}),
@@ -185,7 +192,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			void this.importFiles(Array.from(files.files ?? []));
 			files.value = '';
 		}));
-		const folderAt = (node: EventTarget | null) => isElement(node) ? node.closest<HTMLElement>('.ash-asset-folder') : null;
+		const folderAt = (node: EventTarget | null) => isElement(node) ? node.closest<HTMLElement>('[data-library-folder]') : null;
 		this._register(addDisposableListener(target, 'dragover', event => {
 			if (!this.visible || !event.dataTransfer) return;
 			const folder = folderAt(event.target);
@@ -205,7 +212,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			const folder = folderAt(event.target);
 			folder?.classList.remove('accept-drop');
 			this.results.classList.remove('accept-drop');
-			const id = folder?.dataset.collection;
+			const id = folder?.dataset.libraryFolder;
 			if (this.dragged && id) {
 				stopEvent(event);
 				void this.library.changeMembers(id, this.dragged, true).catch(error => this.notifications.error(String(error)));
@@ -231,17 +238,18 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		}));
 	}
 
-	private async importFiles(files: File[], collectionId = this.collections.current?.id): Promise<void> {
+	private async importFiles(files: File[], folderId = this.folderTools.current?.id): Promise<void> {
 		for (const file of files) {
-			try { await this.library.addFile(file, collectionId); }
+			try { await this.library.addFile(file, folderId); }
 			catch (error) { this.notifications.error(String(error)); }
 		}
 		if (!this.isDisposed) this.resetFilters();
 	}
 
-	private createImageElement(asset: Extract<SavedAsset, { kind: 'image'; }>, scope: DisposableStore): HTMLImageElement {
+	private createPreview(asset: ArtifactAsset): HTMLElement {
+		if (asset.kind === 'text') return h(this.results.ownerDocument, 'span', { className: 'ash-asset-preview' }, asset.text);
 		const { url, registration } = createObjectUrl(getWindow(this.results), asset.blob);
-		scope.add(registration);
+		this.tiles.add(registration);
 		return h(this.results.ownerDocument, 'img', { properties: { loading: 'lazy', alt: '', draggable: false, src: url.href } });
 	}
 
@@ -291,13 +299,13 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			if (trigger.isConnected) trigger.focus();
 			else this.search.focus();
 		};
-		const text = this.instantiation.invokeFunction(renderAssetForm, this.editing, this.form, undefined, close, initial, this.collections.current?.id);
+		const text = this.instantiation.invokeFunction(renderAssetForm, this.editing, this.form, undefined, close, initial, this.folderTools.current?.id);
 		text.focus();
 		this.form.scrollIntoView({ block: 'nearest' });
 	}
 
 	private updateSelectAll(): void {
-		const count = this.matches.filter(id => this.collections.selected.has(id)).length;
+		const count = this.matches.filter(id => this.folderTools.selected.has(id)).length;
 		this.selectAll.element.hidden = this.matches.length < 2;
 		this.selectAll.checked = count > 0 && count === this.matches.length;
 		this.selectAll.input.indeterminate = count > 0 && count < this.matches.length;
@@ -308,7 +316,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		const doc = this.results.ownerDocument;
 		const query = this.search.value.trim().toLocaleLowerCase();
 		const filtered = this.assets.filter(asset => (this.filter === 'all' || asset.kind === this.filter) && matchesAssetQuery(asset, query));
-		const matches = filtered.filter(asset => this.collections.contains(asset.id));
+		const matches = filtered.filter(asset => this.folderTools.contains(asset.id));
 		const active = doc.activeElement;
 		const focusedId = this.grid.contains(active) ? active?.closest<HTMLElement>('[data-asset-id]')?.dataset.assetId : undefined;
 		const part = focusedId ? this.cards.get(focusedId)?.focusedPart : undefined;
@@ -319,63 +327,69 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		this.grid.replaceChildren();
 		this.matches = matches.map(asset => asset.id);
 		this.updateSelectAll();
-		const folders = this.collections.folders;
+		const folders = this.folderTools.folders;
 		if (folders.length) {
 			// A match inside a folder keeps the filter active when the folder opens.
 			const ids = query || this.filter !== 'all' ? new Set(filtered.map(asset => asset.id)) : undefined;
 			for (const folder of folders) {
 				if (!ids || (this.filter === 'all' && folder.name.toLocaleLowerCase().includes(query))) {
-					this.renderFolder(folder, false);
+					this.renderFolder(folder, this.assets, false);
 				} else if (Array.from(folder.assetIds).some(id => ids.has(id))) {
-					this.renderFolder(folder, true);
+					this.renderFolder(folder, filtered, true);
 				}
 			}
 		}
 		for (const asset of matches) this.renderAsset(asset, matches);
 		if (focusedId && this.form.hidden) {
 			const card = this.cards.get(focusedId);
-			if (card && part) card.focus(part);
-			else if (card) card.element.querySelector('input')?.focus();
+			if (card) card.focus(part);
 			else if (this.matches.length) this.cards.get(this.matches[Math.min(index, this.matches.length - 1)])?.focus();
 			else this.search.focus();
 		}
 		if (!this.grid.childElementCount) {
 			const empty = query || this.filter !== 'all' ? localize('sessions.assets.noResults', 'No matching assets.')
-				: this.collections.selecting ? localize('sessions.assets.noMore', 'All assets are in this collection.')
-					: !this.collections.isAtRoot ? localize('sessions.assets.noMembers', 'No assets here yet.')
+				: this.folderTools.selecting ? localize('sessions.assets.noMore', 'All assets are in this folder.')
+					: !this.folderTools.isAtRoot ? emptyFolderLabel
 						: localize('sessions.assets.empty', 'Drop files here, paste text or save a selection from a chat.');
-			this.grid.append(h(doc, 'p', { className: 'ash-assets-empty', attributes: { role: 'status' } }, empty));
+			this.grid.append(createLibraryMessage(doc, empty));
 		}
 	}
 
-	private renderFolder(folder: AssetCollection, keepFilters: boolean): void {
-		const { button, illustration } = this.tiles.add(this.instantiation.createInstance(LibraryItemWidget, this.grid, {
-			title: folder.name,
-			detail: localize('sessions.assets.groupDetail', 'Collection · {0}', folder.assetIds.size),
-			onOpen: () => this.collections.openFolder(folder.id, keepFilters),
-		}));
-		button.classList.add('ash-asset-folder');
-		button.dataset.collection = folder.id;
-		appendIcon(Lxicon.folder, illustration);
+	private renderFolder(folder: AssetFolder, assets: readonly SavedAsset[], keepFilters: boolean): void {
+		const detail = localize('sessions.assets.groupDetail', 'Folder · {0}', folder.assetIds.size);
+		const item = this.tiles.add(this.folderTools.navigation.createItem(this.grid, folder, detail, keepFilters));
+		const members = Iterable.filter(assets, asset => folder.assetIds.has(asset.id));
+		item.createFolderCover(members, ({ fallback, preview }, member) => {
+			appendIcon(assetIcon(member), fallback);
+			if (member.kind !== 'file') preview.append(this.createPreview(member));
+		});
 	}
 
 	private renderAsset(asset: SavedAsset, matches: readonly SavedAsset[]): void {
-		const group = this.collections.current;
+		const group = this.folderTools.current;
 		const source = asset.origin?.title || (asset.kind === 'image' ? asset.width + ' × ' + asset.height
 			: asset.kind === 'file' ? ByteSize.formatSize(asset.blob.size) : localize('sessions.assets.text', 'Text'));
-		const card = this.tiles.add(this.instantiation.createInstance(LibraryItemWidget, this.grid, {
+		const card = this.tiles.add(this.instantiation.createInstance(LibraryItem, this.grid, {
 			title: asset.title, ariaLabel: asset.kind === 'image' ? localize('media.image.previewNamed', 'Preview {0}', asset.title)
 				: localize('sessions.assets.edit', 'Edit {0}', asset.title),
 			detail: asset.pinned ? localize('sessions.assets.pinnedDetail', 'Pinned · {0}', source) : source,
+			icon: assetIcon(asset),
+			selection: {
+				ariaLabel: localize('sessions.assets.select', 'Select {0}', asset.title),
+				checked: this.folderTools.selected.has(asset.id),
+				isSelecting: () => this.folderTools.selecting,
+				onChange: checked => {
+					this.folderTools.setSelected([asset.id], checked);
+					this.updateSelectAll();
+				},
+			},
 			onOpen: () => {
-				if (this.collections.selecting) { checkbox.input.click(); return; }
 				this.returnToAsset = asset.id;
 				const imageIds = asset.kind === 'image' ? matches.filter(item => item.kind === 'image').map(item => item.id) : [];
 				void this.instantiation.invokeFunction(openLibraryAsset, asset, imageIds).catch(error => this.notifications.error(String(error)));
 			},
 			menu: {
 				toolbar: Menus.AssetCardToolbar,
-				isAvailable: () => !this.collections.selecting,
 				bind: (_, context) => bindAssetActions(context, {
 					...(asset.kind === 'image' ? { rename: () => this.renameImage(asset) } : {}),
 					[asset.pinned ? 'unpin' : 'pin']: () => this.library.update({ ...asset, pinned: !asset.pinned }),
@@ -385,32 +399,19 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			},
 		} satisfies LibraryItemOptions));
 		this.cards.set(asset.id, card);
-		const { element, button, illustration } = card;
+		const { element, button } = card;
 		element.classList.add('ash-asset-card', asset.kind);
 		element.dataset.assetId = asset.id;
 		button.classList.add('ash-asset-open');
-		appendIcon(asset.kind === 'file' ? Lxicon.file : asset.kind === 'image' ? Lxicon.image : Lxicon.fileText, illustration);
 		if (asset.kind !== 'file') {
 			const cover = card.createCover(asset.kind === 'image' ? 'frame' : 'page');
-			cover.append(asset.kind === 'image' ? this.createImageElement(asset, this.tiles)
-				: h(element.ownerDocument, 'span', { className: 'ash-asset-preview' }, asset.text));
+			cover.append(this.createPreview(asset));
 		}
-		const checkbox = this.tiles.add(new Checkbox(element, {
-			...defaultCheckboxStyles, ariaLabel: localize('sessions.assets.select', 'Select {0}', asset.title),
-			checked: this.collections.selected.has(asset.id),
-			onChange: checked => {
-				this.collections.setSelected([asset.id], checked);
-				this.updateSelectAll();
-				element.classList.toggle('selected', checked);
-			},
-		}));
-		button.after(checkbox.element);
-		element.classList.toggle('selected', checkbox.checked);
-		if (this.collections.folders.length) {
+		if (this.folderTools.folders.length) {
 			button.draggable = true;
 			this.tiles.add(addDisposableListener(button, 'dragstart', event => {
 				if (!event.dataTransfer) return;
-				this.dragged = this.collections.selected.has(asset.id) ? [...this.collections.selected] : [asset.id];
+				this.dragged = this.folderTools.selected.has(asset.id) ? [...this.folderTools.selected] : [asset.id];
 				event.dataTransfer.effectAllowed = 'move';
 				event.dataTransfer.setData('application/x-ash-asset', asset.id);
 			}));

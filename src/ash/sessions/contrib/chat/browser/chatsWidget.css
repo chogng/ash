@@ -1,44 +1,8 @@
-.ash-library-chats .ash-project-recent {
-	--ash-toolbar-actionSize: var(--ash-sessions-compact-action-size);
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	grid-template-rows: var(--ash-toolbar-actionSize) var(--ash-spacing-size200);
-	align-content: center;
-	column-gap: var(--ash-spacing-size120);
-	box-sizing: border-box;
-	height: 66px;
-	padding-inline: var(--ash-spacing-size80);
-}
-
-.ash-library-chats .ash-project-recent-heading {
-	grid-column: 1;
-	height: var(--ash-toolbar-actionSize);
-}
-
-.ash-library-chats
-	.ash-project-recent:has(time[hidden])
-	.ash-project-recent-heading {
-	grid-row: 1 / span 2;
-}
-
-.ash-library-chats .ash-toolbar {
-	--ash-toolbar-iconForeground: var(--ash-description-foreground);
-}
-
-.ash-library-chats .ash-project-recent time {
-	grid-column: 1;
-	font-size: var(--ash-fontSize-label1);
-	line-height: var(--ash-spacing-size200);
-}
-
 .ash-chat-artifact-thumbnail {
 	position: relative;
-	grid-column: 2;
-	grid-row: 1 / span 2;
 	display: grid;
 	place-items: center;
 	width: 102px;
-	align-self: center;
 	height: 54px;
 	overflow: hidden;
 	box-sizing: border-box;
@@ -46,7 +10,6 @@
 	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
 	background: var(--ash-list-hoverBackground);
 	container-type: inline-size;
-	pointer-events: none;
 }
 
 .ash-chat-artifact-preview:not(:empty) {
@@ -66,10 +29,4 @@
 .ash-library.compact .ash-chat-artifact-thumbnail {
 	width: 72px;
 	height: 40px;
-}
-
-.ash-chats-empty {
-	margin: 0;
-	color: var(--ash-description-foreground);
-	line-height: 1.5;
 }

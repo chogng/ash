@@ -13,7 +13,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { encodeImageBlobAsPng } from '../../../../workbench/contrib/mediaPreview/browser/imageEncoder.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { artifactAssetSnapshot, IAssetLibraryService, matchesAssetQuery, unfiledAssetIds, type ArtifactAsset, type AssetCollection } from './assetLibraryService.js';
+import { artifactAssetSnapshot, IAssetLibraryService, matchesAssetQuery, unfiledAssetIds, type ArtifactAsset, type AssetFolder } from './assetLibraryService.js';
 import './media/assetPickerWidget.css';
 
 const dragType = 'application/x-ash-library-asset';
@@ -46,7 +46,7 @@ export class AssetPickerWidget extends Disposable {
 	private readonly search: SessionsSearchBox;
 	private readonly filters: SegmentedControl<PickerAssetFilter>;
 	private readonly grid: HTMLElement;
-	private groups: readonly AssetCollection[] = [];
+	private groups: readonly AssetFolder[] = [];
 	private assets: ArtifactAsset[] = [];
 	private unassigned = new Set<string>();
 	private scope = allScope;
@@ -78,9 +78,9 @@ export class AssetPickerWidget extends Disposable {
 		const body = h(doc, 'div', { className: 'ash-asset-picker-body' });
 		const switcherRow = h(doc, 'div', { className: 'ash-assets-switcher' });
 		this.switcher = this._register(new SelectBox(switcherRow, {
-			ariaLabel: localize('sessions.assets.chooseCollection', 'Choose collection'), options: [], compactIndicator: true,
+			ariaLabel: localize('sessions.assets.chooseCollection', 'Choose folder'), options: [], compactIndicator: true,
 		}));
-		this._register(this.switcher.onDidSelect(({ value }) => this.chooseCollection(value)));
+		this._register(this.switcher.onDidSelect(({ value }) => this.chooseFolder(value)));
 		this.pinTools = h(doc, 'div', { className: 'ash-assets-collection-tools' });
 		switcherRow.append(this.pinTools);
 		this.pinStatus = h(doc, 'div', { className: 'ash-assets-pin-status', attributes: { role: 'status' } });
@@ -155,7 +155,7 @@ export class AssetPickerWidget extends Disposable {
 			const followPin = !!documentId && (restore || documentId !== this.documentId || (!!this.pinned && previousPin !== this.pinned));
 			this.documentId = documentId;
 			if (followPin) this.scope = this.pinned ?? allScope;
-			if (this.scope !== allScope && this.scope !== unfiledScope && !this.currentCollection) {
+			if (this.scope !== allScope && this.scope !== unfiledScope && !this.currentFolder) {
 				this.scope = allScope;
 			}
 			this.unassigned = unfiledAssetIds(snapshot);
@@ -173,11 +173,11 @@ export class AssetPickerWidget extends Disposable {
 		}
 	}
 
-	private get currentCollection(): AssetCollection | undefined {
+	private get currentFolder(): AssetFolder | undefined {
 		return this.groups.find(group => group.id === this.scope);
 	}
 
-	private chooseCollection(id: string): void {
+	private chooseFolder(id: string): void {
 		this.scope = id;
 		this.switcher.value = id;
 		this.renderPinControls();
@@ -197,7 +197,7 @@ export class AssetPickerWidget extends Disposable {
 
 	private containsAsset(id: string): boolean {
 		if (this.scope === unfiledScope) return this.unassigned.has(id);
-		const current = this.currentCollection;
+		const current = this.currentFolder;
 		return current ? current.assetIds.has(id) : true;
 	}
 
@@ -207,7 +207,7 @@ export class AssetPickerWidget extends Disposable {
 		this.pinStatus.replaceChildren();
 		const documentId = this.documentId;
 		if (!documentId) return;
-		const current = this.currentCollection;
+		const current = this.currentFolder;
 		const pinned = this.groups.find(group => group.id === this.pinned);
 		if (current) {
 			const active = pinned === current;
@@ -229,7 +229,7 @@ export class AssetPickerWidget extends Disposable {
 			this.pinActions.add(new Button(this.pinStatus, {
 				...defaultButtonStyles, icon: Lxicon.arrowLeft, presentation: 'quiet', size: 'small',
 				label: localize('sessions.assets.returnToPin', 'Return to {0}', pinned.name),
-				onClick: () => { this.chooseCollection(pinned.id); this.switcher.focus(); },
+				onClick: () => { this.chooseFolder(pinned.id); this.switcher.focus(); },
 			}));
 		}
 	}

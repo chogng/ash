@@ -39,16 +39,26 @@ export function chatArtifactPreviews(catalog: ArtifactCatalog, storage: IStorage
 			});
 			return toDisposable(() => { saved.dispose(); draft.dispose(); });
 		}, () => getActiveArtifactBinding(storage, sessionId, threadId));
-		return autorunWithStore((reader, store) => {
+		// Metadata can arrive after the preview. Only change the thumbnail when its source changes.
+		let current: { resource: string; kind: ArtifactCard['kind']; card?: ArtifactCard; } | undefined;
+		const selected = derived(reader => {
 			const binding = active.read(reader);
 			// Published files can have a source thread without an editor binding.
 			const resource = binding?.resource ?? published.read(reader)
 				.filter(file => file.source.threadId === threadId && cards.read(reader).has(file.resource.toString()))
 				.sort((a, b) => b.createdAt - a.createdAt)[0]?.resource;
-			if (!resource) return;
-			const card = cards.read(reader).get(resource.toString());
+			const id = resource?.toString();
+			const card = id ? cards.read(reader).get(id) : undefined;
 			const kind = binding?.kind ?? card?.kind;
-			if (!kind) return;
+			if (!id || !kind) return current = undefined;
+			if (current?.resource === id && current.kind === kind && current.card?.createPreview === card?.createPreview
+				&& current.card?.previewVersion === card?.previewVersion) return current;
+			return current = { resource: id, kind, card };
+		});
+		return autorunWithStore((reader, store) => {
+			const entry = selected.read(reader);
+			if (!entry) return;
+			const { kind, card } = entry;
 			const thumbnail = h(item.ownerDocument, 'span', {
 				className: 'ash-chat-artifact-thumbnail ash-artifact-type', attributes: { 'aria-hidden': 'true', 'data-artifact-kind': kind },
 			});

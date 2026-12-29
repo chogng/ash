@@ -1,5 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
 import { suite, test } from 'mocha';
+import { expectLibraryItem } from '../../../../../../../test/automation/library.js';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
 import { chatCreationKinds } from '../../../../../workbench/services/sessions/common/session.js';
@@ -183,16 +184,20 @@ suite('Artifacts catalog', () => {
 		await expect(toolbar).toHaveCSS('opacity', '0');
 		await expect(sheet).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(sheet).toHaveCSS('padding', '0px');
+		await sheet.focus();
+		await page.keyboard.press('Tab');
+		await expect(more).toBeFocused();
+		await expect(toolbar).toHaveCSS('opacity', '1');
+		await expect(more).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+		await home.getByRole('button', { name: 'Grid view', exact: true }).focus();
+		await expect(toolbar).toHaveCSS('opacity', '0');
 		await sheet.hover();
 		await expect(sheet).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(toolbar).toHaveCSS('opacity', '1');
 		await expect(more).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 		await expect(more).toHaveCSS('border-top', '1px solid rgb(212, 212, 212)');
-		const cover = (await sheet.locator('.ash-library-illustration').boundingBox())!;
-		const button = (await more.boundingBox())!;
-		expect([button.width, button.height]).toEqual([28, 28]);
-		expect(button.y - cover.y).toBeCloseTo(16);
-		expect(cover.x + cover.width - button.x - button.width).toBeCloseTo(16);
+		const illustration = sheet.locator('.ash-library-illustration');
+		await expectLibraryItem(sheet, more, 'grid');
 		await more.click();
 		const menu = page.locator('.ash-library-card-menu');
 		await expect(menu).toHaveCSS('min-width', '180px');
@@ -216,8 +221,15 @@ suite('Artifacts catalog', () => {
 		await page.keyboard.press('Escape');
 		await expect(more).toBeFocused();
 		await home.getByRole('button', { name: 'List view', exact: true }).click();
-		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		await sheet.hover();
+		await expectLibraryItem(sheet, more, 'list');
+		expect(await illustration.boundingBox()).toMatchObject({ width: 32, height: 32 });
+		await expect(illustration.locator(':scope > .ash-icon')).toHaveCSS('font-size', '20px');
+		await expect(toolbar).toHaveCSS('opacity', '1');
+		await expect(more).toHaveCSS('border-width', '0px');
+		await expect(more).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await page.screenshot({ path: info.outputPath('artifacts-list-hover.png') });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		await more.click();
 		await menu.getByRole('menuitem', { name: 'Move to' }).press('ArrowRight');
 		await expect(search).toBeFocused();
@@ -233,6 +245,7 @@ suite('Artifacts catalog', () => {
 		const copy = home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Copy of Sheets example' });
 		await expect(copy).toBeVisible();
 		await home.getByRole('button', { name: 'Grid view', exact: true }).click();
+		await expect(more).toHaveCSS('border-width', '1px');
 		await expect(copy).toContainText('Mina');
 		await page.evaluate(() => window.ashSessionsIntegration.setArtifactSheetCell(1, 1, 'Rui'));
 		await expect(home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Rui' })).toHaveCount(1);
@@ -478,7 +491,7 @@ suite('Artifacts catalog', () => {
 		await grid.click();
 		await expect(grid).toHaveAttribute('aria-pressed', 'true');
 		await expect(list).toHaveAttribute('aria-pressed', 'false');
-		await expect(cards.nth(1)).toHaveCSS('flex-direction', 'column');
+		await expect(cards.nth(1).locator('.ash-library-illustration')).toHaveCSS('aspect-ratio', '16 / 9');
 		await expect(cards.first().locator('.ash-artifacts-document')).toBeVisible();
 
 		await sort.click();

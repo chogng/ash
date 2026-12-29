@@ -19,7 +19,7 @@ export function renderAssetForm(
 	asset: Exclude<SavedAsset, { kind: 'image'; }> | undefined,
 	close: (saved: boolean) => void,
 	initial = '',
-	collectionId?: string,
+	folderId?: string,
 ): { focus(): void; } {
 	const doc = form.ownerDocument;
 	const library = accessor.get(IAssetLibraryService);
@@ -60,7 +60,7 @@ export function renderAssetForm(
 			save.busy = true;
 			cancel.enabled = false;
 			try {
-				if (!asset) await library.addText(content, nextTitle, undefined, collectionId);
+				if (!asset) await library.addText(content, nextTitle, undefined, folderId);
 				else await library.update(asset.kind === 'text' ? { ...asset, title: nextTitle, text: content } : { ...asset, title: nextTitle });
 				if (!scope.isDisposed) close(true);
 			} catch (error) {

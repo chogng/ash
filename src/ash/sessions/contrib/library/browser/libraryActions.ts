@@ -19,6 +19,7 @@ export const libraryLayoutCommands = {
 };
 
 export type LibraryToolbarContext = Record<LibraryLayout | 'filter', () => void>;
+export type LibraryFolderActions = Record<'rename' | 'delete', () => Promise<void>>;
 
 function registerToolbarCommand(id: string, key: keyof LibraryToolbarContext): void {
 	CommandsRegistry.register(id, (_accessor, target) => {
@@ -28,6 +29,17 @@ function registerToolbarCommand(id: string, key: keyof LibraryToolbarContext): v
 }
 
 export function registerLibraryActions(): void {
+	registerLibraryItemMenu(Menus.LibraryFolderToolbar, Menus.LibraryFolderContext);
+	const folderCommands = {
+		rename: { id: 'sessions.library.renameFolder', title: localize2('sessions.library.renameFolder', 'Rename folder…'), icon: Lxicon.edit },
+		delete: { id: 'sessions.library.deleteFolder', title: localize2('sessions.library.deleteFolder', 'Delete folder…'), icon: Lxicon.trash },
+	};
+	for (const key of ['rename', 'delete'] as const) {
+		const command = folderCommands[key];
+		CommandsRegistry.register(command.id, (_accessor, target) => (target as LibraryFolderActions | undefined)?.[key]?.());
+		MenusRegistry.appendMenuItem(Menus.LibraryFolderContext, { command, group: key === 'rename' ? '1_edit' : '2_delete', order: 1 });
+	}
+
 	CommandsRegistry.register(showLibraryCommand, (accessor, source) => {
 		const options = entryOpenOptions(source);
 		const activate = librarySectionRegistry.all.map(section => section.prepareOpen?.(accessor, options));

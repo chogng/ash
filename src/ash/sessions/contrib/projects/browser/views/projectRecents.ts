@@ -3,6 +3,7 @@ import { addDisposableListener, getWindow, h } from '../../../../../base/browser
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import type { ToolBarPresentation } from '../../../../../base/browser/ui/toolbar/toolbar.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { cancelOnDispose, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { formatTimeAgo } from '../../../../../base/common/date.js';
@@ -33,10 +34,15 @@ import { sessionListProjectActions } from '../../../../../workbench/contrib/sess
 import { IProjectDialogService } from '../projectDialogService.js';
 import './recentChats.css';
 
-interface RecentChatsOptions {
-	readonly showStatusIcon: boolean;
-	readonly preview?: (item: HTMLElement, row: SessionsCatalogRow) => IDisposable;
+interface RecentChatRow {
+	readonly element: HTMLElement;
+	readonly button: HTMLButtonElement;
+	readonly heading: HTMLElement;
+	readonly toolbarPresentation?: ToolBarPresentation;
+	update(row: SessionsCatalogRow): void;
 }
+
+export type RecentChatRenderer = (initial: SessionsCatalogRow, time: HTMLTimeElement, onOpen: () => void, store: DisposableStore) => RecentChatRow;
 
 interface RecentItem extends IDisposable {
 	readonly element: HTMLElement;
@@ -58,7 +64,25 @@ export class ProjectRecents extends Disposable {
 		parent.append(section);
 		const items = h(document, 'div');
 		section.append(items);
-		const list = this._register(instantiation.createInstance(RecentChats, items, { showStatusIcon: true }));
+		const render: RecentChatRenderer = (_initial, time, onOpen, store) => {
+			const item = h(document, 'div', { className: 'ash-project-recent' });
+			store.add(toDisposable(() => item.remove()));
+			const icon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
+			const status = store.add(instantiation.createInstance(SessionStatusIcon, icon));
+			const title = h(document, 'span', { className: 'ash-project-recent-title' });
+			const button = h(document, 'button', { properties: { type: 'button' } }, title);
+			store.add(addDisposableListener(button, 'click', onOpen));
+			const heading = h(document, 'div', { className: 'ash-project-recent-heading' }, icon, button);
+			item.append(heading, time);
+			return {
+				element: item, button, heading,
+				update(row) {
+					title.textContent = row.title;
+					status.setStatus(row.status);
+				},
+			};
+		};
+		const list = this._register(instantiation.createInstance(RecentChats, items, render));
 		const moreButton = this._register(new MutableDisposable<Button>());
 		this._register(autorun(reader => {
 			const project = chats.snapshot.read(reader).sections.flatMap(section => section.projects).find(project => project.key === id);
@@ -81,7 +105,7 @@ export class RecentChats extends Disposable {
 
 	constructor(
 		private readonly section: HTMLElement,
-		private readonly options: RecentChatsOptions,
+		private readonly render: RecentChatRenderer,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IMenuService private readonly menus: IMenuService,
 		@ICommandService private readonly commands: ICommandService,
@@ -118,30 +142,17 @@ export class RecentChats extends Disposable {
 	}
 
 	private createItem(initial: SessionsCatalogRow): RecentItem {
-		const document = this.section.ownerDocument;
 		const store = new DisposableStore();
-		const item = h(document, 'div', { className: 'ash-project-recent' });
-		store.add(toDisposable(() => item.remove()));
-		const title = h(document, 'span', { className: 'ash-project-recent-title' });
-		const time = h(document, 'time');
-		const open = h(document, 'button', { properties: { type: 'button' } }, title);
-		const heading = h(document, 'div', { className: 'ash-project-recent-heading' }, open);
-		let status: SessionStatusIcon | undefined;
-		if (this.options.showStatusIcon) {
-			const icon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
-			heading.prepend(icon);
-			status = store.add(this.instantiation.createInstance(SessionStatusIcon, icon));
-		}
-		item.append(heading, time);
-		if (this.options.preview) store.add(this.options.preview(item, initial));
 		let row = initial;
-		store.add(addDisposableListener(open, 'click', () => void row.open()));
+		const time = h(this.section.ownerDocument, 'time');
+		const view = this.render(initial, time, () => void row.open(), store);
+		const { element: item, button: open, heading } = view;
 		const label = localize('sessions.titlebar.moreChatActions', 'More chat actions');
 		let dropdown: DropdownMenuActionViewItem;
 		const toolbar = store.add(new WorkbenchToolBar(heading, this.contextMenus, {
-			ariaLabel: initial.title,
+			ariaLabel: initial.title, presentation: view.toolbarPresentation,
 			actionViewItemProvider: (action, options) => dropdown = new DropdownMenuActionViewItem(action,
-				token => this.getActions(row, item, open, token), {
+				token => this.getActions(row, view, token), {
 				showContextMenu: delegate => this.showMenu(item, more, delegate),
 			}, { ...options, iconOnly: true }),
 		}));
@@ -149,7 +160,7 @@ export class RecentChats extends Disposable {
 		const more = toolbar.element.querySelector('button')!;
 		const showContextMenu = async (event?: MouseEvent) => {
 			const anchor = event ? { x: event.clientX, y: event.clientY, targetWindow: getWindow(item) } : open;
-			const actions = await this.getActions(row, item, open, CancellationToken.None);
+			const actions = await this.getActions(row, view, CancellationToken.None);
 			if (actions.length) this.showMenu(item, open, {
 				getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: !event,
 			});
@@ -179,11 +190,10 @@ export class RecentChats extends Disposable {
 			element: item, updateTime,
 			update: (current: SessionsCatalogRow) => {
 				row = current;
-				title.textContent = row.title;
+				view.update(row);
 				toolbar.setAriaLabel(row.title);
 				open.disabled = !!row.disabled;
 				open.ariaDescription = row.status?.label ?? row.statusLabel ?? null;
-				status?.setStatus(row.status);
 				toolbar.element.hidden = !!row.disabled || !!row.actionsDisabled;
 				updateTime(Date.now());
 			},
@@ -204,7 +214,7 @@ export class RecentChats extends Disposable {
 		});
 	}
 
-	private async getActions(row: SessionsCatalogRow, item: HTMLElement, open: HTMLElement, token: CancellationToken): Promise<IAction[]> {
+	private async getActions(row: SessionsCatalogRow, { element: item, button: open, heading }: RecentChatRow, token: CancellationToken): Promise<IAction[]> {
 		const menu = this.menu.value = new DisposableStore();
 		const controller = new AbortController();
 		menu.add(toDisposable(() => controller.abort()));
@@ -230,8 +240,7 @@ export class RecentChats extends Disposable {
 				if (action.id !== 'agentSession.rename' || !rename) return action;
 				return {
 					...action, run: () => {
-						const heading = open.parentElement;
-						if (!heading?.isConnected) return;
+						if (!heading.isConnected) return;
 						const edit = this.editing.value = new DisposableStore();
 						edit.add(this.instantiation.createInstance(InlineEditInputBox, heading, renameData({
 							name: row.title, rename, validate: row.validateRename ?? validateSessionName,

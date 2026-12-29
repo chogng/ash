@@ -181,6 +181,7 @@ const generatedEntries = new Map<string, ArtifactResource>();
 const generatedChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: true });
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
+let refreshArtifactCatalog: () => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
 let searchArtifactAssets: (text: string, scope?: 'pinnedSlides' | 'docs', selection?: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedDraft: (kind: 'data' | 'sheet') => Promise<string>;
@@ -190,9 +191,13 @@ let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<object>('test.artifactCatalog'),
-	dependencies: [IDocsService, IFileService, IArtifactDraftService, IFileDialogService],
+	dependencies: [IDocsService, IFileService, IArtifactDraftService, IFileDialogService, IArtifactCatalogService],
 	install: context => {
 		const files = context.container.get(IDocsService);
+		if (new URL(location.href).searchParams.has('legacyArtifactFolder')) {
+			const storage = context.container.get(IStorageService);
+			storage.store('sessions.artifacts.folders', JSON.stringify([{ name: 'Planning', items: [] }]), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		}
 		searchArtifactAssets = async (text, scope, selection) => {
 			const { IArtifactAssetContextService } = await import('../../../src/ash/sessions/contrib/assets/browser/artifactAssetContextService.js');
 			const { searchArtifactAssets: search } = await import('../../../src/ash/sessions/contrib/assets/browser/artifactAssetSearch.js');
@@ -272,6 +277,7 @@ registerWorkbenchServiceContribution({
 			if (!sheet) throw new Error('Missing sheet fixture');
 			sheet.setCell(row, column, value);
 		};
+		refreshArtifactCatalog = () => context.container.get(IArtifactCatalogService).refresh();
 		publishArtifactResource = async (itemId, title) => {
 			await files.importMarkdown({ providerId: LOCAL_AGENT_HOST_PROVIDER_ID, accountId: null, sessionId: 'layout', threadId: 'thread', itemId, partId: 'markdown' }, `# ${title}`, title);
 		};
@@ -1267,6 +1273,7 @@ declare global {
 			readonly subscriptionLogouts: readonly string[];
 			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
+			refreshArtifactCatalog(): Promise<void>;
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
 			searchArtifactAssets: typeof searchArtifactAssets;
 			readSavedDraft: typeof readSavedDraft;
@@ -1325,6 +1332,7 @@ window.ashSessionsIntegration = {
 		testShortcut.add(KeybindingsRegistry.registerKeybindingRule(rule));
 	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
+	refreshArtifactCatalog: () => refreshArtifactCatalog(),
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
 	searchArtifactAssets: (text, scope, selection) => searchArtifactAssets(text, scope, selection),
 	readSavedDraft: kind => readSavedDraft(kind),

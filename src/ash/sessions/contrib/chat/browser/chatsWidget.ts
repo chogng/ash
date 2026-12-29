@@ -1,4 +1,4 @@
-import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -14,7 +14,8 @@ import { IArtifactCatalogService } from '../../../../workbench/services/artifact
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { createLibraryArtifactCatalog } from '../../artifact/browser/artifactCatalog.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
-import { RecentChats } from '../../projects/browser/views/projectRecents.js';
+import { createLibraryMessage, LibraryItem } from '../../library/browser/libraryWidgets.js';
+import { RecentChats, type RecentChatRenderer } from '../../projects/browser/views/projectRecents.js';
 import { chatArtifactPreviews } from './chatArtifactPreviews.js';
 import './chatsWidget.css';
 
@@ -24,7 +25,7 @@ export class ChatsWidget extends Disposable implements ILibrarySectionWidget {
 	private readonly results: HTMLElement;
 
 	constructor(
-		{ viewport, search, actions, content, panelId, getShared }: ILibrarySectionHost,
+		{ viewport, search, actions, content, panelId, getShared, createItems }: ILibrarySectionHost,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IStorageService storage: IStorageService,
 		@IArtifactCatalogService files: IArtifactCatalogService,
@@ -43,16 +44,26 @@ export class ChatsWidget extends Disposable implements ILibrarySectionWidget {
 		}));
 		const input = this._register(new SessionsSearchBox(search, localize('sessions.library.searchChats', 'Search chats'), { ariaControls: panelId }));
 		const { ownerDocument } = viewport;
-		const message = h(ownerDocument, 'p', { className: 'ash-chats-empty', attributes: { role: 'status' } });
-		const rows = h(ownerDocument, 'div');
+		const message = createLibraryMessage(ownerDocument);
+		const rows = createItems('list');
 		content.append(rows, message);
 		const preview = chatArtifactPreviews(getShared(createLibraryArtifactCatalog), storage, files);
+		const render: RecentChatRenderer = (initial, time, onOpen, store) => {
+			const item = store.add(instantiation.createInstance(LibraryItem, rows, {
+				title: initial.title, detail: time, describeByDetail: false, onOpen,
+			}));
+			store.add(preview(item.createPreview(), initial));
+			return {
+				element: item.element, button: item.button, heading: item.element,
+				toolbarPresentation: item.toolbarPresentation, update: row => item.setTitle(row.title),
+			};
+		};
 		const query = observableValue(this, '');
 		this._register(input.onDidChange(value => query.set(value.trim().toLocaleLowerCase())));
 		this._register(autorunWithStore((reader, store) => {
 			if (!this.visible.read(reader)) return;
 			store.add(model.attach(getWindow(viewport), () => this.visible.get()));
-			const list = store.add(instantiation.createInstance(RecentChats, rows, { showStatusIcon: false, preview }));
+			const list = store.add(instantiation.createInstance(RecentChats, rows, render));
 			store.add(autorun(r => {
 				const snapshot = model.snapshot.read(r);
 				const filter = query.read(r);

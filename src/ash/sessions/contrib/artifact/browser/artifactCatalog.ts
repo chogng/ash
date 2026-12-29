@@ -2,7 +2,7 @@ import { RunOnceScheduler, TaskQueue } from '../../../../base/common/async.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { autorun, constObservable, observableValue } from '../../../../base/common/observable.js';
+import { autorun, constObservable, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
@@ -36,10 +36,7 @@ export class ArtifactCatalog extends Disposable {
 			this.previews.clear();
 			this.previewQueue.clearPending();
 		}));
-		this._register(autorun(reader => {
-			for (const source of sources) source.cards.read(reader);
-			this.refresh();
-		}));
+		this._register(autorun(reader => this.refresh(reader)));
 		this._register(files.onDidChangeFiles(event => {
 			let affected = false;
 			for (const card of this.value.get()) {
@@ -93,9 +90,9 @@ export class ArtifactCatalog extends Disposable {
 		}
 	}
 
-	private refresh(): void {
+	private refresh(reader?: IReader): void {
 		const generation = ++this.generation;
-		const cards = this.sources.flatMap(source => source.cards.get());
+		const cards = this.sources.flatMap(source => source.cards.read(reader));
 		const resources = new Map(cards.flatMap(card => card.resource ? [[card.resource.toString(), card.resource] as const] : []));
 		const present = new Set(cards.map(artifactCardId));
 		for (const key of this.previews.keys()) if (!present.has(key)) this.previews.delete(key);

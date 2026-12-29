@@ -2,7 +2,7 @@ import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
-import { observableValue } from '../../../../base/common/observable.js';
+import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -57,6 +57,13 @@ export class LibraryEditor extends EditorPane {
 		this._register(scroll).element.classList.add('ash-library-home');
 		const panelId = panelIds.nextId();
 		const layout = observableValue<LibraryLayout>(this, 'grid');
+		const createItems = (fixedLayout?: LibraryLayout) => {
+			const items = h(doc, 'div', { className: 'ash-library-items' });
+			this._register(autorun(reader => {
+				items.classList.toggle('list-view', (fixedLayout ?? layout.read(reader)) === 'list');
+			}));
+			return items;
+		};
 		const panel = h(doc, 'div', { className: 'ash-library-panel', attributes: { id: panelId, role: 'tabpanel' } });
 		column.append(panel);
 		const searches = h(doc, 'div', { className: 'ash-library-search' });
@@ -83,7 +90,7 @@ export class LibraryEditor extends EditorPane {
 		const select = (contribution: ILibrarySectionContribution) => {
 			let next = this.mounted.get(contribution.id);
 			if (!next) {
-				const host = { getShared, scope, layout, viewport: scroll.scrollableElement, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
+				const host = { getShared, createItems, scope, layout, viewport: scroll.scrollableElement, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
 				searches.append(host.search);
 				actions.append(host.actions);
 				panel.append(host.content);

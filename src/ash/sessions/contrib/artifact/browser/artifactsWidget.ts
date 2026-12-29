@@ -1,12 +1,9 @@
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
+import { Iterable } from '../../../../base/common/iterator.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
@@ -27,7 +24,9 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { registerLibraryToolbarActions } from '../../library/browser/libraryActions.js';
-import { LibraryItemWidget, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
+import { emptyFolderLabel, folderLabel, LibraryFolders, type LibraryFolderProvider } from '../../library/browser/libraryFolders.js';
+import type { LibraryFolder } from '../../library/common/libraryFolders.js';
+import { createLibraryMessage, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import './artifactsWidget.css';
 
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
@@ -44,9 +43,10 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	private readonly domNode: HTMLElement;
 	private visible = false;
 	private readonly artifactsDomNode: HTMLElement;
-	private readonly cardStore = this._register(new DisposableStore());
+	private readonly grid: HTMLElement;
+	private readonly folderStore = this._register(new DisposableStore());
 	private readonly cardPress = this._register(new MutableDisposable());
-	private readonly cardWidgets: ArtifactCardWidget[] = [];
+	private readonly cardWidgets = this._register(new DisposableMap<string, ArtifactCardWidget>());
 	private readonly observePreview: ArtifactCardWidgetOptions['observe'];
 	private resultsDirty = true;
 	private readonly toolbar: LibraryToolbar;
@@ -57,14 +57,14 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	private sort: ArtifactSort = 'modified';
 	private descending = true;
 	private owner: ArtifactOwner = 'anyone';
-	private folder: string | undefined;
+	private readonly folders: LibraryFolders;
 	private kind: ArtifactCard['kind'] | 'any' = 'any';
 	private readonly dateTimer = this._register(new IntervalTimer());
 	private folderDates: { element: HTMLTimeElement; timestamp: number | undefined; prefix: string; }[] = [];
 	private returnToCard: string | undefined;
 
 	constructor(
-		{ scope, search, actions, content, panelId, layout, getShared }: ILibrarySectionHost,
+		{ scope, search, actions, content, panelId, layout, getShared, createItems }: ILibrarySectionHost,
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICommandService private readonly commands: ICommandService,
@@ -89,13 +89,32 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		actions.classList.add('ash-catalog-tools');
 		this.artifactSearch = this._register(new SessionsSearchBox(search, localize('sessions.artifacts.search', 'Search artifacts'), { ariaControls: panelId }));
 		this.artifactsDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-results', attributes: { id: artifactResultsIds.nextId(), 'aria-live': 'polite' } });
+		this.grid = createItems();
+		this.grid.classList.add('ash-artifacts-work-grid');
 		this.toolbar = this._register(instantiation.createInstance(LibraryToolbar, actions, this.artifactsDomNode, layout, {
 			menu: Menus.ArtifactCatalogToolbar, filterId, buttonClassName: 'ash-artifacts-sort',
 			ariaLabel: localize('sessions.artifacts.actions', 'Artifact actions'),
 			activeLabel: localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active'),
 			actions: () => this.getCatalogActions(),
 		}));
-		this.creation = this._register(instantiation.createInstance(NewArtifactWidget, actions, this.cardActions.folders));
+		const storage = this.cardActions.folders;
+		this.folders = this._register(instantiation.createInstance(LibraryFolders, this.artifactsDomNode, {
+			backLabel: localize('sessions.library.backToArtifacts', 'Back to artifacts'),
+			deleteDetail: localize('sessions.library.keepArtifacts', 'The artifacts in this folder will stay in your library.'),
+			create: name => storage.create(name),
+			rename: (id, name) => storage.rename(id, name),
+			delete: id => storage.delete(id),
+			navigate: keepFilters => {
+				if (!keepFilters) {
+					this.artifactSearch.inputElement.value = '';
+					this.kind = 'any';
+					this.owner = 'anyone';
+				}
+				this.renderArtifacts();
+			},
+			focusSearch: () => this.artifactSearch.focus(),
+		} satisfies LibraryFolderProvider));
+		this.creation = this._register(instantiation.createInstance(NewArtifactWidget, actions, this.folders));
 		this._register(this.artifactSearch.onDidChange(() => this.renderArtifacts()));
 		content.append(this.creation.domNode, this.artifactsDomNode);
 		// Blurring the adjacent editor can autosave and reorder cards before the click lands.
@@ -125,7 +144,7 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	}
 
 	private updateDates(): void {
-		for (const widget of this.cardWidgets) widget.updateDate();
+		for (const [, widget] of this.cardWidgets) widget.updateDate();
 		for (const { element, timestamp, prefix } of this.folderDates) {
 			const formatted = artifactDate(timestamp);
 			const label = prefix + formatted.label;
@@ -138,7 +157,7 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		const choice = (id: string, label: string, checked: boolean, apply: () => void): IAction => ({
 			id, label, tooltip: '', enabled: true, checked, run: () => { apply(); this.renderArtifacts(); },
 		});
-		const folders = this.cardActions.folders.names();
+		const folders = Array.from(this.cardActions.folders.list()).sort((a, b) => a.name.localeCompare(b.name));
 		const typeChoice = (kind: ArtifactCard['kind'] | 'any', label: string): IAction =>
 			choice(`artifacts.type.${kind}`, label, this.kind === kind, () => { this.kind = kind; });
 		const sort = [
@@ -163,15 +182,15 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 				...chatCreationKinds.map(kind => typeChoice(kind, getArtifactTitle(kind))),
 				...this.catalog.sources.flatMap(source => source.filterKind ? [typeChoice(source.filterKind, getArtifactTitle(source.filterKind))] : []),
 			]),
-			...(folders.length ? [new SubmenuAction('artifacts.folder', localize('sessions.artifacts.folder', 'Folder'), [
-				choice('artifacts.folder.all', localize('sessions.artifacts.allFolders', 'All folders'), this.folder === undefined, () => { this.folder = undefined; }),
-				...folders.map((name, index) => choice(`artifacts.folder.${index}`, name, this.folder === name, () => { this.folder = name; })),
+			...(folders.length ? [new SubmenuAction('artifacts.folder', folderLabel, [
+				choice('artifacts.folder.all', localize('sessions.artifacts.allFolders', 'All folders'), this.folders.currentId === undefined, () => { this.folders.currentId = undefined; }),
+				...folders.map(({ id, name }) => choice(`artifacts.folder.${id}`, name, this.folders.currentId === id, () => { this.folders.currentId = id; })),
 			])] : []),
 			new Separator(),
 			{
 				id: 'artifacts.reset', tooltip: '', label: localize('sessions.artifacts.resetFilters', 'Reset filters'), enabled: true, run: () => {
 					this.sort = 'modified'; this.descending = true; this.owner = 'anyone'; this.artifactSearch.inputElement.value = '';
-					this.kind = 'any'; this.folder = undefined;
+					this.kind = 'any'; this.folders.currentId = undefined;
 					this.renderArtifacts();
 				}
 			},
@@ -196,13 +215,14 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		};
 	}
 
-	private filteredCards(): readonly ArtifactCard[] {
-		const folders = this.cardActions.folders.membership();
+	private filteredCards(folders = this.cardActions.folders.list()): readonly ArtifactCard[] {
+		const membership = new Map(folders.flatMap(folder => folder.items.map(id => [id, folder] as const)));
 		const cards = this.catalog.cards.get().map(card => {
-			const folder = folders.get(artifactCardId(card));
-			return folder ? { ...card, folder } : card;
+			const folder = membership.get(artifactCardId(card));
+			return folder ? { ...card, folder: folder.name } : card;
 		});
-		return selectArtifactCards(this.folder ? cards.filter(card => card.folder === this.folder) : cards, {
+		const current = this.folders.currentId;
+		return selectArtifactCards(current ? cards.filter(card => membership.get(artifactCardId(card))?.id === current) : cards, {
 			sort: this.sort, descending: this.descending, owner: this.owner, kind: this.kind,
 		}, this.artifactSearch.value);
 	}
@@ -210,113 +230,97 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	private renderArtifacts(): void {
 		this.resultsDirty = !this.visible;
 		if (this.resultsDirty) return;
-		const active = this.domNode.ownerDocument.activeElement;
-		const focusedFolder = this.artifactsDomNode.contains(active) ? active?.closest<HTMLElement>('[data-folder]')?.dataset.folder : undefined;
-		const focusedBack = active?.classList.contains('ash-artifacts-back');
-		const focused = this.cardWidgets.find(widget => widget.focusedPart);
+		const restoreFolderFocus = this.folders.rememberFocus();
+		const allFolders = this.cardActions.folders.list();
+		const current = allFolders.find(folder => folder.id === this.folders.currentId);
+		if (!current) this.folders.currentId = undefined;
+		const focused = this.findCard(widget => !!widget.focusedPart);
 		const part = focused?.focusedPart;
-		// Keep mounted covers through the next IntersectionObserver delivery.
-		const previous = new Map<string, ArtifactCardWidget['preview']>();
-		for (const widget of this.cardWidgets) {
-			if (widget.preview) previous.set(widget.id, widget.preview);
-		}
-		this.cardStore.clear();
-		this.cardWidgets.length = 0;
+		this.folderStore.clear();
 		this.folderDates = [];
-		const hasFilters = this.owner !== 'anyone' || this.kind !== 'any' || !!this.folder;
+		const hasFilters = this.owner !== 'anyone' || this.kind !== 'any' || !!this.folders.currentId;
 		this.toolbar.setFiltered(hasFilters);
 		this.creation.setFiltered(hasFilters || !!this.artifactSearch.value.trim());
-		this.artifactsDomNode.replaceChildren();
-		const cards = this.filteredCards();
+		const { grid } = this;
+		for (const child of Array.from(this.artifactsDomNode.children)) {
+			if (child !== grid) child.remove();
+		}
+		const cards = this.filteredCards(allFolders);
+		const present = new Set(cards.map(artifactCardId));
+		for (const id of this.cardWidgets.keys()) {
+			if (!present.has(id)) this.cardWidgets.deleteAndDispose(id);
+		}
 		const restoring = this.catalog.sources.some(source => source.isRestoring?.get());
 		this.artifactsDomNode.setAttribute('aria-busy', String(restoring));
 		for (const source of this.catalog.sources) {
 			const error = source.error?.get();
-			if (error) this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty', attributes: { role: 'status' } }, error));
+			if (error) {
+				const message = createLibraryMessage(this.domNode.ownerDocument, error);
+				this.artifactsDomNode.insertBefore(message, grid.parentNode ? grid : null);
+			}
 		}
 		const query = this.artifactSearch.value.trim().toLocaleLowerCase();
-		const folders = this.folder ? [] : this.cardActions.folders.list().filter(folder =>
+		const folders = current ? [] : allFolders.filter(folder =>
 			(!query || folder.name.toLocaleLowerCase().includes(query)) &&
 			((this.kind === 'any' && this.owner === 'anyone') || cards.some(card => card.folder === folder.name)));
-		if (this.folder) this.renderFolderHeader(this.folder);
+		if (current) this.artifactsDomNode.insertBefore(this.folders.createHeader(this.folderStore, current), grid.parentNode ? grid : null);
 		if (cards.length || folders.length) {
-			const grid = h(this.domNode.ownerDocument, 'div', { className: 'ash-library-grid ash-artifacts-work-grid' });
-			this.artifactsDomNode.append(grid);
+			if (!grid.parentNode) this.artifactsDomNode.append(grid);
+			const items: HTMLElement[] = [];
 			for (const folder of folders) {
-				const members = cards.filter(card => card.folder === folder.name).slice(0, 4);
-				this.renderFolder(grid, folder.name, folder.modifiedAt, members);
+				const members = Iterable.filter(cards, card => card.folder === folder.name);
+				items.push(this.renderFolder(grid, folder, folder.modifiedAt, members));
 			}
-			for (const card of cards) {
-				const id = artifactCardId(card);
-				const widget = this.cardStore.add(this.instantiation.createInstance(ArtifactCardWidget, grid, card, {
-					showFolder: !this.folder, actions: this.cardActions, catalog: this.catalog, observe: this.observePreview, preview: previous.get(id),
-					onOpen: () => {
-						this.returnToCard = id;
-						void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error));
-					},
-				}));
-				this.cardWidgets.push(widget);
+			for (const card of cards) items.push(this.renderCard(card).element);
+			// Leave unchanged cards connected so hover, focus and pending preview reads survive restoration.
+			let next = grid.firstElementChild;
+			for (const item of items) {
+				if (item !== next) grid.insertBefore(item, next);
+				next = item.nextElementSibling;
 			}
-			if (focused) this.cardWidgets.find(widget => widget.id === focused.id)?.focus(part);
+			if (focused && !focused.focusedPart) this.cardWidgets.get(focused.id)?.focus(part);
 		} else {
+			grid.remove();
 			const message = restoring ? localize('sessions.artifacts.loading', 'Loading artifacts…')
-				: this.folder && !query && this.kind === 'any' && this.owner === 'anyone' ? localize('sessions.artifacts.emptyFolder', 'This folder is empty.')
+				: this.folders.currentId && !query && this.kind === 'any' && this.owner === 'anyone' ? emptyFolderLabel
 					: query || hasFilters ? localize('sessions.artifacts.noMatches', 'No artifacts match these filters.') : localize('sessions.artifacts.empty', 'Your work will appear here.');
-			this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty' }, message));
+			this.artifactsDomNode.append(createLibraryMessage(this.domNode.ownerDocument, message));
 		}
-		if (focusedBack) this.artifactsDomNode.querySelector<HTMLElement>('.ash-artifacts-back')?.focus();
-		if (focusedFolder) this.focusFolder(focusedFolder);
+		restoreFolderFocus();
 	}
 
-	private focusFolder(name: string): void {
-		Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-folder]'))
-			.find(button => button.dataset.folder === name)?.focus();
+	private findCard(predicate: (widget: ArtifactCardWidget) => boolean): ArtifactCardWidget | undefined {
+		for (const [, widget] of this.cardWidgets) {
+			if (predicate(widget)) return widget;
+		}
+		return undefined;
 	}
 
-	private renderFolderHeader(name: string): void {
-		const document = this.domNode.ownerDocument;
-		const header = h(document, 'div', { className: 'ash-artifacts-folder-header' });
-		this.artifactsDomNode.append(header);
-		const back = this.cardStore.add(new Button(header, {
-			...defaultButtonStyles, icon: Lxicon.arrowLeft, label: localize('sessions.artifacts.allArtifacts', 'All artifacts'),
-			onClick: () => {
-				this.folder = undefined;
-				this.renderArtifacts();
-				this.focusFolder(name);
-			},
-		}));
-		back.element.classList.add('ash-artifacts-back');
-		header.append(h(document, 'h2', {}, name));
-	}
-
-	private renderFolder(grid: HTMLElement, name: string, modifiedAt: number | undefined, members: readonly ArtifactCard[]): void {
-		const document = grid.ownerDocument;
-		const label = localize('sessions.artifacts.folder', 'Folder');
-		const detail = modifiedAt === undefined ? label : this.folderDate(modifiedAt, label + ' · ');
-		const { button, illustration } = this.cardStore.add(this.instantiation.createInstance(LibraryItemWidget, grid, {
-			title: name, ariaLabel: name + ', ' + label, detail,
+	private renderCard(card: ArtifactCard): ArtifactCardWidget {
+		const id = artifactCardId(card);
+		const existing = this.cardWidgets.get(id);
+		const showFolder = !this.folders.currentId;
+		if (existing?.tryUpdate(card, showFolder)) return existing;
+		return this.cardWidgets.set(id, this.instantiation.createInstance(ArtifactCardWidget, this.grid, card, {
+			showFolder, actions: this.cardActions, catalog: this.catalog, observe: this.observePreview, preview: existing?.preview,
 			onOpen: () => {
-				this.folder = name;
-				this.renderArtifacts();
-				this.artifactsDomNode.querySelector<HTMLElement>('.ash-artifacts-back')?.focus();
+				this.returnToCard = id;
+				void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error));
 			},
 		}));
-		button.classList.add('ash-artifacts-card');
-		button.dataset.folder = name;
-		illustration.classList.add('ash-artifacts-folder');
-		appendIcon(Lxicon.folder, illustration);
-		for (let index = 0; index < 4; index++) {
-			const slot = h(document, 'span', { className: 'ash-artifacts-folder-slot' });
-			illustration.append(slot);
-			const member = members[index];
-			if (!member) continue;
-			appendArtifactIcon(member.kind, slot);
+	}
+
+	private renderFolder(grid: HTMLElement, folder: LibraryFolder, modifiedAt: number | undefined, members: Iterable<ArtifactCard>): HTMLElement {
+		const detail = modifiedAt === undefined ? folderLabel : this.folderDate(modifiedAt, folderLabel + ' · ');
+		const item = this.folderStore.add(this.folders.createItem(grid, folder, detail, true));
+		item.button.classList.add('ash-artifacts-card');
+		item.createFolderCover(members, ({ fallback, preview }, member) => {
+			appendArtifactIcon(member.kind, fallback);
 			if (member.createPreview) {
-				const preview = h(document, 'span', { className: 'ash-artifacts-folder-preview' });
-				slot.append(preview);
-				this.cardStore.add(new ArtifactCardPreview(preview, member, { catalog: this.catalog, observe: this.observePreview }));
+				this.folderStore.add(new ArtifactCardPreview(preview, member, { catalog: this.catalog, observe: this.observePreview }));
 			}
-		}
+		});
+		return item.element;
 	}
 
 	private folderDate(timestamp: number, prefix: string): HTMLTimeElement {
@@ -337,7 +341,7 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 			this.dateTimer.cancel();
 			this.creation.hide();
 			this.toolbar.hide();
-			for (const widget of this.cardWidgets) widget.hideMenu();
+			for (const [, widget] of this.cardWidgets) widget.hideMenu();
 			return;
 		}
 		if (this.resultsDirty) this.renderArtifacts();
@@ -350,13 +354,13 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	public focus(): void {
 		const key = this.returnToCard;
 		this.returnToCard = undefined;
-		const widget = key ? this.cardWidgets.find(widget => widget.id === key || widget.card.workspaceKey === key) : undefined;
+		const widget = key ? this.cardWidgets.get(key) ?? this.findCard(item => item.card.workspaceKey === key) : undefined;
 		if (widget) widget.focus();
 		else this.domNode.focus();
 	}
 
 	public getAccessibilityHelp(): string {
-		return localize('sessions.artifacts.catalogHelp', 'In Artifacts, open New to choose a type, create a folder, or hide or show creation shortcuts. Searching, filtering or opening a folder temporarily hides the shortcuts. When the row overflows, Scroll left and Scroll right reveal more cards. Press Enter on a creation card to select its type in New Chat. The editor opens when the first content is saved. Press Enter on a saved artifact to open it in an editor tab. Search filters by title or folder name. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner, Type and Folder filters combine with search. Reset filters restores the defaults. Hover or focus a saved card to reveal More actions, or press Shift+F10. Move to searches or creates a folder. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Choose Grid view or List view to change how artifacts appear.');
+		return localize('sessions.artifacts.catalogHelp', 'In Artifacts, open New to choose a type, create a folder, or hide or show creation shortcuts. Searching, filtering or opening a folder temporarily hides the shortcuts. When the row overflows, Scroll left and Scroll right reveal more cards. Press Enter on a creation card to select its type in New Chat. The editor opens when the first content is saved. Press Enter on a saved artifact to open it in an editor tab. Search filters by title or folder name. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner, Type and Folder filters combine with search. Reset filters restores the defaults. Hover or focus a saved card to reveal More actions, or press Shift+F10. Move to searches or creates a folder. Use More actions on a folder or beside its title to rename or delete it. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Choose Grid view or List view to change how artifacts appear.');
 	}
 
 	public getAccessibleContent(): string {

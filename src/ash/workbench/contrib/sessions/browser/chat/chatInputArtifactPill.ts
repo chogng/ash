@@ -23,7 +23,7 @@ export interface ChatCreationModel {
 }
 
 export function getChatCreationHelp(): string {
-	return localize('sessions.artifacts.draftHelp', 'In a new chat, open Add context, then Artifacts to choose a type. When creating or editing an artifact, type @ to share a collection, image or text for one message. To clear the type, Tab to its Remove button and press Enter or Space. The project, draft text and attachments stay in place.');
+	return localize('sessions.artifacts.draftHelp', 'In a new chat, open Add context, then Artifacts to choose a type. When creating or editing an artifact, type @ to share a folder, image or text for one message. To clear the type, Tab to its Remove button and press Enter or Space. The project, draft text and attachments stay in place.');
 }
 
 const removeId = 'sessions.chat.removeCreationType';

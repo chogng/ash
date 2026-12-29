@@ -15,6 +15,8 @@ export const libraryEditorEntry = {
 export interface ILibrarySectionHost {
 	/** One instance per library editor, shared across its lazily mounted sections. */
 	getShared<T extends IDisposable>(create: (services: IInstantiationService) => T): T;
+	/** Follow the editor layout unless this section only supports one presentation. */
+	createItems(fixedLayout?: LibraryLayout): HTMLElement;
 	readonly layout: ISettableObservable<LibraryLayout>;
 	readonly scope: HTMLElement;
 	readonly viewport: HTMLElement;

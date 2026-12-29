@@ -16,7 +16,7 @@ import { computeCompletionRanges, getCompletionRangeWord } from '../../../../wor
 import { IOnboardingScenarioService } from '../../../../workbench/contrib/onboarding/common/onboardingScenarioService.js';
 import { getActiveArtifactBinding, onDidChangeDraftArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { artifactAssetId } from '../../../../workbench/services/chat/common/chatContextService.js';
-import { assetDocumentId, IAssetLibraryService, artifactAssetSnapshot, type AssetCollection } from '../../assets/browser/assetLibraryService.js';
+import { assetDocumentId, IAssetLibraryService, artifactAssetSnapshot, type AssetFolder } from '../../assets/browser/assetLibraryService.js';
 import { artifactAssetReferences, hasUnboundAssetMention, mentionedArtifactAssets, type ArtifactAssetReference } from '../../assets/browser/assetReferences.js';
 import type { AshChatModel } from './ashChatModel.js';
 import './media/artifactAssetComposer.css';
@@ -43,7 +43,7 @@ export class ArtifactAssetComposer extends Disposable {
 		const actions = this._register(new DisposableStore());
 		let target: string | undefined;
 		let references: ArtifactAssetReference[] = [];
-		let pinned: AssetCollection | undefined;
+		let pinned: AssetFolder | undefined;
 		let generation = 0;
 		let rendered = '';
 		// The editor hides the placeholder while typing. Only recheck eligibility when its inputs change.
@@ -148,10 +148,10 @@ export class ArtifactAssetComposer extends Disposable {
 					suggestions: [...groups, ...assets].map(item => ({
 						id: item.id, label: '@' + item.label, filterText: '@' + item.label, insertText: '@「' + item.label + '」 ', range: ranges.replace,
 						command: { id: 'ash.chat.acceptArtifactAsset', title: item.label, arguments: [item.id, start, target, item.label] },
-						detail: item.kind === 'collection' ? localize('sessions.assets.groupDetail', 'Collection · {0}', item.count)
+						detail: item.kind === 'collection' ? localize('sessions.assets.groupDetail', 'Folder · {0}', item.count)
 							: item.kind === 'image' ? localize('sessions.assets.imageDetail', 'Image') : localize('sessions.assets.textDetail', 'Text'),
 						kind: CompletionItemKind.Reference,
-						group: item.kind === 'collection' ? { order: -3, label: localize('sessions.assets.collections', 'Collections') }
+						group: item.kind === 'collection' ? { order: -3, label: localize('sessions.assets.collections', 'Folders') }
 							: { order: -2, label: localize('sessions.assets.completionGroup', 'Assets') },
 					})),
 				};

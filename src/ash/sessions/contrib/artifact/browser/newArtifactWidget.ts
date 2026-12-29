@@ -17,7 +17,7 @@ import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { createLibraryMenuButton } from '../../library/browser/libraryWidgets.js';
-import type { ArtifactFolders } from './artifactFolders.js';
+import type { LibraryFolders } from '../../library/browser/libraryFolders.js';
 import './newArtifactWidget.css';
 
 const creationCardIcons: typeof creationIcons = {
@@ -40,7 +40,7 @@ export class NewArtifactWidget extends Disposable {
 
 	constructor(
 		toolbar: HTMLElement,
-		folders: ArtifactFolders,
+		folders: LibraryFolders,
 		@ICommandService commands: ICommandService,
 		@INotificationService notifications: INotificationService,
 		@IContextMenuService menus: IContextMenuService,
@@ -77,9 +77,8 @@ export class NewArtifactWidget extends Disposable {
 			const actions: IAction[] = [
 				...primary.map(draft),
 				new SubmenuAction('sessions.library.moreTypes', localize('sessions.library.moreTypes', 'More types'), more, Lxicon.ellipsisLarge),
-				new Separator(),
-				folders.createAction(),
 			];
+			if (!folders.currentId) actions.push(new Separator(), folders.createAction());
 			if (!this.filtered) {
 				const show = this.domNode.hidden;
 				actions.push(new Separator(), {

@@ -16,7 +16,7 @@ const cardCommands = {
 	rename: { id: 'sessions.assets.rename', title: localize2('sessions.assets.rename', 'Rename…'), icon: Lxicon.edit },
 	pin: { id: 'sessions.assets.pin', title: localize2('sessions.assets.pin', 'Pin'), icon: Lxicon.pin },
 	unpin: { id: 'sessions.assets.unpin', title: localize2('sessions.assets.unpin', 'Unpin'), icon: Lxicon.unpin },
-	removeMember: { id: 'sessions.assets.removeMember', title: localize2('sessions.assets.removeMembers', 'Remove from collection'), icon: Lxicon.remove },
+	removeMember: { id: 'sessions.assets.removeMember', title: localize2('sessions.assets.removeMembers', 'Remove from folder'), icon: Lxicon.remove },
 	remove: { id: 'sessions.assets.remove', title: localize2('sessions.assets.remove', 'Remove from library…'), icon: Lxicon.trash },
 };
 

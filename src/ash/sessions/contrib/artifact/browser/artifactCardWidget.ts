@@ -1,9 +1,10 @@
 import { h } from '../../../../base/browser/dom.js';
 import { observeIntersection } from '../../../../base/browser/observer.js';
+import { structuralEquals } from '../../../../base/common/equals.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorunWithStore } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { LibraryItemWidget } from '../../library/browser/libraryWidgets.js';
+import { LibraryItem } from '../../library/browser/libraryWidgets.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { ArtifactCardActions } from './artifactCardActions.js';
@@ -28,15 +29,18 @@ export interface ArtifactCardWidgetOptions {
 	readonly preview?: CardPreview;
 }
 
-export class ArtifactCardWidget extends LibraryItemWidget {
+export class ArtifactCardWidget extends LibraryItem {
 	readonly id: string;
 	private readonly date: HTMLTimeElement;
 	private readonly coverPreview?: ArtifactCardPreview;
-	private readonly showFolder: boolean;
+	private showFolder: boolean;
+	private currentCard: ArtifactCard;
+
+	get card(): ArtifactCard { return this.currentCard; }
 
 	constructor(
 		parent: HTMLElement,
-		readonly card: ArtifactCard,
+		card: ArtifactCard,
 		options: ArtifactCardWidgetOptions,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
@@ -52,6 +56,7 @@ export class ArtifactCardWidget extends LibraryItemWidget {
 			},
 		}, instantiation);
 		this.id = artifactCardId(card);
+		this.currentCard = card;
 		this.showFolder = options.showFolder ?? true;
 		const { button, illustration } = this;
 		button.classList.add('ash-artifacts-card', card.kind);
@@ -62,8 +67,6 @@ export class ArtifactCardWidget extends LibraryItemWidget {
 		illustration.dataset.artifactKind = card.kind;
 		appendArtifactIcon(card.kind, illustration);
 		this.date = date;
-		const timestamp = card.modifiedAt ?? card.createdAt;
-		if (timestamp !== undefined) date.dateTime = new Date(timestamp).toISOString();
 		this.updateDate();
 		if (card.createPreview) {
 			const cover = this.createCover(card.previewLayout);
@@ -71,9 +74,26 @@ export class ArtifactCardWidget extends LibraryItemWidget {
 		}
 	}
 
+	/** File dates can arrive after a preview has started loading. Only rebuild for changes outside the detail line. */
+	tryUpdate(card: ArtifactCard, showFolder: boolean): boolean {
+		if (this.card === card && this.showFolder === showFolder) return true;
+		const { modifiedAt, folder, ...rest } = card;
+		const { modifiedAt: previousDate, folder: previousFolder, ...previous } = this.card;
+		if (!structuralEquals(previous, rest)) return false;
+		this.currentCard = card;
+		if (previousDate !== modifiedAt || previousFolder !== folder || this.showFolder !== showFolder) {
+			this.showFolder = showFolder;
+			this.updateDate();
+		}
+		return true;
+	}
+
 	updateDate(): void {
 		const { modifiedAt, createdAt, showDetailWithDate, detail, folder } = this.card;
-		const formatted = artifactDate(modifiedAt ?? createdAt);
+		const timestamp = modifiedAt ?? createdAt;
+		const dateTime = timestamp === undefined ? '' : new Date(timestamp).toISOString();
+		if (this.date.dateTime !== dateTime) this.date.dateTime = dateTime;
+		const formatted = artifactDate(timestamp);
 		const label = (showDetailWithDate ? detail + ' · ' : '') + (this.showFolder && folder ? folder + ' · ' : '') + formatted.label;
 		if (this.date.textContent !== label) this.date.textContent = label;
 		if (this.date.title !== formatted.title) this.date.title = formatted.title;

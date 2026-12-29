@@ -1,7 +1,8 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
+import { expectLibraryFolderCover, expectLibraryItem } from '../../../../../../../test/automation/library.js';
 import { expectInlineInput } from '../../../../../../../test/automation/inlineEdit.js';
 import { chatCreationKinds } from '../../../../../workbench/services/sessions/common/session.js';
 
@@ -69,7 +70,7 @@ suite('Library editor', () => {
 		await expect(page.getByRole('menuitem', { name: '导入文件' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(creator.getByRole('button', { name: '添加文本' })).toHaveCount(0);
-		await expect(creator.locator('.ash-assets-empty')).toHaveCSS('margin-top', '0px');
+		await expect(creator.locator('.ash-library-message:visible')).toHaveCSS('margin-top', '0px');
 		await artifacts.click();
 		await expect(panel).toHaveAccessibleName('Artifacts');
 		await expect(searches).toHaveCount(3);
@@ -148,10 +149,19 @@ suite('Library editor', () => {
 		await expect(name).toBeFocused();
 		await name.fill('Launch');
 		await name.press('Enter');
-		const folder = home.getByRole('button', { name: 'Launch, Folder', exact: true });
-		const back = home.getByRole('button', { name: 'All artifacts', exact: true });
-		await expect(cards.first()).toHaveAccessibleName('Launch, Folder');
-		await expect(folder.locator('.ash-artifacts-folder-slot:empty')).toHaveCount(4);
+		const folder = home.getByRole('button', { name: 'Launch', exact: true });
+		const back = home.getByRole('button', { name: 'Back to artifacts', exact: true });
+		await expect(back).toBeFocused();
+		await expect(home.getByRole('heading', { name: 'Launch', exact: true })).toBeVisible();
+		await expect(home.getByText('This folder is empty.')).toBeVisible();
+		await back.click();
+		await expect(folder).toBeFocused();
+		await expect(cards.first()).toHaveAccessibleName('Launch');
+		const mosaic = folder.locator('.ash-library-folder-cover');
+		const folderIcon = folder.locator('.ash-library-illustration > .ash-icon');
+		await expectLibraryFolderCover(folder, 0);
+		await expect(folderIcon).toBeHidden();
+		await expect(mosaic.locator('.ash-library-folder-slot').first()).toHaveCSS('border-style', 'dashed');
 		await folder.press('Enter');
 		await expect(back).toBeFocused();
 		await expect(home.getByText('This folder is empty.')).toBeVisible();
@@ -167,9 +177,9 @@ suite('Library editor', () => {
 		await expect(destinations.getByRole('menuitemcheckbox', { name: 'No folder', exact: true })).toHaveAccessibleDescription('Moves it out of any folder.');
 		await destination.click();
 		await expect(sheet.locator('time')).toContainText('Launch');
-		await expect(folder.locator('.ash-artifacts-folder-slot:empty')).toHaveCount(3);
-		await expect(folder.locator('.ash-artifacts-folder-slot .ash-icon')).toHaveCount(1);
-		await expect(folder.locator('.ash-artifacts-folder-preview > *')).toHaveCount(1);
+		await expectLibraryFolderCover(folder, 1);
+		await expect(folder.locator('.ash-library-folder-slot .ash-icon')).toHaveCount(1);
+		await expect(folder.locator('.ash-library-folder-preview > *')).toHaveCount(1);
 		await home.screenshot({ path: info.outputPath('artifact-folders.png') });
 		await folder.click();
 		await expect(cards).toHaveCount(1);
@@ -177,7 +187,9 @@ suite('Library editor', () => {
 		await expect(sheet.locator('time')).not.toContainText('Launch');
 		await back.click();
 		await home.getByRole('button', { name: 'List view', exact: true }).click();
-		await expect(cards.first()).toHaveAccessibleName('Launch, Folder');
+		await expect(cards.first()).toHaveAccessibleName('Launch');
+		await expect(mosaic).toBeHidden();
+		await expect(folderIcon).toBeVisible();
 		await folder.click();
 		await expect(cards).toHaveCount(1);
 		await expect(sheet).toBeVisible();
@@ -191,6 +203,58 @@ suite('Library editor', () => {
 		await filter.click();
 		await page.getByText('Reset filters', { exact: true }).click();
 		await expect(cards.nth(1)).toBeVisible();
+	});
+
+	test('Your library manages artifact folders from the card and header without deleting their contents', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'artifacts&artifactExamples&legacyArtifactFolder');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		const home = page.locator('.ash-library-home');
+		const button = (name: string) => home.getByRole('button', { name, exact: true });
+		const sheet = home.locator('.ash-artifacts-card').filter({ hasText: 'Sheets example' });
+		const folder = home.locator('[data-library-folder]');
+		await expect(button('Planning')).toBeVisible();
+		const folderId = await folder.getAttribute('data-library-folder');
+		expect(folderId).toBeTruthy();
+		await sheet.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Move to' }).press('ArrowRight');
+		await page.getByRole('menuitemcheckbox', { name: 'Planning' }).click();
+		await expect(sheet.locator('time')).toContainText('Planning');
+		await button('Planning').press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Rename folder…' }).click();
+		const name = page.getByRole('textbox', { name: 'Folder name' });
+		await expect(name).toHaveValue('Planning');
+		await name.fill('Roadmap');
+		await name.press('Enter');
+		await expect(sheet.locator('time')).toContainText('Roadmap');
+		await expect(folder).toHaveAttribute('data-library-folder', folderId!);
+		await expect(button('Planning')).toHaveCount(0);
+		await button('Roadmap').click();
+		await expect(button('Back to artifacts')).toBeFocused();
+		await button('More actions for Roadmap').click();
+		await page.getByRole('menuitem', { name: 'Rename folder…' }).click();
+		await expect(name).toHaveValue('Roadmap');
+		await name.fill('Q2 roadmap');
+		await name.press('Enter');
+		await expect(home.getByRole('heading', { name: 'Q2 roadmap' })).toBeVisible();
+		await expect(button('More actions for Q2 roadmap')).toBeFocused();
+		await expect(sheet).toBeVisible();
+		await home.screenshot({ path: info.outputPath('library-folder-header.png') });
+		await button('Back to artifacts').click();
+		await expect(button('Q2 roadmap')).toBeFocused();
+		await expect(sheet.locator('time')).toContainText('Q2 roadmap');
+		await button('More actions for Q2 roadmap').click();
+		await page.getByRole('menuitem', { name: 'Delete folder…' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+		await button('Q2 roadmap').click();
+		await button('More actions for Q2 roadmap').click();
+		await page.getByRole('menuitem', { name: 'Delete folder…' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Delete folder' }).click();
+		await expect(home.getByRole('searchbox')).toBeFocused();
+		await expect(button('Q2 roadmap')).toHaveCount(0);
+		await expect(button('Back to artifacts')).toHaveCount(0);
+		await expect(sheet).toBeVisible();
+		await expect(sheet.locator('time')).not.toContainText('Q2 roadmap');
 	});
 
 	test('Your library uses the folder form for Move to and keeps duplicate names editable in New', async () => {
@@ -251,7 +315,7 @@ suite('Library editor', () => {
 		await name.fill('Review');
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
 		await expect(trigger).toBeFocused();
-		await expect(home.getByRole('button', { name: 'Review, Folder' })).toHaveCount(0);
+		await expect(home.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
 	});
 
 	test('Your library keeps tabs stable when page actions change', async () => {
@@ -287,28 +351,23 @@ suite('Library editor', () => {
 		await chats.click();
 		await expect(home.getByRole('button', { name: 'New chat', exact: true })).toHaveText('New');
 		await expect(search).toHaveValue('');
-		const rows = home.locator('.ash-project-recent-title');
+		const rows = home.locator('.ash-library-chats .ash-library-card > .ash-button-content .ash-button-label');
 		await expect(rows).toHaveText(['Recent chat', 'Older chat']);
 		const recent = home.getByRole('button', { name: 'Recent chat', exact: true });
 		await expect(recent).toHaveAccessibleDescription('Ready for review');
 		await expect(home.getByRole('button', { name: 'Older chat', exact: true })).toHaveAccessibleDescription('Needs input');
-		await expect(home.locator('.ash-project-recent-heading > .ash-session-status-icon, .ash-project-recent-heading > button [data-ash-icon-id]')).toHaveCount(0);
+		await expect(home.locator('.ash-library-chats .ash-session-status-icon, .ash-library-chats .ash-library-illustration')).toHaveCount(0);
 		await expect(home.getByRole('toolbar', { name: 'Artifact actions' })).toBeHidden();
 		const actions = home.getByRole('toolbar', { name: 'Recent chat', exact: true });
 		const more = actions.getByRole('button', { name: 'More chat actions' });
-		const time = home.locator('.ash-project-recent time').first();
+		const time = home.locator('.ash-library-chats time').first();
 		await recent.hover();
 		await expect(actions).toHaveCSS('opacity', '1');
 		await expect(time).toBeVisible();
+		await expectLibraryItem(recent, more, 'list');
 		const titleBox = (await rows.first().boundingBox())!;
-		const moreBox = (await more.boundingBox())!;
-		const timeBox = (await time.boundingBox())!;
-		expect(moreBox.x - titleBox.x - titleBox.width).toBeLessThanOrEqual(8);
-		expect(moreBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
-		expect(timeBox.x).toBeCloseTo(titleBox.x, 0);
-		expect(timeBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
 		expect((await rows.last().boundingBox())!.x).toBeCloseTo(titleBox.x, 0);
-		expect((await home.locator('.ash-project-recent time').last().boundingBox())!.x).toBeCloseTo(titleBox.x, 0);
+		expect((await home.locator('.ash-library-chats time').last().boundingBox())!.x).toBeCloseTo(titleBox.x, 0);
 		await home.screenshot({ path: info.outputPath('library-chats.png') });
 		await more.click();
 		await expect(page.getByRole('menu').getByText('Unpin', { exact: true })).toBeVisible();
@@ -425,13 +484,9 @@ suite('Library editor', () => {
 		const home = page.locator('.ash-library-home');
 		await expect(home.locator('.ash-artifacts-card.sheet')).toContainText('Mina');
 		await home.getByRole('tab', { name: 'Chats' }).click();
-		const recent = home.locator('.ash-project-recent').filter({ hasText: 'Create a spreadsheet' });
+		const recent = home.locator('.ash-library-chats .ash-library-item').filter({ hasText: 'Create a spreadsheet' });
 		const thumbnail = recent.locator('.ash-chat-artifact-thumbnail');
-		// The catalog can replace the preview between locating it and measuring it.
-		const previewBounds = () => recent.evaluate(row => {
-			const { x, y, width, height } = row.querySelector('.ash-chat-artifact-thumbnail')!.getBoundingClientRect();
-			return { x, y, width, height };
-		});
+		const previewBounds = async () => (await thumbnail.boundingBox())!;
 		await expect(thumbnail).toHaveCount(0);
 		await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
 		await expect(thumbnail).toContainText('Mina');
@@ -455,7 +510,7 @@ suite('Library editor', () => {
 		const narrowMore = (await more.boundingBox())!;
 		expect(narrowMore.x + narrowMore.width).toBeLessThan((await previewBounds()).x);
 		await home.screenshot({ path: info.outputPath('library-chat-narrow.png') });
-		const title = (await recent.locator('.ash-project-recent-title').boundingBox())!;
+		const title = (await recent.locator('.ash-library-card > .ash-button-content .ash-button-label').boundingBox())!;
 		const preview = await previewBounds();
 		await more.click();
 		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
@@ -471,5 +526,33 @@ suite('Library editor', () => {
 		await expect(thumbnail).toHaveCount(0);
 		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('note', 'Quarterly report'));
 		await expect(thumbnail).toContainText('Quarterly report');
+		await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
+		await expect(thumbnail).toContainText('Rui');
+		expect(await thumbnail.locator('.ash-artifacts-table').evaluate(async table => {
+			await window.ashSessionsIntegration.publishArtifactResource('another', 'Annual report');
+			return table.isConnected;
+		})).toBe(true);
+	});
+
+	test('Your library keeps the visible document preview mounted while the catalog refreshes in Artifacts and Chats', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'artifacts&projectCreation&projectRecents=artifacts');
+		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('brief', 'Studio brief'));
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		const home = page.locator('.ash-library-home');
+		const staysMounted = async (container: Locator) => {
+			const preview = container.locator('.ash-artifacts-document');
+			await expect(preview).toHaveText('Studio brief');
+			await container.hover();
+			return preview.evaluate(async content => {
+				const cover = content.parentElement!;
+				await window.ashSessionsIntegration.refreshArtifactCatalog();
+				return cover.isConnected && content.parentElement === cover;
+			});
+		};
+		const grid = await staysMounted(home.locator('.ash-artifacts-card.docs'));
+		await home.getByRole('tab', { name: 'Chats' }).click();
+		const chat = await staysMounted(home.locator('.ash-library-item:has(.ash-chat-artifact-thumbnail)'));
+		expect({ grid, chat }).toEqual({ grid: true, chat: true });
 	});
 });

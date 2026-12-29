@@ -8,6 +8,7 @@ import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
+import { requireFolder, validateFolderName, type LibraryFolder } from '../../library/common/libraryFolders.js';
 
 export interface AssetOrigin {
 	readonly sessionId: IActiveSessionThread['session']['sessionId'];
@@ -33,15 +34,13 @@ export type SavedAsset = AssetContent & {
 	readonly pinned: boolean;
 };
 
-export interface AssetCollection {
-	readonly id: string;
-	readonly name: string;
+export interface AssetFolder extends LibraryFolder {
 	readonly assetIds: ReadonlySet<string>;
 }
 
 export interface AssetLibrarySnapshot<T extends SavedAsset = SavedAsset> {
 	readonly assets: T[];
-	readonly collections: readonly AssetCollection[];
+	readonly collections: readonly AssetFolder[];
 	readonly pins: ReadonlyMap<string, string>;
 }
 
@@ -77,6 +76,7 @@ export function matchesAssetQuery(asset: SavedAsset, query: string): boolean {
 		.some(value => !!value && value.toLocaleLowerCase().includes(query));
 }
 
+// Keep the existing IndexedDB keys for saved folders and document pins.
 interface CollectionIndex {
 	readonly kind: 'collections';
 	readonly collections: { id: string; name: string; assetIds: Set<string>; }[];
@@ -89,14 +89,14 @@ export interface IAssetLibraryService {
 	snapshot(): Promise<AssetLibrarySnapshot>;
 	getAsset(id: string): Promise<SavedAsset | undefined>;
 	getChatDefaultCollectionId(documentId: string): Promise<string | undefined>;
-	addText(text: string, title?: string, origin?: AssetOrigin, collectionId?: string): Promise<void>;
-	addFile(file: File, collectionId?: string): Promise<void>;
-	addImage(blob: Blob, title: string, origin?: AssetOrigin, collectionId?: string): Promise<void>;
-	createCollection(name: string, assetIds: readonly string[]): Promise<string>;
-	renameCollection(id: string, name: string): Promise<void>;
-	deleteCollection(id: string): Promise<void>;
+	addText(text: string, title?: string, origin?: AssetOrigin, folderId?: string): Promise<void>;
+	addFile(file: File, folderId?: string): Promise<void>;
+	addImage(blob: Blob, title: string, origin?: AssetOrigin, folderId?: string): Promise<void>;
+	createFolder(name: string, assetIds: readonly string[]): Promise<string>;
+	renameFolder(id: string, name: string): Promise<void>;
+	deleteFolder(id: string): Promise<void>;
 	changeMembers(id: string, assetIds: readonly string[], add: boolean): Promise<void>;
-	pinCollection(documentId: string, collectionId: string | undefined): Promise<void>;
+	pinCollection(documentId: string, folderId: string | undefined): Promise<void>;
 	update(asset: SavedAsset): Promise<void>;
 	remove(id: string): Promise<void>;
 }
@@ -104,21 +104,6 @@ export interface IAssetLibraryService {
 const store = 'assets';
 // Asset keys are UUIDs. Keeping the index alongside them lets an import or removal commit atomically.
 const indexKey = 'collections';
-
-function findCollection(index: CollectionIndex, id: string) {
-	const collection = index.collections.find(item => item.id === id);
-	if (!collection) throw new Error(localize('sessions.assets.collectionMissing', 'This collection no longer exists. Choose another collection.'));
-	return collection;
-}
-
-function collectionName(index: CollectionIndex, name: string, except?: string): string {
-	name = name.trim();
-	if (!name) throw new Error(localize('sessions.assets.enterName', 'Enter a collection name.'));
-	if (index.collections.some(item => item.id !== except && item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-		throw new Error(localize('sessions.assets.duplicate', 'A collection with that name already exists. Choose another name.'));
-	}
-	return name;
-}
 
 /** Only explicit saves appear here. Keep the original bytes and metadata together in one
  * transaction, independently of the lifetime of a chat attachment, file or artifact. */
@@ -201,19 +186,19 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 		}
 	}
 
-	async createCollection(name: string, assetIds: readonly string[]): Promise<string> {
+	async createFolder(name: string, assetIds: readonly string[]): Promise<string> {
 		const id = generateUuid();
-		await this.write(index => index.collections.push({ id, name: collectionName(index, name), assetIds: new Set(assetIds) }));
+		await this.write(index => index.collections.push({ id, name: validateFolderName(index.collections, name), assetIds: new Set(assetIds) }));
 		return id;
 	}
 
-	renameCollection(id: string, name: string): Promise<void> {
-		return this.write(index => { findCollection(index, id).name = collectionName(index, name, id); });
+	renameFolder(id: string, name: string): Promise<void> {
+		return this.write(index => { requireFolder(index.collections, id).name = validateFolderName(index.collections, name, id); });
 	}
 
-	deleteCollection(id: string): Promise<void> {
+	deleteFolder(id: string): Promise<void> {
 		return this.write(index => {
-			const collection = findCollection(index, id);
+			const collection = requireFolder(index.collections, id);
 			index.collections.splice(index.collections.indexOf(collection), 1);
 			for (const [document, pinned] of index.pins) {
 				if (pinned === id) index.pins.delete(document);
@@ -223,7 +208,7 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 
 	changeMembers(id: string, assetIds: readonly string[], add: boolean): Promise<void> {
 		return this.write(index => {
-			const collection = findCollection(index, id);
+			const collection = requireFolder(index.collections, id);
 			for (const asset of assetIds) {
 				if (add) collection.assetIds.add(asset);
 				else collection.assetIds.delete(asset);
@@ -231,44 +216,44 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 		});
 	}
 
-	pinCollection(documentId: string, collectionId: string | undefined): Promise<void> {
+	pinCollection(documentId: string, folderId: string | undefined): Promise<void> {
 		return this.write(index => {
-			if (collectionId) index.pins.set(documentId, findCollection(index, collectionId).id);
+			if (folderId) index.pins.set(documentId, requireFolder(index.collections, folderId).id);
 			else index.pins.delete(documentId);
 		});
 	}
 
-	private add(asset: SavedAsset, collectionId?: string): Promise<void> {
+	private add(asset: SavedAsset, folderId?: string): Promise<void> {
 		return this.write((index, data) => {
-			if (collectionId) findCollection(index, collectionId).assetIds.add(asset.id);
+			if (folderId) requireFolder(index.collections, folderId).assetIds.add(asset.id);
 			data.add(asset, asset.id);
 		});
 	}
 
-	async addText(text: string, title?: string, origin?: AssetOrigin, collectionId?: string): Promise<void> {
+	async addText(text: string, title?: string, origin?: AssetOrigin, folderId?: string): Promise<void> {
 		text = text.trim();
 		if (!text) throw new Error(localize('sessions.assets.emptyText', 'Enter some text to save.'));
 		await this.add({
 			id: generateUuid(), kind: 'text', text, title: title?.trim() || Array.from(text.split(/\r?\n/u)[0]).slice(0, 48).join(''),
 			pinned: false, addedAt: Date.now(), origin,
-		}, collectionId);
+		}, folderId);
 	}
 
-	async addFile(file: File, collectionId?: string): Promise<void> {
+	async addFile(file: File, folderId?: string): Promise<void> {
 		const image = await this.readImage(file);
 		const content: AssetContent = image ?? { kind: 'file', blob: file.slice(0, file.size, file.type), fileName: file.name };
 		await this.add({
 			...content, id: generateUuid(), title: file.name.slice(0, 200) || localize('sessions.assets.file', 'File'),
 			pinned: false, addedAt: Date.now(),
-		}, collectionId);
+		}, folderId);
 	}
 
-	async addImage(blob: Blob, title: string, origin?: AssetOrigin, collectionId?: string): Promise<void> {
+	async addImage(blob: Blob, title: string, origin?: AssetOrigin, folderId?: string): Promise<void> {
 		const image = await this.readImage(blob);
 		if (!image) throw new Error(localize('sessions.assets.invalidImage', 'Choose a valid PNG, JPEG or WebP image.'));
 		await this.add({
 			...image, id: generateUuid(), title: title.trim().slice(0, 200) || localize('sessions.assets.image', 'Image'), pinned: false, addedAt: Date.now(), origin,
-		}, collectionId);
+		}, folderId);
 	}
 
 	private async readImage(blob: Blob): Promise<SavedImage | undefined> {

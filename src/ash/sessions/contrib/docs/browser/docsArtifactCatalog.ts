@@ -1,5 +1,7 @@
 import type { URI } from '../../../../base/common/uri.js';
+import { ResourceMap } from '../../../../base/common/map.js';
 import { docsCardShareSource, documentBytes } from './docsShare.js';
+import type { IShareSource } from '../../share/browser/shareService.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -118,14 +120,19 @@ registerArtifactCatalogSource(accessor => {
 		storage.remove(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE);
 		await new ArtifactVersionHistory(files, home, resource).remove();
 	}
-	function documentCard(card: ArtifactCard): ArtifactCard {
+	// A refresh can deserialize the same URI again. Keep its share actions until the title changes.
+	let shares = new ResourceMap<IShareSource>();
+	function documentCard(card: ArtifactCard, next: ResourceMap<IShareSource>): ArtifactCard {
 		const resource = card.resource!;
 		const id = basename(dirname(resource));
 		const title = storage.get(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE) ?? card.title;
 		const draft = isUUID(id) && extUri.isEqual(dirname(dirname(resource)), draftHome);
+		const previous = shares.get(resource);
+		const shareSource = previous?.title === title ? previous : docsCardShareSource(services, resource, title);
+		next.set(resource, shareSource);
 		return {
 			...card, previewLayout: 'page', watchPreviewResource: true, createPreview, rename, duplicate,
-			title, shareSource: docsCardShareSource(services, resource, title),
+			title, resource: shareSource.resource, shareSource,
 			workspaceKey: draft ? `docs:${id}` : card.workspaceKey,
 			delete: draft ? remove : card.delete,
 		};
@@ -181,7 +188,10 @@ registerArtifactCatalogSource(accessor => {
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
-			return cards.map(documentCard);
+			const next = new ResourceMap<IShareSource>();
+			const result = cards.map(card => documentCard(card, next));
+			shares = next;
+			return result;
 		}),
 	};
 });

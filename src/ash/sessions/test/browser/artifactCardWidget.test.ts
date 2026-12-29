@@ -36,6 +36,38 @@ test('Artifact card opens and describes an entry outside the library without a p
 	assert.equal(opened, 1);
 });
 
+test('Artifact card keeps an in-flight preview when the file date arrives', async () => {
+	const dom = new JSDOM();
+	using window = toDisposable(() => dom.window.close());
+	using services = new InstantiationService();
+	const { document } = dom.window;
+	const pending = new DeferredPromise<Element>();
+	const requests: AbortSignal[] = [];
+	const card: ArtifactCard = {
+		...deck, createPreview(_owner, signal) {
+			requests.push(signal);
+			return pending.p;
+		},
+	};
+	using widget = services.createInstance(ArtifactCardWidget, document.body, card, {
+		onOpen: assert.fail,
+		observe: (_, listener) => { listener(true); return toDisposable(() => { }); },
+	} satisfies ArtifactCardWidgetOptions);
+	const date = widget.button.querySelector('time')!;
+	assert.equal(date.textContent, 'Date unavailable');
+	assert.equal(requests.length, 1);
+	const modifiedAt = Date.now();
+	assert.ok(widget.tryUpdate({ ...card, modifiedAt }, true));
+	assert.equal(date.dateTime, new Date(modifiedAt).toISOString());
+	assert.equal(date.textContent, 'Just now');
+	assert.equal(requests.length, 1);
+	assert.equal(requests[0].aborted, false);
+	const image = document.createElement('img');
+	await pending.complete(image);
+	assert.equal(widget.preview?.content, image);
+	assert.equal(widget.tryUpdate({ ...card, title: 'Renamed' }, true), false);
+});
+
 test('Artifact card drops stale previews and releases visible work on disposal', async () => {
 	const dom = new JSDOM();
 	using window = toDisposable(() => dom.window.close());

@@ -1,4 +1,5 @@
 import { expectFloatingToolbarLayout } from '../../automation/floatingToolbar.js';
+import { expectLibraryFolderCover, expectLibraryItem } from '../../automation/library.js';
 import { expectInlineInput } from '../../automation/inlineEdit.js';
 import { excelFixture, xlsFixture, xlsmFixture } from '../../../src/ash/sessions/contrib/sheets/test/browser/excelFixture.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
@@ -24,8 +25,13 @@ const test = base.extend({
 });
 test.use({ viewport: { width: 1600, height: 900 } });
 
-async function chooseAssetAction(home: Locator, name: 'Import files' | 'New collection') {
+async function chooseAssetAction(home: Locator, name: 'Import files' | 'New folder') {
 	await home.getByRole('button', { name: 'Add', exact: true }).click();
+	await home.page().getByRole('menuitem', { name, exact: true }).click();
+}
+
+async function chooseFolderAction(home: Locator, name: 'Rename folder…' | 'Delete folder…') {
+	await home.locator('.ash-library-folder-header').getByRole('button', { name: /More actions for/ }).click();
 	await home.page().getByRole('menuitem', { name, exact: true }).click();
 }
 
@@ -62,7 +68,7 @@ test('Library assets share grid and list views with artifacts and keep selection
 	const cover = '.ash-library-illustration';
 	const coverSize = (card: Locator) => card.locator(cover).evaluate(node => [node.clientWidth, node.clientHeight]);
 	await button('List view').click();
-	await expect(artifact).toHaveCSS('flex-direction', 'row');
+	await expect(artifact).toHaveCSS('height', '56px');
 	await tab('Chats').click();
 	await expect(button('List view')).toHaveCount(0);
 	await tab('Assets').click();
@@ -74,8 +80,8 @@ test('Library assets share grid and list views with artifacts and keep selection
 	const file = button('Edit ' + name);
 	const more = button('More actions for ' + name);
 	const check = home.getByRole('checkbox', { name: 'Select ' + name, exact: true });
-	await expect(file).toHaveCSS('flex-direction', 'row');
-	await expect(file.locator(cover)).toHaveCSS('width', '44px');
+	await expectLibraryItem(file, more, 'list');
+	await expect(file.locator(cover)).toHaveCSS('width', '32px');
 	await file.press('Shift+F10');
 	const menu = page.getByRole('menu');
 	await expect(menu.locator('.ash-button-label')).toHaveText(['Pin', 'Remove from library…']);
@@ -90,29 +96,40 @@ test('Library assets share grid and list views with artifacts and keep selection
 	await expect(check).toBeFocused();
 	await check.press('Space');
 	await expect(check).toBeChecked();
+	await expect(file.locator(cover)).toHaveCSS('outline-style', 'solid');
 	await expect(more).toBeHidden();
 	await button('Grid view').click();
 	await expect(check).toBeChecked();
-	await expect(file).toHaveCSS('flex-direction', 'column');
+	await expect(file.locator(cover)).toHaveCSS('aspect-ratio', '16 / 9');
+	const draft = home.getByRole('checkbox', { name: 'Select First draft', exact: true });
+	await expect(draft).not.toBeChecked();
+	await button('Edit First draft').click();
+	await expect(draft).toBeChecked();
 	const assetSize = await coverSize(file);
 	await button('Cancel').click();
 	await tab('Artifacts').click();
 	await expect(button('Grid view')).toHaveAttribute('aria-pressed', 'true');
-	await expect(artifact).toHaveCSS('flex-direction', 'column');
+	await expect(artifact.locator(cover)).toHaveCSS('aspect-ratio', '16 / 9');
 	await expect.poll(() => coverSize(artifact)).toEqual(assetSize);
 	await tab('Assets').click();
-	await expect(file).toHaveCSS('flex-direction', 'column');
+	await file.hover();
+	await expectLibraryItem(file, more, 'grid');
 	await expect(file).toHaveAttribute('aria-label', 'Edit ' + name);
 	expect(await file.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 	await home.screenshot({ path: testInfo.outputPath('asset-grid.png') });
 	await button('List view').click();
-	await expect(file).toHaveCSS('flex-direction', 'row');
+	await expectLibraryItem(file, more, 'list');
 	await file.hover();
 	await home.screenshot({ path: testInfo.outputPath('asset-list.png') });
 	await page.setViewportSize({ width: 700, height: 720 });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 	await file.focus();
+	await file.hover();
+	await expect(home.getByRole('toolbar', { name, exact: true })).toHaveCSS('opacity', '1');
 	expect(await file.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+	const title = file.locator('.ash-button-label');
+	expect(await title.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+	await expectLibraryItem(file, more, 'list');
 	await home.screenshot({ path: testInfo.outputPath('asset-list-narrow-dark.png') });
 });
 
@@ -179,8 +196,8 @@ test('Library assets filter by type and keep file bytes out of artifact grants',
 	await expect(cards).toHaveCount(3);
 	await expect(button('Filter assets')).toBeVisible();
 	await home.getByRole('checkbox', { name: 'Select all results' }).check();
-	await button('Create from selection').click();
-	await page.getByPlaceholder('Collection name').fill('Itinerary');
+	await button('New folder').click();
+	await page.getByPlaceholder('Folder name').fill('Itinerary');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(home.getByRole('heading', { name: 'Itinerary' })).toBeVisible();
 	await expect(cards).toHaveCount(3);
@@ -521,34 +538,35 @@ test('Library assets upgrade an existing profile and select all matching results
 	await expect(cards).toHaveCount(2);
 	await home.getByRole('checkbox', { name: '全选当前结果' }).check();
 	await expect(home.getByText('已选 2 项')).toBeVisible();
-	await home.getByRole('button', { name: '用所选素材新建', exact: true }).click();
-	await page.getByPlaceholder('素材集名称').fill('沿海慢行');
+	await home.getByRole('button', { name: '新建文件夹', exact: true }).click();
+	await page.getByPlaceholder('文件夹名称').fill('沿海慢行');
 	await page.getByRole('button', { name: '创建', exact: true }).click();
 	await expect(home.getByRole('heading', { name: '沿海慢行' })).toBeVisible();
 	await expect(home.getByRole('searchbox')).toHaveValue('');
 	await expect(cards).toHaveCount(2);
 	await home.screenshot({ path: testInfo.outputPath('collections-zh.png') });
 	await home.getByRole('button', { name: '返回素材页' }).click();
-	await expect(home.getByRole('button', { name: '沿海慢行' })).toBeFocused();
+	await expect(home.getByRole('button', { name: '沿海慢行', exact: true })).toBeFocused();
 	await expect(cards).toHaveCount(2);
 	await expect(home.getByRole('button', { name: '编辑山间小径' })).toBeVisible();
 	await expect(home.getByRole('button', { name: '预览 山顶日出.png' })).toBeVisible();
-	await expect(home.getByRole('combobox', { name: '选择素材集' })).toHaveCount(0);
+	await expect(home.getByRole('combobox', { name: '选择文件夹' })).toHaveCount(0);
 	await expect.poll(() => home.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 });
 
-test('Library assets share selections between collections and preserve originals when a collection is deleted', async ({ page }, testInfo) => {
+test('Library assets share selections between folders and preserve originals when a folder is deleted', async ({ page }, testInfo) => {
 	const home = page.locator('.ash-library-home');
 	const button = (name: string) => home.getByRole('button', { name, exact: true });
 	const select = async (name: string) => {
 		await assetCard(home, name).hover();
 		await home.getByRole('checkbox', { name: 'Select ' + name, exact: true }).check();
 	};
-	const collection = async (name: string, action: string) => {
-		if (action === 'New collection') await chooseAssetAction(home, action);
-		else await button(action).click();
-		await page.getByPlaceholder('Collection name').fill(name);
-		await page.getByRole('button', { name: action === 'Rename collection' ? 'Save' : 'Create', exact: true }).click();
+	const editFolder = async (name: string, action: 'new' | 'selection' | 'rename') => {
+		if (action === 'new') await chooseAssetAction(home, 'New folder');
+		else if (action === 'rename') await chooseFolderAction(home, 'Rename folder…');
+		else await button('New folder').click();
+		await page.getByPlaceholder('Folder name').fill(name);
+		await page.getByRole('button', { name: action === 'rename' ? 'Save' : 'Create', exact: true }).click();
 		await expect(home.getByRole('heading', { name, exact: true })).toBeVisible();
 	};
 	const open = async () => {
@@ -579,27 +597,48 @@ test('Library assets share selections between collections and preserve originals
 	await home.locator('input[type=file]').setInputFiles({ name: 'Sunset.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
 	await select('Sunset.png');
 	await select('The ocean at dusk');
-	await collection('West coast', 'Create from selection');
+	await editFolder('West coast', 'selection');
 	await expect(home.locator('.ash-asset-card')).toHaveCount(2);
-	await collection('Coastal walk', 'Rename collection');
+	await editFolder('Coastal walk', 'rename');
+	await expect(button('More actions for Coastal walk')).toBeFocused();
+	await home.screenshot({ path: testInfo.outputPath('asset-folder-header.png') });
 	await button('Back to assets').click();
 	await expect(button('Coastal walk')).toBeFocused();
+	const coastal = button('Coastal walk');
+	await expectLibraryFolderCover(coastal, 2);
+	const imagePreview = coastal.locator('.ash-library-folder-slot').first().locator('img');
+	await expect(imagePreview).toHaveJSProperty('naturalWidth', 300);
+	await expect(imagePreview).toHaveCSS('object-fit', 'cover');
+	await expect(coastal.locator('.ash-library-folder-slot').nth(1)).toHaveText('The ocean at dusk');
 	await expect(home.locator('.ash-asset-open')).toHaveAccessibleName('Edit Walk along the coast');
 	await home.screenshot({ path: testInfo.outputPath('asset-folders.png') });
 	await openAssetTypes(page);
 	await page.getByRole('menuitemradio', { name: 'Image', exact: true }).click();
-	await expect(button('Coastal walk')).toBeVisible();
+	await expectLibraryFolderCover(coastal, 1);
+	await expect(imagePreview).toBeVisible();
 	await expect(home.locator('.ash-asset-open')).toHaveCount(0);
 	await expect(home.getByText('No matching assets.')).toHaveCount(0);
 	await openAssetTypes(page);
 	await page.getByRole('menuitemradio', { name: 'Any', exact: true }).click();
-	await collection('Opening slides', 'New collection');
+	await editFolder('Opening slides', 'new');
 	await expect(home.locator('.ash-asset-card')).toHaveCount(0);
+	await expect(home.getByText('This folder is empty.')).toBeVisible();
 	await button('Back to assets').click();
+	await expect(button('Opening slides')).toBeFocused();
+	await button('Opening slides').press('Shift+F10');
+	await page.getByRole('menuitem', { name: 'Rename folder…' }).click();
+	const input = page.getByPlaceholder('Folder name');
+	await expect(input).toHaveValue('Opening slides');
+	await input.fill('coastal walk');
+	await input.press('Enter');
+	await expect(page.getByRole('dialog')).toHaveAccessibleDescription(/already exists/);
+	await expect(input).toHaveValue('coastal walk');
+	await input.press('Escape');
+	await expect(button('Opening slides')).toBeVisible();
 	await button('Coastal walk').click();
 	await select('Sunset.png');
 	await select('The ocean at dusk');
-	await button('Add to collection').click();
+	await button('Add to folder').click();
 	await expect(home.getByRole('heading', { name: 'Opening slides' })).toBeVisible();
 	await expect(home.locator('.ash-asset-card')).toHaveCount(2);
 	await button('Add assets').click();
@@ -611,7 +650,7 @@ test('Library assets share selections between collections and preserve originals
 	await home.screenshot({ path: testInfo.outputPath('collections.png') });
 	await select('Sunset.png');
 	await select('The ocean at dusk');
-	await button('Remove from collection').click();
+	await button('Remove from folder').click();
 	await expect(home.locator('.ash-asset-card')).toHaveCount(2);
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -622,8 +661,8 @@ test('Library assets share selections between collections and preserve originals
 	await button('Coastal walk').click();
 	await expect(button('Preview Sunset.png')).toBeVisible();
 	await expect(button('Edit The ocean at dusk')).toBeVisible();
-	await button('Delete collection').click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Delete collection', exact: true }).click();
+	await chooseFolderAction(home, 'Delete folder…');
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete folder', exact: true }).click();
 	await expect(button('Coastal walk')).toHaveCount(0);
 	await expect(home.locator('.ash-asset-card')).toHaveCount(2);
 	await expect(button('Preview Sunset.png')).toBeVisible();
@@ -634,34 +673,71 @@ test('Library assets share selections between collections and preserve originals
 	await expect(button('Edit Following the tide')).toBeVisible();
 });
 
+test('Library assets preview the first four folder members in display order and keep a file icon', async ({ page }, testInfo) => {
+	const home = page.locator('.ash-library-home');
+	const button = (name: string) => home.getByRole('button', { name, exact: true });
+	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+	await home.getByRole('tab', { name: 'Assets' }).click();
+	await chooseAssetAction(home, 'New folder');
+	await page.getByPlaceholder('Folder name').fill('Field notes');
+	await page.getByRole('button', { name: 'Create', exact: true }).click();
+	await expect(button('Back to assets')).toBeVisible();
+	for (const text of ['Packing list', 'Boat times', 'Beach trail', 'Morning walk']) {
+		await pasteAssetText(home, text);
+		await button('Save').click();
+		await expect(button('Edit ' + text)).toBeVisible();
+	}
+	await home.locator('input[type=file]').setInputFiles({ name: 'Costs.csv', mimeType: 'text/csv', buffer: Buffer.from('Item,Cost') });
+	await expect(home.locator('.ash-asset-open').first()).toHaveAccessibleName('Edit Costs.csv');
+	await (await openAssetMenu(home, 'Packing list')).getByRole('menuitem', { name: 'Pin', exact: true }).click();
+	await expect(home.locator('.ash-asset-open').first()).toHaveAccessibleName('Edit Packing list');
+	await button('Back to assets').click();
+	const folder = button('Field notes');
+	await expectLibraryFolderCover(folder, 4);
+	const slots = folder.locator('.ash-library-folder-slot');
+	await expect(slots).toHaveText(['Packing list', '', 'Morning walk', 'Beach trail']);
+	await expect(slots.nth(1).locator('.ash-icon')).toBeVisible();
+	await home.screenshot({ path: testInfo.outputPath('asset-folder-four.png') });
+	await home.getByRole('searchbox').fill('boat');
+	await expectLibraryFolderCover(folder, 1);
+	await expect(slots.first()).toHaveText('Boat times');
+	await home.getByRole('searchbox').fill('field notes');
+	await expect(slots).toHaveText(['Packing list', '', 'Morning walk', 'Beach trail']);
+});
+
 test('Library assets accept files dropped onto a folder and find them inside it', async ({ page }) => {
 	const home = page.locator('.ash-library-home');
 	const button = (name: string) => home.getByRole('button', { name, exact: true });
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
-	await chooseAssetAction(home, 'New collection');
-	await page.getByPlaceholder('Collection name').fill('Forecast');
+	await chooseAssetAction(home, 'New folder');
+	await page.getByPlaceholder('Folder name').fill('Forecast');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await button('Back to assets').click();
 	const folder = button('Forecast');
-	await expect(folder).toHaveAccessibleDescription('Collection · 0');
+	await expect(folder).toHaveAccessibleDescription('Folder · 0');
+	await expectLibraryFolderCover(folder, 0);
 	const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
 	await folder.drop({ files: ['Rain.png', 'Sun.png'].map(name => ({ name, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })) });
-	await expect(folder).toHaveAccessibleDescription('Collection · 2');
+	await expect(folder).toHaveAccessibleDescription('Folder · 2');
 	await expect(home.locator('.ash-asset-open')).toHaveCount(0);
+	await expectLibraryFolderCover(folder, 2);
 	await home.getByRole('searchbox').fill('rain');
+	await expectLibraryFolderCover(folder, 1);
 	await folder.press('Enter');
 	await expect(button('Back to assets')).toBeFocused();
 	await expect(home.locator('.ash-asset-open')).toHaveAccessibleName('Preview Rain.png');
-	await (await openAssetMenu(home, 'Rain.png')).getByRole('menuitem', { name: 'Remove from collection' }).click();
+	await (await openAssetMenu(home, 'Rain.png')).getByRole('menuitem', { name: 'Remove from folder' }).click();
 	await expect(home.getByText('No matching assets.')).toBeVisible();
 	await button('Back to assets').click();
-	await expect(folder).toHaveAccessibleDescription('Collection · 1');
+	await expect(folder).toHaveAccessibleDescription('Folder · 1');
 	await expect(home.locator('.ash-asset-open')).toHaveAccessibleName('Preview Rain.png');
 	await button('List view').click();
-	await expect(folder).toHaveCSS('flex-direction', 'row');
+	await expect(folder).toHaveCSS('height', '56px');
+	await expect(folder.locator('.ash-library-folder-cover')).toBeHidden();
+	await expect(folder.locator('.ash-library-illustration > .ash-icon')).toBeVisible();
 	await button('Preview Rain.png').dragTo(folder);
-	await expect(folder).toHaveAccessibleDescription('Collection · 2');
+	await expect(folder).toHaveAccessibleDescription('Folder · 2');
 	await expect(home.locator('.ash-asset-open')).toHaveCount(0);
 });
 
@@ -675,8 +751,8 @@ test('Library assets introduce @ in Chinese only once the library has selectable
 	await library.click();
 	await home.getByRole('tab', { name: '素材', exact: true }).click();
 	await home.getByRole('button', { name: '添加', exact: true }).click();
-	await page.getByRole('menuitem', { name: '新建素材集', exact: true }).click();
-	await page.getByPlaceholder('素材集名称').fill('沿海慢行');
+	await page.getByRole('menuitem', { name: '新建文件夹', exact: true }).click();
+	await page.getByPlaceholder('文件夹名称').fill('沿海慢行');
 	await page.getByRole('button', { name: '创建', exact: true }).click();
 	await expect(home.getByRole('heading', { name: '沿海慢行' })).toBeVisible();
 	await openDocs();
@@ -692,7 +768,7 @@ test('Library assets introduce @ in Chinese only once the library has selectable
 	await expect(placeholder).toHaveText('输入消息，或用 @ 引用素材…');
 });
 
-for (const [kind, title] of [['slides', 'Slides'], ['docs', 'Docs']] as const) test(`Library assets offer collections and single assets inline in a ${title} chat`, async ({ page }, testInfo) => {
+for (const [kind, title] of [['slides', 'Slides'], ['docs', 'Docs']] as const) test(`Library assets offer folders and single assets inline in a ${title} chat`, async ({ page }, testInfo) => {
 	const editor = page.locator('.ash-chat-input-editor:visible');
 	const input = editor.getByRole('textbox');
 	const placeholder = editor.locator('.stanza-editor-placeholder-text');
@@ -700,8 +776,8 @@ for (const [kind, title] of [['slides', 'Slides'], ['docs', 'Docs']] as const) t
 	const home = page.locator('.ash-library-home');
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
-	await chooseAssetAction(home, 'New collection');
-	await page.getByPlaceholder('Collection name').fill('Coastal trip');
+	await chooseAssetAction(home, 'New folder');
+	await page.getByPlaceholder('Folder name').fill('Coastal trip');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(home.getByRole('heading', { name: 'Coastal trip', exact: true })).toBeVisible();
 	await pasteAssetText(home, 'At the lighthouse');
@@ -773,8 +849,8 @@ for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion'] a
 	const home = page.locator('.ash-library-home');
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
-	await chooseAssetAction(home, 'New collection');
-	await page.getByPlaceholder('Collection name').fill('Coast');
+	await chooseAssetAction(home, 'New folder');
+	await page.getByPlaceholder('Folder name').fill('Coast');
 	await page.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(home.getByRole('heading', { name: 'Coast', exact: true })).toBeVisible();
 	const text = 'At the lighthouse';
@@ -796,7 +872,7 @@ for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion'] a
 	const panel = page.getByRole('complementary', { name: 'Assets' });
 	await expect(panel).toBeHidden();
 	await toggle.click();
-	await panel.getByRole('combobox', { name: 'Choose collection' }).click();
+	await panel.getByRole('combobox', { name: 'Choose folder' }).click();
 	await page.getByRole('option', { name: 'Coast' }).click();
 	await panel.getByRole('button', { name: 'Pin to this artifact and use by default in chat', exact: true }).click();
 	await expect(panel.getByRole('button', { name: 'Unpin from this artifact', exact: true })).toBeVisible();
@@ -836,14 +912,14 @@ for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion'] a
 	await expect(panel).toBeHidden();
 });
 
-test('Library assets pin a collection per presentation and allow temporary switching', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+test('Library assets pin a folder per presentation and allow temporary switching', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	const home = page.locator('.ash-library-home');
 	const library = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true });
 	await library.click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
 	for (const [name, text] of [['Coast', 'At the lighthouse'], ['Forest', 'The forest path']]) {
-		await chooseAssetAction(home, 'New collection');
-		await page.getByPlaceholder('Collection name').fill(name);
+		await chooseAssetAction(home, 'New folder');
+		await page.getByPlaceholder('Folder name').fill(name);
 		await page.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(home.getByRole('heading', { name, exact: true })).toBeVisible();
 		await pasteAssetText(home, text);
@@ -854,7 +930,7 @@ test('Library assets pin a collection per presentation and allow temporary switc
 	const panel = page.getByRole('complementary', { name: 'Assets' });
 	const toggle = page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'Assets', exact: true });
 	const choose = async (name: string) => {
-		await panel.getByRole('combobox', { name: 'Choose collection' }).click();
+		await panel.getByRole('combobox', { name: 'Choose folder' }).click();
 		await page.getByRole('option', { name }).click();
 	};
 	const blank = () => new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
@@ -869,7 +945,7 @@ test('Library assets pin a collection per presentation and allow temporary switc
 	await only('At the lighthouse');
 	await pin.click();
 	await expect(panel.getByText('Pinned · Default for this artifact’s chat', { exact: true })).toBeVisible();
-	await expect(panel.getByRole('button', { name: /Let Ash use this collection|Pause Ash access/ })).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: /Let Ash use this folder|Pause Ash access/ })).toHaveCount(0);
 	const chatAssets = (text: string, selection?: string) => page.evaluate(async ({ text, selection }) => (await window.ashSessionsIntegration.searchArtifactAssets(text, 'pinnedSlides', selection)).map(item => item.text), { text, selection });
 	expect(await chatAssets('Design a slide')).toEqual(['At the lighthouse']);
 	expect(await chatAssets('Remind @Forest tomorrow')).toEqual(['At the lighthouse']);
@@ -916,8 +992,8 @@ test('Library assets pin a collection per presentation and allow temporary switc
 	await library.click();
 	await home.getByRole('tab', { name: 'Assets' }).click();
 	await home.getByRole('button', { name: 'Coast', exact: true }).click();
-	await home.getByRole('button', { name: 'Delete collection' }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Delete collection' }).click();
+	await chooseFolderAction(home, 'Delete folder…');
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete folder' }).click();
 	await expect(home.getByRole('button', { name: 'Coast', exact: true })).toHaveCount(0);
 	await blank();
 	await toggle.click();

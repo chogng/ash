@@ -61,7 +61,7 @@ async function createAssetThumbnail(blob: Blob): Promise<string> {
 		canvas.height = Math.max(1, Math.round(bitmap.height * scale));
 		const context = canvas.getContext('2d');
 		if (!context) {
-			throw new Error(localize('sessions.assets.unavailableReference', 'The assets are unavailable. Check the pinned collection or select the assets again with @.'));
+			throw new Error(localize('sessions.assets.unavailableReference', 'The assets are unavailable. Check the pinned folder or select the assets again with @.'));
 		}
 		context.fillStyle = '#ffffff';
 		context.fillRect(0, 0, canvas.width, canvas.height);
