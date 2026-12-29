@@ -22,6 +22,7 @@ import { EditorLineWrapping, EditorOption, RenderLineNumbersType } from '../../.
 import { EditorType, ScrollType, type IEditor } from '../../../common/editorCommon.js';
 import { VerticalRevealType } from '../../../common/viewEvents.js';
 import { IContextKeyService, ContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { AccessibilitySupport, IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { errorHandler, setUnexpectedErrorHandler } from '../../../../base/common/errors.js';
@@ -803,6 +804,25 @@ test('common editor reveal modes scroll without changing selection or borrowing 
 	control.setModel(null);
 	for (const [reveal] of cases) reveal();
 	assert.deepEqual([control.getModel(), control.getSelection(), model.isDisposed()], [null, null, false]);
+});
+
+test('simple inputs expose shortcuts only for installed hover and suggestion controllers', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	using closeWindow = toDisposable(() => dom.window.close());
+	using model = new TextModel('text');
+	for (const contributionIds of [[], ['editor.contrib.hover'], ['editor.contrib.suggestController']]) {
+		using editor = createTestCodeEditor({ container: requiredElement(dom.window.document, 'main'), model, isSimpleWidget: true, contributionIds });
+		const context = editor.invokeWithinContext(accessor => accessor.get(IContextKeyService));
+		const bindings = editor.invokeWithinContext(accessor => accessor.get(IKeybindingService).getKeybindings());
+		const enabled = (id: string) => bindings.some(binding => binding.command === id && context.contextMatchesRules(binding.when));
+		editor.focus();
+		assert.equal(enabled('editor.action.showHover'), contributionIds.includes('editor.contrib.hover'));
+		assert.equal(enabled('editor.action.triggerSuggest'), contributionIds.includes('editor.contrib.suggestController'));
+		editor.controller.element.blur();
+		assert.equal(enabled('editor.action.showHover'), false);
+		assert.equal(enabled('editor.action.triggerSuggest'), false);
+	}
 });
 
 test('widget focus queries follow DOM focus before deferred blur events', () => {

@@ -88,7 +88,7 @@ suite('sessionsArtifacts browser component', () => {
 				document.addEventListener('ash-integration-composer-sampling-complete', finish, { once: true });
 				const sample = (): void => {
 					const composer = document.querySelector('.ash-sessions-chat-slot.active :is(.ash-sessions-chat-input,.ash-sessions-native-chat-input):not([hidden])')!;
-					const card = composer.querySelector(':is(.ash-chat-input-container,.ash-native-chat-input-container)')!;
+					const card = composer.querySelector('.ash-sessions-chat-input-card')!;
 					const rect = composer.getBoundingClientRect();
 					samples.push([rect.x, rect.y, rect.width, rect.height, card.getBoundingClientRect().y, card.getBoundingClientRect().height]);
 				};

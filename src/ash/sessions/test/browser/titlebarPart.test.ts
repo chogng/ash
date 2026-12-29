@@ -3,7 +3,7 @@ import { testSessionPanes } from './testSessionPanes.js';
 import { submitTestTurn, testRequestTarget } from './testSessionRequests.js';
 import { createSession as buildSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
-import { constObservable } from '../../../base/common/observable.js';
+import { autorun, constObservable, observableValue } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
 import { registerTestTitlebarServices } from '../../../workbench/test/common/testTitlebarServices.js';
 import { createDesktopEditorTestServices } from './desktopEditorTestServices.js';
@@ -56,7 +56,8 @@ import { ISessionSummaryHoverService, SessionSummaryHoverService } from '../../.
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import type { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { URI } from '../../../base/common/uri.js';
-import { autorun } from '../../../base/common/observable.js';
+import { BrowserLayoutService } from '../../../platform/layout/browser/layoutService.js';
+import { SessionsTitleBarContribution } from '../../contrib/sessions/browser/sessionsTitleBarWidget.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 
@@ -94,6 +95,38 @@ test('Batch CI repair submits once per current conversation using its own connec
 	assert.deepEqual(captured, ['host-a', 'host-b']);
 	assert.deepEqual(submitted.map(value => [value.sessionId, value.expectedSequence]), [['host-a', 42], ['host-b', 42]]);
 	assert.ok(submitted.every(value => value.text.includes('https://github.com/owner/repo/pull/1 @ abcd')));
+});
+
+test('the window tracks the conversation separator even while no title action is mounted', () => {
+	const browser = new JSDOM('<!doctype html><body></body>');
+	using windowLifetime = toDisposable(() => browser.window.close());
+	const root = browser.window.document.body;
+	using services = createTestComponentServices(undefined, undefined, root.ownerDocument);
+	using layout = new BrowserLayoutService({ root });
+	using contextKeys = new ContextKeyService();
+	contextKeys.setContext('sessions.agentWindowMode', 'code');
+	const title = observableValue('title', '   ');
+	const sessions = testSessionPanes({ code: () => ({ kind: 'session', active: { session: { title } } }) });
+	const covered = observableValue('desktopChat', false);
+	{
+		using contribution = new SessionsTitleBarContribution(
+			services.get(IActionViewItemService), layout, contextKeys, sessions,
+			{ activeCustomView: constObservable(undefined) },
+			{ sources: [], attach: () => toDisposable(() => { }) },
+			{ hasDesktopChatSource: covered },
+			{ blockedSessions: constObservable([]) },
+		);
+		assert.equal(root.classList.contains('has-session-title'), false);
+		title.set('Release notes');
+		assert.equal(root.classList.contains('has-session-title'), true);
+		covered.set(true);
+		assert.equal(root.classList.contains('has-session-title'), false);
+		covered.set(false);
+		assert.equal(root.classList.contains('has-session-title'), true);
+	}
+	assert.equal(root.classList.contains('has-session-title'), false);
+	title.set('Another session');
+	assert.equal(root.classList.contains('has-session-title'), false);
 });
 
 test('Sessions titlebar tracks CI status only for open PRs on the active host', () => {

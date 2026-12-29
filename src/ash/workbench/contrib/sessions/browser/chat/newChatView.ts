@@ -19,7 +19,7 @@ import { NewChatWidget } from './newChatWidget.js';
 import type { ChatMessagePresentation } from '../../../chat/browser/chat.js';
 import { SessionEnvironmentActions } from './sessionEnvironmentActions.js';
 import type { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import type { SessionChatInputOptions } from './sharedChatInputComposer.js';
+import type { SessionChatInputOptions } from './newChatComposerInput.js';
 
 export interface INewChatViewOptions {
 	readonly model?: typeof ChatWidgetModel;

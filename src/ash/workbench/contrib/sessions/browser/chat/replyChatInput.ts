@@ -1,5 +1,5 @@
 import { observeGreetingName } from '../../common/profile.js';
-import { observeSessionsChatInputLayout } from '../../../../services/sessions/common/configuration.js';
+import { applyNewChatComposerLayout, getNewChatComposerOptions, type ChatComposerHostOptions } from './newChatComposerInput.js';
 import type { ActionViewItemProvider } from '../../../../../base/browser/ui/actionbar/actionbar.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { setAriaAttribute, status as announceStatus } from '../../../../../base/browser/ui/aria/aria.js';
@@ -17,17 +17,13 @@ import type { ChatInputCompactControls, ChatInputControlHosts } from '../../../c
 import { chatInputStateChanges, type ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
 import { ChatInputEditor } from '../../../chat/browser/widget/input/chatInputEditor.js';
 import type { ChatInputEditorOptions } from '../../../chat/browser/widget/input/chatInputEditorRegistry.js';
-import { ChatInputPart, type ChatInputPartOptions } from '../../../chat/browser/widget/input/chatInputPart.js';
+import { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
 import { ChatInputTipPresenter } from '../../../chat/browser/widget/input/chatInputTipPresenter.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { ChatConfiguration } from '../../../chat/common/constants.js';
 import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
-import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from './chatPresentation.js';
 import { pendingChatDrafts, readNewChatDraftState, writeNewChatDraftState } from '../../common/newChatDraftState.js';
 import { getNativeChatAccessibilityHelp } from './sessionsChatAccessibilityHelp.js';
-import './media/chatInput.css';
-import './media/chatInputCard.css';
-import './media/nativeChatInput.css';
 
 interface ReplyChatInputOptions {
 	readonly creationModel?: IChatWidgetModel & ChatCreationModel;
@@ -84,8 +80,7 @@ export class ReplyChatInputFactory {
 		if (draftScope) {
 			this.bindDraft(input, model, identity => `${draftScope}:${identity}`);
 		}
-		input.composerForm.classList.add('ash-sessions-chat-input-card', 'floating-card');
-		input.element.classList.add('ash-sessions-chat-input');
+		applyNewChatComposerLayout(input, 'reply');
 		return input;
 	}
 
@@ -115,8 +110,7 @@ export class ReplyChatInputFactory {
 			statusText: (state, _contexts, text) => !state.aiDisabled && model.untitledSessionId !== undefined && state.phase === 'loading' && !state.error ? '' : text,
 		});
 		const parent = input.element;
-		parent.classList.add('ash-sessions-native-chat-input', 'native-chat-composer');
-		input.composerForm.classList.add('ash-sessions-chat-input-card', 'floating-card');
+		applyNewChatComposerLayout(input, 'native');
 		creation?.bind(input);
 		const heading = h(parent.ownerDocument, 'h2', { className: 'ash-sessions-page-title ash-sessions-native-chat-welcome-heading' });
 		const language = observableSignalFromEvent(this, onDidChangeLanguage);
@@ -162,26 +156,15 @@ export class ReplyChatInputFactory {
 	}
 
 	private createInput(container: HTMLElement, delegate: ChatInputDelegate, placeholder: () => string,
-		options: Omit<ChatInputPartOptions, 'layout' | 'layoutPreference' | 'agentPicker' | 'modelPickerPosition' | 'renderSecondaryToolbar' | 'draftStorage'>): ChatInputPart {
-		const input = this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
+		options: ChatComposerHostOptions): ChatInputPart {
+		const composer = getNewChatComposerOptions(this.configuration);
+		return this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
 			create: (editorOptions: ChatInputEditorOptions) => this.instantiation.createInstance(ChatInputEditor, {
-				...editorOptions,
+				...composer.editor(editorOptions),
 				get placeholder() { return placeholder(); },
 				get ariaLabel() { return options.inputLabel ?? editorOptions.ariaLabel; },
-				height: SESSIONS_CHAT_INPUT_HEIGHT,
-				expandedMinLines: SESSIONS_CHAT_INPUT_EXPANDED_LINES,
-				tabFocusMode: true,
 			}),
-		}, [], {
-			...options,
-			layout: 'compact',
-			modelPickerPosition: 'inline',
-			agentWindowControls: true,
-			layoutPreference: observeSessionsChatInputLayout(this.configuration),
-			agentPicker: 'hidden', renderSecondaryToolbar: false, draftStorage: 'host',
-		});
-		input.useResponsiveFooter();
-		return input;
+		}, [], { ...options, ...composer.input });
 	}
 
 	private bindDraft(input: ChatInputPart, model: IChatWidgetModel, key: (identity: string) => string): void {

@@ -287,8 +287,7 @@
 	display: none;
 }
 
-.ash-chat-input-container.focused,
-.ash-chat-input-container.floating-card:focus-within {
+.ash-chat-input-container.focused {
 	border-color: var(--ash-chat-input-focus-border);
 }
 

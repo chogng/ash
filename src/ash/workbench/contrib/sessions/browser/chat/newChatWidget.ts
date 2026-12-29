@@ -24,7 +24,8 @@ import { IVoiceModeOnboardingService } from '../../../agentsVoice/browser/voiceM
 import { chatInputStateChanges, type ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
 import type { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
 import { ComposerSessionControls } from './sharedChatInputComposerToolbar.js';
-import { SharedChatInputComposer, type SessionChatInputOptions } from './sharedChatInputComposer.js';
+import type { SessionChatInputOptions } from './newChatComposerInput.js';
+import { SharedChatInputComposer } from './sharedChatInputComposer.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from './chatPresentation.js';
 import { SessionChatInputToolbar } from './sessionChatInputToolbar.js';
 import { SessionArtifacts } from './sessionArtifacts.js';
@@ -34,8 +35,6 @@ import { refreshChatInputStack } from '../../../chat/browser/widget/input/chatIn
 import { resolveChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import './media/chatInput.css';
-import './media/chatInputCard.css';
 import './media/newChatEnvironment.css';
 import '../../common/theme.js';
 
@@ -144,8 +143,6 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		const parent = this.input.element;
 		const inputContainer = this.input.composerForm;
 		const footer = this.input.composerFooter;
-		parent.classList.add('ash-sessions-chat-input', 'chat-composer');
-		inputContainer.classList.add('ash-sessions-chat-input-card', 'floating-card');
 		const toolbar = this._register(instantiationService.createInstance(SessionChatInputToolbar, parent, () => this.input.focus(), model));
 		toolbar.setVisible(this.visible);
 		this._register(this.onDidChangeVisibility(() => toolbar.setVisible(this.visible)));
@@ -174,7 +171,6 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatConfiguration.TipsEnabled)) this.tips.update();
 		}));
-		footer?.classList.add('ash-sessions-chat-input-footer');
 		if (footer && !replyOnly && !model.isNestedDraft) {
 			this.environmentSetup = h(parent.ownerDocument, 'div', { className: 'ash-sessions-environment-setup' });
 			parent.before(this.environmentSetup);

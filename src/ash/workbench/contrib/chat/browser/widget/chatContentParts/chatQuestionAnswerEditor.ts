@@ -7,6 +7,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { EditorCoreCommandId } from '../../../../../../editor/browser/coreCommands.js';
 import { CodeEditorWidget, type CodeEditorWidgetOptions } from '../../../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
+import { getSimpleEditorOptions } from '../../../../codeEditor/browser/simpleEditorOptions.js';
 import { EditorLineWrapping } from '../../../../../../editor/common/config/editorOptions.js';
 import { IModelService } from '../../../../../../editor/common/services/model.js';
 import { CopyPasteController } from '../../../../../../editor/contrib/dropOrPasteInto/browser/copyPasteController.js';
@@ -73,11 +74,11 @@ export class ChatQuestionAnswerEditor extends Disposable {
 		const resource = URI.from({ scheme: CHAT_QUESTION_ANSWER_SCHEME, path: '/' + generateUuid(), query: options.sessionResource?.toString() });
 		const model = this._register(models.createModel(options.initialValue ?? '', null, resource, true));
 		const editor = this.editor = this._register(instantiation.createInstance(CodeEditorWidget, {
-			container: input, model: null, isSimpleWidget: true, presentation: 'embedded',
+			...getSimpleEditorOptions(),
+			container: input, model: null,
 			...getChatInputEditorFont(configuration), ariaLabel: options.ariaLabel,
 			lineWrapping: EditorLineWrapping.On, wrappingStrategy: 'advanced', padding: { top: 4, bottom: 4 },
-			lineDecorationsWidth: 0, glyphMargin: false, folding: false, overviewRulerLanes: 0,
-			scrollBeyondLastLine: false, tabFocusMode: true, tabCompletion: 'on',
+			tabCompletion: 'on',
 			fixedOverflowWidgets: true, overflowWidgetsDomNode: options.overflowWidgetsDomNode,
 			completionProviders: [],
 			contributionIds: [EditorCoreCommandId.selectAll, 'editor.contrib.codeServices', SuggestController.ID, CopyPasteController.ID],

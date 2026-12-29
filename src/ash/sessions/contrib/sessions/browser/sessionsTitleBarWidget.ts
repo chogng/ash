@@ -12,13 +12,14 @@ import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { environment } from '../../../../base/common/platform.js';
-import { getNLSLanguage, localize, onDidChangeLanguage } from '../../../../nls.js';
+import { getNLSLanguage, localize, localize2, onDidChangeLanguage } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { IMenuService } from '../../../../platform/actions/common/actions.js';
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { IMenuService, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
@@ -68,9 +69,67 @@ interface TitleRename {
 	rename(title: string): Promise<void>;
 }
 
+/** Owns the window title state across command center menu rebuilds. */
+export class SessionsTitleBarContribution extends Disposable {
+	static readonly ID = 'sessions.contrib.titleBarWidget';
+	readonly state;
+
+	constructor(
+		@IActionViewItemService items: IActionViewItemService,
+		@ILayoutService layout: ILayoutService,
+		@IContextKeyService contextKeys: IContextKeyService,
+		@ISessionsService sessions: Pick<ISessionsService, 'codeHost'>,
+		@ICustomViewService customViews: Pick<ICustomViewService, 'activeCustomView'>,
+		@IChatListCatalog catalog: IChatListCatalog,
+		@ISessionsConversationService conversation: Pick<ISessionsConversationService, 'hasDesktopChatSource'>,
+		@IBlockedSessionsIndicatorService indicator: Pick<IBlockedSessionsIndicatorService, 'blockedSessions'>,
+	) {
+		super();
+		const mode = observableFromEvent(this, contextKeys.onDidChangeContext, () => getAgentWindowMode(contextKeys));
+		const desktopChat = mode.map(value => environment.runtime === 'electron' && value === 'chat');
+		const activeChat = derived(reader => {
+			if (!desktopChat.read(reader) || !conversation.hasDesktopChatSource.read(reader)) return undefined;
+			return getSelectedChatListEntry(catalog, reader);
+		});
+		const presentation = derived(reader => {
+			const selection = sessions.codeHost.selection.read(reader);
+			const surface = mode.read(reader);
+			const codeMode = surface === 'code';
+			const useDesktopCatalog = desktopChat.read(reader);
+			const entry = activeChat.read(reader);
+			const count = useDesktopCatalog ? 0 : indicator.blockedSessions.read(reader).length;
+			const covered = !!customViews.activeCustomView.read(reader) || (codeMode && conversation.hasDesktopChatSource.read(reader));
+			const hasActions = useDesktopCatalog
+				? !!(entry && (entry.rename || entry.setPinned || entry.archive || entry.sessionId || entry.remove || entry.copy))
+				: count === 0 && (codeMode ? selection?.kind === 'session' : !!selection);
+			const showConversationTitle = !!entry || hasActions;
+			const hidden = covered || (useDesktopCatalog && !entry) || (codeMode && !hasActions && count === 0);
+			const model = selection?.kind === 'session' && !entry ? selection.active.session : undefined;
+			const sessionTitle = entry ? entry.title : model?.title.read(reader);
+			return { selection, surface, entry, count, hasActions, showConversationTitle, hidden, model, sessionTitle };
+		});
+		this.state = { mode, desktopChat, activeChat, presentation };
+
+		const windowRoot = layout.mainContainer;
+		this._register(autorun(reader => {
+			const { hidden, showConversationTitle, sessionTitle } = presentation.read(reader);
+			windowRoot.classList.toggle('has-session-title', !hidden && showConversationTitle && !!sessionTitle?.trim());
+		}));
+		this._register(toDisposable(() => windowRoot.classList.remove('has-session-title')));
+		this._register(items.register(Menus.CommandCenter, SHOW_SESSIONS_PICKER_COMMAND_ID, (action, options, instantiation) =>
+			instantiation.createInstance(SessionsTitleBarWidget, action, options, this.state)));
+		this._register(MenusRegistry.appendMenuItem(Menus.CommandCenter, {
+			command: {
+				id: SHOW_SESSIONS_PICKER_COMMAND_ID,
+				title: localize2({ bundle: 'ash.sessions', key: 'command.ShowSessionsChatHistoryAction' }, 'Show Session History'),
+			},
+			group: 'navigation',
+		}));
+	}
+}
+
 /** Presents the active conversation and its available title actions. */
 export class SessionsTitleBarWidget extends ActionViewItem {
-	private static readonly titleOwners = new WeakMap<HTMLElement, SessionsTitleBarWidget>();
 	private readonly element: HTMLElement;
 	private readonly titleButton: Button;
 	private readonly moreButton: Button;
@@ -78,8 +137,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 	constructor(
 		action: IAction,
 		options: ActionViewItemOptions,
+		state: SessionsTitleBarContribution['state'],
 		@ISessionsService sessions: ISessionsService,
-		@ICustomViewService customViews: ICustomViewService,
 		@IWorkspaceContextService workspace: IWorkspaceContextService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@ICommandService commands: ICommandService,
@@ -95,8 +154,6 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		@IBlockedSessionsIndicatorService indicator: IBlockedSessionsIndicatorService,
 		@ISessionsManagementService management: ISessionsManagementService,
 		@ISessionGroupsService groups: ISessionGroupsService,
-		@IChatListCatalog catalog: IChatListCatalog,
-		@ISessionsConversationService conversation: ISessionsConversationService,
 		@IConfigurationService configuration: IConfigurationService,
 		@IProjectService projects: IProjectService,
 		@IMenuService menus: IMenuService,
@@ -104,23 +161,10 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		super(action, options);
 		const fixes = instantiation.createInstance(BlockedSessionsCIFixModel);
 		const blockedList = this._register(new MutableDisposable());
-		const windowRoot = layout.mainContainer;
-		const element = this.element = h(windowRoot.ownerDocument, 'div', { className: 'ash-sessions-titlebar-widget' });
-		// ActionBar constructs a replacement before disposing its predecessor.
-		SessionsTitleBarWidget.titleOwners.set(windowRoot, this);
-		this._register(toDisposable(() => {
-			if (SessionsTitleBarWidget.titleOwners.get(windowRoot) !== this) return;
-			SessionsTitleBarWidget.titleOwners.delete(windowRoot);
-			windowRoot.classList.remove('has-session-title');
-		}));
+		const element = this.element = h(layout.mainContainer.ownerDocument, 'div', { className: 'ash-sessions-titlebar-widget' });
 		const titleContainer = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-title' });
 		element.append(titleContainer);
-		const mode = observableFromEvent(this, contextKeys.onDidChangeContext, () => getAgentWindowMode(contextKeys));
-		const desktopChat = mode.map(value => environment.runtime === 'electron' && value === 'chat');
-		const activeChat = derived(reader => {
-			if (!desktopChat.read(reader) || !conversation.hasDesktopChatSource.read(reader)) return undefined;
-			return getSelectedChatListEntry(catalog, reader);
-		});
+		const { mode, desktopChat, activeChat, presentation } = state;
 		const activeKey = () => {
 			const entry = activeChat.get();
 			if (entry) return chatTitleKey(entry);
@@ -150,11 +194,11 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		button.element.setAttribute('aria-haspopup', 'dialog');
 		const conversationTitle = renderSessionWorkspaceTitle(titleContainer, this._store);
 		conversationTitle.classList.add('ash-sessions-titlebar-conversation-title', 'ash-titlebar-interactive-region');
-		let showConversationTitle = false;
 		const buttonHover = this._register(hovers.setupHover({ target: button.element, content: undefined }));
 		const edit = this._register(new MutableDisposable<InlineEditInputBox>());
 		let editKey: string | undefined;
 		const updateTitleVisibility = () => {
+			const { showConversationTitle } = presentation.get();
 			button.hidden = editKey !== undefined || showConversationTitle;
 			conversationTitle.hidden = editKey !== undefined || !showConversationTitle;
 		};
@@ -310,24 +354,11 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		}));
 		this._register(autorun(reader => {
 			language.read(reader);
-			const selection = sessions.codeHost.selection.read(reader);
-			const surface = mode.read(reader);
+			const { selection, surface, entry, count, hasActions, hidden, model, sessionTitle } = presentation.read(reader);
 			const codeMode = surface === 'code';
-			const useDesktopCatalog = desktopChat.read(reader);
-			const entry = activeChat.read(reader);
-			const count = useDesktopCatalog ? 0 : indicator.blockedSessions.read(reader).length;
-			const covered = !!customViews.activeCustomView.read(reader) || (codeMode && conversation.hasDesktopChatSource.read(reader));
 			const target = renameTarget(selection);
 			const key = entry ? chatTitleKey(entry) : target === undefined ? undefined : JSON.stringify([surface, target]);
-			const hasActions = useDesktopCatalog
-				? !!(entry && (entry.rename || entry.setPinned || entry.archive || entry.sessionId || entry.remove || entry.copy))
-				: count === 0 && (codeMode ? selection?.kind === 'session' : !!selection);
-			showConversationTitle = !!entry || hasActions;
-			element.hidden = covered || (useDesktopCatalog && !entry) || (codeMode && !hasActions && count === 0);
-			const model = selection?.kind === 'session' && !entry ? selection.active.session : undefined;
-			const sessionTitle = entry ? entry.title : model?.title.read(reader);
-			// The separator spans the conversation, independently of the titlebar's other controls.
-			windowRoot.classList.toggle('has-session-title', !element.hidden && showConversationTitle && !!sessionTitle?.trim());
+			element.hidden = hidden;
 			moreButton.hidden = !hasActions;
 			moreButton.enabled = !entry || canAct(entry);
 			conversationTitle.classList.toggle('editable', entry ? !!entry.rename && canAct(entry) : hasActions);

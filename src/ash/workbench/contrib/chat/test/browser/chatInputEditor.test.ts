@@ -480,6 +480,20 @@ function createSnapshotComposer(resources: DisposableStore) {
 	return { editor, references, lifecycle, services, attachmentModel };
 }
 
+test('Chat accepts text input without activating document editor commands or its context menu', () => {
+	using resources = new DisposableStore();
+	const { editor } = createSnapshotComposer(resources);
+	const context = editor.codeEditor.invokeWithinContext(accessor => accessor.get(IContextKeyService));
+	editor.focus();
+	assert.equal(context.getValue('textInputFocus'), true);
+	assert.equal(context.getValue('editorSimpleInput'), true);
+	assert.equal(context.getValue('editorFocus'), false);
+	assert.equal(context.getValue('editorTextFocus'), false);
+	assert.equal(editor.codeEditor.contextMenuId, MenuId.SimpleEditorContext);
+	editor.codeEditor.controller.element.blur();
+	assert.equal(context.getValue('textInputFocus'), false);
+});
+
 test('Chat input URI resolves only its live editor and releasing an edit never disposes the draft', async () => {
 	using resources = new DisposableStore();
 	const { editor, services } = createSnapshotComposer(resources);

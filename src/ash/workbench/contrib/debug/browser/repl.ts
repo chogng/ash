@@ -5,6 +5,7 @@ import { AsyncDataTree } from '../../../../base/browser/ui/tree/asyncDataTree.js
 import { TreeVisibility } from '../../../../base/browser/ui/tree/tree.js';
 import { HistoryNavigator } from '../../../../base/common/history.js';
 import { CodeEditorWidget } from '../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
+import { getSimpleEditorOptions } from '../../codeEditor/browser/simpleEditorOptions.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { Selection } from '../../../../editor/common/core/selection.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
@@ -195,13 +196,13 @@ export class Repl extends FilterViewPane {
 		const editorServices = this._register(instantiation.createChild());
 		editorServices.registerInstance(IContextKeyService, scope);
 		this.replInput = this._register(editorServices.createInstance(CodeEditorWidget, {
-			container: this.inputEditorHost, model: this.inputModel, isSimpleWidget: true,
+			...getSimpleEditorOptions(),
+			container: this.inputEditorHost, model: this.inputModel,
 			dimension: { width: 0, height: this.inputHeight },
-			presentation: 'embedded', ariaLabel: localize('debug.repl.expression', 'Debug Console expression'),
+			ariaLabel: localize('debug.repl.expression', 'Debug Console expression'),
 			placeholder: localize('debug.repl.evaluate', 'Evaluate expression'),
 			fontSize: 13, lineHeight: 20, wordWrap: 'on', padding: { top: 4, bottom: 4 },
-			lineDecorationsWidth: 0, glyphMargin: false, folding: false, overviewRulerLanes: 0,
-			scrollBeyondLastLine: false, tabFocusMode: true, suggestions: { enabled: false },
+			suggestions: { enabled: false },
 			inlineCompletions: { enabled: false },
 			contributionIds: [
 				EditorCoreCommandId.selectAll, 'editor.contrib.placeholderText',

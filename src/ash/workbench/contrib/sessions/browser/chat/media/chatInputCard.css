@@ -18,7 +18,7 @@
 	--ash-chat-input-toolbar-gap: var(--ash-spacing-size80);
 }
 
-.ash-sessions-chat-input-card:has(> .ash-chat-input-editor-host:focus-within) {
+.ash-sessions-chat-input-card.focused {
 	.ash-high-contrast & {
 		outline: 2px solid var(--ash-focusBorder);
 	}

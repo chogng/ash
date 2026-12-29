@@ -842,16 +842,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (this.secondaryToolbarContainer) this.element.append(this.secondaryToolbarContainer);
 		refreshChatInputStack(this.element);
 		this.updateNoticeHosts();
-		this._register(addDisposableListener(this.inputContainer, 'focusin', event => {
+		this._register(focus.onDidFocus(() => {
 			this.inputContainer.classList.add('focused');
 			setChatInputStackInputFocused(this.inputContainer, true);
-			if (this.input.element.contains(event.target as Node)) {
-				const hint = this.accessibleViewService.getOpenAriaHint(AccessibilityVerbositySettingId.Chat);
-				if (hint) { announceStatus(hint); }
-			}
+			const hint = this.accessibleViewService.getOpenAriaHint(AccessibilityVerbositySettingId.Chat);
+			if (hint) { announceStatus(hint); }
 		}));
-		this._register(addDisposableListener(this.inputContainer, 'focusout', event => {
-			if (this.inputContainer.contains(event.relatedTarget as Node | null)) return;
+		this._register(focus.onDidBlur(() => {
 			this.inputContainer.classList.remove('focused');
 			setChatInputStackInputFocused(this.inputContainer, false);
 		}));

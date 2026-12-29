@@ -2359,6 +2359,8 @@ suite('Sessions native titlebar layout', () => {
 		const widget = page.locator('.ash-sessions-titlebar-widget');
 		const attention = widget.getByRole('button', { name: '1 session requires attention' });
 		await expect(attention).toBeVisible();
+		const sessions = page.locator('[data-part="sessions"]');
+		await expectNoTitlebarSeparator(sessions);
 		const picker = page.getByRole('dialog', { name: 'Sessions requiring attention' });
 		await expectTitlebarDismissal(() => attention.press('Enter'), picker);
 		await attention.press('Enter');
@@ -2382,6 +2384,10 @@ suite('Sessions native titlebar layout', () => {
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' })).toBeVisible();
 		await expect(attention).toHaveCount(0);
+		await expectTitlebarSeparator(sessions, page.locator('[data-part="titlebar"]'));
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		await expect(attention).toBeVisible();
+		await expectNoTitlebarSeparator(sessions);
 	});
 
 	test('the titlebar renames the active session in Chinese', async () => {

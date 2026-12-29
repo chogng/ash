@@ -15,6 +15,7 @@ import { RunOnceScheduler } from '../../../../../../base/common/async.js';
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { EditorLineWrapping, EditorOption } from '../../../../../../editor/common/config/editorOptions.js';
 import { CodeEditorWidget, type CodeEditorWidgetOptions } from '../../../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
+import { getSimpleEditorOptions } from '../../../../codeEditor/browser/simpleEditorOptions.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { ChatInputConfiguration } from '../../../common/constants.js';
 import { EditorCoreCommandId } from '../../../../../../editor/browser/coreCommands.js';
@@ -92,21 +93,16 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		// Keep basic text commands alongside Chat features; unrelated editor features add work to every Chat tab.
 		const contributionIds = [EditorCoreCommandId.selectAll, 'editor.contrib.codeServices', SuggestController.ID, 'editor.contrib.hover', CopyPasteController.ID, LinkDetector.ID, 'chatTokenDeleter'];
 		this.editor = this._register(instantiationService.createInstance(CodeEditorWidget, {
+			...getSimpleEditorOptions(),
 			container: this.element,
 			model: null,
 			...this.getFontOptions(),
 			ariaLabel: options.ariaLabel,
 			placeholder: options.placeholder,
-			presentation: 'embedded',
 			// Keep floating widgets in the composer's layer, including when it is hosted by Quick Chat.
 			fixedOverflowWidgets: true,
 			overflowWidgetsDomNode: this.element,
 			padding: CHAT_INPUT_EDITOR_PADDING,
-			glyphMargin: false,
-			lineDecorationsWidth: 0,
-			folding: false,
-			overviewRulerLanes: 0,
-			scrollBeyondLastLine: false,
 			revealHorizontalRightPadding: CHAT_INPUT_CARET_INSET,
 			lineWrapping: EditorLineWrapping.On,
 			wrappingStrategy: 'advanced',

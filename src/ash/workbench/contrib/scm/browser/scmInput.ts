@@ -10,6 +10,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { CodeEditorWidget } from '../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
+import { getSimpleEditorOptions } from '../../codeEditor/browser/simpleEditorOptions.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { localize } from '../../../../nls.js';
@@ -70,21 +71,14 @@ export class SCMInputWidget extends Disposable {
 		this._register(toDisposable(() => this.cancelInputAction()));
 		const focused = context.createKey<boolean>('scmInputIsFocused', false);
 		this.editor = this._register(instantiationService.createInstance(CodeEditorWidget, {
+			...getSimpleEditorOptions(),
 			container: this.editorDomNode,
 			model: this.model,
-			isSimpleWidget: true,
-			presentation: 'embedded',
 			fontFamily: DEFAULT_FONT_FAMILY,
 			fontSize: 13,
 			lineHeight: 20,
 			wordWrap: 'on',
 			padding: { top: 2, bottom: 2 },
-			lineDecorationsWidth: 0,
-			glyphMargin: false,
-			folding: false,
-			overviewRulerLanes: 0,
-			scrollBeyondLastLine: false,
-			tabFocusMode: true,
 			readOnly: true,
 			ariaLabel: localize('scm.input.label', 'Commit message'),
 			contributionIds: ['editor.contrib.placeholderText'],

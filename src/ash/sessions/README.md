@@ -437,8 +437,13 @@ model policy and draft lifecycle.
 | Native Ash Chat   | `ReplyChatInputFactory` in `../workbench/contrib/sessions/browser/chat/replyChatInput.ts`                 | Composes the shared input and draft binding for the Session pane.                                        |
 | IDE Chat          | `ChatInputPart` in `workbench/contrib/chat/browser/widget/input/chatInputPart.ts`, hosted by `ChatWidget` | Same upstream owner, path and public class name. Sessions layout and product policy stay in Sessions.    |
 
-In VS Code, `workbench/contrib/sessions/browser/chat/newChatComposerInput.ts` defines the
-new-session host options and send contracts; it does not export an input widget.
+`workbench/contrib/codeEditor/browser/simpleEditorOptions.ts` supplies the shared
+editor defaults for Chat, question answers, SCM and the Debug Console. Each host
+selects its contributions. Text focus enables editing without enabling document
+commands. The hover and completion shortcuts follow their installed controllers.
+
+`workbench/contrib/sessions/browser/chat/newChatComposerInput.ts` owns the session
+input options, card layout, height and Tab behavior shared by Chat and Code.
 `SharedChatInputComposer` delegates submission to its host and participates in the
 normal Chat input command scope. Local Chat project pages share the Ash Chat model and
 reply input. They pass the current project ID on the draft, and Sessions
@@ -496,7 +501,12 @@ or voice session can start.
    Chat hides the auxiliary bar. Code exposes Files and Changes; opening a file or comparison reveals the retained Workbench editor in the Files pane beside the conversation. Changing the composition hides and restores that editor without closing its files. Session details has been removed.
    IDE and Sessions chat items open through the window-scoped `IChatWindowService`. The Workbench owns the popup, its titlebar, and its editor groups for chats, documents and terminals. A Sessions provider resolves each tab to its retained view. Closing the popup reattaches the views and returns its document and terminal tabs through the editor-group coordinator. On desktop, the chat window restores open tabs, active chat, split layout and bounds after the host loads its session catalog.
    Mobile devices remains unavailable. The Activity Bar context menu changes its position.
-   The Sessions titlebar composes the shared BrowserMenubarControl with Sessions menu IDs and visual tokens. Layout actions derive menu context keys from the layout and window Sessions service; the titlebar keeps no separate sidebar or history state. Code uses the same retained conversations with a centered new-session composer; after the first message, the input stays below the conversation. The sidebar owns the new-session control.
+   The Sessions titlebar composes the shared BrowserMenubarControl with Sessions menu IDs and visual tokens.
+   `SessionsTitleBarContribution` tracks the active title across menu rebuilds. The conversation
+   separator appears only for a visible, nonempty session title and stops at the sidebar edge.
+   `SessionsTitleBarWidget` renders the title and its actions. Layout actions derive menu context
+   keys from the layout and window Sessions service. Code centers the composer for a new session
+   and keeps it below the conversation after the first message. The sidebar owns the new-session control.
    Sessions panes meet edge to edge regardless of the IDE layout. Sessions sizes, sidebar visibility, and auxiliary visibility remain
    in Sessions-owned layout storage.
    The account menu opens [Settings](contrib/preferences/browser/sessionsPreferences.ts)

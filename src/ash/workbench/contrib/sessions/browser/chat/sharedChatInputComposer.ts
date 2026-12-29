@@ -1,7 +1,7 @@
 import { IGitHubService } from '../github/githubService.js';
 import { attachSessionGitHubReference } from './sessionChatInputToolbar.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
-import { observeSessionsChatInputLayout } from '../../../../services/sessions/common/configuration.js';
+import { applyNewChatComposerLayout, getNewChatComposerOptions, type SessionChatInputOptions } from './newChatComposerInput.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
@@ -17,7 +17,6 @@ import { ChatInputPart, type ChatInputPartOptions } from '../../../chat/browser/
 import type { IChatInputEditorProvider } from '../../../chat/browser/widget/input/chatInputEditorRegistry.js';
 import { ChatInputEditor } from '../../../chat/browser/widget/input/chatInputEditor.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from './chatPresentation.js';
 import { SessionPermissionMode } from './sessionPermissionMode.js';
 import { getSessionsChatAccessibilityHelp } from './sessionsChatAccessibilityHelp.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -32,12 +31,6 @@ import { createCompletionRequest, CompletionItemKind } from '../../../../../edit
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord, isEmptyUpToCompletionWord } from '../../../chat/browser/widget/input/editor/chatInputCompletionUtils.js';
 import { agentBotHandle, qualifiedAgentBotHandle } from '../../common/agentBot.js';
-
-export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly' | 'layout'> & Pick<NonNullable<ChatInputPartOptions['attachMenuHost']>, 'additionalActions'> & {
-	readonly draftScope?: string;
-	/** A pending draft for the same recipient, composed before a thread was selected. */
-	readonly initialUntitledId?: string;
-};
 
 /** Composes Sessions policy around the input owned by the Chat widget. */
 export class SharedChatInputComposer extends Disposable {
@@ -64,33 +57,25 @@ export class SharedChatInputComposer extends Disposable {
 	) {
 		super();
 		const { inputLabel, replyOnly, layout = 'compact' } = options ?? {};
-		const hasFooter = layout === 'compact';
+		const composer = getNewChatComposerOptions(configuration, layout);
+		const { hasFooter } = composer;
 		const showContextUsage = hasFooter && !replyOnly;
 		const permissions = hasFooter && !replyOnly ? this._register(new SessionPermissionMode(model, commands)) : undefined;
 		const input = this.input = instantiationService.createInstance(ChatInputPart, container, delegate, contextMenus, contextViews, accessibleViews, notifications, {
 			create: options => {
 				const editor = instantiationService.createInstance(ChatInputEditor, {
-					...options,
+					...composer.editor(options),
 					get placeholder() { return inputLabel ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'); },
-					tabFocusMode: true,
-					height: options.height ?? SESSIONS_CHAT_INPUT_HEIGHT,
-					expandedMinLines: hasFooter ? SESSIONS_CHAT_INPUT_EXPANDED_LINES : undefined,
 				});
 				this.registerAgentBotCompletions(editor, model, languageFeatures);
 				return editor;
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {
-			layout,
-			layoutPreference: hasFooter ? observeSessionsChatInputLayout(configuration) : undefined,
-			modelPickerPosition: hasFooter ? 'inline' : 'leading',
-			agentWindowControls: hasFooter,
+			...composer.input,
 			configureModelInMenu: true,
 			chatModelSlider: true,
-			renderSecondaryToolbar: false,
-			draftStorage: 'host',
 			stageImages: true,
 			contextUsageInFooter: showContextUsage,
-			agentPicker: 'hidden',
 			inputLabel,
 			followUpPlaceholder: inputLabel,
 			replyOnly,
@@ -116,6 +101,7 @@ export class SharedChatInputComposer extends Disposable {
 				permissions,
 			},
 		} satisfies ChatInputPartOptions);
+		applyNewChatComposerLayout(input, 'session');
 		const form = input.composerForm;
 		this._register(addDisposableListener(form, 'focusin', event => {
 			if (form.contains(event.relatedTarget as Node | null)) return;

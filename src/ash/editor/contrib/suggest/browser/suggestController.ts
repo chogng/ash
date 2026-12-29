@@ -1,5 +1,6 @@
 import { CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { InlineCompletionContextKeys } from '../../inlineCompletions/browser/controller/inlineCompletionContextKeys.js';
 import { EditorContextKeys } from '../../../common/editorContextKeys.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -20,6 +21,8 @@ import { LanguageCompletionService } from './suggest.js';
 import { type EditorViewDidEditEvent, type EditorViewTextUpdateEvent, type ViewController } from '../../../browser/view/viewController.js';
 import { SuggestModel, type LanguageCompletionSessionState } from './suggestModel.js';
 import { SuggestWidget } from './suggestWidget.js';
+
+const simpleInputSuggest = new RawContextKey<boolean>('simpleInputSuggest', false);
 
 export interface SuggestControllerOptions {
 	readonly onRequestError?: (error: unknown) => void;
@@ -82,6 +85,11 @@ export class SuggestController extends Disposable {
 				languageService,
 			));
 			if (this.contexts) {
+				if (editor.isSimpleWidget) {
+					const enabled = simpleInputSuggest.bindTo(this.contexts);
+					enabled.set(true);
+					this._register(toDisposable(() => enabled.reset()));
+				}
 				const visible = this.contexts.createKey<boolean>('suggestWidgetVisible', false);
 				this._register(session.onDidChange(() => visible.set(this.widget.visible)));
 				this._register(toDisposable(() => visible.reset()));
@@ -363,7 +371,10 @@ export class TriggerSuggestAction extends EditorAction {
 				primary: KeyMod.CtrlCmd | KeyCode.Space,
 				mac: { primary: KeyMod.WinCtrl | KeyCode.Space },
 				weight: KeybindingWeight.EditorContrib,
-				kbExpr: EditorContextKeys.editorTextFocus.isEqualTo(true),
+				kbExpr: ContextKeyExpr.or(
+					EditorContextKeys.editorTextFocus.isEqualTo(true),
+					ContextKeyExpr.and(EditorContextKeys.textInputFocus.isEqualTo(true), simpleInputSuggest.isEqualTo(true)),
+				),
 			},
 		});
 	}
