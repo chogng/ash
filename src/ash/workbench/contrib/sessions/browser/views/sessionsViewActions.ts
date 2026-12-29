@@ -412,7 +412,7 @@ export function registerSessionsViewActions(): void {
 	registerAction2(class OpenSessionInNewWindowAction extends Action2 {
 		constructor() {
 			super({
-				id: 'sessions.openInNewWindow', title: localize2('sessions.list.openWindow', 'Open in new window'), icon: Lxicon.linkExternal,
+				id: 'sessions.openInNewWindow', title: localize2('sessions.list.openWindow', 'Open in new window'), icon: Lxicon.openInWindow,
 				menu: [
 					{ id: MenuId.CommandPalette, when: canOpenCodeConversationInNewWindow },
 					{ id: Menus.SidebarChatSessionContext, group: 'navigation', order: 1, menuShortcut: 'O', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
@@ -429,8 +429,8 @@ export function registerSessionsViewActions(): void {
 			let selection = view.codeHost.selection.get();
 			if (argument !== undefined) {
 				if (!argument || typeof argument !== 'object') throw new TypeError(localize('chatSession.target.invalid', 'Choose a valid session.'));
-				if (Reflect.get(argument, 'kind') === 'untitled') {
-					const id = Reflect.get(Reflect.get(argument, 'session') ?? {}, 'untitledSessionId');
+				if ('untitledSessionId' in argument || Reflect.get(argument, 'kind') === 'untitled') {
+					const id = 'untitledSessionId' in argument ? argument.untitledSessionId : Reflect.get(Reflect.get(argument, 'session') ?? {}, 'untitledSessionId');
 					const session = sessions.untitledSessions.find(candidate => candidate.untitledSessionId === id);
 					selection = session ? { kind: 'untitled', session } : undefined;
 				} else if (Reflect.get(argument, 'kind') === 'session') {

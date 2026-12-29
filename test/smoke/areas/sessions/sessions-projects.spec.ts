@@ -256,8 +256,8 @@ test('switching modes preserves local projects and conversations with mode-speci
 				}
 			});
 		};
-		const expectConversationMenu = async (mode: 'chat' | 'code', pin = 'Pin') => {
-			const items = page.getByRole('menuitem');
+		const expectConversationMenu = async (mode: 'chat' | 'code', windowAction: string, pin = 'Pin') => {
+			const items = page.getByRole('menu').getByRole('menuitem');
 			await expect(page.getByRole('menu').locator('.ash-menu-action-icon')).toHaveCount(0);
 			await expect(items.last()).toHaveAccessibleName('Delete');
 			await expect(items.last()).toHaveAttribute('aria-keyshortcuts', process.platform === 'darwin' ? 'Backspace' : 'Delete');
@@ -267,11 +267,9 @@ test('switching modes preserves local projects and conversations with mode-speci
 			}
 			await expect(page.getByRole('menuitem', { name: 'Compare Agents…', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
 			await expect(page.getByRole('menuitem', { name: 'Show Session Recap', exact: true })).toHaveCount(0);
-			await expect(items.first()).toHaveAccessibleName('Open in new window');
+			await expect(items.first()).toHaveAccessibleName(windowAction);
 			await expect(page.getByRole('menuitem', { name: 'Continue in Code', exact: true })).toHaveCount(0);
-			if (mode === 'code') {
-				await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
-			}
+			await expect(page.getByRole('menuitem', { name: 'Share chat', exact: true })).toHaveCount(0);
 		};
 		await expect(activity.locator('[data-action-id="sessions.open.projects"]')).toBeVisible();
 		await expect(activity.locator('[data-action-id="sessions.open.artifacts"]')).toBeVisible();
@@ -313,11 +311,13 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await firstProject.press('ArrowRight');
 		await expect(projectRow).toBeVisible();
 		await projectRow.click({ button: 'right' });
-		await expectConversationMenu('chat');
+		await expectConversationMenu('chat', 'Open in new window');
 		await captureMenu('chat');
 		await page.keyboard.press('Escape');
+		await projectRow.click();
+		await expect(projectRow).toHaveAttribute('aria-current', 'page');
 		await projectRow.press('Shift+F10');
-		await expectConversationMenu('chat');
+		await expectConversationMenu('chat', 'Move to new window');
 		await page.keyboard.press('Escape');
 		await expect(projectRow).toBeFocused();
 		await projectRow.press('Shift+F10');
@@ -326,7 +326,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(pinned).toBeVisible();
 		await expect(projectRow).toBeHidden();
 		await pinned.press('Shift+F10');
-		await expectConversationMenu('chat', 'Unpin');
+		await expectConversationMenu('chat', 'Move to new window', 'Unpin');
 		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
 		await expect(chat.locator('[data-parent-section="pinned"]').getByRole('button', { name: chatSession.title, exact: true })).toHaveCount(0);
 		await projectRow.press('Shift+F10');
@@ -399,14 +399,21 @@ test('switching modes preserves local projects and conversations with mode-speci
 		const titleActions = titleBar.locator('.ash-sessions-titlebar-more');
 		await titleActions.press('Enter');
 		const sessionMenu = page.getByRole('menu');
-		await expect(sessionMenu.getByRole('menuitem').first()).toHaveAccessibleName('Open in new window');
+		await expect(sessionMenu.getByRole('menuitem').first()).toHaveAccessibleName('Move to new window');
+		await expect(sessionMenu.getByRole('menuitem', { name: 'Share chat', exact: true })).toBeVisible();
 		await expect(sessionMenu.getByRole('menuitem').last()).toHaveAccessibleName('Delete');
 		await expect(sessionMenu.getByRole('menuitem', { name: 'Rename', exact: true })).toHaveAttribute('aria-keyshortcuts', 'R');
-		await expect(sessionMenu.locator('.ash-menu-action-icon')).toHaveCount(0);
+		await expect(sessionMenu.locator('.ash-menu-leading-slot .ash-menu-action-icon')).toHaveCount(await sessionMenu.getByRole('menuitem').count());
+		await sessionMenu.screenshot({ path: testInfo.outputPath('code-title-menu.png') });
+		await sessionMenu.getByRole('menuitem', { name: 'Change project', exact: true }).press('ArrowRight');
+		const projectMenu = page.getByRole('menu', { name: 'Change project', exact: true });
+		await expect(projectMenu.getByRole('menuitem').first()).toBeFocused();
+		await expect(projectMenu.locator('.ash-menu-leading-slot')).toHaveCount(0);
+		await page.keyboard.press('ArrowLeft');
 		await page.keyboard.press('Escape');
 		await expect(titleActions).toBeFocused();
 		await conversation.click({ button: 'right' });
-		await expectConversationMenu('code');
+		await expectConversationMenu('code', 'Move to new window');
 		await captureMenu('code');
 		const chatMode = mode.getByRole('button', { name: 'Ash', exact: true });
 		// Switch without an outside pointer event, so dismissal must come from the sidebar.
@@ -415,7 +422,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(page.getByRole('menu')).toHaveCount(0);
 		await codeMode.click();
 		await conversation.press('Shift+F10');
-		await expectConversationMenu('code');
+		await expectConversationMenu('code', 'Move to new window');
 		await page.getByRole('menuitem', { name: 'Remove from project', exact: true }).click();
 		await expect.poll(() => members(codeWorkspace.projectId)).toEqual([]);
 		await expect(codeProject).not.toHaveAttribute('aria-expanded');
@@ -438,11 +445,20 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(titleActions).toHaveAccessibleName(`More session actions (${title})`);
 		await chatMode.click();
 		await expect(titleActions).toHaveAccessibleName(`More chat actions (${chatSession.title})`);
+		await expect(titleBar.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
 		await titleActions.click();
 		const chatMenu = page.getByRole('menu');
-		await expect(chatMenu.getByRole('menuitem', { name: 'Change project', exact: true })).toBeVisible();
-		await expect(chatMenu.locator('.ash-menu-action-icon')).toHaveCount(0);
-		await expect(chatMenu.locator('.ash-menu-keybinding')).toHaveText(['P', 'R', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
+		const chatActions = chatMenu.getByRole('menuitem');
+		await expect(chatActions.first()).toHaveAccessibleName('Move to new window');
+		await expect(chatActions.nth(-4)).toHaveAccessibleName('Fork');
+		await expect(chatActions.nth(-3)).toHaveAccessibleName('Share chat');
+		await expect(chatActions.nth(-2)).toHaveAccessibleName('Archive');
+		await expect(chatActions.last()).toHaveAccessibleName('Delete');
+		await expect(chatMenu.getByRole('menuitem', { name: 'Change project', exact: true }).locator('[data-ash-icon-id="projects"]')).toBeVisible();
+		await expect(chatMenu.getByRole('menuitem', { name: 'Remove from project', exact: true }).locator('[data-ash-icon-id="projects-remove"]')).toBeVisible();
+		await expect(chatMenu.locator('.ash-menu-leading-slot .ash-menu-action-icon')).toHaveCount(await chatActions.count());
+		await chatMenu.screenshot({ path: testInfo.outputPath('chat-title-menu.png') });
+		await expect(chatMenu.locator('.ash-menu-keybinding')).toHaveText(['O', 'P', 'R', 'F', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
 		await page.keyboard.press('r');
 		await expect(titleBar.getByRole('textbox')).toHaveValue(chatSession.title);
 		await page.keyboard.press('Escape');

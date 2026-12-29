@@ -74,7 +74,7 @@ export function sessionListProjectActions(
 		: new SubmenuAction('agentSession.addToProject', localize('sessions.list.addToProject', 'Add to project'), destinations, projectIcon));
 	if (project.current) actions.push({
 		id: 'sessions.list.removeFromProject', label: localize('sessions.list.removeFromProject', 'Remove from project'),
-		tooltip: '', enabled: true, run: () => run(() => project.move(undefined)),
+		icon: Lxicon.projectsRemove, tooltip: '', enabled: true, run: () => run(() => project.move(undefined)),
 	});
 	return { current: project.current, actions };
 }

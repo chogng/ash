@@ -74,7 +74,7 @@ Choose placement by what needs to stay visible. In the sidebar, open actions for
 
 While the menu is open, use a subtle highlight for the affected row or group and a stronger one for the trigger. Keep both visible when the pointer or keyboard focus moves into the menu.
 
-Align command names for scanning. Put action icons before names and use the trailing edge for checkmarks, shortcuts, and submenu arrows. Keep submenus close to their parent item so users can retrace their path.
+Align command names for scanning. Follow the [menu row guidelines](../../../src/ash/base/browser/ui/menu/menu.design.md#agent-window-menu-rows) for icon placement in conversation menus. Where action icons appear, put them before names. Use the trailing edge for checkmarks, shortcuts, and submenu arrows. Keep submenus close to their parent item so users can retrace their path.
 
 ### Search and filters
 

@@ -558,7 +558,8 @@
     "skill-large": "E230",
     "slides-large": "E231",
     "unmute-large": "E232",
-    "whiteboard-large": "E233"
+    "whiteboard-large": "E233",
+    "projects-remove": "E234"
   },
   "sources": {
     "ide": {
@@ -1055,6 +1056,7 @@
       "progress": "2b7801566b6eeda184ada1996b5cae247fe3b132ea305db458df90ff932672e3",
       "prohibit": "cbae787391332df77d7a92647c1a7524785a3104a3eb77b6c089e06ac7ce2689",
       "projects-filled": "2ed08512687c14b13855554aab1a859cf2aabc81cec01f1e13939a2e79589c5e",
+      "projects-remove": "a12220f354cb280c28cfa5979796454bb79eda033352e9af85d304959476ca21",
       "projects": "ea06bd94cfcf37bc107e8cd330c1b2ac304e68abbf93b7c34d0c3d51ad05cd35",
       "question": "aedba84f3f95dc9499ed9eac09c9d2eaa0345e6699c20a8bd48181341d20bc2b",
       "rail-session": "fb9286b3cb3cdc314ca9ac62071c01dae58e97507d89c8a3288e859fbcd06e0d",

@@ -24,7 +24,7 @@ import { NativeChatShare } from './nativeChatShare.js';
 
 const shareAvailable = new RawContextKey<boolean>('sessions.conversationShareAvailable', false);
 const shareEnabled = new RawContextKey<boolean>('sessions.conversationShareEnabled', false);
-const shareConversation = { id: 'sessions.shareConversation', title: shareCommand.title, icon: shareCommand.icon };
+const shareConversation = { id: 'sessions.shareConversation', title: localize2('sessions.chat.shareChat', 'Share chat'), icon: shareCommand.icon };
 const manageNativeShares = 'sessions.manageNativeShareLinks';
 
 registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.BlockRestore, accessor => {
@@ -88,9 +88,9 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 	resources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
 		command: { id: manageNativeShares, title: localize2('sessions.chat.shareRevokeCommand', 'Revoke Ash Share Link') },
 	}));
-	resources.add(MenusRegistry.appendMenuItem(Menus.SessionTitleBar, {
+	resources.add(MenusRegistry.appendMenuItem(Menus.SessionTitleBarMore, {
 		command: { ...shareConversation, precondition: shareEnabled.isEqualTo(true) },
-		when: shareAvailable.isEqualTo(true), group: 'navigation', order: 0,
+		when: shareAvailable.isEqualTo(true), group: '3_copy', order: 1,
 	}));
 	return resources;
 });

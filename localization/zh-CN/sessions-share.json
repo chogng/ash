@@ -62,6 +62,7 @@
     "sessions.chat.shareRevokeDetail": "接收方将无法再访问此快照。",
     "sessions.chat.shareRevoked": "分享链接已撤销。",
     "sessions.chat.shareRevokeCommand": "撤销 Ash 分享链接",
-    "sessions.chat.shareAccessibilityHelp": "在已保存的 Ash 聊天中，选择标题栏的「分享」可预览只读快照。按 Tab 到达有效期按钮，选择时长后选择「创建并复制链接」。按 Escape 关闭对话框。再次选择「分享」可复制链接、调整有效期或停止分享。命令面板中的「撤销 Ash 分享链接」可管理其他聊天的链接。"
+    "sessions.chat.shareChat": "分享聊天",
+    "sessions.chat.shareAccessibilityHelp": "在已保存的 Ash 聊天中，打开会话标题旁的菜单，选择「分享聊天」可预览只读快照。按 Tab 到达有效期按钮，选择时长后选择「创建并复制链接」。按 Escape 关闭对话框。再次选择「分享聊天」可复制链接、调整有效期或停止分享。命令面板中的「撤销 Ash 分享链接」可管理其他聊天的链接。"
   }
 }

@@ -59,7 +59,7 @@ function renameTarget(selection: SessionsViewSelection | undefined): string | { 
 }
 
 function chatTitleKey(entry: ChatListEntry): string {
-	return JSON.stringify([entry.id, entry.preferenceKey]);
+	return JSON.stringify([entry.id, entry.preferenceKey, entry.selectedThreadId]);
 }
 
 interface TitleRename {
@@ -260,7 +260,10 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			} else return [];
 			const rename = getRenameAction();
 			using context = contextKeys.createScoped(moreButton.element);
-			const actions = conversationMenuActions(surface, menus, commands, context, management, groups, configuration, { ...options, projectMenu });
+			const actions = conversationMenuActions(surface, menus, commands, context, management, groups, configuration, {
+				...options, projectMenu, displayedSelection: desktopChat.get() ? sessions.compactPane.selection.get() : selection,
+				groups: menus.getMenuActions(Menus.SessionTitleBarMore, undefined, context),
+			});
 			return actions.map(action => action instanceof Separator || action instanceof SubmenuAction ? action : {
 				...action, run: () => {
 					if (activeKey() !== key) return;
@@ -284,6 +287,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		const dropdown = this._register(new DropdownMenu(moreButton.element, getMenuActions, {
 			showContextMenu: delegate => contextMenus.showContextMenu({
 				...delegate, ...conversationMenuPresentation,
+				iconPlacement: 'leading-with-trailing-check',
+				submenuIconPlacement: 'none',
 			}),
 		}));
 		const actions = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-conversation-actions' });

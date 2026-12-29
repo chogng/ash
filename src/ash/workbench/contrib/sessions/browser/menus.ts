@@ -68,6 +68,7 @@ export const Menus = {
 	TitleBarRightLayout: new MenuId('SessionsTitleBarRightLayout'),
 	TitleBarSidePane: new MenuId('SessionsTitleBarSidePane'),
 	SessionTitleBar: new MenuId('SessionsSessionTitleBar'),
+	SessionTitleBarMore: new MenuId('SessionsSessionTitleBarMore'),
 	EmptyFileEditorActions: new MenuId('SessionsEmptyFileEditorActions'),
 	EditorAddTab: new MenuId('SessionsEditorTabsBarAddTab'),
 	SessionsEditorHeaderPrimary: new MenuId('SessionsEditorHeaderPrimary'),

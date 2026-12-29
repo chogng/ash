@@ -396,7 +396,7 @@ export class ElectronContextMenuService extends Disposable implements IContextMe
 		const rightHandTrigger = isNode(anchor) && delegate.anchorAxisAlignment === AnchorAxisAlignment.Horizontal && delegate.anchorAlignment === AnchorAlignment.Left;
 		// Custom styles and layout options need the browser menu's DOM, including on macOS.
 		const styledMenu = !!(delegate.getMenuClassName?.() || delegate.submenuClassName ||
-			delegate.menuWidth === 'content' || (delegate.iconPlacement && delegate.iconPlacement !== 'leading'));
+			delegate.menuWidth === 'content' || (delegate.iconPlacement && delegate.iconPlacement !== 'leading') || delegate.submenuIconPlacement);
 		const menu = this.usesSystemMenu && !rightHandTrigger && !styledMenu ? this.systemMenu : this.browserMenu;
 		if (menu === this.browserMenu) this.systemMenu.hideContextMenu();
 		else this.browserMenu.hideContextMenu();

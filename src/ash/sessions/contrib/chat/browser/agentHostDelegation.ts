@@ -7,6 +7,7 @@ import { isPreferredNameContext } from '../../../../platform/chat/common/chatSet
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import type { ServicesAccessor } from '../../../../editor/browser/editorExtensions.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -43,6 +44,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 		super({
 			id: 'sessions.chat.compareAgents',
 			title: localize2('sessions.chat.compareAgents', 'Compare Agents…'),
+			icon: Lxicon.splitHorizontal,
 			f1: true,
 			menu: { id: Menus.SidebarCodeSessionContext, when: SessionsMenuActiveConversationContext.isEqualTo(true), group: 'navigation', order: 4 },
 			precondition: canCompareAgents,

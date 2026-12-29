@@ -197,13 +197,20 @@ test('Chat groups the menu and opens or forks the displayed version', async () =
 	});
 	const session = copySession(original, { capabilities: { ...original.capabilities.get(), supportsFork: true } });
 	const sessions = { ...testSessionLookup, sessions: [session] } as unknown as ISessionsManagementService;
-	const actions = conversationMenuActions('chat', new MenuService(commands, context), commands, context, sessions, emptyGroups, configuration, {
+	const actionsFor = (threadId: string) => conversationMenuActions('chat', new MenuService(commands, context), commands, context, sessions, emptyGroups, configuration, {
 		target: { sessionId: 'chat' },
+		displayedSelection: { kind: 'session', active: { session, threadId } },
 		catalog: {
 			rootThreadId: 'chat', forkTarget: { session, threadId: 'version' }, copy: { link: async () => { } },
 			setPinned: () => { }, rename: async () => { },
 		},
 	});
+	const background = actionsFor('chat')[0]!;
+	assert.equal(background.label, 'Open in new window');
+	await background.run();
+	const actions = actionsFor('version');
+	assert.equal(actions[0]!.label, 'Move to new window');
+	assert.equal(actions[0]!.tooltip, actions[0]!.label);
 	assert.deepEqual(actions.map(action => action.id), [
 		'sessions.openInNewWindow', 'ash.actions.separator',
 		'sessions.list.togglePin', 'agentSession.rename', 'sessions.copyConversation', 'ash.actions.separator',
@@ -220,8 +227,28 @@ test('Chat groups the menu and opens or forks the displayed version', async () =
 	await fork.run();
 	assert.deepEqual(calls, [
 		['sessions.openInNewWindow', { sessionId: 'chat', threadId: 'version' }],
+		['sessions.openInNewWindow', { sessionId: 'chat', threadId: 'version' }],
 		['workbench.action.chat.forkConversation', { sessionId: 'chat', threadId: 'version', destination: 'chat' }],
 	]);
+});
+
+test('Code moves the displayed draft and opens a different draft without changing the command target', async () => {
+	using context = new ContextKeyService();
+	using configuration = new InMemoryConfigurationService();
+	const calls: unknown[][] = [];
+	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
+	const menus = new MenuService(commands, context);
+	const displayedSelection: SessionsViewSelection = {
+		kind: 'untitled', session: { untitledSessionId: 'current', title: '', model: undefined, agent: undefined, workspace: { type: 'current' } },
+	};
+	for (const [untitledSessionId, label] of [['current', 'Move to new window'], ['other', 'Open in new window']] as const) {
+		const target = { untitledSessionId };
+		const [action] = conversationMenuActions('code', menus, commands, context, {} as ISessionsManagementService, emptyGroups, configuration, { target, displayedSelection });
+		assert.equal(action!.label, label);
+		assert.equal(action!.menuShortcut, 'O');
+		await action!.run();
+		assert.deepEqual(calls.pop(), ['sessions.openInNewWindow', target]);
+	}
 });
 
 test('Code keeps Fork in its own group and branches the captured chat with its own workspace', async () => {

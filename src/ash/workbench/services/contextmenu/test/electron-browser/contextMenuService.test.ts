@@ -3,7 +3,8 @@ import { registerWindowDragRegions } from '../../../../../base/browser/window.js
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import type { IAction } from '../../../../../base/common/actions.js';
+import { SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
@@ -472,6 +473,24 @@ for (const iconPlacement of ['trailing', 'leading-with-trailing-check'] as const
 	assert.equal(fixture.popups.length, 0);
 	const row = fixture.document.querySelector('.ash-menu [aria-checked="true"]');
 	assert.ok(row?.querySelector('.ash-menu-trailing-check > [data-ash-icon-id="check"]'));
+});
+
+test('a submenu icon override keeps the parent icon and uses browser rendering with system menus configured', () => {
+	using fixture = new SystemMenuFixture();
+	const { document, menus } = fixture;
+	const child = { ...menuAction('Current'), icon: Lxicon.folder, checked: true };
+	menus.showContextMenu({
+		getAnchor: () => document.querySelector<HTMLButtonElement>('#origin')!,
+		getActions: () => [new SubmenuAction('folders', 'Folders', [child], Lxicon.folders)],
+		submenuIconPlacement: 'none',
+	});
+	assert.equal(fixture.popups.length, 0);
+	const trigger = document.querySelector<HTMLButtonElement>('.ash-submenu-trigger')!;
+	assert.ok(trigger.querySelector('.ash-menu-leading-slot .ash-menu-action-icon'));
+	trigger.click();
+	const row = document.querySelector('[aria-checked="true"]')!;
+	assert.equal(row.querySelector('.ash-menu-leading-slot'), null);
+	assert.ok(row.querySelector('.ash-menu-trailing-check [data-ash-icon-id="check"]'));
 });
 
 test('system menu dismissal restores its target only if focus has not moved', async () => {

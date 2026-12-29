@@ -1019,14 +1019,13 @@ suite('Sessions native titlebar layout', () => {
 		const forward = navigation.getByRole('button', { name: 'Forward' });
 		const actions = titlebar.getByRole('toolbar', { name: 'Session actions' });
 		const info = actions.getByRole('button', { name: 'Toggle session information' });
-		const share = actions.getByRole('button', { name: 'Share', exact: true });
-		await expect(share).toBeVisible();
+		await expect(info).toBeVisible();
+		await expect(actions.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
 		await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
 		const expectGaps = async (expected: number) => {
 			expect(await horizontalGap(back, forward)).toBe(expected);
-			expect(await horizontalGap(info, share)).toBe(expected);
-			expect(await horizontalGap(share, toggle)).toBe(expected);
+			expect(await horizontalGap(info, toggle)).toBe(expected);
 		};
 		await expectGaps(await titlebar.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--ash-actionBar-gap'))));
 		await titlebar.evaluate(element => element.style.setProperty('--ash-actionBar-gap', '6px'));
@@ -1036,7 +1035,7 @@ suite('Sessions native titlebar layout', () => {
 		await trigger.press('ArrowDown');
 		await page.getByRole('menu', { name: 'Side panel' }).getByRole('button', { name: 'Move to left' }).click();
 		await expect(titlebar).toHaveClass(/editor-leading/);
-		expect(await horizontalGap(share, trigger)).toBe(6);
+		expect(await horizontalGap(info, trigger)).toBe(6);
 		expect(await horizontalGap(trigger, toggle)).toBe(6);
 	});
 
@@ -1855,17 +1854,15 @@ suite('Sessions native titlebar layout', () => {
 		const editor = page.locator('[data-part="editor"]');
 		const actions = titlebar.getByRole('toolbar', { name: 'Session actions', exact: true });
 		const info = actions.getByRole('button', { name: 'Toggle session information', exact: true });
-		const share = actions.getByRole('button', { name: 'Share', exact: true });
-		const expectShareInsetFromDivider = async (): Promise<void> => {
-			await expect(share).toBeVisible();
+		const expectInfoInsetFromDivider = async (): Promise<void> => {
+			await expect(info).toBeVisible();
 			await expect.poll(async () => {
-				const shareBounds = (await share.boundingBox())!;
-				return (await editor.boundingBox())!.x - shareBounds.x - shareBounds.width;
+				const bounds = (await info.boundingBox())!;
+				return (await editor.boundingBox())!.x - bounds.x - bounds.width;
 			}).toBeCloseTo(8, 0);
 		};
 		await titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true }).press('Enter');
-		await expect(info).toBeVisible();
-		await expectShareInsetFromDivider();
+		await expectInfoInsetFromDivider();
 		await titlebar.getByRole('button', { name: 'Maximize Side Panel', exact: true }).press('Enter');
 		await expect(conversation).toBeHidden();
 		await expect(info).toHaveCount(0);
@@ -1882,7 +1879,7 @@ suite('Sessions native titlebar layout', () => {
 		await titlebar.getByRole('button', { name: 'Restore Side Panel Size', exact: true }).press('Enter');
 		await expect(conversation).toBeVisible();
 		await expect(sideChat).toBeVisible();
-		await expectShareInsetFromDivider();
+		await expectInfoInsetFromDivider();
 		const rightControls = titlebar.locator('.ash-sessions-titlebar-right');
 		await expect(rightControls.getByRole('button', { name: 'Toggle session information', exact: true })).toHaveCount(0);
 		await expectCenteredTitlebarIcon(info);

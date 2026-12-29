@@ -51,11 +51,11 @@ suite('Side Chat', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
 		const row = page.locator('.ash-sessions-list:visible').getByRole('treeitem', { name: 'Task from Host B', exact: true });
 		await row.locator('.ash-sessions-list-item').click({ button: 'right' });
-		const open = page.getByRole('menuitem', { name: 'Open in new window', exact: true });
-		await expect(open).toBeVisible();
+		const move = page.getByRole('menuitem', { name: 'Move to new window', exact: true });
+		await expect(move).toBeVisible();
 		const [popup] = await Promise.all([
 			page.waitForEvent('popup'),
-			open.click(),
+			move.click(),
 		]);
 		const chat = popup.locator('.ash-chat-window-editor:visible .ash-chat:visible');
 		await expect(chat.locator('.ash-chat-input-model-action')).toHaveText('Host B model');

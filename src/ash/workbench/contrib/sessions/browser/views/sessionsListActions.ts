@@ -133,7 +133,7 @@ export function sessionCopyOperations({ session, threadId }: IActiveSessionThrea
 
 const rename = () => ({ id: 'agentSession.rename', title: localize2('sessions.list.rename', 'Rename'), icon: Lxicon.edit });
 const moveToGroup = () => ({ id: 'agentSession.moveToGroup', title: localize2('sessions.list.moveToGroup', 'Move to group'), icon: Lxicon.folders });
-const addToProject = () => ({ id: 'agentSession.addToProject', title: localize2('sessions.list.addToProject', 'Add to project'), icon: Lxicon.newFolder });
+const addToProject = (icon = Lxicon.projects) => ({ id: 'agentSession.addToProject', title: localize2('sessions.list.addToProject', 'Add to project'), icon });
 const archive = () => ({ id: 'agentSession.archive', title: localize2('chatSession.archive', 'Archive'), icon: Lxicon.archive });
 const remove = () => ({ id: 'agentSession.delete', title: localize2('sessions.list.delete', 'Delete'), icon: Lxicon.trash, destructive: true });
 const pin = () => ({ id: 'sessions.list.togglePin', title: localize2('sessions.list.pin', 'Pin'), icon: Lxicon.pin });
@@ -179,6 +179,14 @@ export interface ChatMenuEntry {
 }
 
 type ConversationMenuTarget = { readonly sessionId: string; readonly threadId?: string; } | { readonly catalogId: string; } | { readonly untitledSessionId: string; };
+
+function isDisplayedConversation(target: ConversationMenuTarget, selection: SessionsViewSelection | undefined): boolean {
+	if (selection?.kind === 'untitled') {
+		return 'untitledSessionId' in target && selection.session.untitledSessionId === target.untitledSessionId;
+	}
+	return selection?.kind === 'session' && 'sessionId' in target
+		&& selection.active.session.sessionId === target.sessionId && selection.active.threadId === target.threadId;
+}
 
 const groupDestinationPrefix = 'sessions.list.moveToGroup.';
 
@@ -230,6 +238,8 @@ function createMoveToGroupMenu(action: IAction, target: ConversationMenuTarget, 
 
 export interface ConversationMenuOptions {
 	readonly target: ConversationMenuTarget;
+	/** The visible conversation affects the window action label, never its target. */
+	readonly displayedSelection?: SessionsViewSelection;
 	readonly pinned?: boolean;
 	readonly catalog?: ChatMenuEntry;
 	readonly copy?: ConversationCopyOperations;
@@ -274,18 +284,20 @@ export function conversationMenuActions(
 			group, actions.flatMap(action => {
 				if (action.id === 'agentSession.moveToGroup') return [createMoveToGroupMenu(action, target, groups.getTree(mode), commands)];
 				if (action.id === 'agentSession.addToProject') return projectMenu?.actions ?? (local || draft ? [action] : []);
-				if (action.id === 'sessions.openInNewWindow' && mode === 'chat') {
-					if (!conversation || session?.isArchived.get() !== false || session.getChat(conversation.threadId)?.isArchived.get() !== false) return [];
-					const target = { sessionId: session.sessionId, threadId: conversation.threadId };
-					return [{ ...action, run: () => commands.executeCommand(action.id, target) }];
+				if (action.id === 'sessions.openInNewWindow') {
+					if (mode === 'chat' && (!conversation || session?.isArchived.get() !== false || session.getChat(conversation.threadId)?.isArchived.get() !== false)) return [];
+					const windowTarget = saved && conversation ? { sessionId: target.sessionId, threadId: conversation.threadId } : target;
+					const label = isDisplayedConversation(windowTarget, options.displayedSelection)
+						? localize('sessions.layout.moveToWindow', 'Move to new window') : action.label;
+					return [{ ...action, label, tooltip: label, run: () => commands.executeCommand(action.id, windowTarget) }];
 				}
 				return [action];
 			}),
 		]),
 		['1_state', copy ? [copy] : []],
 		['2_organize', !saved && !draft && projectMenu ? projectMenu.actions : []],
+		['3_copy', fork ? [fork] : []],
 		...(options.groups ?? []),
-		['3_fork', fork ? [fork] : []],
 	]).map(action => {
 		if (action.id === continuation?.id) return { ...action, run: () => continuation.run() };
 		if (workspace && (action.id === 'agentSession.changeDirectory' || action.id === 'agentSession.clearDirectory')) {
@@ -363,7 +375,7 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 		action('sessions.list.togglePin', pinLabel.value, pinIcon),
 		conversationAction(rename()),
 		new Separator(),
-		conversationAction(addToProject()),
+		conversationAction(addToProject(Lxicon.newFolder)),
 		conversationAction(moveToGroup()),
 		...(copy ? [new Separator(), copy] : []),
 		...(openInNewWindow ? [new Separator(), {

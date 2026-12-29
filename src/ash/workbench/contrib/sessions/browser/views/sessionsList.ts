@@ -980,7 +980,9 @@ export class SessionsList extends DomWidget {
 		using context = this.menuContext.createScoped(view.domNode);
 		const { target, catalog: row } = options;
 		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.groups, this.configuration, {
-			...options, groups: [['navigation', branches], ...options.groups ?? []],
+			...options,
+			displayedSelection: row?.selected ? this.viewService.compactPane.selection.get() : this.displayedSelection,
+			groups: [['navigation', branches], ...options.groups ?? []],
 		}).map(action => {
 			if (action.id === 'agentSession.archive') return {
 				...action, run: async () => {

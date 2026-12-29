@@ -2608,6 +2608,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "projects-remove",
+      "files": {
+        "20": "agent-window/projects-remove.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "rail-session",
       "files": {
         "20": "agent-window/rail-session.svg"

@@ -8,6 +8,8 @@ component:
     - "shared/ButtonsAndMenu/ash-dark"
   api:
     - "IMenuOptions.ariaLabel"
+    - "IMenuOptions.iconPlacement"
+    - "IMenuOptions.submenuIconPlacement"
     - "IMenuOptions.getCheckedActionsRepresentation"
     - "IMenuOptions.getInlineActions"
     - "Menu.focus"
@@ -47,7 +49,11 @@ Choose the field by what the user needs to read.
 - Use `IAction.menuDescription` for a second line under the label, such as a permission's consequences. The text wraps and the check stays level with the first line. Keep `labelDescription` for text that belongs to the command name.
 - For a registered single-choice submenu, set `ISubmenuItem.isSelection` to show the checked child's localized label. Leave it unset for independent toggles such as More Settings.
 
-Let the window provide icon placement. A command with a tooltip, a shortcut or explanatory text can use the standard row. A search field, a switch, a color grid or a zoom toolbar can supply a custom view item for its own interaction. Keep adjacent commands on the standard renderer.
+Let the window provide icon placement. Popup submenus inherit `iconPlacement` by default. Set `submenuIconPlacement` to override it for all nested popups. The `none` option removes the action icon and its column while retaining checks, shortcuts and submenu arrows.
+
+In Chat and Code, the **More** menu beside the conversation title shows a leading icon for each top-level command, including commands that open a submenu. The session list's row menu and all submenus of both entry points omit action icons. For example, **Copy** has an icon in the title bar menu, and the choices inside **Copy** start with their labels. Keep the icons on the shared actions so each entry point can choose its presentation.
+
+A command with a tooltip, a shortcut or explanatory text can use the standard row. A search field, a switch, a color grid or a zoom toolbar can supply a custom view item for its own interaction. Keep adjacent commands on the standard renderer.
 
 ## Accessibility
 

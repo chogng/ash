@@ -66,6 +66,8 @@ export interface IContextMenuDelegate {
 	readonly menuWidth?: IMenuOptions['width'];
 	/** Controls action icons in this menu and its submenus. */
 	readonly iconPlacement?: IMenuOptions['iconPlacement'];
+	/** Overrides icon placement for all popup submenus. */
+	readonly submenuIconPlacement?: IMenuOptions['submenuIconPlacement'];
 	/** Browser menus also report how the popup closed. */
 	readonly onHide?: (didCancel: boolean, reason?: ContextViewHideReason) => void;
 	/** Cancels only this presentation; an action that has already started still completes. */

@@ -1236,8 +1236,12 @@ suite('sessions browser component', () => {
 		await page.locator('body[data-ready="true"]').waitFor();
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
-		const share = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Share', exact: true });
+		const titlebar = page.locator('[data-part="titlebar"]');
+		await expect(titlebar.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+		const more = titlebar.locator('.ash-sessions-titlebar-more:visible');
+		const share = page.getByRole('menuitem', { name: 'Share chat', exact: true });
 		const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
+		await more.click();
 		await share.click();
 		await expect(dialog.locator('.ash-share-preview-text')).toContainText('Review complete');
 		await expect(dialog.getByRole('button', { name: '7 days' })).toBeVisible();
@@ -1250,6 +1254,7 @@ suite('sessions browser component', () => {
 		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url);
 		await page.keyboard.press('Escape');
 		await expect(dialog).toBeHidden();
+		await more.click();
 		await share.click();
 		await expect(dialog.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible();
 		expect(requests[0].method).toBe('PUT');
@@ -1302,7 +1307,8 @@ suite('sessions browser component', () => {
 		await page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('sessions.chat.privateShareServiceUrl', value), origin);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
-		await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Share', exact: true }).press('Enter');
+		await page.locator('.ash-sessions-titlebar-more:visible').press('Enter');
+		await page.getByRole('menuitem', { name: 'Share chat', exact: true }).press('Enter');
 		const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
 		await expect(dialog).toContainText('access to the private network');
 		await expect(dialog).toContainText('Internal reply');
@@ -2930,19 +2936,63 @@ suite('sessions browser component', () => {
 		await expect(fork).toBeFocused();
 	});
 
-	test('O opens the current chat in a new window from the title bar menu', async () => {
+	test('Chat menus distinguish the current chat from another row and O moves the current chat from the title bar', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&sessionMode=chat');
 		await page.locator('body[data-ready="true"]').waitFor();
-		await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host B', exact: true }).click();
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const current = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		const other = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const windowAction = page.getByRole('menu').getByRole('menuitem').first();
+		await current.click();
+		await other.click({ button: 'right' });
+		await expect(windowAction).toHaveAccessibleName('Open in new window');
+		await expect(page.getByRole('menu').locator('.ash-menu-action-icon')).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Share chat', exact: true })).toHaveCount(0);
+		await expect(current).toHaveAttribute('aria-current', 'page');
+		await page.keyboard.press('Escape');
+		await current.press('Shift+F10');
+		await expect(windowAction).toHaveAccessibleName('Move to new window');
+		await page.keyboard.press('Escape');
 		await page.locator('.ash-sessions-titlebar-more:visible').press('Enter');
-		const open = page.getByRole('menuitem', { name: 'Open in new window', exact: true });
-		await expect(open).toHaveAttribute('aria-keyshortcuts', 'O');
-		await expect(open.locator('.ash-menu-keybinding')).toHaveText('O');
+		const move = page.getByRole('menuitem', { name: 'Move to new window', exact: true });
+		await expect(move).toHaveAttribute('aria-keyshortcuts', 'O');
+		await expect(move.locator('.ash-menu-keybinding')).toHaveText('O');
+		await expect(page.getByRole('menuitem', { name: 'Move to group', exact: true })).toBeVisible();
+		const items = page.getByRole('menu').getByRole('menuitem');
+		await expect(items.nth(-3)).toHaveAccessibleName('Share chat');
+		await expect(items.nth(-2)).toHaveAccessibleName('Archive');
+		await expect(items.last()).toHaveAccessibleName('Delete');
 		const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('o')]);
 		const chat = popup.locator('.ash-chat-window-editor:visible .ash-native-chat:visible');
 		await expect(chat).toHaveAttribute('data-thread-id', threadIdentity('Host B', 'same', 'local-agent-host'));
 		await popup.close();
+	});
+
+	test('The conversation title menu shows leading icons only at the top level', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 740, height: 680 });
+		await page.goto('/sessions.html?multiHost&sessionMode=chat');
+		await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host B', exact: true }).click();
+		const more = page.locator('.ash-sessions-titlebar-more:visible');
+		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+		const copy = item('Copy');
+		const copyMenu = page.getByRole('menu', { name: 'Copy', exact: true });
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await more.press('Enter');
+			await expect(item('Move to new window').locator('.ash-menu-leading-slot [data-ash-icon-id="open-in-window"]')).toBeVisible();
+			await expect(item('Share chat').locator('.ash-menu-leading-slot [data-ash-icon-id="share"]')).toBeVisible();
+			await expect(item('Delete').locator('.ash-menu-leading-slot [data-ash-icon-id="trash"]')).toHaveCSS('color', await item('Delete').evaluate(row => getComputedStyle(row).color));
+			await expect(copy.locator('.ash-menu-leading-slot [data-ash-icon-id="copy-large"]')).toBeVisible();
+			await copy.press('ArrowRight');
+			await expect(copyMenu.getByRole('menuitem').first()).toBeFocused();
+			await expect(copyMenu.locator('.ash-menu-leading-slot, .ash-menu-action-icon')).toHaveCount(0);
+			await page.keyboard.press('ArrowLeft');
+			await expect(copy).toBeFocused();
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
+		}
 	});
 
 	test('Open in new window opens the clicked sidebar chat while Your library stays visible', async () => {
@@ -2950,10 +3000,11 @@ suite('sessions browser component', () => {
 		await page.goto('/sessions.html?multiHost&sessionMode=chat&sidebarGroups&projectPicker');
 		await page.locator('body[data-ready="true"]').waitFor();
 		const sidebar = page.locator('[data-part="sidebar"]');
+		const row = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		await row.click();
 		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
 		const library = page.locator('.ash-library-home');
 		await expect(library).toBeVisible();
-		const row = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
 		await row.press('Shift+F10');
 		const open = page.getByRole('menu').getByRole('menuitem').first();
 		await expect(open).toHaveAccessibleName('Open in new window');
@@ -5603,6 +5654,7 @@ suite('sessions browser component', () => {
 		await chatActions.press('Enter');
 		await expect(chatActions).toHaveAttribute('aria-expanded', 'true');
 		await expect(rename).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Share chat', exact: true })).toHaveCount(0);
 		const popup = page.locator('.ash-context-view').filter({ has: rename });
 		expect(Math.abs((await popup.boundingBox())!.x - (await chatActions.boundingBox())!.x)).toBeLessThanOrEqual(1);
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Resource protection', exact: true })).toHaveCount(0);
@@ -5612,7 +5664,7 @@ suite('sessions browser component', () => {
 		await page.keyboard.press('Escape');
 		await expect(chatActions).toBeFocused();
 		await chatActions.press('Enter');
-		await expect(page.getByRole('menu').locator('.ash-menu-action-icon')).toHaveCount(0);
+		await expect(rename.locator('.ash-menu-leading-slot [data-ash-icon-id="edit"]')).toBeVisible();
 		await expect(rename).toHaveAttribute('aria-keyshortcuts', 'R');
 		await page.keyboard.press('r');
 		await expect(input).toBeFocused();

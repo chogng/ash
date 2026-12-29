@@ -482,6 +482,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 				context: this.actionContext,
 				ariaLabel: cleanMnemonic(this.action.label),
 				className: this.options.submenuOptions?.submenuClassName,
+				iconPlacement: this.options.submenuOptions?.submenuIconPlacement ?? this.iconPlacement,
 				submenuHoverDelay: undefined,
 				submenuContextView: undefined,
 				submenuIds: new Set([...(this.options.submenuOptions?.submenuIds ?? []), this.action.id]),
@@ -694,6 +695,8 @@ export interface IMenuOptions {
 	readonly width?: 'content' | 'default';
 	/** 'none' omits action icons while keeping trailing checks and submenu arrows. */
 	readonly iconPlacement?: 'leading' | 'trailing' | 'leading-with-trailing-check' | 'none';
+	/** Popup submenus inherit iconPlacement unless this override is set. */
+	readonly submenuIconPlacement?: IMenuOptions['iconPlacement'];
 	readonly actionViewItemProvider?: (
 		action: IAction,
 		options: MenuActionViewItemOptions,
