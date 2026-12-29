@@ -25,7 +25,7 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
 from fontTools.varLib.instancer import instantiateVariableFont
 
-from build_font import UPM, build, normalize_svg
+from build_font import UPM, build, make_glyph, normalize_svg
 from build_sidebar_variable import outlines
 from build_sessions_font import build_sessions, merge_sessions, prepare_svg
 from build_product_font import ROOT, compile_directory, publish, rebuild, validate_layers, write_manifest
@@ -260,6 +260,23 @@ glyphs:
                         pen = PointInsidePen(glyphs, (x * UPM / 16, (16 - y) * UPM / 16))
                         glyphs[source.stem].draw(pen)
                         self.assertEqual(pen.getResult(), filled, (x, y))
+
+    def test_eraser_keeps_both_edges_straight_and_the_ink_mark_separate(self):
+        icons = ROOT / "resources/icons"
+        profile = json.loads((icons / "font/sessions.json").read_text())
+        source = icons / "agent-window/eraser.svg"
+        prepared = self.root / source.name
+        for size in [None, *map(int, profile["opticalSizes"])]:
+            with self.subTest(size=size):
+                prepared.write_text(prepare_svg(source, profile, size)[0])
+                _, _, viewbox, outline = normalize_svg(prepared)
+                glyph = make_glyph(viewbox, outline)
+                # The body encloses two openings. The ink mark is a separate stroke.
+                self.assertEqual(glyph.numberOfContours, 4)
+                # A tangent divider cap can split either long edge during stroke union.
+                points = list(glyph.coordinates[:glyph.endPtsOfContours[0] + 1])
+                edges = [(x2 - x1, y2 - y1) for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1])]
+                self.assertEqual(sum(abs(dx) > 6 * UPM / 20 and abs(dx - dy) <= 1 for dx, dy in edges), 2)
 
     def test_contour_order_and_start_points_do_not_change_font_bytes(self):
         source = self.svg('<path d="M1 1H5V5H1Z M9 9Q13 9 13 13H9Z"/>')
