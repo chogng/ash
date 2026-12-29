@@ -207,6 +207,7 @@ mod language_document_features;
 #[path = "server/request_processors/language.rs"]
 mod language_operations;
 mod language_runtime;
+mod learning;
 #[path = "server/request_processors/mcp.rs"]
 mod mcp_operations;
 mod memories_context;
@@ -363,6 +364,7 @@ pub struct AppServer {
     model: Arc<dyn ModelService>,
     model_catalog: Arc<dyn ModelCatalog>,
     thread_recaps: Option<Arc<thread_recap::ThreadRecaps>>,
+    learning: learning::LearningBinding,
     model_instructions: Arc<ash_models_manager::ModelInstructionCatalog>,
     request_scheduler: RequestScheduler,
     request_cancellations: RequestCancellationRegistry,
@@ -1531,6 +1533,7 @@ impl AppServer {
         )
         .expect("static application tools compose")
         .expect("application tools are present");
+        let learning = learning::LearningBinding::default();
         let directory_grants = Arc::new(crate::dir_grants::DirGrants::default());
         let turn_executor = TurnExecutor::new_with_executor(
             threads.clone(),
@@ -1541,6 +1544,7 @@ impl AppServer {
         )
         .with_execution_activity(runtime_extensions::ExecutionActivity::shared())
         .with_thread_updates(Arc::new(AppServerThreadUpdates {
+            learning: learning.clone(),
             client_host: Arc::clone(&client_host),
             threads: Arc::clone(&threads),
             grants: Arc::clone(&directory_grants),
@@ -1632,6 +1636,7 @@ impl AppServer {
             model,
             model_catalog: unavailable_model_catalog(),
             thread_recaps: None,
+            learning,
             model_instructions: ash_models_manager::ModelInstructionCatalog::built_in(),
             request_scheduler,
             request_cancellations,
@@ -2902,8 +2907,9 @@ impl AppServer {
             self.combined_dynamic_skill_sources(),
         )?;
         runtime.bind_metrics(self.diagnostics.metrics());
+        let grants = Arc::clone(&self.environment_runtime_mut().dir_grants);
         let session_sources = session_execution_router::SessionExecutionRouter::new(&self.threads)
-            .skills(Arc::clone(&self.environment_runtime_mut().dir_grants));
+            .skills(grants, self.learning.clone());
         runtime.bind_session_sources(session_sources)?;
         let mut builder =
             ash_extension_api::ExtensionRegistryBuilder::from_registry(&self.agent_extensions);
@@ -3177,6 +3183,7 @@ impl AppServer {
 
     fn thread_update_sink(&self) -> Arc<AppServerThreadUpdates> {
         Arc::new(AppServerThreadUpdates {
+            learning: self.learning.clone(),
             client_host: Arc::clone(&self.client_host),
             threads: Arc::clone(&self.threads),
             grants: self
@@ -3979,6 +3986,7 @@ impl AppServer {
 }
 
 struct AppServerThreadUpdates {
+    learning: learning::LearningBinding,
     grants: Arc<crate::dir_grants::DirGrants>,
     client_host: Arc<crate::client_host::ClientHost>,
     threads: Arc<ThreadController>,
@@ -3988,12 +3996,27 @@ struct AppServerThreadUpdates {
 
 #[async_trait::async_trait]
 impl ThreadUpdateSink for AppServerThreadUpdates {
+    fn context_exposure(
+        &self,
+        thread: &ash_protocol::ThreadId,
+        turn: &ash_protocol::TurnId,
+        references: &[core_api::ContextExposure],
+        tools: &[&ash_protocol::ToolCallId],
+    ) {
+        if let Some(learning) = self.learning.get() {
+            learning.exposure(thread, turn, references, tools);
+        }
+    }
+
     fn publish(&self, update: ThreadUpdateEnvelope) {
         self.updates.publish_thread_update(update);
     }
 
     async fn publish_committed(&self, update: ThreadUpdateEnvelope) {
         if let ash_protocol::ThreadUpdate::Committed { event } = &update.update {
+            if let Some(learning) = self.learning.get() {
+                learning.on_event(&update, event).await;
+            }
             if matches!(event, ash_protocol::ThreadEvent::TurnCompleted { .. }) {
                 self.documents.publish_native(&self.updates).await;
             }

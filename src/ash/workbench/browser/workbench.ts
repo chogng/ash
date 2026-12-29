@@ -83,6 +83,7 @@ import { createBareFontInfoFromRawSettings } from '../../editor/common/config/fo
 import { type IEditorOptions } from '../../editor/common/config/editorOptions.js';
 import { IMarkerDecorationsService } from '../../editor/common/services/markerDecorations.js';
 import { IApprovalEnvironmentService } from '../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
+import { ILearningService } from '../../platform/learning/common/learningService.js';
 import { IMemoriesService } from '../../platform/memories/common/memoriesService.js';
 import { IMemoryDiagnosticsService } from '../../platform/memory/common/memoryDiagnosticsService.js';
 import './style.js';
@@ -775,6 +776,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IProjectService, api.projects);
 		services.registerInstance(ITestExecutionService, api.testing);
 		services.registerInstance(IApprovalEnvironmentService, api.approvalEnvironment);
+		if (api.learning) { services.registerInstance(ILearningService, api.learning); }
 		if (api.memories) { services.registerInstance(IMemoriesService, api.memories); }
 		if (api.memoryDiagnostics) { services.registerInstance(IMemoryDiagnosticsService, api.memoryDiagnostics); }
 		if (api.channels) services.registerInstance(IChannelService, api.channels);

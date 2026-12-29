@@ -166,6 +166,14 @@ struct RecapWatch {
 }
 
 impl RecapPresence {
+    pub(super) fn is_focused(&self, thread: &ThreadId) -> bool {
+        self.watches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(thread)
+            .is_some_and(|watch| watch.views.values().any(|focused| *focused))
+    }
+
     pub(super) fn set(
         self: &Arc<Self>,
         worker: Weak<ThreadRecaps>,

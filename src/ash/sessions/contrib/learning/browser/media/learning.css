@@ -1,0 +1,123 @@
+.ash-learning,
+.ash-learning-body,
+.ash-learning-document,
+.ash-learning-group,
+.ash-learning-section,
+.ash-learning-version,
+.ash-learning-field,
+.ash-learning-copy,
+.ash-learning-check,
+.ash-learning-empty {
+	display: grid;
+	min-width: 0;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--ash-spacing-size120);
+}
+.ash-library-search .ash-learning-search[hidden],
+.ash-learning[hidden],
+.ash-learning-status:empty {
+	display: none;
+}
+.ash-learning-body {
+	gap: var(--ash-spacing-size240);
+}
+.ash-learning-scope,
+.ash-learning-document {
+	width: min(100%, 800px);
+	margin-inline: auto;
+}
+.ash-learning-row,
+.ash-learning-bar,
+.ash-learning-manage,
+.ash-learning-setting {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	min-width: 0;
+}
+.ash-learning-row > .ash-select-box-field {
+	max-width: min(100%, 320px);
+}
+.ash-learning-bar,
+.ash-learning-setting {
+	justify-content: space-between;
+}
+.ash-learning-setting {
+	flex-wrap: nowrap;
+	gap: var(--ash-spacing-size240);
+	padding-block: var(--ash-spacing-size80);
+}
+.ash-learning-copy,
+.ash-learning-check,
+.ash-learning-field {
+	gap: var(--ash-spacing-size60);
+}
+.ash-learning-label,
+.ash-learning-heading,
+.ash-learning-note,
+.ash-learning-text,
+.ash-learning-status {
+	margin: 0;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+}
+.ash-learning-heading {
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+.ash-learning-document > .ash-learning-heading {
+	font-size: var(--ash-fontSize-heading2);
+}
+.ash-learning-label {
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+.ash-learning-scope {
+	margin-block: 0;
+	overflow-wrap: anywhere;
+}
+.ash-learning-scope,
+.ash-learning-note,
+.ash-learning-status {
+	color: var(--ash-description-foreground);
+}
+.ash-learning-empty {
+	padding-block: var(--ash-spacing-size320);
+	text-align: center;
+}
+.ash-learning-check {
+	padding-block: var(--ash-spacing-size80);
+}
+.ash-learning-text {
+	white-space: pre-wrap;
+	user-select: text;
+	line-height: 1.7;
+	padding-block: var(--ash-spacing-size120);
+}
+.ash-learning-compare {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+	gap: var(--ash-spacing-size240);
+	align-items: start;
+}
+.ash-learning-section,
+.ash-learning-manage,
+.ash-learning-compare {
+	padding-top: var(--ash-spacing-size160);
+	margin-top: var(--ash-spacing-size80);
+	border-top: var(--ash-strokeThickness) solid
+		var(--ash-settings-itemSeparator);
+}
+.ash-learning-section > .ash-button {
+	justify-self: start;
+}
+.ash-learning .ash-library-illustration {
+	color: var(--ash-description-foreground);
+}
+.ash-library.narrow .ash-learning-bar {
+	align-items: start;
+	flex-direction: column;
+}
+.ash-library.compact .ash-learning-row > .ash-select-box-field {
+	max-width: 100%;
+}

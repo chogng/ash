@@ -50,25 +50,30 @@ impl SkillCatalog {
         {
             return Err(content_changed(&selected.id.name.to_string()));
         }
-        let source = self
-            .sources
-            .iter()
-            .find(|source| source.view().id() == &selected.id.source)
-            .ok_or_else(|| {
-                SkillError::new(
-                    SkillErrorKind::SourceUnavailable,
-                    format!("Skill source '{}' is unavailable", selected.id.source),
-                )
-            })?;
-        let directory = source
-            .skill_directory(&selected.id.name)
-            .ok_or_else(|| content_changed(selected.id.name.as_str()))?;
-        let body = load_exact_body_from_directory(
-            source.host_root(),
-            &directory,
-            selected.id.name.as_str(),
-            entry.content_digest(),
-        )?;
+        let body = if let Some(managed) = self.managed.iter().find(|m| m.entry.id() == &selected.id)
+        {
+            managed.body.clone()
+        } else {
+            let source = self
+                .sources
+                .iter()
+                .find(|source| source.view().id() == &selected.id.source)
+                .ok_or_else(|| {
+                    SkillError::new(
+                        SkillErrorKind::SourceUnavailable,
+                        format!("Skill source '{}' is unavailable", selected.id.source),
+                    )
+                })?;
+            let directory = source
+                .skill_directory(&selected.id.name)
+                .ok_or_else(|| content_changed(selected.id.name.as_str()))?;
+            load_exact_body_from_directory(
+                source.host_root(),
+                &directory,
+                selected.id.name.as_str(),
+                entry.content_digest(),
+            )?
+        };
         Ok(ActivatedSkill {
             activation: FrozenSkillActivation {
                 id: selected.id.clone(),

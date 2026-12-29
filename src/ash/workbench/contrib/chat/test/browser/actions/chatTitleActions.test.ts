@@ -3,6 +3,8 @@ import { suite, test } from 'mocha';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IChatWidgetService } from '../../../browser/chat.js';
+import { ILearningService } from '../../../../../../platform/learning/common/learningService.js';
+import { ISessionProviderScopeService } from '../../../../sessions/browser/sessionProviderScope.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { MarkHelpfulActionId, registerChatTitleActions } from '../../../browser/actions/chatTitleActions.js';
 
@@ -22,6 +24,44 @@ suite('Chat title commands', () => {
 		assert.equal(services.invokeFunction(command, { ...target }), false);
 		assert.throws(() => services.invokeFunction(command, { ...target, turnId: '' }), /completed Chat response/);
 		assert.equal(writes, 1);
+	});
+
+	test('response votes reach only the owning provider using its session and thread IDs', () => {
+		using registration = registerChatTitleActions();
+		using services = new InstantiationService();
+		const values = new Map<string, string>();
+		services.registerInstance(IStorageService, {
+			get: (key: string) => values.get(key),
+			store: (key: string, value: string) => values.set(key, String(value)),
+		} as unknown as IStorageService);
+		const votes: unknown[] = [];
+		services.registerInstance(ILearningService, {
+			feedback: async () => { votes.push('wrong host'); },
+		} as unknown as ILearningService);
+		let active = true;
+		services.registerInstance(ISessionProviderScopeService, {
+			getScope(session: string) {
+				assert.equal(session, 'remote/session');
+				return {
+					assertCurrent() { if (!active) throw new Error('Disconnected'); },
+					backendIdentity: (id: string) => id.slice('remote/'.length),
+					services: {
+						host: {
+							learning: {
+								async feedback(target: unknown, vote: string) { votes.push({ target, vote }); },
+							}
+						}
+					},
+				};
+			},
+		} as unknown as ISessionProviderScopeService);
+		const target = { sessionId: 'remote/session', threadId: 'remote/thread', turnId: 'turn', itemId: 'first' };
+		const command = CommandsRegistry.getCommand(MarkHelpfulActionId)!;
+		assert.equal(services.invokeFunction(command, target), true);
+		assert.equal(services.invokeFunction(command, target), false);
+		active = false;
+		assert.equal(services.invokeFunction(command, { ...target, itemId: 'second' }), true);
+		assert.deepEqual(votes, [{ target: { ...target, sessionId: 'session', threadId: 'thread' }, vote: 'up' }]);
 	});
 
 	test('retry uses the focused visible model and propagates a failed retry', async () => {

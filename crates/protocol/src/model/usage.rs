@@ -120,6 +120,7 @@ pub enum ModelUsagePurpose {
     ActivityTitle,
     ThreadTitle,
     ThreadRecap,
+    Dreaming,
 }
 
 /// One day's calls grouped by purpose, provider and effective model.

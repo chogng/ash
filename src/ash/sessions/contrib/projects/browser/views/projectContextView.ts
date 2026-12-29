@@ -8,6 +8,9 @@ import { localize } from '../../../../../nls.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
 import { ProjectDetailsView } from './projectDetailsView.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { ILearningService } from '../../../../../platform/learning/common/learningService.js';
+import { openProjectKnowledge } from '../../../learning/common/learning.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
@@ -15,6 +18,13 @@ import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/
 import type { CatalogProjectMemoryMode } from '../../../../../workbench/contrib/sessions/browser/views/sessionsCatalogList.js';
 import { IProjectDialogService } from '../projectDialogService.js';
 import { ProjectMaterials } from '../projectMaterials.js';
+
+export function projectKnowledgeAction(services: IInstantiationService, project: { id: string; archived: boolean; } | undefined, isCurrent: () => boolean): (() => void) | undefined {
+	if (!project || project.archived || !services.getOptional(ILearningService)) return undefined;
+	return () => {
+		if (isCurrent()) void services.get(ICommandService).executeCommand(openProjectKnowledge, project.id);
+	};
+}
 
 /** Shared by Chat's overview and the Code context panel. */
 export class ProjectContextSections {
@@ -28,13 +38,14 @@ export class ProjectContextSections {
 		return button;
 	}
 
-	renderProjectMemory(section: HTMLElement, openMemory: (() => void) | undefined, mode?: CatalogProjectMemoryMode): void {
+	renderProjectMemory(section: HTMLElement, openMemory: (() => void) | undefined, mode?: CatalogProjectMemoryMode, knowledge?: () => void): void {
 		const document = section.ownerDocument;
 		section.hidden = false;
 		section.setAttribute('aria-label', localize('projects.projectMemories', 'Project memory'));
 		const heading = h(document, 'div', { className: 'ash-projects-section-heading' },
 			h(document, 'h2', {}, localize('projects.memoryHeading', 'Memory')));
 		this.button(heading, { label: localize('projects.viewMemory', 'View memory'), size: 'small', enabled: !!openMemory, onClick: openMemory }, 'memory');
+		if (knowledge) this.button(heading, { label: localize('learning.viewProject', 'View knowledge'), size: 'small', onClick: knowledge }, 'knowledge');
 		section.append(heading);
 		if (mode) section.append(h(document, 'p', { className: 'ash-projects-muted' },
 			mode === 'default' ? localize('projects.defaultMemory', 'Default memory') : localize('projects.projectOnlyMemory', 'Project-only memory')));

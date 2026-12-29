@@ -172,6 +172,12 @@ impl AppServer {
             turns: true,
             projects: self.projects.is_some(),
             memories: self.memories.is_some(),
+            learning: (self.learning.get().is_some()
+                && matches!(
+                    connection.authority,
+                    super::ConnectionAuthority::ProductHost
+                ))
+            .then_some(true),
             approval_environment: self.approval_environment.is_some()
                 && matches!(
                     connection.authority,

@@ -54,8 +54,19 @@ impl ProjectCoordinator {
     }
 
     /// Only an active owner can supply context or authorize a session member.
-
     pub async fn active_for_session(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<Project>, ProjectError> {
+        Ok(self
+            .owner_for_session(session)
+            .await?
+            .filter(Project::is_active))
+    }
+
+    /// Includes inactive owners so callers can distinguish archived work from personal work.
+    /// A returned owner does not authorize access to project data.
+    pub async fn owner_for_session(
         &self,
         session: &SessionId,
     ) -> Result<Option<Project>, ProjectError> {
@@ -71,7 +82,7 @@ impl ProjectCoordinator {
         if !project.session_ids.contains(session) {
             return Err(ProjectError::Storage("Invalid session ownership".into()));
         }
-        Ok(project.is_active().then_some(project))
+        Ok(Some(project))
     }
 
     pub fn read(&self, project_id: &ProjectId) -> Result<Project, ProjectError> {

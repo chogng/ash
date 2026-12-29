@@ -25,6 +25,13 @@ pub struct SkillSourceView {
 }
 
 impl SkillSourceView {
+    pub(crate) fn managed(id: SkillSourceId) -> Self {
+        Self {
+            id,
+            kind: SkillSourceKind::User,
+        }
+    }
+
     pub fn id(&self) -> &SkillSourceId {
         &self.id
     }

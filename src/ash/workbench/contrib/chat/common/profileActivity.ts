@@ -97,7 +97,7 @@ export function profileActivity(boundaries: readonly number[], days: readonly Da
 	}
 	const models = Array.from(grouped.values(), group => ({ ...group, tokens: add(group.input, group.output) }));
 	const total = cumulative[cumulative.length - 1];
-	const purposes = (['conversation', 'activityTitle', 'threadTitle', 'threadRecap'] as const).flatMap(purpose => {
+	const purposes = (['conversation', 'activityTitle', 'threadTitle', 'threadRecap', 'dreaming'] as const).flatMap(purpose => {
 		const group = byPurpose.get(purpose);
 		if (!group?.invocations) return [];
 		const share = total.tokens.reported && !isUsageUnreported(group.tokens)

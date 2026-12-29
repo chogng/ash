@@ -1,5 +1,7 @@
 # Skill 指令系统
 
+[Learning in Ash](learning.md#skill-evaluation) describes the separate lifecycle for approved, text-only methods in a session's Skill catalog.
+
 > TUI 和 Desktop 用 `$name` 选择 Skill，用 `/skills` 管理目录。
 > [运行时分工](#5-运行时分工)说明如何选择和加载 Skill。开发时可查阅[读取限制](#17-读取限制与上下文预算)和[本地验证](#18-实现与本地验证)。
 

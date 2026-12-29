@@ -210,6 +210,9 @@ pub struct ServerCapabilities {
     pub turns: bool,
     pub projects: bool,
     pub memories: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub learning: Option<bool>,
     pub approval_environment: bool,
     pub resources: bool,
     pub attachments: bool,

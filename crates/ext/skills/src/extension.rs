@@ -33,33 +33,22 @@ impl SkillActivationContributor for SkillRuntime {
         &self,
         input: SkillActivationContext<'_>,
     ) -> Result<Vec<FrozenSkillActivation>, ExtensionError> {
-        let mut activations = input
-            .user_input()
-            .iter()
-            .filter_map(|item| match item {
-                UserInput::Skill { skill } => Some(skill),
-                UserInput::Text { .. }
-                | UserInput::Context { .. }
-                | UserInput::ImageAttachment { .. }
-                | UserInput::AudioAttachment { .. }
-                | UserInput::Audio { .. }
-                | UserInput::Image { .. }
-                | UserInput::LocalImage { .. }
-                | UserInput::ChatReference { .. }
-                | UserInput::Mention { .. }
-                | UserInput::ToolSelection { .. } => None,
-            })
-            .map(|selected| {
-                input
-                    .session_id()
-                    .map_or_else(
-                        || self.activate_explicit(selected),
-                        |session_id| self.activate_explicit_for_session(session_id, selected),
-                    )
-                    .map(|skill| skill.activation().clone())
-                    .map_err(ExtensionError::new)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut activations = Vec::new();
+        for item in input.user_input() {
+            let UserInput::Skill { skill: selected } = item else {
+                continue;
+            };
+            let activated = match input.session_id() {
+                Some(session_id) if ash_skills::ManagedSkill::matches(&selected.id) => {
+                    self.activate_managed(session_id, selected, SkillActivationReason::Explicit)
+                        .await
+                }
+                Some(session_id) => self.activate_explicit_for_session(session_id, selected),
+                None => self.activate_explicit(selected),
+            }
+            .map_err(ExtensionError::new)?;
+            activations.push(activated.activation().clone());
+        }
         let excluded = activations
             .iter()
             .map(|activation| activation.id.clone())
@@ -92,16 +81,25 @@ impl TurnInputContributor for SkillRuntime {
             let mut fragments = catalog_prompt(snapshot.as_ref())
                 .into_iter()
                 .collect::<Vec<_>>();
-            let activated = input
-            .activated_skills()
-            .iter()
-            .map(|frozen| {
-                let activated = input.session_id().map_or_else(
-                    || self.load_frozen(frozen),
-                    |session_id| self.load_frozen_for_session(session_id, frozen),
-                ).map_err(ExtensionError::new)?;
+            for frozen in input.activated_skills() {
+                let activated = match input.session_id() {
+                    Some(session_id) if ash_skills::ManagedSkill::matches(&frozen.id) => {
+                        self.activate_managed(
+                            session_id,
+                            &ash_protocol::SkillRef::pinned(
+                                frozen.id.clone(),
+                                frozen.content_digest.clone(),
+                            ),
+                            frozen.reason,
+                        )
+                        .await
+                    }
+                    Some(session_id) => self.load_frozen_for_session(session_id, frozen),
+                    None => self.load_frozen(frozen),
+                }
+                .map_err(ExtensionError::new)?;
                 let identity = format!("{}:{}", frozen.id.source, frozen.id.name);
-                Ok(PromptFragment::new(
+                fragments.push(PromptFragment::new(
                     PromptFragmentSource::new(
                         "skill",
                         identity,
@@ -119,10 +117,8 @@ impl TurnInputContributor for SkillRuntime {
                         escape_attribute(frozen.content_digest.as_str()),
                         activated.body().trim(),
                     ),
-                ))
-            })
-            .collect::<Result<Vec<_>, ExtensionError>>()?;
-            fragments.extend(activated);
+                ));
+            }
             Ok(fragments)
         })
     }

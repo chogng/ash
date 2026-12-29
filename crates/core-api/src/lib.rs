@@ -106,6 +106,7 @@ pub use runtime::TurnCommandIntent;
 pub use runtime::TurnCommandObservation;
 pub use runtime::TurnCommandTarget;
 pub use runtime::TurnReceipt;
+pub use thread::ContextExposure;
 pub use thread::LeaseGuard;
 pub use thread::ThreadUpdateSink;
 pub use thread::WriterLease;

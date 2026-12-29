@@ -330,3 +330,42 @@ impl Drop for TestDirectory {
         let _ = fs::remove_dir_all(&self.path);
     }
 }
+
+#[test]
+fn approved_methods_are_pinned_and_do_not_resolve_after_revocation() {
+    use ash_protocol::SkillActivationReason;
+    use ash_protocol::SkillRef;
+    let discover = |body: &str| {
+        let method = ManagedSkill::new(
+            "versioned",
+            "release-check".into(),
+            "Review a release".into(),
+            body.into(),
+        )
+        .unwrap();
+        SkillCatalog::discover_with_managed(vec![], vec![method]).unwrap()
+    };
+    let catalog = discover("First method");
+    let snapshot = catalog.snapshot();
+    let entry = &snapshot.list()[0];
+    let reference = SkillRef::pinned(entry.id().clone(), entry.content_digest().clone());
+    assert_eq!(
+        catalog
+            .activate(&reference, SkillActivationReason::Explicit)
+            .unwrap()
+            .body(),
+        "First method"
+    );
+    assert!(
+        discover("Revised method")
+            .activate(&reference, SkillActivationReason::Explicit)
+            .is_err()
+    );
+    assert!(
+        SkillCatalog::discover(vec![])
+            .unwrap()
+            .activate(&reference, SkillActivationReason::Automatic)
+            .is_err()
+    );
+    assert!(!format!("{catalog:?}").contains("First method"));
+}

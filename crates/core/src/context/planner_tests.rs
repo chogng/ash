@@ -1563,3 +1563,26 @@ fn byte_estimate_converts_to_tokens_before_saturating_the_domain_counter() {
     );
     assert_eq!(super::estimate_bytes(usize::MAX, 100).get(), u32::MAX);
 }
+
+#[test]
+fn learning_observes_exact_revisions_after_evidence_budgeting() {
+    let entry = |id: &str, body: String| ash_context_fragments::ContextEvidence {
+        source: "knowledge".into(),
+        reference: id.into(),
+        revision: "3".into(),
+        body,
+    };
+    let (prompt, _, refs) = super::select_evidence(
+        &[
+            entry("large", "x".repeat(16000)),
+            entry("small", "Brief".into()),
+        ],
+        ContextTokenCount::new(250),
+    );
+    assert!(!refs[0].loaded);
+    assert!(refs[1].loaded);
+    assert_eq!(refs[1].revision, "3");
+    let prompt = prompt.unwrap();
+    assert!(prompt.contains("small"));
+    assert!(!prompt.contains("large"));
+}

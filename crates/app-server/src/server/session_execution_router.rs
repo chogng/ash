@@ -222,8 +222,13 @@ impl SessionExecutionRouter {
         })
     }
 
-    pub(super) fn skills(self, grants: Arc<DirGrants>) -> Arc<dyn SessionSkillSourceProvider> {
+    pub(super) fn skills(
+        self,
+        grants: Arc<DirGrants>,
+        learning: super::learning::LearningBinding,
+    ) -> Arc<dyn SessionSkillSourceProvider> {
         Arc::new(RoutedSkills {
+            learning,
             router: self,
             grants,
         })
@@ -283,12 +288,20 @@ impl ContextSource for WorkspaceEvidence {
 }
 
 struct RoutedSkills {
+    learning: super::learning::LearningBinding,
     router: SessionExecutionRouter,
     grants: Arc<DirGrants>,
 }
 
 #[async_trait::async_trait]
 impl SessionSkillSourceProvider for RoutedSkills {
+    async fn managed(&self, session: &SessionId) -> Result<Vec<ash_skills::ManagedSkill>, String> {
+        let Some(runtime) = self.learning.get() else {
+            return Ok(Vec::new());
+        };
+        Ok(runtime.approved_skills(session).await)
+    }
+
     fn snapshot(&self, session_id: &SessionId) -> Result<DynamicSkillSourceSnapshot, String> {
         self.grants.snapshot(session_id)
     }

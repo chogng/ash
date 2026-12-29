@@ -1261,6 +1261,24 @@ impl TurnExecutor {
                     .await;
             }
             let stream_sequence = loaded_at.unwrap_or(source_sequence);
+            let context = invocation.context();
+            let tools = context
+                .selected_items()
+                .iter()
+                .filter_map(|item| match item {
+                    ash_protocol::ThreadItem::ToolResult {
+                        turn_id: owner,
+                        tool_call_id,
+                        is_error: false,
+                        ..
+                    } if owner == turn_id => Some(tool_call_id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if !context.exposure().is_empty() || !tools.is_empty() {
+                self.updates
+                    .context_exposure(thread_id, turn_id, context.exposure(), &tools);
+            }
             let mut transient_attempt = 0;
             let mut invalid_response_attempt = false;
             let mut empty_attempt = false;

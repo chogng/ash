@@ -646,7 +646,7 @@ export interface ModelUsageTotal {
 	readonly complete: boolean;
 }
 
-export type ModelUsagePurpose = 'conversation' | 'activityTitle' | 'threadTitle' | 'threadRecap';
+export type ModelUsagePurpose = 'conversation' | 'activityTitle' | 'threadTitle' | 'threadRecap' | 'dreaming';
 
 /** Servers predating background usage only report conversation calls. */
 export interface ModelUsageGroup {

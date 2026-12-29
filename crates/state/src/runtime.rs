@@ -12,6 +12,7 @@ pub struct StateRuntime {
     database_path: PathBuf,
     connectors_database_path: PathBuf,
     memories_database_path: PathBuf,
+    learning_database_path: PathBuf,
     writer_leases_root: PathBuf,
     cache_root: PathBuf,
 }
@@ -30,6 +31,7 @@ impl StateRuntime {
             database_path: profile_root.join("state.sqlite3"),
             connectors_database_path: profile_root.join("connectors.sqlite3"),
             memories_database_path: profile_root.join("memories.sqlite3"),
+            learning_database_path: profile_root.join("learning.sqlite3"),
             writer_leases_root: profile_root.join("leases"),
             profile_root,
             cache_root,
@@ -54,6 +56,11 @@ impl StateRuntime {
     /// Returns the database for Memories, independent of the legacy Memories tables.
     pub fn memories_database_path(&self) -> &Path {
         &self.memories_database_path
+    }
+
+    /// Returns the database for Knowledge, learning work and version-specific outcomes.
+    pub fn learning_database_path(&self) -> &Path {
+        &self.learning_database_path
     }
 
     /// Returns the directory containing Session and Thread writer lease files.

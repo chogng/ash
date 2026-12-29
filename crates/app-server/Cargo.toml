@@ -61,6 +61,7 @@ ash-remote-profile-store = { workspace = true }
 ash-remote = { workspace = true }
 ash-package-store = { workspace = true, features = ["installation"] }
 memories = { workspace = true }
+ash-learning = { workspace = true, features = ["runtime"] }
 guardian-environment = { workspace = true }
 dirs = { workspace = true }
 memories-extension = { workspace = true }

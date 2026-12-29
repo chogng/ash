@@ -339,6 +339,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 			conversation: localize({ bundle: 'ash.settings', key: 'profile.conversation' }, 'Chat'),
 			activityTitle: localize({ bundle: 'ash.settings', key: 'profile.activityTitle' }, 'Activity titles'),
 			threadTitle: localize({ bundle: 'ash.settings', key: 'profile.threadTitle' }, 'Session titles'),
+			dreaming: localize({ bundle: 'ash.settings', key: 'profile.dreaming' }, 'Dreaming'),
 			threadRecap: localize({ bundle: 'ash.settings', key: 'profile.threadRecap' }, 'Session recaps'),
 		};
 		const columns = [

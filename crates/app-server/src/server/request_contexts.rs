@@ -991,9 +991,16 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_protocol::SessionId, super::RpcError> {
-        self.session_processor()
+        let session = self
+            .session_processor()
             .delete_session_request(mutation)
-            .await
+            .await?;
+        if let Some(learning) = self.learning.get()
+            && let Err(error) = learning.forget_session(&session).await
+        {
+            log::warn!("Could not clear learning observations: {error}");
+        }
+        Ok(session)
     }
     async fn emit_hook_event(
         &self,

@@ -3,6 +3,115 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn learning_queue_opens_the_profile_only_for_due_work_and_skips_web_authority() {
+    use ash_learning::{CompletedWork, LearningMode, LearningSpace};
+    use serde_json::json;
+
+    let profile = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(
+            ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
+            crate::TEST_ADAPTERS,
+        )
+        .await
+        .unwrap(),
+    );
+    let worker = registry.start_learning().unwrap();
+    let options = ConnectionOptions::new(
+        profile.path(),
+        Some(workspace.path().to_path_buf()),
+        GrantSource::HostConfiguration,
+        None,
+    );
+    let directory = registry.server_for(options.clone()).await.unwrap();
+    let mut editor = directory.product_host_connection();
+    let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"profile-test","version":"1"}}});
+    let result = crate::tests::call(&directory, &mut editor, initialize.clone()).await;
+    assert_eq!(
+        result["result"]["capabilities"]["learning"], true,
+        "{result}"
+    );
+
+    let space = LearningSpace {
+        mode: LearningMode::Code,
+        project: None,
+    };
+    let result = crate::tests::call(&directory, &mut editor, json!({
+        "jsonrpc":"2.0","id":2,"method":"learning/write","params":{
+            "space":space, "expectedRevision":0, "commandId":"enable-learning",
+            "action":{"type":"configure","policy":{"organize":true,"recall":false,"suggestSkills":false,
+                "maintainMemory":false,"dailyCalls":12,"idleMinutes":30}}
+        }
+    })).await;
+    assert_eq!(result["result"]["revision"], 1, "{result}");
+    // A recovered queue item with no remaining source can never cause a model request.
+    let (store, _) = registry.profile_runtime.learning_queue().unwrap();
+    assert!(
+        store
+            .record(
+                &space,
+                CompletedWork {
+                    session: &SessionId::new("deleted").unwrap(),
+                    thread: &ThreadId::new("missing").unwrap(),
+                    turn: &ash_protocol::TurnId::new("old").unwrap(),
+                    previous: None,
+                    sequence: 1,
+                    policy_revision: 1,
+                    query: "review",
+                    references: vec![],
+                }
+            )
+            .await
+            .unwrap()
+    );
+    assert_eq!(registry.ready_servers().unwrap().len(), 1);
+    let result = crate::tests::call(&directory, &mut editor, json!({
+        "jsonrpc":"2.0","id":3,"method":"learning/write","params":{
+            "space":space, "expectedRevision":1, "commandId":"review-now","action":{"type":"organize"}
+        }
+    })).await;
+    assert!(result.get("error").is_none(), "{result}");
+    let view = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let next = store.changed();
+            let view = store
+                .view(&ash_learning::LearningReadParams {
+                    space: space.clone(),
+                    page: None,
+                    query: String::new(),
+                    revision: None,
+                    offset: 0,
+                })
+                .await
+                .unwrap();
+            if !view.activity.is_empty() {
+                break view;
+            }
+            next.await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(registry.ready_servers().unwrap().len(), 2);
+    assert_eq!(view.queued, 0);
+    assert_eq!(view.calls_today, 0);
+    assert_eq!(view.activity.len(), 1);
+    assert!(matches!(
+        view.activity[0].outcome,
+        ash_learning::LearningOutcome::NoEvidence
+    ));
+    worker.shutdown().await;
+    let web = registry.open_web_workspace(&options).await.unwrap();
+    let mut host = web.product_host_connection();
+    let result = crate::tests::call(&web, &mut host, initialize).await;
+    assert!(result.get("error").is_none(), "{result}");
+    assert_ne!(result["result"]["capabilities"]["learning"], true);
+    web.shutdown().await;
+    registry.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn idle_directory_cache_releases_old_services_but_preserves_live_admissions() {
     let servers = Mutex::new(BTreeMap::new());
     let mut released = Vec::new();

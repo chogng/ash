@@ -116,6 +116,10 @@ pub(crate) async fn run(
     // new generation cannot open the same profile while its old services stop.
     let registry = registry;
     let _automatic_updates = ash_app_server_daemon::start_automatic_updates(&profile_root)?;
+    let mut learning = registry
+        .as_ref()
+        .map(|registry| registry.start_learning())
+        .transpose()?;
     let mut symphony = registry
         .as_ref()
         .map(|registry| registry.start_symphony())
@@ -153,6 +157,7 @@ pub(crate) async fn run(
                 web_stopping.send_replace(true);
                 execution.stop()?;
             }
+            if let Some(learning) = learning.take() { learning.shutdown().await; }
             if let Some(steps) = steps.take() { steps.shutdown().await; }
             if let Some(symphony) = symphony.take() { symphony.shutdown().await; }
             if let Some(automation) = automation.take() {
@@ -291,6 +296,9 @@ pub(crate) async fn run(
     }.await;
     web_stopping.send_replace(true);
     connection_workers.shutdown().await;
+    if let Some(learning) = learning {
+        learning.shutdown().await;
+    }
     if let Some(steps) = steps {
         steps.shutdown().await;
     }

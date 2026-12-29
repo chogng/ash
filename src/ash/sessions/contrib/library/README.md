@@ -9,3 +9,5 @@
 - [Assets](../assets/browser/assetsWidget.ts) 管理素材搜索、筛选、导入、编辑和素材集。
 - [Artifacts](../artifact/browser/artifactsWidget.ts) 管理作品目录、新建入口、文件夹、排序、预览和返回焦点。
 - [Chats](../chat/browser/chatsWidget.ts) 管理聊天搜索、新建聊天和列表加载。
+
+[Knowledge](../learning/browser/learningWidget.ts) is available on hosts that expose Learning. See [Learning in Ash](../../../../../docs/learning.md) for project selection, page revisions, permissions and Skill review.

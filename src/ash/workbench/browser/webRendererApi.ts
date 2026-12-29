@@ -1,4 +1,5 @@
 import { AppServerTcpService } from '../../platform/network/browser/appServerTcpService.js';
+import { AppServerLearningService } from '../../platform/learning/browser/appServerLearningService.js';
 import { AppServerProjectService } from '../../platform/projects/browser/appServerProjectService.js';
 import { AppServerArtifactCatalog } from '../../platform/artifactCatalog/browser/appServerArtifactCatalog.js';
 import { DisposableStore } from '../../base/common/lifecycle.js';
@@ -147,6 +148,7 @@ export function createRendererHost(connection: AppServerProtocolClient, connecto
 			assets: new AppServerAssetService(connection),
 			pdf: new AppServerPdfService(connection, resource, readLocalPdfRaster),
 			projects: new AppServerProjectService(connection),
+			learning: connection.capabilities?.learning ? new AppServerLearningService(connection) : undefined,
 			artifactCatalog: connection.capabilities?.contracts.artifactCatalog?.version === 1 ? new AppServerArtifactCatalog(connection) : undefined,
 			testing: new AppServerTestExecutionService(connection),
 			...capabilities,

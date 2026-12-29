@@ -39,6 +39,7 @@ export interface ILibrarySectionContribution {
 	readonly title: string;
 	readonly order: number;
 	readonly isDefault?: boolean;
+	isAvailable?(services: IInstantiationService): boolean;
 	create(instantiation: IInstantiationService, host: ILibrarySectionHost): ILibrarySectionWidget;
 	/** Capture the previous entry before navigation and apply it only after activation. */
 	prepareOpen?(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): () => void;

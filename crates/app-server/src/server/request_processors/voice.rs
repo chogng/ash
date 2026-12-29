@@ -616,6 +616,7 @@ impl<'a> VoiceRequestProcessor<'a> {
             let (commands, receiver) = mpsc::channel(32);
             *session.commands.lock().unwrap() = Some(commands);
             let updates: Arc<dyn ThreadUpdateSink> = Arc::new(super::AppServerThreadUpdates {
+                learning: Default::default(),
                 client_host: source.client_host.clone(),
                 threads: source.threads.clone(),
                 grants: source

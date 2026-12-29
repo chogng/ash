@@ -81,6 +81,8 @@ pub(super) fn unix_time_millis() -> u64 {
 #[derive(Clone)]
 pub(crate) struct UpdateBroker {
     pub(crate) session_protections: Arc<crate::session_environment::SessionProtections>,
+    // Foreground work in any directory host must defer the single profile worker.
+    pub(super) learning_observations: super::learning::LearningObservations,
     pub(super) recap_presence: Arc<super::thread_recap::RecapPresence>,
     hook_events: Arc<RwLock<Option<HookEventQueue>>>,
     state: Arc<Mutex<BrokerState>>,
@@ -252,6 +254,7 @@ impl Default for UpdateBroker {
     fn default() -> Self {
         Self {
             session_protections: Arc::default(),
+            learning_observations: Arc::default(),
             recap_presence: Arc::default(),
             hook_events: Arc::default(),
             state: Arc::new(Mutex::new(BrokerState::default())),
@@ -1868,6 +1871,24 @@ impl UpdateBroker {
                 queue.push(notification(
                     ServerNotificationMethod::QueueChanged,
                     &QueueChanged::default(),
+                ));
+            }
+            true
+        });
+    }
+
+    pub(super) fn publish_learning_changed(&self) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        state.subscribers.retain(|_, subscriber| {
+            let Some(queue) = subscriber.queue.upgrade() else {
+                return false;
+            };
+            if subscriber.product_host {
+                queue.push(notification(
+                    ServerNotificationMethod::LearningChanged,
+                    &EmptyParams {},
                 ));
             }
             true

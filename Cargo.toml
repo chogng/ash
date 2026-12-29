@@ -25,6 +25,7 @@ members = [
     "crates/ext/workflows",
     "crates/ext/guardian-v2",
     "crates/memories",
+    "crates/learning",
     "crates/guardian-environment",
     "crates/teams",
     "crates/ext/items",
@@ -422,6 +423,7 @@ iana-time-zone = "0.1.64"
 tz-rs = { version = "0.7.3", default-features = false }
 tzdb = { version = "0.7.3", default-features = false }
 ash-automation = { path = "crates/automation" }
+ash-learning = { path = "crates/learning", default-features = false }
 ash-symphony = { path = "crates/symphony" }
 cc = "1"
 clap = "4"

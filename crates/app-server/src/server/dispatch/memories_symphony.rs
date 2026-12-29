@@ -27,6 +27,9 @@ pub(super) enum MemoriesSymphonySyncMethod {
 }
 
 pub(super) enum MemoriesSymphonyAsyncMethod {
+    LearningFeedback,
+    LearningRead,
+    LearningWrite,
     MemoryCitationRead,
     MemoryPolicyRead,
     MemoryPolicyUpdate,
@@ -131,6 +134,15 @@ async fn dispatch_async<'r>(
     cancellation: &CancellationToken,
 ) -> Result<Reply<'r>, RpcError> {
     match method {
+        MemoriesSymphonyAsyncMethod::LearningFeedback => {
+            server.learning_feedback(connection, &request.params).await
+        }
+        MemoriesSymphonyAsyncMethod::LearningRead => {
+            server.learning_read(connection, &request.params).await
+        }
+        MemoriesSymphonyAsyncMethod::LearningWrite => {
+            server.learning_write(connection, &request.params).await
+        }
         MemoriesSymphonyAsyncMethod::MemoryCitationRead => {
             server
                 .memories_processor()

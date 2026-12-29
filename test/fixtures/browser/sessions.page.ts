@@ -1289,6 +1289,11 @@ if (new URL(location.href).searchParams.has('treeSearch')) {
 		},
 	};
 }
+if (new URL(location.href).searchParams.has('learning')) {
+	const { createLearningFixture } = await import('./learningFixture.js');
+	const host = globalThis.ashWebWorkbenchHost;
+	globalThis.ashWebWorkbenchHost = { ...host, api: { ...host.api, learning: createLearningFixture() } };
+}
 let main = new SessionsBrowserMain(document.querySelector<HTMLElement>('#app')!, codeSessionsProfile);
 window.addEventListener('pagehide', () => main.dispose(), { once: true });
 let workbench = await main.open(installWorkbenchServiceContributions);

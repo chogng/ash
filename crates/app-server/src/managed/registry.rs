@@ -505,6 +505,38 @@ impl ProfileAppServerRegistry {
             .collect())
     }
 
+    /// Start one scheduler per durable profile. A directory session can enqueue work
+    /// before the first Agent Window connects. Open the profile route only when due.
+    pub(super) fn start_learning(
+        self: &Arc<Self>,
+    ) -> Result<ash_async_utils::runtime::Worker, String> {
+        let registry = self.clone();
+        ash_async_utils::runtime::Worker::spawn(
+            self.profile_runtime.executor(),
+            move |stop| async move {
+                let Some((store, updates)) = registry.profile_runtime.learning_queue() else {
+                    return;
+                };
+                AppServer::run_learning_queue(store, updates, &stop, |job, stop| {
+                    let registry = registry.clone();
+                    Box::pin(async move {
+                        let server =
+                            registry
+                                .open_session_host(None, stop)
+                                .await
+                                .map_err(|error| {
+                                    log::warn!("Could not open the profile for Learning: {error}");
+                                    ash_learning::Interruption::Failed
+                                })?;
+                        server.run_learning_job(job, stop).await
+                    })
+                })
+                .await;
+            },
+        )
+        .map_err(|error| error.to_string())
+    }
+
     pub(crate) fn start_symphony(self: &Arc<Self>) -> Result<ash_symphony::Runtime, String> {
         ash_symphony::Runtime::start(
             self.profile_runtime.executor(),

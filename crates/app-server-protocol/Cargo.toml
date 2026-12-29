@@ -29,6 +29,7 @@ noop-macros = { package = "ash-app-server-protocol-noop-macros", path = "../app-
 call = { package = "ash-call-contract", path = "../call-contract" }
 response-debug-context = { workspace = true }
 memories = { workspace = true }
+ash-learning = { workspace = true }
 guardian-environment = { workspace = true }
 extension-items = { workspace = true }
 queue = { package = "ash-queue-contract", path = "../queue-contract" }

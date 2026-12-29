@@ -13,7 +13,8 @@ use memories_extension::MemoryScopeProvider;
 use std::sync::Arc;
 
 /// Adapts task identity and current directory authority to the Memory domain.
-struct MemoryScopes {
+pub(super) struct MemoryScopes {
+    learning: std::sync::Weak<super::learning::LearningRuntime>,
     context_router: SessionExecutionRouter,
     config: Option<Arc<ash_config::ConfigStore>>,
     projects: Option<Arc<ProjectCoordinator>>,
@@ -95,6 +96,7 @@ impl AppServer {
             .dir_grants
             .clone();
         let scopes = MemoryScopes {
+            learning: self.learning.get().map(Arc::downgrade).unwrap_or_default(),
             context_router: SessionExecutionRouter::new(&self.threads),
             config: self.config.clone(),
             projects: self.projects.clone(),
@@ -158,6 +160,17 @@ impl AppServer {
         Ok(labels)
     }
 
+    pub(super) fn memory_scopes(&mut self) -> Arc<MemoryScopes> {
+        Arc::new(MemoryScopes {
+            learning: self.learning.get().map(Arc::downgrade).unwrap_or_default(),
+            context_router: SessionExecutionRouter::new(&self.threads),
+            config: self.config.clone(),
+            projects: self.projects.clone(),
+            teams: self.teams.clone(),
+            dirs: Arc::clone(&self.environment_runtime_mut().dir_grants),
+        })
+    }
+
     pub(super) fn with_context_extensions(mut self) -> Result<Self, String> {
         if self.memories.is_none() && self.projects.is_none() {
             return Ok(self);
@@ -181,13 +194,7 @@ impl AppServer {
             );
         }
         if let Some(memories) = self.memories.clone() {
-            let scopes = Arc::new(MemoryScopes {
-                context_router: SessionExecutionRouter::new(&self.threads),
-                config: self.config.clone(),
-                projects: self.projects.clone(),
-                teams: self.teams.clone(),
-                dirs: Arc::clone(&self.environment_runtime_mut().dir_grants),
-            });
+            let scopes = self.memory_scopes();
             memories_extension::install(&mut builder, memories, scopes, self.updates.clone());
         }
         self.with_agent_extensions(builder)
@@ -196,6 +203,54 @@ impl AppServer {
 
 #[async_trait::async_trait]
 impl MemoryScopeProvider for MemoryScopes {
+    async fn rank_context(
+        &self,
+        request: &ash_extension_api::ContextSourceRequest<'_>,
+        items: &mut [ash_extension_api::ContextEvidence],
+    ) {
+        if items.len() < 2 {
+            return;
+        }
+        let Some(learning) = self.learning.upgrade() else {
+            return;
+        };
+        let Some(space) = learning.space(request.session_id).await else {
+            return;
+        };
+        let refs = items
+            .iter()
+            .map(|item| ash_learning::LearningReference {
+                source: item.source.clone(),
+                reference: item.reference.clone(),
+                revision: item.revision.clone(),
+                loaded: false,
+                cited: false,
+            })
+            .collect::<Vec<_>>();
+        let Ok(scores) = learning
+            .store
+            .adjustments(&space, request.query, &refs)
+            .await
+        else {
+            return;
+        };
+        if scores.iter().all(|s| *s == 0) {
+            return;
+        }
+        let ranks = refs
+            .iter()
+            .zip(scores)
+            .enumerate()
+            .map(|(index, (item, score))| (item.reference.as_str(), index as i32 - score))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        items.sort_by_key(|item| {
+            ranks
+                .get(item.reference.as_str())
+                .copied()
+                .unwrap_or_default()
+        });
+    }
+
     async fn scopes(
         &self,
         session_id: &SessionId,
@@ -237,7 +292,7 @@ impl MemoryScopes {
             .map_err(|error| MemoryError::Storage(error.to_string()))
     }
 
-    fn memory_enabled(&self, access: SessionAccess) -> Result<bool, MemoryError> {
+    pub(super) fn memory_enabled(&self, access: SessionAccess) -> Result<bool, MemoryError> {
         let feature = match access {
             SessionAccess::Profile => features::Feature::ChatMemories,
             SessionAccess::Workspace => features::Feature::Memories,

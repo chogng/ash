@@ -21,7 +21,7 @@ import { getFlatContextMenuActions } from '../../../../platform/actions/browser/
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
-import { ProjectContextSections } from './views/projectContextView.js';
+import { projectKnowledgeAction, ProjectContextSections } from './views/projectContextView.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { IProjectsViewService, type ProjectsState, projectNameLabel, selectedProjectSummary, validateProjectName } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -475,7 +475,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		};
 		if (localProject || conversationProject) this.sections.renderProjectMemory(memory, () => {
 			openMemory(() => memory.querySelector<HTMLButtonElement>('[data-project-control="memory"]')?.focus());
-		}, data?.memoryMode);
+		}, data?.memoryMode, projectKnowledgeAction(this.instantiationService, localProject, isCurrent));
 		if (localProject) {
 			instructions.replaceChildren(this.sections.renderProjectInstructions(localProject.description,
 				() => this.showProjectDialog({ project: localProject, instructionsOnly: true })));

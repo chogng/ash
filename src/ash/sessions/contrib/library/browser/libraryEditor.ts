@@ -31,6 +31,7 @@ export class LibraryEditor extends EditorPane {
 	public domNode!: HTMLElement;
 	private readonly mounted = new Map<string, MountedSection>();
 	private active?: MountedSection;
+	private selectSection?: (id: string) => void;
 
 	constructor(
 		@IThemeService themeService: IThemeService,
@@ -59,16 +60,18 @@ export class LibraryEditor extends EditorPane {
 		const layout = observableValue<LibraryLayout>(this, 'grid');
 		const createItems = (fixedLayout?: LibraryLayout) => {
 			const items = h(doc, 'div', { className: 'ash-library-items' });
-			this._register(autorun(reader => {
-				items.classList.toggle('list-view', (fixedLayout ?? layout.read(reader)) === 'list');
-			}));
+			if (fixedLayout) {
+				items.classList.toggle('list-view', fixedLayout === 'list');
+			} else {
+				this._register(autorun(reader => items.classList.toggle('list-view', layout.read(reader) === 'list')));
+			}
 			return items;
 		};
 		const panel = h(doc, 'div', { className: 'ash-library-panel', attributes: { id: panelId, role: 'tabpanel' } });
 		column.append(panel);
 		const searches = h(doc, 'div', { className: 'ash-library-search' });
 		header.insertBefore(searches, toolbar);
-		const tabs = librarySectionRegistry.all.map(section => ({
+		const tabs = librarySectionRegistry.all.filter(section => section.isAvailable?.(this.instantiation) ?? true).map(section => ({
 			id: section.id, label: section.title, value: section, tabId: panelId + '-' + section.id, panelId,
 		}));
 		const navigation = this._register(new TabList<ILibrarySectionContribution>(toolbar, {
@@ -109,8 +112,17 @@ export class LibraryEditor extends EditorPane {
 			next.host.search.hidden = next.host.actions.hidden = next.host.content.hidden = false;
 			next.widget.setVisible(this.isVisible());
 		};
+		this.selectSection = id => {
+			const tab = tabs.find(t => t.id === id);
+			if (tab) select(tab.value);
+		};
 		const initial = tabs.find(tab => tab.value.isDefault) ?? tabs[0];
 		if (initial) select(initial.value);
+	}
+
+	public openSection(id: string): ILibrarySectionWidget | undefined {
+		this.selectSection?.(id);
+		return this.getSection(id);
 	}
 
 	public getSection(id: string): ILibrarySectionWidget | undefined { return this.mounted.get(id)?.widget; }

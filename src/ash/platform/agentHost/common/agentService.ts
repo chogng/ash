@@ -26,6 +26,7 @@ import type { INetworkDiagnosticsService } from '../../networkDiagnostics/common
 import type { IChannelService } from '../../collab/common/channelService.js';
 import type { ICallService } from '../../call/common/callService.js';
 import type { IApprovalEnvironmentService } from '../../approvalEnvironment/common/approvalEnvironmentService.js';
+import type { ILearningService } from '../../learning/common/learningService.js';
 import type { IMemoriesService } from '../../memories/common/memoriesService.js';
 import type { IMemoryDiagnosticsService } from '../../memory/common/memoryDiagnosticsService.js';
 import type { IAppServerApi, IResourceApi, IServerEventApi, IAppServerSkillApi, IAppServerHookApi } from './appServerApi.js';
@@ -83,6 +84,7 @@ export interface IAgentConnection {
 	readonly symphony?: ISymphonyBackend;
 	readonly workflows?: IWorkflowBackend;
 	readonly memoryDiagnostics?: IMemoryDiagnosticsService;
+	readonly learning?: ILearningService;
 	readonly memories?: IMemoriesService;
 	readonly approvalEnvironment?: IApprovalEnvironmentService;
 	readonly appServer: IAppServerApi;

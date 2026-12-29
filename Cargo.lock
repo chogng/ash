@@ -620,6 +620,7 @@ dependencies = [
  "ash-file-access",
  "ash-guardian-environment",
  "ash-host-logs",
+ "ash-learning",
  "ash-memories",
  "ash-memory-diagnostics-contract",
  "ash-pdf",
@@ -721,6 +722,7 @@ dependencies = [
  "ash-keyring-store",
  "ash-kimi",
  "ash-language",
+ "ash-learning",
  "ash-livekit-client",
  "ash-login",
  "ash-lsp-manager",
@@ -2644,6 +2646,27 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "serde_json",
+]
+
+[[package]]
+name = "ash-learning"
+version = "0.1.0"
+dependencies = [
+ "ash-memories",
+ "ash-protocol",
+ "ash-skills",
+ "ash-sqlite",
+ "ash-utils-string",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "ts-rs",
+ "uuid",
 ]
 
 [[package]]

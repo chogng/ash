@@ -747,6 +747,15 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         ClientMethod::SymphonyProjectDelete => ClientRoute::Domain(DomainRoute::MemoriesSymphony(
             MemoriesSymphonyMethod::Sync(MemoriesSymphonySyncMethod::SymphonyProjectDelete),
         )),
+        ClientMethod::LearningFeedback => ClientRoute::Domain(DomainRoute::MemoriesSymphony(
+            MemoriesSymphonyMethod::Async(MemoriesSymphonyAsyncMethod::LearningFeedback),
+        )),
+        ClientMethod::LearningRead => ClientRoute::Domain(DomainRoute::MemoriesSymphony(
+            MemoriesSymphonyMethod::Async(MemoriesSymphonyAsyncMethod::LearningRead),
+        )),
+        ClientMethod::LearningWrite => ClientRoute::Domain(DomainRoute::MemoriesSymphony(
+            MemoriesSymphonyMethod::Async(MemoriesSymphonyAsyncMethod::LearningWrite),
+        )),
         ClientMethod::MemoryCitationRead => ClientRoute::Domain(DomainRoute::MemoriesSymphony(
             MemoriesSymphonyMethod::Async(MemoriesSymphonyAsyncMethod::MemoryCitationRead),
         )),

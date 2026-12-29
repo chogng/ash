@@ -162,6 +162,7 @@ async fn automatic_memories_follow_session_projects_and_current_directory_grants
     let mut builder = ExtensionRegistryBuilder::new();
     let config = enabled_memories(root.path());
     let scopes = Arc::new(MemoryScopes {
+        learning: Default::default(),
         context_router: SessionExecutionRouter::new(&threads),
         config: Some(config.clone()),
         projects: Some(projects.clone()),
@@ -499,6 +500,7 @@ async fn memories_are_recollected_after_preflight_compaction_and_revocation() {
         &mut builder,
         memories.clone(),
         Arc::new(MemoryScopes {
+            learning: Default::default(),
             context_router: SessionExecutionRouter::new(&threads),
             config: Some(enabled_memories(root.path())),
             projects: None,
@@ -594,6 +596,7 @@ async fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
         ash_core::InMemoryThreadStore::default(),
     )));
     let scopes = MemoryScopes {
+        learning: Default::default(),
         context_router: SessionExecutionRouter::new(&threads),
         config: Some(config.clone()),
         projects: None,

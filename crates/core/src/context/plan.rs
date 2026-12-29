@@ -126,6 +126,7 @@ pub(crate) struct ContextPlan {
     selected_items: Vec<ThreadItem>,
     turn_endings: BTreeMap<TurnId, ash_prompts::PromptArtifact>,
     evidence_prompt: Option<String>,
+    exposure: Vec<core_api::ContextExposure>,
     tools: Arc<Vec<ToolDefinition>>,
     budget: ContextBudgetReport,
 }
@@ -142,6 +143,7 @@ pub(super) struct ContextPlanInput {
     pub selected_items: Vec<ThreadItem>,
     pub turn_endings: BTreeMap<TurnId, ash_prompts::PromptArtifact>,
     pub evidence_prompt: Option<String>,
+    pub exposure: Vec<core_api::ContextExposure>,
     pub tools: Arc<Vec<ToolDefinition>>,
     pub budget: ContextBudgetReport,
 }
@@ -164,6 +166,7 @@ impl ContextPlan {
             selected_items: input.selected_items,
             turn_endings: input.turn_endings,
             evidence_prompt: input.evidence_prompt,
+            exposure: input.exposure,
             tools: input.tools,
             budget: input.budget,
         }
@@ -203,6 +206,10 @@ impl ContextPlan {
 
     pub(crate) fn turn_ending(&self, turn_id: &TurnId) -> Option<&ash_prompts::PromptArtifact> {
         self.turn_endings.get(turn_id)
+    }
+
+    pub(crate) fn exposure(&self) -> &[core_api::ContextExposure] {
+        &self.exposure
     }
 
     pub(super) fn evidence_prompt(&self) -> Option<&str> {

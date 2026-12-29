@@ -70,6 +70,7 @@ import { IAgentCapabilitiesService } from '../../platform/agentCapabilities/comm
 import { IAgentToolCatalogApi } from '../../platform/agentHost/common/agentToolCatalogApi.js';
 import { IMcpServerStatusService } from '../../platform/mcp/common/mcpServerStatusService.js';
 import { IMcpServerManagementService } from '../../platform/mcp/common/mcpServerManagementService.js';
+import { ILearningService } from '../../platform/learning/common/learningService.js';
 import { IMemoriesService } from '../../platform/memories/common/memoriesService.js';
 import { IConnectorService } from '../../platform/connectors/common/connectorService.js';
 import { AppServerConnectorService } from '../../workbench/services/connectors/browser/appServerConnectorService.js';
@@ -814,6 +815,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IAgentToolCatalogApi, options.api.agentToolCatalog);
 		services.registerInstance(IMcpServerStatusService, options.api.mcpServerStatus);
 		services.registerInstance(IMcpServerManagementService, options.api.mcpServerManagement);
+		if (options.api.learning) { services.registerInstance(ILearningService, options.api.learning); }
 		const memories = options.api.memories;
 		if (memories) { services.registerInstance(IMemoriesService, memories); }
 		services.registerInstance(IConnectorService, this._register(new AppServerConnectorService(options.api.connectors, options.api.events)));

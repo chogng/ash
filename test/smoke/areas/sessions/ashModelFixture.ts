@@ -7,7 +7,7 @@ import { connectProfile } from './sessionProfileFixture.js';
 
 export const ashFixtureModel = { provider: 'custom-chat-routing-fixture', model: 'ash-routing-fixture' };
 
-export function createAshModelServer(ashRequests: string[], replySuffix: string | ((body: string) => { name: string; args: object; } | undefined) = '', codeMatch?: { url: string; license: string; snippet: string; }, firstReply?: Promise<void>) {
+export function createAshModelServer(ashRequests: string[], replySuffix: string | ((body: string) => { name: string; args: object; } | string | undefined) = '', codeMatch?: { url: string; license: string; snippet: string; }, firstReply?: Promise<void>) {
 	return createServer(async (request, response) => {
 		if (request.method === 'GET') {
 			response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data: [{ id: ashFixtureModel.model }] }));
@@ -18,9 +18,10 @@ export function createAshModelServer(ashRequests: string[], replySuffix: string 
 		const body = Buffer.concat(chunks).toString('utf8');
 		ashRequests.push((JSON.parse(body) as { model: string; }).model);
 		if (ashRequests.length === 1) await firstReply;
-		const call = typeof replySuffix === 'function' ? replySuffix(body) : undefined;
+		const reply = typeof replySuffix === 'function' ? replySuffix(body) : undefined;
+		const call = typeof reply === 'object' ? reply : undefined;
 		const delta = call ? { tool_calls: [{ index: 0, id: 'fixture-' + call.name + '-' + ashRequests.length, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
-			: { content: 'Answer from Ash' + (typeof replySuffix === 'string' ? replySuffix : '') };
+			: { content: typeof reply === 'string' ? reply : 'Answer from Ash' + (typeof replySuffix === 'string' ? replySuffix : '') };
 		const annotations = codeMatch ? `data: ${JSON.stringify({ choices: [{ index: 0, delta: { copilot_annotations: { IPCodeCitations: [{ citations: codeMatch }] } } }] })}\n\n` : '';
 		response.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(`data: {"id":"ash-chat","object":"chat.completion.chunk","choices":[{"index":0,"delta":${JSON.stringify(delta)},"finish_reason":null}]}\n\n${annotations}data: {"id":"ash-chat","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"${call ? 'tool_calls' : 'stop'}"}]}\n\ndata: [DONE]\n\n`);
 	});

@@ -15,6 +15,16 @@ pub trait WriterLease<Id>: Send + Sync {
     fn acquire(&self, id: &Id) -> Result<Box<dyn LeaseGuard>, CoreError>;
 }
 
+/// Metadata for a retrieved reference after the final model-context budget decision.
+/// Bodies and user text stay out of host observation and the durable Thread journal.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ContextExposure {
+    pub source: String,
+    pub reference: String,
+    pub revision: String,
+    pub loaded: bool,
+}
+
 /// Publishes a Core-produced Thread update to an outer subscription transport.
 ///
 /// Implementations must treat transient updates as best-effort and must not block durable Core
@@ -23,6 +33,16 @@ pub trait WriterLease<Id>: Send + Sync {
 pub trait ThreadUpdateSink: Send + Sync {
     /// Streaming sinks deliver deltas inline without waiting for storage.
     fn publish(&self, update: ThreadUpdateEnvelope);
+
+    /// Observe the final request after measurement and replanning, before model dispatch.
+    fn context_exposure(
+        &self,
+        _thread: &ash_protocol::ThreadId,
+        _turn: &ash_protocol::TurnId,
+        _references: &[ContextExposure],
+        _tools: &[&ash_protocol::ToolCallId],
+    ) {
+    }
 
     /// Allow the host to finish durable side effects in sequence before delivery.
     async fn publish_committed(&self, update: ThreadUpdateEnvelope) {

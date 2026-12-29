@@ -92,6 +92,7 @@ import './contrib/codeReview/browser/reviewComparison.contribution.js';
 import './contrib/chatDebug/browser/chatDebug.contribution.js';
 import './contrib/canvasEditor/browser/canvasEditor.contribution.js';
 import './contrib/library/browser/library.contribution.js';
+import './contrib/learning/browser/learning.contribution.js';
 import './contrib/assets/browser/assets.contribution.js';
 import './contrib/share/browser/share.contribution.js';
 import './contrib/artifact/browser/artifact.contribution.js';

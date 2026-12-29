@@ -126,14 +126,26 @@ impl SkillReadTool {
         let session = session_id.cloned();
         let runtime = self.runtime.clone();
 
-        let activated = match blocking::unblock(move || {
-            session.as_ref().map_or_else(
-                || runtime.activate_model_selected(&selected),
-                |session_id| runtime.activate_model_selected_for_session(session_id, &selected),
-            )
-        })
-        .await
+        let activated = if let Some(session_id) = session.as_ref()
+            && ash_skills::ManagedSkill::matches(&selected.id)
         {
+            runtime
+                .activate_managed(
+                    session_id,
+                    &selected,
+                    ash_protocol::SkillActivationReason::Automatic,
+                )
+                .await
+        } else {
+            blocking::unblock(move || {
+                session.as_ref().map_or_else(
+                    || runtime.activate_model_selected(&selected),
+                    |session_id| runtime.activate_model_selected_for_session(session_id, &selected),
+                )
+            })
+            .await
+        };
+        let activated = match activated {
             Ok(activated) => activated,
             Err(error) => return model_error(error),
         };

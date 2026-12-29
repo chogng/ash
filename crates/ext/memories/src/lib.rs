@@ -36,6 +36,14 @@ pub trait MemoryScopeProvider: Send + Sync {
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError>;
 
+    /// Adjust ordering only after the store has applied scope consent and relevance limits.
+    async fn rank_context(
+        &self,
+        _request: &ContextSourceRequest<'_>,
+        _evidence: &mut [ContextEvidence],
+    ) {
+    }
+
     /// Supplies the scopes admitted for automatic model context, which can be narrower
     /// than the scopes authorized for an explicit tool operation.
     async fn automatic_scopes(
@@ -91,7 +99,8 @@ impl ContextContributor for MemoriesExtension {
                 .scopes
                 .automatic_scopes(request.session_id, request.thread_id)
                 .await?;
-            self.memories
+            let mut evidence = self
+                .memories
                 .collect_automatic_context(scopes, request.query, cancellation)
                 .await?
                 .into_iter()
@@ -103,7 +112,9 @@ impl ContextContributor for MemoriesExtension {
                         body: format!("{}\n{}", entry.title, entry.body),
                     })
                 })
-                .collect::<Result<Vec<_>, MemoryError>>()
+                .collect::<Result<Vec<_>, MemoryError>>()?;
+            self.scopes.rank_context(request, &mut evidence).await;
+            Ok::<_, MemoryError>(evidence)
         };
         collect
             .await

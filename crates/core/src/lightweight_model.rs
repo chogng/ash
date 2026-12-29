@@ -29,7 +29,7 @@ impl<'a> LightweightModelService<'a> {
         }
     }
 
-    pub(crate) async fn generate(
+    pub async fn generate(
         &self,
         threads: &crate::ThreadController,
         session: (&ash_protocol::SessionId, ash_protocol::SessionAccess),

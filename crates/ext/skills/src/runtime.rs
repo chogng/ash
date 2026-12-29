@@ -51,6 +51,11 @@ pub trait DynamicSkillSourceProvider: Send + Sync {
 pub trait SessionSkillSourceProvider: Send + Sync {
     fn snapshot(&self, session_id: &SessionId) -> Result<DynamicSkillSourceSnapshot, String>;
 
+    /// Additional approved text-only skills are resolved against current session authority.
+    async fn managed(&self, _: &SessionId) -> Result<Vec<ash_skills::ManagedSkill>, String> {
+        Ok(Vec::new())
+    }
+
     /// Substitutes the live checkout for the authorized default directory source.
     fn workspace_directory(&self, _: &SessionId) -> Option<PathBuf> {
         None
@@ -258,7 +263,8 @@ impl SkillRuntime {
             .map(|(_, snapshot)| snapshot)
     }
 
-    pub(crate) async fn list_context_for_session(
+    /// Catalog visible to automatic model context after checking the session's workspace grants.
+    pub async fn list_context_for_session(
         &self,
         session_id: &SessionId,
     ) -> Result<Arc<SkillRuntimeSnapshot>, String> {
@@ -490,6 +496,30 @@ impl SkillRuntime {
             .map_err(|error| error.to_string())
     }
 
+    /// Managed skills can never resolve via an ordinary host path. Check both the
+    /// current session grant and the exact version when reloading a frozen activation.
+    pub(crate) async fn activate_managed(
+        &self,
+        session: &SessionId,
+        selected: &SkillRef,
+        reason: SkillActivationReason,
+    ) -> Result<ActivatedSkill, String> {
+        let provider = self
+            .session_provider()?
+            .ok_or("Session skills unavailable")?;
+        let catalog =
+            SkillCatalog::discover_with_managed(Vec::new(), provider.managed(session).await?)
+                .map_err(|e| e.to_string())?;
+        if self.config.snapshot()?.skill_enablement(&selected.id) != SkillEnablement::Enabled {
+            return Err("Skill is disabled".into());
+        }
+        self.record_activation(selected, reason, || {
+            catalog
+                .activate(selected, reason)
+                .map_err(|e| e.to_string())
+        })
+    }
+
     pub(crate) fn load_frozen_for_session(
         &self,
         session_id: &SessionId,
@@ -536,7 +566,7 @@ impl SkillRuntime {
             .as_ref()
             .map(|provider| provider.snapshot(session_id))
             .transpose()?;
-        self.prepare_session_catalog(session_id, provider.as_deref(), session)
+        self.prepare_session_catalog(session_id, provider.as_deref(), session, Vec::new())
     }
 
     async fn automatic_catalog(
@@ -549,7 +579,11 @@ impl SkillRuntime {
             Some(provider) => provider.automatic_snapshot(session_id).await?,
             None => None,
         };
-        self.prepare_session_catalog(session_id, provider.as_deref(), session)
+        let managed = match &provider {
+            Some(provider) => provider.managed(session_id).await?,
+            None => Vec::new(),
+        };
+        self.prepare_session_catalog(session_id, provider.as_deref(), session, managed)
     }
 
     fn prepare_session_catalog(
@@ -557,6 +591,7 @@ impl SkillRuntime {
         session_id: &SessionId,
         provider: Option<&dyn SessionSkillSourceProvider>,
         session: Option<DynamicSkillSourceSnapshot>,
+        managed: Vec<ash_skills::ManagedSkill>,
     ) -> Result<(SkillCatalog, Arc<SkillRuntimeSnapshot>), String> {
         let _preparation = self
             .preparation
@@ -600,7 +635,7 @@ impl SkillRuntime {
         composition
             .fingerprint
             .sort_by(|left, right| left.id.cmp(&right.id));
-        let catalog = SkillCatalog::discover(composition.roots)
+        let catalog = SkillCatalog::discover_with_managed(composition.roots, managed)
             .map_err(|error| format!("failed to discover Session Skill catalog: {error}"))?;
         let snapshot = Arc::new(project_snapshot(
             session.generation.max(1),

@@ -919,3 +919,125 @@ fn explicit_refresh_is_retryable_and_serializes_source_capture_with_publication(
     assert_eq!(retry, second);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn approved_learning_skills_follow_session_authority_and_pin_the_reviewed_text() {
+    struct ApprovedMethods(Mutex<Option<String>>);
+    #[async_trait::async_trait]
+    impl crate::SessionSkillSourceProvider for ApprovedMethods {
+        fn snapshot(
+            &self,
+            _: &ash_protocol::SessionId,
+        ) -> Result<crate::DynamicSkillSourceSnapshot, String> {
+            Ok(crate::DynamicSkillSourceSnapshot {
+                generation: 1,
+                roots: vec![],
+            })
+        }
+        async fn managed(
+            &self,
+            session: &ash_protocol::SessionId,
+        ) -> Result<Vec<ash_skills::ManagedSkill>, String> {
+            if session.as_str() != "authorized" {
+                return Ok(vec![]);
+            }
+            let body = self.0.lock().unwrap().clone();
+            Ok(body
+                .into_iter()
+                .map(|body| {
+                    ash_skills::ManagedSkill::new(
+                        "reviewed",
+                        "release-review".into(),
+                        "Check release text.".into(),
+                        body,
+                    )
+                    .unwrap()
+                })
+                .collect())
+        }
+    }
+
+    let runtime = runtime(BuiltInSkillSource::Omitted, Arc::new(TestConfig::new()));
+    let methods = Arc::new(ApprovedMethods(Mutex::new(Some(
+        "Compare the release against examples.".into(),
+    ))));
+    runtime.bind_session_sources(methods.clone()).unwrap();
+    let authorized = ash_protocol::SessionId::new("authorized").unwrap();
+    let other = ash_protocol::SessionId::new("other").unwrap();
+    let thread = ThreadId::new("approved").unwrap();
+    let turn = TurnId::new("new").unwrap();
+    let mut builder = ExtensionRegistryBuilder::new();
+    crate::install(&mut builder, runtime.clone());
+    let registry = builder.build();
+    let metadata = registry
+        .contribute_turn_input(TurnInputContext::for_session(
+            &authorized,
+            &thread,
+            &turn,
+            &[],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(metadata.len(), 1);
+    assert!(
+        metadata[0]
+            .body()
+            .contains("learning:skill-source:reviewed")
+    );
+    assert!(!metadata[0].body().contains("Compare the release"));
+    assert!(
+        registry
+            .contribute_turn_input(TurnInputContext::for_session(&other, &thread, &turn, &[]))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let catalog = runtime.list_context_for_session(&authorized).await.unwrap();
+    let selected = SkillRef::follow_latest(catalog.entries[0].catalog_entry.id().clone());
+    let request = [UserInput::Skill {
+        skill: selected.clone(),
+    }];
+    let frozen = registry
+        .contribute_skill_activations(SkillActivationContext::for_session(&authorized, &request))
+        .await
+        .unwrap();
+    let fragments = registry
+        .contribute_turn_input(TurnInputContext::for_session(
+            &authorized,
+            &thread,
+            &turn,
+            &frozen,
+        ))
+        .await
+        .unwrap();
+    assert!(
+        fragments
+            .iter()
+            .any(|fragment| fragment.body().contains("Compare the release"))
+    );
+    assert!(
+        runtime
+            .activate_managed(&other, &selected, SkillActivationReason::Automatic)
+            .await
+            .is_err()
+    );
+    *methods.0.lock().unwrap() = Some("Updated after approval.".into());
+    assert!(
+        registry
+            .contribute_turn_input(TurnInputContext::for_session(
+                &authorized,
+                &thread,
+                &turn,
+                &frozen
+            ))
+            .await
+            .is_err()
+    );
+    *methods.0.lock().unwrap() = None;
+    assert!(
+        runtime
+            .activate_managed(&authorized, &selected, SkillActivationReason::Automatic)
+            .await
+            .is_err()
+    );
+}

@@ -961,6 +961,7 @@ struct LocalProfileStores {
     teams: Arc<ash_teams::TeamCoordinator>,
     assets: Arc<ash_state::SqliteAssetStore>,
     memories: Option<Arc<memories::Memories>>,
+    learning: Option<Arc<ash_learning::LearningStore>>,
     approval_environment: Arc<ash_state::SqliteEnvironmentStore>,
     notes: Arc<history_notes::NotesStore>,
     workflows: Arc<workflows::Store>,
@@ -977,7 +978,25 @@ impl LocalProfileStores {
     ) -> Result<Self, OpenAppServerError> {
         let path = state.database_path();
         let memories_path = state.memories_database_path();
-        // `memories.sqlite3` is an independent database file; overlap its open with
+        let learning_path = state.learning_database_path();
+        let learning_open = async {
+            // An ephemeral session must never accumulate profile learning data.
+            if mode == SessionStateMode::Ephemeral {
+                return Ok::<_, OpenAppServerError>(None);
+            }
+            Ok::<_, OpenAppServerError>(
+                match ash_learning::LearningStore::open(learning_path).await {
+                    Ok(store) => Some(Arc::new(store)),
+                    Err(error) => {
+                        eprintln!(
+                            "App Server could not open Learning database at {learning_path:?}: {error}"
+                        );
+                        None
+                    }
+                },
+            )
+        };
+        // Open the independent Memory and Learning databases alongside
         // the `state.sqlite3` stores while keeping same-file opens serialized to avoid
         // SQLite WAL/migration lock contention on fresh profiles.
         let memories_open = async {
@@ -1064,7 +1083,8 @@ impl LocalProfileStores {
                 approval_environment,
             ),
             memories,
-        ) = tokio::try_join!(state_stores, memories_open)?;
+            learning,
+        ) = tokio::try_join!(state_stores, memories_open, learning_open)?;
         Ok(Self {
             backup: Arc::new(backup),
             artifact_catalog: Arc::new(artifact_catalog),
@@ -1075,6 +1095,7 @@ impl LocalProfileStores {
             teams: Arc::new(ash_teams::TeamCoordinator::new(Arc::new(team_store))),
             assets: Arc::new(asset_store),
             memories,
+            learning,
             approval_environment: Arc::new(approval_environment),
             notes: Arc::new(notes),
             workflows: Arc::new(workflows),
@@ -1337,6 +1358,10 @@ impl LocalProfileRuntime {
     /// All directory services and the delivery queue share the profile host.
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.host_runtime.handle()
+    }
+
+    pub(crate) fn learning_queue(&self) -> Option<(&ash_learning::LearningStore, &UpdateBroker)> {
+        Some((self.stores.learning.as_deref()?, &self.updates))
     }
 
     pub fn queue_store(&self) -> Result<Arc<queue::QueueStore>, OpenAppServerError> {
@@ -2570,6 +2595,16 @@ async fn open_directory_server(
         .map_err(OpenAppServerError)?
         .with_asset_store(stores.assets.clone())
         .with_memories(stores.memories.clone())
+        .map_err(OpenAppServerError)?
+        // The managed registry runs one queue even when only Code directories are open.
+        // Independent Web sessions cannot contribute to or recall local profile knowledge.
+        .with_learning(
+            match options.directory_authority {
+                DirectoryAuthority::UserConfig => stores.learning.clone(),
+                DirectoryAuthority::WebSession => None,
+            },
+            profile_runtime.is_none(),
+        )
         .map_err(OpenAppServerError)?;
     drop(local_state);
     if let Some(profile) = &profile_runtime {

@@ -1,0 +1,8 @@
+load("//:defs.bzl", "ash_rust_crate")
+
+ash_rust_crate(
+    name = "learning",
+    crate_name = "ash_learning",
+    crate_features = ["runtime"],
+    data = glob(["migrations/**/*.sql"]),
+)

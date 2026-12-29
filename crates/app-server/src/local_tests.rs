@@ -385,6 +385,37 @@ fn run_local_git(root: &Path, arguments: &[&str]) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn learning_is_optional_for_ephemeral_or_unavailable_profile_storage() {
+    for mode in [SessionStateMode::Ephemeral, SessionStateMode::Durable] {
+        let profile = tempfile::tempdir().unwrap();
+        let state = ash_state::StateRuntime::open(profile.path()).unwrap();
+        if mode == SessionStateMode::Durable {
+            // Simulate an unavailable file without touching the main state database.
+            std::fs::create_dir(state.learning_database_path()).unwrap();
+        }
+        let server = open_app_server(
+            AppServerOptions::new(profile.path())
+                .with_codex_home(profile.path().join("codex"))
+                .with_session_state_mode(mode)
+                .without_built_in_skills(),
+            crate::TEST_ADAPTERS,
+        )
+        .await
+        .unwrap();
+        let mut host = server.agents_gateway_connection();
+        let result = local_call(&server, &mut host, serde_json::json!({
+            "jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test","version":"1"}}
+        })).await;
+        assert!(result.get("result").is_some(), "{result}");
+        assert_ne!(result["result"]["capabilities"]["learning"], true);
+        if mode == SessionStateMode::Ephemeral {
+            assert!(!state.learning_database_path().exists());
+        }
+        server.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_composition_starts_memories_with_a_legacy_profile() {
     let profile = tempfile::tempdir().unwrap();
     let state = ash_state::StateRuntime::open(profile.path()).unwrap();

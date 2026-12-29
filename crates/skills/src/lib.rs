@@ -21,7 +21,8 @@ pub use ash_protocol::{
     SkillName, SkillSourceId,
 };
 pub use catalog::{
-    SkillAvailability, SkillCatalog, SkillCatalogEntry, SkillCatalogSnapshot, SkillMetadata,
+    ManagedSkill, SkillAvailability, SkillCatalog, SkillCatalogEntry, SkillCatalogSnapshot,
+    SkillMetadata,
 };
 pub use compatibility::SkillCompatibility;
 pub use diagnostic::{SkillDiagnostic, SkillDiagnosticCode};

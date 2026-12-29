@@ -22,7 +22,10 @@ pub(crate) fn catalog_prompt(snapshot: &SkillRuntimeSnapshot) -> Option<PromptFr
                 )
         })
         .collect::<Vec<_>>();
-    entries.sort_by(|left, right| left.catalog_entry.id().cmp(right.catalog_entry.id()));
+    entries.sort_by_key(|entry| {
+        let id = entry.catalog_entry.id();
+        (!ash_skills::ManagedSkill::matches(id), id.clone())
+    });
     if entries.is_empty() {
         return None;
     }

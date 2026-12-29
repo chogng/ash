@@ -537,6 +537,19 @@ list/search 默认每页 20 条，最大 50 条。cursor 绑定 catalog revision
 
 自动读取只产生临时的低信任参考材料，不写入系统指令或 Thread 历史。授权与正文在同一 SQLite 读取事务中取快照；该快照前提交的删除或撤销立即生效，已交给模型的请求不会被追溯修改。上下文准备因压缩或计量重试时重新读取。来源失败使本次 Turn 明确失败，取消沿现有 Turn 中断链路传播。上述显式短查询没有单独的取消资源；connection 关闭不删除持久 Memory 或读取授权。
 
+### Learning
+
+The optional `initialize.capabilities.learning` flag advertises a profile-backed learning service. Only a trusted local product host can use it. Chat scopes also require the Chat-capable gateway. The server resolves active project ownership and session access independently of request parameters.
+
+| Method              | Input                                                    | Result                                                                                                                                                   |
+| ------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `learning/read`     | `space`, `query`, `page`, `revision`, `offset`           | Policy and revision, Memory readiness, scoped projects, connected and local pages, optional detail, usage and recent activity                            |
+| `learning/write`    | `space`, `commandId`, `expectedRevision`, `action`       | Page ID when applicable and the resulting revision. Configuration and scheduling use the policy revision. Page operations use the current head revision. |
+| `learning/feedback` | `commandId`, `session`, `thread`, `turn`, `item`, `vote` | An empty acknowledgment. The server checks the final response and derives the owning space.                                                              |
+| `learning/changed`  | Empty server notification                                | Invalidate the visible view. No page or transcript content travels in the notification.                                                                  |
+
+The generated [contract types](../../crates/learning/src/lib.rs) define each action. See [Learning in Ash](../learning.md) for opt-in behavior, model calls, consent, evidence and versioning.
+
 ### Connector 外部账号连接
 
 `initialize.capabilities.connectors` 只有在 host 注入 `ConnectorCredentialService` 时为 true；
