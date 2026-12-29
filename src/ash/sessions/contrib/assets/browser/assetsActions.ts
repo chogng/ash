@@ -13,6 +13,7 @@ import { registerLibraryItemMenu } from '../../library/browser/libraryActions.js
 import { IAssetLibraryService } from './assetLibraryService.js';
 
 const cardCommands = {
+	saveAs: { id: 'sessions.assets.saveAs', title: localize2('sessions.assets.saveAs', 'Save as…'), icon: Lxicon.download },
 	rename: { id: 'sessions.assets.rename', title: localize2('sessions.assets.rename', 'Rename…'), icon: Lxicon.edit },
 	pin: { id: 'sessions.assets.pin', title: localize2('sessions.assets.pin', 'Pin'), icon: Lxicon.pin },
 	unpin: { id: 'sessions.assets.unpin', title: localize2('sessions.assets.unpin', 'Unpin'), icon: Lxicon.unpin },
@@ -26,7 +27,7 @@ type AssetActionTarget = Partial<Record<keyof typeof cardCommands, () => Promise
 
 export function registerAssetsActions(): void {
 	registerLibraryItemMenu(Menus.AssetCardToolbar, Menus.AssetCardContext);
-	for (const [key, group] of [['rename', '1_edit'], ['pin', '2_organize'], ['unpin', '2_organize'], ['removeMember', '4_manage'], ['remove', '4_manage']] as const) {
+	for (const [key, group] of [['rename', '1_edit'], ['saveAs', '1_edit'], ['pin', '2_organize'], ['unpin', '2_organize'], ['removeMember', '4_manage'], ['remove', '4_manage']] as const) {
 		const command = cardCommands[key];
 		CommandsRegistry.register(command.id, (_accessor, target) => {
 			const run = (target as AssetActionTarget | undefined)?.[key];

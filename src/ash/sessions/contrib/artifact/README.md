@@ -6,7 +6,11 @@
 
 Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/assetsWidget.ts)与[编辑器素材选择器](../assets/browser/assetPickerWidget.ts)由 [Assets](../assets/README.md) 提供。资源库负责标签入口和分区挂载，[编辑器入口](browser/artifactAssets.ts)将选择器绑定到当前作品。各编辑器处理素材插入。
 
-七项新建入口在新聊天中选中作品类型。输入框左侧工具栏在项目选择器后显示类型图标。移除图标会保留文字和附件。聊天保留所选类型，提问和澄清期间不创建作品。模型用 `create_artifact` 提交标题和首批内容。保存成功后绑定对话，当前对话自动打开编辑器，后台对话保留可打开的作品卡片。用户明确要求空白作品时允许空白内容。Chat 生成的 DOCX 卡片返回来源聊天，文件可从该对话用 Ash Docs 打开。其他已有作品卡片打开对应编辑器。首页和作品编辑器保留 Chat 侧栏。首页可在“排序和筛选”菜单中按类型筛选作品。作品首页隐藏编辑器标签栏。作品列表从生成文件目录、已有文档编辑器、画布文档、工作簿和数据看板派生，不持久化第二份目录。
+The seven creation shortcuts select a type in a new chat. Removing the type keeps the message and attachments. Questions and clarifications leave the document uncreated. The model submits a title and initial content with `create_artifact`. An explicitly requested blank document can have empty content. Saving binds the artifact to the conversation. The active conversation opens its editor, while background conversations retain an artifact card. Generated DOCX cards return to the source chat, which can open the file in Ash Docs.
+
+A managed artifact can also exist before a conversation. Opening an unbound document shows the editor alone. **Chat** creates or resumes a draft for that document. The first accepted turn binds the document to its thread. Failed submissions leave it unbound. Reopening a bound artifact restores the associated conversation.
+
+The Library hides the editor tab strip and supports filtering by artifact type. Its catalog comes from generated files, document editors, canvas documents, workbooks and data dashboards without persisting a second index.
 
 ## Chat 工具
 

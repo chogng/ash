@@ -39,7 +39,7 @@ export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArt
 }
 
 // Links name only a catalog ID. Never interpret a URL parameter as a document path.
-CommandsRegistry.register(openArtifactCommands.docs, async (accessor, id) => {
+CommandsRegistry.register(openArtifactCommands.docs, async (accessor, id, source) => {
 	if (typeof id !== 'string') return false;
 	if (isUUID(id)) {
 		const docs = accessor.get(IDocsService);
@@ -47,7 +47,7 @@ CommandsRegistry.register(openArtifactCommands.docs, async (accessor, id) => {
 		await docs.refreshDrafts();
 		const draft = docs.drafts.find(resource => basename(dirname(resource)) === id);
 		if (!draft) return false;
-		await open(draft, { label: basename(draft) });
+		await open(draft, { label: basename(draft), source: source === 'link' ? source : undefined });
 	} else {
 		if (!/^[a-f0-9]{64}$/u.test(id)) return false;
 		await accessor.get(ICommandService).executeCommand(openPublishedDocument, id);

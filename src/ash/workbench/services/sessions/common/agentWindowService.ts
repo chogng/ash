@@ -80,13 +80,13 @@ export const pointerNavigation = Object.freeze({ preserveFocus: true });
 
 export function entryOpenOptions(source: unknown): IAgentWindowEntryOpenOptions | undefined {
 	if (source === pointerNavigation) return pointerNavigation;
-	return source === 'restore' ? { source } : undefined;
+	return source === 'restore' || source === 'link' ? { source } : undefined;
 }
 
 export interface IAgentWindowEntryOpenOptions {
 	/** Keep the invoking control focused while the entry and its views are composed. */
 	readonly preserveFocus?: boolean;
-	readonly source?: 'restore' | 'startup';
+	readonly source?: 'restore' | 'startup' | 'link';
 	/** Defaults to the conversation for conversation entries and the editor for other entries. */
 	readonly focus?: 'conversation';
 }

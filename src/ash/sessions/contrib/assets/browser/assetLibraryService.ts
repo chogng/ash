@@ -33,6 +33,7 @@ export type SavedAsset = AssetContent & {
 	readonly addedAt: number;
 	readonly pinned: boolean;
 };
+export type SavedFile = Extract<SavedAsset, { kind: 'file'; }>;
 
 export interface AssetFolder extends LibraryFolder {
 	readonly assetIds: ReadonlySet<string>;
@@ -240,7 +241,7 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 	}
 
 	async addFile(file: File, folderId?: string): Promise<void> {
-		const image = await this.readImage(file);
+		const image = await readAssetImage(file);
 		const content: AssetContent = image ?? { kind: 'file', blob: file.slice(0, file.size, file.type), fileName: file.name };
 		await this.add({
 			...content, id: generateUuid(), title: file.name.slice(0, 200) || localize('sessions.assets.file', 'File'),
@@ -249,26 +250,11 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 	}
 
 	async addImage(blob: Blob, title: string, origin?: AssetOrigin, folderId?: string): Promise<void> {
-		const image = await this.readImage(blob);
+		const image = await readAssetImage(blob);
 		if (!image) throw new Error(localize('sessions.assets.invalidImage', 'Choose a valid PNG, JPEG or WebP image.'));
 		await this.add({
 			...image, id: generateUuid(), title: title.trim().slice(0, 200) || localize('sessions.assets.image', 'Image'), pinned: false, addedAt: Date.now(), origin,
 		}, folderId);
-	}
-
-	private async readImage(blob: Blob): Promise<SavedImage | undefined> {
-		// Inspect the bytes rather than trusting a file extension or a pasted MIME label.
-		const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-		const signature = String.fromCharCode(...bytes);
-		const mediaType = signature.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png'
-			: signature.startsWith('\xff\xd8\xff') ? 'image/jpeg'
-				: signature.startsWith('RIFF') && signature.endsWith('WEBP') ? 'image/webp' : undefined;
-		if (!mediaType) return undefined;
-		const bitmap = await createImageBitmap(blob).catch(() => undefined);
-		if (!bitmap) throw new Error(localize('sessions.assets.invalidImage', 'Choose a valid PNG, JPEG or WebP image.'));
-		const { width, height } = bitmap;
-		bitmap.close();
-		return { kind: 'image', blob: blob.slice(0, blob.size, mediaType), mediaType, width, height };
 	}
 
 	update(asset: SavedAsset): Promise<void> {
@@ -281,4 +267,19 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 			for (const collection of index.collections) collection.assetIds.delete(id);
 		});
 	}
+}
+
+export async function readAssetImage(blob: Blob): Promise<SavedImage | undefined> {
+	// Inspect the bytes rather than trusting a file extension or a pasted MIME label.
+	const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+	const signature = String.fromCharCode(...bytes);
+	const mediaType = signature.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png'
+		: signature.startsWith('\xff\xd8\xff') ? 'image/jpeg'
+			: signature.startsWith('RIFF') && signature.endsWith('WEBP') ? 'image/webp' : undefined;
+	if (!mediaType) return undefined;
+	const bitmap = await createImageBitmap(blob).catch(() => undefined);
+	if (!bitmap) throw new Error(localize('sessions.assets.invalidImage', 'Choose a valid PNG, JPEG or WebP image.'));
+	const { width, height } = bitmap;
+	bitmap.close();
+	return { kind: 'image', blob: blob.slice(0, blob.size, mediaType), mediaType, width, height };
 }

@@ -30,7 +30,7 @@ export interface ICanvasWorkingCopyService {
 	resolveArtifactDocument(id: string): Promise<CanvasWorkingCopy | undefined>;
 	getDocument(mode: ArtifactWorkspaceId): CanvasWorkingCopy;
 	loadArtifactDocuments(): Promise<void>;
-	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>): CanvasWorkingCopy;
+	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>, id?: string): CanvasWorkingCopy;
 	deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void>;
 }
 
@@ -130,8 +130,8 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		}
 	}
 
-	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>): CanvasWorkingCopy {
-		const id = generateUuid();
+	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>, id = generateUuid()): CanvasWorkingCopy {
+		if (!isUUID(id) || this.artifacts.get().has(id)) throw new Error('Invalid or duplicate canvas document ID');
 		const resource = this.draftHome.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
 		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title, assets, media });
 		this.addArtifactDocument(id, document);

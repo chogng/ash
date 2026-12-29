@@ -93,6 +93,7 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.sheets.toolbar',
 					'sessions.docs.resourceOpener',
 					'sessions.docs.backup',
+					'sessions.library.assetFiles',
 					...sessionsChatContributionIds,
 					'workbench.contrib.policyTelemetry',
 					'workbench.contrib.limitIndicator',

@@ -2,6 +2,8 @@ import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/w
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { getArtifactStarter, type ArtifactStarter } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import { creationDocumentResource } from '../../artifact/browser/artifactStorage.js';
+import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { ArtifactAssetComposer } from './artifactAssetComposer.js';
 import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
 import { assetDocumentId, IAssetLibraryService } from '../../assets/browser/assetLibraryService.js';
@@ -65,7 +67,7 @@ export class AshChatModel extends ChatWidgetModel {
 		@ICommandService commands: ICommandService,
 		@IContextKeyService contexts: IContextKeyService | undefined,
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
-		@IInstantiationService services?: IInstantiationService,
+		@IInstantiationService private readonly services?: IInstantiationService,
 	) {
 		super(chat, { selection }, draftSessions, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, services);
 		if (services) {
@@ -233,7 +235,13 @@ export class AshChatModel extends ChatWidgetModel {
 	}
 
 	protected override captureArtifactDraft(): Pick<ArtifactStarter, 'instruction' | 'resource' | 'ready'> | undefined {
-		return this.starter && { instruction: this.starter.instruction, resource: this.starter.resource, ready: this.starter.ready };
+		if (this.starter) return { instruction: this.starter.instruction, resource: this.starter.resource, ready: this.starter.ready };
+		const selection = this.selectedSession;
+		if (selection.kind !== 'untitled') return undefined;
+		const { creationKind, creationDocumentId } = selection.session;
+		if (!creationKind || !creationDocumentId) return undefined;
+		const profile = this.services?.getOptional(IUserDataProfileService)?.currentProfile.location;
+		return { instruction: '', resource: creationDocumentResource(creationKind, creationDocumentId, profile) };
 	}
 
 	override send(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions): Promise<void> {

@@ -1,7 +1,8 @@
 import { extUri } from '../../../../base/common/resources.js';
+import { CancellationError } from '../../../../base/common/errors.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -26,7 +27,7 @@ export interface ArtifactChatTarget {
 	readonly documentId: string;
 }
 
-/** An explicit Chat action follows the film. Ordinary tab changes keep the window's current chat. */
+/** An explicit Chat action follows the document. Ordinary tab changes keep the window's current chat. */
 export async function selectArtifactChat(accessor: ServicesAccessor, target: ArtifactChatTarget): Promise<() => boolean> {
 	const view = accessor.get(ISessionsService);
 	const storage = accessor.get(IStorageService);
@@ -77,6 +78,21 @@ export function draftArtifactSessionEntry(accessor: ServicesAccessor): Partial<I
 			const current = selection();
 			if (current?.kind !== 'untitled' || current.session.untitledSessionId !== draft.session.untitledSessionId) return false;
 			return compact ? ASH_CHAT_SELECTED_CONTEXT : CHAT_SELECTED_CONTEXT;
+		},
+	};
+}
+
+/** Opening a standalone artifact does not select a draft until Chat is explicitly requested. */
+export function artifactChatEntry(accessor: ServicesAccessor, target: ArtifactChatTarget): Partial<IAgentWindowEntry> {
+	const bound = boundArtifactSessionEntry(accessor, target.resource);
+	if (bound.prepareSession) return bound;
+	const services = accessor.get(IInstantiationService);
+	return {
+		sessionsVisibility: 'optional',
+		openDocumentConversation: async (resource, signal) => {
+			if (signal.aborted || !extUri.isEqual(resource, target.resource)) throw new CancellationError();
+			const selected = await services.invokeFunction(selectArtifactChat, target);
+			if (signal.aborted || !selected()) throw new CancellationError();
 		},
 	};
 }

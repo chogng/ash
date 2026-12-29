@@ -3,6 +3,7 @@ import type { IInstantiationService } from '../../platform/instantiation/common/
 import type { IAgentWindowEntry } from '../../workbench/services/sessions/common/agentWindowService.js';
 
 export const libraryAssetEditorId = 'sessions.editor.libraryAsset';
+export const libraryAssetScheme = 'ash-library-asset';
 
 type RestoreArtifact = (services: IInstantiationService, input: IResourceEditorInput) => Promise<IAgentWindowEntry | undefined>;
 const restorers = new Map<string, RestoreArtifact>();
@@ -13,11 +14,16 @@ export function registerArtifactEditorRestorer(editorId: string, restore: Restor
 	restorers.set(editorId, restore);
 }
 
+// A library tab belongs to the catalog even when a resource editor renders its file.
+function restorerFor(input: IResourceEditorInput): RestoreArtifact | undefined {
+	const id = input.resource.scheme === libraryAssetScheme ? libraryAssetEditorId : input.editorId;
+	return id ? restorers.get(id) : undefined;
+}
+
 export function isArtifactEditorInput(input: IResourceEditorInput): boolean {
-	return !!input.editorId && restorers.has(input.editorId);
+	return !!restorerFor(input);
 }
 
 export function restoreArtifactEntry(services: IInstantiationService, input: IResourceEditorInput): Promise<IAgentWindowEntry | undefined> | undefined {
-	const restore = input.editorId && restorers.get(input.editorId);
-	return restore ? restore(services, input) : undefined;
+	return restorerFor(input)?.(services, input);
 }

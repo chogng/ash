@@ -8,9 +8,11 @@ The [Library section](browser/assetsWidget.ts) and [editor picker](browser/asset
 
 ## 资源库
 
-The Library keeps search, filters and scroll position when its editor is inactive. Switching sections suspends paste and drag handling. Opening an existing card hides the catalog and adds an [asset editor](browser/assetEditor.ts) to the same group as Sheets, Docs and canvas tabs. File and text tabs use the [asset form](browser/assetForm.ts). Pasting a new text item still opens the form in the catalog.
+The Library keeps search, filters and scroll position when its editor is inactive. Switching sections suspends paste and drag handling. Opening an existing card hides the catalog and adds a tab to the same group as Sheets, Docs and canvas documents. PNG, JPEG and WebP images open in the image viewer. Text and files without an available viewer use the [asset form](browser/assetForm.ts). Pasted text opens the form in the catalog.
 
-素材分区收纳可反复使用的内容，例如演示稿用到的照片、数据文件和文案。导入、拖入或粘贴文件时，PNG、JPEG 和 WebP 图片按图片保存，其他文件按原文件保存。直接添加或粘贴的文字按文本保存。在“筛选素材”菜单中打开“类型”，可按图片、文件或文本筛选。打开文件卡片可另存原文件。
+The [asset editor](browser/assetEditor.ts) routes files by their original name and content type. Resource editors such as the PDF reader read the original through a [read-only file provider](browser/assetFileSystemProvider.ts). The card menu always offers **Save as** for the original file, including after a failed import.
+
+The first successful [PPTX import](../slides/browser/slidesImport.ts) creates an editable Slides artifact. Opening the same card again uses the saved copy, including edits. Slides imports layout and master artwork, styled text, basic geometry, pictures, speaker notes, local MP4 and WebM video, and supported animation cues. It discards embedded object payloads and reads supported previews separately. Equation previews can become groups of glyphs and lines. Original pictures remain pictures. Font substitutions, charts, effects, complex timing and unsupported objects may change or lose information during conversion.
 
 在聊天中选中文字或加载图片后，选择“存到资源库”即可收藏。在画布编辑器中，右键点击文本框或图片，选择“存到资源库”即可保存文字或原图。[画布扩展](../canvasEditor/browser/canvasAssetActions.ts)和[素材操作](browser/assetsActions.ts)分别提取选区内容，共用保存流程。素材保存在当前设备的用户配置中。打开文本可编辑名称和内容。悬停或聚焦素材时会显示复选框和“更多操作”按钮。点击按钮、右键点击素材或按 Shift+F10 可置顶、移除素材或重命名图片。
 

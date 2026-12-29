@@ -3,6 +3,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { getMediaOrTextMime } from '../../../../base/common/mime.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
@@ -10,19 +11,52 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import { registerEditorPane } from '../../../../workbench/browser/editor.js';
+import { EditorPanes, registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPane, EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { getBuiltinFileIcon } from '../../../../workbench/common/fileIcons.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { libraryAssetEditorId as assetEditorId, registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
+import { libraryAssetEditorId as assetEditorId, libraryAssetScheme as scheme, registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
 import { libraryEditorEntry } from '../../library/browser/library.js';
+import { assetFileResource } from './assetFileSystemProvider.js';
 import { renderAssetForm } from './assetForm.js';
 import { AssetImagePreview } from './assetImagePreview.js';
-import { IAssetLibraryService, type SavedAsset } from './assetLibraryService.js';
+import { IAssetLibraryService, type SavedAsset, type SavedFile } from './assetLibraryService.js';
 import './media/assetEditor.css';
 
-const scheme = 'ash-library-asset';
+interface AssetFileOpener {
+	readonly icon: Icon;
+	matches(file: SavedFile): boolean;
+	open(services: IInstantiationService, file: SavedFile, signal: AbortSignal): Promise<void>;
+}
+
+// Formats that need conversion are owned by the destination workspace.
+const fileOpeners: AssetFileOpener[] = [];
+export function registerAssetFileOpener(opener: AssetFileOpener): void {
+	fileOpeners.push(opener);
+}
+
+function fileOpener(file: SavedFile) {
+	return fileOpeners.find(opener => opener.matches(file));
+}
+
+export function assetIcon(asset: SavedAsset): Icon {
+	return asset.kind === 'file' ? fileOpener(asset)?.icon ?? getBuiltinFileIcon(asset.fileName)
+		: asset.kind === 'image' ? Lxicon.image : Lxicon.fileText;
+}
+
+function previewInput(file: SavedFile): IResourceEditorInput | undefined {
+	const resource = assetFileResource(file);
+	const contentType = getMediaOrTextMime(file.fileName) ?? file.blob.type;
+	const input = { resource, contentType, readOnly: true, showBreadcrumbs: false, label: file.title };
+	const pane = EditorPanes.getEditorPanesForInput(input).find(candidate => candidate.resourceEditor);
+	return pane && { ...input, editorId: pane.id, getIcon: () => getBuiltinFileIcon(resource.path) };
+}
+
+export function hasAssetViewer(asset: SavedAsset): boolean {
+	return asset.kind === 'image' || asset.kind === 'file' && !!(fileOpener(asset) ?? previewInput(asset));
+}
 
 // Only the stable asset URI and ordinary tab metadata go into the editor working set.
 class AssetInput implements IResourceEditorInput {
@@ -39,7 +73,7 @@ class AssetInput implements IResourceEditorInput {
 		this.resource = URI.from({ scheme, path: '/' + asset.id });
 		this.label = asset.title;
 		this.readOnly = asset.kind === 'image';
-		const icon = asset.kind === 'image' ? Lxicon.image : asset.kind === 'file' ? Lxicon.file : Lxicon.fileText;
+		const icon = assetIcon(asset);
 		this.getIcon = () => icon;
 	}
 
@@ -53,25 +87,40 @@ class AssetInput implements IResourceEditorInput {
 function assetEntry(asset: SavedAsset, imageIds: readonly string[]): IAgentWindowEntry {
 	return {
 		...libraryEditorEntry, id: 'library.asset.' + asset.id, editorTool: 'artifacts',
-		editorInput: new AssetInput(asset, imageIds),
+		editorInput: (asset.kind === 'file' ? previewInput(asset) : undefined) ?? new AssetInput(asset, imageIds),
 	};
 }
 
-export function openLibraryAsset(accessor: ServicesAccessor, asset: SavedAsset, imageIds: readonly string[]): Promise<void> {
-	return accessor.get(IAgentWindowService).openEntry(assetEntry(asset, imageIds));
+export async function openLibraryAsset(accessor: ServicesAccessor, asset: SavedAsset, imageIds: readonly string[], signal: AbortSignal = new AbortController().signal): Promise<void> {
+	const window = accessor.get(IAgentWindowService);
+	if (asset.kind === 'file') {
+		const opener = fileOpener(asset);
+		if (opener) {
+			const notifications = accessor.get(INotificationService);
+			try {
+				await opener.open(accessor.get(IInstantiationService), asset, signal);
+				return;
+			} catch (error) {
+				if (signal.aborted) return;
+				notifications.warn(localize('sessions.assets.openFailed', 'Could not open {0}. The original is available to save.', asset.title));
+			}
+		}
+	}
+	await window.openEntry(assetEntry(asset, imageIds));
 }
 
 export function registerAssetEditor(): void {
 	registerEditorPane({
 		id: assetEditorId,
 		get name() { return localize('sessions.assets.title', 'Assets'); },
-		canOpen: input => input.resource.scheme === scheme ? EditorPaneMatch.Default : EditorPaneMatch.None,
+		canOpen: input => input.resource.scheme === scheme && isUUID(input.resource.path.slice(1)) ? EditorPaneMatch.Default : EditorPaneMatch.None,
 		create: options => options.instantiationService!.createInstance(AssetEditor),
 	});
 	registerArtifactEditorRestorer(assetEditorId, async (services, input) => {
-		const id = input.resource.path.slice(1);
-		if (input.resource.scheme !== scheme || !isUUID(id)) return undefined;
+		const id = input.resource.path.split('/')[1];
+		if (input.resource.scheme !== scheme || !id || !isUUID(id)) return undefined;
 		const asset = await services.get(IAssetLibraryService).getAsset(id);
+		if (input.resource.path !== '/' + id && (asset?.kind !== 'file' || input.resource.path !== assetFileResource(asset).path)) return undefined;
 		return asset && assetEntry(asset, []);
 	});
 }

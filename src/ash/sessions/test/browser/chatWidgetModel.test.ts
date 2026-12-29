@@ -750,10 +750,10 @@ test('context estimates coalesce submission snapshots and retire pending work wi
 	} finally { mock.timers.reset(); }
 });
 
-function creationDraftFixture(kind: ChatCreationKind = 'docs') {
+function creationDraftFixture(kind: ChatCreationKind = 'docs', creationDocumentId?: string) {
 	const f = fixture('Cowork');
 	f.model.dispose();
-	const draft: ISessionComposerState = { untitledSessionId: 'creation-draft', mode: 'chat', title: 'New Chat', creationKind: kind, model: undefined, agent: undefined, workspace: { type: 'current' } };
+	const draft: ISessionComposerState = { untitledSessionId: 'creation-draft', mode: 'chat', title: 'New Chat', creationKind: kind, creationDocumentId, model: undefined, agent: undefined, workspace: { type: 'current' } };
 	let drafts = [draft];
 	let backgroundSends = 0;
 	const materialized = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>('creation materialization', new Map());
@@ -1237,6 +1237,22 @@ test('Data creation loads the enabled built-in dashboard skill and restricts acc
 	await f.model.send('分析每月收入');
 	assert.deepEqual(f.starts[0].input[0], { type: 'skill', skill: { id, version: { type: 'pinnedDigest', digest } } });
 	assert.deepEqual(f.starts[0].input[1], { type: 'toolSelection', artifact: { type: 'create', kind: 'data' }, disabled: [] });
+});
+
+test('Slides binds an existing standalone deck on first send and rolls back a rejected turn', async () => {
+	const id = '79130868-0c5b-4932-bb56-08c70ed99437';
+	const f = creationDraftFixture('slides', id); using resources = f.resources;
+	await f.model.initialize();
+	const binding = () => getActiveArtifactBinding(f.storage, f.session.sessionId, 'A');
+	assert.equal(binding(), undefined);
+	const start = f.turnApi.start;
+	f.turnApi.start = async () => { throw new Error('Request failed'); };
+	await assert.rejects(f.model.send('Edit this slide'), /Request failed/);
+	assert.equal(binding(), undefined);
+	f.turnApi.start = start;
+	await f.model.send('Edit this slide');
+	assert.equal(binding()?.resource.toString(), 'ash-artifacts:/slides/' + id);
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', artifact: { type: 'bound', kind: 'slides', bindingId: binding()!.bindingId, origin: 'chat' }, disabled: [] });
 });
 
 test('Motion waits for the restored film before choosing a first-turn tool', async () => {

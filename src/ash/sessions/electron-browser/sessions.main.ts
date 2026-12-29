@@ -389,6 +389,7 @@ export async function main(
 					'sessions.sheets.toolbar',
 					'sessions.docs.resourceOpener',
 					'sessions.docs.backup',
+					'sessions.library.assetFiles',
 					'sessions.projectMaterialFiles',
 					...sessionsChatContributionIds,
 					'workbench.contrib.policyTelemetry',

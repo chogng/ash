@@ -6,7 +6,7 @@ import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Iterable } from '../../../../base/common/iterator.js';
-import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -15,21 +15,18 @@ import { ByteSize } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/download.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { createLibraryMenuButton, createLibraryMessage, emptyFolderLabel, LibraryItem, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import { AssetFolderToolbar } from './assetFolderToolbar.js';
-import { openLibraryAsset } from './assetEditor.js';
+import { assetIcon, hasAssetViewer, openLibraryAsset } from './assetEditor.js';
 import { renderAssetForm } from './assetForm.js';
 import { IAssetLibraryService, matchesAssetQuery, type ArtifactAsset, type AssetFolder, type SavedAsset } from './assetLibraryService.js';
 import { bindAssetActions } from './assetsActions.js';
 import { assetFilterId, createAssetFilterActions, type AssetFilter } from './assetsViewActions.js';
 import './media/assetsWidget.css';
-
-function assetIcon(asset: SavedAsset) {
-	return asset.kind === 'file' ? Lxicon.file : asset.kind === 'image' ? Lxicon.image : Lxicon.fileText;
-}
 
 /** Library Assets section widget: search, filter, import, edit, preview and organize folders. */
 export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
@@ -40,6 +37,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	private readonly cards = new Map<string, LibraryItem>();
 	private readonly editing = this._register(new DisposableStore());
 	private returnToAsset: string | undefined;
+	private opening?: AbortController;
 	private pendingFocus: string | undefined;
 	private readonly results: HTMLElement;
 	private readonly tools: HTMLElement;
@@ -111,6 +109,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		}));
 		this.selectAll.element.hidden = true;
 		this.bindImportAndDrop(bar, scope);
+		this._register(toDisposable(() => this.opening?.abort()));
 		this._register(library.onDidChange(() => { if (this.visible) updated = this.refresh(); }));
 	}
 
@@ -123,6 +122,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			return;
 		}
 		this.toolbar.hide();
+		this.opening?.abort();
 		this.addMenu?.hide();
 		this.revision++;
 		this.pendingFocus = undefined;
@@ -136,7 +136,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	}
 
 	getAccessibilityHelp(): string {
-		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open an image in a preview tab. Use Left and Right Arrow to browse matching images and Escape to close the current preview. Press Shift+F10 on an image card to rename it. Open other cards to edit text or save a copy of a file. Choose Grid view or List view. Hover or focus an asset to select its checkbox, or press Shift+F10 for pin and removal actions. Select multiple assets to add them to a folder. An asset can belong to several folders. Use More actions to rename or delete a folder. Removing it from the last one returns it to the Assets tab alongside the folders.');
+		return localize('sessions.assets.help', 'In Assets, import files or paste text. Open Filter assets and choose Type to filter by image, file or text. Open images and PDFs in preview tabs. Use Left and Right Arrow to browse matching images and Escape to close the image preview. Opening a PPTX file for the first time creates an editable copy in Slides. Press Shift+F10 on a file to save the original. Choose Grid view or List view. Hover or focus an asset to select its checkbox, or press Shift+F10 for rename, pin and removal actions. Select multiple assets to add them to a folder. An asset can belong to several folders. Use More actions to rename or delete a folder. Removing it from the last one returns it to the Assets tab alongside the folders.');
 	}
 
 	getAccessibleContent(): string {
@@ -260,12 +260,12 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		else this.search.focus();
 	}
 
-	private async renameImage(asset: SavedAsset): Promise<void> {
+	private async renameAsset(asset: SavedAsset): Promise<void> {
 		let value = asset.title;
 		let detail: string | undefined;
 		while (!this.isDisposed) {
 			const result = await this.dialogs.input({
-				message: localize('sessions.assets.renameImage', 'Rename image'), detail,
+				message: asset.kind === 'image' ? localize('sessions.assets.renameImage', 'Rename image') : localize('sessions.assets.renameFile', 'Rename file'), detail,
 				inputs: [{ placeholder: localize('sessions.assets.name', 'Asset name'), value }],
 				primaryButton: localize('sessions.assets.save', 'Save'),
 			});
@@ -370,7 +370,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			: asset.kind === 'file' ? ByteSize.formatSize(asset.blob.size) : localize('sessions.assets.text', 'Text'));
 		const card = this.tiles.add(this.instantiation.createInstance(LibraryItem, this.grid, {
 			title: asset.title, ariaLabel: asset.kind === 'image' ? localize('media.image.previewNamed', 'Preview {0}', asset.title)
-				: localize('sessions.assets.edit', 'Edit {0}', asset.title),
+				: hasAssetViewer(asset) ? localize('sessions.assets.open', 'Open {0}', asset.title) : localize('sessions.assets.edit', 'Edit {0}', asset.title),
 			detail: asset.pinned ? localize('sessions.assets.pinnedDetail', 'Pinned · {0}', source) : source,
 			icon: assetIcon(asset),
 			selection: {
@@ -385,12 +385,21 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			onOpen: () => {
 				this.returnToAsset = asset.id;
 				const imageIds = asset.kind === 'image' ? matches.filter(item => item.kind === 'image').map(item => item.id) : [];
-				void this.instantiation.invokeFunction(openLibraryAsset, asset, imageIds).catch(error => this.notifications.error(String(error)));
+				this.opening?.abort();
+				const controller = this.opening = new AbortController();
+				card.busy = true;
+				void this.instantiation.invokeFunction(openLibraryAsset, asset, imageIds, controller.signal)
+					.catch(error => { if (!controller.signal.aborted) this.notifications.error(String(error)); })
+					.finally(() => {
+						if (this.opening === controller) this.opening = undefined;
+						if (!card.isDisposed) card.busy = false;
+					});
 			},
 			menu: {
 				toolbar: Menus.AssetCardToolbar,
 				bind: (_, context) => bindAssetActions(context, {
-					...(asset.kind === 'image' ? { rename: () => this.renameImage(asset) } : {}),
+					...(asset.kind !== 'text' ? { rename: () => this.renameAsset(asset) } : {}),
+					...(asset.kind === 'file' ? { saveAs: () => this.instantiation.invokeFunction(saveResourceAs, asset.blob, resourceFileName(asset.fileName, ''), this.grid.ownerDocument) } : {}),
 					[asset.pinned ? 'unpin' : 'pin']: () => this.library.update({ ...asset, pinned: !asset.pinned }),
 					...(group ? { removeMember: () => this.library.changeMembers(group.id, [asset.id], false) }
 						: { remove: () => this.removeAsset(asset) }),

@@ -9,7 +9,7 @@ import { artifactDetailEntry, artifactPropertiesContainerId, type ArtifactWorksp
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { boundArtifactSessionEntry, draftArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
+import { artifactChatEntry, boundArtifactSessionEntry, draftArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 import { getArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { ArtifactEditor } from '../../artifact/browser/artifactEditor.js';
 import { activeCanvasKey } from '../../artifact/browser/artifactStorage.js';
@@ -18,7 +18,10 @@ import { activeModeKey } from '../../artifact/browser/artifactWorkspaceOpener.js
 export const restoreCanvasCommand = 'sessions.restore.artifactsCanvas';
 
 export function openCanvasDraft(accessor: ServicesAccessor, document: CanvasWorkingCopy): Promise<void> {
-	return accessor.get(IAgentWindowService).openEntry({ ...canvasEntry(accessor, document), ...draftArtifactSessionEntry(accessor) }, undefined, { preserveFocus: true });
+	return accessor.get(IAgentWindowService).openEntry({
+		...canvasEntry(accessor, document), ...draftArtifactSessionEntry(accessor),
+		sessionsVisibility: 'visible', openDocumentConversation: undefined,
+	}, undefined, { preserveFocus: true });
 }
 
 export function openCanvasDocument(accessor: ServicesAccessor, source: ArtifactWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions): Promise<void> {
@@ -38,7 +41,9 @@ function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy): I
 	const labels = observableFromEvent(document, Event.any(document.onDidChangeLabel, document.onDidChangeContent), () => document.name);
 	const title = derived(reader => labels.read(reader));
 	return {
-		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, document.resource),
+		...artifactDetailEntry, ...(id && document.artifactKind
+			? artifactChatEntry(accessor, { kind: document.artifactKind, resource: document.resource, documentId: id })
+			: boundArtifactSessionEntry(accessor, document.resource)),
 		id: `artifacts.workspace.${entryId}`,
 		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
 		detailsContainerId: artifactPropertiesContainerId(document.kind),

@@ -1,5 +1,6 @@
 import { localize, localize2 } from '../../../../nls.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { registerAssetFileOpener } from '../../assets/browser/assetEditor.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 import { registerCanvasDocument } from '../../canvasEditor/browser/canvasCatalog.js';
 import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
@@ -55,3 +56,9 @@ registerCanvasWorkspace({
 }, SlidesWorkspace);
 
 registerCanvasDocument('slides', () => getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides));
+
+registerAssetFileOpener({
+	icon: creationIcons.slides,
+	matches: file => /\.pptx$/iu.test(file.fileName) || file.blob.type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+	open: async (services, file, signal) => (await import('./slidesImport.js')).openPresentation(services, file, signal),
+});

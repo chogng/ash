@@ -60,8 +60,7 @@ CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => 
 	if (!link) throw new Error(localize({ bundle: 'ash.artifacts', key: 'invalidLink' }, 'This artifact link is invalid.'));
 	if (link.workspace.id !== accessor.get(IWorkspaceContextService).getWorkspace().id) return false;
 	const { type, id } = link.identity;
-	const target = link.slide ? [id, undefined, link.slide] : [id];
-	if (!await accessor.get(ICommandService).executeCommand<boolean>(openArtifactCommands[type], ...target)) {
+	if (!await accessor.get(ICommandService).executeCommand<boolean>(openArtifactCommands[type], id, 'link', link.slide)) {
 		throw new Error(localize('sessions.artifacts.linkUnavailable', 'This artifact is unavailable.'));
 	}
 	return true;

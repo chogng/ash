@@ -5,10 +5,15 @@ const packageNamespace = 'http://schemas.openxmlformats.org/package/2006/relatio
 const decodeXml = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 
 /** Read XML parts and relationships inside an Office package. Never dereference external targets. */
-export async function readOfficePackage(bytes: Uint8Array, owner: Document, signal: AbortSignal, invalid: () => never, options?: { discardVba?: boolean; }) {
+export async function readOfficePackage(bytes: Uint8Array, owner: Document, signal: AbortSignal, invalid: () => never, options?: { discardVba?: boolean; discardEmbeddings?: boolean; }) {
 	const files = await unzipFiles(bytes, signal);
 	for (const path of files.keys()) {
-		if (/\/embeddings\/|\/activeX\//i.test(path)) return invalid();
+		if (/\/activeX\//i.test(path)) return invalid();
+		if (/\/embeddings\//i.test(path)) {
+			// A presentation can supply a separate, inert preview for an embedded object.
+			if (!options?.discardEmbeddings) return invalid();
+			files.delete(path);
+		}
 		if (/vbaProject/i.test(path)) {
 			if (!options?.discardVba) return invalid();
 			files.delete(path);

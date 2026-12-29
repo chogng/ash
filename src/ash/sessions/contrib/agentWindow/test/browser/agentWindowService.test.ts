@@ -668,6 +668,29 @@ suite('AgentWindowService lifecycle and focus', () => {
 		}
 	});
 
+	test('a standalone artifact starts Chat on demand while links from Chat keep the originating conversation', async () => {
+		using fixture = new EntryFixture();
+		using command = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, () => chatEntry);
+		const opened: URI[] = [];
+		const resource = URI.parse('ash-artifacts:/slides/79130868-0c5b-4932-bb56-08c70ed99437');
+		const entry: IAgentWindowEntry = {
+			...chatEntry, id: 'slides', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'optional',
+			focus: 'editor', editorInput: { resource }, conversationKind: 'chat',
+			openDocumentConversation: async input => { opened.push(input); },
+		};
+		await fixture.service.openEntry(chatEntry);
+		await fixture.service.openEntry(entry, undefined, { source: 'link' });
+		assert.equal(fixture.visible.get('sessions'), true);
+		await fixture.service.openEntry(entry);
+		assert.equal(fixture.visible.get('sessions'), false);
+		assert.deepEqual(opened, []);
+		await fixture.service.setConversationVisible(true);
+		assert.equal(fixture.visible.get('sessions'), true);
+		await fixture.service.setConversationVisible(false);
+		await fixture.service.setConversationVisible(true);
+		assert.deepEqual(opened, [resource]);
+	});
+
 	test('selecting a retained tab preserves the current chat source, binding and visibility', async () => {
 		using fixture = new EntryFixture();
 		const first = { resource: URI.file('/first.docx') };

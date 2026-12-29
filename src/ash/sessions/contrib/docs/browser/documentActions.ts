@@ -5,7 +5,7 @@ import { IWorkingCopyBackupService } from '../../../../workbench/services/workin
 import type { Event } from '../../../../base/common/event.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
-import { basename, extUri } from '../../../../base/common/resources.js';
+import { basename, dirname, extUri } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -17,8 +17,8 @@ import { artifactDetailEntry, artifactPropertiesContainerId } from '../../artifa
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsPackage } from './docsWriter.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { isDocsResource } from '../common/docs.js';
-import { sessionEntryForBinding } from '../../artifact/browser/artifactSessionEntry.js';
+import { isBoundDocsDraft, isDocsResource } from '../common/docs.js';
+import { artifactChatEntry, sessionEntryForBinding } from '../../artifact/browser/artifactSessionEntry.js';
 import { readArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 
 export const docsTitlePrefix = 'sessions.artifacts.documentTitle.';
@@ -60,7 +60,7 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 	const storage = accessor.get(IStorageService);
 	const agentWindow = accessor.get(IAgentWindowService);
 	const instantiation = accessor.get(IInstantiationService);
-	return async (resource: URI, options: { source?: 'restore'; label?: string; initialText?: string; bytes?: Uint8Array; } = {}) => {
+	return async (resource: URI, options: { source?: 'restore' | 'link'; label?: string; initialText?: string; bytes?: Uint8Array; } = {}) => {
 		const draft = resource.scheme === Schemas.untitled && /\.docx$/iu.test(resource.path);
 		if (!draft && !isDocsResource(resource) && !/\.md$/iu.test(resource.path)) {
 			throw new Error(localize({ bundle: 'ash.docs', key: 'unsupportedImport' }, 'This document contains content that Docs cannot import.'));
@@ -104,8 +104,12 @@ export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInp
 	const storage = accessor.get(IStorageService);
 	const { binding, editorInput } = resolveDocsInput(storage, source);
 	const remember = (resource: URI) => rememberArtifact(storage, activeDocsKey, resource);
+	const profile = !binding && accessor.getOptional(IUserDataProfileService)?.currentProfile.location;
+	const chat = profile && isBoundDocsDraft(profile, source.resource)
+		? artifactChatEntry(accessor, { kind: 'docs', resource: source.resource, documentId: basename(dirname(source.resource)) })
+		: sessionEntryForBinding(accessor, binding);
 	return {
-		...artifactDetailEntry, ...sessionEntryForBinding(accessor, binding), id: 'docs',
+		...artifactDetailEntry, ...chat, id: 'docs',
 		detailsContainerId: artifactPropertiesContainerId('docs'),
 		restoreCommand: 'sessions.restore.docs',
 		editorInput,

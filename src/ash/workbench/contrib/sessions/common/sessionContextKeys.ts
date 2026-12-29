@@ -17,6 +17,7 @@ export const SessionsSettingsVisibleContext = new RawContextKey<boolean>('sessio
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);
 /** The active product editor entry supports a conversation beside it. */
 export const SessionsEditorPageHasConversationContext = new RawContextKey<boolean>('sessions.editorPageHasConversation', false);
+export const SessionsEditorPageCanStartChatContext = new RawContextKey<boolean>('sessions.editorPageCanStartChat', false);
 export const SessionsPartHiddenContext = new RawContextKey<boolean>('sessions.sessionPartHidden', false);
 export const ConversationCoveredContext = new RawContextKey<boolean>('sessions.conversationCovered', false);
 

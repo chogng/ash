@@ -1,5 +1,5 @@
 import { SIDE_CHAT_EDITOR_INPUT_ID } from '../../../workbench/services/sessions/common/chatWorkspace.js';
-import { isArtifactEditorInput, libraryAssetEditorId } from '../../common/artifactEditors.js';
+import { isArtifactEditorInput, libraryAssetScheme } from '../../common/artifactEditors.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import type { IResourceEditorInput } from '../../../workbench/common/editor.js';
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
@@ -25,7 +25,7 @@ export function editorTool(input: IResourceEditorInput): DesktopEditorTool {
 
 /** Tools declare which commands they need. The window decides where the rows fit. */
 export function editorToolHeader(input: IResourceEditorInput | undefined, isCode: () => boolean): 'toolbar' | 'withTabs' | 'hidden' {
-	if (!input || input.editorId === libraryAssetEditorId || (input instanceof EmptyFileEditorInput && !isCode())) return 'hidden';
+	if (!input || input.resource.scheme === libraryAssetScheme || (input instanceof EmptyFileEditorInput && !isCode())) return 'hidden';
 	return input instanceof TerminalEditorInput ? 'withTabs' : 'toolbar';
 }
 

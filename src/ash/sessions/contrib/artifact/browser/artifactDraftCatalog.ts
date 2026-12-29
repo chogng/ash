@@ -19,7 +19,7 @@ import { registerArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
 import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
 import { artifactDetailEntry, artifactPropertiesContainerId, openArtifactCommands } from '../common/artifactWorkspace.js';
 import { IArtifactDraftService, artifactUnavailable, draftCodec, type ArtifactDraft } from '../common/artifactDraftService.js';
-import { boundArtifactSessionEntry } from './artifactSessionEntry.js';
+import { artifactChatEntry } from './artifactSessionEntry.js';
 
 type DraftShareSource<T extends ArtifactDraft> = (services: IInstantiationService, draft: T, active?: () => boolean) => IShareSource;
 
@@ -113,7 +113,7 @@ function openDraft(accessor: ServicesAccessor, source: ArtifactDraft, options?: 
 function draftEntry(accessor: ServicesAccessor, source: ArtifactDraft): IAgentWindowEntry {
 	const resource = accessor.get(IArtifactDraftService).resource(source);
 	const storage = accessor.get(IStorageService);
-	const sessionEntry = boundArtifactSessionEntry(accessor, resource);
+	const sessionEntry = artifactChatEntry(accessor, { resource, kind: source.kind, documentId: source.id });
 	return {
 		...artifactDetailEntry, ...sessionEntry, id: draftCodec(source.kind).entryId, restoreCommand: draftCodec(source.kind).restoreCommand,
 		detailsContainerId: artifactPropertiesContainerId(source.kind),

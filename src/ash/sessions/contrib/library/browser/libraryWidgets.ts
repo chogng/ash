@@ -211,6 +211,8 @@ export class LibraryItem extends Disposable {
 		}
 	}
 
+	set busy(value: boolean) { this.open.busy = value; }
+
 	setTitle(title: string): void {
 		if (this.open.label === title) return;
 		this.open.label = title;
