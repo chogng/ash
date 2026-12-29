@@ -21,7 +21,11 @@
 }
 
 .ash-titlebar-breadcrumbs
-	> :is(.ash-button.icon-only, .ash-action-widget-dropdown, .ash-icon-chevron-right-compact) {
+	> :is(
+		.ash-button.icon-only,
+		.ash-action-widget-dropdown,
+		.ash-icon-chevron-right-compact
+	) {
 	box-sizing: border-box;
 	flex: none;
 	width: var(--ash-toolbar-actionSize);
