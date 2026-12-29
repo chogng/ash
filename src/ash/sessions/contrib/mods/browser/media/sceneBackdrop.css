@@ -1,3 +1,30 @@
+@property --ash-scene-radius {
+	syntax: "<percentage>";
+	inherits: false;
+	initial-value: 100%;
+}
+
+:active-view-transition-type(ash-scene)::view-transition {
+	pointer-events: none;
+}
+
+:active-view-transition-type(ash-scene)::view-transition-old(root),
+:active-view-transition-type(ash-scene)::view-transition-new(root) {
+	animation: none;
+	mix-blend-mode: normal;
+}
+
+/* The feather widens with the wave. At 100% even the farthest corner is opaque. */
+:active-view-transition-type(ash-scene)::view-transition-new(root) {
+	mask-image: radial-gradient(
+		circle farthest-corner at var(--ash-scene-origin),
+		black var(--ash-scene-radius),
+		rgb(0 0 0 / 90%) calc(var(--ash-scene-radius) * 1.07),
+		rgb(0 0 0 / 10%) calc(var(--ash-scene-radius) * 1.29),
+		transparent calc(var(--ash-scene-radius) * 1.36)
+	);
+}
+
 .ash-sessions-window.ash-has-scene,
 .ash-theme-thumbnail,
 .ash-sessions-chat-slot:is(

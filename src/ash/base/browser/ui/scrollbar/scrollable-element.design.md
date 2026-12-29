@@ -24,6 +24,8 @@ The host assigns space and chooses the axes. Let the scrollable element determin
 
 Use [edge fades](../edgeFade.css) only on content that continues beyond the viewport. For a strip that needs explicit previous and next controls, use the [scroll pager](scrollPager.ts).
 
+By default, the pager leaves vertical wheel input to the surrounding page. In a dedicated picker, set `wheel.scrollYToX` to move the row with a vertical wheel. At either end, unconsumed input can still reach the parent.
+
 ## Accessibility
 
 Keep focused content visible. Only remove a scrollbar from the Tab sequence when the host already provides keyboard scrolling. Preserve visible navigation cues when fades are suppressed in high contrast.

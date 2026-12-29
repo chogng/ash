@@ -28,6 +28,7 @@
           {
             "id": "lagoon",
             "label": "%lagoon%",
+            "shortLabel": "%lagoonShort%",
             "coverage": "content",
             "still": "media/shoals.png",
             "motion": {
@@ -155,6 +156,7 @@
           {
             "id": "blossom",
             "label": "%blossom%",
+            "shortLabel": "%blossomShort%",
             "coverage": "content",
             "art": {
               "palette": [
@@ -171,6 +173,7 @@
           {
             "id": "lanterns",
             "label": "%lanterns%",
+            "shortLabel": "%lanternsShort%",
             "coverage": "content",
             "art": {
               "palette": [
@@ -187,6 +190,7 @@
           {
             "id": "rain",
             "label": "%rain%",
+            "shortLabel": "%rainShort%",
             "coverage": "content",
             "art": {
               "palette": [

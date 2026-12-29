@@ -11,7 +11,8 @@
 	margin-block-start: var(--ash-spacing-size80);
 }
 
-.ash-scene-gallery-anchor {
+/* Keep the anchor available for the first layout, before the pager measures its viewport. */
+.ash-sessions-chat-slot.active .ash-chat-input-container {
 	anchor-name: --ash-mod-composer;
 }
 
@@ -59,30 +60,50 @@
 	white-space: nowrap;
 }
 
-.ash-scene-gallery-hint {
-	font-size: var(--ash-fontSize-label1);
-	white-space: nowrap;
+.ash-scene-gallery-title:first-child {
+	padding-inline-start: var(--ash-spacing-size40);
+	color: var(--ash-foreground);
+	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-scene-gallery-grid {
+.ash-scene-gallery-row {
+	padding: var(--ash-spacing-size40);
+}
+
+/* Align the pager with the thumbnail, above the caption. */
+.ash-scene-gallery-row .ash-scroll-pager {
+	--ash-scroll-pager-control-top: calc(
+		(100% - var(--ash-spacing-size60) - 1.25 * var(--ash-fontSize-label2)) /
+			2
+	);
+}
+
+.ash-high-contrast .ash-scene-gallery-row .ash-scroll-pager {
+	--ash-scroll-pager-control-top: 50%;
+}
+
+.ash-scene-gallery-row
+	.ash-scroll-pager
+	> .ash-scene-gallery-grid
+	> .ash-scrollbar-content {
 	display: grid;
 	grid-auto-flow: column;
-	grid-auto-columns: minmax(72px, 148px);
-	overflow-x: auto;
-	padding: var(--ash-spacing-size40);
-	gap: var(--ash-spacing-size80);
-	scrollbar-width: thin;
+	width: min-content;
 }
 
 .ash-scene-tile {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size60);
 	min-width: 0;
 	padding: 0;
 	cursor: pointer;
 	color: inherit;
 	font: inherit;
-	font-size: var(--ash-fontSize-label1);
-	text-align: start;
+	font-size: var(--ash-fontSize-label2);
+	text-align: center;
 	border: 0;
+	border-radius: var(--ash-cornerRadius-medium);
 	background: transparent;
 }
 
@@ -109,35 +130,39 @@
 }
 
 .ash-scene-tile-label {
-	display: block;
+	line-height: 1.25;
 	overflow: hidden;
-	text-overflow: ellipsis;
 	white-space: nowrap;
-	padding-block-start: var(--ash-spacing-size60);
+	text-overflow: ellipsis;
 }
 
-.ash-scene-tile.is-preview .ash-theme-thumbnail {
-	outline: 2px solid var(--ash-foreground);
-	outline-offset: 1px;
+.ash-scene-tile.checked .ash-scene-tile-label {
+	font-weight: var(--ash-fontWeight-medium);
 }
 
-.ash-scene-tile.is-preview:focus-visible {
+.ash-scene-tile.is-preview:not(:focus-visible) .ash-theme-thumbnail {
+	outline-color: var(--ash-description-foreground);
+}
+
+.ash-scene-tile:focus-visible {
 	outline: none;
+}
+
+/* High-contrast themes show only the label. */
+.ash-high-contrast .ash-scene-tile {
+	justify-content: center;
+	min-block-size: var(--ash-sessions-control-height);
+}
+
+.ash-scene-tile:focus-visible .ash-theme-thumbnail,
+.ash-high-contrast .ash-scene-tile:focus-visible {
+	outline: 2px solid var(--ash-focusBorder);
+	outline-offset: var(--ash-strokeThickness);
 }
 
 @media (forced-colors: active) {
 	.ash-scene-tile.is-preview .ash-scene-tile-label {
 		text-decoration: underline;
-	}
-}
-
-.ash-scene-tile.checked .ash-scene-tile-label::after {
-	content: " ✓";
-}
-
-@container (width < 640px) {
-	.ash-scene-gallery-hint {
-		display: none;
 	}
 }
 
@@ -154,9 +179,5 @@
 @container (width < 330px) {
 	.ash-scene-gallery-toolbar:has(.ash-select-box) code {
 		display: none;
-	}
-
-	.ash-scene-gallery-toolbar .ash-select-box {
-		min-width: 0;
 	}
 }

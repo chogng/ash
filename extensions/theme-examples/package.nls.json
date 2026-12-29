@@ -2,10 +2,14 @@
   "displayName": "Theme Examples",
   "description": "Preview animated backgrounds for the Ash Agent Window.",
   "lagoon": "Coral Lagoon",
+  "lagoonShort": "Lagoon",
   "windward": "Windward",
   "polar-night": "Polar Night",
   "blossom": "Blossom Haze",
+  "blossomShort": "Blossom",
   "lanterns": "Lantern Valley",
+  "lanternsShort": "Lanterns",
   "rain": "Rain on the Lake",
+  "rainShort": "Rain",
   "moonrise": "Moonrise"
 }

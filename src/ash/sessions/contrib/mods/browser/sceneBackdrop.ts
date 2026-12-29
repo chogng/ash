@@ -6,6 +6,36 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../base/comm
 import type { ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
 import { paintTheme, type ThemeArtwork } from './themeRecipe.js';
 
+/** Snapshot just the changing surface so the old scene stays visible outside the reveal. */
+export function revealScene(
+	surface: HTMLElement & { startViewTransition?: Document['startViewTransition']; },
+	thumbnail: HTMLElement, update: () => void,
+): ViewTransition | undefined {
+	if (!surface.startViewTransition) return;
+	const thumbnailCenter = () => {
+		const tile = thumbnail.getBoundingClientRect();
+		if (!tile.width || !tile.height) return;
+		const bounds = surface.getBoundingClientRect();
+		return `${tile.left + tile.width / 2 - bounds.left}px ${tile.top + tile.height / 2 - bounds.top}px`;
+	};
+	const initial = thumbnailCenter();
+	if (!initial) return;
+	const transition = surface.startViewTransition({ types: ['ash-scene'], update });
+	void transition.ready.then(() => {
+		// The anchored strip can move before capture, or close on immediate confirmation.
+		const origin = thumbnailCenter() ?? initial;
+		surface.animate({
+			'--ash-scene-origin': [origin, origin],
+			'--ash-scene-radius': ['0%', '100%'],
+		}, {
+			pseudoElement: '::view-transition-new(root)',
+			// Leave the thumbnail promptly, then slow down as the wave reaches the corners.
+			duration: 460, easing: 'cubic-bezier(0.25, 0.3, 0.35, 1)',
+		});
+	}, () => { /* A newer preview can skip this capture. */ });
+	return transition;
+}
+
 /** Decode only static PNGs. Bound the decoded allocation before handing bytes to the browser. */
 export function sceneImageSize(bytes: Uint8Array): number {
 	const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

@@ -43,7 +43,7 @@ export interface ExtensionSnippetContribution {
 	readonly path: string;
 }
 
-type SceneIdentity = Pick<ModScene, 'id' | 'label' | 'coverage'>;
+type SceneIdentity = Pick<ModScene, 'id' | 'label' | 'shortLabel' | 'coverage'>;
 
 // The manifest reader normalizes missing sprite lists to an empty array.
 export type ExtensionScene = Extract<ModScene, { art: ModArtwork; }>
@@ -741,12 +741,13 @@ function parseMods(value: unknown): readonly ExtensionModContribution[] {
 		const sceneIds = new Set<string>();
 		const scenes = entries.map((input: unknown): ExtensionScene => {
 			const scene = fields(input, record(input, 'contributes.mods').art !== undefined
-				? ['id', 'label', 'coverage', 'art']
-				: ['id', 'label', 'coverage', 'still', 'motion', 'sprites']);
+				? ['id', 'label', 'shortLabel', 'coverage', 'art']
+				: ['id', 'label', 'shortLabel', 'coverage', 'still', 'motion', 'sprites']);
 			const { coverage } = scene;
 			if (!isSceneCoverage(coverage)) invalid();
 			const identity: SceneIdentity = {
 				id: unique(scene.id, sceneIds), label: requiredString(scene.label, 'contributes.mods.label', 100),
+				...(scene.shortLabel !== undefined && { shortLabel: requiredString(scene.shortLabel, 'contributes.mods.shortLabel', 100) }),
 				coverage,
 			};
 			if (scene.art !== undefined) {

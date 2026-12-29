@@ -2,17 +2,17 @@ import { addDisposableListener, getWindow, isHTMLElement } from '../../dom.js';
 import { getTabbableElements, isTabbable } from '../../focus.js';
 import { isReducedMotion } from '../animations/animations.js';
 import { Button } from '../button/button.js';
-import { ScrollableElement } from './scrollableElement.js';
+import { ScrollableElement, type ScrollableElementOptions } from './scrollableElement.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import './scrollPager.css';
 
 /** Pages a row of items in contentElement. Items may contain their own focusable controls. */
 export class ScrollPager extends ScrollableElement {
-	constructor(container: HTMLElement) {
+	constructor(container: HTMLElement, options: Pick<ScrollableElementOptions, 'wheel'> = {}) {
 		super(container, {
 			direction: 'horizontal', horizontal: 'hidden', tabIndex: -1, scrollbarTabStop: false,
-			wheel: { scrollYToX: false },
+			wheel: { scrollYToX: false, ...options.wheel },
 		});
 		this.element.classList.add('ash-scroll-pager');
 		this.addControl('left', localize('scrollLeft', 'Scroll left'));
@@ -35,6 +35,7 @@ export class ScrollPager extends ScrollableElement {
 		}));
 		button.element.setAttribute('aria-controls', this.scrollableElement.id);
 		button.element.classList.add('ash-scroll-pager-control', side);
+		this.registerWheelTarget(button.element);
 		if (left) this.element.prepend(button.element);
 		this._register(this.onDidScroll(() => {
 			if (button.element.matches(':focus') && !this.element.classList.contains(`can-scroll-${side}`)) {

@@ -665,6 +665,8 @@
 		"--ash-sash-feedback-center-offset",
 		"--ash-sash-feedback-cross-offset",
 		"--ash-sash-inset-gap",
+		"--ash-scene-origin",
+		"--ash-scene-radius",
 		"--ash-scroll-pager-control-top",
 		"--ash-scroll-pager-gap",
 		"--ash-scrollbar-fade-width",

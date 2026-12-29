@@ -128,7 +128,7 @@ input.setActions([{
 		source: ui + 'selectbox/selectbox.ts',
 		description: 'Pick one item from a compact list of choices.',
 		keyboard: 'Open the list with Enter. Arrow keys move past unavailable options. Escape closes the list.',
-		controls: { presentation: ['field', 'default'], compactIndicator: false, disabled: false },
+		controls: { presentation: ['field', 'default', 'quiet'], compactIndicator: false, disabled: false },
 		create: ({ presentation, compactIndicator, disabled }) => {
 			const options = [
 				{ value: 'local', label: 'Local workspace' },

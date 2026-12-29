@@ -248,6 +248,24 @@ test('ScrollPager reveals the first clipped item in either direction without ass
 	} finally { window.close(); }
 });
 
+test('ScrollPager maps a vertical wheel only when requested and releases it at the edges', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		for (const enabled of [false, true]) {
+			using pager = new ScrollPager(dom.window.document.body, enabled ? { wheel: { scrollYToX: true } } : undefined);
+			const viewport = pager.scrollableElement;
+			installMetrics(viewport, { width: 100, height: 50, scrollWidth: 300, scrollHeight: 50 });
+			pager.layout();
+			assert.equal(viewport.dispatchEvent(wheelEvent(dom.window, { deltaY: -30 })), true);
+			assert.equal(viewport.dispatchEvent(wheelEvent(dom.window, { deltaY: 30 })), !enabled);
+			assert.equal(pager.state.left, enabled ? 30 : 0);
+			assert.equal(viewport.dispatchEvent(wheelEvent(dom.window, { deltaX: 300 })), false);
+			assert.equal(pager.state.left, 200);
+			assert.equal(viewport.dispatchEvent(wheelEvent(dom.window, { deltaY: 30 })), true);
+		}
+	} finally { dom.window.close(); }
+});
+
 test('a horizontal viewport can leave vertical wheel gestures to its parent', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

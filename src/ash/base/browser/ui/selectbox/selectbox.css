@@ -130,9 +130,23 @@
 	cursor: default;
 }
 
-.ash-select-box.ash-select-box-field {
+.ash-select-box:is(.ash-select-box-field, .ash-select-box-quiet) {
 	width: fit-content;
 	min-width: 0;
+}
+
+.ash-select-box-quiet > .ash-select-box-button {
+	--ash-button-hoverBackground: var(--ash-toolbar-hoverBackground);
+	gap: var(--ash-spacing-size40);
+	border-color: var(--ash-contrastBorder, transparent);
+	border-radius: var(
+		--ash-button-border-radius,
+		var(--ash-cornerRadius-medium)
+	);
+}
+
+.ash-select-box-quiet > .ash-select-box-button:disabled {
+	--ash-button-hoverBackground: transparent;
 }
 
 .ash-select-box-field > .ash-select-box-button {
