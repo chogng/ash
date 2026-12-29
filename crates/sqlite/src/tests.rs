@@ -193,3 +193,47 @@ async fn sqlx_adopts_the_same_ledger_and_rolls_back_partial_steps() {
         Some(2)
     );
 }
+
+#[tokio::test]
+async fn migrator_fast_path_handles_fresh_current_and_future_schema_versions() {
+    use sqlx::Connection;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fast-path.sqlite3");
+    let migrator = Migrator::new("probe", MIGRATIONS);
+
+    let first = Database::open(&path, SqliteDurability::Durable)
+        .await
+        .unwrap();
+    {
+        let mut conn = first.lock().await;
+        migrator.run_async(&mut conn).await.unwrap();
+        assert_eq!(migrator.version_async(&mut conn).await.unwrap(), Some(2));
+    }
+
+    // While one connection holds a write transaction, an up-to-date opener must
+    // finish via the read-only fast path without attempting BEGIN IMMEDIATE.
+    let second = Database::open(&path, SqliteDurability::Durable)
+        .await
+        .unwrap();
+    {
+        let mut writer = first.lock().await;
+        let tx = writer.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let mut reader = second.lock().await;
+        migrator.run_async(&mut reader).await.unwrap();
+        tx.rollback().await.unwrap();
+    }
+
+    {
+        let mut conn = first.lock().await;
+        sqlx::query("UPDATE ash_schema_migrations SET version = 99 WHERE component = 'probe'")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let error = migrator.run_async(&mut conn).await.unwrap_err();
+        assert!(
+            error.contains("unsupported probe SQLite schema version 99"),
+            "unexpected error: {error}"
+        );
+    }
+}

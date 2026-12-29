@@ -41,11 +41,14 @@ export class NativeWorkbenchStorageService extends AbstractStorageService {
 		this.assertNotDisposed();
 		const resources = new DisposableStore();
 		this.subscriptions.value = resources;
-		for (const scope of [StorageScope.APPLICATION, StorageScope.PROFILE, StorageScope.WORKSPACE]) {
+		const scopes = [StorageScope.APPLICATION, StorageScope.PROFILE, StorageScope.WORKSPACE] as const;
+		const snapshots = await Promise.all(scopes.map(scope => {
 			const identity = this.identity(scope);
 			resources.add(this.channel.listen<unknown>('onDidChangeStorage', identity)(value => this.accept(validateStorageSnapshot(value))));
-			const snapshot = validateStorageSnapshot(await this.channel.call('getItems', { identity }));
-			this.assertNotDisposed();
+			return this.channel.call<unknown>('getItems', { identity }).then(validateStorageSnapshot);
+		}));
+		this.assertNotDisposed();
+		for (const snapshot of snapshots) {
 			this.accept(snapshot);
 		}
 	}

@@ -258,6 +258,27 @@ fn control_handshake_advertises_the_owner_contract_without_business_admission() 
     }
 }
 
+#[test]
+fn bind_prepared_reuses_precomputed_identity_and_serves_control_status() {
+    let root = tempfile::tempdir().unwrap();
+    let contract = ManagedConnectionContract::Agent {
+        protocol_version: ash_app_server_protocol::protocol::initialize::ProtocolVersion::current(),
+    };
+    let identity = ManagedEndpoint::prepare_identity(root.path()).unwrap();
+    let mut endpoint = ManagedEndpoint::bind_prepared(identity, contract.clone()).unwrap();
+    let mut peer = IpcStream::connect(&endpoint.endpoint.socket).unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    write_json_line(&mut peer, &ControlPrelude::new(ControlCommand::Status)).unwrap();
+    drain_prelude(&mut endpoint);
+    let mut response = String::new();
+    BufReader::new(peer).read_line(&mut response).unwrap();
+    let control: ControlResponse = serde_json::from_str(&response).unwrap();
+    assert_eq!(control.connection_contract, Some(contract));
+    assert_eq!(control.state, ControlState::Running);
+    assert_eq!(control.pid, endpoint.record.pid);
+    assert_eq!(control.instance_id, endpoint.record.instance_id);
+}
+
 fn poll_until(endpoint: &mut ManagedEndpoint, ready: impl Fn(&ManagedEndpoint) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(1);
     while !ready(endpoint) {

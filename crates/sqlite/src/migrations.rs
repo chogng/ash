@@ -85,14 +85,7 @@ impl Migrator<'_> {
     /// may finish a migration between the initial read and BEGIN IMMEDIATE.
     pub async fn run_async(&self, db: &mut sqlx::SqliteConnection) -> Result<(), String> {
         use sqlx::Connection;
-        let exists = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema
-            WHERE type='table' AND name='ash_schema_migrations')",
-        )
-        .fetch_one(&mut *db)
-        .await
-        .map_err(|e| self.sql_error(e))?;
-        if exists && self.version_async(db).await? == Some(self.latest) {
+        if self.version_if_initialized_async(db).await? == Some(self.latest) {
             return Ok(());
         }
         let mut tx = db
@@ -101,6 +94,28 @@ impl Migrator<'_> {
             .map_err(|e| self.sql_error(e))?;
         self.run_in_transaction_async(&mut tx).await?;
         tx.commit().await.map_err(|e| self.sql_error(e))
+    }
+
+    async fn version_if_initialized_async(
+        &self,
+        db: &mut sqlx::SqliteConnection,
+    ) -> Result<Option<u32>, String> {
+        match sqlx::query_scalar::<_, u32>(
+            "SELECT version FROM ash_schema_migrations WHERE component=?1",
+        )
+        .bind(self.component)
+        .fetch_optional(db)
+        .await
+        {
+            Ok(version) => self.check_version(version),
+            Err(sqlx::Error::Database(error))
+                if error.code().as_deref() == Some("1")
+                    && error.message().contains("no such table") =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(self.sql_error(error)),
+        }
     }
 
     pub async fn run_in_transaction_async(

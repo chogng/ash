@@ -51,7 +51,35 @@ async fn shared_request_futures_keep_cold_handlers_out_of_the_read_path() {
         None,
     );
     let bytes = std::mem::size_of_val(&dispatch);
-    assert!(bytes < 80 * 1024, "dispatch future grew to {bytes} bytes");
+    assert!(bytes < 1024, "dispatch future grew to {bytes} bytes");
+}
+
+#[test]
+fn decode_borrows_params_value_for_valid_and_invalid_payloads() {
+    #[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SampleParams {
+        id: String,
+        #[serde(default)]
+        count: u32,
+    }
+
+    assert_eq!(
+        crate::server::decode::<SampleParams>(&json!({"id": "abc", "count": 3})).unwrap(),
+        SampleParams {
+            id: "abc".to_string(),
+            count: 3,
+        }
+    );
+    assert_eq!(
+        crate::server::decode::<SampleParams>(&json!({"id": "abc"})).unwrap(),
+        SampleParams {
+            id: "abc".to_string(),
+            count: 0,
+        }
+    );
+    let error = crate::server::decode::<SampleParams>(&json!({"count": "bad"})).unwrap_err();
+    assert_eq!(error.code, -32602);
 }
 
 #[test]

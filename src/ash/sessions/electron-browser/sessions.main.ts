@@ -32,9 +32,9 @@ import { FileService } from '../../platform/files/common/fileService.js';
 import { InstantiationService } from '../../platform/instantiation/common/instantiationService.js';
 import { SyncDescriptor } from '../../platform/instantiation/common/descriptors.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
-import { DisposableStore, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
-import { createElectronRendererApi } from '../../workbench/electron-browser/rendererApi.js';
+import { createElectronRendererApi, ElectronRendererLocalApi } from '../../workbench/electron-browser/rendererApi.js';
 import { registerLocalTranscriptionService } from '../../workbench/services/localTranscription/electron-browser/localTranscriptionService.js';
 import { throwIfCancelled, type CancellationToken } from '../../base/common/cancellation.js';
 import { OPEN_IDE_EXTENSIONS_CHANNEL } from '../../platform/extensionManagement/common/extensionManagementService.js';
@@ -69,7 +69,6 @@ import { desktopStorageChannelName, type DesktopSessionFolder, IProfileStorageSe
 import { DesktopProfileStorageService } from '../../platform/storage/electron-browser/desktopProfileStorageService.js';
 import { ElectronIPCMainProcessService } from '../../platform/ipc/electron-browser/mainProcessService.js';
 import { WINDOW_FULLSCREEN_CHANGED_CHANNEL, WINDOW_OPERATION_CHANNEL, WINDOW_ZOOM_CHANGED_CHANNEL } from '../../platform/window/common/window.js';
-import { createWorkspaceContextApi } from '../../platform/workspace/electron-browser/workspaceContextApi.js';
 import { getWorkspaceRemoteAuthority, parseWorkspace } from '../../platform/workspace/common/workspace.js';
 import { getRemoteWorkspacePath } from '../../platform/remote/common/remote.js';
 import { selectionFromWorkspace } from '../../workbench/services/sessions/common/workspaceSelection.js';
@@ -82,7 +81,10 @@ import { IConfigurationService } from '../../platform/configuration/common/confi
 import { getSingletonServiceDescriptors } from '../../platform/instantiation/common/extensions.js';
 
 /** Starts the Electron Agent Window. */
-export async function main(profile: SessionsProfile, { chatContributionIds, windowContributionIds }: { chatContributionIds: readonly string[]; windowContributionIds: readonly string[]; }): Promise<IDisposable> {
+export async function main(
+	profile: SessionsProfile,
+	loadContributions: () => Promise<{ readonly chatContributionIds: readonly string[]; readonly windowContributionIds: readonly string[]; }>,
+): Promise<IDisposable> {
 	installBaseUiStyles();
 	const container = document.querySelector<HTMLElement>('#app');
 	if (!container) throw new Error('Sessions renderer requires an #app container');
@@ -141,9 +143,7 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 			targetWindow === mainWindow ? invoke<void>(NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, dimmed) : Promise.resolve(),
 	});
 	const transcriptionServices = sessions.add(new InstantiationService());
-	const profileServices = sessions.add(new InstantiationService(new ServiceCollection(
-		...getSingletonServiceDescriptors().filter(([id]) => id === IPlaywrightService),
-	)));
+	const profileServices = sessions.add(new InstantiationService());
 	const serviceCollection = new ServiceCollection([IWorkbenchEnvironmentService, new ElectronWorkbenchEnvironmentService()]);
 	let logger: NativeLogService;
 	let api: Awaited<ReturnType<typeof createElectronRendererApi>>;
@@ -166,26 +166,15 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 		// Release automation dependencies before their Main IPC connection during window shutdown.
 		profileServices.registerSingleton(IMainProcessService, () => profileServices.createInstance(ElectronIPCMainProcessService, windowId as number));
 		const mainProcessService = profileServices.get(IMainProcessService);
+		const local = sessions.add(profileServices.createInstance(ElectronRendererLocalApi));
 		const urlHandler = new URLHandlerChannelClient(mainProcessService.getChannel('url'));
-		const environment = new ElectronWorkbenchEnvironmentService(await mainProcessService.getChannel('logger').call('getDefaultLogLevels'), false, sandboxProcess.isBuilt);
-		profileServices.registerInstance(IWorkbenchEnvironmentService, environment);
-		const playwrightService = profileServices.get(IPlaywrightService);
-		serviceCollection.set(IMainProcessService, mainProcessService);
-		serviceCollection.set(ISecretStorageService, sessions.add(profileServices.createInstance(SecretStorageService)));
-		serviceCollection.set(IWorkbenchEnvironmentService, environment);
-		serviceCollection.set(IPolicyService, sessions.add(new PolicyChannelClient(mainProcessService.getChannel('policy'))));
-		serviceCollection.set(IPlaywrightService, playwrightService);
-		serviceCollection.set(IBrowserDownloadService, ProxyChannel.toService<IBrowserDownloadService>(mainProcessService.getChannel(BrowserDownloadsChannel)));
-		serviceCollection.set(IBrowserPasswordService, ProxyChannel.toService<IBrowserPasswordService>(mainProcessService.getChannel('browserPasswords')));
-		serviceCollection.set(IBrowserViewService, ProxyChannel.toService<IBrowserViewService>(mainProcessService.getChannel(ipcBrowserViewChannelName)));
-		logger = sessions.add(profileServices.createInstance(NativeLogService, 'agents'));
-		serviceCollection.set(ILoggerService, logger);
 		const desktopStorage = mainProcessService.getChannel(desktopStorageChannelName);
 		const allocate = (id: string, title?: string, projectStart?: number) => projectStart === undefined
 			? desktopStorage.call<DesktopSessionFolder>('ensureSessionFolder', { id, title: title?.slice(0, 512) })
 			: desktopStorage.call<DesktopSessionFolder>('ensureProjectFolder', { id, name: title, start: projectStart });
 		let ensureSessionFolder = async (id: string, title?: string) => (await allocate(id, title)).path;
-		api = await createElectronRendererApi([(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; }, (_client, _appServer, localClient) => {
+		// Start backend initialization before evaluating Workbench contributions or local IPC state.
+		const apiReady = createElectronRendererApi([(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; }, (_client, _appServer, localClient) => {
 			const localTrust = createAppServerWorkspaceTrustApi(localClient);
 			const ensure = createSessionFolderAllocator(allocate, localTrust, listener => localClient.onStateChange(listener));
 			ensureSessionFolder = ensure;
@@ -213,25 +202,73 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 				},
 			});
 			return registerLocalTranscriptionService(transcriptionServices, localClient);
-		}], { window: 'agentWindow', browser: true, textDocuments: true, appTools: true, agentHosts: true, backupClientId: 'ash-sessions' }, workspaceTrust, mainProcessService);
-		sessions.add(api);
-		serviceCollection.set(IProfileStorageService, new SyncDescriptor(DesktopProfileStorageService, [desktopStorage, localBrowserClient, api.userDataHome]));
-		const profileFiles = sessions.add(profileServices.createInstance(FileService));
-		sessions.add(profileFiles.registerProvider(api.userDataHome.scheme, api.localFiles));
-		profileServices.registerInstance(IFileService, profileFiles);
-		const workspaceContext = createWorkspaceContextApi();
+		}], { window: 'agentWindow', browser: true, textDocuments: true, appTools: true, agentHosts: true, backupClientId: 'ash-sessions' }, workspaceTrust, mainProcessService, undefined, undefined, local).then(resolved => {
+			if (sessions.isDisposed) {
+				resolved.dispose();
+				throw new CancellationError();
+			}
+			return sessions.add(resolved);
+		});
+		const contributionsReady = loadContributions();
 		const readZoomFactor = () => invoke<number>(WINDOW_OPERATION_CHANNEL, { kind: 'getZoomFactor' });
-		const [workspaceData, hostColorScheme, fullscreen, zoomFactor] = await Promise.all([
-			workspaceContext.getWorkspace(),
-			api.nativeHost.getOSColorScheme(),
+		const startupStorage = sessions.add(new MutableDisposable<NativeWorkbenchStorageService>());
+		const storageReady = (async () => {
+			const storage = startupStorage.value = profileServices.createInstance(NativeWorkbenchStorageService, {
+				ownerWindow: window,
+				workspaceId: 'sessions',
+				profileId: profile.id,
+			});
+			await storage.initialize();
+			return storage;
+		})();
+		const themeModuleReady = import('../../workbench/services/themes/browser/workbenchThemeService.js');
+		const themesReady = Promise.all([local.paths, themeModuleReady]).then(async ([[userDataHome], { loadUserThemes }]) => {
+			if (sessions.isDisposed) throw new CancellationError();
+			const profileFiles = sessions.add(profileServices.createInstance(FileService));
+			sessions.add(profileFiles.registerProvider(userDataHome.scheme, local.localFiles));
+			profileServices.registerInstance(IFileService, profileFiles);
+			const themes = await loadUserThemes(profileServices, URI.parse(userDataHome.toString().replace(/\/$/u, '') + '/themes'));
+			if (sessions.isDisposed) themes.dispose();
+			else sessions.add(themes);
+		});
+		const [
+			resolvedApi,
+			{ chatContributionIds, windowContributionIds },
+			defaultLogLevels,
+			workspaceData,
+			hostColorScheme,
+			fullscreen,
+			zoomFactor,
+		] = await Promise.all([
+			apiReady,
+			contributionsReady,
+			mainProcessService.getChannel('logger').call('getDefaultLogLevels'),
+			local.workspace.getWorkspace(),
+			local.nativeHost.getOSColorScheme(),
 			invoke<boolean>(WINDOW_OPERATION_CHANNEL, { kind: 'getFullscreen' }),
 			readZoomFactor(),
-			import('../../workbench/services/themes/browser/workbenchThemeService.js').then(({ loadUserThemes }) =>
-				loadUserThemes(profileServices, URI.parse(api.userDataHome.toString().replace(/\/$/u, '') + '/themes'))).then(themes => {
-					if (sessions.isDisposed) themes.dispose();
-					else sessions.add(themes);
-				}),
+			storageReady,
+			themesReady,
 		]);
+		api = resolvedApi;
+		const environment = new ElectronWorkbenchEnvironmentService(defaultLogLevels, false, sandboxProcess.isBuilt);
+		profileServices.registerInstance(IWorkbenchEnvironmentService, environment);
+		profileServices.registerCollection(new ServiceCollection(
+			...getSingletonServiceDescriptors().filter(([id]) => id === IPlaywrightService),
+		));
+		const playwrightService = profileServices.get(IPlaywrightService);
+		serviceCollection.set(IMainProcessService, mainProcessService);
+		serviceCollection.set(ISecretStorageService, sessions.add(profileServices.createInstance(SecretStorageService)));
+		serviceCollection.set(IWorkbenchEnvironmentService, environment);
+		serviceCollection.set(IPolicyService, sessions.add(new PolicyChannelClient(mainProcessService.getChannel('policy'))));
+		serviceCollection.set(IPlaywrightService, playwrightService);
+		serviceCollection.set(IBrowserDownloadService, ProxyChannel.toService<IBrowserDownloadService>(mainProcessService.getChannel(BrowserDownloadsChannel)));
+		serviceCollection.set(IBrowserPasswordService, ProxyChannel.toService<IBrowserPasswordService>(mainProcessService.getChannel('browserPasswords')));
+		serviceCollection.set(IBrowserViewService, ProxyChannel.toService<IBrowserViewService>(mainProcessService.getChannel(ipcBrowserViewChannelName)));
+		logger = sessions.add(profileServices.createInstance(NativeLogService, 'agents'));
+		serviceCollection.set(ILoggerService, logger);
+		serviceCollection.set(IProfileStorageService, new SyncDescriptor(DesktopProfileStorageService, [desktopStorage, localBrowserClient, api.userDataHome]));
+		const workspaceContext = local.workspace;
 		const setFullscreen = (fullscreen: boolean): void => { container.classList.toggle('ash-sessions-fullscreen', fullscreen); };
 		setFullscreen(fullscreen);
 		sessions.add(toDisposable(() => container.classList.remove('ash-sessions-fullscreen')));
@@ -448,16 +485,7 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 					sessions.delete(logger);
 					return logger;
 				},
-				createStorageService: async options => {
-					const storage = profileServices.createInstance(NativeWorkbenchStorageService, options);
-					try {
-						await storage.initialize();
-						return storage;
-					} catch (error) {
-						storage.dispose();
-						throw error;
-					}
-				},
+				createStorageService: async () => startupStorage.clearAndLeak()!,
 				profile,
 				api,
 				workspaceSelection: () => workspaceSelection,

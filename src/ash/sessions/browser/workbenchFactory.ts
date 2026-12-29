@@ -25,8 +25,10 @@ export async function createSessionsWorkbench(options: IWorkbenchOptions): Promi
 	try {
 		const ownerWindow = options.container.ownerDocument.defaultView;
 		if (!ownerWindow) { throw new Error('Sessions renderer requires an owner window'); }
-		storage = await options.createStorageService({ ownerWindow, workspaceId: 'sessions', profileId: options.profile.id });
-		userDataFiles = await options.createUserDataFileSystemProvider();
+		[storage, userDataFiles] = await Promise.all([
+			options.createStorageService({ ownerWindow, workspaceId: 'sessions', profileId: options.profile.id }),
+			options.createUserDataFileSystemProvider(),
+		]);
 		{
 			using startupFiles = new FileService();
 			using registration = startupFiles.registerProvider(Schemas.vscodeUserData, userDataFiles);

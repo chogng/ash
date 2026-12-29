@@ -27,12 +27,21 @@ pub struct LocalStateRepository {
 
 impl LocalStateRepository {
     pub async fn open(state: &StateRuntime) -> Result<Self, LocalStateError> {
+        let thread_store = Arc::new(SqliteThreadStore::open(state.database_path()).await?);
+        Self::open_with_thread_store(state, thread_store).await
+    }
+
+    /// Opens the repository reusing an already-opened [`SqliteThreadStore`] on the same database.
+    pub async fn open_with_thread_store(
+        state: &StateRuntime,
+        thread_store: Arc<SqliteThreadStore>,
+    ) -> Result<Self, LocalStateError> {
         let root = state.profile_root();
         let database_path = state.database_path().to_path_buf();
         let image_store = FileAttachmentStore::open(root.join("attachments"))
             .map_err(|error| core_api::CoreError::Journal(error.to_string()))?;
         Ok(Self {
-            thread_store: Arc::new(SqliteThreadStore::open(&database_path).await?),
+            thread_store,
             usage_store: Arc::new(
                 SqliteUsageStore::open(&database_path)
                     .await

@@ -176,11 +176,11 @@ test('idle batches yield, finish restored contributions first and cancel on wind
 	const timeouts: number[] = [];
 	const previousRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestIdleCallback');
 	const previousCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelIdleCallback');
-	const run = (remaining: number) => {
+	const run = (remaining: number, didTimeout = false) => {
 		assert.equal(callbacks.size, 1);
 		const [id, callback] = callbacks.entries().next().value!;
 		callbacks.delete(id);
-		callback({ didTimeout: remaining === 0, timeRemaining: () => remaining });
+		callback({ didTimeout, timeRemaining: () => remaining });
 	};
 	try {
 		Object.defineProperty(globalThis, 'requestIdleCallback', {
@@ -226,6 +226,66 @@ test('idle batches yield, finish restored contributions first and cancel on wind
 		assert.equal(callbacks.size, 0);
 		assert.equal(calls.length, 4);
 	} finally {
+		if (previousRequest) Object.defineProperty(globalThis, 'requestIdleCallback', previousRequest);
+		else Reflect.deleteProperty(globalThis, 'requestIdleCallback');
+		if (previousCancel) Object.defineProperty(globalThis, 'cancelIdleCallback', previousCancel);
+		else Reflect.deleteProperty(globalThis, 'cancelIdleCallback');
+	}
+});
+
+test('timed-out idle batches finish cheap contributions within one slice and still yield after exceeding the slice', async () => {
+	const callbacks = new Map<number, IdleRequestCallback>();
+	const timeouts: number[] = [];
+	const previousRequest = Object.getOwnPropertyDescriptor(globalThis, 'requestIdleCallback');
+	const previousCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelIdleCallback');
+	const previousNow = performance.now;
+	let now = 100;
+	const runTimedOut = () => {
+		assert.equal(callbacks.size, 1);
+		const [id, callback] = callbacks.entries().next().value!;
+		callbacks.delete(id);
+		callback({ didTimeout: true, timeRemaining: () => 0 });
+	};
+	try {
+		performance.now = () => now;
+		Object.defineProperty(globalThis, 'requestIdleCallback', {
+			configurable: true, value: (callback: IdleRequestCallback, options: IdleRequestOptions) => {
+				const id = timeouts.push(options.timeout!);
+				callbacks.set(id, callback);
+				return id;
+			}
+		});
+		Object.defineProperty(globalThis, 'cancelIdleCallback', { configurable: true, value: (id: number) => callbacks.delete(id) });
+		using services = new InstantiationService();
+		using registrations = new DisposableStore();
+		const registry = new WorkbenchContributionRegistry();
+		const calls: string[] = [];
+		registrations.add(registry.register('first', WorkbenchPhase.AfterRestored, () => {
+			calls.push('first');
+			now += 1;
+			return new DisposableStore();
+		}));
+		registrations.add(registry.register('second', WorkbenchPhase.AfterRestored, () => {
+			calls.push('second');
+			now += 10;
+			return new DisposableStore();
+		}));
+		registrations.add(registry.register('third', WorkbenchPhase.AfterRestored, () => {
+			calls.push('third');
+			now += 1;
+			return new DisposableStore();
+		}));
+		using host = registry.createHost(services);
+		const restored = host.advance(WorkbenchPhase.AfterRestored);
+		runTimedOut();
+		assert.deepEqual(calls, ['first', 'second']);
+		assert.deepEqual(timeouts, [500, 500]);
+		runTimedOut();
+		await restored;
+		assert.deepEqual(calls, ['first', 'second', 'third']);
+		assert.equal(callbacks.size, 0);
+	} finally {
+		performance.now = previousNow;
 		if (previousRequest) Object.defineProperty(globalThis, 'requestIdleCallback', previousRequest);
 		else Reflect.deleteProperty(globalThis, 'requestIdleCallback');
 		if (previousCancel) Object.defineProperty(globalThis, 'cancelIdleCallback', previousCancel);

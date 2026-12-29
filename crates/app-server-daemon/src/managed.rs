@@ -186,18 +186,48 @@ impl PendingConnection {
     }
 }
 
+/// Precomputed process identity ready to bind a managed profile endpoint.
+pub struct PreparedManagedIdentity {
+    profile_root: PathBuf,
+    endpoint: EndpointPaths,
+    record: ProcessRecord,
+}
+
 impl ManagedEndpoint {
+    /// Prepares the endpoint paths and computes the current process identity before binding.
+    pub fn prepare_identity(profile_root: &Path) -> Result<PreparedManagedIdentity, String> {
+        let endpoint = EndpointPaths::prepare(profile_root)?;
+        let record = ProcessRecord::current(&endpoint)?;
+        Ok(PreparedManagedIdentity {
+            profile_root: profile_root.to_path_buf(),
+            endpoint,
+            record,
+        })
+    }
+
     /// Binds the profile endpoint and publishes the identity of the current App Server process.
     pub fn bind(
         profile_root: &Path,
         connection_contract: ManagedConnectionContract,
     ) -> Result<Self, String> {
-        let endpoint = EndpointPaths::prepare(profile_root)?;
+        let identity = Self::prepare_identity(profile_root)?;
+        Self::bind_prepared(identity, connection_contract)
+    }
+
+    /// Binds the profile endpoint using an already-computed process identity.
+    pub fn bind_prepared(
+        identity: PreparedManagedIdentity,
+        connection_contract: ManagedConnectionContract,
+    ) -> Result<Self, String> {
+        let PreparedManagedIdentity {
+            profile_root,
+            endpoint,
+            record,
+        } = identity;
         let listener = PollingLocalListener::new(endpoint.bind_listener()?)
             .map_err(|error| error.to_string())?;
         #[cfg(unix)]
         let socket_cleanup = SocketCleanup::new(endpoint.socket.clone());
-        let record = ProcessRecord::current(&endpoint)?;
         let record_guard = ProcessRecordGuard::publish(&endpoint.pid, &record)?;
         let mut managed = Self {
             listener,
@@ -207,7 +237,7 @@ impl ManagedEndpoint {
             endpoint,
             record,
             connection_contract,
-            profile_root: profile_root.to_path_buf(),
+            profile_root,
             stopping: Arc::new(AtomicBool::new(false)),
             signals: Vec::new(),
             last_log_maintenance: Instant::now(),

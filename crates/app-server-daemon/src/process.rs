@@ -45,7 +45,7 @@ const HOME_ENV: &str = "ASH_HOME";
 const DIR_ROOT_ENV: &str = "ASH_WORKSPACE_ROOT";
 const DIR_GRANT_SOURCE_ENV: &str = "ASH_DIR_GRANT_SOURCE";
 const PRODUCT_SERVICES_ENV: &str = "ASH_PRODUCT_SERVICES_PATH";
-const EXECUTABLE_HASH_BUFFER_BYTES: usize = 64 * 1024;
+const EXECUTABLE_HASH_BUFFER_BYTES: usize = 256 * 1024;
 const MAX_PACKAGE_METADATA_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -207,7 +207,7 @@ pub(crate) fn binary_identity(path: &Path) -> Result<ExecutableIdentity, String>
 fn read_binary_identity(path: &Path, file: &mut File) -> Result<ExecutableIdentity, String> {
     let hash = crate::startup_trace::StartupTrace::span("executable-sha256");
     let mut digest = Sha256::new();
-    let mut buffer = [0; EXECUTABLE_HASH_BUFFER_BYTES];
+    let mut buffer = vec![0; EXECUTABLE_HASH_BUFFER_BYTES];
     loop {
         let read = file.read(&mut buffer).map_err(io_error)?;
         if read == 0 {

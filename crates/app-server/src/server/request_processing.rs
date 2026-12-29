@@ -467,7 +467,7 @@ impl AppServer {
                                     crate::git_service::with_invocation(
                                         cancellation.clone(),
                                         client,
-                                        Box::pin(self.dispatch_request(
+                                        self.dispatch_request(
                                             &mut dispatch_connection,
                                             &mut request,
                                             &cancellation,
@@ -478,7 +478,7 @@ impl AppServer {
                                                 executing: execution_started,
                                             },
                                             admission.read_batch.as_ref(),
-                                        )),
+                                        ),
                                     )
                                     .await,
                                 )

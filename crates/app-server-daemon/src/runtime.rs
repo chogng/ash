@@ -221,7 +221,7 @@ fn file_digest(path: &Path) -> Result<String, String> {
     let _span = crate::startup_trace::StartupTrace::span("electron-sha256");
     let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut digest = Sha256::new();
-    let mut buffer = [0; 64 * 1024];
+    let mut buffer = vec![0; 256 * 1024];
     loop {
         let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
         if read == 0 {

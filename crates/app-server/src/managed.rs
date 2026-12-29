@@ -50,14 +50,21 @@ pub(crate) async fn run(
     let watchdog = process_hardening::ProcessWatchdog::start(Duration::from_secs(60))
         .map_err(|error| error.to_string())?;
     let startup_trace = ash_app_server_daemon::startup_trace::StartupTrace::from_environment();
-    let _trace = ash_app_server_daemon::startup_trace::StartupTrace::enter(startup_trace);
+    let _trace = ash_app_server_daemon::startup_trace::StartupTrace::enter(startup_trace.clone());
     let startup = ash_app_server_daemon::startup_trace::StartupTrace::span("managed-startup");
+    // Hash the executable and prepare endpoint paths concurrently with SQLite profile recovery.
+    let identity_profile = profile_root.clone();
+    let identity_trace = startup_trace;
+    let identity_task = tokio::task::spawn_blocking(move || {
+        let _trace = ash_app_server_daemon::startup_trace::StartupTrace::enter(identity_trace);
+        ManagedEndpoint::prepare_identity(&identity_profile)
+    });
     let history_open = ash_app_server_daemon::startup_trace::StartupTrace::span("managed-history");
-    let receiver = async {
-        ash_state::SqliteThreadStore::open(profile_root.join("state.sqlite3"))
-            .await?
-            .history_receiver()
-            .await
+    let (thread_store, receiver) = async {
+        let store =
+            Arc::new(ash_state::SqliteThreadStore::open(profile_root.join("state.sqlite3")).await?);
+        let receiver = store.history_receiver().await?;
+        Ok::<_, core_api::CoreError>((store, receiver))
     }
     .await
     .map_err(|error| error.to_string())?;
@@ -66,9 +73,12 @@ pub(crate) async fn run(
     // Once ownership transfers, this host is execution-only. Opening the profile services
     // would replay old Turns and restart automation against history owned by the receiver.
     let registry = match receiver {
-        Some(_) => None,
+        Some(_) => {
+            drop(thread_store);
+            None
+        }
         None => Some(Arc::new(
-            ProfileAppServerRegistry::open_with_terminal_host(
+            ProfileAppServerRegistry::open_with_terminal_host_and_history(
                 crate::host_runtime::HostRuntime::current().map_err(|error| error.to_string())?,
                 ConnectionOptions::new(
                     &profile_root,
@@ -79,6 +89,7 @@ pub(crate) async fn run(
                 adapters,
                 Some(std::env::current_exe().map_err(|error| error.to_string())?),
                 build_info,
+                Some(thread_store),
             )
             .await?,
         )),
@@ -94,7 +105,10 @@ pub(crate) async fn run(
         None => ash_app_server_daemon::ManagedConnectionContract::Execution,
     };
     let bind = ash_app_server_daemon::startup_trace::StartupTrace::span("managed-bind");
-    let mut endpoint = ManagedEndpoint::bind(&profile_root, connection_contract)?;
+    let identity = identity_task
+        .await
+        .map_err(|error| format!("managed identity task failed: {error}"))??;
+    let mut endpoint = ManagedEndpoint::bind_prepared(identity, connection_contract)?;
     drop(bind);
     drop(startup);
     drop(_trace);

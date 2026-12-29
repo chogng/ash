@@ -20,13 +20,12 @@ try {
 	const catalog = await resolveLanguagePackCatalog(typeof preference === 'string' ? preference : 'en', builtinLanguagePackSources, new BrowserLanguagePackStore());
 	setNlsMessages(catalog.locale, catalog.bundles);
 	document.documentElement.lang = catalog.locale;
-	await invoke<void>(NLS_ACTIVATE_CHANNEL, languagePackActivation(catalog));
+	const nativeLocalizationReady = invoke<void>(NLS_ACTIVATE_CHANNEL, languagePackActivation(catalog));
+	const sessionsMain = import('./sessions.main.js');
+	const loadContributions = () => import('../sessions.desktop.main.js');
+	const [{ main }] = await Promise.all([sessionsMain, nativeLocalizationReady]);
 	canShowSplash = false;
-	const [contributions, { main }] = await Promise.all([
-		import('../sessions.desktop.main.js'),
-		import('./sessions.main.js'),
-	]);
-	await main(createSessionsProfile(import.meta.env.ASH_SESSIONS_PROFILE as SessionsProfile), contributions);
+	await main(createSessionsProfile(import.meta.env.ASH_SESSIONS_PROFILE as SessionsProfile), loadContributions);
 } catch (error) {
 	canShowSplash = false;
 	console.error('Unable to start Ash Sessions', error);

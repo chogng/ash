@@ -205,10 +205,17 @@ export class WorkbenchContributionHost extends Disposable {
 			let index = 0;
 			const instantiateSome = (deadline: IdleDeadline) => {
 				try {
+					// A timed-out requestIdleCallback reports timeRemaining() === 0. Give that
+					// forced turn a bounded wall-clock slice so cheap contributions do not stall
+					// one forcedTimeout each while expensive ones still yield.
+					const timedOutSliceEnd = deadline.didTimeout ? currentTimeMs() + TIMED_OUT_IDLE_SLICE_MS : undefined;
 					while (!this.isDisposed && index < registrations.length) {
 						this.safeCreateContribution(registrations[index++]!);
 						if (this.isDisposed) return;
-						if (index < registrations.length && deadline.timeRemaining() < 1) {
+						const sliceExhausted = timedOutSliceEnd !== undefined
+							? currentTimeMs() >= timedOutSliceEnd
+							: deadline.timeRemaining() < 1;
+						if (index < registrations.length && sliceExhausted) {
 							handle.dispose();
 							handle = runWhenGlobalIdle(instantiateSome, forcedTimeout);
 							return;
@@ -297,6 +304,14 @@ function validateWorkbenchPhase(phase: WorkbenchPhase): void {
 	) {
 		throw new TypeError(`Invalid workbench phase: ${phase}`);
 	}
+}
+
+const TIMED_OUT_IDLE_SLICE_MS = 8;
+
+function currentTimeMs(): number {
+	return typeof performance !== 'undefined' && typeof performance.now === 'function'
+		? performance.now()
+		: Date.now();
 }
 
 function defaultErrorHandler(

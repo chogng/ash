@@ -343,3 +343,4 @@ pub use update::start_automatic_updates;
 
 pub use managed::ManagedConnection;
 pub use managed::ManagedEndpoint;
+pub use managed::PreparedManagedIdentity;

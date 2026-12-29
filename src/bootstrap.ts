@@ -18,7 +18,7 @@ export function bootstrapElectronMain(): void {
 	// The application module can finish loading after Electron is ready.
 	protocol.registerSchemesAsPrivileged([{
 		scheme: Schemas.vscodeWebview,
-		privileges: { standard: true, secure: true, supportFetchAPI: true, allowServiceWorkers: true },
+		privileges: { standard: true, secure: true, supportFetchAPI: true, allowServiceWorkers: true, codeCache: true },
 	}]);
 	if (process.platform === 'darwin') { configureMacGraphicsMemory(); }
 	registerProcessErrorHandlers();

@@ -132,6 +132,7 @@ impl ProfileAppServerRegistry {
         }
     }
 
+    #[cfg(test)]
     pub(super) async fn open_with_terminal_host(
         runtime: crate::host_runtime::HostRuntime,
         host: ConnectionOptions,
@@ -139,14 +140,36 @@ impl ProfileAppServerRegistry {
         terminal_host: Option<PathBuf>,
         build_info: build_info::BuildInfo,
     ) -> Result<Self, String> {
+        Self::open_with_terminal_host_and_history(
+            runtime,
+            host,
+            adapters,
+            terminal_host,
+            build_info,
+            None,
+        )
+        .await
+    }
+
+    pub(super) async fn open_with_terminal_host_and_history(
+        runtime: crate::host_runtime::HostRuntime,
+        host: ConnectionOptions,
+        adapters: crate::HostAdapters,
+        terminal_host: Option<PathBuf>,
+        build_info: build_info::BuildInfo,
+        verified_history: Option<Arc<ash_state::SqliteThreadStore>>,
+    ) -> Result<Self, String> {
         if let Some(path) = host.product_services() {
             LocalProductServicesConfig::load(path, host.profile_root())
                 .map_err(|error| error.to_string())?;
         }
-        let mut profile_runtime =
-            LocalProfileRuntime::open_on(host.profile_root().to_owned(), runtime)
-                .await
-                .map_err(|error| error.to_string())?;
+        let mut profile_runtime = LocalProfileRuntime::open_on_with_history(
+            host.profile_root().to_owned(),
+            runtime,
+            verified_history,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
         if let Some(exporter) = crate::trace::from_environment()? {
             profile_runtime = profile_runtime.with_trace_exporter(exporter);
         }

@@ -607,6 +607,8 @@ export class AshApplication extends Disposable {
 		if (process.platform !== 'darwin') {
 			clearElectronApplicationMenu();
 		}
+		const themesDirectoryReady = mkdir(join(this.profileRoot, 'themes'), { recursive: true });
+		void themesDirectoryReady.catch(() => undefined);
 
 		let savedLevels: unknown;
 		try {
@@ -701,7 +703,7 @@ export class AshApplication extends Disposable {
 			if (this.appServerStartupMode === 'disabled' || getWorkspaceRemoteAuthority(record.workspaceContext.getWorkspace()) || workspace.folders.length !== 1 || workspace.folders[0].uri.scheme !== 'file') { return undefined; }
 			return workspace.folders[0].uri.fsPath;
 		}));
-		await mkdir(join(this.profileRoot, 'themes'), { recursive: true });
+		await themesDirectoryReady;
 		throwIfCancelled(token);
 		const profileFiles = this.profileFileSystem;
 		this._register(profileFiles.onDidWatchError(error => this.logService.error('files', 'Failed to watch user profile files', error)));
@@ -753,14 +755,25 @@ export class AshApplication extends Disposable {
 		this.mainProcessIpcServer.registerChannel('update', new UpdateChannel(this.updateMainService));
 		this.mainProcessIpcServer.registerChannel('process', ProxyChannel.fromService(this.windowServices.createInstance(ProcessMainService), this._store));
 		const localeValue = this.services.configuration.getValue(LocalizationConfiguration.locale);
-		const catalog = await loadProductLanguagePackCatalog(localeValue);
-		throwIfCancelled(token);
-		this.activeLanguagePack = catalog;
-		setNlsMessages(catalog.locale, catalog.bundles);
 		const workbenchStatePath = join(app.getPath('userData'), 'User', 'globalStorage', 'state.vscdb');
 		const storage = this.storageMainService;
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
-		const invitationItems = (await storage.getItems(invitationStorage)).entries;
+		this.windowServices.registerInstance(IApplicationStorageMainService, storage);
+		this.windowServices.registerInstance(IEncryptionMainService, new EncryptionMainService(safeStorage));
+		const browserPasswords = this._register(this.windowServices.createInstance(BrowserPasswordMainService, !!launch.useInMemorySecretStorage));
+		this.windowServices.registerInstance(IBrowserPasswordMainService, browserPasswords);
+		this.mainProcessIpcServer.registerChannel('browserPasswords', browserPasswordChannel(browserPasswords));
+		this.windowServices.registerInstance(ILogService, this.logService);
+		const browserDownloads = this._register(this.windowServices.createInstance(BrowserDownloadMainService));
+		const [catalog, invitationSnapshot] = await Promise.all([
+			loadProductLanguagePackCatalog(localeValue),
+			storage.getItems(invitationStorage),
+			browserDownloads.initialize().catch(error => this.logService.error('browserDownloads', error)),
+		]);
+		throwIfCancelled(token);
+		this.activeLanguagePack = catalog;
+		setNlsMessages(catalog.locale, catalog.bundles);
+		const invitationItems = invitationSnapshot.entries;
 		let invitationHistory: Pick<IAgentHostEditorState, 'editorSessionCount' | 'lastShown' | 'agentsWindowSessionCount' | 'lastAgentsWindowSessionCreated'> = {
 			editorSessionCount: 0, lastShown: undefined, agentsWindowSessionCount: 0, lastAgentsWindowSessionCreated: undefined,
 		};
@@ -796,16 +809,6 @@ export class AshApplication extends Disposable {
 				this.logService.error('windowInvitation', 'Could not persist invitation history', error);
 			});
 		}));
-		throwIfCancelled(token);
-		this.windowServices.registerInstance(IApplicationStorageMainService, storage);
-		this.windowServices.registerInstance(IEncryptionMainService, new EncryptionMainService(safeStorage));
-		const browserPasswords = this._register(this.windowServices.createInstance(BrowserPasswordMainService, !!launch.useInMemorySecretStorage));
-		this.windowServices.registerInstance(IBrowserPasswordMainService, browserPasswords);
-		this.mainProcessIpcServer.registerChannel('browserPasswords', browserPasswordChannel(browserPasswords));
-		this.windowServices.registerInstance(ILogService, this.logService);
-		const browserDownloads = this._register(this.windowServices.createInstance(BrowserDownloadMainService));
-		await browserDownloads.initialize().catch(error => this.logService.error('browserDownloads', error));
-		throwIfCancelled(token);
 		this.windowServices.registerInstance(IBrowserDownloadService, browserDownloads);
 		this.mainProcessIpcServer.registerChannel(BrowserDownloadsChannel, browserDownloadsChannel(browserDownloads));
 		this.mainProcessIpcServer.registerChannel('storage', new StorageDatabaseChannel(storage));
@@ -1409,9 +1412,7 @@ export class AshApplication extends Disposable {
 			this.windowServices.registerInstance(IPolicyService, policies);
 			const scope = this._register(this.windowServices.createChild(new ServiceCollection([IFileService, files], [IPolicyService, policies], [ILogService, this.logService])));
 			configuration = scope.createInstance(ConfigurationService, URI.file(join(this.profileRoot, 'settings.json')));
-			await configuration.initialize();
-			throwIfCancelled(token);
-			userKeyboardLayout = await UserKeyboardLayoutMainService.create({
+			const layoutReady = UserKeyboardLayoutMainService.create({
 				filePath: join(this.profileRoot, 'keyboard-layout.json'),
 				watchFile: (filePath, onChange) => {
 					const resource = URI.file(filePath);
@@ -1427,9 +1428,13 @@ export class AshApplication extends Disposable {
 				onError: (error) => {
 					console.error('Failed to process user keyboard layout', error);
 				},
+			}).then(layout => {
+				userKeyboardLayout = layout;
+				return layout;
 			});
+			await Promise.all([configuration.initialize(), layoutReady]);
 			throwIfCancelled(token);
-			this.persistentServices = { state: this.stateService, configuration, userKeyboardLayout };
+			this.persistentServices = { state: this.stateService, configuration, userKeyboardLayout: userKeyboardLayout! };
 		} catch (error) {
 			await Promise.all([
 				configuration?.dispose(),
@@ -2920,6 +2925,7 @@ export class AshApplication extends Disposable {
 			contextIsolation: true,
 			nodeIntegration: false,
 			sandbox: true,
+			v8CacheOptions: 'bypassHeatCheck' as const,
 			preload: app.isPackaged
 				? join(app.getAppPath(), 'dist/preload/src/ash/base/parts/sandbox/electron-browser/preload.cjs')
 				: developmentArtifactsPath(app.getAppPath(), 'preload', 'src/ash/base/parts/sandbox/electron-browser/preload.cjs'),

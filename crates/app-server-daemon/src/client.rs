@@ -42,8 +42,14 @@ use crate::wire::write_json_line;
 use ash_app_server_transport::DeadlineStream;
 use ash_app_server_transport::relay_output;
 
-const CONNECT_RETRY_INTERVAL: Duration = Duration::from_millis(50);
+const CONNECT_RETRY_DELAYS_MS: &[u64] = &[2, 4, 8, 12, 20, 35, 50];
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn retry_backoff(attempt: &mut usize) -> Duration {
+    let delay_ms = CONNECT_RETRY_DELAYS_MS[(*attempt).min(CONNECT_RETRY_DELAYS_MS.len() - 1)];
+    *attempt = attempt.saturating_add(1);
+    Duration::from_millis(delay_ms)
+}
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -427,6 +433,7 @@ fn start_new_unlocked(
     let result = (|| {
         let deadline = Instant::now() + START_TIMEOUT;
         let mut last_error = None;
+        let mut attempt = 0usize;
         while Instant::now() < deadline {
             if let Some(status) = spawned.exit_status()? {
                 return Err(diagnostic_error(
@@ -452,7 +459,7 @@ fn start_new_unlocked(
                 Ok(Some(_)) | Ok(None) => {}
                 Err(error) => last_error = Some(error),
             }
-            thread::sleep(CONNECT_RETRY_INTERVAL);
+            thread::sleep(retry_backoff(&mut attempt));
         }
         let reason = last_error.unwrap_or_else(|| "daemon control endpoint was unavailable".into());
         Err(diagnostic_error(
@@ -534,6 +541,7 @@ fn stop_unlocked(endpoint: &EndpointPaths) -> Result<LifecycleOutput, String> {
     }
 
     let deadline = Instant::now() + STOP_TIMEOUT;
+    let mut attempt = 0usize;
     while Instant::now() < deadline {
         if !record_is_active(&record)? {
             remove_matching_process_record(&endpoint.pid, &record)?;
@@ -544,7 +552,7 @@ fn stop_unlocked(endpoint: &EndpointPaths) -> Result<LifecycleOutput, String> {
                 None,
             ));
         }
-        thread::sleep(CONNECT_RETRY_INTERVAL);
+        thread::sleep(retry_backoff(&mut attempt));
     }
 
     force_terminate(&record).map_err(|error| diagnostic_error(endpoint, &error))?;

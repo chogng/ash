@@ -975,50 +975,95 @@ impl LocalProfileStores {
         mode: SessionStateMode,
     ) -> Result<Self, OpenAppServerError> {
         let path = state.database_path();
-        let project_store = ash_projects::SqliteProjectStore::open(path)
-            .await
-            .map_err(open_error)?
-            .with_delete_hook(ash_symphony::retire_shared_project);
-        let legacy = path.with_file_name("symphony-catalog.sqlite3");
-        if matches!(mode, SessionStateMode::Durable) && legacy.try_exists().map_err(open_error)? {
-            project_store
-                .import_once("symphony", async |tx, existing| {
-                    ash_symphony::project_catalog::import_legacy(&legacy, tx, existing)
-                        .await
-                        .map_err(|error| error.to_string())
-                })
+        let memories_path = state.memories_database_path();
+        // `memories.sqlite3` is an independent database file; overlap its open with
+        // the `state.sqlite3` stores while keeping same-file opens serialized to avoid
+        // SQLite WAL/migration lock contention on fresh profiles.
+        let memories_open = async {
+            Ok::<_, OpenAppServerError>(
+                match ash_state::SqliteMemoryStore::open(memories_path).await {
+                    Ok(store) => Some(Arc::new(memories::Memories::new(Arc::new(store)))),
+                    Err(error) => {
+                        eprintln!(
+                            "App Server could not open Memories database at {memories_path:?}: {error}"
+                        );
+                        None
+                    }
+                },
+            )
+        };
+        let state_stores = async {
+            let project_store = ash_projects::SqliteProjectStore::open(path)
+                .await
+                .map_err(open_error)?
+                .with_delete_hook(ash_symphony::retire_shared_project);
+            let legacy = path.with_file_name("symphony-catalog.sqlite3");
+            if matches!(mode, SessionStateMode::Durable)
+                && legacy.try_exists().map_err(open_error)?
+            {
+                project_store
+                    .import_once("symphony", async |tx, existing| {
+                        ash_symphony::project_catalog::import_legacy(&legacy, tx, existing)
+                            .await
+                            .map_err(|error| error.to_string())
+                    })
+                    .await
+                    .map_err(open_error)?;
+            }
+            let artifact_catalog = ash_artifact_catalog::SqliteArtifactCatalog::open(path)
                 .await
                 .map_err(open_error)?;
-        }
-        let artifact_catalog = ash_artifact_catalog::SqliteArtifactCatalog::open(path)
-            .await
-            .map_err(open_error)?;
-        let debug_workspaces = ash_debug_manager::DebugWorkspaceStore::open(path)
-            .await
-            .map_err(open_error)?;
-        let notes = match mode {
-            SessionStateMode::Durable => history_notes::NotesStore::open(path).await,
-            SessionStateMode::Ephemeral => history_notes::NotesStore::in_memory().await,
-        }
-        .map_err(open_error)?;
-        let workflows = match mode {
-            SessionStateMode::Durable => workflows::Store::open(path).await,
-            SessionStateMode::Ephemeral => workflows::Store::in_memory().await,
-        }
-        .map_err(open_error)?;
-        let backup = ash_state::SqliteBackupStore::open(path)
-            .await
-            .map_err(open_error)?;
-        let memories_path = state.memories_database_path();
-        let memories = match ash_state::SqliteMemoryStore::open(memories_path).await {
-            Ok(store) => Some(Arc::new(memories::Memories::new(Arc::new(store)))),
-            Err(error) => {
-                eprintln!(
-                    "App Server could not open Memories database at {memories_path:?}: {error}"
-                );
-                None
+            let debug_workspaces = ash_debug_manager::DebugWorkspaceStore::open(path)
+                .await
+                .map_err(open_error)?;
+            let notes = match mode {
+                SessionStateMode::Durable => history_notes::NotesStore::open(path).await,
+                SessionStateMode::Ephemeral => history_notes::NotesStore::in_memory().await,
             }
+            .map_err(open_error)?;
+            let workflows = match mode {
+                SessionStateMode::Durable => workflows::Store::open(path).await,
+                SessionStateMode::Ephemeral => workflows::Store::in_memory().await,
+            }
+            .map_err(open_error)?;
+            let backup = ash_state::SqliteBackupStore::open(path)
+                .await
+                .map_err(open_error)?;
+            let team_store = ash_state::SqliteTeamStore::open(path)
+                .await
+                .map_err(open_error)?;
+            let asset_store = ash_state::SqliteAssetStore::open(path)
+                .await
+                .map_err(open_error)?;
+            let approval_environment = ash_state::SqliteEnvironmentStore::open(path)
+                .await
+                .map_err(open_error)?;
+            Ok::<_, OpenAppServerError>((
+                project_store,
+                artifact_catalog,
+                debug_workspaces,
+                notes,
+                workflows,
+                backup,
+                team_store,
+                asset_store,
+                approval_environment,
+            ))
         };
+        let (
+            (
+                project_store,
+                artifact_catalog,
+                debug_workspaces,
+                notes,
+                workflows,
+                backup,
+                team_store,
+                asset_store,
+                approval_environment,
+            ),
+            memories,
+        ) = tokio::try_join!(state_stores, memories_open)?;
         Ok(Self {
             backup: Arc::new(backup),
             artifact_catalog: Arc::new(artifact_catalog),
@@ -1026,22 +1071,10 @@ impl LocalProfileStores {
             projects: Arc::new(ash_projects::ProjectCoordinator::new(Arc::new(
                 project_store,
             ))),
-            teams: Arc::new(ash_teams::TeamCoordinator::new(Arc::new(
-                ash_state::SqliteTeamStore::open(path)
-                    .await
-                    .map_err(open_error)?,
-            ))),
-            assets: Arc::new(
-                ash_state::SqliteAssetStore::open(path)
-                    .await
-                    .map_err(open_error)?,
-            ),
+            teams: Arc::new(ash_teams::TeamCoordinator::new(Arc::new(team_store))),
+            assets: Arc::new(asset_store),
             memories,
-            approval_environment: Arc::new(
-                ash_state::SqliteEnvironmentStore::open(path)
-                    .await
-                    .map_err(open_error)?,
-            ),
+            approval_environment: Arc::new(approval_environment),
             notes: Arc::new(notes),
             workflows: Arc::new(workflows),
             issue_cache: tokio::sync::OnceCell::new(),
@@ -1158,38 +1191,34 @@ impl LocalProfileRuntime {
         requested_root: PathBuf,
         host_runtime: crate::host_runtime::HostRuntime,
     ) -> Result<Self, OpenAppServerError> {
+        Self::open_on_with_history(requested_root, host_runtime, None).await
+    }
+
+    pub(crate) async fn open_on_with_history(
+        requested_root: PathBuf,
+        host_runtime: crate::host_runtime::HostRuntime,
+        verified_history: Option<Arc<ash_state::SqliteThreadStore>>,
+    ) -> Result<Self, OpenAppServerError> {
         std::fs::create_dir_all(&requested_root).map_err(open_error)?;
         let profile_root = std::fs::canonicalize(&requested_root).map_err(open_error)?;
         let state = Arc::new(ash_state::StateRuntime::open(&profile_root).map_err(open_error)?);
         let database_path = state.database_path().to_path_buf();
-        let repository = LocalStateRepository::open(&state)
-            .await
-            .map_err(open_error)?;
-        let history = repository.thread_store();
-        require_history_owner(&history).await?;
+        let history = match verified_history {
+            Some(history) => history,
+            None => {
+                let history = Arc::new(
+                    ash_state::SqliteThreadStore::open(&database_path)
+                        .await
+                        .map_err(open_error)?,
+                );
+                require_history_owner(&history).await?;
+                history
+            }
+        };
         let config = Arc::new(
             ConfigStore::open_with_paths(database_path.clone(), profile_root.join("config.toml"))
                 .map_err(|error| OpenAppServerError(error.0))?,
         );
-        let snapshot = config
-            .read_snapshot_async()
-            .await
-            .map_err(|error| OpenAppServerError(error.0))?;
-        let network_policy = OutboundNetworkPolicy::new(network_access(&snapshot.values.network));
-        let attachments = open_attachments(state.profile_root(), network_policy.clone())?;
-        let trace_recorder = configured_trace_recorder(&snapshot);
-        let threads = repository
-            .recover_threads_with_attachments_and_diagnostics(
-                attachments,
-                Some(trace_recorder.clone()),
-            )
-            .await
-            .map_err(open_error)?;
-        threads
-            .install_time_context_provider(Arc::new(crate::time_context::ConfigTimeContext::new(
-                config.clone(),
-            )))
-            .map_err(open_error)?;
         let secrets = open_profile_secrets(
             &profile_root,
             std::env::var("ASH_USE_INMEMORY_SECRETSTORAGE"),
@@ -1215,6 +1244,45 @@ impl LocalProfileRuntime {
             crate::managed::probe_runtime,
         )
         .map_err(open_error)?;
+        let symphony = Arc::new(ash_symphony::Store::open(&database_path).map_err(open_error)?);
+        let repository = LocalStateRepository::open_with_thread_store(&state, Arc::clone(&history))
+            .await
+            .map_err(open_error)?;
+        let snapshot = config
+            .read_snapshot_async()
+            .await
+            .map_err(|error| OpenAppServerError(error.0))?;
+        let network_policy = OutboundNetworkPolicy::new(network_access(&snapshot.values.network));
+        let attachments = open_attachments(state.profile_root(), network_policy.clone())?;
+        let trace_recorder = configured_trace_recorder(&snapshot);
+        let threads = repository
+            .recover_threads_with_attachments_and_diagnostics(
+                attachments,
+                Some(trace_recorder.clone()),
+            )
+            .await
+            .map_err(open_error)?;
+        threads
+            .install_time_context_provider(Arc::new(crate::time_context::ConfigTimeContext::new(
+                config.clone(),
+            )))
+            .map_err(open_error)?;
+        let message_history = ash_state::SqliteMessageHistory::open(
+            &database_path,
+            message_history::MessageHistoryRetention::default(),
+        )
+        .await
+        .map_err(open_error)?;
+        let automation = ash_automation::AutomationStore::open(&database_path)
+            .await
+            .map_err(open_error)?;
+        let queue = queue::QueueStore::open(&database_path)
+            .await
+            .map_err(open_error)?;
+        let stores = LocalProfileStores::open(&state, SessionStateMode::Durable).await?;
+        let extension_state = ash_state::SqliteExtensionStateStore::open(&database_path)
+            .await
+            .map_err(open_error)?;
         let updates = Arc::new(UpdateBroker::default());
         // Directory runtimes reconcile their own services, while the profile publishes
         // each committed configuration generation once to the shared update broker.
@@ -1236,32 +1304,13 @@ impl LocalProfileRuntime {
             telemetry,
             analytics: Arc::new(analytics::Analytics::default()),
             profile_root,
-            message_history: Arc::new(
-                ash_state::SqliteMessageHistory::open(
-                    &database_path,
-                    message_history::MessageHistoryRetention::default(),
-                )
-                .await
-                .map_err(open_error)?,
-            ),
-            automation: Arc::new(
-                ash_automation::AutomationStore::open(&database_path)
-                    .await
-                    .map_err(open_error)?,
-            ),
-            symphony: Arc::new(ash_symphony::Store::open(&database_path).map_err(open_error)?),
-            queue: Arc::new(
-                queue::QueueStore::open(&database_path)
-                    .await
-                    .map_err(open_error)?,
-            ),
-            stores: Arc::new(LocalProfileStores::open(&state, SessionStateMode::Durable).await?),
+            message_history: Arc::new(message_history),
+            automation: Arc::new(automation),
+            symphony,
+            queue: Arc::new(queue),
+            stores: Arc::new(stores),
             state,
-            extension_state: Arc::new(
-                ash_state::SqliteExtensionStateStore::open(&database_path)
-                    .await
-                    .map_err(open_error)?,
-            ),
+            extension_state: Arc::new(extension_state),
             threads,
             trace_recorder,
             history,
