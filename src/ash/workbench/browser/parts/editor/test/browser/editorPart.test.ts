@@ -1767,8 +1767,9 @@ test('dragging a group title moves every retained pane without reopening editors
 		Object.defineProperty(drag, 'dataTransfer', { value: { setData() { }, setDragImage: (element: Element) => images.push(element) } });
 		source.domNode.querySelector('.ash-editor-title-control')!.dispatchEvent(drag);
 		assert.equal(images.length, 1);
-		assert.equal(images[0]!.className, 'ash-drag-image');
-		assert.equal(images[0]!.textContent, 'second.ts + 1');
+		assert.ok(images[0]!.classList.contains('ash-drag-thumbnail'));
+		assert.ok(images[0]!.querySelector('.ash-editor-title-control'));
+		assert.equal(images[0]!.querySelector('.ash-drag-count')?.textContent, '+ 1');
 		target.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 750, clientY: editor.getTabsHeight() + 5 }));
 		assert.equal(target.domNode.querySelector('.ash-editor-drop-label')?.textContent, 'Split up');
 		target.domNode.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true }));

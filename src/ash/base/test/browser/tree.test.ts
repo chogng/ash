@@ -44,7 +44,7 @@ suite('ObjectTree partial update lifecycle', () => {
 			const pointer = (type: string, y: number) => handle.dispatchEvent(new window.PointerEvent(type, {
 				pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: 1, clientX: 10, clientY: y, bubbles: true,
 			}));
-			const feedback = '.ash-row-drag-image, .ash-list-reorder-source, .ash-dnd-drop-before';
+			const feedback = '.ash-drag-thumbnail, .ash-list-reorder-source, .ash-dnd-drop-before';
 			pointer('pointerdown', 12);
 			pointer('pointermove', 40);
 			assert.deepEqual(targets, []);
@@ -55,7 +55,7 @@ suite('ObjectTree partial update lifecycle', () => {
 			assert.equal(tree.domNode.querySelector(feedback), null);
 			pointer('pointerdown', 12);
 			pointer('pointermove', 61);
-			assert.ok(tree.domNode.querySelector('.ash-row-drag-image'));
+			assert.ok(tree.domNode.querySelector('.ash-drag-thumbnail'));
 			tree.setChildren([{ element: 'peer' }]);
 			assert.equal(tree.domNode.querySelector(feedback), null);
 		} finally { window.close(); }

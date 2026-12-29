@@ -115,6 +115,54 @@ suite('sessions browser component', () => {
 		await expect(feedback).toHaveCount(0);
 	});
 
+	test('Chat lifts one complete row at the grab point across the sidebar edge', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?multiHost&sessionMode=chat&catalog&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const title = 'Create a workbook with multiple sheets, SUM and LOOKUP formulas';
+		await sidebar.getByRole('button', { name: 'Task from Host A', exact: true }).press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+		const input = sidebar.getByRole('textbox');
+		await input.fill(title);
+		await input.press('Enter');
+		const row = sidebar.getByRole('treeitem', { name: title, exact: true });
+		await expect(row).toBeVisible();
+		const preview = sidebar.locator('.ash-drag-thumbnail');
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			const source = (await row.boundingBox())!;
+			const x = Math.floor(source.x + 90);
+			const y = Math.floor(source.y + 12);
+			await page.mouse.move(x, y);
+			await page.mouse.down();
+			try {
+				await page.mouse.move(x + 58, y + 6, { steps: 5 });
+				await page.mouse.move(x + 58, y + 6);
+				await expect(row).toHaveCSS('opacity', '0');
+				await expect(preview).toBeVisible();
+				await expect(preview.locator('.ash-sessions-list-item')).toHaveText(title);
+				await expect(preview.locator('.ash-sessions-list-actions')).toHaveCSS('opacity', '1');
+				await expect(preview.locator('.ash-drag-target-label')).toHaveCount(0);
+				const box = (await preview.boundingBox())!;
+				expect(box.x).toBeCloseTo(source.x + 58, 0);
+				expect(box.y).toBeCloseTo(source.y + 6, 0);
+				expect(box.width).toBeCloseTo(source.width, 0);
+				expect(box.height).toBeCloseTo(source.height, 0);
+				await page.screenshot({ path: info.outputPath(`sidebar-chat-drag-${theme}.png`) });
+				await page.mouse.move(x + 300, y);
+				await page.mouse.move(x + 300, y);
+				expect((await preview.boundingBox())!.x).toBeCloseTo(source.x + 300, 0);
+				await expect(preview.locator('.ash-drag-target-label')).toHaveCount(0);
+				await page.keyboard.press('Escape');
+			} finally {
+				await page.mouse.up();
+			}
+			await expect(preview).toHaveCount(0);
+			await expect(row).toHaveCSS('opacity', '1');
+		}
+	});
+
 	test('Chat honors the chosen side of a pinned session when dragging from Recents', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&sessionMode=chat&locale=en');
@@ -1150,8 +1198,8 @@ suite('sessions browser component', () => {
 		const tree = sidebar.getByRole('tree');
 		const headers = tree.locator('[data-section^="group:"] .ash-sessions-list-section-toggle');
 		const hint = tree.getByText('Drag or move chats here', { exact: true });
-		const preview = sidebar.locator('.ash-row-drag-image');
-		const action = page.locator('.ash-action-drag-image');
+		const preview = sidebar.locator('.ash-drag-thumbnail');
+		const action = preview.locator('.ash-drag-target-label');
 		const receiver = tree.locator('.ash-dnd-drop-target');
 		const viewport = sidebar.locator('.ash-sessions-list-items');
 		const task = tree.getByRole('button', { name: 'Task from Host A', exact: true });
@@ -1224,7 +1272,7 @@ suite('sessions browser component', () => {
 		await expect(tree.locator('.ash-dnd-drop-before')).toHaveAccessibleName('Research');
 		await page.mouse.up();
 		await expect(headers).toHaveText(['Design', 'Research']);
-		await expect(sidebar.locator('.ash-row-drag-image, .ash-list-reorder-source, .ash-dnd-drop-before')).toHaveCount(0);
+		await expect(sidebar.locator('.ash-drag-thumbnail, .ash-list-reorder-source, .ash-dnd-drop-before')).toHaveCount(0);
 		const source = (await task.boundingBox())!;
 		const empty = (await hint.first().boundingBox())!;
 		await page.mouse.move(source.x + 40, source.y + 10);
@@ -1238,8 +1286,9 @@ suite('sessions browser component', () => {
 			expect(area.y).toBeCloseTo(first.y, 0);
 			expect(area.y + area.height).toBeCloseTo(empty.y + empty.height, 0);
 			await expect(action).toHaveText('Move to Design');
-			const label = (await action.boundingBox())!;
-			expect(label.y + label.height / 2).toBeCloseTo(first.y + 16, 0);
+			await expect(preview).toBeVisible();
+			await expect(preview).toContainText('Task from Host A');
+			await expect(page.locator('.ash-drag-image')).toHaveCount(1);
 			await sidebar.screenshot({ path: info.outputPath('sidebar-group-drop.png') });
 			await page.mouse.move(empty.x + 50, empty.y + 12);
 			await page.mouse.move(empty.x + 50, empty.y + 12);
@@ -1264,7 +1313,7 @@ suite('sessions browser component', () => {
 		await expect(task).toBeVisible();
 		await expect(action).toHaveText('Move to Design');
 		await expect(receiver).toHaveAccessibleName('Design');
-		await expect(preview).toBeHidden();
+		await expect(preview).toBeVisible();
 		await expect(preview).toContainText('Research');
 		await expect(tree.locator('.ash-list-reorder-source .ash-sessions-list-section-label')).toHaveText('Research');
 		await page.mouse.move(first.x + first.width + 120, first.y + 16);

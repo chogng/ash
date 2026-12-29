@@ -211,7 +211,17 @@ suite('treeView browser component', () => {
 			await expect(page.getByRole('treeitem')).toBeVisible();
 			await page.evaluate(() => window.treeIntegration.operation('reveal', ['root', 'child']));
 			await page.evaluate(() => window.treeIntegration.operation('configure', undefined, { dragMimeTypes: ['text/plain'], dropMimeTypes: ['text/plain'] }));
+			await page.evaluate(() => {
+				document.addEventListener('dragstart', event => {
+					const thumbnail = document.querySelector<HTMLElement>('.ash-drag-thumbnail');
+					document.body.dataset.dragText = event.dataTransfer?.getData('text/plain');
+					document.body.dataset.dragRow = thumbnail?.querySelector('[role="treeitem"]')?.textContent ?? '';
+				}, { once: true });
+			});
 			await page.getByRole('treeitem').filter({ hasText: 'Child' }).dragTo(page.getByRole('treeitem').filter({ hasText: 'Root' }));
+			await expect(page.locator('body')).toHaveAttribute('data-drag-text', 'Child');
+			await expect(page.locator('body')).toHaveAttribute('data-drag-row', /Child/);
+			await expect(page.locator('.ash-drag-thumbnail')).toHaveCount(0);
 			await expect.poll(() => page.evaluate(() => window.treeIntegration.requests().find(request => (request.payload as any).method === 'drop')?.payload)).toEqual({ method: 'drop', handle: 'root', data: { 'text/plain': 'Dragged child' } });
 		} finally { await page.evaluate(() => window.treeIntegration.dispose()); }
 	});

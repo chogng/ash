@@ -50,7 +50,9 @@ Use `dnd` for native transfers between lists or applications. For pointer reorde
 
 Both options can coexist. Supply a handle through `reorder` for a movable range and return no native drag URI for that row. ListView supplies the mounted rows, tracks the source ID across updates and excludes the source range from hit testing. ObjectTree maps nodes to row ranges and handles hover expansion.
 
-The source supplies the preview. A string from `getDragLabel` provides a native snapshot and plain text transfer. Returning `{ preview }` opts into a live label without adding text to the transfer. The receiver supplies the position, an optional action label and the operation for release. DnD shows the action label in place of the source preview until the pointer leaves the receiver. DropFeedback paints the resolved elements and insertion edge. DnD sets the cursor on the capture surface for pointer gestures and uses the browser drop effect for native transfers.
+The default preview is a thumbnail of the pressed row with the pointer at the grab point. The browser carries the thumbnail across windows. Set `liveDragPreview` for in-window drags that need dynamic destination hints. This lifts the same thumbnail and keeps the source space empty. A pointer reorder can lift a whole row range. Only tabs use a caption capsule. Sources that transfer plain text write it in `onDragStart` independently of the preview.
+
+The receiver supplies the position, an optional action label and the operation for release. DnD shows the action label inside the live thumbnail until the pointer leaves the receiver. DropFeedback paints the resolved elements and insertion edge. DnD sets the cursor on the capture surface for pointer gestures and uses the browser drop effect for native transfers.
 
 Both paths use `ListDragOverEffectPosition` for feedback. An insertion after a row uses the next row's leading edge when available. In a wrapping grid, `GridList` resolves the column and keeps the marker on the chosen cell edge, including at line breaks. Reorder callbacks receive flat item indexes.
 

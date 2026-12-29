@@ -653,8 +653,8 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	private asListDragAndDrop(dnd: TreeDragAndDrop<TNode>): ListDragAndDrop<TNode> {
 		const mapData = (data: ListDragData<TNode>) => data;
 		return {
+			liveDragPreview: dnd.liveDragPreview,
 			getDragURI: (element) => dnd.getDragURI(element),
-			getDragLabel: dnd.getDragLabel ? (elements, event) => dnd.getDragLabel!(elements, event) : undefined,
 			onDragStart: dnd.onDragStart ? (data, event) => dnd.onDragStart!(mapData(data), event) : undefined,
 			onDragOver: (data, target, index, sector, event) => {
 				let resolved = target;

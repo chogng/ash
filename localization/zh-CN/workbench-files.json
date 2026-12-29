@@ -459,7 +459,6 @@
     "files.dragEnabledDescription": "将文件拖入文件夹以移动、复制或导入文件。",
     "files.dragConfirmTitle": "确认拖放移动文件",
     "files.dragConfirmDescription": "通过拖放移动文件前询问。",
-    "files.dragItems": "{0} 个项目",
     "files.dragMoveConfirm": "将 {0} 个项目移动到 {1}？",
     "files.dragMove": "移动",
     "files.invalidDropName": "文件名无效：{0}",

@@ -4,7 +4,7 @@ import { addDisposableListener, getShadowRoot, getWindow, isHTMLElement, stopEve
 import { GlobalPointerMoveMonitor } from '../../globalPointerMoveMonitor.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { getWindows, getWindowScreenInfo, onWillUnregisterWindow, suspendWindowDrag } from '../../window.js';
-import { createRowDragImage, DragPreview, DropFeedback, setDragging, type DragImageOptions, type DropTarget } from './dnd.js';
+import { DragPreview, DropFeedback, setDragging, type DragImageOptions, type DropTarget } from './dnd.js';
 
 /** Coordinates and hit element belong to the receiving document, even during capture. */
 export interface PointerDragEvent extends Pick<MouseEvent, 'clientX' | 'clientY' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'> {
@@ -16,13 +16,9 @@ export function isPointerDragEvent(event: DragEvent | PointerDragEvent): event i
 	return 'kind' in event && event.kind === 'pointer';
 }
 
-interface PointerDragImage extends DragImageOptions {
-	readonly label: string;
-}
-
 interface PointerDragSource {
 	readonly handle: HTMLElement;
-	onDragStart(): PointerDragImage;
+	onDragStart(): DragImageOptions;
 	onDragEnd(): void;
 }
 
@@ -95,10 +91,8 @@ function setPointerCursor(capture: HTMLElement, effect: 'move' | 'copy' | 'none'
 /** A captured reorder can lift a range vertically or move a custom preview in two dimensions. */
 export class PointerDragFeedback extends Disposable {
 	private readonly receiver = this._register(new DropFeedback());
-	private readonly preview: HTMLElement;
-	private readonly action?: DragPreview;
+	private readonly preview: HTMLElement | DragPreview;
 	private handle?: HTMLElement;
-	private lifted: readonly HTMLElement[] = [];
 	private displaced: readonly HTMLElement[] = [];
 
 	constructor(
@@ -109,13 +103,12 @@ export class PointerDragFeedback extends Disposable {
 	) {
 		super();
 		if (!isHTMLElement(image)) {
-			this.preview = createRowDragImage(capture, image.rows);
-			this.action = this._register(new DragPreview(capture.ownerDocument, { variant: 'action' }, this.preview));
+			this.preview = this._register(DragPreview.forRows(capture, image.rows, down, 'vertical'));
 		} else {
 			this.preview = image;
+			this.preview.setAttribute('aria-hidden', 'true');
 			this._register(toDisposable(() => image.remove()));
 		}
-		this.preview.setAttribute('aria-hidden', 'true');
 		const mode = copy ? 'ash-list-copying' : 'ash-list-reordering';
 		capture.classList.add(mode);
 		this._register(toDisposable(() => {
@@ -134,18 +127,15 @@ export class PointerDragFeedback extends Disposable {
 
 	/** Only mounted elements participate. Release recycled elements before moving their replacements. */
 	setRange(lifted: readonly HTMLElement[], displaced: readonly HTMLElement[], offset: number): void {
-		for (const element of this.lifted) element.classList.remove('ash-list-reorder-source');
+		if (this.preview instanceof DragPreview) this.preview.setRows(lifted);
 		for (const element of this.displaced) element.style.removeProperty('translate');
-		this.lifted = lifted;
 		this.displaced = displaced;
-		for (const element of lifted) element.classList.add('ash-list-reorder-source');
 		for (const element of displaced) element.style.translate = `0 ${offset}px`;
 	}
 
 	show(point: PointerEvent, target: DropTarget | undefined, overSource: boolean): void {
-		const dx = this.action ? 0 : point.clientX - this.down.clientX;
-		this.preview.style.transform = `translate(${dx}px, ${point.clientY - this.down.clientY}px)`;
-		this.action?.show(point, target?.label);
+		if (this.preview instanceof DragPreview) this.preview.show(point, target?.label);
+		else this.preview.style.transform = `translate(${point.clientX - this.down.clientX}px, ${point.clientY - this.down.clientY}px)`;
 		setPointerCursor(this.capture, !target && !overSource ? 'none' : this.copy ? 'copy' : 'move');
 		this.receiver.show(target);
 	}
@@ -229,7 +219,7 @@ export class PointerDragAndDrop extends Disposable {
 			const window = getWindow(element);
 			const feedback = gesture.add(new DisposableStore());
 			const receiver = feedback.add(new DropFeedback());
-			let image: PointerDragImage | undefined;
+			let image: DragImageOptions | undefined;
 			let lastMove: PointerEvent | undefined;
 			let preview: DragPreview | undefined;
 			let current: PointerDropTarget | undefined;
@@ -275,8 +265,8 @@ export class PointerDragAndDrop extends Disposable {
 					current?.onDrop(point);
 					return;
 				}
-				preview ??= new DragPreview(document, image);
-				preview.show(point, next?.feedback?.label ?? image.label);
+				preview ??= DragPreview.forPointer(document, source.handle, down, image);
+				preview.show(point, next?.feedback?.label);
 			};
 			for (const type of ['keydown', 'keyup'] as const) {
 				gesture.add(addDisposableListener(window, type, event => {

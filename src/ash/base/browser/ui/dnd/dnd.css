@@ -102,25 +102,44 @@
 	inset-inline-end: 0;
 }
 
-.ash-drag-image {
+.ash-drag-image,
+.ash-dnd-native-placeholder {
 	position: fixed;
 	inset: 0 auto auto 0;
 	width: max-content;
 	pointer-events: none;
 }
 
-.ash-drag-image-label {
+.ash-drag-image[popover] {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	font: inherit;
+}
+
+.ash-drag-image[popover]::backdrop {
+	pointer-events: none;
+}
+
+.ash-tab-drag-image {
+	overflow: visible;
+	background: transparent;
+}
+
+.ash-tab-drag-image > .ash-drag-image-label {
 	display: flex;
 	box-sizing: border-box;
 	max-width: min(240px, 80vw);
+	min-height: var(--ash-spacing-size280);
 	align-items: center;
 	gap: var(--ash-spacing-size40);
-	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
+	padding: 0 var(--ash-spacing-size120);
 	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
-	border-radius: var(--ash-cornerRadius-small);
-	background: var(--ash-list-activeSelectionBackground);
-	color: var(--ash-list-activeSelectionForeground);
+		var(--ash-contrastBorder, var(--ash-border));
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-menu-background);
+	color: var(--ash-menu-foreground);
+	box-shadow: 0 2px 10px var(--ash-widget-shadow);
 	font-size: var(--ash-fontSize-body1);
 	font-weight: var(--ash-fontWeight-regular);
 	line-height: 1.4;
@@ -132,37 +151,13 @@
 	}
 }
 
-/* Native drag images clip the shadow at the snapshot bounds. */
-.ash-tab-drag-image {
-	padding: var(--ash-spacing-size120);
-}
-
-.ash-drag-image[popover] {
+.ash-drag-thumbnail[inert] {
+	position: fixed;
+	inset: 0 auto auto 0;
 	margin: 0;
 	padding: 0;
-	overflow: visible;
-	border: 0;
-	background: transparent;
-	font: inherit;
-}
-
-.ash-drag-image[popover]::backdrop {
-	pointer-events: none;
-}
-
-.ash-tab-drag-image > .ash-drag-image-label {
-	min-height: var(--ash-spacing-size280);
-	padding: 0 var(--ash-spacing-size120);
-	border-color: var(--ash-contrastBorder, var(--ash-border));
-	border-radius: var(--ash-cornerRadius-circle);
-	background: var(--ash-menu-background);
-	color: var(--ash-menu-foreground);
-	box-shadow: 0 2px 10px var(--ash-widget-shadow);
-}
-
-.ash-row-drag-image[inert],
-.ash-action-drag-image > .ash-drag-image-label {
 	overflow: hidden;
+	border: 0;
 	border-radius: var(--ash-cornerRadius-large);
 	background: var(--ash-menu-background);
 	color: var(--ash-menu-foreground);
@@ -170,18 +165,33 @@
 		var(--ash-contrastBorder, var(--ash-border));
 	box-shadow: 0 6px 18px
 		color-mix(in srgb, var(--ash-widget-shadow) 65%, transparent);
-}
-
-.ash-row-drag-image[inert] {
-	position: absolute;
-	inset-inline: 0;
-	z-index: 10;
-	margin: 0;
 	pointer-events: none;
+
+	/* The preview already occupies the painted row bounds, excluding list insets. */
+	> .ash-list-row {
+		width: 100%;
+		margin-inline: 0;
+	}
 }
 
-.ash-action-drag-image > .ash-drag-image-label {
-	min-height: var(--ash-spacing-size320);
-	padding-inline: var(--ash-spacing-size120);
-	border: 0;
+.ash-drag-count {
+	position: absolute;
+	inset-block-start: var(--ash-spacing-size20);
+	inset-inline-end: var(--ash-spacing-size40);
+	padding-inline: var(--ash-spacing-size40);
+	border-radius: var(--ash-cornerRadius-small);
+	background: var(--ash-list-activeSelectionBackground);
+	color: var(--ash-list-activeSelectionForeground);
+	font-size: var(--ash-fontSize-label2);
+	white-space: nowrap;
+}
+
+.ash-drag-target-label {
+	display: block;
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
+	overflow: hidden;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label2);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }

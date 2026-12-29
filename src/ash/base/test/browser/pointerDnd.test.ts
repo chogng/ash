@@ -18,7 +18,7 @@ function setup() {
 	const controller = resources.add(new PointerDragAndDrop());
 	const source = resources.add(controller.registerSource(handle, () => ({
 		handle,
-		onDragStart: () => { events.push('start'); return { label: 'Source' }; },
+		onDragStart: () => { events.push('start'); return {}; },
 		onDragEnd: () => events.push('end'),
 	})));
 	document.elementFromPoint = () => target;
@@ -55,7 +55,8 @@ test('Pointer dragging waits for the primary gesture and chooses a layout edge b
 	assert.deepEqual(events, ['start', 'move']);
 	const preview = document.querySelector('.ash-drag-image')!;
 	assert.equal(preview.textContent, 'Source');
-	assert.equal(preview.classList.contains('ash-tab-drag-image'), false);
+	assert.ok(preview.classList.contains('ash-drag-thumbnail'));
+	assert.ok(preview.querySelector('button'));
 	pointer('pointerup', 5);
 	assert.deepEqual(events, ['start', 'move', 'leave', 'edge', 'leave-edge', 'end']);
 	assert.equal(document.querySelector('.ash-drag-image'), null);
@@ -72,7 +73,7 @@ test('Pointer receivers share the action label, insertion edge and cursor and re
 	pointer('pointerdown', 20);
 	pointer('pointermove', 40);
 	assert.equal(handle.dataset.dndCursor, 'move');
-	assert.equal(document.querySelector('.ash-drag-image')?.textContent, 'Insert here');
+	assert.equal(document.querySelector('.ash-drag-thumbnail .ash-drag-target-label')?.textContent, 'Insert here');
 	assert.ok(layout.matches('.ash-dnd-drop-before.ash-dnd-insert-inline'));
 	document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
 	assert.equal(handle.dataset.dndCursor, 'copy');

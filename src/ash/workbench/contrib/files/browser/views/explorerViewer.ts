@@ -336,10 +336,6 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 		return this.isRoot(source) ? undefined : source.resource.toString();
 	}
 
-	public getDragLabel(items: readonly ExplorerItem[]): string {
-		return items.length === 1 ? items[0]!.name : localize('files.dragItems', '{0} items', items.length);
-	}
-
 	public onDragStart(data: TreeDragData<ExplorerItem>, event: DragEvent): void {
 		if (!event.dataTransfer) return;
 		const resources = this.resolveItems(data.elements).map(item => ({ resource: item.resource, isDirectory: item.kind === FileKind.Directory }));

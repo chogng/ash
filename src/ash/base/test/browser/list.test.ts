@@ -1017,32 +1017,86 @@ test('List maps mouse interaction to activation and acceptance', () => {
 	dom.window.close();
 });
 
-test('List DnD snapshots the supplied label without copying row controls and removes it next frame', async () => {
+test('List DnD snapshots the pressed row independently of transfer text and removes it next frame', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
 	try {
 		using list = createDndList(dom, {
-			getDragLabel: items => items.join(', '),
+			onDragStart: (_data, event) => event.dataTransfer?.setData('text/plain', '/files/notes.txt'),
 			onDragOver: () => true,
 			drop: () => { },
 		});
 		list.items = ['notes.txt'];
 		const row = list.row(0)!;
-		row.append(dom.window.document.createElement('button'));
+		row.append(h(dom.window.document, 'button', { attributes: { id: 'actions' } }));
+		row.getBoundingClientRect = () => new dom.window.DOMRect(0, 40, 240, 32);
 		const transfer = testDataTransfer();
 		const images: Element[] = [];
-		transfer.setDragImage = element => images.push(element);
-		row.dispatchEvent(dragEvent(dom, 'dragstart', 0, transfer));
+		transfer.setDragImage = (element, x, y) => {
+			assert.deepEqual([x, y], [0, 12]);
+			images.push(element);
+		};
+		row.dispatchEvent(dragEvent(dom, 'dragstart', 52, transfer));
 		assert.equal(images.length, 1);
-		const image = images[0]!;
+		const image = images[0]! as HTMLElement;
+		assert.equal(image.style.width, '240px');
 		assert.equal(image.isConnected, true);
 		assert.equal(image.getAttribute('aria-hidden'), 'true');
-		assert.equal(image.classList.contains('ash-tab-drag-image'), false);
+		assert.ok(image.classList.contains('ash-drag-thumbnail'));
+		assert.equal(image.inert, true);
 		assert.equal(image.textContent, 'notes.txt');
-		assert.equal(image.querySelector('button'), null);
-		assert.equal(transfer.getData('text/plain'), 'notes.txt');
+		assert.ok(image.querySelector('button'));
+		assert.equal(image.querySelector('[id]'), null);
+		assert.equal(transfer.getData('text/plain'), '/files/notes.txt');
 		await new Promise<void>(resolve => scheduleAtNextAnimationFrame(row.ownerDocument.defaultView!, resolve));
 		assert.equal(image.isConnected, false);
 		row.dispatchEvent(dragEvent(dom, 'dragend', 0, transfer));
+	} finally { dom.window.close(); }
+});
+
+test('List DnD mounts a transparent native image and keeps one lifted row across recycling and external drops', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+	try {
+		const { document } = dom.window;
+		const kinds: string[] = [];
+		using list = new ListView<string>(document.body, {
+			getId: item => item,
+			renderItem: item => h(document, 'button', undefined, item),
+			dnd: {
+				getDragURI: item => `ash://${item}`,
+				liveDragPreview: true,
+				onDragOver: data => { kinds.push(data.kind); return false; },
+				drop: () => assert.fail(),
+			},
+		});
+		list.items = ['Draft', 'Notes'];
+		const transfer = testDataTransfer();
+		const images: Element[] = [];
+		transfer.setDragImage = element => images.push(element);
+		list.row(0)!.dispatchEvent(dragEvent(dom, 'dragstart', 10, transfer));
+		assert.equal(images.length, 1);
+		const blank = images[0]!;
+		assert.ok(blank instanceof dom.window.HTMLCanvasElement && blank.isConnected);
+		assert.deepEqual([blank.width, blank.height], [1, 1]);
+		assert.deepEqual(transfer.types, ['text/uri-list']);
+		await new Promise<void>(resolve => scheduleAtNextAnimationFrame(document.defaultView!, resolve));
+		assert.equal(blank.isConnected, false);
+		const preview = document.querySelector<HTMLElement>('.ash-drag-thumbnail')!;
+		assert.equal(preview.inert, true);
+		assert.equal(preview.getAttribute('aria-hidden'), 'true');
+		assert.equal(preview.querySelector('[id], .ash-dnd-dragging, .ash-list-reorder-source'), null);
+		assert.equal(preview.querySelector('button')?.textContent, 'Draft');
+		const source = '.ash-list-reorder-source.ash-dnd-dragging';
+		assert.equal(list.element.querySelector(source), list.row(0));
+		list.items = ['Notes'];
+		assert.equal(list.element.querySelector(source), null);
+		list.items = ['Notes', 'Draft'];
+		assert.equal(list.element.querySelector(source), list.row(1));
+		document.body.dispatchEvent(dragEvent(dom, 'dragover', 35, transfer));
+		assert.equal(preview.style.transform, 'translate(0px, 25px)');
+		document.body.dispatchEvent(dragEvent(dom, 'drop', 35, transfer));
+		assert.equal(document.querySelector('.ash-drag-thumbnail, .ash-dnd-dragging, .ash-list-reorder-source'), null);
+		list.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, testDataTransfer(['Files'])));
+		assert.deepEqual(kinds, [DragAndDropDataKind.Native]);
 	} finally { dom.window.close(); }
 });
 
@@ -1050,7 +1104,7 @@ test('List DnD lets another list describe the action without adding preview text
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		using source = createDndList(dom, {
-			getDragLabel: items => ({ preview: items[0]! }),
+			liveDragPreview: true,
 			onDragOver: () => false,
 			drop: () => assert.fail(),
 		});
@@ -1061,13 +1115,14 @@ test('List DnD lets another list describe the action without adding preview text
 		source.items = ['Draft'];
 		target.items = ['Design'];
 		const transfer = testDataTransfer();
-		transfer.setDragImage = () => { };
-		const preview = () => dom.window.document.querySelector('.ash-action-drag-image');
+		const preview = () => dom.window.document.querySelector('.ash-drag-thumbnail');
 		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragstart', 0, transfer));
 		assert.equal(transfer.types.includes('text/plain'), false);
 		target.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, transfer));
 		const image = preview();
-		assert.equal(image?.textContent, 'Move to Design');
+		assert.equal(image?.querySelector('.ash-drag-target-label')?.textContent, 'Move to Design');
+		assert.equal(image?.querySelector('.ash-list-row')?.textContent, 'Draft');
+		assert.equal(dom.window.document.querySelectorAll('.ash-drag-image').length, 1);
 		assert.equal(transfer.dropEffect, 'move');
 		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, transfer));
 		assert.equal(preview(), image);
@@ -1234,6 +1289,7 @@ function testDataTransfer(initialTypes: readonly string[] = [], files: readonly 
 		effectAllowed: 'none',
 		files,
 		types,
+		setDragImage() { },
 		setData(type: string, value: string) {
 			values.set(type, value);
 			if (!types.includes(type)) types.push(type);

@@ -383,10 +383,9 @@ export class ObjectTree<TNode> extends Disposable {
 }
 
 function mapDragAndDrop<T>(dnd: TreeDragAndDrop<T>): TreeDragAndDrop<ObjectTreeNode<T>> {
-	const elements = (nodes: readonly ObjectTreeNode<T>[]) => nodes.map((node) => node.element);
 	return {
+		liveDragPreview: dnd.liveDragPreview,
 		getDragURI: (node) => dnd.getDragURI(node.element),
-		getDragLabel: dnd.getDragLabel ? (nodes, event) => dnd.getDragLabel!(elements(nodes), event) : undefined,
 		onDragStart: dnd.onDragStart ? (data, event) => dnd.onDragStart!(mapTreeDragData(data, (node) => node.element), event) : undefined,
 		onDragOver: (data, target, index, sector, event) => dnd.onDragOver(mapTreeDragData(data, (node) => node.element), target?.element, index, sector, event),
 		onDragLeave: dnd.onDragLeave ? (data, target, index, event) => dnd.onDragLeave!(mapTreeDragData(data, (node) => node.element), target?.element, index, event) : undefined,
@@ -582,10 +581,9 @@ export class CompressibleObjectTree<T> extends Disposable {
 }
 
 function mapCompressedDragAndDrop<T>(dnd: TreeDragAndDrop<T>): TreeDragAndDrop<ObjectTreeNode<CompressedTreeNode<T>>> {
-	const originals = (nodes: readonly ObjectTreeNode<CompressedTreeNode<T>>[]) => nodes.map((node) => lastCompressedElement(node.element.elements));
 	return {
+		liveDragPreview: dnd.liveDragPreview,
 		getDragURI: (node) => dnd.getDragURI(lastCompressedElement(node.element.elements)),
-		getDragLabel: dnd.getDragLabel ? (nodes, event) => dnd.getDragLabel!(originals(nodes), event) : undefined,
 		onDragStart: dnd.onDragStart ? (data, event) => dnd.onDragStart!(mapTreeDragData(data, (node) => lastCompressedElement(node.element.elements)), event) : undefined,
 		onDragOver: (data, target, index, sector, event) => dnd.onDragOver(mapTreeDragData(data, (node) => lastCompressedElement(node.element.elements)), target ? lastCompressedElement(target.element.elements) : undefined, index, sector, event),
 		onDragLeave: dnd.onDragLeave ? (data, target, index, event) => dnd.onDragLeave!(mapTreeDragData(data, (node) => lastCompressedElement(node.element.elements)), target ? lastCompressedElement(target.element.elements) : undefined, index, event) : undefined,

@@ -107,11 +107,12 @@ export class ViewDragAndDropController extends Disposable {
 		this.clear();
 		const element = event.target as HTMLElement;
 		const pane = element.closest<HTMLElement>('[data-view-id]');
-		if (pane && element.closest('.ash-pane-view-header') && !element.closest('.ash-pane-view-header-actions')) {
+		const header = element.closest<HTMLElement>('.ash-pane-view-header');
+		const item = element.closest<HTMLElement>('.ash-composite-bar-destination[data-action-id]');
+		if (pane && header && !element.closest('.ash-pane-view-header-actions')) {
 			const view = this.descriptors.getViewDescriptorById(pane.dataset.viewId!);
 			if (view?.canMoveView) this.draggedViews = [view];
 		} else {
-			const item = element.closest<HTMLElement>('.ash-composite-bar-destination[data-action-id]');
 			const id = item?.dataset.actionId;
 			if (id && this.descriptors.getViewContainerById(id)) {
 				const views = this.descriptors.getViewContainerModel(id).allViewDescriptors;
@@ -121,8 +122,9 @@ export class ViewDragAndDropController extends Disposable {
 				}
 			}
 		}
-		if (!this.draggedViews.length) return;
-		applyDragImage(event, this.root, this.draggedViews[0].title);
+		const source = this.draggedContainerId ? item : header;
+		if (!this.draggedViews.length || !source) return;
+		applyDragImage(event, source);
 		// Only drags originating in this window are accepted; external payloads cannot move views.
 		event.dataTransfer?.setData('application/vnd.ash.view', this.draggedViews[0].id);
 		if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';

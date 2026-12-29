@@ -1,4 +1,5 @@
 import './media/views.css';
+import { DataTransfers } from '../../../../base/browser/dnd.js';
 import { IActivityService, NumberBadge } from '../../../services/activity/common/activity.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -183,7 +184,6 @@ export class TreeView extends Disposable {
 			multipleSelectionSupport: this.options.canSelectMany === true,
 			dnd: {
 				getDragURI: node => this.dragAndDropController?.dragMimeTypes.length ? node.resourceUri?.toString() ?? node.handle : undefined,
-				getDragLabel: nodes => nodes.map(node => node.label?.label ?? node.handle).join(', '),
 				onDragStart: (data, event) => {
 					const controller = this.dragAndDropController;
 					if (!controller || !event.dataTransfer) { return; }
@@ -193,6 +193,7 @@ export class TreeView extends Disposable {
 					const handles = data.elements.map(node => node.handle);
 					event.dataTransfer.setData(dragMime, JSON.stringify({ uuid, treeId: this.id, handles }));
 					for (const mime of controller.dragMimeTypes) { event.dataTransfer.setData(mime, ''); }
+					event.dataTransfer.setData(DataTransfers.TEXT, data.elements.map(node => node.label?.label ?? node.handle).join(', '));
 					const transfer = controller.handleDrag(handles, uuid, cancellation.token);
 					this.dragTransfers.addDragOperationTransfer(uuid, transfer);
 					// Attach the rejection handler immediately: a drag can end without a drop.

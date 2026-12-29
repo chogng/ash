@@ -1,5 +1,5 @@
 import { mapDragAndDropData, type DragAndDropData } from '../dnd/dnd.js';
-import type { IListRenderer, ListDragLabel, ListDragOverReaction, ListDragTargetSector } from '../list/list.js';
+import type { IListRenderer, ListDragAndDrop, ListDragOverReaction, ListDragTargetSector } from '../list/list.js';
 import type { ContextMenuAnchor } from '../../contextmenu.js';
 
 export interface TreeContextMenuEvent<T> {
@@ -110,14 +110,8 @@ export interface TreeDragOverReaction extends ListDragOverReaction {
 }
 
 /** Drag policy for hierarchy-aware targets. */
-export interface TreeDragAndDrop<T> {
-	getDragURI(element: T): string | undefined;
-	getDragLabel?: (elements: readonly T[], browserEvent: DragEvent) => ListDragLabel | undefined;
-	onDragStart?: (data: TreeDragData<T>, browserEvent: DragEvent) => void;
+export interface TreeDragAndDrop<T> extends ListDragAndDrop<T> {
 	onDragOver: (data: TreeDragData<T>, target: T | undefined, targetIndex: number | undefined, targetSector: ListDragTargetSector | undefined, browserEvent: DragEvent) => boolean | TreeDragOverReaction;
-	onDragLeave?: (data: TreeDragData<T>, target: T | undefined, targetIndex: number | undefined, browserEvent: DragEvent) => void;
-	drop: (data: TreeDragData<T>, target: T | undefined, targetIndex: number | undefined, targetSector: ListDragTargetSector | undefined, browserEvent: DragEvent) => void;
-	onDragEnd?: (browserEvent: DragEvent) => void;
 }
 
 export function mapTreeDragData<T, R>(data: TreeDragData<T>, map: (element: T) => R): TreeDragData<R> {

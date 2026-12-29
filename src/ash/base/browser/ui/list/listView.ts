@@ -1,14 +1,14 @@
 import { addDisposableListener, isNode, h } from '../../dom.js';
 import { equals } from '../../../common/arrays.js';
 import { Emitter, type Event } from '../../../common/event.js';
-import { Disposable, type DisposableStore, MutableDisposable, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { Mimes } from '../../../common/mime.js';
 import { isFiniteNumber } from '../../../common/numbers.js';
 import { getRevealOffset, getVisibleRange, type RangeGeometry, type VirtualRange } from '../../../common/virtualizer.js';
 import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { observeResize } from '../../observer.js';
 import { setAriaAttribute, setRole } from '../aria/aria.js';
-import { DropFeedback, setDraggable, setDragging, startNativeDrag, type DragPreview, type DropTarget, DragAndDropDataKind, type DragAndDropData, type DragAndDropDataKind as DragDataKind } from '../dnd/dnd.js';
+import { applyDragImage, DropFeedback, setDraggable, setDragging, DragPreview, type DropTarget, DragAndDropDataKind, type DragAndDropData, type DragAndDropDataKind as DragDataKind } from '../dnd/dnd.js';
 import { PointerDragFeedback, trackPointerReorder } from '../dnd/pointerDnd.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import { RangeMap } from './rangeMap.js';
@@ -1072,6 +1072,7 @@ interface MutableDragAndDropData<T> extends DragAndDropData<T> {
 
 interface ActiveListDragSession {
 	readonly source: object;
+	readonly feedback: DisposableStore;
 	readonly preview?: DragPreview;
 	readonly data: DragAndDropData<unknown>;
 }
@@ -1084,7 +1085,7 @@ class ListViewDragAndDrop<T> extends Disposable {
 	private readonly receiver = this._register(new DropFeedback());
 	private rowDrag?: ListRowDrag;
 	private readonly reorder = this._register(new MutableDisposable<IDisposable>());
-	private sourceRow: HTMLElement | undefined;
+	private isSource = false;
 	private readonly dragLeave = this._register(new MutableDisposable<IDisposable>());
 	private readonly autoScroll = this._register(new MutableDisposable<IDisposable>());
 	private dragPointerY: number | undefined;
@@ -1229,23 +1230,53 @@ class ListViewDragAndDrop<T> extends Disposable {
 		const index = this.view.getRowIndex(event);
 		if (index === undefined) return;
 		const item = this.view.items[index];
-		if (item === undefined) return;
+		const row = this.view.row(index);
+		if (item === undefined || !row) return;
 		const uri = this.dnd.getDragURI(item);
 		if (uri === undefined) return;
 		const elements = this.getDragElements(item, index);
 		const data = new MutableElementDragAndDropData(DragAndDropDataKind.Internal, elements);
 		this.currentData = data;
 		let preview: DragPreview | undefined;
-		this.sourceRow = this.view.row(index);
-		setDragging(this.sourceRow, true);
+		activeListDragSession?.feedback.dispose();
+		this.isSource = true;
 		if (event.dataTransfer) {
 			event.dataTransfer.effectAllowed = 'copyMove';
 			event.dataTransfer.setData(Mimes.uriList, uri);
-			preview = startNativeDrag(event, this.view.element, this.dnd.getDragLabel?.(elements, event));
+			if (this.dnd.liveDragPreview) {
+				preview = DragPreview.forRows(this.view.domNode, [row], event, 'both', elements.length);
+				preview.startNative(event.dataTransfer, this.view.element);
+			} else {
+				applyDragImage(event, row, elements.length, this.view.domNode);
+			}
 			data.update(event.dataTransfer);
 		}
-		activeListDragSession?.preview?.dispose();
-		activeListDragSession = { source: this, data, preview };
+		const feedback = new DisposableStore();
+		if (preview) feedback.add(preview);
+		// The pressed row can scroll out of the list and be reused before release.
+		const id = row.dataset.listId!;
+		let mounted: HTMLElement | undefined = row;
+		setDragging(row, true);
+		feedback.add(this.view.onDidRenderRows(() => {
+			const next = this.view.row(this.view.indexOfId(id));
+			if (next === mounted) return;
+			setDragging(mounted, false);
+			mounted = next;
+			setDragging(mounted, true);
+			preview?.setRows(mounted ? [mounted] : []);
+		}));
+		feedback.add(toDisposable(() => setDragging(mounted, false)));
+		activeListDragSession = { source: this, data, preview, feedback };
+		// A drop outside the list can detach the original row before dragend bubbles.
+		feedback.add(addDisposableListener(row.ownerDocument, 'drop', event => {
+			if (isNode(event.target) && this.view.element.contains(event.target)) return;
+			this.cancelDragLeave();
+			this.resetDropTarget();
+			this.clearActiveSession();
+		}, true));
+		feedback.add(addDisposableListener(row, 'dragend', event => {
+			if (!this.view.element.contains(row)) this.onDragEnd(event);
+		}));
 		this.dnd.onDragStart?.(data, event);
 	}
 
@@ -1286,7 +1317,7 @@ class ListViewDragAndDrop<T> extends Disposable {
 			this.dnd?.onDragLeave?.(data, index === undefined ? undefined : this.view.items[index], index, event);
 		}
 		this.canDrop = false;
-		this.currentData = this.sourceRow ? this.currentData : undefined;
+		if (activeListDragSession?.source !== this) this.currentData = undefined;
 		this.receiver.clear();
 		this.stopAutoScroll();
 	}
@@ -1294,6 +1325,8 @@ class ListViewDragAndDrop<T> extends Disposable {
 	private onDrop(event: DragEvent): void {
 		this.cancelDragLeave();
 		const data = this.currentData;
+		// A synchronous reorder can recycle both rows before dragend reaches the list.
+		this.clearActiveSession();
 		if (!this.canDrop || !data) {
 			this.resetDropTarget();
 			return;
@@ -1302,20 +1335,15 @@ class ListViewDragAndDrop<T> extends Disposable {
 		data.update(event.dataTransfer);
 		const index = this.view.getRowIndex(event);
 		const sector = this.targetSector(event, index);
-		// A synchronous reorder can recycle both rows before dragend reaches the list.
-		setDragging(this.sourceRow, false);
 		this.resetDropTarget();
-		activeListDragSession?.preview?.dispose();
-		activeListDragSession = undefined;
 		this.dnd?.drop(data, index === undefined ? undefined : this.view.items[index], index, sector, event);
 	}
 
 	private onDragEnd(event: DragEvent): void {
-		const wasSource = this.sourceRow !== undefined;
+		const wasSource = this.isSource;
 		this.cancelDragLeave();
 		this.resetDropTarget();
-		setDragging(this.sourceRow, false);
-		this.sourceRow = undefined;
+		this.isSource = false;
 		this.clearActiveSession();
 		if (wasSource) this.dnd?.onDragEnd?.(event);
 	}
@@ -1415,7 +1443,7 @@ class ListViewDragAndDrop<T> extends Disposable {
 
 	private clearActiveSession(): void {
 		if (activeListDragSession?.source !== this) return;
-		activeListDragSession.preview?.dispose();
+		activeListDragSession.feedback.dispose();
 		activeListDragSession = undefined;
 	}
 }

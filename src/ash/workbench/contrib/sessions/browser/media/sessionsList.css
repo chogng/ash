@@ -125,11 +125,18 @@
 	.ash-sessions-list-actions {
 		visibility: hidden;
 	}
+}
 
-	> .ash-row-drag-image {
-		inset-inline: var(--ash-sessions-sidebar-row-inset);
-		--ash-list-row-inset-start: 0px;
-		--ash-list-row-inset-end: 0px;
+.ash-sessions-list-items > .ash-drag-thumbnail {
+	background: color-mix(
+		in srgb,
+		var(--ash-sideBar-background) 95%,
+		var(--ash-foreground)
+	);
+	outline-color: var(--ash-contrastBorder, transparent);
+
+	> .ash-tree-row:only-of-type .ash-sessions-list-row {
+		--sessions-row-actions-visible: 1;
 	}
 }
 

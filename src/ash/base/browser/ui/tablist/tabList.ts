@@ -252,7 +252,7 @@ export class TabList<T> extends Disposable {
 						const { label, value } = view.tabAction.tab;
 						dnd.onDragStart(value);
 						setDragging(view.domNode, true);
-						return { label, variant: 'tab', count: options.getDragCount?.() };
+						return { tab: label, count: options.getDragCount?.() };
 					},
 					onDragEnd: () => {
 						setDragging(view.domNode, false);

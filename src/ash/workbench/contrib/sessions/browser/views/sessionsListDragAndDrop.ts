@@ -24,6 +24,7 @@ export interface SessionsListDragOptions {
 }
 
 export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDrop<SessionListElement> {
+	readonly liveDragPreview = true;
 	private readonly referenceDrag = this._register(new MutableDisposable());
 
 	constructor(document: Document, private readonly options: SessionsListDragOptions) {
@@ -39,10 +40,6 @@ export class SessionsListDragAndDrop extends Disposable implements TreeDragAndDr
 		if (organization?.setPinned || organization?.project || organization?.moveToGroup) {
 			return `ash-session-list:${encodeURIComponent(element.id)}`;
 		}
-	}
-
-	getDragLabel(elements: readonly SessionListElement[]) {
-		return { preview: elements[0]!.data.title };
 	}
 
 	onDragStart(data: TreeDragData<SessionListElement>, event: DragEvent): void {

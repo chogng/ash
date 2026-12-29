@@ -151,10 +151,9 @@ export class IndexTree<T> extends Disposable {
 }
 
 function mapDragAndDrop<T>(dnd: TreeDragAndDrop<T>): TreeDragAndDrop<IndexTreeNode<T>> {
-	const elements = (nodes: readonly IndexTreeNode<T>[]) => nodes.map((node) => node.element);
 	return {
+		liveDragPreview: dnd.liveDragPreview,
 		getDragURI: (node) => dnd.getDragURI(node.element),
-		getDragLabel: dnd.getDragLabel ? (nodes, event) => dnd.getDragLabel!(elements(nodes), event) : undefined,
 		onDragStart: dnd.onDragStart ? (data, event) => dnd.onDragStart!(mapTreeDragData(data, (node) => node.element), event) : undefined,
 		onDragOver: (data, target, index, sector, event) => dnd.onDragOver(mapTreeDragData(data, (node) => node.element), target?.element, index, sector, event),
 		onDragLeave: dnd.onDragLeave ? (data, target, index, event) => dnd.onDragLeave!(mapTreeDragData(data, (node) => node.element), target?.element, index, event) : undefined,

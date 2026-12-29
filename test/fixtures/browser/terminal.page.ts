@@ -1177,7 +1177,7 @@ if (new URLSearchParams(location.search).has('input')) {
 			onDragStart: () => {
 				const input = { resource: URI.file('/workspace/draft file.txt') };
 				selection.setData([new DraggedEditorIdentifier(undefined, input)], DraggedEditorIdentifier.prototype);
-				return { label: tab.textContent!, variant: 'tab' };
+				return { tab: tab.textContent! };
 			},
 			onDragEnd: () => selection.clearData(DraggedEditorIdentifier.prototype),
 		})));

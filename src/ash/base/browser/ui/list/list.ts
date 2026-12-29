@@ -1,4 +1,4 @@
-import { DropPosition as ListDragOverEffectPosition, type DragAndDropData, type DragLabel } from '../dnd/dnd.js';
+import { DropPosition as ListDragOverEffectPosition, type DragAndDropData } from '../dnd/dnd.js';
 import type { VirtualRange } from '../../../common/virtualizer.js';
 
 export interface IKeyboardNavigationLabelProvider<T> {
@@ -98,8 +98,6 @@ export interface ListRowReorder<T> {
 	} | undefined;
 }
 
-export type ListDragLabel = DragLabel;
-
 export type ListDragData<T> = DragAndDropData<T>;
 
 export interface ListDragOverReaction {
@@ -112,8 +110,9 @@ export interface ListDragOverReaction {
 
 /** HTML drag-and-drop policy owned by a flat List consumer. */
 export interface ListDragAndDrop<T> {
+	/** Keep the thumbnail in this window so receivers can update its drop hint. */
+	readonly liveDragPreview?: boolean;
 	getDragURI(element: T): string | undefined;
-	getDragLabel?: (elements: readonly T[], browserEvent: DragEvent) => ListDragLabel | undefined;
 	onDragStart?: (data: ListDragData<T>, browserEvent: DragEvent) => void;
 	onDragOver: (data: ListDragData<T>, target: T | undefined, targetIndex: number | undefined, targetSector: ListDragTargetSector | undefined, browserEvent: DragEvent) => boolean | ListDragOverReaction;
 	onDragLeave?: (data: ListDragData<T>, target: T | undefined, targetIndex: number | undefined, browserEvent: DragEvent) => void;

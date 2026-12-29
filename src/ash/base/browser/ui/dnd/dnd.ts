@@ -1,127 +1,150 @@
 import './dnd.css';
 import { equals } from '../../../common/arrays.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
-import { DataTransfers } from '../../dnd.js';
 import { addDisposableListener, getWindow, h, isNode } from '../../dom.js';
 import { scheduleAtNextAnimationFrame } from '../../scheduler.js';
 
 export interface DragImageOptions {
-	readonly variant?: 'default' | 'tab' | 'action';
+	/** Only tabs replace the source thumbnail with a caption. */
+	readonly tab?: string;
 	readonly count?: number;
 }
 
-/** The same caption can be used for a native snapshot or a live pointer preview. */
-export function createDragImage(document: Document, label: string, options?: DragImageOptions): HTMLElement {
+function createTabImage(document: Document, label: string, count = 1): HTMLElement {
 	const caption = h(document, 'span', { className: 'ash-drag-image-label' }, h(document, 'span', undefined, label));
-	// Keep the selection count visible even when the name is truncated.
-	const count = options?.count ?? 1;
 	if (count > 1) caption.append(` + ${count - 1}`);
-	const image = h(document, 'div', { className: 'ash-drag-image', attributes: { 'aria-hidden': 'true' } }, caption);
-	if (options?.variant === 'tab') image.classList.add('ash-tab-drag-image');
-	if (options?.variant === 'action') image.classList.add('ash-action-drag-image');
-	return image;
+	return h(document, 'div', { className: 'ash-drag-image ash-tab-drag-image', attributes: { 'aria-hidden': 'true' } }, caption);
 }
 
-/** Mount the native drag image in the source's theme until the browser takes its snapshot. */
-export function applyDragImage(event: DragEvent, container: HTMLElement, label: string, options?: DragImageOptions): void {
-	if (!event.dataTransfer) return;
-	const image = createDragImage(container.ownerDocument, label, options);
-	container.append(image);
-	scheduleAtNextAnimationFrame(getWindow(container), () => image.remove());
-	// Leave the insertion edge visible beside the pointer.
-	event.dataTransfer.setDragImage(image, -8, -8);
-}
-
-/** A snapshot also provides plain text. Live labels never change the transfer payload. */
-export type DragLabel = string | { readonly preview: string; };
-
-export function startNativeDrag(event: DragEvent, container: HTMLElement, label: DragLabel | undefined): DragPreview | undefined {
-	if (!event.dataTransfer || !label) return;
-	if (typeof label === 'string') {
-		event.dataTransfer.setData(DataTransfers.TEXT, label);
-		applyDragImage(event, container, label);
-		return;
-	}
-	const preview = new DragPreview(container.ownerDocument);
-	preview.startNative(event, container, label.preview);
-	return preview;
-}
-
-/** A live action label replaces the source preview while a receiver supplies a more specific action. */
-export class DragPreview extends Disposable {
-	private readonly image: HTMLElement;
-	private readonly caption: HTMLElement;
-	private fallback?: string;
-
-	constructor(readonly ownerDocument: Document, private readonly options: DragImageOptions = { variant: 'action' }, private readonly source?: HTMLElement) {
-		super();
-		this.image = createDragImage(ownerDocument, '', options);
-		this.caption = this.image.querySelector('span > span')!;
-		this.image.popover = 'manual';
-		this._register(toDisposable(() => {
-			this.image.remove();
-			this.source?.remove();
-		}));
-	}
-
-	/** Native images freeze at dragstart. Leave the payload and cursor with the browser. */
-	startNative(event: DragEvent, container: HTMLElement, label: string): void {
-		this.fallback = label;
-		const document = container.ownerDocument;
-		const blank = document.createElement('canvas');
-		blank.width = blank.height = 1;
-		event.dataTransfer?.setDragImage(blank, 0, 0);
-		this._register(addDisposableListener(document, 'dragover', e => {
-			if (!container.contains(e.target as Node)) this.show(e, label);
-		}, true));
-		this._register(addDisposableListener(document, 'dragleave', e => {
-			if (!e.relatedTarget) this.image.remove();
-		}, true));
-		for (const type of ['dragend', 'drop'] as const) {
-			this._register(addDisposableListener(document, type, () => this.dispose(), true));
-		}
-	}
-
-	show(point: Pick<MouseEvent, 'clientX' | 'clientY'>, label = this.fallback): void {
-		if (this.isDisposed) return;
-		if (this.source) this.source.hidden = !!label;
-		if (!label) {
-			this.image.remove();
-			return;
-		}
-		if (this.caption.textContent !== label) this.caption.textContent = label;
-		if (!this.image.isConnected) {
-			this.image.ownerDocument.body.append(this.image);
-			this.image.showPopover?.();
-		}
-		const viewport = getWindow(this.image);
-		const height = this.image.offsetHeight;
-		const top = this.options.variant === 'action' ? point.clientY - height / 2 : point.clientY + 20;
-		const x = Math.max(0, Math.min(point.clientX + 12, viewport.innerWidth - this.image.offsetWidth - 4));
-		const y = Math.max(0, Math.min(top, viewport.innerHeight - height - 4));
-		this.image.style.transform = `translate(${x}px, ${y}px)`;
-	}
-}
-
-/** Snapshot mounted rows in flow so the preview stays independent of scrolling and row recycling. */
-export function createRowDragImage(container: HTMLElement, rows: readonly HTMLElement[]): HTMLElement {
-	const list = rows[0]!.parentElement!;
-	const image = h(container.ownerDocument, 'div', { className: list.className + ' ash-row-drag-image' });
-	for (const property of Array.from(list.style)) {
-		if (property.startsWith('--')) image.style.setProperty(property, list.style.getPropertyValue(property));
-	}
+/** Keep the source in its original layout and snapshot only the pressed surface or mounted range. */
+function createThumbnail(document: Document, elements: readonly HTMLElement[], count = 1, list?: HTMLElement): HTMLElement {
+	const image = h(document, 'div', { className: 'ash-drag-image ash-drag-thumbnail', attributes: { 'aria-hidden': 'true' } });
 	image.inert = true;
-	image.style.top = `${rows[0]!.getBoundingClientRect().top - container.getBoundingClientRect().top}px`;
-	for (const row of rows) {
-		const copy = row.cloneNode(true) as HTMLElement;
+	image.style.width = `${elements[0]!.getBoundingClientRect().width}px`;
+	if (list) {
+		image.classList.add(...list.classList);
+		for (const property of Array.from(list.style)) {
+			if (property.startsWith('--')) image.style.setProperty(property, list.style.getPropertyValue(property));
+		}
+	}
+	for (const element of elements) {
+		const copy = element.cloneNode(true) as HTMLElement;
 		copy.style.position = 'relative';
-		copy.style.top = '';
-		if (row === rows[0]) copy.style.marginBlockStart = '0';
+		copy.style.inset = 'auto';
+		if (element === elements[0]) copy.style.marginBlockStart = '0';
 		image.append(copy);
 	}
 	for (const node of image.querySelectorAll('[id]')) node.removeAttribute('id');
-	container.append(image);
+	if (count > 1) image.append(h(document, 'span', { className: 'ash-drag-count' }, `+ ${count - 1}`));
 	return image;
+}
+
+/** Use the same thumbnail for a native snapshot, including drags that leave the window. */
+export function applyDragImage(event: DragEvent, source: HTMLElement, count?: number, viewport?: HTMLElement): void {
+	if (!event.dataTransfer) return;
+	const parent = source.parentElement ?? source.ownerDocument.body;
+	const image = createThumbnail(source.ownerDocument, [source], count, viewport ? parent : undefined);
+	const bounds = source.getBoundingClientRect();
+	setNativeDragImage(event.dataTransfer, viewport ?? parent, image, event.clientX - bounds.left, event.clientY - bounds.top);
+}
+
+function setNativeDragImage(transfer: DataTransfer, container: HTMLElement, image: HTMLElement, x: number, y: number): void {
+	// Chromium needs a rendered element at snapshot time, even for a transparent image.
+	container.append(image);
+	scheduleAtNextAnimationFrame(getWindow(container), () => image.remove());
+	transfer.setDragImage(image, x, y);
+}
+
+/** A live thumbnail or tab capsule. Destination hints belong to the current preview. */
+export class DragPreview extends Disposable {
+	private rows: readonly HTMLElement[] = [];
+	private hint?: HTMLElement;
+	readonly ownerDocument: Document;
+
+	private constructor(
+		private readonly image: HTMLElement,
+		host: HTMLElement,
+		private readonly grab?: { readonly x: number; readonly y: number; readonly fixedLeft?: number; },
+	) {
+		super();
+		this.ownerDocument = host.ownerDocument;
+		image.popover = 'manual';
+		host.append(image);
+		image.showPopover?.();
+		this._register(toDisposable(() => {
+			this.setRows([]);
+			image.remove();
+		}));
+	}
+
+	static forPointer(document: Document, handle: HTMLElement, origin: MouseEvent, options: DragImageOptions): DragPreview {
+		if (options.tab !== undefined) return new DragPreview(createTabImage(document, options.tab, options.count), document.body);
+		const bounds = handle.getBoundingClientRect();
+		return new DragPreview(createThumbnail(document, [handle], options.count), document.body,
+			{ x: origin.clientX - bounds.left, y: origin.clientY - bounds.top });
+	}
+
+	static forRows(viewport: HTMLElement, rows: readonly HTMLElement[], origin: MouseEvent, axis: 'vertical' | 'both', count?: number): DragPreview {
+		const first = rows[0]!;
+		const bounds = first.getBoundingClientRect();
+		const image = createThumbnail(viewport.ownerDocument, rows, count, first.parentElement!);
+		const preview = new DragPreview(image, viewport, {
+			x: origin.clientX - bounds.left, y: origin.clientY - bounds.top,
+			fixedLeft: axis === 'vertical' ? bounds.left : undefined,
+		});
+		preview.setRows(rows);
+		preview.show(origin);
+		return preview;
+	}
+
+	/** Keep the original gap on the current mounted rows as the list recycles them. */
+	setRows(rows: readonly HTMLElement[]): void {
+		if (equals(this.rows, rows)) return;
+		for (const row of this.rows) row.classList.remove('ash-list-reorder-source');
+		this.rows = rows;
+		for (const row of rows) row.classList.add('ash-list-reorder-source');
+	}
+
+	/** Native images freeze at dragstart. Leave the payload and cursor with the browser. */
+	startNative(transfer: DataTransfer, container: HTMLElement): void {
+		const document = container.ownerDocument;
+		const blank = document.createElement('canvas');
+		blank.width = blank.height = 1;
+		blank.className = 'ash-dnd-native-placeholder';
+		setNativeDragImage(transfer, document.body, blank, 0, 0);
+		this._register(addDisposableListener(document, 'dragover', e => {
+			if (!container.contains(e.target as Node)) this.show(e);
+		}, true));
+		this._register(addDisposableListener(document, 'dragleave', e => {
+			if (!e.relatedTarget) this.image.hidden = true;
+		}, true));
+	}
+
+	show(point: Pick<MouseEvent, 'clientX' | 'clientY'>, label?: string): void {
+		if (this.isDisposed) return;
+		const { image, grab } = this;
+		image.hidden = false;
+		if (label) {
+			if (!this.hint) {
+				this.hint = h(this.ownerDocument, 'span', { className: 'ash-drag-target-label' });
+				image.append(this.hint);
+			}
+			if (this.hint.textContent !== label) this.hint.textContent = label;
+		} else if (this.hint) {
+			this.hint.remove();
+			this.hint = undefined;
+		}
+		if (grab && !label) {
+			image.style.transform = `translate(${grab.fixedLeft ?? point.clientX - grab.x}px, ${point.clientY - grab.y}px)`;
+			return;
+		}
+		// Leave the destination visible beside the pointer.
+		const viewport = getWindow(image);
+		const top = grab ? point.clientY - grab.y : point.clientY + 20;
+		const x = Math.max(0, Math.min(point.clientX + 12, viewport.innerWidth - image.offsetWidth - 4));
+		const y = Math.max(0, Math.min(top, viewport.innerHeight - image.offsetHeight - 4));
+		image.style.transform = `translate(${x}px, ${y}px)`;
+	}
 }
 
 export const DndCssClasses = {
