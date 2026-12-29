@@ -214,6 +214,7 @@ test('Chat groups the menu and opens or forks the displayed version', async () =
 	await actions[0]!.run();
 	const fork = actions.find(action => action.id === 'sessions.forkConversation')!;
 	assert.equal(fork.label, 'Fork');
+	assert.equal(fork.menuShortcut, 'F');
 	assert.equal(fork instanceof SubmenuAction, false);
 	assert.equal(fork.enabled, true);
 	await fork.run();
@@ -253,6 +254,7 @@ test('Code keeps Fork in its own group and branches the captured chat with its o
 		'sessions.forkConversation', 'ash.actions.separator', 'agentSession.archive',
 	]);
 	const fork = items.find(item => item.id === 'sessions.forkConversation');
+	assert.equal(fork?.menuShortcut, 'F');
 	assert.ok(fork instanceof SubmenuAction);
 	assert.equal(fork.label, 'Fork');
 	assert.deepEqual(fork.actions.map(item => [item.label, item.enabled]), [['Branch chat', true], ['Branch chat in a new worktree', true]]);
@@ -1564,7 +1566,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	const actions = menu!.getActions().filter(action => action.id !== 'ash.actions.separator');
 	assert.equal(more.getAttribute('aria-expanded'), 'true');
 	assert.equal(menu!.iconPlacement, 'none');
-	assert.deepEqual(actions.map(action => action.menuShortcut).filter(Boolean), ['P', 'R', 'A', menuDeleteKey]);
+	assert.deepEqual(actions.map(action => action.menuShortcut).filter(Boolean), ['O', 'P', 'R', 'A', menuDeleteKey]);
 	assert.deepEqual(actions.map(action => action.id), [
 		'sessions.openInNewWindow', 'sessions.list.togglePin', 'agentSession.rename', 'sessions.copyConversation',
 		'agentSession.moveToGroup', 'agentSession.addToProject', 'agentSession.archive', 'agentSession.delete',
@@ -1704,7 +1706,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 	assert.equal(menu!.autoSelectFirstItem, true);
 	assert.equal(items[0]?.id, 'sessions.openInNewWindow');
 	assert.deepEqual(items.slice(-2).map(action => action.id), ['agentSession.archive', 'agentSession.delete']);
-	assert.deepEqual(items.map(action => action.menuShortcut).filter(Boolean), ['P', 'R', 'A', menuDeleteKey]);
+	assert.deepEqual(items.map(action => action.menuShortcut).filter(Boolean), ['O', 'P', 'R', 'A', menuDeleteKey]);
 	const action = items.find(action => action.id === 'sessions.list.moveChatToSession');
 	assert.equal(action?.label, 'Move to Another Session…');
 	await action?.run();

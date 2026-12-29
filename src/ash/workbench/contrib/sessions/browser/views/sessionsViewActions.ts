@@ -415,8 +415,8 @@ export function registerSessionsViewActions(): void {
 				id: 'sessions.openInNewWindow', title: localize2('sessions.list.openWindow', 'Open in new window'), icon: Lxicon.linkExternal,
 				menu: [
 					{ id: MenuId.CommandPalette, when: canOpenCodeConversationInNewWindow },
-					{ id: Menus.SidebarChatSessionContext, group: 'navigation', order: 1, when: SessionsMenuActiveConversationContext.isEqualTo(true) },
-					{ id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 1, when: ContextKeyExpr.or(SessionsMenuActiveConversationContext.isEqualTo(true), SessionsMenuDraftContext.isEqualTo(true)) },
+					{ id: Menus.SidebarChatSessionContext, group: 'navigation', order: 1, menuShortcut: 'O', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
+					{ id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 1, menuShortcut: 'O', when: ContextKeyExpr.or(SessionsMenuActiveConversationContext.isEqualTo(true), SessionsMenuDraftContext.isEqualTo(true)) },
 				],
 			});
 		}

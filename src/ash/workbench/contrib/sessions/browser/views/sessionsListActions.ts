@@ -102,11 +102,12 @@ export function createConversationForkAction(mode: 'chat' | 'code', { session, t
 	});
 	const id = 'sessions.forkConversation';
 	const label = localize('sessions.history.fork', 'Fork');
+	const menuShortcut = 'F';
 	if (mode === 'chat') {
-		return { id, label, icon: Lxicon.forkLarge, tooltip: '', enabled: true, run: () => run('chat') };
+		return { id, label, icon: Lxicon.forkLarge, menuShortcut, tooltip: '', enabled: true, run: () => run('chat') };
 	}
 	const hasWorkspace = !!chatExecutionWorkspace(session, chat);
-	return new SubmenuAction(id, label, [
+	const submenu = new SubmenuAction(id, label, [
 		{
 			id: 'sessions.fork.chat', label: localize('sessions.fork.chat', 'Branch chat'),
 			tooltip: '', enabled: true, run: () => run('chat'),
@@ -117,6 +118,7 @@ export function createConversationForkAction(mode: 'chat' | 'code', { session, t
 			enabled: hasWorkspace, run: () => run('worktree'),
 		},
 	], Lxicon.forkLarge);
+	return Object.assign(submenu, { menuShortcut });
 }
 
 export function sessionCopyOperations({ session, threadId }: IActiveSessionThread, commands: ICommandService) {

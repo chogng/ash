@@ -2906,6 +2906,36 @@ suite('sessions browser component', () => {
 		await expect(sidebar.locator('[data-action-id="sessions.newSession"] button')).not.toHaveAttribute('aria-current');
 	});
 
+	test('F opens the Code Fork submenu and focuses the first branch option', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&nestedDraft');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).press('Shift+F10');
+		const fork = page.getByRole('menuitem', { name: 'Fork', exact: true });
+		await expect(fork).toHaveAttribute('aria-expanded', 'false');
+		await expect(fork.locator('.ash-menu-keybinding')).toHaveText('F');
+		await page.keyboard.press('f');
+		await expect(page.getByRole('menuitem', { name: 'Branch chat', exact: true })).toBeFocused();
+		await page.keyboard.press('ArrowLeft');
+		await expect(fork).toBeFocused();
+	});
+
+	test('O opens the current chat in a new window from the title bar menu', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&sessionMode=chat');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host B', exact: true }).click();
+		await page.locator('.ash-sessions-titlebar-more:visible').press('Enter');
+		const open = page.getByRole('menuitem', { name: 'Open in new window', exact: true });
+		await expect(open).toHaveAttribute('aria-keyshortcuts', 'O');
+		await expect(open.locator('.ash-menu-keybinding')).toHaveText('O');
+		const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('o')]);
+		const chat = popup.locator('.ash-chat-window-editor:visible .ash-native-chat:visible');
+		await expect(chat).toHaveAttribute('data-thread-id', threadIdentity('Host B', 'same', 'local-agent-host'));
+		await popup.close();
+	});
+
 	test('Open in new window opens the clicked sidebar chat while Your library stays visible', async () => {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?multiHost&sessionMode=chat&sidebarGroups&projectPicker');
