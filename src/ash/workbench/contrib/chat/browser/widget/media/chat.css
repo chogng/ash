@@ -414,6 +414,10 @@
 	margin-top: 0;
 }
 
+.ash-chat-input-footer.ash-chat-input-footer-measuring {
+	inline-size: max-content;
+}
+
 .ash-chat-input-footer.ash-chat-input-footer-measuring > * {
 	flex-shrink: 0;
 }

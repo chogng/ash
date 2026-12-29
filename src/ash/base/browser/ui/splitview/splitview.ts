@@ -76,6 +76,8 @@ export interface ISplitViewOptions<TLayoutContext = undefined, TView extends IVi
 	readonly scrollbarVisibility?: ScrollbarVisibility;
 	/** Projects stored split weights onto the viewport without saving constrained sizes. */
 	readonly preserveSplitWeights?: boolean;
+	/** Process the latest pointer sample per frame when the host supports animation frames. */
+	readonly coalescePointerMoves?: boolean;
 	/** Optional Sash presentation shared by separators created for this view. */
 	readonly sashPresentation?: SashPresentation;
 	readonly styles?: ISplitViewStyles;
@@ -404,7 +406,7 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 				view.minimumSize,
 				view.maximumSize,
 			) : 0,
-			weight: resolved.size,
+			weight: resolved.weight ?? resolved.size,
 			preferredSize: view.preserveSize ? resolved.size : undefined,
 			visible: resolved.visible,
 			cachedVisibleSize: resolved.visible ? undefined : resolved.size,
@@ -734,7 +736,7 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 
 	private resolveSizing(
 		sizing: number | Sizing,
-	): { readonly size: number; readonly visible: boolean; } {
+	): { readonly size: number; readonly weight?: number; readonly visible: boolean; } {
 		if (typeof sizing === 'number') {
 			assertNonNegativeFinite(sizing, 'initial view size');
 			return { size: sizing, visible: true };
@@ -750,8 +752,9 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 			const target = this.item(sizing.index);
 			const size = target.size / 2;
 			target.size -= size;
+			// The saved weight can differ from the current pixel size after a resize.
 			target.weight /= 2;
-			return { size, visible: true };
+			return { size, weight: target.weight, visible: true };
 		}
 		if (sizing.type !== 'distribute') {
 			throw new TypeError('SplitView sizing has an unknown type');
@@ -972,6 +975,7 @@ export class SplitView<TLayoutContext = undefined, TView extends IView<TLayoutCo
 				: { getHorizontalSashTop: position, getHorizontalSashLeft: () => 0, getHorizontalSashWidth: () => this.orthogonalSize },
 			{ orientation: this.orientation === Orientation.HORIZONTAL ? Orientation.VERTICAL : Orientation.HORIZONTAL, presentation: this._sashPresentation },
 		);
+		sash.coalescePointerMoves = this.options.coalescePointerMoves === true && typeof this.el.ownerDocument.defaultView?.requestAnimationFrame === 'function';
 		sash.orthogonalStartSash = this._orthogonalStartSash;
 		sash.orthogonalEndSash = this._orthogonalEndSash;
 		const item = this.sashesByIndex.set(boundaryIndex, new SashItem(sash));

@@ -33,9 +33,13 @@ export const mountHomeEffect: HomeEffectMount = (root, connection) => {
 	return {
 		...scene,
 		layout(layout) {
-			if (ground) ground.hidden = !layout.visible || layout.reducedMotion;
-			if (unavailable || !layout.visible || layout.reducedMotion) {
-				if (bank) bank.hidden = true;
+			const hidden = !layout.visible || layout.reducedMotion;
+			if (ground && ground.hidden !== hidden) ground.hidden = hidden;
+			if (unavailable || hidden) {
+				if (bank && !bank.hidden) {
+					bank.hidden = true;
+					slot.classList.remove('ash-has-snow-bank');
+				}
 				scene.layout(layout);
 				return;
 			}
@@ -54,7 +58,10 @@ export const mountHomeEffect: HomeEffectMount = (root, connection) => {
 				bank = element;
 				root.append(bank);
 			}
-			if (bank.hidden) bank.hidden = false;
+			if (canvas || bank.hidden) {
+				bank.hidden = false;
+				slot.classList.add('ash-has-snow-bank');
+			}
 			const frame: SnowLayout = { ...layout, ...positionSnow(slot, card, bank, layout), bankCanvas: canvas, groundPort };
 			scene.layout(frame, canvas && groundPort ? [canvas, groundPort] : undefined);
 			groundPort = undefined;
@@ -65,6 +72,7 @@ export const mountHomeEffect: HomeEffectMount = (root, connection) => {
 			groundPort?.close();
 			ground?.remove();
 			bank?.remove();
+			slot.classList.remove('ash-has-snow-bank');
 			scene.dispose();
 		},
 	};

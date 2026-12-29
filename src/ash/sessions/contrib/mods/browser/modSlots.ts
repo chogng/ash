@@ -126,9 +126,11 @@ export class ModSlots extends Disposable {
 				else {
 					// Give space back to the editor on narrow screens, including individual split panes.
 					const anchor = slot === 'pane' ? pane : input;
+					if (slot === 'pane') store.add(toDisposable(() => pane.classList.remove('ash-has-mod-pane')));
 					const layout = () => {
 						const compact = anchor.clientWidth < (slot === 'pane' ? 840 : 560);
 						if (element.parentElement === (compact ? input.parentElement : anchor)) return;
+						if (slot === 'pane') pane.classList.toggle('ash-has-mod-pane', !compact);
 						if (compact) input.before(element);
 						else anchor.append(element);
 					};
@@ -148,6 +150,8 @@ export class ModSlots extends Disposable {
 			}
 			case 'underlay':
 				element.setAttribute('aria-hidden', 'true');
+				pane.classList.add('ash-has-mod-underlay');
+				store.add(toDisposable(() => pane.classList.remove('ash-has-mod-underlay')));
 				pane.append(element);
 				break;
 			case 'toast': {

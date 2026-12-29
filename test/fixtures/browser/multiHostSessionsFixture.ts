@@ -146,7 +146,8 @@ export function installMultiHostSessionsFixture(): {
 					if (!created && !original && !historical) throw new Error('A qualified identity reached a host');
 					calls.push({ host: name, method, sessionId, threadId });
 				};
-				const changedPaths = params.has('changesMenu') ? ['src/main.ts', 'test/app.test.ts', 'build/task.ts', 'dist/app.js'] : [];
+				const changedPaths = params.get('changesMenu') === 'long' ? Array.from({ length: 32 }, (_, index) => `src/file${index}.ts`)
+					: params.has('changesMenu') ? ['src/main.ts', 'test/app.test.ts', 'build/task.ts', 'dist/app.js'] : [];
 				const capture = {
 					sessionId: 'same', threadId: 'same', repositoryId: 'repo', turnId: 'turn', changeSetId: 'capture',
 					revision: 1, captureState: 'sealed', messageState: 'unconfigured', commitState: 'idle', committedPaths: [],

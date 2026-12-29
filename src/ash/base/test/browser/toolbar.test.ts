@@ -381,6 +381,36 @@ test('Fixed-width actions reuse the measured split and refresh hidden commands u
 	}
 });
 
+test('ToolBar measures inline actions without inserting a temporary More Actions button', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		let width = 100;
+		using toolbar = new ToolBar(dom.window.document.body, {
+			contextMenuProvider: new TestContextMenuProvider(),
+			responsiveBehavior: { enabled: true, getAvailableWidth: () => width },
+		});
+		dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 25 } as DOMRect);
+		toolbar.setActions(['one', 'two', 'three'].map(action), [], [action('last')]);
+		const observer = new dom.window.MutationObserver(() => { });
+		observer.observe(toolbar.element, { childList: true });
+		toolbar.relayout();
+		assert.equal(observer.takeRecords().length, 0);
+		width = 75;
+		toolbar.relayout();
+		assert.ok(observer.takeRecords().length > 0);
+		assert.deepEqual([...toolbar.element.children].map(item => (item as HTMLElement).dataset.actionId), ['one', 'ash.toolbar.moreActions', 'last']);
+		width = 100;
+		toolbar.relayout();
+		assert.equal(toolbar.getItemsLength(), 4);
+		observer.takeRecords();
+		toolbar.relayout();
+		assert.equal(observer.takeRecords().length, 0);
+		observer.disconnect();
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('ToolBar folds measured action widths into More Actions and restores their order and focus', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

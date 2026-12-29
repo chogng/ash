@@ -130,11 +130,18 @@ test('selector checks distinguish page roots and class substrings from component
 		'.ash-workbench.active:is(.focused, .busy):has(.open)',
 		'.ash-sessions-window:has([data-part="editor"] .ash-sessions-settings)',
 		'.ash-code-sessions-window:has(.open)',
+		'.ash-sessions-workbench-layout:has(.ash-session-activity-strip > .ash-menu-activity-bar:not([hidden])) ~ .ash-feedback-host',
+		'.ash-sessions-chat-slot:has(> .ash-mod-home-effect)',
+		'.ash-chat-input-part:has(.stanza-editor-completion.visible) .hint',
 	]) {
 		const source = `@media (min-width: 600px) {\n${selector} { color: red; }\n}`;
 		assert.equal(findRootAnchoredHas(source), source.lastIndexOf(':has('), selector);
 	}
-	for (const selector of ['.panel:has(.open)', 'body .panel:has(.open)', '.ash-workbench-shell:has(.open)', '.ash-workbench > .panel:has(.open)']) {
+	for (const selector of [
+		'.panel:has(.open)', 'body .panel:has(.open)', '.ash-workbench-shell:has(.open)',
+		'.ash-workbench > .panel:has(.open)', '.ash-sessions-workbench-layout > .panel:has(.open)',
+		'.ash-sessions-chat-slot > .panel:has(.open)', '.ash-chat-input-part .button:has(svg)',
+	]) {
 		assert.equal(findRootAnchoredHas(`${selector} { color: red; }`), undefined, selector);
 	}
 	for (const operator of ['*=', '^=', '$=']) {

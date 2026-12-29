@@ -118,7 +118,7 @@ export class ToolBar extends Disposable {
 		this._register(this.onDidChangeDropdownVisibility(visible => {
 			this.dropdownVisible = visible;
 			this.element.classList.toggle('ash-toolbar-menu-visible', visible);
-			if (!visible) this.layoutScheduler?.schedule();
+			if (!visible) this.scheduleRelayout();
 		}));
 		const ownerWindow = this.element.ownerDocument.defaultView;
 		if (options.responsiveBehavior?.enabled && ownerWindow) {
@@ -126,7 +126,7 @@ export class ToolBar extends Disposable {
 			this._register(observeResize([
 				options.responsiveBehavior.observedElement ?? container,
 				this.element,
-			], () => this.layoutScheduler?.schedule()));
+			], () => this.scheduleRelayout()));
 		}
 	}
 
@@ -202,6 +202,11 @@ export class ToolBar extends Disposable {
 		this.actionBar.setAriaLabel(label);
 	}
 
+	/** Coalesce changes to surrounding controls with the toolbar's own resize observer. */
+	scheduleRelayout(): void {
+		this.layoutScheduler?.schedule();
+	}
+
 	/** Re-measure external label changes and the current host width. */
 	relayout(): void {
 		const behavior = this.options.responsiveBehavior;
@@ -212,11 +217,26 @@ export class ToolBar extends Disposable {
 	private layout(behavior: IToolBarResponsiveBehaviorOptions, update = false): boolean {
 		const width = behavior.getAvailableWidth?.() ?? this.container.clientWidth;
 		if (width === 0 && behavior.observedElement?.clientWidth === 0) return false;
-		const win = this.element.ownerDocument.defaultView!;
 		const active = getActiveElement(this.element.ownerDocument);
 		const focused = this.renderedActions.find((_, i) => this.getItemElement(i)?.contains(active));
 		this.element.classList.add('ash-toolbar-responsive');
-		const all = [...this.primaryActions, this.moreActions, ...this.trailingActions];
+		// Inline controls normally fit. Mount More only when required to measure a
+		// reservation or an overflow, and keep it mounted if it already has focus.
+		const includeMore = this.hasOverflow() || this.menuActions.length > 0 || (behavior.minItems ?? 0) > 0;
+		let fit = this.measureFit(behavior, width, includeMore, update);
+		if (!includeMore && fit.moreIndex >= 0) fit = this.measureFit(behavior, width, true, false);
+		if (behavior.stableActionWidths && typeof behavior.allowOverflow !== 'function') this.fitted = fit;
+		this.showFitted(fit, false);
+		if (focused && !this.renderedActions.some(action => action.id === focused.id)) {
+			if (this.hasOverflow()) this.actionBar.setTabStop(this.moreActions.id);
+			this.actionBar.focus();
+		}
+		return true;
+	}
+
+	private measureFit(behavior: IToolBarResponsiveBehaviorOptions, width: number, includeMore: boolean, update: boolean): ToolbarFit {
+		const win = this.element.ownerDocument.defaultView!;
+		const all = [...this.primaryActions, ...(includeMore ? [this.moreActions] : []), ...this.trailingActions];
 		this.renderActions(all, update);
 		if (behavior.kind) {
 			for (let i = 0; i < this.primaryActions.length; i++) this.setMinimumWidth(i, undefined);
@@ -227,15 +247,9 @@ export class ToolBar extends Disposable {
 			const measured = this.getItemWidth(i);
 			return item.hidden || (measured === 0 && win.getComputedStyle(item).display === 'none') ? undefined : measured;
 		});
-		const fit = fitActions(this.primaryActions, widths, Math.max(0, width), gap,
+		if (!includeMore) widths.splice(this.primaryActions.length, 0, undefined);
+		return fitActions(this.primaryActions, widths, Math.max(0, width), gap,
 			this.menuActions.length > 0, this.morePosition(), behavior);
-		if (behavior.stableActionWidths && typeof behavior.allowOverflow !== 'function') this.fitted = fit;
-		this.showFitted(fit, false);
-		if (focused && !this.renderedActions.some(action => action.id === focused.id)) {
-			if (this.hasOverflow()) this.actionBar.setTabStop(this.moreActions.id);
-			this.actionBar.focus();
-		}
-		return true;
 	}
 
 	focus(index?: number): void { this.actionBar.focus(index); }
@@ -259,7 +273,6 @@ export class ToolBar extends Disposable {
 			this.showFitted(this.fitted, update);
 			return;
 		}
-		// Keep More mounted through measurement so a focused overflow button survives a refresh.
 		const behavior = this.options.responsiveBehavior;
 		if (behavior?.enabled && (primary.length || menu.length || trailing.length) && this.layout(behavior, update)) return;
 		const inline = [...primary];

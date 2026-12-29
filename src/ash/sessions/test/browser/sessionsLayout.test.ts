@@ -5656,6 +5656,37 @@ suite('sessions browser component', () => {
 		await expect.poll(top).toBe(start);
 	});
 
+	test('right-aligned notifications follow the visible session activity strip width', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const strip = page.locator('.ash-session-activity-strip');
+		const feedback = page.locator('.ash-feedback-host');
+		const center = page.locator('.ash-notifications-center');
+		await new QuickAccess(page).runCommand('notifications.showList');
+		await expect(center).toBeVisible();
+		await expect(strip).toBeHidden();
+		await expect(feedback).toHaveCSS('right', '12px');
+		await expect(center).toHaveCSS('right', '12px');
+
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.showSessionActivityBar', true));
+		await expect(strip).toBeVisible();
+		await expect(feedback).toHaveCSS('right', '46px');
+		// A wider toolbar must reserve its own width, including both inline margins.
+		await strip.evaluate(element => { element.style.width = '40px'; });
+		await expect(feedback).toHaveCSS('right', '56px');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.sessionActivityBar.fixedColumn', true));
+		await expect(page.locator('.ash-session-activity-column .ash-session-activity-strip')).toBeVisible();
+		await page.setViewportSize({ width: 400, height: 600 });
+		await expect(center).toHaveCSS('right', '56px');
+		await expect(center).toHaveCSS('left', '12px');
+
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.showSessionActivityBar', false));
+		await expect(feedback).toHaveCSS('right', '12px');
+		await expect(center).toHaveCSS('right', '12px');
+	});
+
 	test('the session activity bar settings on the Code page sync with the position menu before sending a message', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost');
@@ -8072,9 +8103,9 @@ suite('sessions browser component', () => {
 		await expect(editor.locator('.ash-session-changes-editor')).toBeVisible();
 	});
 
-	async function openChangesWithFiles(page: Page, actions = false) {
+	async function openChangesWithFiles(page: Page, options: { actions?: boolean; long?: boolean; } = {}) {
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto('/sessions.html?multiHost&changesMenu' + (actions ? '&changesActions' : ''));
+		await page.goto('/sessions.html?multiHost&changesMenu' + (options.long ? '=long' : '') + (options.actions ? '&changesActions' : ''));
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
@@ -8119,7 +8150,7 @@ suite('sessions browser component', () => {
 
 	test('Changes action bar opens the commit picker from the keyboard and recovers after cancellation', async () => {
 		const { page } = browserTests;
-		const { header, more } = await openChangesWithFiles(page, true);
+		const { header, more } = await openChangesWithFiles(page, { actions: true });
 		const bar = header.locator('.ash-changes-actions-bar');
 		const preview = bar.getByRole('button', { name: 'Preview commit…' });
 		await expect(preview).toBeVisible();
@@ -8153,6 +8184,25 @@ suite('sessions browser component', () => {
 			await expectActivityGlyph(toggleFiles.locator('.ash-icon-expand-files'), 20);
 			await expectCenteredIcon(toggleFiles);
 		});
+	});
+
+	test('Changes keeps its file list and scroll position across a side panel toggle', async () => {
+		const { page } = browserTests;
+		const { comparison, toggleFiles } = await openChangesWithFiles(page, { long: true });
+		await toggleFiles.click();
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
+		const viewport = await comparison.elementHandle();
+		await comparison.evaluate(element => { element.scrollTop = 144; });
+		const scrollTop = () => comparison.evaluate(element => element.scrollTop);
+		await expect.poll(scrollTop).toBe(144);
+		const toggle = page.getByRole('button', { name: 'Toggle Side Panel', exact: true });
+		await toggle.click();
+		await expect(comparison).toBeHidden();
+		await toggle.click();
+		await expect(comparison).toBeVisible();
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
+		expect(await comparison.evaluate((element, previous) => element === previous, viewport)).toBe(true);
+		await expect.poll(scrollTop).toBe(144);
 	});
 
 	test('Changes toolbar follows file folding and keeps keyboard focus on the next action', async () => {

@@ -564,6 +564,48 @@ test('Sessions sidebar publishes live widths but stores only the completed drag'
 	}
 });
 
+test('Sessions projects the editor split without persisting viewport or sidebar resizes', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using storage = new BrowserStorageService({ ownerWindow: dom.window.document.defaultView!, workspaceId: 'sessions', flushInterval: 0 });
+	const parts = createParts(dom.window.document, storage);
+	try {
+		const wide = new Dimension(1_600, 900);
+		let divider: HTMLElement | undefined;
+		parts.get('sessions')!.setBoundarySashes = sashes => { divider = sashes.right?.element; };
+		using layout = createLayout(dom.window.document.body, parts, { initialDimension: wide, storageService: storage });
+		layout.hidePart('auxiliarybar');
+		layout.showPart('editor');
+		layout.resizePart('editor', new Dimension(520, wide.height));
+		const editorWidth = () => layout.getPartSize('editor').width;
+		const savedWidth = () => storage.getNumber('sessions.layout.editor.width', StorageScope.PROFILE);
+		assert.equal(editorWidth(), 520);
+		assert.equal(savedWidth(), 520);
+		const writes: string[] = [];
+		using listener = storage.onDidChangeValue(event => {
+			if (event.key === 'sessions.layout.editor.width' || event.key === 'sessions.layout.sidePane.share') writes.push(event.key);
+		});
+
+		layout.layout(new Dimension(1_400, wide.height));
+		assert.ok(editorWidth() < 520);
+		layout.layout(wide);
+		layout.hidePart('sidebar');
+		assert.ok(editorWidth() > 520);
+		layout.showPart('sidebar');
+		assert.equal(editorWidth(), 520);
+		assert.deepEqual(writes, []);
+		layout.resizePart('editor', new Dimension(550, wide.height));
+		assert.equal(savedWidth(), 550);
+		assert.deepEqual(writes, ['sessions.layout.sidePane.share', 'sessions.layout.editor.width']);
+		assert.ok(divider);
+		divider.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+		assert.equal(editorWidth(), (wide.width - layout.getPartSize('sidebar').width) / 2);
+		assert.equal(savedWidth(), editorWidth());
+	} finally {
+		for (const part of parts.values()) part.dispose();
+		dom.window.close();
+	}
+});
+
 test('Sessions sidebar clamps at its minimum, snaps closed and restores from the window edge', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const parts = createParts(dom.window.document);
@@ -876,6 +918,31 @@ test('Document splits preserve the conversation minimum before docking navigatio
 		layout.layout(new Dimension(1440, 900));
 		assert.equal(layout.getPartSize('sidebar').width, 330);
 		assert.equal(layout.getPartSize('sessions').width, 400, 'Widening restores the preferred conversation width');
+	} finally {
+		for (const part of parts.values()) part.dispose();
+		dom.window.close();
+	}
+});
+
+test('a window resize publishes one set of sash bounds for a stable split', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const parts = createParts(dom.window.document);
+	try {
+		const initial = new Dimension(1_200, 800);
+		using layout = createLayout(dom.window.document.body, parts, { initialDimension: initial });
+		layout.layout(initial);
+		const sessions = parts.get('sessions') as TestSessionsPart;
+		const split = parts.get('sidebar')!.domNode.closest('.ash-split-view-pane')!.parentElement!;
+		const sash = split.querySelector<HTMLElement>(':scope > .ash-sash[aria-valuemax]')!;
+		const previous = Number(sash.getAttribute('aria-valuemax'));
+		const changes = new dom.window.MutationObserver(() => { });
+		changes.observe(sash, { attributeFilter: ['aria-valuemax'] });
+		sessions.layouts.length = 0;
+		layout.layout(new Dimension(1_300, 800));
+		assert.equal(Number(sash.getAttribute('aria-valuemax')), previous + 100);
+		assert.equal(changes.takeRecords().length, 1);
+		assert.deepEqual(sessions.layouts, [new Dimension(layout.getPartSize('sessions').width, 800 - WorkbenchWindowBarHeight)]);
+		changes.disconnect();
 	} finally {
 		for (const part of parts.values()) part.dispose();
 		dom.window.close();

@@ -1,7 +1,7 @@
 import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
 import { scheduleAtNextAnimationFrame, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
 import { Direction, SerializableGrid, Sizing, type ISerializedGrid, type ISerializedNode, type ISerializableView, type IView } from '../../../../base/browser/ui/grid/grid.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { ISessionGridRestoreState, SessionGridSnapshot, SessionGridNode } from './sessionGridState.js';
 
@@ -81,46 +81,64 @@ export class SessionGridLayout extends Disposable {
 				this.restorePending = true;
 			}
 		}
+		const changed = previous.length !== next.length || previous.some((item, index) => item !== next[index]);
 		this.changing = true;
 		try {
-			const changed = previous.length !== next.length || previous.some((item, index) => item !== next[index]);
 			const grid = this.grid.value;
 			if (grid?.hasMaximizedView() && (changed || !next.some(item => item.entry.id === active && grid.isViewMaximized(item)))) {
 				this.preserveFocus(() => grid.exitMaximizedView());
 			}
-			if (changed) {
-				this.preserveFocus(() => {
-					const reordered = previous.length === next.length && previous.every(item => next.includes(item));
-					const replacements = previous.filter(item => !next.includes(item));
-					const additions = next.filter(item => !previous.includes(item));
-					const bindings = new Map(previous.filter(item => next.includes(item)).map(item => [item.entry.id, item]));
-					for (const [index, item] of replacements.entries()) {
-						if (additions[index]) bindings.set(item.entry.id, additions[index]!);
-					}
-					const current = this.grid.value?.serialize() as SessionGridSnapshot | undefined;
-					const descriptor = !reordered && current ? bindLayout(current, bindings) : undefined;
-					this.replaceGrid(descriptor ?? horizontalLayout(next, this.dimension?.width ?? next.length));
-					const included = descriptor ? [...bindings.values()] : next;
-					let last = included.at(-1)!;
-					for (const item of next) {
-						if (included.includes(item)) continue;
-						this.grid.value!.addView(item, Sizing.Split, last, Direction.Right);
-						last = item;
-					}
-				});
-			}
+			if (changed) this.preserveFocus(() => this.updateGrid(next));
 			this.items = next;
 			this.element.classList.toggle('split', next.length > 1);
 			for (const item of next) {
 				item.element.classList.toggle('active', item.entry.id === active);
 				item.element.setAttribute('aria-current', item.entry.id === active ? 'true' : 'false');
 			}
-			if (this.dimension) this.grid.value!.layout(this.dimension.width, this.dimension.height);
 		} finally {
 			this.changing = false;
 		}
-		this.captureLayout();
+		if (changed || renames.size || !this.savedLayout) this.captureLayout();
 		this.scheduleRestore();
+	}
+
+	private updateGrid(next: readonly SessionGridItem[]): void {
+		const grid = this.grid.value;
+		if (!grid) {
+			this.replaceGrid(horizontalLayout(next, this.dimension?.width ?? next.length));
+			return;
+		}
+
+		const previous = new Set(this.items);
+		const requested = new Set(next);
+		const added = next.filter(item => !previous.has(item));
+		const order: SessionGridItem[] = [];
+		for (const item of this.items) {
+			if (requested.has(item)) {
+				order.push(item);
+				continue;
+			}
+			// A detached chat can inherit a nested split without disturbing its neighbors.
+			const replacement = added.shift();
+			if (replacement) {
+				grid.replaceView(item, replacement);
+				order.push(replacement);
+			} else {
+				grid.removeView(item);
+			}
+		}
+		for (const item of added) {
+			grid.addView(item, Sizing.Split, order.at(-1)!, Direction.Right);
+			order.push(item);
+		}
+		for (const [index, item] of next.entries()) {
+			const current = order[index]!;
+			if (item === current) continue;
+			const target = order.indexOf(item);
+			grid.swapViews(current, item);
+			order[target] = current;
+			order[index] = item;
+		}
 	}
 
 	neighbor(id: string, direction: Direction): string | undefined {
@@ -143,13 +161,14 @@ export class SessionGridLayout extends Disposable {
 		this.scheduleRestore();
 	}
 	layout(width: number, height: number): void {
-		if (this.persistLayout && this.savedLayout && (this.dimension?.width !== width || this.dimension?.height !== height)) this.restorePending = true;
+		if (this.dimension?.width === width && this.dimension.height === height) return;
 		this.dimension = { width, height };
 		this.changing = true;
 		try { this.grid.value!.layout(width, height); }
 		finally { this.changing = false; }
 		this.scheduleRestore();
-		this.captureLayout();
+		// Resizing the host doesn't change the user's split. Only seed a new layout here.
+		if (!this.savedLayout) this.captureLayout();
 	}
 
 	setVisible(visible: boolean): void {
@@ -161,10 +180,12 @@ export class SessionGridLayout extends Disposable {
 	private replaceGrid(descriptor: ISerializedGrid): void {
 		this.gridListener.clear();
 		this.grid.clear();
-		this.grid.value = SerializableGrid.deserialize(descriptor, { fromJSON: data => data as SessionGridItem });
-		this.element.append(this.grid.value.element);
-		this.gridListener.value = this.grid.value.onDidChange(() => this.captureLayout());
-		if (this.dimension) this.grid.value.layout(this.dimension.width, this.dimension.height);
+		// Keep the live panes and their proportions through constrained resizes.
+		const grid = this.grid.value = SerializableGrid.deserialize(descriptor, { fromJSON: data => data as SessionGridItem }, { preserveSplitWeights: true, coalescePointerMoves: true });
+		this.element.append(grid.element);
+		// SplitView updates its persistent weights on release, after the last drag preview.
+		this.gridListener.value = Event.any(grid.onDidSashChange, grid.onDidSashReset)(() => this.captureLayout());
+		if (this.dimension) grid.layout(this.dimension.width, this.dimension.height);
 	}
 
 	private preserveFocus(update: () => void): void {

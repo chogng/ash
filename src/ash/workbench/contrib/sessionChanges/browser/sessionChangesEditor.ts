@@ -85,6 +85,8 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private nextWorktreeRefresh = 0;
 	private readonly worktreeWatch = this._register(new MutableDisposable<DisposableStore>());
 	private readonly worktreeRefresh = this._register(new RunOnceScheduler(() => { void this.refreshWorktree(); }, 4_000));
+	// Hidden tabs can outlive their workspace. Retain the virtualized rows only across short panel toggles.
+	private readonly releaseHiddenComparison = this._register(new RunOnceScheduler(() => this.comparison?.clearInput(), 10_000));
 	private readonly scopeContext;
 	private readonly hasWorkspace;
 	private readonly hasActions;
@@ -316,7 +318,12 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			this.revision++;
 			this.scopeRequest.clear();
 			this.pending.clear();
-			this.clearComparison();
+			if (this.comparisonInput) {
+				this.hideComparison();
+				this.releaseHiddenComparison.schedule();
+			} else if (!this.releaseHiddenComparison.isScheduled()) {
+				this.clearComparison();
+			}
 			this.headerActions.clear();
 		}
 	}
@@ -544,7 +551,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 
 	public override layout(dimension: IDimension): void {
 		this.dimension = dimension;
-		this.comparison?.layout(dimension);
+		if (this.comparisonInput) this.comparison?.layout(dimension);
 	}
 
 	public override focus(): void {
@@ -553,11 +560,11 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	}
 
 	public override getControl(): DiffEditorWidget | undefined {
-		return this.comparison?.getControl();
+		return this.comparisonInput ? this.comparison?.getControl() : undefined;
 	}
 
 	public saveViewState(): unknown {
-		return this.comparison?.saveViewState() ?? this.viewState ?? null;
+		return (this.comparisonInput && this.comparison?.saveViewState()) ?? this.viewState ?? null;
 	}
 
 	public restoreViewState(state: unknown): void {
@@ -616,11 +623,17 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		return this.comparisonInput?.items.find(item => extUri.isEqual(item.original.resource, resource) || extUri.isEqual(item.modified.resource, resource) || extUri.isEqual(item.modified.resource, modified));
 	}
 
-	private clearComparison(): void {
+	private hideComparison(): void {
 		this.navigation.clear();
 		this.comparisonInput = undefined;
+		// Only the visible pane can clear its editor title context keys.
 		this.comparison?.setFileListAvailable(false);
 		this.comparison?.setVisible(false);
+	}
+
+	private clearComparison(): void {
+		this.releaseHiddenComparison.cancel();
+		this.hideComparison();
 		this.comparison?.clearInput();
 	}
 
@@ -662,7 +675,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}
 		const revision = ++this.revision;
 		this.headerActions.clear();
-		// The shared pane replaces the comparison model and restores this snapshot once it is ready.
+		// A suspended comparison already has its last visible scroll and collapse state.
 		this.viewState = this.saveViewState();
 		this.pending.clear();
 		if (!background) {
@@ -853,10 +866,13 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				this.comparison.setVisible(false);
 			}
 			const pane = this.comparison;
+			// Revalidate against the provider before exposing any retained rows or actions.
+			const resumed = this.releaseHiddenComparison.isScheduled() && pane.updateInput(comparison);
+			this.releaseHiddenComparison.cancel();
 			pane.setFileListAvailable(!!this.options.showFileList);
-			this.layout(this.dimension);
+			pane.layout(this.dimension);
 			this.navigation.clear();
-			await raceCancellationError(pane.setInput(comparison, controller.signal), controller.signal);
+			if (!resumed) await raceCancellationError(pane.setInput(comparison, controller.signal), controller.signal);
 			if (this.isDisposed || revision !== this.revision || controller.signal.aborted) {
 				return;
 			}

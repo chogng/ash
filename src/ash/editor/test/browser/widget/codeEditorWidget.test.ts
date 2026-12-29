@@ -1174,12 +1174,20 @@ test('PlaceholderTextContribution follows model emptiness and editor layout', ()
 		lineHeight: '20px',
 	});
 
+	const text = placeholder.firstChild;
+	assert.equal(text?.textContent, 'Ask Ash');
+	editor.layout({ width: 405, height: 80 });
+	editor.view.render(true, false);
+	assert.equal(placeholder.firstChild, text, 'A resize must keep the placeholder text node');
+	assert.equal(placeholder.style.width, `${editor.getLayoutInfo().contentWidth - editor.getLayoutInfo().verticalScrollbarWidth}px`);
 	model.reset('alpha');
 	editor.view.render(true, false);
 	assert.equal(dom.window.getComputedStyle(placeholder).display, 'none');
+	editor.updateOptions({ placeholder: 'Ask again' });
 	model.reset('');
 	editor.view.render(true, false);
 	assert.equal(dom.window.getComputedStyle(placeholder).display, 'block');
+	assert.equal(placeholder.textContent, 'Ask again');
 	dom.window.close();
 });
 

@@ -211,6 +211,59 @@ test('GridView adds and removes leaves by GridLocation', () => {
 	dom.window.close();
 });
 
+test('GridView replaces a hidden view in place with its visibility and saved size intact', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const first = new TestView(dom.window.document, 'first');
+		const previous = new TestView(dom.window.document, 'previous');
+		const next = new TestView(dom.window.document, 'next');
+		using grid = GridView.deserialize({
+			orientation: Orientation.HORIZONTAL, width: 600, height: 400,
+			root: {
+				type: 'branch', size: 400,
+				data: [{ type: 'leaf', data: first, size: 400 }, { type: 'leaf', data: previous, size: 200, visible: false }],
+			},
+		}, { fromJSON: data => data as TestView });
+		dom.window.document.body.append(grid.element);
+		grid.layout(600, 400);
+		const pane = first.element.parentElement;
+		assert.ok(previous.element.isConnected);
+		assert.throws(() => grid.replaceView([1], first), /same view twice/);
+		grid.replaceView([1], next);
+		assert.ok(pane?.isConnected && first.element.parentElement === pane);
+		assert.equal(previous.element.parentElement, null);
+		assert.equal(grid.hasView(previous), false);
+		assert.deepEqual(grid.getViewLocation(next), [1]);
+		assert.equal(grid.isViewVisible([1]), false);
+		assert.equal(grid.getViewCachedVisibleSize([1]), 200);
+		grid.setViewVisible([1], true);
+		assert.equal(next.layouts.at(-1)!.width, 200);
+	} finally { dom.window.close(); }
+});
+
+test('GridView splits the saved weight after resizing without taking space from other panes', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const sidebar = new TestView(dom.window.document, 'sidebar');
+		const first = new TestView(dom.window.document, 'first');
+		const second = new TestView(dom.window.document, 'second');
+		using grid = GridView.deserialize({
+			orientation: Orientation.HORIZONTAL, width: 400, height: 600,
+			root: {
+				type: 'branch', size: 600,
+				data: [{ type: 'leaf', data: sidebar, size: 100 }, { type: 'leaf', data: first, size: 300 }],
+			},
+		}, { fromJSON: data => data as TestView }, { preserveSplitWeights: true });
+		grid.layout(800, 600);
+		assert.equal(grid.getViewSize([1]).width, 600);
+		grid.addView(second, { type: 'split', index: 1 }, [2]);
+		const widths = () => [sidebar, first, second].map(view => view.layouts.at(-1)!.width);
+		assert.deepEqual(widths(), [200, 300, 300]);
+		grid.layout(400, 600);
+		assert.deepEqual(widths(), [100, 150, 150]);
+	} finally { dom.window.close(); }
+});
+
 test('GridView distributes only the insertion branch and lays out its final sizes once', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

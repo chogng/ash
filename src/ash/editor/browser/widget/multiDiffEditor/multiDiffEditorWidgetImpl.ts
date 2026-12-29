@@ -391,7 +391,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		for (const section of this.sections.values()) {
 			this.viewModel.saveItemViewState(section.item.id, section.saveViewState());
 		}
-		const scrollTop = this.scrollView.getLogicalScrollTop();
+		const scrollTop = this.scrollView.getScrollTopForViewState();
 		let index = 0;
 		while (index + 1 < this.layouts.length && this.layouts[index + 1]!.top <= scrollTop) index++;
 		const layout = this.layouts[index];
@@ -480,13 +480,19 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			throw new RangeError('Multi-diff editor layout size must be finite and non-negative');
 		}
 		const widthChanged = this.viewportWidth !== size.width;
+		const heightChanged = this.viewportHeight !== size.height;
+		// The host and ResizeObserver can report the same viewport in a single frame.
+		// Item, configuration and visibility changes refresh the projection separately.
+		if (!widthChanged && !heightChanged) return;
 		this.viewportWidth = size.width;
 		this.viewportHeight = size.height;
 		if (widthChanged) {
 			this.rowLayouts = new WeakMap();
 			this.measuredHeights.clear();
 		}
-		this.refreshLayout();
+		// Collapsed headers fill their container and have fixed heights. Changing the
+		// width alone cannot affect the visible range or the vertical scroll anchor.
+		if (heightChanged || !this.allCollapsed) this.refreshLayout();
 		if (this.viewportWidth > 0 && this.viewportHeight > 0 && this.navigationGeneration === 0) {
 			// A hidden pane has no useful scroll geometry; initialize only once its viewport exists.
 			this.initialNavigation = this.selectRelativeChange(1, false);
@@ -745,12 +751,13 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	}
 
 	/** Mount editors only around the viewport; file models remain owned by the caller. */
-	private project(viewportTop = this.scrollView.getLogicalScrollTop(), retainHeaders = false): void {
+	private project(viewportTop?: number, retainHeaders = false): void {
 		if (!this.visible) return;
 		if (this.projecting) {
 			this.scheduleLayoutRefresh();
 			return;
 		}
+		viewportTop ??= this.scrollView.getLogicalScrollTop();
 		// Editor layout and restoration can synchronously scroll; finish this mount pass before changing its range.
 		this.projecting = true;
 		try {

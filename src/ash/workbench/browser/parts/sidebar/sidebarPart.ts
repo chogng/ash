@@ -4,7 +4,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import type { IActivityHoverOptions } from '../compositeBarActions.js';
 import './media/sidebarpart.css';
 import { h } from '../../../../base/browser/dom.js';
-import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IBoundarySashes } from '../../../../base/browser/ui/sash/sash.js';
 import { IWorkbenchLayoutService, Position } from '../../../services/layout/browser/layoutService.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
@@ -115,10 +115,20 @@ export class SidebarPart extends PaneCompositePart {
 		sash.element.classList.add('ash-primary-sidebar-sash');
 		const previous = sash.coalescePointerMoves;
 		sash.coalescePointerMoves = true;
-		this.boundarySashPresentation.value = toDisposable(() => {
-			sash.coalescePointerMoves = previous;
-			sash.element.classList.remove('ash-primary-sidebar-sash');
-		});
+		// Report the drag on its owning split. Watching every pane's siblings would
+		// make edits inside unrelated panes invalidate their descendants.
+		const split = sash.element.parentElement;
+		const setDragging = (active: boolean) => split?.classList.toggle('ash-primary-sidebar-resizing', active);
+		setDragging(sash.element.classList.contains('ash-sash-active'));
+		this.boundarySashPresentation.value = combinedDisposable(
+			sash.onDidStart(event => setDragging(event.input === 'pointer')),
+			sash.onDidEnd(() => setDragging(false)),
+			toDisposable(() => {
+				setDragging(false);
+				sash.coalescePointerMoves = previous;
+				sash.element.classList.remove('ash-primary-sidebar-sash');
+			}),
+		);
 	}
 
 	public setActivityBarLocation(location: ActivityBarPosition): void {

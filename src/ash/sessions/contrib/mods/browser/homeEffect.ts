@@ -128,6 +128,7 @@ class MountedEffect extends Disposable {
 			this.root.remove();
 			throw error;
 		}
+		slot.classList.add('ash-has-home-effect');
 		const resize = () => this.update(this.dark, this.reduced);
 		this._register(addDisposableListener(doc, 'visibilitychange', resize));
 		this._register(addDisposableListener(win, 'resize', resize));
@@ -139,7 +140,10 @@ class MountedEffect extends Disposable {
 		this._register(toDisposable(() => {
 			this.release();
 			try { this.effect.dispose(); }
-			finally { this.root.remove(); }
+			finally {
+				this.root.remove();
+				slot.classList.remove('ash-has-home-effect');
+			}
 		}));
 	}
 

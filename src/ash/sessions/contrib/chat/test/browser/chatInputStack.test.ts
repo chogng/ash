@@ -33,9 +33,27 @@ suite('Sessions input stack browser layout', () => {
 		const emptyMic = await mic.boundingBox();
 		const emptyVoice = await voice.boundingBox();
 		expect(emptyMic!.x + emptyMic!.width).toBeLessThanOrEqual(emptyVoice!.x);
+		const changes = await form.evaluateHandle(element => {
+			let sends = 0;
+			const label = element.querySelector('.ash-chat-input-model-action .ash-chat-input-picker-label')!.firstChild!;
+			const observer = new MutationObserver(records => {
+				for (const record of records) {
+					for (const node of record.addedNodes) {
+						if (node instanceof HTMLElement && node.dataset.actionId === 'ash.chat.input.send') sends++;
+					}
+				}
+			});
+			observer.observe(element, { childList: true, subtree: true });
+			return () => {
+				observer.disconnect();
+				return { sends, retainedModelLabel: label.isConnected };
+			};
+		});
 		await page.keyboard.insertText('1');
 		await expect(editor).toBeFocused();
 		await expect(send).toHaveAccessibleName('Send');
+		expect(await changes.evaluate(read => read())).toEqual({ sends: 1, retainedModelLabel: true });
+		await changes.dispose();
 		await expect(send.locator('[data-ash-icon-id="arrow-up"]')).toBeVisible();
 		await expect(send).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(voice).toBeVisible();

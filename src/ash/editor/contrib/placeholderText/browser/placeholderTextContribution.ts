@@ -39,13 +39,16 @@ export class PlaceholderTextContribution extends Disposable implements IEditorCo
 			this.isEmpty = empty;
 			this.update();
 		}));
-		this._register(editor.onDidChangeConfiguration(() => this.update()));
+		this._register(editor.onDidChangeConfiguration(event => {
+			if (event.hasChanged(EditorOption.placeholder)) this.update();
+			else if (event.hasChanged(EditorOption.fontInfo) || event.hasChanged(EditorOption.padding)) this.updateLayout();
+		}));
 		this._register(editor.onDidLayoutChange(() => this.updateLayout()));
 	}
 
 	private update(): void {
-		const placeholder = this.editor.getOption(EditorOption.placeholder);
-		this.element.textContent = placeholder ?? '';
+		const placeholder = this.editor.getOption(EditorOption.placeholder) ?? '';
+		if (this.element.textContent !== placeholder) this.element.textContent = placeholder;
 		this.position = placeholder && this.isEmpty ? { preference: { left: 0, top: 0 } } : null;
 		this.updateLayout();
 	}

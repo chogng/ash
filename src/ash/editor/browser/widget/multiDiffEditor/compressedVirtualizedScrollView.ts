@@ -65,6 +65,12 @@ export class CompressedVirtualizedScrollView<TItem extends IDisposable & { reado
 		return this.logicalScrollTop(this.domNode.scrollTop);
 	}
 
+	public getScrollTopForViewState(): number {
+		// The editor host may already be hidden when it asks the pane to save.
+		// Native scrollTop then reads as zero until the next visible layout.
+		return this.domNode.closest('[hidden]') ? this.logicalScrollTop(this.scrollable.state.top) : this.getLogicalScrollTop();
+	}
+
 	private logicalScrollTop(physicalTop: number): number {
 		if (!this.isCompressed) return physicalTop;
 		const physicalMax = Math.max(0, this.physicalContentHeight - this.viewportHeight);

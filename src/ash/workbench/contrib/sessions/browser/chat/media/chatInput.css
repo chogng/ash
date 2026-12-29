@@ -42,9 +42,7 @@
 
 /* Keep the form anchored when a short suggestion list would only partly cover the welcome content. */
 .ash-sessions-chat-tip-slot[inert],
-.ash-chat-input-part:has(
-		.ash-chat-input-editor .stanza-editor-completion.visible
-	)
+.ash-chat-input-suggest-visible
 	:is(
 		.ash-sessions-chat-tip-slot,
 		.ash-sessions-native-chat-tip-slot,

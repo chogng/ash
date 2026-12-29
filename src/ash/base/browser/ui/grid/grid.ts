@@ -168,6 +168,10 @@ export class Grid<TView extends IView = IView> extends Disposable {
 		this.gridview.addView(view, size, location);
 	}
 
+	replaceView(view: TView, replacement: TView): void {
+		this.gridview.replaceView(this.getViewLocation(view), replacement);
+	}
+
 	removeView(view: TView, sizing?: Sizing): void {
 		const location = this.getViewLocation(view);
 		const index = location.at(-1)!;

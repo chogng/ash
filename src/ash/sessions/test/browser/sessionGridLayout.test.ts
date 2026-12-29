@@ -91,6 +91,37 @@ test('Sessions keeps a single Code pane mounted after returning from Chat', asyn
 	}
 });
 
+test('Sessions resizes a live pane without remounting the focused input or saving a new split', async () => {
+	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test', pretendToBeVisual: true });
+	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
+	const document = browser.window.document;
+	try {
+		const view = new TestView(document);
+		using layout = new SessionGridLayout(document.body, view);
+		layout.reconcile([{ id: 'draft', view }], 'draft');
+		layout.layout(1200, 800);
+		const pane = view.element.parentElement;
+		const input = view.element.querySelector('input')!;
+		input.focus();
+		assert.equal(document.activeElement, input);
+		let saves = 0;
+		using listener = layout.onDidChangeLayout(() => saves++);
+
+		layout.layout(800, 800);
+		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+		layout.layout(800, 600);
+		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+
+		assert.deepEqual(view.bounds, { width: 800, height: 600, top: 0, left: 0 });
+		assert.ok(pane?.isConnected && view.element.parentElement === pane);
+		assert.equal(document.activeElement, input);
+		assert.equal(saves, 0);
+	} finally {
+		getWindowById(1)?.disposables.dispose();
+		browser.window.close();
+	}
+});
+
 test('Sessions split insertion preserves an unrelated pane and retained input focus', async () => {
 	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
@@ -104,15 +135,62 @@ test('Sessions split insertion preserves an unrelated pane and retained input fo
 
 		layout.layout(1_200, 800);
 		const firstBounds = first.bounds;
+		const pane = first.element.parentElement;
 		first.element.querySelector('input')!.focus();
 		layout.reconcile([{ id: 'first', view: first }, { id: 'second', view: second }, { id: 'third', view: third }], 'first');
 
 		layout.layout(1_200, 800);
+		assert.ok(pane?.isConnected && first.element.parentElement === pane);
 		assert.deepEqual({ bounds: first.bounds, focused: document.activeElement }, { bounds: firstBounds, focused: first.element.querySelector('input') });
 		const beforeMaterialization = [first.bounds, second.bounds, third.bounds];
 		layout.reconcile([{ id: 'durable-first', view: first }, { id: 'second', view: second }, { id: 'third', view: third }], 'durable-first');
 
 		assert.deepEqual([first.bounds, second.bounds, third.bounds], beforeMaterialization);
+		layout.reconcile([{ id: 'durable-first', view: first }, { id: 'third', view: third }], 'durable-first');
+		assert.equal(first.element.parentElement, pane);
+		assert.equal(second.element.isConnected, false);
+		assert.equal(layout.neighbor('durable-first', Direction.Right), 'third');
+	} finally {
+		getWindowById(1)?.disposables.dispose();
+		browser.window.close();
+	}
+});
+
+test('Sessions previews a split during drag and saves the final proportions on release and reset', async () => {
+	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test', pretendToBeVisual: true });
+	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
+	const { document, MouseEvent } = browser.window;
+	try {
+		const left = new TestView(document);
+		const right = new TestView(document);
+		using layout = new SessionGridLayout(document.body, left);
+		layout.layout(1000, 600);
+		layout.reconcile([{ id: 'left', view: left }, { id: 'right', view: right }], 'left');
+		const saved: SessionGridSnapshot[] = [];
+		using listener = layout.onDidChangeLayout(snapshot => saved.push(snapshot));
+		const sash = layout.element.querySelector<HTMLElement>('.ash-sash-vertical')!;
+		assert.equal(left.bounds!.width, 500);
+		sash.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 500 }));
+		browser.window.dispatchEvent(new MouseEvent('pointermove', { clientX: 550 }));
+		browser.window.dispatchEvent(new MouseEvent('pointermove', { clientX: 600 }));
+		assert.equal(left.bounds!.width, 500);
+		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+		assert.equal(left.bounds!.width, 600);
+		assert.equal(saved.length, 0);
+		browser.window.dispatchEvent(new MouseEvent('pointermove', { clientX: 650 }));
+		browser.window.dispatchEvent(new MouseEvent('pointerup', { clientX: 650 }));
+		assert.equal(left.bounds!.width, 650);
+		assert.equal(saved.length, 1);
+		const restored = new TestView(document);
+		using reopened = new SessionGridLayout(document.body, restored, { layout: saved[0]! });
+		reopened.reconcile([{ id: 'left', view: restored }, { id: 'right', view: new TestView(document) }], 'left');
+		reopened.layout(800, 600);
+		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+		assert.equal(restored.bounds!.width, 520);
+		sash.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+		assert.equal(saved.length, 2);
+		assert.equal(left.bounds!.width, 500);
+		assert.equal(saved[1]!.root.data[0]!.size, saved[1]!.root.data[1]!.size);
 	} finally {
 		getWindowById(1)?.disposables.dispose();
 		browser.window.close();
@@ -195,10 +273,13 @@ test('Sessions rearrangement keeps live inputs and does not steal focus from ano
 
 		layout.layout(1_200, 800);
 		first.element.querySelector('input')!.value = 'Unsent text';
+		const pane = first.element.parentElement;
 		const sidebar = document.querySelector('button')!;
 		sidebar.focus();
 		layout.reconcile([{ id: 'second', view: second }, { id: 'first', view: first }], 'first');
 
+		assert.ok(pane?.isConnected && first.element.parentElement === pane);
+		assert.equal(layout.neighbor('first', Direction.Left), 'second');
 		assert.deepEqual({ focused: document.activeElement, input: first.element.querySelector('input')!.value }, { focused: sidebar, input: 'Unsent text' });
 		layout.reconcile([{ id: 'first', view: first }], 'first');
 
@@ -337,10 +418,13 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 		assert.deepEqual({ sizes: [first, second, third].map(view => ({ width: view.bounds!.width, height: view.bounds!.height })), focused: browser.window.document.activeElement === input, retained: third.element.querySelector('input') === input, text: input.value }, {
 			sizes: [{ width: 400, height: 600 }, { width: 800, height: 200 }, { width: 800, height: 400 }], focused: true, retained: true, text: 'Keep the live draft',
 		});
+		const retainedPane = third.element.parentElement;
 		layout.layout(600, 300);
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+		assert.deepEqual([first.bounds!.width, second.bounds!.height, third.bounds!.height], [200, 100, 200]);
 		layout.layout(1200, 600);
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+		assert.ok(retainedPane?.isConnected && third.element.parentElement === retainedPane);
 		assert.deepEqual([second.bounds!.height, third.bounds!.height], [200, 400]);
 
 		layout.reconcile([{ id: 'chat', view: new TestView(browser.window.document) }], 'chat', false);
@@ -353,6 +437,14 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 		const updated = JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!);
 		assert.deepEqual(storedIds(updated.layout), ['first', 'replacement', 'third']);
 		assert.equal(updated.layout.root.data[1].type, 'branch');
+		const retained = third.element.parentElement;
+		const replacement = new TestView(browser.window.document);
+		input.focus();
+		layout.reconcile([{ id: 'first', view: first }, { id: 'replacement', view: replacement }, { id: 'third', view: third }], 'third');
+		assert.ok(retained?.isConnected && third.element.parentElement === retained);
+		assert.equal(browser.window.document.activeElement, input);
+		assert.equal(second.element.isConnected, false);
+		assert.deepEqual(replacement.bounds, second.bounds);
 		storage.remove('sessions.gridState', StorageScope.WORKSPACE);
 		await storage.flush();
 		assert.deepEqual(JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!), updated);

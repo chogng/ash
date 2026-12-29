@@ -806,6 +806,37 @@ suite('MultiDiff editor reuse', () => {
 	});
 });
 
+test('MultiDiffEditorWidget skips viewport measurements for duplicate bounds and width-only changes to collapsed files', () => {
+	using resources = new DisposableStore();
+	const services = createCodeEditorServices(resources);
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	using domOwner = toDisposable(() => dom.window.close());
+	setIconResolver(dom.window.document, icon => getIconDefinition(icon));
+	const container = requiredElement<HTMLElement>(dom.window.document, 'main');
+	using item = new DocumentDiffItem({ id: 'first', label: 'first.bin', binary: true }, undefined);
+	using editor = services.createInstance(MultiDiffEditorWidget, {
+		container, model: resources.add(new MultiDiffEditorModel([item])),
+	});
+	let reads = 0;
+	Object.defineProperty(editor.domNode, 'scrollTop', {
+		get() { reads++; return 0; },
+		set() { },
+	});
+	editor.layout({ width: 480, height: 160 });
+	assert.ok(reads > 0);
+	reads = 0;
+	editor.layout({ width: 480, height: 160 });
+	assert.equal(reads, 0);
+	editor.layout({ width: 460, height: 160 });
+	assert.ok(reads > 0);
+	editor.collapseAll();
+	reads = 0;
+	editor.layout({ width: 420, height: 160 });
+	assert.equal(reads, 0);
+	editor.layout({ width: 420, height: 240 });
+	assert.ok(reads > 0);
+});
+
 test('MultiDiffEditorWidget presents ordered file sections with one outer viewport', async () => {
 	using resources = new DisposableStore();
 	const services = createCodeEditorServices(resources);

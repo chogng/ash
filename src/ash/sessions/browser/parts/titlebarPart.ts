@@ -72,7 +72,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 	public readonly setSidebarOverlay: (width: number | undefined) => void;
 	public readonly setWindowModeControlHidden: (hidden: boolean) => void;
-	private readonly relayoutActions: AnimationFrameScheduler;
 
 	/** Intrinsic left controls, their gaps and the sidebar-aligned outer insets. */
 	public get minimumSidebarWidth(): number { return this.sidebarMinimumWidth; }
@@ -277,13 +276,9 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		this._register(layoutActions.onDidChangeMenuItems(() => this.updateRightControlsVisibility()));
 		this.updateRightControlsVisibility();
 
-		this.relayoutActions = this._register(new AnimationFrameScheduler(ownerWindow, () => {
-			// An empty toolbar would mount and discard the overflow button on every resize.
-			if (!layoutActions.element.hidden) layoutActions.relayout();
-		}));
 		this._register(observeResize([main, right, this.sessionContent, this.editorRegion, this.sidePaneActions.element], () => {
 			this.editorRegionSpaceChanged.fire();
-			this.relayoutActions.schedule();
+			layoutActions.scheduleRelayout();
 		}, { box: 'border-box' }));
 	}
 
@@ -341,7 +336,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 		if ((hostedTabWidth ?? 0) !== this.hostedTabWidth) {
 			this.hostedTabWidth = hostedTabWidth ?? 0;
-			this.relayoutActions.schedule();
+			this.layoutActions.scheduleRelayout();
 		}
 	}
 

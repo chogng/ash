@@ -615,6 +615,7 @@
 		"--ash-multiline-min-height",
 		"--ash-new-artifact-preview-height",
 		"--ash-new-artifact-tint",
+		"--ash-notifications-activity-bar-width",
 		"--ash-notifications-top",
 		"--ash-palette-accent",
 		"--ash-palette-sidebar",

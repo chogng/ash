@@ -12,7 +12,7 @@ import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { environment } from '../../../../base/common/platform.js';
@@ -70,6 +70,7 @@ interface TitleRename {
 
 /** Presents the active conversation and its available title actions. */
 export class SessionsTitleBarWidget extends ActionViewItem {
+	private static readonly titleOwners = new WeakMap<HTMLElement, SessionsTitleBarWidget>();
 	private readonly element: HTMLElement;
 	private readonly titleButton: Button;
 	private readonly moreButton: Button;
@@ -103,7 +104,15 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		super(action, options);
 		const fixes = instantiation.createInstance(BlockedSessionsCIFixModel);
 		const blockedList = this._register(new MutableDisposable());
-		const element = this.element = h(layout.mainContainer.ownerDocument, 'div', { className: 'ash-sessions-titlebar-widget' });
+		const windowRoot = layout.mainContainer;
+		const element = this.element = h(windowRoot.ownerDocument, 'div', { className: 'ash-sessions-titlebar-widget' });
+		// ActionBar constructs a replacement before disposing its predecessor.
+		SessionsTitleBarWidget.titleOwners.set(windowRoot, this);
+		this._register(toDisposable(() => {
+			if (SessionsTitleBarWidget.titleOwners.get(windowRoot) !== this) return;
+			SessionsTitleBarWidget.titleOwners.delete(windowRoot);
+			windowRoot.classList.remove('has-session-title');
+		}));
 		const titleContainer = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-title' });
 		element.append(titleContainer);
 		const modeKey = AgentWindowModeContext.key;
@@ -324,7 +333,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			element.hidden = covered || (useDesktopCatalog && !entry) || (codeMode && !hasActions && count === 0);
 			const model = selection?.kind === 'session' && !entry ? selection.active.session : undefined;
 			const sessionTitle = entry ? entry.title : model?.title.read(reader);
-			element.classList.toggle('has-session-title', !element.hidden && showConversationTitle && !!sessionTitle?.trim());
+			// The separator spans the conversation, independently of the titlebar's other controls.
+			windowRoot.classList.toggle('has-session-title', !element.hidden && showConversationTitle && !!sessionTitle?.trim());
 			moreButton.hidden = !hasActions;
 			moreButton.enabled = !entry || canAct(entry);
 			conversationTitle.classList.toggle('editable', entry ? !!entry.rename && canAct(entry) : hasActions);

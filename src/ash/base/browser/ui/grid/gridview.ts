@@ -98,6 +98,8 @@ export interface IGridViewOptions {
 	readonly edgeSnapping?: boolean;
 	/** Preserve split weights across viewport constraints and serialize those weights. */
 	readonly preserveSplitWeights?: boolean;
+	/** Coalesce pointer moves for the sashes in each branch. */
+	readonly coalescePointerMoves?: boolean;
 }
 
 interface BoundarySashes {
@@ -665,6 +667,22 @@ export class GridView extends Disposable {
 		}
 	}
 
+	/** Replace the contents of a leaf without collapsing its branch or detaching siblings. */
+	replaceView(location: GridLocation, view: IView): void {
+		const leaf = this.leafAt(location);
+		if (leaf.view === view) return;
+		if (this.leaves.has(view)) throw new Error('GridView cannot contain the same view twice');
+		validateViewConstraints(view);
+		this.exitMaximizedView();
+		this.mutate(() => {
+			const { branch, index } = leaf.parent!;
+			const size = branch.splitView.getViewLayoutSize(index);
+			const replacement = this.createLeaf(view, size, leaf.visible);
+			this.releaseLeaf(leaf);
+			branch.splice(index, 1, [{ node: replacement, sizing: size }]);
+		});
+	}
+
 	removeView(location: GridLocation, sizing?: Extract<Sizing, { type: 'distribute' | 'auto'; }>): IView {
 		const distribute = sizing?.type === 'auto' ? 'auto' : sizing?.type === 'distribute';
 		this.exitMaximizedView();
@@ -683,11 +701,15 @@ export class GridView extends Disposable {
 			const target = Math.max(0, index - 1);
 			branch.splitView.resizeView(target, branch.splitView.getViewSize(target) + share);
 		}
+		this.releaseLeaf(leaf);
+		if (evenly && branch.children.length > 1) branch.splitView.distributeViewSizes();
+		this.collapse(branch);
+	}
+
+	private releaseLeaf(leaf: LeafNode): void {
 		this.leaves.delete(leaf.view);
 		this.nodes.deleteAndDispose(leaf);
 		leaf.element.remove();
-		if (evenly && branch.children.length > 1) branch.splitView.distributeViewSizes();
-		this.collapse(branch);
 	}
 
 	/** Resolve the destination after collapsing the source branch. Observers see only the final tree. */

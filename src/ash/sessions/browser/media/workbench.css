@@ -109,11 +109,7 @@ html[data-window-material]
 .ash-sessions-titlebar-frame:has(
 		.ash-sessions-titlebar-center-left:not([hidden])
 	)::before,
-.ash-sessions-titlebar-frame:has(
-		.ash-sessions-titlebar-widget.has-session-title
-	)
-	~ .ash-grid
-	.ash-workbench-sessions::after {
+.ash-sessions-window.has-session-title .ash-workbench-sessions::after {
 	position: absolute;
 	box-sizing: border-box;
 	inset: 0 0 auto var(--ash-sessions-sidebar-width, 0px);
@@ -138,9 +134,7 @@ html[data-window-material]
 	overflow: clip;
 }
 
-/* SplitView places sashes after its panes. Check siblings so changes inside a
-   conversation don't invalidate the whole split while the sash is idle. */
-.ash-split-view-pane:has(~ .ash-primary-sidebar-sash.ash-sash-active)
+.ash-primary-sidebar-resizing
 	:is(.ash-sessions-content-frame, .ash-catalog-column) {
 	will-change: transform;
 }

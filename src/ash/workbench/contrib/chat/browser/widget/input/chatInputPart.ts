@@ -409,6 +409,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	// Retaining this action keeps the open picker and its focused switch alive when the selection changes.
 	private readonly modelAction = new ChatInputAction('ash.chat.input.model', '', '', undefined, true, 'model', () => { });
 	private readonly modelPickerPresentationChanged = this._register(new Emitter<void>());
+	private updatingToolbarContext = false;
 	private readonly modelSelection = this._register(new ChatInputModelSelectionController());
 	// The toolbar owns the retained item; commands open it without synthesizing DOM events.
 	private modelPickerActionItem: ModelPickerActionItem | undefined;
@@ -619,6 +620,15 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.pickerResponsiveLayout = this._register(new ChatInputPickerResponsiveLayout(this.inputToolbar.element));
 		}
 		const editor = this.input.codeEditor;
+		const editorKeys = editor?.invokeWithinContext(accessor => accessor.getOptional(IContextKeyService));
+		if (editorKeys) {
+			// Keep suggestion visibility local to this input without observing every editor DOM change.
+			const updateSuggestions = () => this.element.classList.toggle('ash-chat-input-suggest-visible', !!editorKeys.getValue('suggestWidgetVisible'));
+			this._register(editorKeys.onDidChangeContext(event => {
+				if (event.keys.has('suggestWidgetVisible')) updateSuggestions();
+			}));
+			updateSuggestions();
+		}
 		const focus = editor ? { onDidFocus: editor.onDidFocusEditorText, onDidBlur: editor.onDidBlurEditorText }
 			: this._register(trackFocus(this.input.element));
 		const navigation = this._register(registerAndCreateHistoryNavigationContext(context.getContextKeyService(this.input.element), {
@@ -2157,6 +2167,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			canSelectAgent: this.state.canSelectAgent,
 		};
 		const agentPickerHidden = state.inputKind === 'command' || !hasChatAgentPicker(this.state, this.options.agentPicker);
+		const sameModelPresentation = state.models === this.toolbarState.models &&
+			state.canSelectModel === this.toolbarState.canSelectModel &&
+			sameModel(state.selectedModel, this.toolbarState.selectedModel) &&
+			state.selectedModelEntry === this.toolbarState.selectedModelEntry &&
+			state.selectedReasoningEffort === this.toolbarState.selectedReasoningEffort &&
+			state.selectedPreset === this.toolbarState.selectedPreset &&
+			state.isAutomaticModel === this.toolbarState.isAutomaticModel;
 		if (
 			agentPickerHidden === this.agentPickerHidden.get() &&
 			state.voiceAvailable === this.toolbarState.voiceAvailable &&
@@ -2168,13 +2185,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			state.hasInput === this.toolbarState.hasInput &&
 			state.canInterrupt === this.toolbarState.canInterrupt &&
 			state.inputKind === this.toolbarState.inputKind &&
-			state.models === this.toolbarState.models &&
-			state.canSelectModel === this.toolbarState.canSelectModel &&
-			sameModel(state.selectedModel, this.toolbarState.selectedModel) &&
-			state.selectedModelEntry === this.toolbarState.selectedModelEntry &&
-			state.selectedReasoningEffort === this.toolbarState.selectedReasoningEffort &&
-			state.selectedPreset === this.toolbarState.selectedPreset &&
-			state.isAutomaticModel === this.toolbarState.isAutomaticModel &&
+			sameModelPresentation &&
 			state.selectedAgent?.name === this.toolbarState.selectedAgent?.name &&
 			state.selectedAgent?.sourceId === this.toolbarState.selectedAgent?.sourceId &&
 			state.selectedTaskCommand === this.toolbarState.selectedTaskCommand &&
@@ -2186,14 +2197,21 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		else if (!state.voiceActive && this.toolbarState.voiceActive) announceStatus(localize('chat.voice.stopped', 'Voice chat stopped.'));
 		this.toolbarState = state;
 		this.updatePlaceholder();
-		this.executeContext.bufferChangeEvents(() => {
-			this.agentPickerHidden.set(agentPickerHidden);
-			this.queueContextKeys.hasText.set(state.hasInput && state.inputKind === 'message');
-			this.queueContextKeys.running.set(state.canInterrupt);
-			this.queueContextKeys.blocked.set(!state.canSubmit);
-			this.queueContextKeys.progress.set(this.state.inputBlocked === true);
-		});
-		this.renderToolbarActions();
+		// Menu listeners fire synchronously as the buffer drains. Render once with
+		// both the final context keys and the updated input actions.
+		this.updatingToolbarContext = true;
+		try {
+			this.executeContext.bufferChangeEvents(() => {
+				this.agentPickerHidden.set(agentPickerHidden);
+				this.queueContextKeys.hasText.set(state.hasInput && state.inputKind === 'message');
+				this.queueContextKeys.running.set(state.canInterrupt);
+				this.queueContextKeys.blocked.set(!state.canSubmit);
+				this.queueContextKeys.progress.set(this.state.inputBlocked === true);
+			});
+		} finally {
+			this.updatingToolbarContext = false;
+		}
+		this.renderToolbarActions(!sameModelPresentation);
 	}
 
 	public setPlaceholderPreview(placeholder: string | undefined): void {
@@ -2222,7 +2240,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				: this.dictationPlaceholder ?? this.placeholderPreview ?? this.draftPlaceholder);
 	}
 
-	private renderToolbarActions(): void {
+	private renderToolbarActions(updateModelPresentation = true): void {
+		if (this.updatingToolbarContext) return;
 		const hasWorkspaceAgentCatalog = this.state.agentChoices !== undefined;
 		const defaultAgentLabel = hasWorkspaceAgentCatalog ? localize('chat.agentPicker.agent', 'Agent') : localize('chat.agentPicker.default', 'Default Agent');
 		const taskModes = hasWorkspaceAgentCatalog ? agentTaskModes() : [];
@@ -2381,7 +2400,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		]);
 		this.inputToolbar?.setActions(this.inlineActionsToolbar ? inputActions : [...inputActions, ...trailingActions]);
 		if (inlineModelPicker) this.inputToolbar?.element.classList.toggle('empty', inputActions.length === 0);
-		this.modelPickerPresentationChanged.fire();
+		if (updateModelPresentation) this.modelPickerPresentationChanged.fire();
 		this.pickerResponsiveLayout?.scheduleLayout();
 	}
 

@@ -12,9 +12,7 @@
 
 /* Keep the input stationary when the snow is toggled. */
 @media (min-height: 560px) {
-	.ash-sessions-chat-slot:has(
-			> .ash-mod-home-effect > .ash-snow-bank:not([hidden])
-		)
+	.ash-sessions-chat-slot.ash-has-snow-bank
 		.ash-sessions-native-chat-welcome-heading {
 		position: relative;
 		inset-block-end: var(--ash-spacing-size160);

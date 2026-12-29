@@ -1,3 +1,4 @@
+import { addDisposableListener } from '../../../../../../base/browser/dom.js';
 import { observeMutations, observeResize } from '../../../../../../base/browser/observer.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
 import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
@@ -13,6 +14,9 @@ export interface IChatInputPickerResponsiveLayoutItem {
 export class ChatInputPickerResponsiveLayout extends Disposable {
 	private readonly relayout = this._register(new RunOnceScheduler(() => this.layout(), 0));
 	private readonly observers = this._register(new DisposableStore());
+	/** Intrinsic widths after compacting each preceding group. */
+	private readonly footerWidths: number[] = [];
+	private footerHeight = 0;
 	private footer: {
 		readonly element: HTMLElement;
 		readonly getGroups: () => readonly (readonly IChatInputPickerResponsiveLayoutItem[])[];
@@ -29,10 +33,15 @@ export class ChatInputPickerResponsiveLayout extends Disposable {
 		this.observers.clear();
 		this.observers.add(observeResize(element, () => this.scheduleLayout()));
 		// Labels and visibility can change while the footer retains the same width.
-		this.observers.add(observeMutations(element, () => this.scheduleLayout(), {
+		const invalidate = () => {
+			this.footerWidths.length = 0;
+			this.scheduleLayout();
+		};
+		if (element.ownerDocument.fonts) this.observers.add(addDisposableListener(element.ownerDocument.fonts, 'loadingdone', invalidate));
+		this.observers.add(observeMutations(element, invalidate, {
 			subtree: true, childList: true, characterData: true, attributeFilter: ['hidden'],
 		}));
-		this.scheduleLayout();
+		invalidate();
 	}
 
 	/** Action changes often rebuild both toolbars before the next layout. */
@@ -58,20 +67,37 @@ export class ChatInputPickerResponsiveLayout extends Disposable {
 	}
 
 	private layoutFooter({ element, getGroups }: NonNullable<ChatInputPickerResponsiveLayout['footer']>): void {
-		if (!element.isConnected || element.clientWidth === 0) return;
-		const groups = getGroups();
-		for (const group of groups) {
-			for (const item of group) item.setCompact(false);
+		if (!element.isConnected) return;
+		const width = element.clientWidth;
+		if (!width) return;
+		const height = element.clientHeight;
+		if (this.footerHeight !== height) {
+			this.footerHeight = height;
+			this.footerWidths.length = 0;
 		}
-		// Measure the pickers at their intrinsic widths so flex shrink cannot hide overflow.
-		element.classList.add('ash-chat-input-footer-measuring');
+		const groups = getGroups();
+		let measuring = false;
+		let compact = true;
 		try {
-			for (const group of groups) {
-				if (element.scrollWidth <= element.clientWidth) break;
-				for (const item of group) item.setCompact(true);
+			for (const [index, group] of groups.entries()) {
+				if (!group.length) continue;
+				// Measure a new threshold only when the previous group no longer fits.
+				// Subsequent resizes, even across that threshold, only toggle the labels.
+				if (compact && this.footerWidths[index] === undefined) {
+					if (!measuring) {
+						measuring = true;
+						element.classList.add('ash-chat-input-footer-measuring');
+						for (const remaining of groups.slice(index)) {
+							for (const item of remaining) item.setCompact(false);
+						}
+					}
+					this.footerWidths[index] = element.scrollWidth;
+				}
+				compact = compact && width < this.footerWidths[index]!;
+				for (const item of group) item.setCompact(compact);
 			}
 		} finally {
-			element.classList.remove('ash-chat-input-footer-measuring');
+			if (measuring) element.classList.remove('ash-chat-input-footer-measuring');
 		}
 	}
 }
