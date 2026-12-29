@@ -451,16 +451,14 @@
 
 	.ash-slide-notes {
 		grid-area: 2 / -2;
-		resize: vertical;
-		min-height: 56px;
-		max-height: 20vh;
 		margin: 0 var(--ash-spacing-size160) var(--ash-spacing-size120);
-		padding: var(--ash-spacing-size80);
-		font: inherit;
-		color: var(--ash-input-foreground);
-		background: var(--ash-input-background);
-		border: var(--ash-strokeThickness) solid var(--ash-input-border);
-		border-radius: var(--ash-cornerRadius-medium);
+		align-self: start;
+		--ash-multiline-min-height: 56px;
+	}
+
+	.ash-slide-notes > textarea {
+		resize: vertical;
+		max-height: 20vh;
 	}
 
 	.ash-slide-rulers {

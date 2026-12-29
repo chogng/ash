@@ -2343,7 +2343,7 @@ test('Slides inserts editable tables on the current page and preserves all ten s
 	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)).shapes, model.value.shapes);
 	model.undo();
 	assert.equal(flattenCanvasShapes(model.value.shapes).length, 12);
-	const notes = editor.domNode.querySelector<HTMLTextAreaElement>('.ash-slide-notes')!;
+	const notes = editor.domNode.querySelector<HTMLTextAreaElement>('.ash-slide-notes.ash-input-box-multiline > textarea')!;
 	notes.value = 'Show the connections';
 	notes.dispatchEvent(new browser.window.Event('input'));
 	const restored = parseCanvasDocument(serializeCanvasDocument(model.value)).shapes;

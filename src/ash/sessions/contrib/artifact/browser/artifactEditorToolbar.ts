@@ -112,6 +112,7 @@ export class ArtifactEditorToolbar extends Disposable {
 				getOverflowAction: (action, getAnchor) => isTitle(action) ? titleAction : responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action,
 			},
 			actionContext: workspace, iconOnly: true,
+			getActionClassName: action => isTitle(action) ? 'ash-artifact-title-menu' : undefined,
 			contextMenuProvider: {
 				showContextMenu: delegate => contextMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
 			},

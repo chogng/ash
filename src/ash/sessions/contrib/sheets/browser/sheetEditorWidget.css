@@ -803,7 +803,7 @@
 	aspect-ratio: 3 / 2;
 }
 
-.ash-sheet-cell.dynamic-input:not(.active, [aria-selected="true"]) {
+.ash-sheet-grid .ash-sheet-cell.dynamic-input-highlight {
 	background-color: color-mix(
 		in srgb,
 		var(--ash-sheet-accent) 7%,

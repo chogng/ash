@@ -36,6 +36,7 @@ class MoveToolbarItem extends ActionViewItem {
 		container.append(heading);
 		this.toolbar = this._register(new WorkbenchToolBar(container, this.contextMenus, {
 			ariaLabel: this.moves.label,
+			getActionClassName: action => action.id === 'sessions.layout.move.top' ? 'ash-side-pane-move-up' : undefined,
 			highlightToggledItems: true,
 			presentation: 'inherit-foreground',
 			hoverAnchorPosition: AnchorPosition.Above,

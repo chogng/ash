@@ -65,6 +65,11 @@ export interface IButtonWithDropdownOptions extends IButtonOptions {
 	readonly addPrimaryActionToDropdown?: boolean;
 }
 
+export function setButtonPressed(button: HTMLButtonElement, pressed: boolean | undefined): void {
+	button.classList.toggle('checked', pressed === true);
+	setAriaAttribute(button, 'pressed', pressed);
+}
+
 /** A semantic button with an explicit enabled state. */
 export class Button extends Disposable {
 	/** Stable native button for host placement and DOM associations, removed on disposal. */
@@ -245,8 +250,7 @@ export class Button extends Disposable {
 	get hidden(): boolean { return this.element.classList.contains('hidden'); }
 
 	set checked(value: boolean | undefined) {
-		this.root.toggleClassName('checked', value === true);
-		setAriaAttribute(this.element, 'pressed', value);
+		setButtonPressed(this.element, value);
 	}
 
 	get checked(): boolean { return this.element.classList.contains('checked'); }

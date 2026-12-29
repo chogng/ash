@@ -6,6 +6,7 @@ import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { ListInsertionPosition } from '../../../../base/browser/ui/list/list.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
@@ -60,7 +61,7 @@ export class SlidesView extends Disposable {
 	private readonly thumbnails;
 	private readonly notes;
 	private readonly rulers;
-	private readonly text: HTMLTextAreaElement;
+	private readonly text: InputBox<true>;
 	private readonly guides: SVGSVGElement;
 	private readonly strip: SlideThumbnailList;
 	private wide = false;
@@ -98,16 +99,19 @@ export class SlidesView extends Disposable {
 			wheel.stop();
 		}, { passive: false }));
 		const label = localize('sessions.artifacts.slides.notes', 'Speaker notes');
-		this.text = h(owner, 'textarea', { className: 'ash-slide-notes', attributes: { 'aria-label': label, placeholder: label } });
-		editor.domNode.append(this.text);
+		this.text = this._register(new InputBox<true>(editor.domNode, {
+			flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'field', ariaLabel: label, placeholder: label,
+		}));
+		this.text.element.classList.add('ash-slide-notes');
+		this.text.inputElement.spellcheck = true;
 		const { model } = editor.workingCopy;
 		let group = {};
-		this._register(addDisposableListener(this.text, 'blur', () => { group = {}; }));
-		this._register(addDisposableListener(this.text, 'input', () => updateNotes(this.text.value, group)));
+		this._register(this.text.onDidBlur(() => { group = {}; }));
+		this._register(addDisposableListener(this.text.inputElement, 'input', () => updateNotes(this.text.value, group)));
 		const sync = () => {
 			const value = pages.selectedFrame?.speakerNotes ?? '';
 			if (this.text.value !== value) { this.text.value = value; }
-			this.text.disabled = editor.workingCopy.isBusy;
+			this.text.enabled = !editor.workingCopy.isBusy;
 		};
 		this._register(model.onDidChange(sync));
 		this._register(editor.workingCopy.onDidChange(sync));
@@ -179,7 +183,7 @@ export class SlidesView extends Disposable {
 		classes.toggle('ash-slides-sidebar', sidebar);
 		classes.toggle('ash-slides-compact', singleSlide && !sidebar);
 		this.strip.setLayout(showGrid ? 'grid' : sidebar ? 'sidebar' : 'compact');
-		this.text.hidden = !singleSlide || !this.notes.get();
+		this.text.element.hidden = !singleSlide || !this.notes.get();
 		this.updateOverlays();
 	}
 
@@ -390,7 +394,8 @@ export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeySer
 				}, { ...options, iconOnly: false, indicator: 'visible', compactIndicator: true });
 			}
 			if (action instanceof MenuItemAction && (action.id === 'sessions.artifacts.slides.add' || action.id === artifactAssetsAction)) {
-				return new MenuEntryActionViewItem(action, { ...options, iconOnly: false });
+				const buttonClassName = action.id === artifactAssetsAction ? 'ash-slide-assets-action' : 'ash-slide-add-action';
+				return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonClassName });
 			}
 			return undefined;
 		},

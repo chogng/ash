@@ -1,7 +1,7 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { containingDialog } from '../../../../base/browser/ui/contextview/overlay.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
+import { Button, setButtonPressed } from '../../../../base/browser/ui/button/button.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -175,7 +175,7 @@ export async function pickAvatar(
 			const palette = collections[style].colors;
 			swatches.forEach((button, index) => {
 				button.setAttribute('aria-label', palette[index].label.value);
-				button.setAttribute('aria-pressed', String(index === preset?.color));
+				setButtonPressed(button, index === preset?.color);
 				button.style.backgroundColor = palette[index].background;
 			});
 		}

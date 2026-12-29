@@ -51,6 +51,8 @@ export interface ToolBarOptions {
 	readonly highlightToggledItems?: boolean;
 	readonly moreActionsPlacement?: MoreActionsPlacement;
 	readonly getSecondaryActionsPosition?: (primaryActions: readonly IAction[]) => number;
+	/** Presentation of a primary action slot, independent of its command identity. */
+	readonly getActionClassName?: (action: IAction) => string | undefined;
 	readonly getSeparatorClassName?: (nextAction: IAction) => string | undefined;
 	readonly hoverAnchorPosition?: AnchorPosition;
 }
@@ -74,7 +76,7 @@ export class ToolBar extends Disposable {
 	readonly element: HTMLDivElement;
 	protected readonly actionBar: ActionBar;
 	private readonly moreActions = new MoreActionsAction();
-	private readonly separatorClasses = new WeakMap<HTMLElement, string>();
+	private readonly slotClasses = new WeakMap<HTMLElement, string>();
 	private primaryActions: readonly IAction[] = [];
 	private menuActions: readonly IAction[] = [];
 	private secondaryActions: readonly IAction[] = [];
@@ -332,17 +334,20 @@ export class ToolBar extends Disposable {
 		if (update) this.actionBar.updateActions(actions);
 		else this.actionBar.setActions(actions);
 		this.element.classList.toggle('has-overflow', this.hasOverflow());
-		if (this.options.getSeparatorClassName) {
+		const { getActionClassName, getSeparatorClassName } = this.options;
+		if (getActionClassName || getSeparatorClassName) {
 			actions.forEach((action, i) => {
-				if (action.id !== Separator.ID) return;
 				const slot = this.getItemElement(i)!;
-				const previous = this.separatorClasses.get(slot);
-				if (previous) slot.classList.remove(previous);
+				const previous = this.slotClasses.get(slot);
 				const next = actions[i + 1];
-				const name = next && this.options.getSeparatorClassName?.(next);
+				const name = action.id === Separator.ID ? next && getSeparatorClassName?.(next) : getActionClassName?.(action);
+				if (name === previous) return;
+				if (previous) slot.classList.remove(previous);
 				if (name) {
 					slot.classList.add(name);
-					this.separatorClasses.set(slot, name);
+					this.slotClasses.set(slot, name);
+				} else {
+					this.slotClasses.delete(slot);
 				}
 			});
 		}

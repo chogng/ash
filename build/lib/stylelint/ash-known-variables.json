@@ -751,6 +751,7 @@
 		"--ash-tab-list-item-max-width",
 		"--ash-tab-list-item-min-width",
 		"--ash-tab-list-item-radius",
+		"--ash-tab-list-margin-end",
 		"--ash-tab-list-padding-start",
 		"--ash-tab-resting-background",
 		"--ash-tab-surface",

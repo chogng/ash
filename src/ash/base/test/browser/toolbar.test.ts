@@ -89,6 +89,31 @@ test('ToolBar preserves focusability across action replacement and reports its r
 	} finally { dom.window.close(); }
 });
 
+test('ToolBar updates presentation classes independently of action identity and separator placement', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const first = action('first');
+		const second = action('second');
+		let compact = true;
+		using toolbar = new ToolBar(dom.window.document.body, {
+			contextMenuProvider: new TestContextMenuProvider(),
+			getActionClassName: item => item === first && compact ? 'compact' : undefined,
+			getSeparatorClassName: next => next === second ? 'before-second' : undefined,
+		});
+		const separator = new Separator();
+		toolbar.setActions([first, separator, second]);
+		const slot = toolbar.getItemElement(0)!;
+		assert.ok(slot.classList.contains('compact'));
+		assert.ok(toolbar.getItemElement(1)!.classList.contains('before-second'));
+		compact = false;
+		toolbar.setActions([second, separator, first]);
+		assert.equal(toolbar.getItemElement(2), slot);
+		assert.equal(slot.dataset.actionId, first.id);
+		assert.ok(!slot.classList.contains('compact'));
+		assert.ok(!toolbar.getItemElement(1)!.classList.contains('before-second'));
+	} finally { dom.window.close(); }
+});
+
 test('ToolBar reports menu visibility once per presentation and drops removed item listeners', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

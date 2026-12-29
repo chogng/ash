@@ -209,9 +209,17 @@
 }
 /* Hide only the inactive glyph so the visible one keeps its own layout. */
 .ash-menu
-	.ash-button:not(.checked)
+	.ash-button
 	> :is(.ash-menu-leading-check, .ash-menu-trailing-check)
-	> :is(.ash-icon-check, .ash-icon-check-large),
+	> :is(.ash-icon-check, .ash-icon-check-large) {
+	display: none;
+}
+.ash-menu
+	.ash-button.checked
+	> :is(.ash-menu-leading-check, .ash-menu-trailing-check)
+	> :is(.ash-icon-check, .ash-icon-check-large) {
+	display: inline-flex;
+}
 .ash-menu
 	.ash-button.checked
 	> :is(.ash-menu-leading-check, .ash-menu-trailing-check)

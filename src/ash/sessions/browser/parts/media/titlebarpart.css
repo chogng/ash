@@ -100,7 +100,7 @@
 		padding-inline: var(--ash-spacing-size40);
 	}
 
-	[data-action-id="sessions.layout.move.top"] [data-ash-icon-id] {
+	.ash-side-pane-move-up .ash-icon {
 		transform: rotate(180deg);
 	}
 }

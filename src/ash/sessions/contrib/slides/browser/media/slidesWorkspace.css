@@ -25,13 +25,13 @@
 	min-width: 0;
 
 	@container (width < 530px) {
-		[data-action-id="sessions.artifacts.assets"] .ash-button-label {
+		.ash-slide-assets-action .ash-button-label {
 			display: none;
 		}
 	}
 
 	@container (width < 360px) {
-		[data-action-id="sessions.artifacts.slides.add"] .ash-button-label {
+		.ash-slide-add-action .ash-button-label {
 			display: none;
 		}
 	}

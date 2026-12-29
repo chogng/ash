@@ -50,7 +50,7 @@
 		outline: var(--ash-strokeThickness) solid var(--ash-border);
 	}
 
-	.ash-button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+	.ash-button:is(:hover, :focus-visible, .checked) {
 		color: var(--ash-foreground);
 		background: transparent;
 	}
@@ -59,7 +59,7 @@
 		outline-color: var(--ash-description-foreground);
 	}
 
-	.ash-button[aria-pressed="true"] .ash-slide-layout-preview {
+	.ash-button.checked .ash-slide-layout-preview {
 		outline: 2px solid var(--ash-focusBorder);
 		outline-offset: 1px;
 	}

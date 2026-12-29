@@ -675,7 +675,7 @@ export class SheetGrid extends Disposable {
 				if (cell.getAttribute('aria-selected') !== String(selected)) cell.setAttribute('aria-selected', String(selected));
 				cell.classList.toggle('in-range', selected && !active);
 				cell.classList.toggle('active', active);
-				cell.classList.toggle('dynamic-input', !!this.source.sheet.dynamic?.inputs[key]);
+				cell.classList.toggle('dynamic-input-highlight', !active && !selected && !!this.source.sheet.dynamic?.inputs[key]);
 				if (!locked && active && !editing && !this.selectedLine && top === bottom && left === right) {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();

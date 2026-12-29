@@ -12,6 +12,12 @@
 	display: none;
 }
 
+/* Measure the full row first, then let a long active label shrink beside the overflow button. */
+.ash-tab-list-menu > .ash-tab-list-bar:has(> .ash-tab[hidden]) {
+	box-sizing: border-box;
+	max-width: 100%;
+}
+
 .ash-tab-list-menu .ash-overflow-action {
 	flex: none;
 	align-self: center;
@@ -35,6 +41,7 @@
 
 .ash-tab-list-bar {
 	width: max-content;
+	margin-inline-end: var(--ash-tab-list-margin-end, 0);
 }
 
 /* The trailing whitespace remains a native drop target after the last tab. */

@@ -68,6 +68,12 @@ export class SlideTextToolbar extends Disposable {
 		const options: IFloatingToolbarOptions = {
 			ariaLabel: localize('sessions.artifacts.slides.textToolbar', 'Text formatting'),
 			compact: true, horizontalInset: 8, contextMenuProvider: provider,
+			getActionClassName: action => {
+				if (action instanceof TextStyleMenu) return 'ash-slide-text-style';
+				if (action.id === 'slides.text.align') return 'ash-slide-text-alignment';
+				if (action.id === 'slides.text.bullet' || action.id === 'slides.text.number') return 'ash-slide-text-list';
+				return undefined;
+			},
 			responsiveBehavior: { overflowsLast: action => action.id === 'slides.text.style' || action.id === 'slides.text.color' },
 			actionViewItemProvider: (action, options) => {
 				if (action.id === 'slides.text.color') return new TextColorItem(action, this.picker);

@@ -411,7 +411,9 @@ export class AvatarGallery extends Disposable {
 				}
 				if (item.dataset.column !== String(column)) item.dataset.column = String(column);
 				if (item.dataset.row !== String(row)) item.dataset.row = String(row);
-				if (item.ariaSelected !== String(selected === id)) item.ariaSelected = String(selected === id);
+				const isSelected = selected === id;
+				item.classList.toggle('selected', isSelected);
+				if (item.ariaSelected !== String(isSelected)) item.ariaSelected = String(isSelected);
 				// Compress spacing and soften depth-of-field gradually toward the feathered rim.
 				const d2 = distance * distance;
 				const spacing = this.step * (1.1 - d2 * 0.21);

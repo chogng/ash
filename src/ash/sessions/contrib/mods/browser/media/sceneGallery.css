@@ -131,7 +131,7 @@
 	}
 }
 
-.ash-scene-tile[aria-pressed="true"] .ash-scene-tile-label::after {
+.ash-scene-tile.checked .ash-scene-tile-label::after {
 	content: " ✓";
 }
 

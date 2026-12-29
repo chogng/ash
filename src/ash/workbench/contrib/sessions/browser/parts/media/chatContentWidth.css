@@ -77,7 +77,11 @@
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-chat-content-width-bar > span:not(.selected)::before {
+.ash-chat-content-width-bar > span.selected::before {
+	content: none;
+}
+
+.ash-chat-content-width-bar > span::before {
 	position: absolute;
 	inset-inline-start: 50%;
 	inset-block-start: calc(-1 * var(--ash-spacing-size100));

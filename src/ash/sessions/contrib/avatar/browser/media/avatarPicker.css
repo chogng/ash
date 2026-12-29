@@ -90,13 +90,13 @@
 	cursor: grabbing;
 }
 
-.ash-avatar-gallery .ash-avatar-art[aria-selected="true"],
-.ash-avatar-colors button[aria-pressed="true"] {
+.ash-avatar-gallery .ash-avatar-art.selected,
+.ash-avatar-colors button.checked {
 	outline: var(--ash-spacing-size20) solid var(--ash-foreground);
 	outline-offset: var(--ash-spacing-size20);
 }
 
-.ash-avatar-gallery .ash-avatar-art[aria-selected="true"] {
+.ash-avatar-gallery .ash-avatar-art.selected {
 	outline-color: var(
 		--ash-contrastBorder,
 		color-mix(in srgb, currentColor 76%, var(--ash-foreground))
@@ -107,7 +107,7 @@
 	outline: none;
 }
 
-.ash-avatar-gallery:focus-visible .ash-avatar-art[aria-selected="true"],
+.ash-avatar-gallery:focus-visible .ash-avatar-art.selected,
 .ash-avatar-colors button:focus-visible {
 	outline: var(--ash-spacing-size20) solid var(--ash-focusBorder);
 	outline-offset: var(--ash-spacing-size20);
@@ -173,6 +173,6 @@
 	min-block-size: var(--ash-spacing-size400);
 }
 
-.ash-sessions-avatar-choices .ash-button[aria-pressed="true"] {
+.ash-sessions-avatar-choices .ash-button.checked {
 	border-color: var(--ash-foreground);
 }

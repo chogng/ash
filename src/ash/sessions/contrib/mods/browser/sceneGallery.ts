@@ -2,6 +2,7 @@ import type { ThemeScope } from './themeRecipe.js';
 import { selectScene, type CoverageChoice, type SceneSelection, type ThemeChoice } from './themeCatalog.js';
 import { ComposerBand } from './composerBand.js';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { setButtonPressed } from '../../../../base/browser/ui/button/button.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -167,7 +168,7 @@ export class SceneGallery extends ComposerBand {
 			caption.textContent = label;
 			button.append(image, caption);
 			button.tabIndex = -1;
-			button.setAttribute('aria-pressed', String(current === item));
+			setButtonPressed(button, current === item);
 			if (virtual) button.style.gridColumnStart = String(column(item) + 1);
 			if (item === inherit) grid.prepend(button);
 			else grid.append(button);
@@ -262,7 +263,7 @@ export class SceneGallery extends ComposerBand {
 			renderWindow();
 			for (const [item, { button }] of buttons) {
 				if (virtual) button.style.gridColumnStart = String(column(item) + 1);
-				button.setAttribute('aria-pressed', String(item === current));
+				setButtonPressed(button, item === current);
 			}
 			return current;
 		};

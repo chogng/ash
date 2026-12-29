@@ -71,20 +71,12 @@
 	border: var(--ash-strokeThickness) solid transparent;
 	border-radius: inherit;
 	background: transparent;
-	color: inherit;
+	color: var(--ash-description-foreground);
 	font: inherit;
 	cursor: pointer;
 }
 
-.ash-segmented-control > .ash-segmented-control-option:not(.checked) {
-	color: var(--ash-description-foreground);
-}
-
-.ash-segmented-control
-	> .ash-segmented-control-option:not(.checked):hover:enabled {
-	color: inherit;
-}
-
+.ash-segmented-control > .ash-segmented-control-option:where(:hover:enabled),
 .ash-segmented-control > .ash-segmented-control-option.checked {
 	color: inherit;
 }
@@ -155,10 +147,6 @@
 .hc-black .ash-segmented-control > .ash-segmented-control-option,
 .hc-light .ash-segmented-control > .ash-segmented-control-option {
 	border-color: var(--ash-contrastBorder);
-}
-
-.hc-black .ash-segmented-control > .ash-segmented-control-option:not(.checked),
-.hc-light .ash-segmented-control > .ash-segmented-control-option:not(.checked) {
 	color: var(--ash-foreground);
 }
 
