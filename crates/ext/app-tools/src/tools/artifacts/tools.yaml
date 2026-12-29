@@ -51,5 +51,6 @@ tools:
     description: >-
       Edit objects in the open Slides, Design, Whiteboard or Motion artifact at its current revision.
       Add shapes with fresh UUIDs and reference their parents or existing objects by ID. A slide is a root frame.
+      In Slides use slideExit with action add, update or remove for a separate exit. To keep the entrance and delete only the exit, use slideExit with action remove and the object ID. clearMotion removes both.
       In Motion use scene on a root frame to set timing, caption, name or order. Use motion for object keyframes.
       Update only the requested fields. Re-read if the revision changed.

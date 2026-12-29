@@ -177,10 +177,17 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 	return paintShape(element, shape, images, backdrop);
 }
 
+export function canvasAnimationKeyframes(shape: CanvasShape) {
+	return shape.motion?.keyframes.map(frame => ({
+		offset: frame.offset, opacity: frame.opacity,
+		transform: `translate(${frame.x - shape.x}px, ${frame.y - shape.y}px) rotate(${frame.rotation}deg)`,
+	})) ?? [];
+}
+
 export function canvasAnimation(shape: CanvasShape, className: string, rules: string[]): string {
 	const motion = shape.motion;
 	if (!motion) return 'none';
-	const keyframes = motion.keyframes.map(frame => `  ${frame.offset * 100}% { transform: translate(${frame.x - shape.x}px, ${frame.y - shape.y}px) rotate(${frame.rotation}deg); opacity: ${frame.opacity}; }`);
+	const keyframes = canvasAnimationKeyframes(shape).map(frame => `  ${frame.offset * 100}% { transform: ${frame.transform}; opacity: ${frame.opacity}; }`);
 	rules.push(`@keyframes ${className}-motion {\n${keyframes.join('\n')}\n}`);
 	return `${className}-motion ${motion.duration}ms linear ${motion.loop ? 'infinite' : '1'} both`;
 }

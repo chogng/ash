@@ -3804,6 +3804,102 @@ test('Opening a slide link follows the same page after reordering the deck', asy
 	assert.equal(await open(generateUuid()), false);
 });
 
+test('Slides tool edits retain the editable direction and later exit until motion is explicitly cleared', async () => {
+	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { animationRows, changeDirection, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
+	const [row] = animationRows(slideSteps(createSlides()));
+	const { shape } = row;
+	assert.ok(shape.motion.out);
+	for (const motion of [shape.motion, changeDirection(shape, true, 3)]) {
+		const saved = serializeCanvasDocument(documentFromShapes([{ ...shape, motion }]));
+		const next = canvasEdits('slides', saved, [{ type: 'motion', id: shape.id, duration: 715 }]);
+		assert.deepEqual(next.shapes[0].motion, { ...motion, duration: 715 });
+		const cleared = canvasEdits('slides', serializeCanvasDocument(next), [{ type: 'clearMotion', id: shape.id }]);
+		assert.equal(cleared.shapes[0].motion, undefined);
+	}
+});
+
+test('Slides appends an exit only on request and keeps identical layers independent', async () => {
+	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { animationRows, changeDirection, presetMotion, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
+	const [{ shape }] = animationRows(slideSteps(createSlides()));
+	const primary = { ...presetMotion(shape, 'left', false), duration: 925 };
+	const original = { ...shape, motion: primary };
+	const other = { ...original, id: generateUuid() };
+	const content = serializeCanvasDocument(documentFromShapes([original, other]));
+	const add = { type: 'slideExit', action: 'add', id: other.id, effect: 'grow' } as const;
+	const update = { ...add, action: 'update', effect: 'pop', duration: 650 } as const;
+	assert.throws(() => canvasEdits('slides', content, [update]), /separate exit/);
+	assert.throws(() => canvasEdits('slides', content, [{ ...add, effect: null }]), /exit effect/);
+	const next = canvasEdits('slides', content, [add]);
+	assert.deepEqual(next.shapes[0].motion, primary);
+	assert.deepEqual(next.shapes[1].motion, {
+		...primary, out: { effect: 'grow', exit: true, step: 2, index: 0, after: false, duration: 380, delay: 0 },
+	});
+	assert.equal(animationRows(slideSteps(next.shapes)).length, 2);
+	const saved = serializeCanvasDocument(next);
+	assert.throws(() => canvasEdits('slides', saved, [add]), /no separate exit/);
+	assert.throws(() => canvasEdits('slides', saved, [{ ...update, step: 1 }]), /after the primary/);
+	const steps = slideSteps(canvasEdits('slides', saved, [update]).shapes);
+	assert.deepEqual(steps[1].shapes.map(item => item.motion.cue?.effect), ['left', 'left']);
+	assert.deepEqual(steps[2].exits?.map(item => [item.id, item.motion.cue?.effect, item.motion.duration]), [[other.id, 'pop', 650]]);
+	const exitOnly = serializeCanvasDocument(documentFromShapes([{ ...other, motion: changeDirection(other, true, 2) }]));
+	assert.throws(() => canvasEdits('slides', exitOnly, [add]), /no separate exit/);
+	assert.throws(() => canvasEdits('slides', exitOnly, [update]), /separate exit/);
+});
+
+test('Slides can edit the original exit while Type temporarily hides it', async () => {
+	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { animationRows, changeDirection, scheduleSlide, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
+	const [{ shape }] = animationRows(slideSteps(createSlides()));
+	const motion = changeDirection(shape, true, 3);
+	assert.ok(motion.out);
+	const content = serializeCanvasDocument(documentFromShapes([{ ...shape, motion }]));
+	const edit = { type: 'slideExit' as const, action: 'update' as const, id: shape.id, duration: 680, delay: 0, easing: 'default' as const };
+	const next = canvasEdits('slides', content, [edit]);
+	const reopened = parseCanvasDocument(serializeCanvasDocument(next));
+	const [{ shape: updated }] = animationRows(slideSteps(reopened.shapes));
+	const { easing: _easing, ...previous } = motion.out;
+	assert.deepEqual(updated.motion, { ...motion, out: { ...previous, duration: 680, delay: 0 } });
+	assert.equal(scheduleSlide(slideSteps(reopened.shapes)).length, 1);
+	const restored = changeDirection(updated, false, 3);
+	const events = scheduleSlide(slideSteps([{ ...updated, motion: restored }]));
+	assert.deepEqual(events.map(({ shape, click, offset }) => [shape.motion.cue?.effect, shape.motion.duration, click, offset]), [
+		['rise', 380, 1, 125], ['fade', 680, 2, 0],
+	]);
+	for (const kind of ['motion', 'design', 'whiteboard'] as const) {
+		assert.throws(() => canvasEdits(kind, content, [edit]), /separate exit/);
+	}
+	assert.throws(() => canvasEdits('slides', content, [{ ...edit, step: 1 }]), /after the primary/);
+	assert.throws(() => canvasEdits('slides', content, [{ ...edit, duration: 0 }]));
+	assert.throws(() => canvasEdits('slides', content, [{ type: 'clearMotion', id: shape.id }, edit]), /separate exit/);
+});
+
+test('Removing a separate Slides exit preserves the primary motion and every other layer', async () => {
+	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { animationRows, changeDirection, scheduleSlide, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
+	const [{ shape }] = animationRows(slideSteps(createSlides()));
+	const other = { ...shape, id: generateUuid() };
+	const remove = { type: 'slideExit', action: 'remove', id: shape.id } as const;
+	for (const motion of [shape.motion, changeDirection(shape, true, 3)]) {
+		const { out, ...primary } = motion;
+		assert.ok(out);
+		const content = serializeCanvasDocument(documentFromShapes([{ ...shape, motion }, other]));
+		const edited = canvasEdits('slides', content, [{ ...remove, effect: null, after: null }]);
+		const saved = serializeCanvasDocument(edited);
+		const [target, sibling] = parseCanvasDocument(saved).shapes;
+		assert.deepEqual(target.motion, primary);
+		assert.deepEqual(sibling, other);
+		const entrance = changeDirection({ ...target, motion: target.motion }, false, 3);
+		const schedule = scheduleSlide(slideSteps([{ ...target, motion: entrance }]));
+		assert.deepEqual(schedule.map(({ shape, click, offset }) => [shape.motion.cue?.effect, click, offset]), [['rise', 1, 125]]);
+		assert.throws(() => canvasEdits('slides', saved, [remove]), /separate exit/);
+		assert.throws(() => canvasEdits('slides', content, [{ ...remove, after: false }]), /omit the effect/);
+		assert.throws(() => canvasEdits('slides', content, [{ ...remove, duration: 100 }]), /omit the effect/);
+		assert.throws(() => canvasEdits('motion', content, [remove]), /separate exit/);
+	}
+});
+
 test('Slides documents autosave, export and reopen through the artifact catalog', async () => {
 	using fixture = new AutoSaveFixture();
 	using lifecycle = new class extends AbstractLifecycleService { }(StartupKind.NewWindow, new NullLoggerService(), fixture.storage);
@@ -5069,6 +5165,60 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 	group.assetIds.clear();
 	await assert.rejects(access.resolveImages(caller, new Set([image.id])), /unavailable/u);
 	verifyImage();
+});
+
+test('Bound Slides edits change only the targeted later exit and undo in one step', async () => {
+	using fixture = new AutoSaveFixture();
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
+	const { animationRows, scheduleSlide, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
+	const document = canvases.createArtifactDocument('slides', createSlides());
+	assert.equal(await document.flushAutoSave(), true);
+	const target = { sessionId: 'session-deck', threadId: 'thread-deck' };
+	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: document.resource, kind: 'slides', bindingId: 'deck' });
+	const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind: 'slides', origin: 'chat', bindingId: 'deck' } as const };
+	const tools = fixture.child.createInstance(ArtifactHost);
+	const signal = new AbortController().signal;
+	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { content: string; revision: string; };
+	const before = await read();
+	const [{ shape }] = animationRows(slideSteps(parseCanvasDocument(before.content).shapes));
+	assert.ok(shape.motion.out);
+	const edit = { type: 'slideExit' as const, action: 'update' as const, id: shape.id, effect: 'right' as const, duration: 600, easing: 'ease-out' as const, after: true };
+	const update = () => tools.execute(caller, { type: 'editBoundCanvas', revision: before.revision, edits: [edit] }, signal);
+	const saved = await update();
+	await assert.rejects(update(), /changed/);
+	const current = await read();
+	assert.equal(current.revision, saved.revision);
+	assert.equal(document.isDirty, false);
+	const steps = slideSteps(parseCanvasDocument(current.content).shapes);
+	const rows = animationRows(steps);
+	assert.equal(rows.length, 1);
+	assert.deepEqual(rows[0].shape.motion, {
+		...shape.motion, out: { ...shape.motion.out, effect: 'right', duration: 600, easing: 'ease-out', after: true },
+	});
+	assert.deepEqual(scheduleSlide(steps).map(({ shape, click, offset }) => [shape.motion.cue?.effect, click, offset]), [
+		['rise', 1, 125], ['right', 1, 780],
+	]);
+	const remove = (revision: string) => tools.execute(caller, {
+		type: 'editBoundCanvas', revision, edits: [{ type: 'slideExit', action: 'remove', id: shape.id }],
+	}, signal);
+	await assert.rejects(remove(before.revision), /changed/);
+	await remove(current.revision);
+	const removed = await read();
+	assert.equal(document.isDirty, false);
+	const remaining = scheduleSlide(slideSteps(parseCanvasDocument(removed.content).shapes));
+	assert.equal(remaining.length, 1);
+	const { out: _out, ...entrance } = shape.motion;
+	assert.deepEqual(remaining[0].shape.motion, entrance);
+	document.model.undo();
+	assert.equal((await read()).content, current.content);
+	document.model.redo();
+	assert.equal((await read()).content, removed.content);
+	document.model.undo();
+	document.model.undo();
+	assert.equal((await read()).content, before.content);
 });
 
 test('Bound Motion tools read a large film by scene and still detect edits outside the outline', async () => {

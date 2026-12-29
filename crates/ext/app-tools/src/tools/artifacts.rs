@@ -179,7 +179,7 @@ pub(super) fn add_instructions(result: &mut Value) -> Result<(), CoreError> {
         ArtifactKind::Data =>
             "Source rows are read-only, unfiltered literals. Use stable IDs and one-based columns. Dashboard controls and query filters intersect. Preserve other queries and widgets in setDashboard. Comparisons return percentages.",
         ArtifactKind::Slides =>
-            "Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. Use its frame ID as parent for slide content.",
+            "Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. Use its frame ID as parent for slide content. Use slideExit for a separate exit (motion.out), even when hidden by cue.exit. Use action add with an effect to append an exit to an entrance, update with only the requested fields to change it, or remove with just the object ID to delete only the exit and keep the entrance. clearMotion clears both animations. Times are in milliseconds. Exit effects rise, drop and grow mean sink, lift and shrink.",
         ArtifactKind::Motion =>
             "Scenes are root frames in film order. Use scene with the frame ID to edit name, duration (100–600000 ms), caption or one-based position. Duration stretches the existing source interval. Use object IDs to update child artwork and motion. Read a scene, group or layer by object_id for details. Keep other scenes intact. Legacy canvases without scenes play as a single composition.",
         ArtifactKind::Design | ArtifactKind::Whiteboard =>

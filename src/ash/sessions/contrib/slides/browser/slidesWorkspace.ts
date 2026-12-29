@@ -14,6 +14,7 @@ import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspac
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import type { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import { CanvasWorkspace, ArtifactWorkspaceCanEdit } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { presentSlideAnimations } from './slideAnimationPlayback.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
 import { isCanvasTextLink } from '../../canvasEditor/common/model/canvasText.js';
 import { SlideLayoutPicker } from './slideLayouts.js';
@@ -151,8 +152,10 @@ export class SlidesWorkspace extends CanvasWorkspace {
 
 	private bindPresentationMedia(videos: CanvasVideos, opener: IOpenerService): void {
 		const links = this._register(new DisposableStore());
-		this._register(this.pages.onDidRenderPreview(({ frame, scene }) => {
+		this._register(this.pages.onDidChangePresentation(visible => { if (!visible) links.clear(); }));
+		this._register(this.pages.onDidRenderPreview(({ frame, scene, backwards }) => {
 			links.clear();
+			if (frame.kind === 'frame') presentSlideAnimations(this.pages, scene, frame.children, backwards, links);
 			const items = new Map(flattenCanvasShapes([frame]).map(item => [item.id, item]));
 			for (const element of scene.querySelectorAll<SVGElement | HTMLElement>('[data-shape-id], [data-canvas-text-link]')) {
 				const item = items.get(element.dataset.shapeId!);

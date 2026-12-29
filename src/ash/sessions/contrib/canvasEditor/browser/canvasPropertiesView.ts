@@ -4,6 +4,7 @@ import { type DisposableStore, MutableDisposable, toDisposable } from '../../../
 import { autorunWithStore, observableFromEvent } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
 import { ICanvasEditorService } from './canvasEditorService.js';
@@ -22,6 +23,7 @@ export abstract class CanvasPropertiesViewPane extends ViewPane {
 		options: IViewPaneOptions,
 		@ICanvasEditorService private readonly editors: ICanvasEditorService,
 		@IContextKeyService contextKeys: IContextKeyService,
+		@IInstantiationService protected readonly instantiation: IInstantiationService,
 	) {
 		super(container, options);
 		this.contentElement.classList.add('ash-design-properties-view');
@@ -57,7 +59,10 @@ export abstract class CanvasPropertiesViewPane extends ViewPane {
 
 	protected getModeProperties(_editor: CanvasEditorWidget): ICanvasModeProperties | undefined { return undefined; }
 
-	protected getSectionHelp(_editor?: CanvasEditorWidget): string[] { return [canvasPropertiesHelp(), canvasSelectionHelp()]; }
+	protected getSectionHelp(editor?: CanvasEditorWidget): string[] {
+		const pageView = editor?.workingCopy.pageViewOptions;
+		return pageView ? [pageView.propertiesHelp()] : [canvasPropertiesHelp(), canvasSelectionHelp()];
+	}
 
 	public getPropertiesHelp(): string {
 		const editor = this.editors.activeEditor.get();

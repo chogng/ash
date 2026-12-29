@@ -830,6 +830,41 @@ fn artifact_asset_search_validates_inputs_and_preserves_image_parts() {
 }
 
 #[test]
+fn slides_can_target_the_later_exit_without_replacing_primary_motion() {
+    let edit = |exit| {
+        AppToolService::operation(&call(
+            "edit_bound_canvas",
+            json!({"revision": "a".repeat(64), "edits": [exit]}),
+        ))
+    };
+    let exit = json!({
+        "type":"slideExit","action":"update", "id":"title", "effect":"right", "duration":600,
+        "delay":0, "easing":"ease-in-out", "step":3, "after":false
+    });
+    let AppToolOperation::EditBoundCanvas { edits, .. } = edit(exit.clone()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(serde_json::to_value(&edits[0]).unwrap(), exit);
+    assert!(
+        edit(json!({"type":"slideExit","action":"update","id":"title","easing":"default"})).is_ok()
+    );
+    assert!(edit(json!({"type":"slideExit","action":"add","id":"title","effect":"fade"})).is_ok());
+    assert!(edit(json!({"type":"slideExit","action":"remove","id":"title"})).is_ok());
+    for invalid in [
+        json!({"type":"slideExit","id":"title","effect":"fade"}),
+        json!({"type":"slideExit","action":"remove"}),
+        json!({"type":"slideExit","action":"replace","id":"title","effect":"fade"}),
+        json!({"type":"slideExit","action":"update","id":"title","effect":"move"}),
+        json!({"type":"slideExit","action":"update","id":"title","effect":"scroll"}),
+        json!({"type":"slideExit","action":"update","id":"title","delay":-1}),
+        json!({"type":"slideExit","action":"update","id":"title","repeat":true}),
+        json!({"type":"slideExit","action":"update","id":"title","keyframes":[]}),
+    ] {
+        assert!(edit(invalid).is_err());
+    }
+}
+
+#[test]
 fn motion_scenes_use_the_existing_revision_checked_canvas_operation() {
     let read = |args| AppToolService::operation(&call("read_bound_artifact", args));
     assert!(read(json!({})).is_ok());

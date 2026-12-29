@@ -106,11 +106,15 @@ export function registerConversationNavigation(services: InstantiationService, l
 				title: chat.title.get() ?? session.title.get(),
 				updatedAt: chat.updatedAt.get()?.getTime(),
 			}))),
-		appendToActiveDraft: (text, media) => {
+		appendToActiveDraft: (text, media, context) => {
+			const append = () => {
+				content.appendToDraft(text, media);
+				if (context) content.addContext(context);
+				sessionsPart.focus();
+			};
 			// Opening the Chat entry replaces a side-by-side editor. A mounted composer already owns the draft.
 			if (layout.isPartVisible('sessions') && (isAgentSessionVisible() || isCompactChat())) {
-				content.appendToDraft(text, media);
-				sessionsPart.focus();
+				append();
 				return;
 			}
 			const draft = sessions.activeUntitledSession?.untitledSessionId;
@@ -118,8 +122,7 @@ export function registerConversationNavigation(services: InstantiationService, l
 			void host.showConversation().then(() => {
 				if (draft ? sessions.activeUntitledSession?.untitledSessionId !== draft :
 					active && (sessions.activeUntitledSession || active.session.sessionId !== sessions.active?.session.sessionId || active.threadId !== sessions.active.threadId)) return;
-				content.appendToDraft(text, media);
-				sessionsPart.focus();
+				append();
 			}).catch(error => notificationService.error(String(error)));
 		},
 		captureActiveDraft: () => isAgentSessionVisible() ? content.captureActiveDraft() : Promise.resolve(undefined),

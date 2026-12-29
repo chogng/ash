@@ -35,9 +35,7 @@ function createPropertiesPane(options: CanvasPropertiesPreset): CanvasProperties
 		}
 
 		protected override getSectionHelp(editor?: CanvasEditorWidget): string[] {
-			const pageView = editor?.workingCopy.pageViewOptions;
-			if (pageView) return [pageView.propertiesHelp()];
-			const help = super.getSectionHelp();
+			const help = super.getSectionHelp(editor);
 			if (options.preset === 'layout') help.push(canvasLayoutHelp());
 			return help;
 		}

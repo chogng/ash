@@ -2,7 +2,7 @@ import { isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { CanvasKind } from '../../common/canvasKinds.js';
-import { documentFromShapes, parseCanvasDocument, retimeScene, translateCanvasMotion, type CanvasAsset, type CanvasDocument, type CanvasMotion, type CanvasSceneTiming } from '../../common/model/canvasDocument.js';
+import { defaultCanvasTransitionDuration, documentFromShapes, parseCanvasDocument, retimeScene, translateCanvasMotion, type CanvasAsset, type CanvasDocument, type CanvasMotion, type CanvasSceneTiming } from '../../common/model/canvasDocument.js';
 import { resolveSceneCharts } from '../../common/model/canvasSceneChart.js';
 
 interface EditableShape {
@@ -103,7 +103,42 @@ export function canvasEdits(kind: CanvasKind, serialized: string, edits: readonl
 				if (duration === undefined || loop === undefined || keyframes === undefined) {
 					throw new Error(localize('sessions.artifacts.incompleteToolMotion', 'New motion needs a duration, repeat setting and keyframes.'));
 				}
-				shape.motion = { duration, loop, keyframes };
+				shape.motion = { ...shape.motion, duration, loop, keyframes };
+				break;
+			}
+			case 'slideExit': {
+				const shape = find(edit.id);
+				const motion = kind === 'slides' ? shape.motion : undefined;
+				let out = motion?.out;
+				if (edit.action === 'add') {
+					if (!motion?.cue || motion.cue.exit || motion.loop || out || !edit.effect) {
+						throw new Error(localize('sessions.artifacts.slideExitAdd', 'Choose an exit effect and a slide object with an entrance and no separate exit.'));
+					}
+					out = {
+						effect: edit.effect, exit: true, step: motion.cue.step + 1, index: 0, after: false,
+						duration: defaultCanvasTransitionDuration, delay: 0,
+					};
+				} else if (!motion?.cue || !out) {
+					throw new Error(localize('sessions.artifacts.slideExitRequired', 'Choose a slide object that already has a separate exit animation.'));
+				}
+				if (edit.action === 'remove') {
+					if ([edit.effect, edit.duration, edit.delay, edit.easing, edit.step, edit.after].some(value => value != null)) {
+						throw new Error(localize('sessions.artifacts.slideExitRemoveFields', 'To remove a separate exit, omit the effect and timing settings.'));
+					}
+					shape.motion = { ...motion, out: undefined };
+					break;
+				}
+				if (edit.step != null && edit.step !== out.step && edit.step <= motion.cue.step) {
+					throw new Error(localize('sessions.artifacts.slideExitStep', 'The exit must start after the primary animation.'));
+				}
+				shape.motion = {
+					...motion,
+					out: {
+						...out, effect: edit.effect ?? out.effect, duration: edit.duration ?? out.duration, delay: edit.delay ?? out.delay,
+						easing: edit.easing === 'default' ? undefined : edit.easing ?? out.easing,
+						step: edit.step ?? out.step, after: edit.after ?? out.after,
+					},
+				};
 				break;
 			}
 			case 'clearMotion':

@@ -1,18 +1,22 @@
+import { MarkdownString } from '../../../../base/common/htmlContent.js';
 import { Keybinding, type KeybindingChord, logicalKey, physicalKey } from '../../../../base/common/keybindings.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, type IAction2Options, type MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import type { ChatContextAttachment } from '../../../../workbench/services/chat/common/chatContextService.js';
 import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
-import { describeCanvasShape } from '../../canvasEditor/browser/canvasShapeDescription.js';
+import { canvasShapeLabel, describeCanvasShape } from '../../canvasEditor/browser/canvasShapeDescription.js';
+import { layerName } from '../../canvasEditor/browser/canvasLayersView.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { isInteractionUrl } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { slideShapes, type SlideShape } from './slideShapes.js';
 import { SlideObjectContext } from './slideObjectActions.js';
@@ -83,6 +87,17 @@ async function insertArtifact(workspace: SlidesWorkspace, accessor: ServicesAcce
 	}
 }
 
+function slideSelection(slideId: string, shapes: readonly CanvasShape[]): ChatContextAttachment {
+	const selection = shapes.map(shape => {
+		const label = layerName(shape).replace(/\s+/gu, ' ').trim() || canvasShapeLabel(shape);
+		return { id: shape.id, kind: shape.kind, label: label.replace(/^(.{64}).+$/u, '$1…') };
+	});
+	const name = selection.length === 1 ? selection[0].label : localize('sessions.artifacts.slides.selectedObjects', '{0} selected objects', selection.length);
+	const tooltip = new MarkdownString().appendText(selection.map(item => item.label).join('\n'));
+	const content = JSON.stringify({ slideId, selection });
+	return { id: generateUuid(), kind: 'slideSelection', iconPath: Lxicon.layers, name, tooltip, resolve: async () => ({ name, content }) };
+}
+
 async function askAsh(workspace: SlidesWorkspace, accessor: ServicesAccessor): Promise<void> {
 	const { context } = workspace.tools;
 	context.finishEditing();
@@ -92,13 +107,18 @@ async function askAsh(workspace: SlidesWorkspace, accessor: ServicesAccessor): P
 	const selected = flattenCanvasShapes(workingCopy.model.value.shapes).filter(item => selection.ids.has(item.id));
 	const objects = selected.length ? selected : frame ? [frame] : [];
 	const page = frame && localize('sessions.artifacts.pageNumber', 'Page {0}', pages.frames.indexOf(frame) + 1);
+	const document = workingCopy.artifactKind === 'slides' ? {
+		kind: workingCopy.artifactKind, documentId: workingCopy.model.value.documentId, resource: workingCopy.resource,
+		selection: frame && selected.length ? slideSelection(frame.id, selected) : undefined,
+	} : undefined;
 	const text = flattenCanvasShapes(objects).map((item, index) => {
 		if (item.kind === 'text') return item.text;
 		if (selection.ids.has(item.id) && (item.kind === 'rectangle' || item.kind === 'ellipse' || item.kind === 'path')) return describeCanvasShape(item, index);
 		return item.name;
-	}).filter(Boolean);
-	const draft = [workingCopy.name, page, ...text].filter(Boolean).join('\n');
-	await appendArtifactToChatDraft(accessor, draft + '\n', () => !workspace.isDisposed && workspace.tools.available && pages.selectedFrame === frame);
+	});
+	const draft = [workingCopy.name, page, ...text.filter(value => value !== document?.selection?.name)].filter(Boolean).join('\n');
+	await appendArtifactToChatDraft(accessor, draft + '\n', () => !workspace.isDisposed && workspace.tools.available && pages.selectedFrame === frame
+		&& selected.length === selection.ids.size && selected.every(item => selection.ids.has(item.id)), document);
 }
 
 interface SlideAction extends Pick<IAction2Options, 'id' | 'title' | 'icon' | 'toggled' | 'precondition'> {

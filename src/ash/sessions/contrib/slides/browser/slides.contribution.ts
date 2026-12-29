@@ -6,19 +6,28 @@ import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvas
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
 import { SlidesTools } from './slidesTools.js';
 import { SlidesWorkspace } from './slidesWorkspace.js';
 import './slidesActions.js';
 import './slidesViewActions.js';
 
+const slideTextPresets = [
+	{ label: localize('sessions.artifacts.slides.layoutTitle', 'Title'), fontSize: 84, fontWeight: 700 },
+	{ label: localize('sessions.design.preset.heading', 'Heading'), fontSize: 44, fontWeight: 700 },
+	{ label: localize('sessions.artifacts.slides.textBody', 'Body'), fontSize: 30, fontWeight: 400 },
+	{ label: localize('sessions.artifacts.slides.textCaption', 'Caption'), fontSize: 16, fontWeight: 400 },
+];
+
 registerCanvasDocumentOptions('slides', {
 	pageView: {
+		textPresets: slideTextPresets,
 		backgroundLabels: () => ({
 			color: localize('sessions.artifacts.slides.background', 'Slide background'),
 			value: localize('sessions.artifacts.slides.backgroundColor', 'Slide background color'),
 			opacity: localize('sessions.artifacts.slides.backgroundOpacity', 'Slide background opacity (%)'),
 		}),
-		propertiesHelp: () => localize('sessions.artifacts.slides.propertiesHelp', 'With no selection, Slide background changes the current slide. Select an object to edit its position, size, appearance and effects. Typography and Image crop appear for text and images. Use Tab to move between fields. Press Enter or Space on a section heading to expand or collapse it. Export saves the slides as SVG without speaker notes.'),
+		propertiesHelp: () => localize('sessions.artifacts.slides.propertiesHelp', 'With no selection, Slide background changes the current slide. Select a layer or canvas object to edit text, size, layout, appearance and effects. Use the arrow keys to navigate Layers or resize the list at its separator. In Animate, use Add animation to choose an effect, then set its trigger and timing. Type reverses the current effect. If the object already has a later exit, selecting Exit pauses it and selecting Entrance restores it. To add, edit or remove a separate exit, select the object and choose Ask Ash. For example, ask “Remove only the exit and keep the entrance.” Remove animation clears both effects. Use Alt+Up or Alt+Down to reorder animations. During presentation, click or press Right Arrow to advance a group and Left Arrow to go back. Use Tab to move between fields. Press Enter or Space on a section heading to expand or collapse it. Export saves the slides as SVG without speaker notes.'),
 	},
 	share: 'presentation',
 	suggestTitle: document => document.shapes.find(shape => shape.kind === 'frame' && shape.name?.trim())?.name,
@@ -35,11 +44,7 @@ registerCanvasEditorContribution(SlidesTools.ID, {
 	create: (context, services) => context.workingCopy.kind === 'slides' ? services.createInstance(SlidesTools, context) : undefined,
 });
 
-registerCanvasProperties({
-	kind: ArtifactWorkspaceId.Slides,
-	title: 'Slide properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.slides.properties' },
-	preset: 'basic',
-});
+registerCanvasProperties(SlidesPropertiesViewPane);
 
 registerCanvasWorkspace({
 	id: ArtifactWorkspaceId.Slides,

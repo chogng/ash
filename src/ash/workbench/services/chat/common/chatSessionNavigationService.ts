@@ -1,4 +1,4 @@
-import type { ChatDraftMedia } from './chatContextService.js';
+import type { ChatContextAttachment, ChatDraftMedia } from './chatContextService.js';
 import { canceled } from '../../../../base/common/errors.js';
 import type { IAppServerApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import { localize } from '../../../../nls.js';
@@ -43,7 +43,7 @@ export interface IChatSessionNavigationService {
 	/** Uses the renderer identities that the composer and transcript service share. */
 	getConversationsForReference?(options?: { readonly includeArchived?: boolean; }): readonly { readonly providerId: string; readonly providerLabel?: string; readonly sessionId: string; readonly threadId: string; readonly title: string; readonly updatedAt?: number; }[];
 	/** Appends a feature handoff without sending or replacing the existing draft and attachments. */
-	appendToActiveDraft(text: string, media?: ChatDraftMedia): void;
+	appendToActiveDraft(text: string, media?: ChatDraftMedia, context?: ChatContextAttachment): void;
 	getActiveConversation(): { readonly sessionId: string; readonly threadId: string; } | undefined;
 	captureActiveDraft(): Promise<{ readonly draft: NonNullable<IOpenAgentsWindowOptions['draft']>; clear(): void; } | undefined>;
 	/** A supplied provider must be resolved before any host-local Session ID is used. */

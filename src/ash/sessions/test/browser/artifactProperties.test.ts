@@ -10,6 +10,7 @@ import { CanvasPropertiesViewPane } from '../../contrib/canvasEditor/browser/can
 import { DesignPropertiesViewPane } from '../../contrib/design/browser/designPropertiesView.js';
 import { DocsPropertiesViewPane } from '../../contrib/docs/browser/docsPropertiesView.js';
 import { MotionPropertiesViewPane } from '../../contrib/motion/browser/motionPropertiesView.js';
+import { SlidesPropertiesViewPane } from '../../contrib/slides/browser/slidesPropertiesView.js';
 import { SheetPropertiesViewPane } from '../../contrib/sheets/browser/sheetPropertiesView.js';
 import '../../contrib/artifact/browser/artifact.contribution.js';
 import '../../contrib/canvasEditor/browser/canvasEditor.contribution.js';
@@ -17,7 +18,7 @@ import '../../contrib/canvasEditor/browser/canvasEditor.contribution.js';
 test('Each artifact contribution registers its own properties container and pane when loaded', async () => {
 	const contributions: Record<ArtifactPropertiesKind, { pane?: PropertiesViewPaneConstructor; preset?: 'basic' | 'layout'; load: () => Promise<unknown>; }> = {
 		design: { pane: DesignPropertiesViewPane, load: () => import('../../contrib/design/browser/design.contribution.js') },
-		slides: { preset: 'basic', load: () => import('../../contrib/slides/browser/slides.contribution.js') },
+		slides: { pane: SlidesPropertiesViewPane, load: () => import('../../contrib/slides/browser/slides.contribution.js') },
 		whiteboard: { preset: 'basic', load: () => import('../../contrib/whiteboard/browser/whiteboard.contribution.js') },
 		motion: { pane: MotionPropertiesViewPane, load: () => import('../../contrib/motion/browser/motion.contribution.js') },
 		brand: { preset: 'layout', load: () => import('../../contrib/brand/browser/brand.contribution.js') },

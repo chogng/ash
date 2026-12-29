@@ -12,6 +12,7 @@ export type CanvasShareLayout = 'pages' | 'presentation' | 'board' | 'motion';
 interface CanvasDocumentOptions {
 	/** A page workspace owns its tools and edits one frame at a time. */
 	readonly pageView?: {
+		readonly textPresets: readonly { readonly label: string; readonly fontSize: number; readonly fontWeight: number; }[];
 		backgroundLabels(): { color: string; value: string; opacity: string; };
 		propertiesHelp(): string;
 	};

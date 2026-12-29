@@ -1,5 +1,6 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import type { CanvasShape, CanvasShapeGeometry } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
+import { presetMotion } from '../../../contrib/slides/common/slideAnimation.js';
 import { exampleText } from './artifactExampleText.js';
 
 export function geometry(x: number, y: number, width: number, height: number, fill: string): CanvasShapeGeometry {
@@ -16,6 +17,8 @@ export function frame(x: number, width: number, height: number, fill: string, na
 
 export function createSlides(): readonly CanvasShape[] {
 	const launch = exampleText('exampleLaunch', 'Studio launch');
+	const schedule = exampleText('exampleSchedule', 'Launch schedule');
+	const title = text(84, 86, 1100, schedule, 70, '#191e33', 700);
 	return [
 		frame(0, 1280, 720, '#191e33', launch, [
 			text(84, 94, 1050, exampleText('examplePilot', 'Pilot'), 32, '#b8ec79', 600),
@@ -23,8 +26,11 @@ export function createSlides(): readonly CanvasShape[] {
 			text(84, 435, 990, exampleText('exampleSlidesTagline', 'A shared home for the studio’s work'), 42, '#cad0e6'),
 			{ ...geometry(84, 602, 300, 10, '#b8ec79'), kind: 'rectangle' },
 		]),
-		frame(1320, 1280, 720, '#eff1f8', exampleText('exampleSchedule', 'Launch schedule'), [
-			text(84, 86, 1100, exampleText('exampleSchedule', 'Launch schedule'), 70, '#191e33', 700),
+		frame(1320, 1280, 720, '#eff1f8', schedule, [
+			{ ...title, motion: {
+				...presetMotion(title, 'rise', false, { step: 1, index: 0, after: false, delay: 125 }),
+				out: { effect: 'fade', exit: true, step: 2, index: 0, after: false, duration: 890, delay: 275, easing: 'ease-in' },
+			} },
 			...[
 				exampleText('examplePilot', 'Pilot'),
 				exampleText('exampleFeedback', 'Review feedback'),

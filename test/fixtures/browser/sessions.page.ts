@@ -52,7 +52,7 @@ import { productLanguagePackCatalogs } from '../../../src/ash/workbench/services
 import { WorkbenchThemesRegistry } from '../../../src/ash/workbench/common/theme.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 import { installDebugClientFixture } from '../../../src/ash/workbench/contrib/debug/test/common/debugClientFixture.js';
-import type { SkillDescriptor } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
+import type { ArtifactCanvasEdit, SkillDescriptor } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import type { ThreadUpdateEnvelope } from '../../../src/ash/platform/agentHost/common/agent.js';
 import type { ServerNotification } from '../../../.build/protocol/typescript/index.js';
 
@@ -185,6 +185,7 @@ let refreshArtifactCatalog: () => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
 let searchArtifactAssets: (text: string, scope?: 'pinnedSlides' | 'docs', selection?: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedDraft: (kind: 'data' | 'sheet') => Promise<string>;
+let editSelectedSlideExit: (edit: Omit<Extract<ArtifactCanvasEdit, { type: 'slideExit' }>, 'id' | 'type'>) => Promise<string>;
 let chooseImportFile: (content: string | number[] | undefined, extension: 'csv' | 'xls' | 'xlsx' | 'xlsm' | 'mp4' | 'webm', expected: readonly string[]) => Promise<void>;
 let chooseExportFile: (extension: 'mp4' | 'gif' | 'png') => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
@@ -222,6 +223,38 @@ registerWorkbenchServiceContribution({
 			if (!assetGrant) return [];
 			const page = await search(service, { ...target, turnId: 'new', artifact: { type: 'create', kind: 'docs', assetGrant } }, '', 0, signal);
 			return page.items;
+		};
+		// The disconnected host has no model. Use the composer's real selection and the revision-checked artifact tool.
+		editSelectedSlideExit = async edit => {
+			const { IChatWidgetService } = await import('../../../src/ash/workbench/contrib/chat/browser/chat.js');
+			const { ISessionsManagementService } = await import('../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js');
+			const { ICanvasWorkingCopyService } = await import('../../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.js');
+			const { saveArtifactSessionBinding, removeArtifactSessionBindings } = await import('../../../src/ash/workbench/contrib/sessions/common/artifactSessionBinding.js');
+			const { IArtifactHost } = await import('../../../src/ash/sessions/services/artifact/common/artifactHost.js');
+			const widget = context.container.get(IChatWidgetService).lastFocusedWidget;
+			const composer = context.container.get(ISessionsManagementService).untitledSessions.find(value => value.untitledSessionId === widget?.untitledSessionId);
+			if (!widget || composer?.creationKind !== 'slides' || !composer.creationDocumentId) throw new Error('Expected the presentation draft');
+			const document = await context.container.get(ICanvasWorkingCopyService).resolveArtifactDocument(composer.creationDocumentId);
+			const draft = await widget.input.captureDraft();
+			const attachment = draft?.draft.contexts?.find(item => item.kind === 'slideSelection');
+			if (!document || !attachment) throw new Error('Missing the selected slide object');
+			const { selection } = JSON.parse(attachment.content);
+			if (selection.length !== 1) throw new Error('Expected one slide object');
+			const id = selection[0].id;
+			const storage = context.container.get(IStorageService);
+			const target = { sessionId: 'fixture-exit', threadId: 'slides' };
+			const caller = { ...target, turnId: 'exit', artifact: { type: 'bound', kind: 'slides', origin: 'chat', bindingId: 'deck' } as const };
+			const host = context.container.get(IArtifactHost);
+			const signal = new AbortController().signal;
+			await saveArtifactSessionBinding(storage, { ...target, resource: document.resource, kind: 'slides', bindingId: 'deck' });
+			try {
+				const read = await host.execute(caller, { type: 'readBoundArtifact' }, signal);
+				if (!read.revision) throw new Error('Missing the presentation revision');
+				await host.execute(caller, { type: 'editBoundCanvas', revision: read.revision, edits: [{ ...edit, type: 'slideExit', id }] }, signal);
+				return id;
+			} finally {
+				removeArtifactSessionBindings(storage, target.sessionId);
+			}
 		};
 		readSavedDraft = async kind => {
 			const service = context.container.get(IArtifactDraftService);
@@ -1277,6 +1310,7 @@ declare global {
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
 			searchArtifactAssets: typeof searchArtifactAssets;
 			readSavedDraft: typeof readSavedDraft;
+			editSelectedSlideExit: typeof editSelectedSlideExit;
 			chooseExportFile: typeof chooseExportFile;
 			chooseExportedVideo(): Promise<void>;
 			chooseMotionVideo(bytes: number[]): Promise<void>;
@@ -1336,6 +1370,7 @@ window.ashSessionsIntegration = {
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
 	searchArtifactAssets: (text, scope, selection) => searchArtifactAssets(text, scope, selection),
 	readSavedDraft: kind => readSavedDraft(kind),
+	editSelectedSlideExit: edit => editSelectedSlideExit(edit),
 	chooseExportFile: extension => chooseExportFile(extension),
 	chooseExportedVideo: () => chooseImportFile(undefined, 'mp4', ['mp4', 'webm']),
 	chooseMotionVideo: bytes => chooseImportFile(bytes, 'webm', ['mp4', 'webm']),

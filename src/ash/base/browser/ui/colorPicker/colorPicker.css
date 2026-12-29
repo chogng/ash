@@ -276,6 +276,24 @@
 	min-height: var(--ash-spacing-size320);
 }
 
+.ash-color-picker-input.compact {
+	box-sizing: border-box;
+	min-height: var(--ash-spacing-size280);
+
+	> .ash-color-picker-input-swatch {
+		width: var(--ash-spacing-size280);
+		min-width: var(--ash-spacing-size280);
+		min-height: 0;
+	}
+
+	.ash-color-picker-input-fields,
+	.ash-color-picker-input-content,
+	.ash-color-picker-input-value,
+	.ash-color-picker-input-alpha {
+		min-height: 0;
+	}
+}
+
 .ash-color-picker-input-fields[hidden],
 .ash-color-picker-input-content[hidden] {
 	display: none;

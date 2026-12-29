@@ -1,13 +1,18 @@
 import './canvasViews.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { autorunWithStore } from '../../../../base/common/observable.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorunWithStore, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { ICanvasEditorService } from './canvasEditorService.js';
+import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
 interface CanvasLayer { readonly element: CanvasShape; readonly children?: readonly CanvasLayer[]; }
 
@@ -16,7 +21,7 @@ function shapeLabel(shape: CanvasShape): string {
 	return shape.scrollPosition === 'fixed' ? localize('sessions.design.interactions.fixedLayer', '{0} (Fixed)', label) : shape.scrollPosition === 'sticky' ? localize('sessions.design.interactions.stickyLayer', '{0} (Sticky)', label) : label;
 }
 
-function layerName(shape: CanvasShape): string {
+export function layerName(shape: CanvasShape): string {
 	if (shape.kind === 'frame' && (shape.component || shape.instance)) {
 		const role = shape.instance ? localize('sessions.design.instance', 'Instance') : shape.component?.kind === 'set' ? localize('sessions.design.componentSet', 'Component set') : localize('sessions.design.mainComponent', 'Main component');
 		return shape.name ? localize('sessions.design.componentLayer', '{0}: {1}', role, shape.name) : role;
@@ -33,23 +38,28 @@ function layerName(shape: CanvasShape): string {
 	}
 }
 
-/** Paint-order navigation selects the same top-level objects as the canvas. */
-export class CanvasLayersViewPane extends ViewPane {
+const layerIcons = {
+	text: Lxicon.text, image: Lxicon.image, group: Lxicon.layers, frame: Lxicon.frame,
+	rectangle: Lxicon.square, ellipse: Lxicon.circle, path: Lxicon.shape,
+};
+
+/** The sidebar and page inspector share paint order, selection and editing shortcuts. */
+export class CanvasLayersWidget extends Disposable {
 	private readonly tree: WorkbenchObjectTree<CanvasShape>;
 
 	constructor(
 		container: HTMLElement,
-		options: IViewPaneOptions,
-		@ICanvasEditorService editors: ICanvasEditorService,
+		editorSource: IObservable<CanvasEditorWidget | undefined>,
+		compact: boolean,
 		@IConfigurationService configuration: IConfigurationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 	) {
-		super(container, options);
-		this.contentElement.classList.add('ash-design-layers');
+		super();
+		container.classList.add('ash-design-layers');
 		const empty = h(container.ownerDocument, 'p', { className: 'ash-design-panel-message' });
 		empty.textContent = localize('sessions.design.layersEmpty', 'Draw an object to add a layer.');
 		const treeContainer = h(container.ownerDocument, 'div', { className: 'ash-design-layers-tree' });
-		this.contentElement.append(empty, treeContainer);
+		container.append(empty, treeContainer);
 		this._register(contextKeys.createScoped(treeContainer)).createKey('sessionsDesignLayersFocused', true);
 		this.tree = this._register(new WorkbenchObjectTree(treeContainer, {
 			configurationService: configuration,
@@ -57,21 +67,30 @@ export class CanvasLayersViewPane extends ViewPane {
 			multipleSelectionSupport: true,
 			modelOptions: { identityProvider: { getId: shape => shape.id } },
 			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: shapeLabel },
-			renderElement: shape => h(container.ownerDocument, 'span', { className: 'ash-design-layer-label' }, shapeLabel(shape)),
+			...(compact ? { getHeight: () => 28, indent: 18, indentGuides: 'none' as const, expandOnlyOnTwistieClick: true, selectionPresentation: 'subtle' as const } : {}),
+			renderElement: shape => {
+				const label = h(container.ownerDocument, 'span', { className: 'ash-design-layer-label' }, shapeLabel(shape));
+				if (!compact) return label;
+				const row = h(container.ownerDocument, 'span', { className: 'ash-design-layer-item' });
+				appendIcon(layerIcons[shape.kind], row);
+				row.append(label);
+				return row;
+			},
 		}));
 		this._register(addDisposableListener(treeContainer, 'keydown', event => {
-			const editor = editors.activeEditor.get();
+			const editor = editorSource.get();
 			if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
 				event.preventDefault(); event.stopPropagation();
 				editor?.showContextMenu(treeContainer, () => this.focus());
 			} else if (editor?.handleLayerKeyDown(event)) { this.focus(); }
 		}));
 		this._register(this.tree.onDidChangeSelection(event => {
-			if (event.browserEvent) editors.activeEditor.get()?.selectShapes(event.elements.map(shape => shape.id));
+			if (event.browserEvent) editorSource.get()?.selectShapes(event.elements.map(shape => shape.id));
 		}));
 		this._register(autorunWithStore((reader, store) => {
-			const editor = editors.activeEditor.read(reader);
+			const editor = editorSource.read(reader);
 			let renderedShapes: readonly CanvasShape[] | undefined = [];
+			let active: string | undefined;
 			const refresh = (): void => {
 				const shapes = editor?.editableShapes;
 				if (shapes !== renderedShapes) {
@@ -81,13 +100,40 @@ export class CanvasLayersViewPane extends ViewPane {
 					this.tree.setChildren(layers(shapes ?? []));
 				}
 				empty.hidden = !!shapes?.length;
-				this.tree.setSelection([...(editor?.selection.ids ?? [])]);
+				const ids = [...(editor?.selection.ids ?? [])];
+				const selected = ids.at(-1);
+				if (compact && active !== selected) {
+					active = selected;
+					if (selected && this.tree.isCollapsed(selected) !== undefined) {
+						this.tree.expandTo(selected);
+						this.tree.setFocus(selected);
+						this.tree.reveal(selected);
+					}
+				}
+				this.tree.setSelection(ids);
 			};
 			if (editor) store.add(editor.onDidChangeView(refresh));
 			refresh();
 		}));
 	}
 	public focus(): void { this.tree.domFocus(); }
+}
+
+export class CanvasLayersViewPane extends ViewPane {
+	private readonly layers: CanvasLayersWidget;
+
+	constructor(
+		container: HTMLElement,
+		options: IViewPaneOptions,
+		@ICanvasEditorService editors: ICanvasEditorService,
+		@IInstantiationService instantiation: IInstantiationService,
+	) {
+		super(container, options);
+		this.layers = this._register(instantiation.createInstance(CanvasLayersWidget, this.contentElement, editors.activeEditor, false));
+	}
+
+	public override focus(): void { this.layers.focus(); }
+
 	public override getOptimalWidth(): number {
 		const left = this.contentElement.getBoundingClientRect().left;
 		const range = this.contentElement.ownerDocument.createRange();

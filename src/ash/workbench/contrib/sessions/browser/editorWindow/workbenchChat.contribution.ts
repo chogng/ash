@@ -24,7 +24,7 @@ import { SyncDescriptor } from '../../../../../platform/instantiation/common/des
 import type { IOpenAgentsWindowOptions } from '../../../../../platform/native/common/nativeHost.js';
 import { ViewContainerLocation, type WorkbenchViewRegistry, ViewsRegistry } from '../../../../common/views.js';
 import { CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID } from '../../../chat/common/chat.js';
-import type { ChatDraftMedia } from '../../../../services/chat/common/chatContextService.js';
+import type { ChatContextAttachment, ChatDraftMedia } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService, type IChatSessionNavigationService as IChatSessionNavigationServiceContract, type IPreparedChatConversation } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
@@ -117,10 +117,11 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 		return view.captureActiveDraft();
 	}
 
-	async appendToActiveDraft(text: string, media?: ChatDraftMedia): Promise<void> {
+	async appendToActiveDraft(text: string, media?: ChatDraftMedia, context?: ChatContextAttachment): Promise<void> {
 		const view = await this.views.openView(CHAT_VIEW_ID);
 		if (!(view instanceof ChatViewPane)) throw new Error('Chat view is unavailable for a configuration draft');
 		view.appendToDraft(text, media);
+		if (context) view.addContext(context);
 		view.focus();
 	}
 

@@ -17,6 +17,8 @@ export interface ColorPickerInputOptions {
 	readonly value: string;
 	/** Show only the color button. The popup still offers the full editor. */
 	readonly swatchOnly?: boolean;
+	/** Match compact property fields while keeping the full popup editor. */
+	readonly compact?: boolean;
 	/** Omit to keep opacity editing in the popup only. */
 	readonly opacity?: string;
 	readonly getPalettes?: () => readonly { readonly label: string; readonly colors: readonly Color[]; }[];
@@ -90,12 +92,14 @@ export class ColorPicker extends Disposable {
 				return;
 			}
 			// The composed row owns the shared frame and focus indicator; InputBox retains each field's validation.
+			const presentation = input.compact ? 'compact' : 'field';
+			this.domNode.classList.toggle('compact', !!input.compact);
 			const inputBoxStyles = { inputBackground: 'transparent', inputForeground: 'inherit', inputBorder: 'transparent' };
 			this.inputFieldsDomNode = h(ownerDocument, 'div', { className: 'ash-color-picker-input-fields' });
 			this.inputContentDomNode = h(ownerDocument, 'div', { className: 'ash-color-picker-input-content', properties: { hidden: true } });
 			this.domNode.append(this.inputFieldsDomNode, this.inputContentDomNode);
 			this.compactValueInput = this._register(new InputBox(this.inputFieldsDomNode, {
-				presentation: 'field', ariaLabel: input.value, inputBoxStyles, selectOnFocus: true,
+				presentation, ariaLabel: input.value, inputBoxStyles, selectOnFocus: true,
 			}));
 			this.compactValueInput.element.classList.add('ash-color-picker-input-value');
 			this.compactValueInput.inputElement.maxLength = 9;
@@ -103,7 +107,7 @@ export class ColorPicker extends Disposable {
 				const percent = h(ownerDocument, 'div', { className: 'ash-color-picker-input-percent' });
 				this.inputFieldsDomNode.append(percent);
 				this.compactAlphaInput = this._register(new InputBox(percent, {
-					type: 'number', presentation: 'field', ariaLabel: input.opacity, inputBoxStyles, selectOnFocus: true,
+					type: 'number', presentation, ariaLabel: input.opacity, inputBoxStyles, selectOnFocus: true,
 				}));
 				this.compactAlphaInput.element.classList.add('ash-color-picker-input-alpha');
 				this.compactAlphaInput.inputElement.min = '0';

@@ -6,6 +6,7 @@ import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import type { ChatContextAttachment } from '../../../../workbench/services/chat/common/chatContextService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -21,7 +22,7 @@ import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
 import { selectArtifactChat, type ArtifactChatTarget } from './artifactSessionEntry.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 
-export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, document?: ArtifactChatTarget): Promise<void> {
+export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, document?: ArtifactChatTarget & { readonly selection?: ChatContextAttachment; }): Promise<void> {
 	const config = accessor.get(IConfigurationService);
 	const chats = accessor.get(IChatSessionNavigationService);
 	const canAppend = () => isSourceCurrent() && !config.getValue<boolean>(ChatAIDisabledSettingId);
@@ -34,7 +35,7 @@ export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text
 	if (!canAppend() || selected && !selected()) return;
 	const current = chats.getActiveConversation();
 	if (target?.sessionId !== current?.sessionId || target?.threadId !== current?.threadId) return;
-	await chats.appendToActiveDraft(text);
+	await chats.appendToActiveDraft(text, undefined, document?.selection);
 }
 
 export function registerConversationCommands(services: InstantiationService, lifetime: DisposableStore, host: IConversationHost): void {

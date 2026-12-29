@@ -112,7 +112,32 @@ export interface CanvasKeyframe {
 	readonly opacity: number;
 }
 
+export const canvasMotionEffects = ['fade', 'rise', 'drop', 'left', 'right', 'grow', 'pop', 'move', 'scroll'] as const;
+export const canvasMotionEasings = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const;
+export const defaultCanvasTransitionDuration = 380;
+
+export type CanvasTransitionEffect = Exclude<typeof canvasMotionEffects[number], 'move' | 'scroll'>;
+
+export function isCanvasTransitionEffect(effect: CanvasMotionCue['effect']): effect is CanvasTransitionEffect {
+	return effect !== undefined && effect !== 'move' && effect !== 'scroll';
+}
+
+/** Step zero opens with the frame. Members of a step share a trigger, independent of paint order. */
+export interface CanvasMotionCue {
+	readonly step: number;
+	readonly index: number;
+	readonly after: boolean;
+	readonly delay: number;
+	readonly easing?: typeof canvasMotionEasings[number];
+	readonly effect?: typeof canvasMotionEffects[number];
+	readonly exit?: boolean;
+	readonly scroll?: number;
+}
+
 export interface CanvasMotion {
+	readonly cue?: CanvasMotionCue;
+	/** The document's later exit. Retained but inactive while the editable cue itself is an exit. */
+	readonly out?: CanvasMotionCue & { readonly duration: number; readonly effect: CanvasTransitionEffect; readonly exit: true; };
 	readonly duration: number;
 	readonly loop: boolean;
 	readonly keyframes: readonly CanvasKeyframe[];
@@ -282,7 +307,13 @@ function freezeShape(shape: CanvasShape): CanvasShape {
 		shape = { ...shape, autoLayout: Object.freeze({ ...shape.autoLayout, padding: Object.freeze({ ...shape.autoLayout.padding }), ...(grid ? { grid: Object.freeze({ ...grid, columns: Object.freeze(grid.columns.map(track => Object.freeze({ ...track }))), rows: Object.freeze(grid.rows.map(track => Object.freeze({ ...track }))) }) } : {}) }) };
 	}
 	if (shape.motion) {
-		shape = { ...shape, motion: Object.freeze({ ...shape.motion, keyframes: Object.freeze(shape.motion.keyframes.map(frame => Object.freeze({ ...frame }))) }) };
+		const { motion } = shape;
+		shape = {
+			...shape, motion: Object.freeze({
+				...motion, ...(motion.cue && { cue: Object.freeze(motion.cue) }), ...(motion.out && { out: Object.freeze(motion.out) }),
+				keyframes: Object.freeze(motion.keyframes.map(frame => Object.freeze({ ...frame }))),
+			})
+		};
 	}
 	if (shape.kind === 'image') {
 		return Object.freeze({ ...shape, crop: Object.freeze({ ...shape.crop }) });
@@ -653,9 +684,29 @@ function parseSceneTiming(value: unknown): CanvasSceneTiming {
 	};
 }
 
+function parseMotionCue(value: unknown): CanvasMotionCue {
+	if (!isRecord(value) || !isFiniteNumber(value.step) || !Number.isSafeInteger(value.step) || value.step < 0
+		|| !isFiniteNumber(value.index) || !Number.isSafeInteger(value.index) || value.index < 0
+		|| typeof value.after !== 'boolean' || !isFiniteNumber(value.delay) || value.delay < 0
+		|| (value.exit !== undefined && typeof value.exit !== 'boolean')
+		|| (value.effect !== undefined && !canvasMotionEffects.some(effect => effect === value.effect))
+		|| (value.easing !== undefined && !canvasMotionEasings.some(easing => easing === value.easing))
+		|| (value.scroll !== undefined && (!isFiniteNumber(value.scroll) || value.scroll < 0 || value.scroll > 100))
+		|| Object.keys(value).some(key => !['step', 'index', 'after', 'delay', 'easing', 'effect', 'exit', 'scroll'].includes(key))) {
+		throw new TypeError(localize('sessions.design.invalidMotion', 'Invalid design motion'));
+	}
+	return {
+		step: value.step, index: value.index, after: value.after, delay: value.delay,
+		...(value.exit !== undefined && { exit: value.exit }),
+		...(value.scroll !== undefined && { scroll: value.scroll }),
+		...(value.effect !== undefined && { effect: value.effect as CanvasMotionCue['effect'] }),
+		...(value.easing !== undefined && { easing: value.easing as CanvasMotionCue['easing'] }),
+	};
+}
+
 function parseMotion(value: unknown): CanvasMotion {
 	if (!isRecord(value) || !isPositiveNumber(value.duration) || typeof value.loop !== 'boolean' || !Array.isArray(value.keyframes) || value.keyframes.length < 2
-		|| Object.keys(value).some(key => !['duration', 'loop', 'keyframes'].includes(key))) {
+		|| Object.keys(value).some(key => !['duration', 'loop', 'keyframes', 'cue', 'out'].includes(key))) {
 		throw new TypeError(localize('sessions.design.invalidMotion', 'Invalid design motion'));
 	}
 	const keyframes = value.keyframes.map((frame: unknown): CanvasKeyframe => {
@@ -670,7 +721,18 @@ function parseMotion(value: unknown): CanvasMotion {
 	if (keyframes[0].offset !== 0 || keyframes.at(-1)!.offset !== 1 || keyframes.some((frame, index) => index > 0 && frame.offset <= keyframes[index - 1].offset)) {
 		throw new TypeError(localize('sessions.design.invalidDesignKeyframesMustBeOrderedFromZeroToOne', 'Design keyframes must be ordered from zero to one'));
 	}
-	return { duration: value.duration, loop: value.loop, keyframes };
+	const cue = value.cue === undefined ? undefined : parseMotionCue(value.cue);
+	const motion = { duration: value.duration, loop: value.loop, keyframes, ...(cue && { cue }) };
+	if (value.out === undefined) return motion;
+	if (!cue || (cue.exit && (!isCanvasTransitionEffect(cue.effect) || !cue.step)) || motion.loop || !isRecord(value.out) || !isPositiveNumber(value.out.duration)) {
+		throw new TypeError(localize('sessions.design.invalidMotion', 'Invalid design motion'));
+	}
+	const { duration, ...rest } = value.out;
+	const out = parseMotionCue(rest);
+	if (!out.exit || !isCanvasTransitionEffect(out.effect) || !out.step || (!cue.exit && out.step <= cue.step) || out.scroll !== undefined) {
+		throw new TypeError(localize('sessions.design.invalidMotion', 'Invalid design motion'));
+	}
+	return { ...motion, out: { ...out, effect: out.effect, exit: true, duration } };
 }
 
 export function serializeCanvasDocument(document: CanvasDocument): string {

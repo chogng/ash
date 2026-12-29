@@ -19,12 +19,13 @@ export class CanvasFrameNavigator extends Disposable {
 	private readonly editorDomNode: HTMLElement;
 	private readonly selectionChange = this._register(new Emitter<void>());
 	public readonly onDidChangeSelection = this.selectionChange.event;
-	private readonly previewRender = this._register(new Emitter<{ frame: CanvasShape; scene: SVGSVGElement; }>());
+	private readonly previewRender = this._register(new Emitter<{ frame: CanvasShape; scene: SVGSVGElement; backwards: boolean; }>());
 	public readonly onDidRenderPreview = this.previewRender.event;
 	private readonly presentationChange = this._register(new Emitter<boolean>());
 	public readonly onDidChangePresentation = this.presentationChange.event;
 	private frameId: string | undefined;
 	private presenting = false;
+	private steps?: { current: number; count: number; render: (step: number, animate: boolean) => void; };
 
 	constructor(content: HTMLElement, private readonly document: CanvasWorkingCopy) {
 		super();
@@ -56,9 +57,15 @@ export class CanvasFrameNavigator extends Disposable {
 		this.sceneDomNode = svg(ownerDocument, 'svg', { className: 'ash-artifacts-preview-scene' });
 		this.previewDomNode.append(controls, this.sceneDomNode);
 		content.append(this.previewDomNode);
+		this._register(addDisposableListener(this.sceneDomNode, 'click', event => {
+			if (this.steps && !event.defaultPrevented) this.move(1);
+		}));
 		this._register(addDisposableListener(this.previewDomNode, 'keydown', event => {
 			if (event.key === 'Escape') { event.preventDefault(); this.showPreview(false); }
-			else if (event.target === this.previewDomNode && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { event.preventDefault(); this.move(event.key === 'ArrowLeft' ? -1 : 1); }
+			else if (event.target === this.previewDomNode && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || (this.steps && (event.key === ' ' || event.key === 'Enter')))) {
+				event.preventDefault();
+				this.move(event.key === 'ArrowLeft' ? -1 : 1);
+			}
 		}));
 		this._register(document.model.onDidChange(() => this.update()));
 		this.update();
@@ -74,6 +81,7 @@ export class CanvasFrameNavigator extends Disposable {
 	public select(id: string): void { this.setSelectedId(id); this.update(); }
 	public showPreview(visible: boolean): void {
 		this.presenting = visible;
+		this.steps = undefined;
 		this.editorDomNode.inert = visible;
 		this.previewDomNode.hidden = !visible;
 		this.presentationChange.fire(visible);
@@ -86,28 +94,47 @@ export class CanvasFrameNavigator extends Disposable {
 		this.frameId = id;
 		this.selectionChange.fire();
 	}
+	/** Presentation content can consume navigation before advancing to another page. */
+	public setPreviewSteps(count: number, render: (step: number, animate: boolean) => void, backwards: boolean): void {
+		this.steps = { current: backwards ? count : 0, count, render };
+		render(this.steps.current, !backwards);
+		this.updateNavigation();
+	}
+	private updateNavigation(frames = this.frames, index = frames.findIndex(frame => frame.id === this.frameId)): void {
+		this.previous.enabled = index > 0 || !!this.steps?.current;
+		this.next.enabled = index >= 0 && (index < frames.length - 1 || !!this.steps && this.steps.current < this.steps.count);
+	}
 	public move(offset: number): void {
+		if (this.presenting && this.steps) {
+			const next = this.steps.current + offset;
+			if (next >= 0 && next <= this.steps.count) {
+				this.steps.current = next;
+				this.steps.render(next, offset > 0);
+				this.updateNavigation();
+				return;
+			}
+		}
 		const frames = this.frames;
 		const index = frames.findIndex(frame => frame.id === this.frameId);
 		const frame = frames[index + offset];
-		if (frame) { this.setSelectedId(frame.id); this.renderPreview(); }
+		if (frame) { this.setSelectedId(frame.id); this.renderPreview(offset < 0); }
 	}
 	private update(): void {
 		const frames = this.frames;
 		if (!frames.some(frame => frame.id === this.frameId)) { this.setSelectedId(frames[0]?.id); }
 		this.renderPreview();
 	}
-	private renderPreview(): void {
+	private renderPreview(backwards = false): void {
 		const frames = this.frames;
 		const index = frames.findIndex(frame => frame.id === this.frameId);
-		this.previous.enabled = index > 0;
-		this.next.enabled = index >= 0 && index < frames.length - 1;
+		this.steps = undefined;
+		this.updateNavigation(frames, index);
 		this.counterDomNode.textContent = localize('sessions.artifacts.pageCount', '{0} of {1}', index + 1, frames.length);
 		const frame = frames[index];
 		if (!frame) { this.sceneDomNode.replaceChildren(); return; }
 		if (!this.presenting) { return; }
 		this.sceneDomNode.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
 		this.sceneDomNode.replaceChildren(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, this.document.getEmbeddedImageSources()));
-		this.previewRender.fire({ frame, scene: this.sceneDomNode });
+		this.previewRender.fire({ frame, scene: this.sceneDomNode, backwards });
 	}
 }

@@ -44,7 +44,7 @@ pub enum ArtifactCanvasEdit {
     },
     /// Remove an existing object and its descendants.
     Remove { id: String },
-    /// Set motion on an object or modify selected motion fields. Supply duration, repeat and keyframes for new motion.
+    /// Set primary motion on an object. Supply duration, repeat and keyframes for new motion. Use slideExit for a later exit.
     Motion {
         id: String,
         #[ts(optional = nullable)]
@@ -54,7 +54,26 @@ pub enum ArtifactCanvasEdit {
         #[ts(optional = nullable)]
         keyframes: Option<Vec<ArtifactCanvasKeyframe>>,
     },
-    /// Remove motion from an existing object.
+    /// Change only the later Slides exit (motion.out). Add requires an effect and an entrance. Update keeps omitted or null fields. Remove needs only the object ID and preserves the primary animation. Times are in milliseconds.
+    SlideExit {
+        id: String,
+        action: ArtifactSlideExitAction,
+        #[ts(optional = nullable)]
+        effect: Option<ArtifactSlideExitEffect>,
+        #[ts(optional = nullable)]
+        duration: Option<u32>,
+        #[ts(optional = nullable)]
+        delay: Option<u32>,
+        #[ts(optional = nullable)]
+        easing: Option<ArtifactSlideEasing>,
+        /// A step after the primary cue. Effects at the same step share a trigger.
+        #[ts(optional = nullable)]
+        step: Option<u32>,
+        /// Start automatically after the previous step instead of on a click.
+        #[ts(optional = nullable)]
+        after: Option<bool>,
+    },
+    /// Remove all motion from an existing object, including its later exit.
     ClearMotion { id: String },
     /// Turn a Motion root frame into a scene or adjust it. Duration in milliseconds is required for a new scene. Position is one-based. An empty caption clears it.
     Scene {
@@ -68,6 +87,37 @@ pub enum ArtifactCanvasEdit {
         #[ts(optional = nullable)]
         caption: Option<String>,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactSlideExitAction {
+    Add,
+    Update,
+    Remove,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactSlideExitEffect {
+    Fade,
+    Rise,
+    Drop,
+    Left,
+    Right,
+    Grow,
+    Pop,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum ArtifactSlideEasing {
+    Default,
+    Linear,
+    Ease,
+    EaseIn,
+    EaseOut,
+    EaseInOut,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
