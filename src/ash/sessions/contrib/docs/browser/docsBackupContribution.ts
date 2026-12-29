@@ -2,7 +2,7 @@ import { IDocsService } from '../common/docsService.js';
 import { Event } from '../../../../base/common/event.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -18,12 +18,13 @@ import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/co
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createDocsInput } from './docsEditorInput.js';
+import { resolveDocsInput } from './documentActions.js';
 import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
 
 /** Profile-owned Docs recovery remains independent of the selected conversation workspace. */
 export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkbenchContribution {
 	const lifetime = new DisposableStore();
-	const instantiation = accessor.get(IInstantiationService);
+	const storage = accessor.get(IStorageService);
 	const backups = accessor.get(IWorkingCopyBackupService);
 	const copies = accessor.get(IWorkingCopyService);
 	const workingCopyEditors = accessor.get(IWorkingCopyEditorService);
@@ -60,7 +61,7 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 	lifetime.add(workingCopyEditors.registerHandler({
 		handles: isDocsBackup,
 		createEditor: backup => {
-			if (backup.typeId === DOCS_EDITOR_ID) return createDocsInput({ resource: backup.resource });
+			if (backup.typeId === DOCS_EDITOR_ID) return resolveDocsInput(storage, { resource: backup.resource, label: backup.label }).editorInput;
 			const source = { resource: backup.resource, label: backup.label, initialText: backup.resource.scheme === 'untitled' ? backup.content : undefined };
 			return backup.contentType === 'text/markdown' ? createDocsInput(source) : { ...source, languageId: 'markdown' };
 		},

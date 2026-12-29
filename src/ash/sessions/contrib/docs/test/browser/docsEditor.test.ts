@@ -39,14 +39,17 @@ import { DOCX_CONTENT_TYPE, DOCS_EDITOR_ID } from '../../common/docs.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../../common/sessionCommands.js';
+import { restoreArtifactEntry } from '../../../../common/artifactEditors.js';
+import { openArtifactCommands } from '../../../artifact/common/artifactWorkspace.js';
 import { ASH_CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
-import { createDocsOpener, newDocsResource, restoredDocsResource } from '../../browser/documentActions.js';
+import { createDocsOpener, docsTitlePrefix, newDocsResource, restoredDocsResource } from '../../browser/documentActions.js';
 import { createDocsInput } from '../../browser/docsEditorInput.js';
 import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } from '../../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { BrowserWorkingCopyService } from '../../../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
 import { IWorkingCopyEditorService, WorkingCopyEditorService } from '../../../../../workbench/services/workingCopy/common/workingCopyEditorService.js';
 import { IWorkingCopyBackupRestorer, WorkingCopyBackupRestorer } from '../../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
@@ -276,6 +279,37 @@ test('Chat creation binds a real DOCX draft and opens that same document', async
 	assert.equal(readArtifactSessionBindings(storage).length, 2);
 	assert.deepEqual(selected, [['session', 'thread']]);
 	assert.equal(persisted.size, 0);
+});
+
+for (const route of ['opening a link', 'restoring a tab'] as const) test(`Docs uses the creation card title when ${route} and follows renames`, async () => {
+	using lifetime = new DisposableStore();
+	const services = lifetime.add(new InstantiationService());
+	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'docs-title-' + route, flushInterval: 0 }));
+	const id = '43d59e88-1f98-4d8e-88c5-f8cdba920622';
+	const resource = URI.parse(`ash-userdata:/user/Artifacts/docs/${id}/document.docx`);
+	services.registerInstance(IStorageService, storage);
+	services.registerInstance(ISessionsManagementService, {} as ISessionsManagementService);
+	services.registerInstance(ISessionsService, {} as ISessionsService);
+	services.registerInstance(IDocsService, { ...createTestDocsService(), drafts: [resource] });
+	const creation = { id: 'artifact', title: 'Preserving edits', turnId: 'turn' };
+	await saveArtifactSessionBinding(storage, { kind: 'docs', resource, sessionId: 'session', threadId: 'thread', creation });
+	let entry: IAgentWindowEntry | undefined;
+	if (route === 'opening a link') {
+		services.registerInstance(IAgentWindowService, { openEntry: async (opened: IAgentWindowEntry) => { entry = opened; } } as IAgentWindowService);
+		await services.invokeFunction(accessor => CommandsRegistry.getCommand(openArtifactCommands.docs)!(accessor, id));
+	} else {
+		services.registerInstance(IFileService, { stat: async () => ({ sizeBytes: 1 }) } as unknown as IFileService);
+		entry = await restoreArtifactEntry(services, { resource, editorId: DOCS_EDITOR_ID, label: 'document.docx' });
+	}
+	const input = entry?.editorInput;
+	assert.ok(input);
+	assert.equal(input.resource.toString(), resource.toString());
+	assert.equal(input.label, creation.title);
+	let changes = 0;
+	lifetime.add(input.onDidChangeLabel!(() => changes++));
+	storage.store(docsTitlePrefix + resource.toString(), 'Edited report', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	assert.equal(changes, 1);
+	assert.equal(input.label, 'Edited report');
 });
 
 test('Connect Local Word Document reuses one Chat, restores the original path and never takes over Code', async () => {
@@ -558,21 +592,29 @@ test('Docs imports a Word document as an independent byte-preserving copy', asyn
 	assert.deepEqual(persisted.get(entries[0].editorInput!.resource.toString()), bytes);
 });
 
-test('Docs recovery checks the refreshed account catalog and retains Code source presentation', async () => {
+test('Docs recovery checks the account catalog and retains document titles and Code source presentation', async () => {
 	using lifetime = new DisposableStore();
 	const services = lifetime.add(new TestUriIdentityServices());
+	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'docs-recovery', flushInterval: 0 }));
+	services.registerInstance(IStorageService, storage);
 	const backups = lifetime.add(new InMemoryWorkingCopyBackupService('sessions-docs'));
 	const generatedResource = URI.file('/generated/previous-account.md');
 	const localResource = URI.file('/notes/local-docs.md');
 	const codeResource = URI.file('/notes/source.md');
+	const createdResource = URI.parse('ash-userdata:/user/Artifacts/docs/43d59e88-1f98-4d8e-88c5-f8cdba920622/document.docx');
+	await saveArtifactSessionBinding(storage, {
+		resource: createdResource, kind: 'docs', sessionId: 'session', threadId: 'thread',
+		creation: { id: 'artifact', title: 'Saved report', turnId: 'turn' },
+	});
 	await backups.store({ resource: generatedResource, kind: 'text', content: 'Previous account draft', contentType: 'text/markdown', updatedAt: 1 });
 	await backups.store({ resource: localResource, kind: 'text', content: 'Local Docs draft', contentType: 'text/markdown', updatedAt: 2 });
 	await backups.store({ resource: codeResource, kind: 'text', content: 'Code source draft', updatedAt: 3 });
+	await backups.store({ resource: createdResource, kind: 'structuredDocument', typeId: DOCS_EDITOR_ID, content: 'Recovered edit', updatedAt: 4 });
 	let currentCatalog = [generatedResource];
 	const opened: { input: IResourceEditorInput; groupId: number; }[] = [];
 	const restored = new Map<string, string>();
 	services.registerInstance(IWorkingCopyBackupService, backups);
-	services.registerInstance(IWorkingCopyService, { get: () => [], getAll: () => [], onDidRegister: Event.None, onDidUnregister: Event.None } as unknown as IWorkingCopyService);
+	services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 	services.registerSingleton(IWorkingCopyEditorService, () => services.createInstance(WorkingCopyEditorService));
 	services.registerSingleton(IWorkingCopyBackupRestorer, () => services.createInstance(WorkingCopyBackupRestorer));
 	services.registerInstance(IFileTextModelService, { addSaveCompletionParticipant: () => Disposable.None, hasPendingSaveRecovery: () => false } as unknown as IFileTextModelService);
@@ -590,17 +632,25 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 		openEditor: async (input: IResourceEditorInput, options: unknown, target: { groupId: number; }) => {
 			assert.deepEqual(options, { pinned: true, inactive: true, preserveFocus: true });
 			opened.push({ input, groupId: target.groupId });
-			return { workingCopy: { typeId: 'textFile', backupKind: 'text', isDirty: false, restoreBackup: (content: string) => restored.set(input.resource.toString(), content) } };
+			const word = input.contentType === DOCX_CONTENT_TYPE;
+			return {
+				workingCopy: {
+					typeId: word ? DOCS_EDITOR_ID : 'textFile', backupKind: word ? 'structuredDocument' : 'text',
+					isDirty: false, restoreBackup: (content: string) => restored.set(input.resource.toString(), content),
+				}
+			};
 		},
 	} as unknown as IEditorPart);
 	const { createDocsBackupContribution } = await import('../../browser/docsBackupContribution.js');
 	using contribution = services.invokeFunction(createDocsBackupContribution);
 	await contribution.onWorkspaceRestored!();
-	assert.deepEqual(opened.map(entry => entry.input.resource.toString()), [localResource.toString(), codeResource.toString()]);
+	assert.deepEqual(opened.map(entry => entry.input.resource.toString()), [localResource.toString(), codeResource.toString(), createdResource.toString()]);
 	assert.equal(opened[0].input.editorId, DOCS_EDITOR_ID);
 	assert.equal(opened[0].groupId, 2);
 	assert.equal(opened[1].input.editorId, undefined);
 	assert.equal(opened[1].groupId, 2);
+	assert.equal(opened[2].input.label, 'Saved report');
+	assert.equal(restored.get(createdResource.toString()), 'Recovered edit');
 	assert.equal(restored.get(codeResource.toString()), 'Code source draft');
 	assert.equal((await backups.resolve(generatedResource))?.content, 'Previous account draft');
 });

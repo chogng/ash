@@ -6,7 +6,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { getActiveArtifactBinding, readArtifactSessionBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, readArtifactSessionBindings, selectArtifactBinding, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
@@ -85,7 +85,12 @@ export function draftArtifactSessionEntry(accessor: ServicesAccessor): Partial<I
 export function boundArtifactSessionEntry(accessor: ServicesAccessor, resource: URI): Partial<IAgentWindowEntry> {
 	const storage = accessor.get(IStorageService);
 	const binding = readArtifactSessionBindings(storage).find(binding => extUri.isEqual(binding.resource, resource));
+	return sessionEntryForBinding(accessor, binding);
+}
+
+export function sessionEntryForBinding(accessor: ServicesAccessor, binding: ArtifactSessionBinding | undefined): Partial<IAgentWindowEntry> {
 	if (!binding) return {};
+	const storage = accessor.get(IStorageService);
 	const management = accessor.get(ISessionsManagementService);
 	const view = accessor.get(ISessionsService);
 	const compact = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);

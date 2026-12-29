@@ -161,6 +161,7 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
 		// Reproduce a development profile whose managed copies live inside an unrelated checkout.
+		if ('windows' in application) await application.evaluate(({ app }, directory) => app.setPath('documents', directory), testWorkspace.directory);
 		const profile = webAppServer?.profileDirectory ?? ('evaluate' in application && await application.evaluate(() => process.env.ASH_HOME));
 		if (!profile) throw new Error('Missing isolated test profile');
 		await promisify(execFile)('git', ['init', '--quiet', '--initial-branch=unrelated-host', join(profile, 'worktrees')]);
@@ -208,6 +209,8 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		expect(observations).toHaveLength(0);
 		const group = page.locator('.ash-chat-tool-group').first();
 		await expect(group.locator('button.ash-chat-created-artifact')).toHaveText('Preserving editsDocs');
+		const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
+		await expect(activeTab).toHaveText('Preserving edits');
 		const heading = group.locator(':scope > details > summary');
 		await expect(heading).toHaveText('Created an artifact');
 		await heading.click();
@@ -236,6 +239,13 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		await showArtifacts();
 		await card.press('Enter');
 		await verifyDocument(edited);
+		await expect(activeTab).toHaveText('Preserving edits');
+		await showArtifacts();
+		await card.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Pin to sidebar', exact: true }).click();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Preserving edits', exact: true }).click();
+		await verifyDocument(edited);
+		await expect(activeTab).toHaveText('Preserving edits');
 		await expect(page.locator('[data-part="sessions"]').getByText('Write a short document about preserving edits.', { exact: true }).filter({ visible: true }).first()).toBeVisible();
 		await new Editor(chat()).waitForEditorFocus();
 		expect(titleRequests).toEqual([]);
@@ -277,6 +287,8 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		await page.keyboard.press('Escape');
 		await open.click();
 		await verifyDocument(updated);
+		await expect(activeTab).toHaveText('Preserving edits');
+		await expect(activeTab).toHaveAccessibleName('Preserving edits');
 		expect(observations.at(-1)).toContain('User edit');
 		expect(toolScopes.length).toBeGreaterThan(1);
 		const scoped = ['edit_bound_document', 'read_bound_artifact', 'glob', 'grep', 'read_file', 'shell-command'];

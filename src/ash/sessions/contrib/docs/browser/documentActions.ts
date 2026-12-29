@@ -5,7 +5,7 @@ import { IWorkingCopyBackupService } from '../../../../workbench/services/workin
 import type { Event } from '../../../../base/common/event.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
-import { basename } from '../../../../base/common/resources.js';
+import { basename, extUri } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -18,7 +18,8 @@ import { createDocsInput } from './docsEditorInput.js';
 import { createDocsPackage } from './docsWriter.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { isDocsResource } from '../common/docs.js';
-import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
+import { sessionEntryForBinding } from '../../artifact/browser/artifactSessionEntry.js';
+import { readArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 
 export const docsTitlePrefix = 'sessions.artifacts.documentTitle.';
 export const CONNECT_LOCAL_DOCX_COMMAND_ID = 'sessions.docs.connectLocal';
@@ -84,22 +85,30 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 	};
 }
 
-export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInput): IAgentWindowEntry {
-	const storage = accessor.get(IStorageService);
+export function resolveDocsInput(storage: IStorageService, source: IResourceEditorInput) {
+	const binding = readArtifactSessionBindings(storage).find(item => item.kind === 'docs' && extUri.isEqual(item.resource, source.resource));
 	const key = docsTitlePrefix + source.resource.toString();
 	const onDidChangeLabel: Event<void> = listener => storage.onDidChangeValue(event => {
 		if (event.scope === StorageScope.WORKSPACE && event.key === key) listener();
 	});
+	const editorInput: IResourceEditorInput = {
+		...createDocsInput(source),
+		// A link or saved tab can carry the draft's internal filename as its label.
+		get label() { return storage.get(key, StorageScope.WORKSPACE) ?? binding?.creation?.title ?? source.label; },
+		onDidChangeLabel,
+	};
+	return { binding, editorInput };
+}
+
+export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInput): IAgentWindowEntry {
+	const storage = accessor.get(IStorageService);
+	const { binding, editorInput } = resolveDocsInput(storage, source);
 	const remember = (resource: URI) => rememberArtifact(storage, activeDocsKey, resource);
 	return {
-		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, source.resource), id: 'docs',
+		...artifactDetailEntry, ...sessionEntryForBinding(accessor, binding), id: 'docs',
 		detailsContainerId: artifactPropertiesContainerId('docs'),
 		restoreCommand: 'sessions.restore.docs',
-		editorInput: {
-			...createDocsInput(source),
-			get label() { return storage.get(key, StorageScope.WORKSPACE) ?? source.label; },
-			onDidChangeLabel,
-		},
+		editorInput,
 		onDidActivateEditor: current => remember(current.resource),
 		onEditorInputReplaced: (previous, replacement) => {
 			if (storage.get(activeDocsKey, StorageScope.WORKSPACE) === previous.resource.toString()) remember(replacement.resource);
