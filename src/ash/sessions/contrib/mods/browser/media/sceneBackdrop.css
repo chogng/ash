@@ -62,6 +62,7 @@
 	position: absolute;
 	overflow: hidden;
 	aspect-ratio: 1;
+	opacity: 0.55;
 }
 
 .ash-scene-sprite img {
@@ -70,26 +71,66 @@
 	image-rendering: pixelated;
 }
 
-/* Keep the reading column quieter than the margins, including in narrow splits. */
-.ash-scene-backdrop::after {
-	content: "";
-	opacity: 0.35;
-	background: linear-gradient(
-		to right,
-		transparent,
-		var(--ash-sessions-conversation-background) 23% 77%,
-		transparent
-	);
+/* Tint each column once, behind its header and the layout's separators. */
+.ash-has-scene {
+	--ash-scene-surface-opacity: 58%;
+	--ash-scene-conversation-opacity: 66%;
+}
+
+[data-color-scheme="dark"] .ash-has-scene {
+	--ash-scene-surface-opacity: 71%;
+	--ash-scene-conversation-opacity: 83%;
 }
 
 [data-color-scheme="dark"] .ash-scene-backdrop {
 	filter: brightness(0.6) saturate(1.2);
 }
 
-[data-color-scheme="dark"] .ash-scene-backdrop::after {
-	opacity: 0.68;
+[data-color-scheme="dark"] .ash-scene-backdrop.ash-theme-deep {
+	filter: brightness(0.88);
 }
 
+.ash-sessions-chat-slot.ash-has-scene > .ash-scene-backdrop::after {
+	content: "";
+}
+
+.ash-sessions-chat-slot.ash-has-scene > .ash-scene-backdrop::after,
+.ash-sessions-window.ash-has-scene .ash-workbench-sessions {
+	background: color-mix(
+		in srgb,
+		var(--ash-sessions-conversation-background)
+			var(--ash-scene-conversation-opacity),
+		transparent
+	);
+}
+
+.ash-sessions-window.ash-has-scene
+	:is(
+		.ash-window-mode-control,
+		.ash-inherit-window-scene,
+		.ash-session-side-chat-editor
+	),
+.ash-sessions-chat-slot.ash-has-scene {
+	--ash-sessions-raisedBackground: var(--ash-scene-raised-background);
+	--ash-input-placeholderForeground: var(--ash-scene-placeholder);
+}
+
+.ash-sessions-window.ash-has-scene [data-editor-tool="chat"] {
+	--ash-editor-group-header-surface: transparent;
+	--ash-chat-transcript-surface: transparent;
+}
+
+.ash-sessions-window.ash-has-scene:not(.window-inactive)
+	.ash-editor-tab-strip
+	.ash-workbench-tabs-control {
+	--ash-tab-list-default-active-background: var(
+		--ash-scene-raised-background
+	);
+	--ash-tab-list-item-checked-shadow: inset 0 0 0 var(--ash-strokeThickness)
+		var(--ash-sessions-raisedBorder);
+}
+
+.ash-sessions-chat-slot:is(.ash-has-scene, .ash-inherit-window-scene),
 .ash-workbench-sessions
 	:is(
 		.ash-has-scene,
@@ -103,61 +144,45 @@
 	background: transparent;
 }
 
-/* One continuous surface below the grid. Opaque menus, editors and floating sidebars keep their own colors. */
+/* Floating navigation, real editors and context views retain their own backgrounds. */
 .ash-sessions-window.ash-has-scene > .ash-sessions-workbench-layout,
-.ash-sessions-window.ash-has-scene .ash-workbench-sessions,
+.ash-sessions-window.ash-has-scene .ash-code-editor-groups .ash-editor-group,
 .ash-sessions-window.ash-has-scene
-	.ash-workbench-sessions
-	.ash-inherit-window-scene,
-.ash-sessions-window.ash-has-scene .ash-workbench-editor.ash-desktop-editor,
-.ash-sessions-window.ash-has-scene .ash-workbench-editor.ash-code-editor-groups,
-.ash-sessions-window.ash-has-scene
-	.ash-workbench-sidebar
-	.ash-sessions-activity-host,
-.ash-sessions-window.ash-has-scene .ash-workbench-sidebar .ash-sessions-list {
+	.ash-sessions-auxiliarybar-frame
+	> .ash-sessions-auxiliarybar {
 	background: transparent;
 }
 
-.ash-sessions-window.ash-has-scene
-	.ash-sessions-workbench-layout
-	> .ash-grid
+.ash-sessions-window.ash-has-scene .ash-sessions-workbench-layout > .ash-grid {
+	:is(
+		[data-window-material-sidebar],
+		.ash-workbench-editor.ash-desktop-editor,
+		.ash-sessions-auxiliarybar-frame
+	) {
+		background: color-mix(
+			in srgb,
+			var(--ash-sessions-surface-background)
+				var(--ash-scene-surface-opacity),
+			transparent
+		);
+	}
+
 	.ash-workbench-sidebar {
-	background: color-mix(
-		in srgb,
-		var(--ash-sideBar-background) 46%,
-		transparent
-	);
-}
+		--ash-sideBar-background: transparent;
+	}
 
-.ash-sessions-window.ash-has-scene .ash-sessions-auxiliarybar,
-.ash-sessions-window.ash-has-scene .ash-code-editor-groups .ash-editor-group,
-.ash-sessions-window.ash-has-scene .ash-sessions-titlebar-frame {
-	background: color-mix(
-		in srgb,
-		var(--ash-sideBar-background) 40%,
-		transparent
-	);
-}
-
-.ash-scene-backdrop:has(.ash-theme-sky)::after {
-	background: var(--ash-sessions-conversation-background);
-}
-
-[data-color-scheme="dark"] .ash-scene-backdrop:has(.ash-theme-sky)::after {
-	opacity: 0.46;
-}
-
-[data-color-scheme="dark"] .ash-scene-backdrop.ash-theme-deep {
-	filter: brightness(0.88);
+	:is(
+		.ash-workbench-sidebar,
+		.ash-sessions-activity-host,
+		.ash-sessions-list
+	) {
+		background: transparent;
+	}
 }
 
 [data-color-scheme="hcLight"] .ash-theme-thumbnail,
 [data-color-scheme="hcDark"] .ash-theme-thumbnail {
 	display: none;
-}
-
-[data-color-scheme="light"] .ash-scene-backdrop.ash-theme-deep::after {
-	opacity: 0.68;
 }
 
 .ash-theme-drawing {

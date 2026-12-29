@@ -27,7 +27,7 @@
 	block-size: auto;
 	min-block-size: 96px;
 	padding: var(--ash-spacing-size120) var(--ash-spacing-size80);
-	border-color: var(--ash-contrastBorder, var(--ash-border));
+	border-color: var(--ash-sessions-divider);
 	font-size: var(--ash-fontSize-label1);
 }
 

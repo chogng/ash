@@ -1,8 +1,12 @@
 import './media/sceneBackdrop.css';
 import './media/themePalette.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { Color } from '../../../../base/common/color.js';
+import { Color, RGBA } from '../../../../base/common/color.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { inputForeground, inputPlaceholderForeground } from '../../../../platform/theme/common/colors/inputColors.js';
+import { ColorScheme } from '../../../../platform/theme/common/theme.js';
+import type { IColorTheme, IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { sessionsRaisedBackground } from '../../../../workbench/contrib/sessions/common/theme.js';
 import type { ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
 import { paintTheme, type ThemeArtwork } from './themeRecipe.js';
 
@@ -60,6 +64,19 @@ interface SceneImage {
 	readonly pixels: number;
 	readonly width: number;
 	readonly height: number;
+	readonly tint?: Color;
+}
+
+/** Downsample the decoded still once. Sprites and animation frames never change the input color. */
+function stillTint(image: HTMLImageElement): Color | undefined {
+	const canvas = image.ownerDocument.createElement('canvas');
+	canvas.width = canvas.height = 1;
+	const context = canvas.getContext('2d');
+	if (!context) return;
+	context.imageSmoothingQuality = 'high';
+	context.drawImage(image, 0, 0, 1, 1);
+	const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+	return new Color(new RGBA(r, g, b, a / 255));
 }
 
 function imageUrl(blob: Blob, lifetime: DisposableStore): string {
@@ -68,7 +85,7 @@ function imageUrl(blob: Blob, lifetime: DisposableStore): string {
 	return url;
 }
 
-async function decodeSceneImage(doc: Document, bytes: Uint8Array, available: number, lifetime: DisposableStore) {
+async function decodeSceneImage(doc: Document, bytes: Uint8Array, available: number, lifetime: DisposableStore, sample: boolean) {
 	const pixels = sceneImageSize(bytes);
 	if (pixels > available) throw new RangeError('Scene exceeds pixel budget');
 	const blob = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
@@ -76,7 +93,7 @@ async function decodeSceneImage(doc: Document, bytes: Uint8Array, available: num
 	const image = doc.createElement('img');
 	image.src = url;
 	await image.decode();
-	return { url, image: { blob, pixels, width: image.naturalWidth, height: image.naturalHeight } };
+	return { url, image: { blob, pixels, width: image.naturalWidth, height: image.naturalHeight, tint: sample ? stillTint(image) : undefined } };
 }
 
 /** Shares a validated still for one selection. Cancellation releases even a pending decode. */
@@ -87,7 +104,7 @@ export class SceneStill extends Disposable {
 		super();
 		this.image = bytes.then(async data => {
 			this.assertNotDisposed();
-			return (await decodeSceneImage(doc, data, pixelBudget, this._store)).image;
+			return (await decodeSceneImage(doc, data, pixelBudget, this._store, true)).image;
 		}).finally(() => this._store.clear());
 	}
 }
@@ -99,7 +116,7 @@ export class SceneBackdrop extends Disposable {
 	private visible = true;
 	private reduced = false;
 
-	constructor(private readonly slot: HTMLElement) {
+	constructor(private readonly slot: HTMLElement, private readonly themes?: IThemeService) {
 		super();
 		const doc = slot.ownerDocument;
 		this.element = h(doc, 'div', { className: 'ash-scene-backdrop' });
@@ -133,7 +150,25 @@ export class SceneBackdrop extends Disposable {
 		}
 	}
 
-	private mount(): void {
+	private mount(tint = Color.transparent): void {
+		if (this.themes) {
+			const style = this.slot.style;
+			const update = (theme: IColorTheme) => {
+				const dark = theme.colorScheme === ColorScheme.Dark;
+				const base = theme.getColor(sessionsRaisedBackground)!.makeOpaque(dark ? Color.black : Color.white);
+				const raised = tint.transparent(dark ? 0.06 : 0.12).blend(base);
+				const text = theme.getColor(inputForeground)!;
+				const background = raised.getContrastRatio(text) >= 4.5 ? raised : base;
+				style.setProperty('--ash-scene-raised-background', background.toString());
+				style.setProperty('--ash-scene-placeholder', background.ensureConstrast(theme.getColor(inputPlaceholderForeground)!, 4.5).toString());
+			};
+			update(this.themes.getColorTheme());
+			this._register(this.themes.onDidColorThemeChange(update));
+			this._register(toDisposable(() => {
+				style.removeProperty('--ash-scene-raised-background');
+				style.removeProperty('--ash-scene-placeholder');
+			}));
+		}
 		this.updateMotion();
 		this.slot.prepend(this.element);
 		this.slot.classList.add('ash-has-scene');
@@ -150,7 +185,8 @@ export class SceneBackdrop extends Disposable {
 		});
 		this.element.classList.toggle('ash-theme-deep', deep);
 		paintTheme(this.element, theme, this.animations, thumbnail);
-		this.mount();
+		// The first two gradient stops cover most of the sky.
+		this.mount(Color.fromHex(theme.palette[0]).transparent(0.4).blend(Color.fromHex(theme.palette[1])));
 	}
 
 	private showPalette(palette: ThemeArtwork['palette'], thumbnail: boolean): void {
@@ -186,18 +222,19 @@ export class SceneBackdrop extends Disposable {
 			const source = await (ready ?? read(path));
 			if (this.isDisposed) return;
 			const { url, image } = 'blob' in source ? { url: imageUrl(source.blob, this._store), image: source }
-				: await decodeSceneImage(doc, source, available, this._store);
+				: await decodeSceneImage(doc, source, available, this._store, path === scene.still && !!this.themes);
 			if (this.isDisposed) return;
 			available -= image.pixels;
 			images.set(path, { url, width: image.width, height: image.height });
+			return image.tint;
 		};
 
-		await load(scene.still, prepared);
+		const tint = await load(scene.still, prepared);
 		if (this.isDisposed) return;
 		const still = h(doc, 'div', { className: 'ash-scene-still' });
 		still.style.backgroundImage = 'url(' + images.get(scene.still)!.url + ')';
 		this.element.append(still);
-		this.mount();
+		this.mount(tint);
 
 		// Only the still is required. Count shared files once and check frame geometry per sprite.
 		const paths = new Set(scene.sprites.map(sprite => sprite.layer));

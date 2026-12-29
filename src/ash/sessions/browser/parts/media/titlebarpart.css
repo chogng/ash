@@ -23,6 +23,10 @@
 }
 
 .ash-window-mode-control.ash-segmented-control {
+	--ash-segmented-control-selected-background: var(
+		--ash-sessions-raisedBackground
+	);
+	--ash-segmented-control-selected-border: var(--ash-sessions-raisedBorder);
 	--ash-segmented-control-transition-duration: var(
 		--ash-animation-durationNormal
 	);
@@ -184,8 +188,7 @@
 	+ .ash-sessions-titlebar-editor-slot::before {
 	position: absolute;
 	inset: 0 auto 0 0;
-	border-left: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	border-left: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
 	content: "";
 	pointer-events: none;
 }
@@ -220,7 +223,7 @@
 	inset-inline-end: 0;
 	block-size: var(--ash-spacing-size160);
 	border-inline-end: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+		var(--ash-sessions-divider);
 	content: "";
 }
 
@@ -342,7 +345,7 @@
 		justify-content: flex-end;
 		padding-right: var(--ash-spacing-size80);
 		border-right: var(--ash-strokeThickness) solid
-			var(--ash-sessions-sidebar-divider);
+			var(--ash-sessions-divider);
 		background: var(--ash-menu-background);
 		-webkit-app-region: no-drag;
 	}

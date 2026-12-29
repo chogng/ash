@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Color } from '../../../base/common/color.js';
 import { createColorTheme, darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme, lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
-import { border, descriptionForeground, foreground, mutedForeground, widgetBorder, widgetShadow } from '../../../platform/theme/common/colors/baseColors.js';
+import { border, contrastBorder, descriptionForeground, foreground, mutedForeground, widgetBorder, widgetShadow } from '../../../platform/theme/common/colors/baseColors.js';
 import { dialogBackground, dialogShadow, hoverBackground, hoverShadow, textCodeBlockBackground } from '../../../platform/theme/common/colors/componentColors.js';
 import { editorBackground, widgetBackground as editorWidgetBackground } from '../../../platform/theme/common/colors/editorColors.js';
 import { inputBackground, inputBorder } from '../../../platform/theme/common/colors/inputColors.js';
@@ -93,4 +93,22 @@ test('Raised highlight stays off in light and high contrast themes', () => {
 	assert.equal(light.getColorCss(sessionsConversationBackground), '#fdfcfb');
 	assert.equal(light.getColorCss('sideBar.background'), '#f5f3f0');
 	assert.equal(applyWindowOverrides(lightColorTheme, 'cool').getColorCss('sideBar.background'), '#fafafa');
+});
+
+test('Agent Window dividers and raised borders resolve from the window foreground and respect explicit theme colors', () => {
+	for (const theme of [applyWindowOverrides(lightColorTheme), applyWindowOverrides(darkColorTheme)]) {
+		assert.equal(theme.getColorCss('sessions.surface.background'), theme.getColorCss('sideBar.background'));
+		const ink = theme.getColor(foreground)!;
+		assert.ok(theme.getColor('sessions.divider')!.equals(ink.transparent(0.14)));
+		assert.ok(theme.getColor('sessions.raisedBorder')!.equals(ink.transparent(0.2)));
+	}
+	for (const theme of [highContrastLightColorTheme, highContrastDarkColorTheme]) {
+		assert.equal(theme.getColorCss('sessions.divider'), theme.getColorCss(contrastBorder));
+		assert.equal(theme.getColorCss('sessions.raisedBorder'), theme.getColorCss(contrastBorder));
+	}
+	const custom = createColorTheme({
+		...lightColorTheme,
+		colorOverrides: { 'sideBar.border': '#123456', 'sessions.divider': '#654321' },
+	});
+	assert.equal(getSessionsWindowColorOverrides(custom, 'warm')!['sessions.divider'], undefined);
 });

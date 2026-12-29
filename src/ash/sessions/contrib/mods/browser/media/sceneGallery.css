@@ -16,7 +16,8 @@
 	anchor-name: --ash-mod-composer;
 }
 
-.ash-dialog.ash-scene-gallery {
+.ash-sessions-window .ash-dialog.ash-scene-gallery {
+	--ash-dialog-form-radius: var(--ash-cornerRadius-xLarge);
 	--ash-dialog-form-padding: var(--ash-spacing-size120);
 	position: fixed;
 	position-anchor: --ash-mod-composer;

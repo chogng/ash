@@ -26,9 +26,15 @@
 	box-sizing: border-box;
 	width: calc(100% / var(--ash-segmented-control-count));
 	border: var(--ash-strokeThickness) solid
-		var(--ash-widget-border, transparent);
+		var(
+			--ash-segmented-control-selected-border,
+			var(--ash-widget-border, transparent)
+		);
 	border-radius: inherit;
-	background: var(--ash-editor-background);
+	background: var(
+		--ash-segmented-control-selected-background,
+		var(--ash-editor-background)
+	);
 	content: "";
 	translate: calc(
 		100% * var(--ash-segmented-control-selected-index) *

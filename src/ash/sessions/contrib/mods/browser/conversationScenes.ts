@@ -461,7 +461,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 		for (const [slot, scene] of desired) {
 			let entry = this.mounted.get(slot);
 			if (!entry) {
-				const backdrop = new SceneBackdrop(slot);
+				const backdrop = new SceneBackdrop(slot, this.themes);
 				entry = { scene, backdrop };
 				this.mounted.set(slot, entry);
 				if (typeof scene === 'string') {
@@ -792,7 +792,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 				placement.dismiss();
 			};
 			const controller = { hide: close, kind: 'band' as const };
-			const band = new ModBand(this.layout.mainContainer, placement, close);
+			const band = new ModBand(target?.slot ?? this.layout.mainContainer, placement, close);
 			this.picker = controller;
 			this.pickerTarget = target;
 			placement.signal.addEventListener('abort', close);
@@ -947,7 +947,7 @@ export class ConversationScenes extends Disposable implements IModSurfaceService
 			const inherited = scope === 'project' ? current(mode) : scope.startsWith('project-') ? current('project') ?? current(mode) : undefined;
 			return selection ?? inherited ?? current('global') ?? { id: '' };
 		};
-		const gallery = new SceneGallery(this.layout.mainContainer, {
+		const gallery = new SceneGallery(target?.slot ?? this.layout.mainContainer, {
 			title: browse.title, command: browse.command, query: browse.query, scenes, scopes,
 			initialScope: activeScope,
 			current, contextMenus: this.contextMenus, themes: this.themes,

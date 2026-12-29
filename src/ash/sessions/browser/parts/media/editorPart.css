@@ -27,7 +27,7 @@
 	border-left: 0;
 
 	&[data-details-position] {
-		border: 0 solid var(--ash-contrastBorder, var(--ash-editorGroup-border));
+		border: 0 solid var(--ash-sessions-divider);
 	}
 
 	&[data-details-position="right"] {
@@ -92,7 +92,7 @@
 	position: absolute;
 	inset: auto 0 0;
 	border-block-end: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+		var(--ash-sessions-divider);
 	content: "";
 	pointer-events: none;
 }
@@ -107,14 +107,12 @@
 	.ash-editor-title-with-group-header::after {
 	content: "";
 	height: var(--ash-strokeThickness);
-	background: var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	background: var(--ash-sessions-divider);
 	pointer-events: none;
 }
 
-.ash-desktop-editor.ash-editor-group-header-host::after {
-	box-sizing: border-box;
-	inset-block: 0 auto;
-	height: var(--ash-sessions-titlebar-height);
+.ash-desktop-editor.ash-code-editor-groups {
+	--ash-editorGroup-border: var(--ash-sessions-divider);
 }
 
 .ash-sessions-window .ash-editor-progress.thin {
@@ -192,11 +190,10 @@
 	inset: auto 0 0;
 }
 
-.ash-desktop-editor.ash-editor-group-header-host::after,
 .ash-tool-editor-workspace[data-editor-tool="artifacts"],
 .ash-desktop-editor:not(.ash-product-page-host) [data-editor-tool="files"] {
 	--ash-editor-group-header-separator: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+		var(--ash-sessions-divider);
 }
 
 .ash-sessions-window .ash-editor-tab-strip .ash-workbench-tabs-control {

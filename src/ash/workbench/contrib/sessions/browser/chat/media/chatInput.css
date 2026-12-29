@@ -77,7 +77,7 @@
 	pointer-events: none;
 	border: 2px dashed var(--ash-focusBorder);
 	border-radius: inherit;
-	background: var(--ash-editor-background);
+	background: var(--ash-sessions-raisedBackground);
 	color: var(--ash-foreground);
 }
 

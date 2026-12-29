@@ -27,6 +27,20 @@ export const sessionsConversationBackground = registerColor('sessions.conversati
 	owner: 'sessions.chat',
 });
 
+registerColor('sessions.surface.background', {
+	dark: 'sideBar.background', light: 'sideBar.background', hcDark: 'sideBar.background', hcLight: 'sideBar.background',
+}, {
+	description: localize('sessions.surface.background', 'Background of the navigation and tool surfaces over an Agent Window scene.'),
+	owner: 'sessions',
+});
+
+const sessionsDivider = registerColor('sessions.divider', {
+	dark: transparent(foreground, 0.14), light: transparent(foreground, 0.14), hcDark: contrastBorder, hcLight: contrastBorder,
+}, {
+	description: localize('sessions.divider', 'Separators between panes, headers and footers in the Agent Window.'),
+	owner: 'sessions',
+});
+
 /** Keep shared Workbench controls on the Agent Window palette without changing IDE defaults. */
 export function getSessionsWindowColorOverrides(theme: IColorTheme, backgroundColor: SessionsBackgroundColor): Readonly<Record<string, ColorValue>> | undefined {
 	const scheme = theme.colorScheme;
@@ -40,6 +54,7 @@ export function getSessionsWindowColorOverrides(theme: IColorTheme, backgroundCo
 		'settings.headerForeground': pageForeground,
 		'settings.itemSeparator': pageSeparator,
 	};
+	if (theme.defines('sideBar.border') && !theme.defines(sessionsDivider)) overrides[sessionsDivider] = 'sideBar.border';
 	if (scheme === ColorScheme.Light) {
 		// Window overrides run after customization. Only replace the stock Ash Light values.
 		if (theme.id === lightColorTheme.id) {
@@ -234,13 +249,20 @@ const sessionsInputShadow = registerColor('sessions.inputShadow', {
 	hcLight: null,
 }, { description: 'Shadow around the Sessions input card.', owner: 'sessions.chat' });
 
-const sessionsRaisedBackground = registerColor('sessions.raisedBackground', {
+export const sessionsRaisedBackground = registerColor('sessions.raisedBackground', {
 	dark: inputBackground,
 	light: inputBackground,
 	hcDark: inputBackground,
 	hcLight: inputBackground,
 }, {
 	description: localize('sessions.raisedBackground', 'Background of the input card and other raised surfaces in the Agent Window.'),
+	owner: 'sessions',
+});
+
+registerColor('sessions.raisedBorder', {
+	dark: transparent(foreground, 0.2), light: transparent(foreground, 0.2), hcDark: contrastBorder, hcLight: contrastBorder,
+}, {
+	description: localize('sessions.raisedBorder', 'Border of the input card and other raised surfaces in the Agent Window.'),
 	owner: 'sessions',
 });
 

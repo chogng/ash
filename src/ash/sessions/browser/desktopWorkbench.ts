@@ -660,7 +660,7 @@ export class DesktopWorkbenchLayout
 		this.grid = SerializableGrid.deserialize(
 			createSessionsWorkbenchGridDescriptor(this.views, dimension, state, this.primaryPart),
 			{ fromJSON: data => this.view(data as SessionsPartId) },
-			{ proportionalLayout: false, edgeSnapping: true, coalescePointerMoves: true, styles: { separatorBorder: 'var(--ash-sessions-sidebar-divider)' } });
+			{ proportionalLayout: false, edgeSnapping: true, coalescePointerMoves: true, styles: { separatorBorder: 'var(--ash-sessions-divider)' } });
 		this.domNode.append(this.grid.element);
 		this.gridHandle.value = this.grid;
 		this.grid.layout(dimension.width, dimension.height);
@@ -898,6 +898,7 @@ export class DesktopWorkbenchLayout
 	private layoutTools(dimension: IDimension): void {
 		const editorView = this.view('editor');
 		const area = editorView.part;
+		this.domNode.classList.toggle('ash-sessions-independent-page', this.customViewVisible || (area instanceof DesktopMainEditorPart && area.hasProductPage));
 		if (!(area instanceof DesktopMainEditorPart)) {
 			if (this.customViewVisible) this.applyCustomViewVisibility();
 			return;
@@ -948,7 +949,6 @@ export class DesktopWorkbenchLayout
 		const split = vertical && !single;
 		conversationView.setFrameInsets(split && edge === 'top' ? NO_GRID_EDGE_INSETS : inset);
 		editorView.setFrameInsets(split && edge === 'bottom' ? NO_GRID_EDGE_INSETS : inset);
-		this.domNode.classList.toggle('ash-sessions-tools-above', split && edge === 'top');
 	}
 
 	/** Part changes share one geometry commit when several Parts change together. */

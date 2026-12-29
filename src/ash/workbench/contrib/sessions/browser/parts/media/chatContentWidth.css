@@ -40,8 +40,7 @@
 	inline-size: min(344px, 100%);
 	margin: var(--ash-spacing-size160) auto 0;
 	padding: var(--ash-spacing-size120) var(--ash-spacing-size80);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
+	border: var(--ash-strokeThickness) solid var(--ash-sessions-raisedBorder);
 	border-radius: var(--ash-cornerRadius-xLarge);
 	background: var(--ash-sessions-raisedBackground);
 	box-shadow:

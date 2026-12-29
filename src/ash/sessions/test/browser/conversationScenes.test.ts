@@ -277,6 +277,112 @@ suite('Agent Window conversation scenes', () => {
 		await page.keyboard.press('Enter');
 	}
 
+	async function menuColors(name: string) {
+		const { page } = browser;
+		await page.getByRole('button', { name, exact: true }).click();
+		const menu = page.locator('.ash-context-view-menu:visible');
+		const item = menu.getByRole('menuitem').first();
+		await item.hover();
+		const colors = await menu.evaluate(node => [node, ...node.querySelectorAll('[role="menuitem"]')].map(element => {
+			const style = getComputedStyle(element);
+			return [style.color, style.backgroundColor, style.borderColor, style.boxShadow];
+		}));
+		await page.keyboard.press('Escape');
+		await expect(menu).toHaveCount(0);
+		return colors;
+	}
+
+	for (const mode of ['Chat', 'Code']) test(`${mode} scopes raised surfaces to the scene and keeps menus on the window theme`, async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&emptyEditorArea&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.evaluate(async theme => {
+			document.documentElement.dataset.windowMaterial = 'sidebar-vibrancy';
+			await window.ashSessionsIntegration.setTheme(theme);
+		}, mode === 'Chat' ? 'ash-light' : 'ash-dark');
+		if (mode === 'Code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code' }).click();
+		await page.evaluate(async () => {
+			await window.ashSessionsIntegration.multiHost!.open('Host A');
+			await window.ashSessionsIntegration.showEmptyEditorArea!();
+		});
+		const form = page.locator('.ash-sessions-chat-slot.active .ash-sessions-chat-input-card');
+		const control = page.locator('.ash-window-mode-control');
+		const color = () => form.evaluate(element => getComputedStyle(element).backgroundColor);
+		const original = await color();
+		const menu = await menuColors('Add context');
+		await enter('/theme lagoon --coverage content');
+		await expect(form).not.toHaveCSS('background-color', original);
+		const raised = await color();
+		assert.match(raised, /^rgb\(/);
+		await expect(control).toHaveCSS('background-color', original, { pseudo: 'before' });
+		await enter('/theme');
+		const gallery = page.locator('.ash-scene-gallery');
+		await expect(gallery).toHaveCSS('background-color', raised);
+		await expect(gallery).toHaveCSS('border-color', await form.evaluate(node => getComputedStyle(node).borderColor));
+		await gallery.getByRole('combobox', { name: 'Background coverage' }).click();
+		await expect(gallery.locator('.ash-select-box-list')).toHaveCSS('background-color', menu[0][1]);
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+
+		await enter('/theme lagoon --coverage window');
+		await expect(control).toHaveCSS('background-color', raised, { pseudo: 'before' });
+		await expect(form).toHaveCSS('background-color', raised);
+		const sidebar = page.locator('[data-window-material-sidebar]');
+		const surface = await sidebar.evaluate(el => getComputedStyle(el).backgroundColor);
+		await expect(page.locator('[data-part="editor"]')).toHaveCSS('background-color', surface);
+		const divider = await sidebar.locator('.ash-sessions-sidebar-footer').evaluate(el => getComputedStyle(el).borderTopColor);
+		await expect(page.locator('.ash-sessions-workbench-layout')).toHaveCSS('border-bottom-color', divider, { pseudo: 'after' });
+		await expect(page.locator('.ash-empty-editor-group-add-tab .ash-button').first()).toHaveCSS('border-color', divider);
+		assert.deepEqual(await menuColors('Add context'), menu);
+		await form.getByRole('textbox').focus();
+		await page.keyboard.insertText('/');
+		const suggest = page.locator('.stanza-editor-completion.visible');
+		await expect(suggest).toHaveCSS('background-color', raised);
+		await expect(suggest).toHaveCSS('border-color', await control.evaluate(el => getComputedStyle(el, '::before').borderColor));
+		await expect(form).not.toHaveCSS('border-color', await suggest.evaluate(el => getComputedStyle(el).borderColor));
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Backspace');
+		await enter('/theme off');
+		await expect(form).toHaveCSS('background-color', original);
+		await expect(control).toHaveCSS('background-color', original, { pseudo: 'before' });
+	});
+
+	test('Side Chat follows window coverage and the model picker always uses the base theme', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&sideChatHostSwitch&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code' }).click();
+		await page.evaluate(async () => {
+			await window.ashSessionsIntegration.setTheme('ash-light');
+			await window.ashSessionsIntegration.multiHost!.open('Host B');
+			await window.ashSessionsIntegration.multiHost!.openSideChat();
+		});
+		const side = page.locator('.ash-session-side-chat-editor .ash-sessions-chat-input-card');
+		const main = page.locator('.ash-sessions-chat-slot.active .ash-sessions-chat-input-card');
+		const model = page.locator('.ash-session-side-chat-editor .ash-chat-input-model-action');
+		const picker = page.getByRole('dialog', { name: 'Choose a chat model' });
+		const base = await side.evaluate(el => getComputedStyle(el).backgroundColor);
+		await model.press('ArrowDown');
+		await expect(picker).toBeVisible();
+		const background = await picker.evaluate(el => getComputedStyle(el).backgroundColor);
+		await page.keyboard.press('Escape');
+		await enter('/theme lagoon --coverage window');
+		await expect(side).not.toHaveCSS('background-color', base);
+		const light = await side.evaluate(el => getComputedStyle(el).backgroundColor);
+		await expect(main).toHaveCSS('background-color', light);
+		await model.press('ArrowDown');
+		await expect(picker).toHaveCSS('background-color', background);
+		await page.keyboard.press('Escape');
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await expect(side).not.toHaveCSS('background-color', light);
+		await expect(main).toHaveCSS('background-color', await side.evaluate(el => getComputedStyle(el).backgroundColor));
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		await enter('/theme lagoon --coverage content');
+		await expect(side).toHaveCSS('background-color', base);
+		await expect(main).toHaveCSS('background-color', light);
+	});
+
 	test('only the selected home effect mounts its layers, survives reload and releases its virtual tiles', async () => {
 		const { page } = browser;
 		await page.route(/\/fixture(?:-[^/]+)?\.json$/, async route => {
@@ -694,21 +800,26 @@ suite('Agent Window conversation scenes', () => {
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		const card = page.locator('.ash-theme-card');
-		const root = page.locator('.ash-sessions-window');
+		const root = page.locator('.ash-sessions-workbench-layout');
 		const preview = card.getByRole('button', { name: 'Preview', exact: true });
 		const background = '--ash-sessions-conversation-background';
 		await expect(card.locator('.ash-theme-palette-sample')).toBeVisible();
+		const menu = await menuColors('Accounts');
+		await page.evaluate(() => document.documentElement.dataset.windowMaterial = 'sidebar-vibrancy');
 		const original = await root.evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), background);
 		await preview.click();
 		await expect(page.locator('.ash-scene-gallery')).toHaveCount(0);
 		await expect(root).toHaveCSS(background, '#182230');
 		await expect(root).toHaveCSS('--ash-sideBar-background', '#182230');
+		await expect(root.locator('[data-window-material-sidebar]')).toHaveCSS('background-color', 'rgb(24, 34, 48)');
+		await expect(page.getByRole('button', { name: 'Add context', exact: true })).toHaveCSS('color', 'rgb(220, 229, 239)');
 		await card.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(root).toHaveCSS(background, original);
 		// Applying directly must work even after the preview has ended.
 		await card.getByRole('button', { name: 'Apply', exact: true }).click();
 		await expect(card.getByRole('button', { name: 'Applied' })).toBeDisabled();
 		await expect(root).toHaveCSS(background, '#182230');
+		assert.deepEqual(await menuColors('Accounts'), menu);
 		await expect(page.locator('.ash-scene-gallery')).toHaveCount(0);
 		await page.reload();
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -736,7 +847,8 @@ suite('Agent Window conversation scenes', () => {
 		await expect(card.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
 		await expect(background.locator('.ash-theme-sky')).toBeVisible();
 		await expect(page.locator('.ash-sessions-activity-host.top')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		await expect(page.locator('.ash-sessions-titlebar-frame')).toHaveCSS('background-color', /0\.4\)/);
+		await expect(page.locator('.ash-sessions-titlebar-frame')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(page.locator('[data-window-material-sidebar]')).toHaveCSS('background-color', /0\.58\)/);
 		await expect(background).toHaveCSS('pointer-events', 'none');
 		await page.keyboard.press('Escape');
 		await expect(background).toHaveCount(0);
@@ -824,7 +936,7 @@ suite('Agent Window conversation scenes', () => {
 		const tile = strip.getByRole('button', { name: 'Blue Hour' });
 		const root = page.locator('.ash-sessions-window > .ash-scene-backdrop');
 		const pane = page.locator('.ash-sessions-chat-slot.active > .ash-scene-backdrop');
-		const chrome = () => page.locator('.ash-sessions-titlebar-frame, .ash-workbench-sidebar').evaluateAll(
+		const chrome = () => page.locator('.ash-sessions-titlebar-frame, [data-window-material-sidebar]').evaluateAll(
 			elements => elements.map(element => getComputedStyle(element).backgroundColor));
 		const original = await chrome();
 		await enter('/theme "Blue Hour"');

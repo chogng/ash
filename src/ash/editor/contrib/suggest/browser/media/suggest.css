@@ -10,8 +10,9 @@
 	pointer-events: auto;
 	color: var(--ash-editor-foreground);
 	white-space: normal;
-	background: var(--ash-dialog-background);
-	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	background: var(--stanza-suggest-background, var(--ash-dialog-background));
+	border: var(--ash-strokeThickness) solid
+		var(--stanza-suggest-border, var(--ash-widget-border));
 	border-radius: var(
 		--stanza-suggest-border-radius,
 		var(--ash-cornerRadius-small)

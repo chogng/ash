@@ -7,7 +7,7 @@
 	min-height: 0;
 	overflow: hidden;
 	flex-direction: column;
-	border-right: var(--ash-strokeThickness) solid var(--ash-border);
+	border-right: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
 	background: var(--ash-editor-background);
 }
 

@@ -1,7 +1,8 @@
 .ash-sessions-chat-input-card {
 	--ash-chat-input-min-height: 0px;
-	--ash-chat-input-border: var(--ash-border);
-	--ash-chat-input-focus-border: var(--ash-widget-border);
+	--ash-chat-input-border: var(--ash-sessions-raisedBorder);
+	--stanza-suggest-background: var(--ash-sessions-raisedBackground);
+	--stanza-suggest-border: var(--ash-sessions-raisedBorder);
 	--ash-chat-input-shadow: var(--ash-sessions-inputShadow);
 	--ash-chat-input-background: var(--ash-sessions-raisedBackground);
 	--ash-chat-input-highlight: var(--ash-sessions-raised-highlight);
@@ -9,7 +10,9 @@
 	--ash-chat-input-toolbar-gap: var(--ash-spacing-size80);
 }
 
-.ash-sessions-chat-input > .ash-chat-input-queue {
+:is(.ash-sessions-chat-input, .ash-sessions-native-chat-input)
+	> .ash-chat-input-queue {
+	border-color: var(--ash-sessions-raisedBorder);
 	background: var(--ash-sessions-raisedBackground);
 }
 

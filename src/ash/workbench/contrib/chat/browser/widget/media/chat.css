@@ -287,7 +287,8 @@
 	display: none;
 }
 
-.ash-chat-input-container.focused {
+.ash-chat-input-container.focused,
+.ash-chat-input-container.floating-card:focus-within {
 	border-color: var(--ash-chat-input-focus-border);
 }
 
@@ -304,7 +305,6 @@
 }
 
 .ash-chat-input-container.floating-card:is(:hover, :focus-within, .focused) {
-	border-color: var(--ash-widget-border);
 	box-shadow:
 		var(--ash-chat-input-highlight, inset 0 0 transparent),
 		0 4px 12px

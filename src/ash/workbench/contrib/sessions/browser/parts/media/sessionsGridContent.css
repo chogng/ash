@@ -62,7 +62,7 @@
 	align-items: center;
 	gap: var(--ash-spacing-size80);
 	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
-	border-bottom: 1px solid var(--ash-editorGroup-border);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
 }
 
 .ash-session-comparison-controls details[open] {

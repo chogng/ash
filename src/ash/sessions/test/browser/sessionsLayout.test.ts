@@ -653,28 +653,21 @@ suite('Sessions window layout', () => {
 			expect(boundary.feedbackOffset).toBeCloseTo(0, 3);
 			expect(boundary.leadingSeparators.every(content => content === 'none')).toBe(true);
 		};
-		for (const [theme, color, divider] of [
-			['ash-light', 'rgb(229, 229, 229)', [214, 213, 210, 255]],
-			['ash-dark', 'rgba(255, 255, 255, 0.08)', [53, 53, 52, 255]],
+		for (const [theme, color] of [
+			['ash-light', 'rgba(26, 26, 26, 0.14)'],
+			['ash-dark', 'rgba(236, 236, 235, 0.14)'],
 			['ash-high-contrast-dark', 'rgb(255, 255, 255)'],
 			['ash-high-contrast-light', 'rgb(0, 0, 0)'],
 		] as const) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(sidebar).toHaveCSS('border-right-width', '0px');
-			await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', color);
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			if (divider) {
-				const dividerPixel = () => editorPane.evaluate(column => {
-					const context = new OffscreenCanvas(1, 1).getContext('2d')!;
-					context.fillStyle = getComputedStyle(column, '::before').backgroundColor;
-					context.fillRect(0, 0, 1, 1);
-					return [...context.getImageData(0, 0, 1, 1).data];
-				});
-				await page.evaluate(() => document.documentElement.dataset.windowMaterial = 'mica');
-				expect(await dividerPixel()).toEqual(divider);
-				await page.evaluate(() => delete document.documentElement.dataset.windowMaterial);
-				expect(await dividerPixel()).toEqual(divider);
-			} else {
+			for (const material of ['mica', 'sidebar-vibrancy', undefined]) {
+				await page.evaluate(value => {
+					if (value) document.documentElement.dataset.windowMaterial = value;
+					else delete document.documentElement.dataset.windowMaterial;
+				}, material);
+				await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', color);
 				await expect(editorPane).toHaveCSS('background-color', color, { pseudo: 'before' });
 			}
 			await expect(editor).toHaveCSS('outline-style', 'none');

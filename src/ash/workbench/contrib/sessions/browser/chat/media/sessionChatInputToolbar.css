@@ -11,9 +11,9 @@
 	min-height: 28px;
 	box-sizing: border-box;
 	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
-	border: 1px solid var(--ash-border);
+	border: var(--ash-strokeThickness) solid var(--ash-sessions-raisedBorder);
 	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-input-background);
+	background: var(--ash-sessions-raisedBackground);
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-label1);
 	text-decoration: none;
@@ -71,9 +71,9 @@
 	min-height: 28px;
 	box-sizing: border-box;
 	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
-	border: var(--ash-strokeThickness) solid var(--ash-border);
+	border: var(--ash-strokeThickness) solid var(--ash-sessions-raisedBorder);
 	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-input-background);
+	background: var(--ash-sessions-raisedBackground);
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-label1);
 	text-decoration: none;

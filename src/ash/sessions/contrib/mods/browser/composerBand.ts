@@ -5,6 +5,7 @@ import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
+import { defaultDialogStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ChatPillsWidget } from '../../../../workbench/browser/chatPills.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { ModBandView, ModPlacement } from '../../../../workbench/services/extensions/browser/modSurface.js';
@@ -29,6 +30,11 @@ export class ComposerBand extends Disposable {
 		const content = this.content = h(doc, 'div', { className: 'ash-scene-gallery-content' });
 		this.dialog = this._register(new Dialog(parent, options.title, [], createWorkbenchDialogOptions({
 			extraClasses: ['ash-scene-gallery'], layout: 'form', modal: false, closeOnBackdropClick: true, disableDefaultAction: true, disableCloseButton: true,
+			dialogStyles: {
+				...defaultDialogStyles,
+				dialogBackground: 'var(--ash-sessions-raisedBackground)',
+				dialogBorder: 'var(--ash-sessions-raisedBorder)',
+			},
 			renderBody: body => body.append(content),
 		}, undefined)));
 		const toolbar = this.toolbar = h(doc, 'div', { className: 'ash-scene-gallery-toolbar' });

@@ -17,8 +17,7 @@
 .ash-sessions-environment-card {
 	box-sizing: border-box;
 	inline-size: min(100%, 20rem);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
+	border: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
 	border-radius: var(--ash-cornerRadius-xLarge);
 	color: var(--ash-foreground);
 }
@@ -84,7 +83,7 @@
 	+ .ash-sessions-environment-card-trigger,
 .ash-sessions-environment-card-changes {
 	border-block-start: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
+		var(--ash-sessions-divider);
 }
 
 .ash-sessions-environment-card-trigger:first-child,

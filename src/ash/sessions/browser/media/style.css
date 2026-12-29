@@ -1522,7 +1522,6 @@
 		:focus-within,
 		.focused
 	) {
-	border-color: var(--ash-widget-border);
 	box-shadow:
 		var(--ash-chat-input-highlight),
 		0 4px 12px -2px
