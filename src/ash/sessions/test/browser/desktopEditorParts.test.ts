@@ -305,9 +305,16 @@ suite('Desktop editor groups', () => {
 		await editor.openEditor({ resource: URI.file('/fixture/b.txt') }, { pinned: true }, 'sideGroup');
 		assert.equal(mainPart.fileGroups.length, 2);
 		assert.equal(context().getValue(EditorPartMultipleEditorGroupsContext.key), true);
+		mainPart.toggleMaximizeGroup(first);
+		assert.equal(mainPart.hasMaximizedGroup(), true);
+		assert.equal(context().getValue(EditorPartMultipleEditorGroupsContext.key), true);
+		mainPart.toggleMaximizeGroup(first);
 		code.set(false);
 		assert.equal(context().getValue(EditorPartSupportsGroupSplittingContext.key), false);
+		assert.equal(context().getValue(EditorPartMultipleEditorGroupsContext.key), true);
 		assert.equal(editor.addGroup(first, GroupDirection.DOWN), first);
+		mainPart.setGroupVisible(first.id, false);
+		assert.equal(context().getValue(EditorPartMultipleEditorGroupsContext.key), false);
 	});
 
 

@@ -5,14 +5,15 @@ import { isRecord } from '../../../base/common/types.js';
 import { localize2 } from '../../../nls.js';
 import { MenusRegistry } from '../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
-import { ContextKeyExpr, type IContextKeyService } from '../../../platform/contextkey/common/contextkey.js';
-import { SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
+import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
+import type { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
+import { EditorPartMultipleEditorGroupsContext } from '../../../workbench/common/contextkeys.js';
 import { EditorInputCapabilities } from '../../../workbench/common/editor.js';
 import { DockedEditorInput } from '../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
 import type { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { ChatConversationPageContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { EditorHasMultipleToolsContext, Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
+import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import type { IAgentWorkbenchLayoutService } from '../workbench.js';
 import type { EditorParts } from './editorParts.js';
 
@@ -25,20 +26,18 @@ export function registerHideEditorToolAction(
 ): IDisposable {
 	const disposables = new DisposableStore();
 	const hideToolId = 'ash.sessions.hideTool';
-	const chatTools = ChatConversationPageContext.isEqualTo(true);
-	const codeWhen = SessionsCodeEditorContext.isEqualTo(true);
-	const multipleTools = EditorHasMultipleToolsContext.isEqualTo(true);
-	const hideToolWhen = ContextKeyExpr.and(ContextKeyExpr.or(codeWhen, chatTools), multipleTools);
+	const hideToolWhen = ContextKeyExpr.and(ChatConversationPageContext.isEqualTo(true), EditorPartMultipleEditorGroupsContext.isEqualTo(true));
+	const canHideTool = () => contextKeys.contextMatchesRules(hideToolWhen, editor.mainPart.domNode);
 	disposables.add(CommandsRegistry.register(hideToolId, (_accessor, arg) => {
 		const code = documentContent.get();
-		if (!code && !contextKeys.contextMatchesRules(hideToolWhen)) return;
+		if (!code && !canHideTool()) return;
 		const groupId = isRecord(arg) && typeof arg.groupId === 'number' ? arg.groupId : editor.activeGroup.id;
 		return runOperation(async () => {
 			if (documentContent.get() !== code || !layout.isPartVisible('editor')) return;
 			if (!editor.mainWindowGroups.some(group => group.id === groupId) || !editor.isGroupVisible(groupId)) return;
 			if (code) {
 				if (!editor.documentGroups.some(group => group.id === groupId)) return;
-			} else if (!contextKeys.contextMatchesRules(hideToolWhen) || !editor.isWorkingSetGroup(groupId)) {
+			} else if (!canHideTool() || !editor.isWorkingSetGroup(groupId)) {
 				return;
 			}
 			editor.hideTool(groupId);
@@ -68,7 +67,8 @@ export async function refreshDockedEditors(
 		if (!isCurrent(group)) return;
 		for (const input of group.inputs) {
 			if (!(input instanceof DockedEditorInput)) continue;
-			input.capabilities = EditorInputCapabilities.None;
+			// Release temporary close protection without making a singleton copyable.
+			input.capabilities &= ~EditorInputCapabilities.CannotClose;
 			await editors.openEditor(input, { pinned: true, preserveFocus: true, inactive: true }, { groupId: group.id });
 			if (!isCurrent(group)) return;
 		}

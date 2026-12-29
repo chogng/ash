@@ -9,41 +9,37 @@
 	background: transparent;
 }
 
-.ash-editable-title ~ .ash-inline-edit-input {
-	flex: 0 1 auto;
+.ash-workbench[data-runtime="electron"] .ash-sessions-titlebar-actions {
+	-webkit-app-region: no-drag;
 }
 
-.ash-editable-title ~ .ash-inline-edit-input > input {
-	width: auto;
-	max-width: 100%;
-	field-sizing: content;
+.ash-sessions-titlebar-actions {
+	--ash-menubar-hover-background: var(--ash-toolbar-hoverBackground);
+	color: var(--ash-titleBar-foreground);
 }
 
-.ash-editable-title,
-.ash-editable-title ~ .ash-inline-edit-input > input {
-	box-sizing: border-box;
-	min-width: var(--ash-spacing-size240);
-	padding-inline: var(--ash-spacing-size40);
-	line-height: var(--ash-toolbar-actionSize);
-	overflow: hidden;
-	text-align: center;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--ash-foreground);
+.ash-titlebar-left-actions.ash-sessions-titlebar-actions {
+	--ash-menubar-action-radius: var(--ash-cornerRadius-large);
 }
 
-.ash-editable-title.editable {
-	cursor: text;
-	border-radius: var(
-		--ash-button-border-radius,
-		var(--ash-cornerRadius-small)
+.ash-window-mode-control.ash-segmented-control {
+	--ash-segmented-control-transition-duration: var(
+		--ash-animation-durationNormal
 	);
+
+	color: var(--ash-titleBar-foreground);
+	-webkit-app-region: no-drag;
 }
 
-.ash-editable-title.editable:hover {
-	background: var(--ash-toolbar-hoverBackground);
-	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
-		var(--ash-contrastBorder, transparent);
+.ash-window-mode-control.ash-segmented-control-icon
+	> .ash-segmented-control-option {
+	width: var(--ash-spacing-size360);
+}
+
+.ash-window-mode-control .ash-segmented-control-option > .ash-icon {
+	width: var(--ash-lxiconFontSize-large);
+	height: var(--ash-lxiconFontSize-large);
+	font-size: var(--ash-lxiconFontSize-large);
 }
 
 .ash-sessions-titlebar > .ash-workbench-part-content {

@@ -1,20 +1,22 @@
 import './titlebarBreadcrumbs.css';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { focusFirst, focusLast, FocusNavigationBoundary, FocusNavigationDirection, moveFocus } from '../../../../base/browser/focus.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { Action, type IAction } from '../../../../base/common/actions.js';
+import type { IAction } from '../../../../base/common/actions.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, autorunWithStore } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
-import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
-import { setupRenameTitleHover, TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
+import { renderSessionWorkspaceTitle } from '../../../../workbench/services/sessions/browser/sessionWorkspaceTitle.js';
 import { ITitlebarBreadcrumbsService, type TitlebarBreadcrumbsProvider } from './titlebarBreadcrumbsService.js';
 
 /** The title bar owns the trail and its interaction. Providers supply the active page's path. */
@@ -68,32 +70,27 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 			},
 		}));
 		const separator = switcher?.element ?? appendIcon(Lxicon.chevronRightCompact, trail);
-		const current = h(document, 'span', { attributes: { 'aria-current': 'page' } });
-		trail.append(current);
+		const current = renderSessionWorkspaceTitle(trail, store, () => provider.path.get()?.tooltip);
+		current.setAttribute('aria-current', 'page');
 		if (provider.heading) {
 			current.setAttribute('role', 'heading');
 			current.setAttribute('aria-level', '1');
 			current.setAttribute('aria-live', 'polite');
 		}
-		store.add(setupRenameTitleHover(current, () => provider.path.get()?.tooltip));
 
 		const edit = store.add(new MutableDisposable<DisposableStore>());
-		const action = store.add(new Action(this.action.id + '.more', provider.menuLabel ?? localize('toolbar.moreActions', 'More Actions')));
-		action.icon = Lxicon.ellipsisLarge;
-		action.tooltip = action.label;
-		const menus = textMenuProvider(this.menus);
-		const menu = new TitleMenuActionViewItem(action, () => {
+		const label = provider.menuLabel ?? localize('toolbar.moreActions', 'More Actions');
+		const more = store.add(new Button(trail, {
+			...defaultButtonStyles, label, title: label, icon: Lxicon.ellipsisLarge, iconOnly: true,
+		}));
+		const menu = store.add(new DropdownMenu(more.element, () => {
 			const path = provider.path.get();
 			return path?.getActions?.(beginRename, () => {
 				if (!trail.isConnected || provider.path.get()?.id !== path.id) return false;
-				menu.focus();
+				more.focus();
 				return true;
 			}) ?? [];
-		}, menus);
-		const toolbar = store.add(new WorkbenchToolBar(trail, menus, {
-			ariaLabel: action.label, actionViewItemProvider: () => menu,
-		}));
-		toolbar.setActions([action]);
+		}, textMenuProvider(this.menus)));
 
 		const beginRename = () => {
 			const path = provider.path.get();
@@ -102,11 +99,11 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 			menu.hide();
 			const session = edit.value = new DisposableStore();
 			const controller = new AbortController();
-			current.hidden = toolbar.element.hidden = true;
+			current.hidden = more.element.hidden = true;
 			session.add(toDisposable(() => {
 				controller.abort();
 				current.hidden = false;
-				toolbar.element.hidden = !provider.path.get()?.getActions;
+				more.element.hidden = !provider.path.get()?.getActions;
 			}));
 			session.add(this.instantiation.createInstance(InlineEditInputBox, trail, renameData({
 				name: path.current, validate: rename.validate,
@@ -114,7 +111,7 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 				finish: restoreFocus => {
 					if (edit.value !== session) return;
 					edit.clear();
-					if (restoreFocus) menu.focus();
+					if (restoreFocus) more.focus();
 				},
 			}), { ...inlineRenameOptions, ariaLabel: rename.label }));
 		};
@@ -150,22 +147,22 @@ export class TitlebarBreadcrumbsControl extends ActionViewItem {
 				}
 			}
 			switcher?.setEnabled(!path.busy);
-			action.enabled = !!path.getActions && !path.busy;
-			toolbar.element.hidden = !path.getActions || !!edit.value;
+			more.enabled = !!path.getActions && !path.busy;
+			more.element.hidden = !path.getActions || !!edit.value;
 			if (current.textContent !== path.current) current.textContent = path.current;
 			current.classList.toggle('editable', !!path.rename && !path.busy);
 		}));
 
-		// Handle the whole trail before the nested action bar wraps a single menu button onto itself.
 		store.add(addDisposableListener(trail, 'keydown', event => {
-			if (current.hidden || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-			if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
-			const buttons = [...trail.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(button => !button.closest('[hidden]'));
-			const index = buttons.findIndex(button => button === event.target);
-			if (index < 0) return;
-			const target = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : index + (event.key === 'ArrowRight' ? 1 : -1);
+			if (current.hidden || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+			switch (event.key) {
+				case 'Home': focusFirst(trail); break;
+				case 'End': focusLast(trail); break;
+				case 'ArrowRight': moveFocus(trail, FocusNavigationDirection.Forward, FocusNavigationBoundary.Wrap); break;
+				case 'ArrowLeft': moveFocus(trail, FocusNavigationDirection.Backward, FocusNavigationBoundary.Wrap); break;
+				default: return;
+			}
 			stopEvent(event);
-			buttons[(target + buttons.length) % buttons.length]!.focus();
-		}, true));
+		}));
 	}
 }

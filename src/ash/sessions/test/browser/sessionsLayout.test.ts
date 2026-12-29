@@ -1618,6 +1618,11 @@ suite('sessions browser component', () => {
 		const activeTab = page.locator('[data-part="titlebar"]').getByRole('tab', { selected: true });
 		await expect(activeTab).toHaveAccessibleName('Sheets example');
 		const menu = page.getByRole('button', { name: 'Artifact menu', exact: true });
+		await menu.press('ContextMenu');
+		await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeVisible();
+		await expect(menu).toHaveAttribute('aria-expanded', 'true');
+		await page.keyboard.press('Escape');
+		await expect(menu).toBeFocused();
 		await menu.click();
 		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
 		const artifact = page.getByRole('textbox', { name: 'Rename artifact' });
@@ -2225,6 +2230,10 @@ suite('sessions browser component', () => {
 		await toggle('Accounts', false);
 		await expect(accounts).toBeVisible();
 		await expect(inbox).toBeVisible();
+		await accounts.press('Shift+F10');
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Accounts', exact: true })).toHaveAttribute('aria-checked', 'true');
+		await expect(accounts).toHaveAttribute('aria-expanded', 'false');
+		await page.keyboard.press('Escape');
 	});
 
 	test('customizes sidebar order and pins independently in Chat and Code', async () => {

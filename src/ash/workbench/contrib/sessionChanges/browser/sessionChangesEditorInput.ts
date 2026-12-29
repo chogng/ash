@@ -1,8 +1,10 @@
 import { URI } from '../../../../base/common/uri.js';
+import { extUri } from '../../../../base/common/resources.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
 import { DockedEditorInput } from '../../../browser/parts/editor/dockedEditorInput.js';
+import { EditorInputCapabilities, type IResourceEditorInput } from '../../../common/editor.js';
 import { EditorInputSerializers, requireRecord, requireString } from '../../../services/editor/common/editorInputSerializer.js';
 import type { ISessionChangesEditorOptions } from '../../../services/sessions/common/sessionChangesService.js';
 import type { IEditorGroupView } from '../../../browser/parts/editor/editor.js';
@@ -14,6 +16,8 @@ export class SessionChangesEditorInput extends DockedEditorInput {
 	public readonly resource: URI;
 	constructor(selection: SessionsViewSelection | URI, public readonly changesetSelection?: ISessionChangesEditorOptions['changesetSelection']) {
 		super();
+		// All changesets for this session share one review tab across groups.
+		this.capabilities = EditorInputCapabilities.Singleton;
 		this.resource = selection instanceof URI ? selection.with({ scheme: 'ash-session-changes' }) : SessionChangesEditorInput.resourceForSelection(selection);
 	}
 	public static resourceForSelection(selection: SessionsViewSelection): URI {
@@ -27,28 +31,40 @@ export class SessionChangesEditorInput extends DockedEditorInput {
 	public get sessionResource(): URI { return this.resource.with({ scheme: 'ash-session' }); }
 }
 
-/** Update open Changes tabs to the selected Thread without creating a tab in empty groups. */
+/** Retarget the retained review and collapse copies saved by older layouts. */
 export async function retargetSessionChangesEditors(
 	selection: SessionsViewSelection,
 	groups: readonly IEditorGroupView[],
 	isCurrent: (group: IEditorGroupView) => boolean,
 ): Promise<boolean> {
 	const replacement = new SessionChangesEditorInput(selection);
-	const resource = replacement.resource.toString();
-	for (const group of groups) {
-		if (!isCurrent(group)) return false;
-		for (const input of [...group.inputs]) {
-			if (input.resource.scheme !== replacement.resource.scheme || input.resource.toString() === resource) continue;
-			try {
-				await group.replaceEditor(input, replacement);
-			} catch (error) {
-				if (!isCurrent(group)) return false;
-				throw error;
-			}
-			if (!isCurrent(group)) return false;
+	const matches = (input: IResourceEditorInput) => extUri.isEqual(input.resource, replacement.resource);
+	const reviews = groups.flatMap(group => group.inputs
+		.filter(input => input.resource.scheme === replacement.resource.scheme)
+		.map(input => ({ group, input })));
+	if (!reviews.length) return groups.every(isCurrent);
+
+	// Preserve the current thread's selection. Prefer a dedicated review group
+	// so removing a copy beside Files leaves the user's split intact.
+	const current = reviews.filter(({ input }) => matches(input));
+	const candidates = current.length ? current : reviews;
+	const owner = candidates.find(({ group }) => group.inputs.length === 1)
+		?? candidates.find(({ group, input }) => group.activeInput === input) ?? candidates[0]!;
+	if (!isCurrent(owner.group)) return false;
+	try {
+		if (!current.length) await owner.group.replaceEditor(owner.input, replacement);
+		for (const review of reviews) {
+			if (review === owner) continue;
+			if (!isCurrent(owner.group) || !isCurrent(review.group)) return false;
+			if (!owner.group.inputs.some(matches)) return false;
+			if (!review.group.inputs.includes(review.input)) continue;
+			if (!await review.group.closeEditor(review.input)) return false;
 		}
+	} catch (error) {
+		if (!isCurrent(owner.group)) return false;
+		throw error;
 	}
-	return true;
+	return isCurrent(owner.group);
 }
 
 EditorInputSerializers.registerStatic({

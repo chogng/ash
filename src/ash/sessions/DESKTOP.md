@@ -86,10 +86,26 @@ Each column needs 280 CSS pixels and a visible conversation keeps at least
 can no longer fit the columns, the panes stack temporarily. Widening the
 window restores their original arrangement and sash proportions.
 
-The top row of editor groups shares one titlebar decision. Each tab strip
-must fit above its own column after reserving native window controls and
-window actions. If one strip cannot fit, all strips move below the titlebar.
+Only groups touching the top edge of the editor can put tabs in the
+titlebar. In a vertical stack only the first group qualifies. In a row
+of columns all qualify. In a nested grid the same rule applies to each
+group, including columns above a full-width lower group. All qualifying
+strips move together. Each must fit on one line above its own column after
+reserving native controls, window actions and the group's buttons. Lower
+groups always keep local tabs. When the panel is docked above or below a
+visible conversation, the conversation keeps the titlebar.
+
+Each tab row owns one maximize or restore button. The button follows the
+row into and out of the titlebar. With one group it expands the whole
+panel. In a split it expands only its group and restores the split even
+when maximizing hid all the other groups. Toggle Side Panel stays in the
+window titlebar. To open the layout menu, hover over the maximize or restore
+button in a single group, or over Toggle Side Panel in a split. Focusing
+the same button and pressing Down Arrow also opens the menu.
+
 Files and Changes keep their toolbars below the tabs in both positions.
+Each session has one Changes tab across groups. Opening Changes again
+reveals its existing tab. Dragging moves it even with the copy modifier.
 The Files tree stays in its own group. When a side list would crowd the diff,
 Changes offers the list as an overlay and restores its saved position once
 the group is wide enough.

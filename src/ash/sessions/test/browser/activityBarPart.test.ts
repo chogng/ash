@@ -2,6 +2,7 @@ import { CancellationToken } from '../../../base/common/cancellation.js';
 import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
 import { createLabelKeybindingService } from '../../../platform/keybinding/test/common/keybindingTestUtils.js';
 import { registerTestComponentServices } from '../../../workbench/test/common/testEditorServices.js';
+import { registerTestTitlebarServices } from '../../../workbench/test/common/testTitlebarServices.js';
 import assert from 'node:assert/strict';
 import { setup, test, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -343,7 +344,8 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 
 test('workspace mode controls switch retained pages, bind shortcuts and show compact tooltips', async () => {
 	await import('../../contrib/agentWindow/browser/agentWindow.contribution.js');
-	const { WindowModeControl } = await import('../../browser/parts/titlebar/windowModeControl.js');
+	const { TitlebarPart } = await import('../../browser/parts/titlebarPart.js');
+	const { AgentWindowModeContext } = await import('../../../workbench/contrib/sessions/common/sessionContextKeys.js');
 	const { OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND, OPEN_AGENT_WINDOW_CODE_MODE_COMMAND, OPEN_AGENT_WINDOW_MODE_COMMAND } = await import('../../../workbench/services/sessions/common/agentWindowService.js');
 	const { KeybindingsRegistry } = await import('../../../platform/keybinding/common/keybindingsRegistry.js');
 	const { KeyCode, KeyMod } = await import('../../../base/common/keyCodes.js');
@@ -351,7 +353,6 @@ test('workspace mode controls switch retained pages, bind shortcuts and show com
 	const { TerminalContextKeys } = await import('../../../workbench/contrib/terminal/common/terminalContextKey.js');
 	const { decodeKeybinding, Keybinding, logicalKey, resolveKeybinding } = await import('../../../base/common/keybindings.js');
 	const { OperatingSystem, operatingSystem } = await import('../../../base/common/platform.js');
-	const { observableValue } = await import('../../../base/common/observable.js');
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
 	using configuration = new WorkbenchConfigurationService();
@@ -371,14 +372,17 @@ test('workspace mode controls switch retained pages, bind shortcuts and show com
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IHoverService, hovers);
-	const active = observableValue<'chat' | 'code'>('test mode', 'chat');
+	services.registerInstance(IConfigurationService, configuration);
+	services.registerInstance(IContextMenuService, contextMenus);
+	services.registerInstance(IMenuService, new MenuService(commands, contexts));
+	const active = AgentWindowModeContext.bindTo(contexts);
 	const opened: string[] = [];
 	using openMode = CommandsRegistry.register(OPEN_AGENT_WINDOW_MODE_COMMAND, (_accessor, mode) => {
 		assert.ok(mode === 'chat' || mode === 'code');
 		opened.push(mode);
 		active.set(mode);
 	});
-	using control = services.createInstance(WindowModeControl, ownerDocument.body, active);
+	using titlebar = registerTestTitlebarServices(registerTestComponentServices(services)).createInstance(TitlebarPart, ownerDocument.body, 'actions-only');
 	const buttons = [...ownerDocument.querySelectorAll<HTMLButtonElement>('.ash-window-mode-control .ash-segmented-control-option')];
 	assert.deepEqual(buttons.map(button => button.getAttribute('aria-label')), ['Ash', 'Code']);
 	assert.equal(buttons[0]!.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'chat');
@@ -419,7 +423,7 @@ test('workspace mode controls switch retained pages, bind shortcuts and show com
 	contexts.setContext(IsAuxiliaryWindowContext.key, true);
 	await commands.executeCommand(OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND);
 	assert.deepEqual(opened.slice(-2), ['chat', 'code']);
-	control.dispose();
+	titlebar.dispose();
 	assert.equal(ownerDocument.querySelector('.ash-window-mode-control'), null);
 });
 

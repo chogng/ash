@@ -22,7 +22,7 @@ import { IEditorPart } from '../../../../../workbench/browser/parts/editor/edito
 import { CODE_EDITOR_ID } from '../../../../../workbench/browser/parts/editor/textResourceEditor.js';
 import { ToggleFileListAction } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorActions.js';
 import { MULTI_DIFF_EDITOR_ID } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
-import { ActiveEditorContext, AppServerAvailableContext, EditorAreaVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, AppServerAvailableContext, EditorAreaVisibleContext, EditorPartMaximizedEditorGroupContext, EditorPartMultipleEditorGroupsContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput } from '../../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -40,7 +40,7 @@ import { registerFilesEditorActions } from '../../../files/browser/filesEditorAc
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
-import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ChatConversationPageContext, SessionsEditorToolContext, SessionsPartHiddenContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
@@ -237,8 +237,23 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	await commands.executeCommand('ash.sessions.detailsPosition.left');
 	assert.equal(detailsActions().find(action => action.id === 'ash.sessions.detailsPosition.left')?.checked, true);
 	assert.equal(positionMenu().menuHint, 'Left');
-	contextKeys.setContext('sessions.editorHasMultipleTools', true);
-	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
+	const multiple = EditorPartMultipleEditorGroupsContext.bindTo(contextKeys);
+	const maximized = EditorPartMaximizedEditorGroupContext.bindTo(contextKeys);
+	const hidden = SessionsPartHiddenContext.bindTo(contextKeys);
+	const groupAction = () => headerActions().map(action => [action.id, action.icon, action.label]);
+	assert.deepEqual(groupAction(), [['sessions.toggleSessionPart', Lxicon.maximize, 'Maximize Side Panel']]);
+	hidden.set(true);
+	assert.deepEqual(groupAction(), [['sessions.toggleSessionPart', Lxicon.minimize, 'Restore Side Panel Size']]);
+	assert.equal(headerActions()[0]!.tooltip, 'Restore Side Panel Size');
+	multiple.set(true);
+	assert.deepEqual(groupAction(), [['workbench.action.toggleMaximizeEditorGroup', Lxicon.maximize, 'Maximize group']]);
+	maximized.set(true);
+	assert.deepEqual(groupAction(), [['workbench.action.toggleMaximizeEditorGroup', Lxicon.minimize, 'Restore group']]);
+	maximized.set(false);
+	hidden.set(false);
+	multiple.set(false);
+	assert.deepEqual(groupAction(), [['sessions.toggleSessionPart', Lxicon.maximize, 'Maximize Side Panel']]);
+	multiple.set(true);
 	const desktopIds = () => desktopTitle.getActions().flatMap(([, actions]) => actions).map(action => action.id);
 	assert.deepEqual(desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1].map(action => action.id),
 		['ash.sessions.toggleDetails', detailsPositionId, 'ash.sessions.showEditor']);
@@ -345,7 +360,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.equal(contextKeys.getValue('sessions.filesVisible'), true, 'Files remains selected while its editor is visible without the attached tree');
 	editorTool.set('terminal');
 	ActiveEditorContext.bindTo(contextKeys).set(TerminalEditorInput.ID);
-	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
+	assert.deepEqual(headerActions().map(action => action.id), ['workbench.action.toggleMaximizeEditorGroup']);
 	assert.ok(!desktopIds().includes('workbench.action.terminal.selectDefaultProfile'));
 	assert.ok(!desktopIds().includes('ash.sessions.configureTerminal'));
 	assert.ok(!desktopIds().includes('ash.sessions.closeTerminalPane'));
@@ -394,13 +409,13 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.ok(!desktopIds().includes(detailsPositionId));
 	contextKeys.setContext('sessions.chatConversationPage', true);
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
-	contextKeys.setContext('sessions.editorHasMultipleTools', false);
-	assert.deepEqual(headerActions(), []);
+	multiple.set(false);
+	assert.deepEqual(groupAction(), [['sessions.toggleSessionPart', Lxicon.maximize, 'Maximize Side Panel']]);
 	assert.deepEqual(addTabLabels(), ['Files', 'Search Session Files']);
 	await commands.executeCommand(NEW_FILE_TAB_COMMAND_ID);
 	assert.equal(effects.pop(), 'chat files');
 	contextKeys.setContext('sessions.chatConversationPage', false);
-	contextKeys.setContext('sessions.editorHasMultipleTools', true);
+	multiple.set(true);
 	assert.deepEqual(layoutTitleActions(), []);
 	assert.deepEqual(paletteIds(), existingPaletteIds);
 	await commands.executeCommand('workbench.agentSessions.action.viewChanges');
@@ -431,7 +446,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		using translated = registerEntryActions();
 		assert.deepEqual(titleState().map(([label]) => label), ['切换文件树', '文件树位置', '显示编辑器']);
 		assert.equal(detailsButton()?.label, '切换文件树');
-		assert.deepEqual(headerActions().map(action => action.label), ['隐藏工具区域']);
+		assert.deepEqual(headerActions().map(action => action.label), ['最大化组']);
 		assert.deepEqual(detailsActions().map(action => action.label), ['编辑器上方', '编辑器下方', '左侧', '右侧', '浮动']);
 		appServerAvailable.set(true);
 		assert.deepEqual(addTabLabels(), ['文件', '变更', '终端']);
@@ -441,7 +456,8 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		assert.equal(changesAction().label, '更改');
 		editorTool.set('terminal');
 		ActiveEditorContext.bindTo(contextKeys).set(TerminalEditorInput.ID);
-		assert.deepEqual(headerActions().map(action => action.label), ['隐藏工具区域']);
+		maximized.set(true);
+		assert.deepEqual(headerActions().map(action => [action.label, action.tooltip]), [['还原组', '还原组']]);
 		contextKeys.setContext('terminalEditorCanSplit', true);
 		const split = desktopTitle.getActions().flatMap(([, actions]) => actions)
 			.find(action => action instanceof SubmenuItemAction && action.item.submenu === Menus.SessionsTerminalSplit);

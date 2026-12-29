@@ -1088,7 +1088,8 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const groups = editor.documentGroups;
 		const isCurrentGroup = (group: IEditorGroupView): boolean => isCurrent() && editor.mainWindowGroups.includes(group);
 		if (await retargetSessionChangesEditors(selection, groups, isCurrentGroup)) {
-			await refreshDockedEditors(this.editors, groups, isCurrentGroup);
+			// Removing a duplicate review can also remove its now-empty group.
+			await refreshDockedEditors(this.editors, editor.documentGroups, isCurrentGroup);
 		}
 	}
 

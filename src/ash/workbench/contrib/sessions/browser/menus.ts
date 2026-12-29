@@ -81,4 +81,3 @@ export const Menus = {
 
 
 export const SessionActivityBarVisibleContext = new RawContextKey<boolean>('sessions.sessionActivityBarVisible', false);
-export const EditorHasMultipleToolsContext = new RawContextKey<boolean>('sessions.editorHasMultipleTools', false);

@@ -13,7 +13,7 @@ import type { IKeybindingLabelStyles } from '../keybindinglabel/keybindinglabel.
 import { getActionForAltMode, type IAction, type IActionRunner, Separator, SubmenuAction } from '../../../common/actions.js';
 import { RunOnceScheduler } from '../../../common/async.js';
 import { onUnexpectedError } from '../../../common/errors.js';
-import { addDisposableListener, isComposedAncestor, isNode, h, ModifierKeyEmitter, getActiveElement, getShadowRoot, getWindow, SafeTriangle } from '../../dom.js';
+import { addDisposableListener, isComposedAncestor, isElement, isNode, h, ModifierKeyEmitter, getActiveElement, getShadowRoot, getWindow, SafeTriangle } from '../../dom.js';
 import { createStyleSheet } from '../../domStylesheets.js';
 import { isModifierKey } from '../../keyboardEvent.js';
 import { Keybinding, logicalKey, matchesResolvedChord, resolveKeybinding, ResolvedKeybinding } from '../../../common/keybindings.js';
@@ -282,10 +282,6 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 			}));
 			actions.context = this.actionContext;
 			actions.domNode.classList.add('ash-menu-row-actions', 'ash-fade-actions');
-			// Keep native button activation inside the row toolbar; selecting the parent dismisses the menu.
-			this._register(addDisposableListener(actions.domNode, 'keydown', event => {
-				if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-			}));
 		}
 		this.update();
 	}
@@ -886,7 +882,7 @@ export class Menu extends ActionBar {
 		if (event.isComposing || event.defaultPrevented || isModifierKey(event)) return;
 		// Resume keyboard navigation at the row under the pointer.
 		const entry = event.target === element ? this.focusedEntry : this.findEntry(event.target);
-		if (event.target === element && entry && this.isFocusable(entry)) entry.item.focus();
+		if (event.target === element && entry && this.isFocusable(entry)) this.setFocusedEntry(entry, true);
 		element.classList.remove('pointer-navigation');
 		let handled = true;
 		switch (event.key) {
@@ -909,6 +905,11 @@ export class Menu extends ActionBar {
 				break;
 			case 'Enter':
 			case ' ':
+				// Native activation belongs to the focused toolbar button, never the enclosing row.
+				if (isElement(event.target) && entry?.container.contains(event.target.closest('[role="toolbar"]'))) {
+					event.stopPropagation();
+					return;
+				}
 				this.activate(entry, event);
 				break;
 			case 'ArrowDown':
@@ -1088,7 +1089,7 @@ export class Menu extends ActionBar {
 		if (!entry || !this.isFocusable(entry)) return;
 		if (entry.item instanceof MenuButtonActionViewItem) entry.item.runAction(event);
 		// A custom row of inline controls has no default action on its caption.
-		else if (entry.container.classList.contains('has-inline-actions')) entry.container.querySelector<HTMLButtonElement>('button:focus')?.click();
+		else if (entry.container.querySelector('[role="toolbar"]')) entry.container.querySelector<HTMLButtonElement>('button:focus')?.click();
 		else entry.container.querySelector<HTMLButtonElement>('button')?.click();
 	}
 
@@ -1132,6 +1133,14 @@ export class Menu extends ActionBar {
 			entry &&
 			!entry.container.contains(getActiveElement(this.domNode.ownerDocument))
 		) {
+			// A toolbar row's keyboard default can differ from the button under the pointer.
+			if (this.domNode.classList.contains('pointer-navigation') && !(entry.item instanceof MenuButtonActionViewItem)) {
+				const toolbar = entry.container.querySelector('[role="toolbar"]');
+				if (toolbar) {
+					toolbar.querySelector<HTMLButtonElement>('button:hover')?.focus();
+					return;
+				}
+			}
 			entry.item.focus();
 		}
 	}

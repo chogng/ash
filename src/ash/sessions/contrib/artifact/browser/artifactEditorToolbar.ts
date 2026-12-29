@@ -1,6 +1,6 @@
 import type { IShareSource } from '../../share/browser/shareService.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
-import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { MenuEntryActionViewItem, SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { shareCommand, sharingResources } from '../../share/browser/shareActions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactEditorToolbar.css';
@@ -19,7 +19,6 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
-import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
@@ -38,12 +37,8 @@ const titleMenu = new MenuId('sessions.artifacts.titleActions');
 const showTitle = new RawContextKey<boolean>('sessions.artifacts.showTitleMenu', false);
 const title = localize2('sessions.artifacts.titleActions', 'Artifact menu');
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-	submenu: titleMenu, title, group: 'navigation', order: -1, when: showTitle.isEqualTo(true),
+	submenu: titleMenu, title, icon: Lxicon.toolBarMore, group: 'navigation', order: -1, when: showTitle.isEqualTo(true),
 });
-
-class ArtifactTitleMenu extends SubmenuAction {
-	override readonly tooltip = this.label;
-}
 
 type RenameArtifact = (name: string) => Promise<void>;
 
@@ -51,7 +46,7 @@ export class ArtifactEditorToolbar extends Disposable {
 	readonly domNode: HTMLElement;
 	private readonly titleIcon: HTMLElement;
 	private readonly titleText: HTMLElement;
-	private titleMenu: TitleMenuActionViewItem | undefined;
+	private titleMenu: SubmenuEntryActionViewItem | undefined;
 	private commentsItem: ArtifactCommentsActionViewItem | undefined;
 	readonly scope: IContextKeyService;
 	private readonly shareSource = observableValue<IShareSource | undefined>(this, undefined);
@@ -85,8 +80,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		this.titleText = h(document, 'h1', { className: 'ash-artifact-title-text' });
 		heading.append(this.titleIcon, this.titleText);
 		const responsiveBehavior = toolbarOptions?.responsiveBehavior;
-		const titleAction = new ArtifactTitleMenu(titleMenu.id, title.value, [],
-			responsiveBehavior?.enabled ? Lxicon.artifacts : Lxicon.toolBarMore, async () => this.getTitleActions?.() ?? []);
+		const getTitleActions = () => this.getTitleActions?.() ?? [];
 		this._register(addDisposableListener(this.titleText, 'dblclick', () => this.beginRename()));
 		this._register(hoverService.setupDelayedHover(this.titleText, () => ({ content: this.title }), { appearance: { compact: true } }));
 		this.domNode.append(heading);
@@ -103,13 +97,15 @@ export class ArtifactEditorToolbar extends Disposable {
 			available.set(!!source);
 			busy.set(!!source && sharingResources.read(reader).has(source.resource.toString()));
 		}));
-		const isTitle = (action: IAction) => action instanceof SubmenuItemAction && action.item.submenu === titleMenu;
+		const isTitle = (action: IAction): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === titleMenu;
 		const options: IMenuWorkbenchToolBarOptions = {
 			ariaLabel, presentation: 'inherit-foreground', highlightToggledItems: true, contextKeyService: scope,
 			responsiveBehavior: responsiveBehavior && {
 				...responsiveBehavior,
 				overflowsLast: isTitle,
-				getOverflowAction: (action, getAnchor) => isTitle(action) ? titleAction : responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action,
+				getOverflowAction: (action, getAnchor) => isTitle(action)
+					? new SubmenuAction(titleMenu.id, action.label, [], Lxicon.artifacts, async () => getTitleActions())
+					: responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action,
 			},
 			actionContext: workspace, iconOnly: true,
 			getActionClassName: action => isTitle(action) ? 'ash-artifact-title-menu' : undefined,
@@ -125,7 +121,10 @@ export class ArtifactEditorToolbar extends Disposable {
 					return this.commentsItem = new ArtifactCommentsActionViewItem(action, options);
 				}
 				if (isTitle(action)) {
-					this.titleMenu = new TitleMenuActionViewItem(titleAction, () => this.getTitleActions?.() ?? [], contextMenus);
+					const trigger = responsiveBehavior?.enabled ? new SubmenuItemAction({ ...action.item, icon: Lxicon.artifacts }, action.actions) : action;
+					this.titleMenu = new SubmenuEntryActionViewItem(trigger, contextMenus, {
+						...options, buttonPresentation: 'quiet', iconOnly: true,
+					}, getTitleActions);
 					return this.titleMenu;
 				}
 				return toolbarOptions?.actionViewItemProvider?.(action, options);

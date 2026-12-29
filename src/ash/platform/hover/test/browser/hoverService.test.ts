@@ -159,13 +159,17 @@ test('a managed menu owns its focus and keeps nested action hints alive until di
 		using popup = service.setupHover({ target: trigger, content: menu, menu: { focus: () => action.focus() } });
 		using hint = service.setupHover({ target: action, content: 'Move left' });
 		trigger.focus();
+		assert.equal(trigger.getAttribute('aria-haspopup'), 'menu');
+		assert.equal(trigger.getAttribute('aria-expanded'), 'false');
 		popup.show();
 		assert.ok(menu.closest('.ash-context-view-menu'));
 		assert.equal(trigger.getAttribute('aria-expanded'), 'true');
 		assert.equal(trigger.hasAttribute('aria-describedby'), false);
 		assert.equal(document.activeElement, trigger);
 		assert.equal(container.querySelector('.ash-context-view-pointer-shield'), null);
-		popup.show(true);
+		assert.equal(trigger.dispatchEvent(new environment.window.KeyboardEvent('keydown', {
+			key: 'F10', shiftKey: true, bubbles: true, cancelable: true,
+		})), false);
 		assert.equal(document.activeElement, action);
 		const shield = container.querySelector('.ash-context-view-pointer-shield');
 		assert.ok(shield);

@@ -8,6 +8,7 @@ import { JSDOM } from 'jsdom';
 import type { IContextMenuDelegate, IContextMenuProvider } from '../../browser/contextmenu.js';
 import { setHoverDelegate, type IManagedHover } from '../../browser/ui/hover/hoverDelegate.js';
 import { ToolBar } from '../../browser/ui/toolbar/toolbar.js';
+import { DropdownMenu } from '../../browser/ui/dropdown/dropdown.js';
 import { DropdownMenuActionViewItem } from '../../browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { DeferredPromise } from '../../common/async.js';
 import type { CancellationToken } from '../../common/cancellation.js';
@@ -18,6 +19,44 @@ import { AnchorPosition } from '../../common/layout.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
+
+test('dropdown menu shortcuts open the menu while vertical arrows stay with the toolbar', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const provider = new TestContextMenuProvider();
+		using toolbar = new ToolBar(dom.window.document.body, { contextMenuProvider: provider, orientation: 'vertical' });
+		toolbar.setActions([new SubmenuAction('tools', 'Tools', [action('rename')])]);
+		const button = toolbar.getActionAnchor('tools')!;
+		const press = (key: string, shiftKey = false) => button.dispatchEvent(new dom.window.KeyboardEvent('keydown', {
+			key, shiftKey, bubbles: true, cancelable: true,
+		}));
+		press('ArrowDown');
+		press('F10');
+		assert.equal(button.getAttribute('aria-expanded'), 'false');
+		for (const key of ['ContextMenu', 'F10']) {
+			assert.equal(press(key, key === 'F10'), false);
+			assert.equal(provider.lastOptions?.getActions()[0]?.id, 'rename');
+			assert.equal(provider.lastOptions?.autoSelectFirstItem, true);
+			assert.equal(button.getAttribute('aria-expanded'), 'true');
+			provider.lastOptions?.onHide?.(true);
+			assert.equal(button.getAttribute('aria-expanded'), 'false');
+		}
+	} finally { dom.window.close(); }
+});
+
+test('command buttons keep primary activation and open their dropdown with the menu shortcut', () => {
+	const dom = new JSDOM('<!doctype html><body><button></button></body>');
+	try {
+		const button = dom.window.document.querySelector('button')!;
+		const provider = new TestContextMenuProvider();
+		using menu = new DropdownMenu(button, [action('settings')], provider, undefined, 'command');
+		button.click();
+		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown' }));
+		assert.equal(provider.lastOptions, undefined);
+		button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ContextMenu' }));
+		assert.equal(button.getAttribute('aria-expanded'), 'true');
+	} finally { dom.window.close(); }
+});
 
 test('a second click cancels pending dropdown actions without disturbing a later menu', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');

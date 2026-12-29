@@ -356,6 +356,11 @@ suite('Projects toolbar', () => {
 		const rename = page.getByRole('menuitem', { name: 'Rename', exact: true });
 		const input = trail.getByRole('textbox', { name: 'Project name' });
 
+		await toggle.press('Shift+F10');
+		await expect(rename).toBeVisible();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await page.keyboard.press('Escape');
+		await expect(toggle).toBeFocused();
 		await toggle.press('Enter');
 		await rename.click();
 		await expect(input).toBeFocused();
@@ -518,6 +523,14 @@ suite('Projects toolbar', () => {
 			await back.press('ArrowRight');
 			await expect(switcher).toBeFocused();
 			await switcher.press('ArrowRight');
+			await expect(toggle).toBeFocused();
+			await toggle.press('ArrowRight');
+			await expect(back).toBeFocused();
+			await back.press('End');
+			await expect(toggle).toBeFocused();
+			await toggle.press('Home');
+			await expect(back).toBeFocused();
+			await back.press('ArrowLeft');
 			await expect(toggle).toBeFocused();
 			await toggle.press('Enter');
 			const menu = page.getByRole('menu');

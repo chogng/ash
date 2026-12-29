@@ -15,6 +15,7 @@ import { CODE_EDITOR_ID } from '../../../common/editor/codeEditorId.js';
 
 export const CLOSE_EDITOR_COMMAND_ID = 'workbench.action.closeActiveEditor';
 export const CLOSE_EDITOR_GROUP_COMMAND_ID = 'workbench.action.closeGroup';
+export const TOGGLE_MAXIMIZE_EDITOR_GROUP = 'workbench.action.toggleMaximizeEditorGroup';
 
 MenusRegistry.appendMenuItem(MenuId.ModalEditorTitle, {
 	command: { id: CLOSE_EDITOR_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.closeEditor' }, 'Close'), icon: Lxicon.close },

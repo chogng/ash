@@ -136,7 +136,6 @@ class AccountsActionViewItem extends ActionViewItem {
 			button.label = name || this.action.label;
 			button.element.setAttribute('aria-label', name ? localize('sessions.profile.account', '{0}, {1}', name, this.action.label) : this.action.label);
 		}));
-		this._register(this.menu.bind(button.element));
 		container.classList.add('ash-sessions-activity-bottom');
 		container.classList.add('labeled');
 		button.element.classList.add('ash-sessions-activity-item');
@@ -146,6 +145,7 @@ class AccountsActionViewItem extends ActionViewItem {
 				this.showContextMenu(event);
 			}
 		}));
+		this._register(this.menu.bind(button.element));
 	}
 
 	override focus(): void { this.button.focus(); }

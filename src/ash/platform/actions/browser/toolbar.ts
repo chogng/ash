@@ -136,9 +136,10 @@ export class WorkbenchToolBar extends ToolBar {
 		if ((options.hiddenItemStrategy ?? HiddenItemStrategy.NoHide) !== HiddenItemStrategy.NoHide
 			|| options.configureKeybinding || options.contextMenu || options.getContextMenuActions) {
 			this._register(addDisposableListener(this.element, 'contextmenu', event => this.showContextMenu(event)));
+			// An explicit toolbar context menu takes precedence over the focused dropdown.
 			this._register(addDisposableListener(this.element, 'keydown', event => {
 				if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) this.showContextMenu(event);
-			}));
+			}, true));
 		}
 		const { telemetryService, telemetrySource } = options;
 		if (telemetryService && telemetrySource) {

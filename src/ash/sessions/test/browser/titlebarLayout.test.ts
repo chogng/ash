@@ -400,7 +400,7 @@ suite('Sessions native titlebar layout', () => {
 			await expect(more).toBeVisible();
 			await expect(editor.locator('.ash-editor-title-control:visible')).toHaveCount(0);
 			await expectTitlebarSeparator(editor, titlebar);
-			await expect(actions).toHaveCSS('border-inline-end-width', '1px', { pseudo: 'after' });
+			await expect(titlebar.locator('.ash-editor-header-layout')).toHaveCSS('border-inline-start-width', '1px', { pseudo: 'before' });
 			const button = (await more.boundingBox())!;
 			const panel = (await toggle.boundingBox())!;
 			expect(button.x + button.width).toBeLessThan(panel.x);
@@ -547,7 +547,7 @@ suite('Sessions native titlebar layout', () => {
 			const panel = (await editor.boundingBox())!;
 			await page.mouse.dblclick(panel.x, panel.y + panel.height / 2);
 		};
-		const trigger = page.locator('[data-part="titlebar"] [data-action-id="sessions.toggleSessionPart"] button');
+		const trigger = page.locator('.ash-editor-header-layout:visible [data-action-id="sessions.toggleSessionPart"] button');
 		return { page, mode, toggle, trigger, editor, expectSplit, dragSplit, resetSplit };
 	}
 
@@ -567,13 +567,14 @@ suite('Sessions native titlebar layout', () => {
 		}, { os, right });
 	}
 
-	async function openToolTabs(os: 'windows' | 'mac', width: number) {
+	async function openToolTabs(os: 'windows' | 'mac', width: number, session: 'task' | 'draft' = 'task') {
 		const { page } = browser;
 		await page.setViewportSize({ width, height: 800 });
-		await page.goto('/sessions.html?multiHost&changesMenu=long&threadWorkspace&treeSearch&emptyEditorArea');
+		await page.goto(`/sessions.html?multiHost&changesMenu=long&threadWorkspace&treeSearch&emptyEditorArea${session === 'draft' ? '&homeEffect' : ''}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		if (session === 'task') await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		else await page.locator('[data-action-id="sessions.newSession"] button').click();
 		await setWindowControls(os);
 		const quickAccess = new QuickAccess(page);
 		await quickAccess.runCommand('workbench.action.agentSessions.newFileTab');
@@ -713,6 +714,274 @@ suite('Sessions native titlebar layout', () => {
 		await expect.poll(async () => (await editor.boundingBox())!.width).toBe(original.width);
 	});
 
+	async function openTerminalInGroup(tab: Locator, name: string): Promise<Locator> {
+		const { page } = browser;
+		await tab.click();
+		await page.evaluate(title => window.ashSessionsIntegration.openTerminalTab!(title), name);
+		const terminal = page.getByRole('tab', { name, exact: true });
+		await expect(terminal).toHaveAttribute('aria-selected', 'true');
+		return terminal;
+	}
+
+	async function expectSplitRows(titlebar: Locator, editor: Locator, hosted: number, local: number) {
+		const maximize = { name: 'Maximize group', exact: true };
+		await expect(titlebar.locator('.ash-sessions-titlebar-side-pane button')).toHaveCount(1);
+		await expect(titlebar.getByRole('tablist')).toHaveCount(hosted);
+		await expect(editor.locator('.ash-editor-local-tabs:visible')).toHaveCount(local);
+		await expect(titlebar.getByRole('button', maximize)).toHaveCount(hosted);
+		await expect(editor.getByRole('button', maximize)).toHaveCount(local);
+	}
+
+	for (const edge of ['bottom', 'right'] as const) test(`Code hosts only the top edge when repeatedly splitting to the ${edge}`, async () => {
+		const { page } = browser;
+		const { titlebar, editor, changes, files, groups, drag } = await openToolTabs('windows', 4000);
+		await expect(titlebar.getByRole('button', { name: 'Maximize Side Panel', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Maximize group', exact: true })).toHaveCount(0);
+		for (const count of [2, 3, 4]) {
+			const tab = count === 2 ? changes : await openTerminalInGroup(files, 'Shell ' + count);
+			await drag(tab, edge, groups.first());
+			await page.mouse.up();
+			await expect(groups).toHaveCount(count);
+			const hosted = edge === 'bottom' ? 1 : count;
+			await expectSplitRows(titlebar, editor, hosted, count - hosted);
+		}
+	});
+
+	test('Code returns split tabs to their groups above or below the conversation', async () => {
+		const { page } = browser;
+		const { titlebar, editor, changes, groups, drag } = await openToolTabs('windows', 2200);
+		await drag(changes, 'right');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(2);
+		await expectSplitRows(titlebar, editor, 2, 0);
+		const toggle = titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true });
+		const menu = page.getByRole('menu', { name: 'Side panel', exact: true });
+		for (const edge of ['top', 'left', 'bottom', 'right']) {
+			await toggle.press('ArrowDown');
+			await menu.getByRole('button', { name: 'Move to ' + edge, exact: true }).click();
+			const hosted = edge === 'left' || edge === 'right' ? 2 : 0;
+			await expectSplitRows(titlebar, editor, hosted, 2 - hosted);
+		}
+	});
+
+	test('Code hosts both upper columns together and keeps a spanning lower row local', async () => {
+		const { page } = browser;
+		const { titlebar, editor, changes, files, groups, drag } = await openToolTabs('windows', 1296, 'draft');
+		await drag(changes, 'bottom');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(2);
+		const shell = await openTerminalInGroup(files, 'Shell');
+		await drag(shell, 'right', groups.first());
+		await page.mouse.up();
+		await expect(groups).toHaveCount(3);
+		await expectSplitRows(titlebar, editor, 0, 3);
+		expect((await groups.last().boundingBox())!.width).toBe((await editor.boundingBox())!.width);
+		await page.screenshot({ path: browser.info.outputPath('code-spanning-row.png') });
+		await page.setViewportSize({ width: 2400, height: 800 });
+		await expectSplitRows(titlebar, editor, 2, 1);
+		await expect(titlebar.getByRole('tab')).toHaveText(['Files', 'Shell']);
+		await expect(editor.getByRole('tab')).toHaveText('Changes');
+		await page.screenshot({ path: browser.info.outputPath('code-spanning-row-wide.png') });
+		const lower = await openTerminalInGroup(changes, 'Lower');
+		await drag(lower, 'right', groups.last());
+		await page.mouse.up();
+		await expect(groups).toHaveCount(4);
+		await expectSplitRows(titlebar, editor, 2, 2);
+		await expect(titlebar.getByRole('tab')).toHaveText(['Files', 'Shell']);
+		await page.setViewportSize({ width: 1296, height: 800 });
+		await expectSplitRows(titlebar, editor, 0, 4);
+	});
+
+	test('Code hosts a spanning upper row even when the columns below cannot fit the titlebar', async () => {
+		const { page } = browser;
+		const { titlebar, editor, changes, groups, drag } = await openToolTabs('windows', 1296);
+		await drag(changes, 'bottom');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(2);
+		const lower = await openTerminalInGroup(changes, 'Lower');
+		await drag(lower, 'right', groups.last());
+		await page.mouse.up();
+		await expect(groups).toHaveCount(3);
+		await expectSplitRows(titlebar, editor, 1, 2);
+		await expect(titlebar.getByRole('tab')).toHaveText('Files');
+		await expect(editor.getByRole('tab')).toHaveText(['Changes', 'Lower']);
+	});
+
+	test('Code moves the single panel maximize button with the tab row as the window narrows and widens', async () => {
+		const { page } = browser;
+		const { titlebar, editor, groups } = await openToolTabs('windows', 1440, 'draft');
+		const conversation = page.locator('[data-part="sessions"]');
+		const hosted = titlebar.locator('.ash-sessions-titlebar-editor-region');
+		const local = editor.locator('.ash-editor-local-tabs:visible');
+		const maximize = { name: 'Maximize Side Panel', exact: true };
+		const restore = { name: 'Restore Side Panel Size', exact: true };
+		const button = page.locator('.ash-editor-header-layout:visible [data-action-id="sessions.toggleSessionPart"] button');
+		await expect(groups).toHaveCount(1);
+		await expect(hosted.getByRole('button', maximize)).toBeVisible();
+		await expect(titlebar.locator('.ash-sessions-titlebar-side-pane button')).toHaveCount(1);
+		await button.focus();
+		await page.setViewportSize({ width: 1040, height: 800 });
+		await expect(local.getByRole('tab', { name: /^Changes\b/u })).toBeVisible();
+		await expect(local.getByRole('button', maximize)).toBeFocused();
+		await expect(titlebar.getByRole('button', maximize)).toHaveCount(0);
+		await button.press('ArrowDown');
+		const menu = page.getByRole('menu', { name: 'Side panel', exact: true });
+		await expect(menu).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(button).toBeFocused();
+		await button.press('Enter');
+		await expect(conversation).toBeHidden();
+		await expect(hosted.getByRole('button', restore)).toBeFocused();
+		await button.press('Enter');
+		await expect(conversation).toBeVisible();
+		await expect(local.getByRole('button', maximize)).toBeFocused();
+		await page.screenshot({ path: browser.info.outputPath('code-single-local.png') });
+		await page.setViewportSize({ width: 1440, height: 800 });
+		await expect(hosted.getByRole('button', maximize)).toBeFocused();
+		await expect(button).toHaveCount(1);
+		await expect(local).toHaveCount(0);
+		await page.screenshot({ path: browser.info.outputPath('code-single-hosted.png') });
+	});
+
+	test('Code reveals the existing Changes tab when Add Tab is used from the other group', async () => {
+		const { page } = browser;
+		const { titlebar, editor, files, changes, groups, drag } = await openToolTabs('windows', 1440, 'draft');
+		await drag(changes, 'bottom');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(2);
+		await expect(editor.getByRole('tab')).toHaveText('Changes');
+		await openTerminalInGroup(changes, 'Shell');
+		await files.click();
+		await expect(changes).toHaveAttribute('aria-selected', 'false');
+		await titlebar.getByRole('button', { name: 'Add Tab', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Changes', exact: true }).click();
+		await expect(editor.getByRole('tab', { name: /^Changes\b/u })).toHaveAttribute('aria-selected', 'true');
+		await expect(titlebar.getByRole('tab')).toHaveText('Files');
+		await expect(changes).toHaveCount(1);
+		await expect(groups).toHaveCount(2);
+		await page.screenshot({ path: browser.info.outputPath('code-reuse-changes.png') });
+	});
+
+	test('Code moves Changes even when the copy modifier is held after restoring the session', async () => {
+		const { page } = browser;
+		const { titlebar, editor, changes, groups, drag } = await openToolTabs('windows', 1440);
+		const mode = page.locator('.ash-window-mode-control');
+		await mode.getByRole('button', { name: 'Ash', exact: true }).click();
+		await expect(changes).toHaveCount(0);
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(titlebar.getByRole('tab')).toHaveText(['Files', 'Changes']);
+		const copyKey = process.platform === 'darwin' ? 'Alt' : 'Control';
+		await page.keyboard.down(copyKey);
+		try {
+			await drag(changes, 'bottom');
+			await page.mouse.up();
+		} finally {
+			await page.keyboard.up(copyKey);
+		}
+		await expect(groups).toHaveCount(2);
+		await expect(editor.getByRole('tab')).toHaveText('Changes');
+		await expect(titlebar.getByRole('tab')).toHaveText('Files');
+		await expect(changes).toHaveCount(1);
+	});
+
+	test('Code separates group maximize from side panel layout when stacking tabs vertically', async () => {
+		const { page } = browser;
+		const { titlebar, editor, changes, groups, drag } = await openToolTabs('windows', 1296, 'draft');
+		const conversation = page.locator('[data-part="sessions"]');
+		const maximizePanel = titlebar.getByRole('button', { name: 'Maximize Side Panel', exact: true });
+		const panelActions = titlebar.getByRole('toolbar', { name: 'Side panel', exact: true }).getByRole('button');
+		const toggle = titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true });
+		const menu = page.getByRole('menu', { name: 'Side panel', exact: true });
+		const maximizeGroup = titlebar.getByRole('button', { name: 'Maximize group', exact: true });
+		await expect(maximizePanel).toBeVisible();
+		await expect(maximizePanel).toHaveAttribute('aria-haspopup', 'menu');
+		await expect(toggle).not.toHaveAttribute('aria-haspopup', 'menu');
+		await drag(changes, 'bottom');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(2);
+		await expect(titlebar.getByRole('tab')).toHaveText('Files');
+		await expect(editor.getByRole('tab')).toHaveText('Changes');
+		await expect(titlebar.locator('[data-ash-icon-id="maximize"]:visible')).toHaveCount(1);
+		await expect(maximizeGroup).toBeVisible();
+		await expect(maximizePanel).toHaveCount(0);
+		await expect(panelActions).toHaveCount(1);
+		await expect(toggle).toBeVisible();
+		await expect(toggle).toHaveAttribute('aria-haspopup', 'menu');
+		expect(await horizontalGap(maximizeGroup, toggle)).toBeLessThan(12);
+		await page.screenshot({ path: browser.info.outputPath('code-stacked-groups.png') });
+
+		await toggle.click();
+		await expect(editor).toBeHidden();
+		await toggle.click();
+		await expect(groups).toHaveCount(2);
+		await toggle.press('ArrowDown');
+		await expect(menu).toBeVisible();
+		await expect(conversation).toBeVisible();
+		await menu.getByRole('menuitem', { name: 'Maximize Side Panel', exact: true }).click();
+		await expect(conversation).toBeHidden();
+		await expect(groups).toHaveCount(2);
+		await maximizeGroup.click();
+		await expect(groups).toHaveCount(1);
+		await expect(titlebar.locator('[data-ash-icon-id="minimize"]:visible')).toHaveCount(1);
+		await expect(panelActions).toHaveCount(1);
+		await toggle.press('ArrowDown');
+		await menu.getByRole('menuitem', { name: 'Restore Side Panel Size', exact: true }).click();
+		await expect(conversation).toBeVisible();
+		await titlebar.getByRole('button', { name: 'Restore group', exact: true }).click();
+		await expect(groups).toHaveCount(2);
+		await changes.hover();
+		await editor.getByRole('button', { name: 'Close Changes', exact: true }).click();
+		await expect(groups).toHaveCount(1);
+		await expect(maximizePanel).toBeVisible();
+		await expect(maximizeGroup).toHaveCount(0);
+		await expect(panelActions).toHaveCount(1);
+		await expect(maximizePanel).toHaveAttribute('aria-haspopup', 'menu');
+		await expect(toggle).not.toHaveAttribute('aria-haspopup', 'menu');
+	});
+
+	test('Code keeps snow over the draft and maximizes each split group independently', async () => {
+		const { page } = browser;
+		const { editor, titlebar, files, changes, groups, drag } = await openToolTabs('windows', 1296, 'draft');
+		const snow = titlebar.getByRole('button', { name: 'Turn snow off', exact: true });
+		const conversation = page.locator('[data-part="sessions"]');
+		await expect(snow.locator('[data-ash-icon-id="snowflake"]')).toBeVisible();
+		await expect(titlebar.getByRole('tab')).toHaveCount(2);
+		const gap = await horizontalGap(snow, editor);
+		expect(gap).toBeGreaterThanOrEqual(0);
+		expect(gap).toBeLessThan(16);
+		await drag(files, 'right');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(2);
+		const shell = await openTerminalInGroup(changes, 'Shell');
+		await drag(shell, 'bottom', groups.first());
+		await page.mouse.up();
+		await expect(groups).toHaveCount(3);
+		const rows = editor.locator('.ash-editor-local-tabs:visible');
+		await expectSplitRows(titlebar, editor, 0, 3);
+		await expect(rows.locator('[data-action-id="ash.sessions.hideTool"]')).toHaveCount(0);
+		await expect.poll(() => horizontalGap(snow, editor)).toBe(gap);
+		const layout = () => groups.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+		const original = await layout();
+		await page.screenshot({ path: browser.info.outputPath('code-split-groups.png') });
+		for (const tab of [files, changes, shell]) {
+			const maximize = rows.filter({ has: tab }).getByRole('button', { name: 'Maximize group', exact: true });
+			await expect(maximize.locator('[data-ash-icon-id="maximize"]')).toBeVisible();
+			await maximize.click();
+			await expect(groups).toHaveCount(1);
+			await expect(tab).toBeVisible();
+			await expect(conversation).toBeVisible();
+			await expect.poll(() => horizontalGap(snow, editor)).toBe(gap);
+			const restore = page.getByRole('button', { name: 'Restore group', exact: true });
+			await expect(restore.locator('[data-ash-icon-id="minimize"]')).toBeVisible();
+			await restore.press('Enter');
+			await expect.poll(layout).toEqual(original);
+			await expect.poll(() => horizontalGap(snow, editor)).toBe(gap);
+		}
+		await page.setViewportSize({ width: 2400, height: 800 });
+		await expectSplitRows(titlebar, editor, 2, 1);
+		await expect.poll(() => horizontalGap(snow, editor)).toBe(gap);
+	});
+
 	test('Code splits Changes to the right and keeps legible tabs above the toolbars when native controls fit', async () => {
 		const { page } = browser;
 		const { editor, titlebar, changes, groups, preview, drag } = await openToolTabs('mac', 1176);
@@ -743,11 +1012,19 @@ suite('Sessions native titlebar layout', () => {
 	test('Code budgets the first split action and its inset in the preview at the titlebar boundary', async () => {
 		const { page } = browser;
 		const { editor, titlebar, changes, groups, preview, drag } = await openToolTabs('windows', 1296);
-		// Two minimum-width columns fit exactly with the native controls hidden.
-		// One additional pixel must move the preview and both tab rows down.
-		await setWindowControls('windows', 1);
+		// At this caption inset two minimum-width columns fit exactly. A single
+		// extra pixel must move the preview and both strips below the titlebar.
+		const inset = 30;
+		await setWindowControls('windows', inset);
 		await expect(titlebar.getByRole('tab')).toHaveText(['Files', 'Changes']);
-		await expect(titlebar.locator('.ash-editor-header-layout:visible')).toHaveCount(0);
+		await expect(titlebar.locator('.ash-editor-header-layout:visible')).toHaveCount(1);
+		await drag(changes, 'right');
+		await expect(preview).toBeVisible();
+		expect((await preview.boundingBox())!.y).toBe((await titlebar.boundingBox())!.y + 2);
+		await page.keyboard.press('Escape');
+		await page.mouse.up();
+		await expect(groups).toHaveCount(1);
+		await setWindowControls('windows', inset + 1);
 		const top = (await groups.boundingBox())!.y;
 		await drag(changes, 'right');
 		await expect(preview).toBeVisible();
@@ -757,14 +1034,14 @@ suite('Sessions native titlebar layout', () => {
 		await expect(editor.locator('.ash-editor-local-tabs:visible')).toHaveCount(2);
 		expect(hint.y).toBe(top + 2);
 		expect(hint.y).toBe((await groups.last().boundingBox())!.y + 2);
-		await setWindowControls('windows', 0);
+		await setWindowControls('windows', inset);
 		await expect(titlebar.getByRole('tab')).toHaveText(['Files', 'Changes']);
 		await expect(titlebar.locator('.ash-editor-header-layout:visible')).toHaveCount(2);
 	});
 
 	test('Code budgets terminal actions only in the column that will keep the terminal', async () => {
 		const { page } = browser;
-		const { titlebar, groups, changes, drag, preview } = await openToolTabs('windows', 2000);
+		const { titlebar, groups, changes, drag, preview } = await openToolTabs('windows', 1880);
 		await changes.hover();
 		await titlebar.getByRole('button', { name: 'Close Changes', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.openTerminalTab!('Split terminal'));
@@ -807,17 +1084,14 @@ suite('Sessions native titlebar layout', () => {
 
 	test('Code previews the actual Grid bounds when a vertical split is split horizontally again', async () => {
 		const { page } = browser;
-		const { titlebar, files, changes, groups, preview, drag } = await openToolTabs('windows', 2256);
+		const { titlebar, editor, files, changes, groups, preview, drag } = await openToolTabs('windows', 2256);
 		await drag(files, 'left');
 		await page.mouse.up();
 		await expect(groups).toHaveCount(2);
 		await expect(titlebar.getByRole('tab')).toHaveText(['Files', 'Changes']);
 
 		const split = async (name: string, edge: 'bottom' | 'right', count: number) => {
-			await changes.click();
-			await page.evaluate(title => window.ashSessionsIntegration.openTerminalTab!(title), name);
-			const tab = page.getByRole('tab', { name, exact: true });
-			await expect(tab).toHaveAttribute('aria-selected', 'true');
+			const tab = await openTerminalInGroup(changes, name);
 			await drag(tab, edge, groups.nth(1));
 			await expect(preview).toBeVisible();
 			const hint = (await preview.boundingBox())!;
@@ -835,6 +1109,10 @@ suite('Sessions native titlebar layout', () => {
 		const upper = (await groups.nth(2).boundingBox())!;
 		expect(lower.width).toBeGreaterThan(upper.width);
 		expect(lower.y).toBe(upper.y + upper.height);
+		await page.setViewportSize({ width: 4000, height: 800 });
+		await expectSplitRows(titlebar, editor, 3, 1);
+		await expect(titlebar.getByRole('tab')).toHaveText(['Files', 'Changes', 'Upper terminal']);
+		await expect(editor.getByRole('tab')).toHaveText('Lower terminal');
 	});
 
 	test('Code previews a whole column move and a copy using the retained sash sizes', async () => {
@@ -866,11 +1144,13 @@ suite('Sessions native titlebar layout', () => {
 		const copyKey = process.platform === 'darwin' ? 'Alt' : 'Control';
 		await page.keyboard.down(copyKey);
 		try {
-			await drag(changes, 'right', groups.last());
+			await drag(files, 'right', groups.last());
 			await expect(preview).toBeVisible();
 			const copy = (await preview.boundingBox())!;
 			await page.mouse.up();
 			await expect(groups).toHaveCount(3);
+			await expect(files).toHaveCount(2);
+			await expect(changes).toHaveCount(1);
 			await expect.poll(async () => (await groups.last().boundingBox())!.width).toBe(copy.width + 4);
 			expect((await groups.first().boundingBox())!.width).toBe(move.width + 4);
 		} finally {
@@ -1035,8 +1315,9 @@ suite('Sessions native titlebar layout', () => {
 		await trigger.press('ArrowDown');
 		await page.getByRole('menu', { name: 'Side panel' }).getByRole('button', { name: 'Move to left' }).click();
 		await expect(titlebar).toHaveClass(/editor-leading/);
-		expect(await horizontalGap(info, trigger)).toBe(6);
-		expect(await horizontalGap(trigger, toggle)).toBe(6);
+		await expect(titlebar.locator('.ash-sessions-titlebar-editor-region').getByRole('button', { name: 'Maximize Side Panel', exact: true })).toBeVisible();
+		expect(await horizontalGap(trigger, info)).toBeGreaterThan(6);
+		await expectGaps(6);
 	});
 
 	test('Opening the empty Code side panel leaves Files unfocused and its tooltip hidden', async () => {
@@ -1370,8 +1651,8 @@ suite('Sessions native titlebar layout', () => {
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const panel = titlebar.getByRole('toolbar', { name: '侧面板', exact: true });
 		const toggle = panel.getByRole('button', { name: '切换侧面板', exact: true });
-		const maximize = panel.getByRole('button', { name: '最大化侧面板', exact: true });
-		const restore = panel.getByRole('button', { name: '还原侧面板大小', exact: true });
+		const maximize = titlebar.getByRole('button', { name: '最大化侧面板', exact: true });
+		const restore = titlebar.getByRole('button', { name: '还原侧面板大小', exact: true });
 		const conversation = page.locator('[data-part="sessions"]');
 		const editor = page.locator('[data-part="editor"]');
 		const editorRegion = titlebar.locator('.ash-sessions-titlebar-editor-region');
@@ -1427,9 +1708,15 @@ suite('Sessions native titlebar layout', () => {
 		expect(maxBounds.x + maxBounds.width).toBeLessThanOrEqual(chatBounds.x);
 		expect(maxBounds.y).toBe(chatBounds.y);
 		await expect(editor.locator('[data-action-id="sessions.toggleSessionPart"]')).toHaveCount(0);
-		await toggle.press('ArrowLeft');
+		await maximize.press('ArrowRight');
 		await expect(maximize).toBeFocused();
-		await maximize.press('Enter');
+		await page.keyboard.press('Tab');
+		await expect(toggle).toBeFocused();
+		await page.keyboard.press('ArrowLeft');
+		await expect(toggle).toBeFocused();
+		await page.keyboard.press('Shift+Tab');
+		await expect(maximize).toBeFocused();
+		await page.keyboard.press('Enter');
 		await expect(conversation).toBeHidden();
 		await expectEmptyGroup();
 		await expect(restore).toBeFocused();
@@ -1471,7 +1758,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(simulatorCard).toBeVisible();
 		await expect(simulatorCard).toBeDisabled();
 		await expect(editor.getByRole('button', { name: '变更', exact: true })).toBeVisible();
-		await expect(editor.locator('[data-action-id="ash.sessions.maximizeTool"]')).toHaveCount(0);
+		await expect(page.locator('[data-action-id="workbench.action.toggleMaximizeEditorGroup"]')).toHaveCount(0);
 		await addTab.press('Enter');
 		await expect(page.getByRole('menuitem', { name: '文件', exact: true })).toBeVisible();
 		await expect(searchFilesMenuItem).toHaveCount(0);
@@ -1752,9 +2039,12 @@ suite('Sessions native titlebar layout', () => {
 		await expect(editor.getByRole('button', { name: 'Add Tab', exact: true })).toBeVisible();
 		await expect(titlebar.getByRole('tab')).toHaveCount(0);
 		await expect(titlebar.getByRole('button', { name: 'Add Tab', exact: true })).toHaveCount(0);
+		await expect(editor.locator('.ash-editor-local-tabs').getByRole('button', { name: 'Maximize Side Panel', exact: true })).toBeVisible();
+		await expect(titlebar.getByRole('button', { name: 'Maximize Side Panel', exact: true })).toHaveCount(0);
 
 		await pinnedTab.press('Alt+Enter');
 		await expect(fileInTitlebar).toBeFocused();
+		await expect(titlebar.getByRole('button', { name: 'Maximize Side Panel', exact: true })).toBeVisible();
 		await expect(titlebar.getByRole('tab', { name: 'Untitled-2', exact: true })).toBeVisible();
 	});
 

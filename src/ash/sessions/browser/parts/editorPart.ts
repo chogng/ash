@@ -9,7 +9,6 @@ import { EditorGroupView } from '../../../workbench/browser/parts/editor/editorG
 import type { EditorTabDropEvent } from '../../../workbench/browser/parts/editor/editorTabDragAndDrop.js';
 import { editorTool } from './editorTool.js';
 import { SessionsEditorToolContext, type DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { EditorHasMultipleToolsContext } from '../../../workbench/contrib/sessions/browser/menus.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
 import { parseEditorWorkingSet, type EditorWorkingSetTarget, type ApplyEditorWorkingSetOptions, type EditorWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { isArtifactEditorInput } from '../../common/artifactEditors.js';
@@ -36,7 +35,6 @@ export class MainEditorPart extends WorkbenchEditorPart {
 	) {
 		super(container, options, instantiation, themeService, storageService, uriIdentity);
 		this.domNode.classList.add('ash-desktop-editor', 'ash-sessions-tool-editor');
-		const multiple = options.contextKeyService && EditorHasMultipleToolsContext.bindTo(options.contextKeyService);
 		this._register(this.onDidChangeEditors(event => {
 			if (event.kind === 'groupChanged' && event.event.kind === 'activeEditorChanged') {
 				const group = this.groups.find(item => item.id === event.groupId);
@@ -46,7 +44,6 @@ export class MainEditorPart extends WorkbenchEditorPart {
 				const group = this.groups.find(item => item.id === event.group.id);
 				if (group) this.configureGroup(group);
 			}
-			if (event.kind !== 'groupChanged') multiple?.set(this.groups.filter(group => this.isGroupVisible(group.id)).length > 1);
 		}));
 		this.configureGroup(this.activeGroup);
 	}

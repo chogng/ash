@@ -460,18 +460,8 @@ class ZoomActionViewItem extends ActionViewItem {
 		controls.getItemElement(0)!.after(value);
 		this._register(controls.onDidRun(update));
 		update();
-		this._register(addDisposableListener(controls.domNode, 'keydown', event => {
-			if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-		}));
 	}
 
-	override focus(): void {
-		if (this.controls.domNode.closest('.ash-menu.pointer-navigation')) {
-			this.controls.domNode.querySelector<HTMLButtonElement>('button:hover')?.focus();
-			return;
-		}
-		this.controls.focus(true);
-	}
-
+	override focus(): void { this.controls.focus(true); }
 	override setTabbable(tabbable: boolean): void { this.controls.setFocusable(tabbable); }
 }

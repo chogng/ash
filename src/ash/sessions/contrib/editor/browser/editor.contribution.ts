@@ -12,19 +12,46 @@ import { Action2, MenusRegistry, MenuId, isMenuItem, registerAction2 } from '../
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IEditorGroupViewOptions } from '../../../../workbench/browser/parts/editor/editor.js';
+import { TOGGLE_MAXIMIZE_EDITOR_GROUP } from '../../../../workbench/browser/parts/editor/editorCommands.js';
 import { resolveCommandsContext } from '../../../../workbench/browser/parts/editor/editorCommandsContext.js';
 import { EmptyEditorGroupAddTab } from '../../../../workbench/browser/parts/sessions/emptyEditorGroupAddTab.js';
-import { EditorPartModalVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { EditorAreaVisibleContext, EditorPartMaximizedEditorGroupContext, EditorPartModalVisibleContext, EditorPartMultipleEditorGroupsContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { registerWorkbenchContribution2, WorkbenchPhase, type IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { TOGGLE_SESSION_PART_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
+import { SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { SessionsGridContent } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
 
 registerAction2(NewSearchTabAction);
+
+// Each tab row owns one maximize slot. A single group expands the whole panel.
+const restorePanel = localize2('sessions.layout.restoreSidePane', 'Restore Side Panel Size');
+const restoreGroup = localize2('sessions.layout.restoreGroup', 'Restore group');
+MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
+	command: {
+		id: TOGGLE_SESSION_PART_COMMAND_ID,
+		title: localize2('sessions.layout.maximizeSidePane', 'Maximize Side Panel'),
+		icon: Lxicon.maximize,
+		toggled: { condition: SessionsPartHiddenContext.isEqualTo(true), title: restorePanel, tooltip: restorePanel, icon: Lxicon.minimize },
+	},
+	when: ContextKeyExpr.and(SessionsSidePaneAvailable, EditorAreaVisibleContext.isEqualTo(true),
+		SessionsEditorPageHasConversationContext.isEqualTo(false), EditorPartMultipleEditorGroupsContext.isEqualTo(false)),
+	group: 'navigation', order: 1,
+});
+MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
+	command: {
+		id: TOGGLE_MAXIMIZE_EDITOR_GROUP,
+		title: localize2('sessions.layout.maximizeGroup', 'Maximize group'),
+		icon: Lxicon.maximize,
+		toggled: { condition: EditorPartMaximizedEditorGroupContext.isEqualTo(true), title: restoreGroup, tooltip: restoreGroup, icon: Lxicon.minimize },
+	},
+	when: ContextKeyExpr.and(SessionsCodeEditorContext.isEqualTo(true), EditorPartMultipleEditorGroupsContext.isEqualTo(true)),
+	group: 'navigation', order: 1,
+});
 
 export const createSessionsEditorEmptyState: NonNullable<IEditorGroupViewOptions['createEmptyState']> =
 	(context, instantiation) => instantiation.createInstance(EmptyEditorGroupAddTab, context, Menus.EditorAddTab);

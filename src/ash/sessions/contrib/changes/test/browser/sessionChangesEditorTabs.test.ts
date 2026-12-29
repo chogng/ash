@@ -40,6 +40,27 @@ suite('Retained Changes tabs', () => {
 		assert.equal(fixture.documents.inputs.length, 1);
 	});
 
+	test('keeps a dedicated Changes group and removes the duplicate next to a document on restore', async () => {
+		using fixture = new TabsFixture();
+		const file = { resource: URI.file('/sample.ts') };
+		const original = new SessionChangesEditorInput(fixture.selection, { kind: 'id', id: 'capture' });
+		fixture.documents.inputs.push(file, new SessionChangesEditorInput(fixture.selection));
+		fixture.review.inputs.push(original);
+		assert.equal(await fixture.retarget(), true);
+		assert.deepEqual(fixture.documents.inputs, [file]);
+		assert.deepEqual(fixture.review.inputs, [original]);
+	});
+
+	test('retargeting two old Changes tabs retains only the one already on the selected thread', async () => {
+		using fixture = new TabsFixture();
+		const current = new SessionChangesEditorInput(fixture.selection);
+		fixture.documents.inputs.push(new SessionChangesEditorInput(selection('old')));
+		fixture.review.inputs.push(current);
+		assert.equal(await fixture.retarget(), true);
+		assert.deepEqual(fixture.documents.inputs, []);
+		assert.deepEqual(fixture.review.inputs, [current]);
+	});
+
 	test('a session switch during replacement stops outgoing tab updates', async () => {
 		using fixture = new TabsFixture();
 		fixture.documents.inputs.push(new SessionChangesEditorInput(selection('outgoing')));
@@ -97,8 +118,9 @@ class TabsFixture extends Disposable {
 	public readonly replaceStarted = new DeferredPromise<void>();
 	public replaceGate: Promise<void> | undefined;
 	public readonly documents = this.group(1);
+	public readonly review = this.group(2);
 	public readonly pages = this.group(3);
-	public groups = [this.documents, this.pages];
+	public groups = [this.documents, this.review, this.pages];
 	constructor() {
 		super();
 		this.pages.inputs.push({ resource: URI.parse('ash-trace:/retained'), label: 'Trace' });
@@ -112,11 +134,15 @@ class TabsFixture extends Disposable {
 		const inputs: IResourceEditorInput[] = [];
 		return {
 			id, inputs,
+			closeEditor: async (input: IResourceEditorInput) => {
+				inputs.splice(inputs.indexOf(input), 1);
+				return true;
+			},
 			replaceEditor: async (input: IResourceEditorInput, replacement: IResourceEditorInput) => {
 				if (!this.replaceStarted.isSettled) { await this.replaceStarted.complete(); }
 				await this.replaceGate;
 				inputs.splice(inputs.indexOf(input), 1, replacement);
 			},
-		} as Pick<IEditorGroupView, 'id' | 'replaceEditor'> & { inputs: IResourceEditorInput[]; };
+		} as Pick<IEditorGroupView, 'id' | 'replaceEditor' | 'closeEditor'> & { inputs: IResourceEditorInput[]; };
 	}
 }

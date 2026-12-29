@@ -199,6 +199,23 @@ export type DropdownMenuActions =
 	| readonly IAction[]
 	| ((token: CancellationToken) => readonly IAction[] | Promise<readonly IAction[]>);
 
+/** Dropdowns and menu hovers share the same keyboard and accessibility contract. */
+export function setupMenuButton(button: HTMLElement, show: () => void, activation: 'button' | 'command' = 'button') {
+	setAriaAttribute(button, 'haspopup', 'menu');
+	setAriaAttribute(button, 'expanded', false);
+	return addDisposableListener(button, 'keydown', event => {
+		if (event.defaultPrevented || event.isComposing) return;
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			// Command buttons and vertical toolbars keep their own arrow navigation.
+			if (activation === 'command' || button.closest('[role="toolbar"]')?.getAttribute('aria-orientation') === 'vertical') return;
+		} else if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) {
+			return;
+		}
+		stopEvent(event);
+		show();
+	});
+}
+
 /** Shared menu lifecycle for standalone buttons and toolbar dropdowns. */
 export class DropdownMenu extends Disposable {
 	private readonly request = this._register(new MutableDisposable<CancellationTokenSource>());
@@ -214,17 +231,8 @@ export class DropdownMenu extends Disposable {
 		activation: 'button' | 'command' = 'button',
 	) {
 		super();
-		button.setAttribute('aria-haspopup', 'menu');
-		button.setAttribute('aria-expanded', 'false');
-		if (activation === 'command') return;
-		this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
-		this._register(addDisposableListener(button, 'keydown', event => {
-			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-			// Vertical toolbars use these keys to navigate between triggers.
-			if (button.closest('[role="toolbar"]')?.getAttribute('aria-orientation') === 'vertical') return;
-			stopEvent(event);
-			this.show(true);
-		}));
+		this._register(setupMenuButton(button, () => this.show(true), activation));
+		if (activation === 'button') this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
 	}
 
 	toggle(autoSelectFirstItem = false): void {

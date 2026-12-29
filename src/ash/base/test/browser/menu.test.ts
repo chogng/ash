@@ -839,9 +839,11 @@ test('Menu row operations keep parent selection separate and support Tab navigat
 		const maximize = menu.getContainer().querySelector<HTMLButtonElement>('[data-action-id="maximize"] button')!;
 		primary.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
 		assert.equal(dom.window.document.activeElement, close);
-		const enter = new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
-		close.dispatchEvent(enter);
-		assert.equal(enter.defaultPrevented, false, 'The independent native button retains Enter activation');
+		for (const key of ['Enter', ' ']) {
+			const event = new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+			assert.equal(close.dispatchEvent(event), true, 'The native button retains activation');
+			assert.equal(selected, 0);
+		}
 		close.click();
 		await Promise.resolve();
 		assert.equal(closed, 1);

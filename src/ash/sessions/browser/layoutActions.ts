@@ -18,6 +18,7 @@ import {
 } from '../../workbench/common/contextkeys.js';
 import { IAgentWorkbenchLayoutService } from './workbench.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
+import { TOGGLE_SESSION_PART_COMMAND_ID } from '../../workbench/contrib/sessions/common/sessionCommands.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { Menus } from '../../workbench/contrib/sessions/browser/menus.js';
 import { ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -59,7 +60,7 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 registerAction2(class ToggleSessionPartAction extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.toggleSessionPart',
+			id: TOGGLE_SESSION_PART_COMMAND_ID,
 			keybinding: {
 				primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Backslash,
 				weight: KeybindingWeight.WorkbenchContrib,
@@ -90,21 +91,6 @@ registerAction2(class ToggleSessionPartAction extends Action2 {
 		if (!layout.isPartVisible('editor') || !contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
 		return accessor.get(IAgentWindowService).setConversationVisible(!layout.isPartAvailable('sessions'), { preserveFocus: true });
 	}
-});
-MenusRegistry.appendMenuItem(Menus.TitleBarSidePane, {
-	command: {
-		id: 'sessions.toggleSessionPart',
-		title: localize2('sessions.layout.maximizeSidePane', 'Maximize Side Panel'),
-		icon: Lxicon.maximize,
-		toggled: {
-			condition: SessionsPartHiddenContext.isEqualTo(true),
-			title: localize2('sessions.layout.restoreSidePane', 'Restore Side Panel Size'),
-			icon: Lxicon.minimize,
-		},
-	},
-	when: ContextKeyExpr.and(conversationToggle, SessionsEditorPageHasConversationContext.isEqualTo(false)),
-	group: 'navigation',
-	order: 1,
 });
 registerAction2(class CloseEditorPartAction extends Action2 {
 	constructor() {

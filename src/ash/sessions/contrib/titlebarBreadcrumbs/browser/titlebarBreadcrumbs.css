@@ -16,12 +16,12 @@
 	color: var(--ash-foreground);
 }
 
-.ash-titlebar-breadcrumbs > :is(.ash-button:first-child, .ash-toolbar) {
+.ash-titlebar-breadcrumbs > .ash-button:first-child {
 	flex: none;
 }
 
 .ash-titlebar-breadcrumbs
-	> :is(.ash-action-widget-dropdown, .ash-icon-chevron-right-compact) {
+	> :is(.ash-button.icon-only, .ash-action-widget-dropdown, .ash-icon-chevron-right-compact) {
 	box-sizing: border-box;
 	flex: none;
 	width: var(--ash-toolbar-actionSize);

@@ -5,14 +5,14 @@ import { registerAction2 } from '../../../../platform/actions/common/actions.js'
 import { localize2 } from '../../../../nls.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { CopyEditorToNewWindowCommandId, MoveEditorToNewWindowCommandId, ToggleEditorGroupLockCommandId } from './editorActions.js';
-import { CLOSE_EDITORS_IN_GROUP_COMMAND_ID, CLOSE_SAVED_EDITORS_COMMAND_ID } from './editorCommands.js';
+import { CLOSE_EDITORS_IN_GROUP_COMMAND_ID, CLOSE_SAVED_EDITORS_COMMAND_ID, TOGGLE_MAXIMIZE_EDITOR_GROUP } from './editorCommands.js';
 import './diffEditor.workbench.contribution.js';
 import '../../../../editor/browser/widget/diffEditor/diffEditor.contribution.js';
 import { ToggleCollapseUnchangedRegions } from '../../../../editor/browser/widget/diffEditor/commands.js';
 import { GOTO_NEXT_CHANGE, GOTO_PREVIOUS_CHANGE, registerDiffEditorCommands } from './diffEditorCommands.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
-import { ActiveEditorContext, ActiveEditorGroupLockedContext, EditorPartMaximizedEditorGroupContext, EditorPartMultipleEditorGroupsContext, EditorPartModalVisibleContext, EditorsVisibleContext, IsAuxiliaryWindowContext } from '../../../common/contextkeys.js';
+import { ActiveEditorContext, ActiveEditorGroupLockedContext, EditorPartMaximizedEditorGroupContext, EditorPartMultipleEditorGroupsContext, EditorPartModalVisibleContext, EditorPartSupportsGroupSplittingContext, EditorsVisibleContext, IsAuxiliaryWindowContext } from '../../../common/contextkeys.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ConfigureEditorAction } from '../../actions/layoutActions.js';
 import { DIFF_EDITOR_ID } from '../../../common/editor/diffEditorInput.js';
@@ -43,12 +43,12 @@ MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
 	group: '7_settings', order: 10, when: outsideModalEditor,
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: 'workbench.action.toggleMaximizeEditorGroup', title: localize2('workbench.maximizeEditorGroup', 'Maximize Group') },
+	command: { id: TOGGLE_MAXIMIZE_EDITOR_GROUP, title: localize2('workbench.maximizeEditorGroup', 'Maximize Group') },
 	group: '8_group_operations', order: 5,
-	when: ContextKeyExpr.and(EditorPartMultipleEditorGroupsContext.isEqualTo(true), EditorPartMaximizedEditorGroupContext.isEqualTo(false)),
+	when: ContextKeyExpr.and(EditorPartSupportsGroupSplittingContext.isEqualTo(true), EditorPartMultipleEditorGroupsContext.isEqualTo(true), EditorPartMaximizedEditorGroupContext.isEqualTo(false)),
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: 'workbench.action.toggleMaximizeEditorGroup', title: localize2('workbench.unmaximizeEditorGroup', 'Unmaximize Group') },
+	command: { id: TOGGLE_MAXIMIZE_EDITOR_GROUP, title: localize2('workbench.unmaximizeEditorGroup', 'Unmaximize Group') },
 	group: '8_group_operations', order: 5, when: EditorPartMaximizedEditorGroupContext.isEqualTo(true),
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {

@@ -590,7 +590,7 @@ async function openCodeTabsForDrag(page: Page, maximize = false): Promise<void> 
 	await commands.runCommand(NEW_UNTITLED_FILE_COMMAND_ID);
 	await new Editor(page.locator('[data-part="editor"] .ash-editor-group:visible')).waitForEditorFocus();
 	// Native window controls can push the first tab into the overflow menu.
-	if (maximize) await page.locator('[data-part="titlebar"] [data-action-id="sessions.toggleSessionPart"] button').press('Enter');
+	if (maximize) await page.locator('.ash-editor-header-layout:visible [data-action-id="sessions.toggleSessionPart"] button').press('Enter');
 	await commands.runCommand(NEW_UNTITLED_FILE_COMMAND_ID);
 }
 

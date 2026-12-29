@@ -1034,10 +1034,11 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	private updateGroupContext(visibleCount = this._groups.filter(host => this.isGroupVisible(host.group.id)).length): void {
 		const context = this.groupOptions.contextKeyService;
 		context?.bufferChangeEvents(() => {
-			const supportsSplitting = this.supportsGroupSplitting;
-			context.setContext(EditorPartSupportsGroupSplittingContext.key, supportsSplitting);
-			context.setContext(EditorPartMultipleEditorGroupsContext.key, supportsSplitting && visibleCount > 1);
-			context.setContext(EditorPartMaximizedEditorGroupContext.key, this.hasMaximizedGroup());
+			const maximized = this.hasMaximizedGroup();
+			// Maximizing temporarily hides the other groups in the current layout.
+			context.setContext(EditorPartSupportsGroupSplittingContext.key, this.supportsGroupSplitting);
+			context.setContext(EditorPartMultipleEditorGroupsContext.key, visibleCount > 1 || maximized);
+			context.setContext(EditorPartMaximizedEditorGroupContext.key, maximized);
 		});
 	}
 

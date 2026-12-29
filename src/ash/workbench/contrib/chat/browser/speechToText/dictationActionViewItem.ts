@@ -61,11 +61,6 @@ class DictationButtonViewItem extends ButtonActionViewItem {
 			stopEvent(event);
 			menu.show();
 		}));
-		this._register(addDisposableListener(button, 'keydown', event => {
-			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-			stopEvent(event);
-			menu.show(true);
-		}));
 	}
 
 	protected override setupTooltip(): void {

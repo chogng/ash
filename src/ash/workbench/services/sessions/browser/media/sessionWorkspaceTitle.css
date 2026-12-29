@@ -1,0 +1,36 @@
+.ash-editable-title ~ .ash-inline-edit-input {
+	flex: 0 1 auto;
+}
+
+.ash-editable-title ~ .ash-inline-edit-input > input {
+	width: auto;
+	max-width: 100%;
+	field-sizing: content;
+}
+
+.ash-editable-title,
+.ash-editable-title ~ .ash-inline-edit-input > input {
+	box-sizing: border-box;
+	min-width: var(--ash-spacing-size240);
+	padding-inline: var(--ash-spacing-size40);
+	line-height: var(--ash-toolbar-actionSize);
+	overflow: hidden;
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--ash-foreground);
+}
+
+.ash-editable-title.editable {
+	cursor: text;
+	border-radius: var(
+		--ash-button-border-radius,
+		var(--ash-cornerRadius-small)
+	);
+}
+
+.ash-editable-title.editable:hover {
+	background: var(--ash-toolbar-hoverBackground);
+	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
+		var(--ash-contrastBorder, transparent);
+}

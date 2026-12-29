@@ -21,8 +21,10 @@ suite('Agent Window editor layout', () => {
 		assert.equal(fits.minimumWidth, 424);
 		const clipped = layoutEditorRegion(row, { ...space, end: 1131 });
 		assert.deepEqual(clipped.slots, []);
-		assert.equal(clipped.visible, false);
+		assert.equal(clipped.visible, true, 'the empty region keeps conversation actions beside the divider');
+		assert.equal(clipped.width, 531);
 		assert.equal(clipped.minimumWidth, 0);
+		assert.equal(layoutEditorRegion({ ...row, conversationVisible: false }, { ...space, end: 1131 }).visible, false);
 	});
 
 	test('a leading editor accounts for left controls and the gap before the conversation', () => {

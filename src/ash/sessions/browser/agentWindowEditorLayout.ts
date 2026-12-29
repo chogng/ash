@@ -18,8 +18,8 @@ export const agentWindowEditorGroupOptions = {
 	separateTabRow: {
 		minimumHostedTabWidth: height => 136 * height / 28,
 		hostedActionsWidth({ style, button, layout, editor, split }) {
-			// The first split adds Hide Tool. Hosted actions have different
-			// padding and a separator, even if the current strip is local.
+			// Panel and group maximize share a single slot. Reserve the hosted
+			// padding and separator even when measuring a local strip.
 			const size = (token: string) => parseFloat(style.getPropertyValue(token)) || 0;
 			const group = layout || (split ? button : 0);
 			const commands = editor === undefined ? 0 : (editor || button) + size('--ash-spacing-size80');
@@ -100,7 +100,8 @@ export function layoutEditorRegion(row: EditorRow, space: EditorTitlebarSpace): 
 		const size = Math.min(right, column.bounds.right) - x;
 		// One clipped edge moves the entire row. A wider neighbor cannot compensate.
 		if (!column.tabs || column.tabs.height > height || column.tabs.width + padding > size) {
-			return { ...empty, width, visible: conversationVisible && columns.length === 1 };
+			// Keep the conversation actions at the divider even when all tabs move down.
+			return { ...empty, width, visible: conversationVisible };
 		}
 		slots.push({ offset: x - left, width: size });
 		minimumWidth += column.tabs.width + padding;

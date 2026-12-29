@@ -4,28 +4,28 @@ import { ServiceCollection } from '../../../platform/instantiation/common/servic
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import './media/titlebarpart.css';
-import './titlebar/media/menubarControl.css';
 import { addDisposableListener, h, isEditableElement, isElement } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
 import type { IAction } from '../../../base/common/actions.js';
-import { localize } from '../../../nls.js';
+import { SegmentedControl } from '../../../base/browser/ui/segmentedControl/segmentedControl.js';
+import { onUnexpectedError } from '../../../base/common/errors.js';
+import { Lxicon } from '../../../base/common/lxicons.js';
+import { onDidChangeLanguage, localize } from '../../../nls.js';
+import { ICommandService } from '../../../platform/commands/common/commands.js';
+import { IHoverService } from '../../../platform/hover/browser/hoverService.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../platform/actions/browser/toolbar.js';
 import { WebTitlebarPart, type ITitlebarPart } from '../../../workbench/browser/parts/titlebar/titlebarPart.js';
 import type { ITitleService } from '../../../workbench/services/title/browser/titleService.js';
 import { BrowserMenubarControl } from '../../../workbench/browser/parts/titlebar/menubarControl.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import { WindowModeControl } from './titlebar/windowModeControl.js';
-import { SidePaneLayoutActionViewItem } from './titlebar/sidePaneLayoutActionViewItem.js';
-import { MenuItemAction } from '../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext, SessionsEditorPageHasConversationContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { observableFromEvent } from '../../../base/common/observable.js';
+import { AgentWindowModeContext, getAgentWindowMode } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
-import type { AgentWindowMode } from '../../../workbench/services/sessions/common/agentWindowService.js';
+import { OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND, OPEN_AGENT_WINDOW_CODE_MODE_COMMAND, OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { SessionsWindowTitlebarHeight } from '../../../platform/window/common/window.js';
@@ -135,12 +135,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			titlebarMenuId: Menus.TitleBarLeftLayout,
 		}));
 		menubar.domNode.classList.add('ash-sessions-titlebar-actions', 'ash-titlebar-interactive-region');
-		const modeKeys = new Set([AgentWindowModeContext.key]);
-		const modeChanged: Event<unknown> = listener => contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(modeKeys)) listener(event);
-		});
-		const activeMode = observableFromEvent(this, modeChanged, (): AgentWindowMode =>
-			contextKeys.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat');
 		const toggle = '[data-action-id="ash.sessions.toggleSidebar"]';
 		this.focusSidebarToggle = () => menubar.domNode.querySelector<HTMLElement>(`${toggle} button`)?.focus();
 		// Menu actions can re-render under a stationary pointer when the user collapses the sidebar.
@@ -166,7 +160,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		const modeHost = h(container.ownerDocument, 'div', { className: 'ash-sessions-window-mode' });
 		band.append(modeHost);
 		left.append(band);
-		this._register(instantiationService.createInstance(WindowModeControl, modeHost, activeMode));
+		const mode = this.createModeControl(modeHost, getAgentWindowMode(contextKeys), instantiationService);
 		let windowModeControlHidden = false;
 		const updateModeVisibility = (): void => {
 			const overlay = left.classList.contains('peeking');
@@ -186,9 +180,9 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			windowModeControlHidden = hidden;
 			updateModeVisibility();
 		};
-		const modeVisibilityKeys = new Set([SideBarVisibleContext.key]);
 		this._register(contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(modeVisibilityKeys)) updateModeVisibility();
+			if (event.keys.has(AgentWindowModeContext.key)) mode.setSelection(getAgentWindowMode(contextKeys));
+			if (event.keys.has(SideBarVisibleContext.key)) updateModeVisibility();
 		}));
 		updateModeVisibility();
 		const updateSidebarMinimumWidth = (): void => {
@@ -270,9 +264,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			ariaLabel: localize({ bundle: 'ash', key: 'sessions.layout.sidePane' }, 'Side panel'),
 			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
-			actionViewItemProvider: (action, options) => action.id === 'sessions.toggleSessionPart' && action instanceof MenuItemAction
-				&& !contextKeys.getValue(SessionsEditorPageHasConversationContext.key)
-				? new SidePaneLayoutActionViewItem(action, options, instantiationService) : undefined,
 		} satisfies IMenuWorkbenchToolBarOptions));
 		this.sidePaneActions.element.classList.add('ash-sessions-titlebar-side-pane', 'ash-titlebar-interactive-region');
 		this._register(layoutActions.onDidChangeMenuItems(() => this.updateRightControlsVisibility()));
@@ -353,5 +344,28 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private updateRightControlsVisibility(): void {
 		// An empty controls area would still reserve its padding beside the editor region.
 		this.rightControls.hidden = this.layoutActions.element.hidden;
+	}
+
+	private createModeControl(container: HTMLElement, active: AgentWindowMode, services: IInstantiationService) {
+		const commands = services.get(ICommandService);
+		const modes = () => [
+			{ id: 'chat', label: localize({ bundle: 'ash', key: 'windowMode.agents' }, 'Ash'), icon: Lxicon.chat, commandId: OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND },
+			{ id: 'code', label: localize({ bundle: 'ash', key: 'windowMode.code' }, 'Code'), icon: Lxicon.code, commandId: OPEN_AGENT_WINDOW_CODE_MODE_COMMAND },
+		] as const;
+		const label = () => localize({ bundle: 'ash', key: 'windowMode.label' }, 'Chat and Code');
+		const control = this._register(new SegmentedControl(container, {
+			ariaLabel: label(),
+			items: modes(),
+			selectedId: active,
+			presentation: 'icon',
+			hoverDelegate: services.get(IHoverService),
+			onActivate: mode => {
+				// Reactivating the current workspace also returns from one of its child pages.
+				void commands.executeCommand(OPEN_AGENT_WINDOW_MODE_COMMAND, mode).catch(onUnexpectedError);
+			},
+		}));
+		control.domNode.classList.add('ash-window-mode-control', 'ash-titlebar-interactive-region');
+		this._register(onDidChangeLanguage(() => control.setLabels(label(), modes())));
+		return control;
 	}
 }

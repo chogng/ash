@@ -2,10 +2,11 @@ import './hover.css';
 import { Emitter } from '../../../common/event.js';
 import { cancelOnDispose, type CancellationToken } from '../../../common/cancellation.js';
 import { Disposable, MutableDisposable, DisposableStore, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
-import { addDisposableListener, getComposedEventTarget, getWindow, isComposedAncestor, isHTMLElement, isNode, h, SafeTriangle } from '../../dom.js';
+import { addDisposableListener, getComposedEventTarget, getWindow, isComposedAncestor, isHTMLElement, isNode, h, SafeTriangle, stopEvent } from '../../dom.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { restoreFocus, trapTabFocus } from '../../focus.js';
 import { getAriaAttribute, setAriaAttribute } from '../aria/aria.js';
+import { setupMenuButton } from '../dropdown/dropdown.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../common/keybindingLabels.js';
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
@@ -199,6 +200,13 @@ export class Hover extends Disposable {
 			}
 			this.scheduleShow('focus');
 		}));
+		if (this.menu) {
+			this._register(setupMenuButton(target, () => this.show(true)));
+			this._register(addDisposableListener(target, 'contextmenu', event => {
+				stopEvent(event);
+				this.show(true);
+			}));
+		}
 		if (options.setupKeyboardEvents) {
 			this._register(addDisposableListener(target, 'keydown', (event: KeyboardEvent) => {
 				if (event.key !== ' ' && event.key !== 'Enter') return;

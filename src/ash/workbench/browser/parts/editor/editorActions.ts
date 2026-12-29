@@ -16,6 +16,7 @@ import { GoFilter, IHistoryService } from '../../../services/history/common/hist
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { resolveCommandsContext } from './editorCommandsContext.js';
+import { TOGGLE_MAXIMIZE_EDITOR_GROUP } from './editorCommands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { EditorOpenSideBySideDirectionConfiguration } from '../../../services/editor/common/editorConfiguration.js';
 
@@ -102,7 +103,7 @@ registerAction2(class ToggleKeepEditorsAction extends Action2 {
 registerAction2(class ToggleMaximizeEditorGroupAction extends Action2 {
 	constructor() {
 		super({
-			id: 'workbench.action.toggleMaximizeEditorGroup', title: localize2('workbench.toggleMaximizeEditorGroup', 'Toggle Maximize Editor Group'), f1: true,
+			id: TOGGLE_MAXIMIZE_EDITOR_GROUP, title: localize2('workbench.toggleMaximizeEditorGroup', 'Toggle Maximize Editor Group'), f1: true,
 			precondition: ContextKeyExpr.and(editorGroupSplitting, ContextKeyExpr.or(MultipleEditorGroupsContext.isEqualTo(true), EditorPartMultipleEditorGroupsContext.isEqualTo(true), EditorPartMaximizedEditorGroupContext.isEqualTo(true))),
 			keybinding: { primary: Keybinding.chord(logicalKey('k', { primaryKey: true }), logicalKey('m', { primaryKey: true })) },
 		});

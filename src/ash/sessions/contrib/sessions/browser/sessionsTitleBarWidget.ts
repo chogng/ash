@@ -37,9 +37,9 @@ import { conversationMenuActions, conversationMenuPresentation, sessionCopyOpera
 import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
 import { sessionNameLabel, validateSessionName } from '../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
-import { setupRenameTitleHover } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { renderSessionWorkspaceTitle } from '../../../../workbench/services/sessions/browser/sessionWorkspaceTitle.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -115,11 +115,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		}));
 		const titleContainer = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-title' });
 		element.append(titleContainer);
-		const modeKey = AgentWindowModeContext.key;
-		const modeKeys = new Set([modeKey]);
-		const mode = observableFromEvent<'chat' | 'code'>(this, listener => contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(modeKeys)) listener(event);
-		}), () => contextKeys.getValue(modeKey) === 'code' ? 'code' : 'chat');
+		const mode = observableFromEvent(this, contextKeys.onDidChangeContext, () => getAgentWindowMode(contextKeys));
 		const desktopChat = mode.map(value => environment.runtime === 'electron' && value === 'chat');
 		const activeChat = derived(reader => {
 			if (!desktopChat.read(reader) || !conversation.hasDesktopChatSource.read(reader)) return undefined;
@@ -152,12 +148,9 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		}));
 		button.element.classList.add('ash-titlebar-interactive-region');
 		button.element.setAttribute('aria-haspopup', 'dialog');
-		const conversationTitle = h(element.ownerDocument, 'span', {
-			className: 'ash-sessions-titlebar-conversation-title ash-titlebar-interactive-region',
-		});
-		titleContainer.append(conversationTitle);
+		const conversationTitle = renderSessionWorkspaceTitle(titleContainer, this._store);
+		conversationTitle.classList.add('ash-sessions-titlebar-conversation-title', 'ash-titlebar-interactive-region');
 		let showConversationTitle = false;
-		this._register(setupRenameTitleHover(conversationTitle));
 		const buttonHover = this._register(hovers.setupHover({ target: button.element, content: undefined }));
 		const edit = this._register(new MutableDisposable<InlineEditInputBox>());
 		let editKey: string | undefined;
@@ -298,11 +291,6 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			contextKeyService: contextKeys,
 			menuOptions: { shouldForwardArgs: true },
 			highlightToggledItems: true,
-		}));
-		this._register(addDisposableListener(moreButton.element, 'keydown', event => {
-			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-			stopEvent(event);
-			dropdown.toggle(true);
 		}));
 		this._register(addDisposableListener(moreButton.element, 'contextmenu', event => {
 			stopEvent(event);
