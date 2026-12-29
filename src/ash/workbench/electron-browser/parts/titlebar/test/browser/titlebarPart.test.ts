@@ -161,7 +161,8 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 		using titlebar = factory(environment.window.document.body, { windowTitle: options.windowTitle }, services);
 		const leftActions = titlebar.domNode.querySelector('.ash-titlebar-left-actions');
 		assert.ok(leftActions);
-		assert.equal(leftActions?.getAttribute('role'), 'toolbar');
+		// macOS provides the application menu outside the window. An empty action bar is presentational.
+		assert.equal(leftActions.getAttribute('role'), isMacintosh ? 'presentation' : 'toolbar');
 		assert.equal(leftActions.querySelector('[data-action-id="ash.applicationMenu"]') === null, isMacintosh);
 		themes.setColorTheme(lightColorTheme);
 		assert.deepEqual(applied, [darkColorTheme, lightColorTheme].map(theme => ({ backgroundColor: theme.getColorCss('titleBar.background'), symbolColor: theme.getColorCss('titleBar.actionForeground'), backdropColor: theme.getColorCss('dialog.backdropBackground') })));

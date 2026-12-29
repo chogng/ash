@@ -22,8 +22,6 @@ import { AppServerIdeHost, confirmConversationHandoff } from '../../workbench/se
 import { IEnvironmentVariableService } from '../../workbench/contrib/terminal/common/environmentVariable.js';
 import { AppServerTextDocumentHost } from '../../workbench/services/textfile/browser/appServerTextDocumentHost.js';
 import { IChatEditingService } from '../../workbench/contrib/chat/common/editing/chatEditingService.js';
-import { BtwSlashCommandContribution } from '../../workbench/contrib/chat/browser/btwSlashCommand.js';
-import { SideChatSlashCommandContribution } from '../../workbench/contrib/chat/browser/sideChatSlashCommand.js';
 import { FileDialogService } from '../../workbench/services/dialogs/electron-browser/fileDialogService.js';
 import { installBaseUiStyles } from '../../base/browser/ui/styles.js';
 import { URI } from '../../base/common/uri.js';
@@ -83,7 +81,7 @@ import { getSingletonServiceDescriptors } from '../../platform/instantiation/com
 /** Starts the Electron Agent Window. */
 export async function main(
 	profile: SessionsProfile,
-	loadContributions: () => Promise<{ readonly chatContributionIds: readonly string[]; readonly windowContributionIds: readonly string[]; }>,
+	loadContributions: () => Promise<typeof import('../sessions.desktop.main.js')>,
 ): Promise<IDisposable> {
 	installBaseUiStyles();
 	const container = document.querySelector<HTMLElement>('#app');
@@ -233,7 +231,7 @@ export async function main(
 		});
 		const [
 			resolvedApi,
-			{ chatContributionIds, windowContributionIds },
+			{ chatContributionIds, windowContributionIds, sessionsChatContributionIds },
 			defaultLogLevels,
 			workspaceData,
 			hostColorScheme,
@@ -390,12 +388,7 @@ export async function main(
 					'sessions.docs.resourceOpener',
 					'sessions.docs.backup',
 					'sessions.projectMaterialFiles',
-					'sessions.chat.copyActionRendering',
-					'chat.queuePickerRendering',
-					SideChatSlashCommandContribution.ID,
-					BtwSlashCommandContribution.ID,
-					'workbench.contrib.chatSideChat',
-					'workbench.contrib.chatInputSessionLinks',
+					...sessionsChatContributionIds,
 					'workbench.contrib.policyTelemetry',
 					'workbench.contrib.limitIndicator',
 					'status.languageStatus',

@@ -14,7 +14,7 @@ import {
 	type SymphonyIssueEditor, type SymphonyIssueTarget, type SymphonyIssueUpdate, type SymphonyIssueSettingChange, type SymphonyMessage, type SymphonyProjectDetails, type SymphonyProjectRecord, type SymphonyPullTarget,
 	type SymphonySnapshot, type SymphonySubmitMode, type SymphonyTaskTarget, type SymphonyWorkflow,
 } from '../../../../platform/symphony/common/symphonyService.js';
-import { getGitHubRepositoryFromRemoteUrl } from '../../../../workbench/contrib/git/common/utils.js';
+import { getGitHubRepositoryFromRemoteUrl } from '../../../../platform/github/common/githubUrls.js';
 import { defaultDisplay, readDisplay, sameDisplay } from './symphonyDisplay.js';
 
 export const SymphonyNavigationId = 'sessions.navigation.symphony';

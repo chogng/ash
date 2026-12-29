@@ -200,6 +200,7 @@ export interface IAgentSessionService {
 	subscribe(params: Agent.SessionReadParams & { readonly threadTurnLimit?: number; }): Promise<Agent.SessionSubscribeResult>;
 	unsubscribe(params: Agent.SessionReadParams): Promise<void>;
 	createThread(params: Agent.SessionOperationInput<'createThread'>): Promise<Agent.SessionThreadResult>;
+	archiveThread(params: Agent.SessionOperationInput<'archiveThread'>): Promise<Agent.SessionResult>;
 	archive(params: Agent.SessionOperationInput<'archive'>): Promise<Agent.SessionResult>;
 	rename(params: Agent.SessionOperationInput<'rename'>): Promise<Agent.SessionResult>;
 	allowHighMemory?(params: Agent.SessionOperationInput<'allowHighMemory'>): Promise<Agent.SessionResult>;

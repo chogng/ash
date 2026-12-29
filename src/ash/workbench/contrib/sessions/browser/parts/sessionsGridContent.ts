@@ -93,7 +93,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	private visible = true;
 	private get agentViewsVisible(): boolean { return this.visible && !this.desktopChatView; }
 	private switching = Promise.resolve();
-	private readonly detachedViews = new WeakMap<AgentSessionView, { readonly placeholder: IView; readonly mount: IChatWindowMount; }>();
+	private readonly detachedViews = new WeakMap<AgentSessionView, { readonly placeholder: IView; readonly mount: IChatWindowMount; closeRequested?: boolean; }>();
 	private readonly chatContentWidth: ChatContentWidthController;
 
 	isDraftMounted(draftId: string): boolean { return this.entries.has(`untitled:${draftId}`); }
@@ -178,7 +178,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		this.grid = this._register(new SessionGridLayout(this.content, this.empty, loadSessionGridLayout(storageService)));
 		this._register(bindSessionGridLayoutStorage(storageService, this.grid, lifecycle));
 		this._register(this.chatWindows.registerProvider(new SessionsChatWindowProvider(
-			this.entries, view => view.currentSelection, view => this.getChatWindowContent(view),
+			this.sessionService, this.entries, view => view.currentSelection, view => this.getChatWindowContent(view),
 			async resource => {
 				const target = readSessionChatResource(resource);
 				if (!target || this.isDisposed) return;
@@ -191,15 +191,6 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 						this.getOrCreateView({ kind: 'session', active: { session, threadId: target.threadId }, sideThread: target.sideThread });
 					}
 				}
-			},
-			resource => {
-				const source = resource && [...this.entries.values()].find(view => getSessionChatResource(view.currentSelection).toString() === resource.toString());
-				const parent = source?.currentSelection;
-				const workspace = parent?.kind === 'untitled' ? parent.session.workspace : undefined;
-				const draft = this.sessionService.createNewSession(undefined, workspace, undefined, false).composer!;
-				const selection = { kind: 'untitled', session: draft } as const;
-				this.getOrCreateView(selection);
-				return getSessionChatResource(selection);
 			},
 			// Detached grid views cannot restore the compact Chat input scope.
 			() => getSessionChatWindowChoices(this.sessionService, true, services.get(ISessionDraftsService).drafts.get()
@@ -332,7 +323,9 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			title: selection.kind === 'session' ? selection.active.session.title.get() : selection.session.title,
 			isAvailable: () => !this.isDisposed && !view.isDisposed,
 			getResource: () => getSessionChatResource(view.currentSelection),
-			didReturn: () => this.options.returnToGrid(view.currentSelection),
+			didReturn: () => {
+				if (view.currentSelection.kind === 'untitled' || this.canRetainView(view)) this.options.returnToGrid(view.currentSelection);
+			},
 			setVisible: visible => { if (!view.isDisposed) view.setVisible(visible); },
 			layout: ({ width, height }) => view.layout(width, height),
 			focus: window => {
@@ -572,9 +565,12 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			}
 		}
 		for (const [key, view] of this.entries) {
-			if (desired.has(key)) continue;
-			const popup = this.detachedViews.get(view)?.mount;
-			if (popup) {
+			const detached = this.detachedViews.get(view);
+			if (desired.has(key)) {
+				if (detached) detached.closeRequested = false;
+				continue;
+			}
+			if (detached) {
 				const current = view.currentSelection;
 				const id =
 					view.activeChat.sessionId ??
@@ -593,7 +589,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 					if (thread) {
 						const sideThread = selection.kind === 'session' ? selection.sideThread : undefined;
 						view.openSession({ kind: 'session', active: { session, threadId: thread.threadId }, sideThread });
-						popup.setTitle(session.title.get());
+						detached.closeRequested = false;
+						detached.mount.setTitle(session.title.get());
 						continue;
 					}
 				}
@@ -606,9 +603,15 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 					)
 				)
 					continue;
+				// An archive can race an unsaved editor in the same window. Leave the last
+				// chat mounted until unload and only retry after the chat returns to the catalog.
+				if (selection.kind === 'session') {
+					detached.closeRequested ||= detached.mount.closeWindowIfLastChat();
+					if (detached.closeRequested) continue;
+				}
 			}
 			this.entries.delete(key);
-			if (key === replaced && !popup && this.canRetainView(view)) {
+			if (key === replaced && !detached && this.canRetainView(view)) {
 				view.setVisible(false);
 				this.recentViews.set(key, view);
 			} else {

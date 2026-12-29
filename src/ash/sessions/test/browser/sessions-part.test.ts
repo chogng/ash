@@ -42,6 +42,10 @@ import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSy
 import { PromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsServiceImpl.js';
 import { IAppServerHookApi, IAppServerSkillApi } from '../../../platform/agentHost/common/appServerApi.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
+import { EditorPanes } from '../../../workbench/browser/editor.js';
+import { EditorPane, EditorPaneMatch } from '../../../workbench/browser/parts/editor/editorPane.js';
+import { IThemeService } from '../../../platform/theme/common/themeService.js';
+import { URI } from '../../../base/common/uri.js';
 import { emptyEditorServiceState } from '../../../workbench/test/common/testEditorService.js';
 import { createTestFileService, registerTestComponentServices, createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
 import { registerTestTitlebarServices } from '../../../workbench/test/common/testTitlebarServices.js';
@@ -82,7 +86,7 @@ import { TestNotificationService } from '../../../workbench/services/notificatio
 import { IChatService, type ThreadUpdateEnvelope } from '../../../workbench/services/chat/common/chatService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession, ISessionComposerState } from '../../../workbench/services/sessions/common/session.js';
-import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
+import { type IAuxiliaryWindow, IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { IChatWindowService } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { registerTestChatWindowParts } from '../../../workbench/contrib/chatWindow/test/browser/chatWindowTestServices.js';
 import { getSingletonServiceDescriptors } from '../../../platform/instantiation/common/extensions.js';
@@ -200,6 +204,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	});
 	using resources = new DisposableStore();
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
 	dom.window.document.body.replaceChildren();
 	const onDidChange = resources.add(new Emitter<void>());
 	let catalog: readonly ISession[] = [];
@@ -290,6 +295,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		async archiveSession() {
 			throw new Error('Session archiving is unavailable');
 		},
+		async archiveChat() { throw new Error('Chat archiving is unavailable'); },
 		async renameSession() { throw new Error('Unexpected rename'); },
 		async deleteSession() { throw new Error('Unexpected deletion'); },
 		async unarchiveSession() {
@@ -490,8 +496,10 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	let failPopupLayout = false;
 	services.registerInstance(IAuxiliaryWindowService, resources.add(new class extends Disposable {
 		readonly onDidOpenWindow = Event.None;
+		private readonly windows = new Map<number, IAuxiliaryWindow>();
 		async open() {
 			const popup = new JSDOM('', { pretendToBeVisual: true });
+			popup.window.HTMLElement.prototype.scrollTo = () => undefined;
 			resources.add(toDisposable(() => popup.window.close()));
 			const closed = resources.add(new Emitter<void>());
 			const state = { document: popup.window.document, window: popup.window, close: () => closed.fire(), focused: false, focusCount: 0 };
@@ -501,7 +509,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 			const layoutError = failPopupLayout ? popupLayoutError : undefined;
 			const id = 100 + openedPopups.length;
 			await pendingPopup?.p;
-			return resources.add(new class extends Disposable {
+			const auxiliary = resources.add(new class extends Disposable {
 				readonly id = id;
 				readonly window = popup.window as unknown as Window;
 				readonly container = state.document.body;
@@ -518,8 +526,11 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 					super.disposeCore();
 				}
 			}());
+			this.windows.set(id, auxiliary);
+			resources.add(closed.event(() => this.windows.delete(id)));
+			return auxiliary;
 		}
-		getWindow() { return undefined; }
+		getWindow(id: number) { return this.windows.get(id); }
 	}()));
 	using editorServices = createTestEditorServices(undefined, services, dom.window.document);
 	services.registerInstance(IFileDialogService, editorServices.createInstance(FileDialogService, { kind: 'server', client: {} as IWebWorkspaceClient, quickInput: () => { throw new Error('Unexpected picker'); }, fileService: () => { throw new Error('Unexpected files'); }, workspaceRoot: () => undefined }, () => dialogs));
@@ -867,7 +878,60 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const focusCount = versionWindow.focusCount;
 	await openChat('version');
 	assert.equal(versionWindow.focusCount, focusCount + 1);
+	const chatWindows = paneServices.get(IChatWindowService);
+	const standalone = chatWindows.getWindow(100 + openedPopups.length)!;
+	const modalId = 'test.chatWindow.preview';
+	let confirmations = 0;
+	let allowReturn = false;
+	using previewRegistration = EditorPanes.registerEditorPane({
+		id: modalId,
+		name: 'Preview',
+		canOpen: value => value.resource.scheme === 'test-chat-window' ? EditorPaneMatch.Default : EditorPaneMatch.None,
+		create: () => new class extends EditorPane {
+			readonly id = modalId;
+			constructor() { super(modalId, paneServices.get(IThemeService), storage); }
+			override async setInput() { }
+			override clearInput() { }
+			override layout() { }
+			override focus() { }
+			confirmClose() { confirmations++; return allowReturn; }
+		}(),
+	});
+	const preview = await standalone.mainPart.openEditor({ resource: URI.parse('test-chat-window:/draft') }, { ignoreError: true }, 'modalGroup');
+	const beforeReturn = viewService.codeHost.selection.get();
+	await chatWindows.moveToMainWindow(standalone);
+	assert.equal(confirmations, 1);
+	assert.equal(standalone.mainPart.activePane, preview);
+	assert.equal(viewService.codeHost.selection.get(), beforeReturn);
+	// Model a vetoed native close. The window keeps the view until it actually unloads.
+	let closeRequests = 0;
+	const closeWindow = versionWindow.window.close;
+	versionWindow.window.close = () => { closeRequests++; };
+	allowReturn = true;
+	await chatWindows.moveToMainWindow(standalone);
+	assert.equal(closeRequests, 1);
+	assert.equal(standalone.mainPart.isModalEditorVisible, false);
+	assert.equal(viewService.codeHost.selection.get(), beforeReturn);
+	allowReturn = false;
+	const next = await standalone.mainPart.openEditor({ resource: URI.parse('test-chat-window:/next') }, { ignoreError: true }, 'modalGroup');
+	await chatWindows.moveToMainWindow(standalone);
+	assert.equal(confirmations, 3);
+	assert.equal(closeRequests, 1);
+	assert.equal(standalone.mainPart.activePane, next);
+	closeRequests = 0;
+	catalog = [];
+	render();
+	render();
+	assert.equal(closeRequests, 1);
+	assert.ok(versionWindow.document.querySelector('.ash-native-chat'));
+	catalog = [chat];
+	render();
+	catalog = [];
+	render();
+	assert.equal(closeRequests, 2);
+	versionWindow.window.close = closeWindow;
 	versionWindow.close();
+	catalog = [chat];
 	await assert.rejects(openChat('missing'), /Choose a valid session/);
 
 	const conversations = ['a', 'b', 'c', 'd'].map(id => ({

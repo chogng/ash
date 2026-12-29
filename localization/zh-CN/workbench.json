@@ -113,6 +113,7 @@
     "quickInput.pinned": "已固定",
     "quickInput.verbosityInvalid": "快速输入的无障碍详细提示设置必须为布尔值。",
     "quickInput.verbosityTitle": "快速输入无障碍帮助",
+    "quickInput.resizeHelp": "按 Tab 移至左右边缘，用左右方向键调整宽度。按 Enter 恢复默认宽度。",
     "quickInput.verbosityDescription": "在快速选择和快速树形选择中提示如何打开无障碍帮助。",
     "quickInput.accessibilityHelp": "快速选择\n输入文本以筛选结果。使用上下方向键浏览，按 Enter 接受。使用 Tab 移至条目操作，包括可用时的固定和取消固定。搜索为空时，固定条目显示在其他结果上方。Escape 关闭选择器并恢复焦点。",
     "quickTree.title": "快速树形选择",

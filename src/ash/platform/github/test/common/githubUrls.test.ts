@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
-import { getGitHubRepositoryFromRemoteUrl } from '../../common/utils.js';
+import { getGitHubRepositoryFromRemoteUrl } from '../../common/githubUrls.js';
 
 suite('GitHub remote URLs', () => {
 	const expected = { owner: 'Team', repo: 'Project' };

@@ -5741,6 +5741,103 @@ async fn session_read_returns_the_same_agent_tree_as_subscription_without_subscr
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn archive_thread_preserves_the_main_chat_and_notifies_other_connections() {
+    let profile = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let open = async || directory_test_server(profile.path(), directory.path()).await;
+    let server = open().await;
+    let mut writer = server.connection();
+    initialize(&server, &mut writer).await;
+    let session = create_session(&server, &mut writer, 2, "archive-one").await;
+    let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
+    let child = create_thread(&server, &mut writer, 3, "child", session_id, 1).await;
+    let thread_id = child["result"]["value"]["threadId"].as_str().unwrap();
+    let other = create_session(&server, &mut writer, 4, "other-session").await;
+    let other_id = other["result"]["session"]["sessionId"].as_str().unwrap();
+    let child_id = ash_protocol::ThreadId::new(thread_id).unwrap();
+    let started = start_turn_waiting_for_input(&server, &child_id).await;
+    let request = |id: u64, session: &str, target: &str| {
+        serde_json::json!({
+            "jsonrpc":"2.0", "id":id, "method":"session/request",
+            "params":{"commandId":format!("archive-{id}"),"sessionId":session,
+                "request":{"type":"archiveThread","threadId":target}}
+        })
+    };
+    for invalid in [
+        request(5, session_id, session_id),
+        request(6, other_id, thread_id),
+    ] {
+        let result = call(&server, &mut writer, invalid).await;
+        assert!(result.get("error").is_some(), "{result}");
+    }
+
+    let mut observer = server.connection();
+    initialize(&server, &mut observer).await;
+    let subscribed = call(
+        &server,
+        &mut observer,
+        serde_json::json!({
+            "jsonrpc":"2.0", "id":2, "method":"session/subscribe", "params":{"sessionId":session_id}
+        }),
+    )
+    .await;
+    assert!(subscribed.get("error").is_none(), "{subscribed}");
+    server.drain_notifications(&mut observer);
+    let archived = call(&server, &mut writer, request(7, session_id, thread_id)).await;
+    let current = &archived["result"]["value"]["session"];
+    assert_eq!(current["status"], "active", "{archived}");
+    let threads = current["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 2);
+    for thread in threads {
+        assert_eq!(
+            thread["status"],
+            if thread["threadId"] == session_id {
+                "active"
+            } else {
+                "archived"
+            }
+        );
+    }
+    let notifications = server
+        .drain_notifications(&mut observer)
+        .into_iter()
+        .map(|message| serde_json::from_str::<serde_json::Value>(&message).unwrap())
+        .collect::<Vec<_>>();
+    assert!(notifications.iter().any(|value| {
+        value["method"] == "session/changed" && value["params"]["sessionId"] == session_id
+    }));
+    let updates = notifications
+        .iter()
+        .filter(|value| {
+            value["method"] == "session/thread/update" && value["params"]["threadId"] == thread_id
+        })
+        .filter_map(|value| value["params"]["update"]["event"]["type"].as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        updates,
+        [
+            "interactionCancelled",
+            "turnCancelling",
+            "turnInterrupted",
+            "threadArchived"
+        ]
+    );
+    server.close_connection(observer).await;
+    server.close_connection(writer).await;
+    drop(server);
+
+    let reopened = open().await;
+    let child = reopened.threads().read_thread(&child_id).await.unwrap();
+    assert_eq!(child.status, ash_protocol::ThreadStatus::Archived);
+    assert_eq!(child.turns[0].turn_id, started.turn_id);
+    assert_eq!(child.turns[0].status, TurnStatus::Interrupted);
+    assert!(child.turns[0].pending_interaction.is_none());
+    let main_id = ash_protocol::ThreadId::new(session_id).unwrap();
+    let main = reopened.threads().read_thread(&main_id).await.unwrap();
+    assert_eq!(main.status, ash_protocol::ThreadStatus::Active);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn updates_are_broadcast_to_other_subscribed_connections() {
     let server = server().await;
     let mut writer = server.connection();
@@ -6892,28 +6989,14 @@ async fn shell_review_session_prefix_reuses_git_status_but_waits_for_the_next_su
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
-    let server = server().await;
-    let mut connection = server.connection();
-    initialize_with_capabilities(
-        &server,
-        &mut connection,
-        serde_json::json!({
-            "agentInteractions":{"version":1,"kinds":["userInput"]}
-        }),
-    )
-    .await;
-    let session = create_session(&server, &mut connection, 2, "session").await;
-    let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
-    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1).await;
-    let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
-    let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
-    let session_id = ash_protocol::SessionId::new(session_id).unwrap();
+async fn start_turn_waiting_for_input(
+    server: &AppServer,
+    thread_id: &ash_protocol::ThreadId,
+) -> ash_core::StartTurnResult {
     let started = server
         .threads()
         .start_turn(
-            &thread_id,
+            thread_id,
             StartTurnRequest {
                 context_policy: Default::default(),
                 advisor: None,
@@ -6938,7 +7021,7 @@ async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn()
     server
         .threads()
         .request_turn_interaction(
-            &thread_id,
+            thread_id,
             &started.turn_id,
             RequestTurnInteraction {
                 request_id: RequestId::new("input-1").unwrap(),
@@ -6954,6 +7037,28 @@ async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn()
         )
         .await
         .unwrap();
+    started
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interaction_resolution_uses_the_durable_identity_and_resumes_the_turn() {
+    let server = server().await;
+    let mut connection = server.connection();
+    initialize_with_capabilities(
+        &server,
+        &mut connection,
+        serde_json::json!({
+            "agentInteractions":{"version":1,"kinds":["userInput"]}
+        }),
+    )
+    .await;
+    let session = create_session(&server, &mut connection, 2, "session").await;
+    let session_id = session["result"]["session"]["sessionId"].as_str().unwrap();
+    let thread = create_thread(&server, &mut connection, 3, "thread", session_id, 1).await;
+    let thread_id = thread["result"]["value"]["threadId"].as_str().unwrap();
+    let thread_id = ash_protocol::ThreadId::new(thread_id).unwrap();
+    let session_id = ash_protocol::SessionId::new(session_id).unwrap();
+    let started = start_turn_waiting_for_input(&server, &thread_id).await;
 
     let subscribed = call(
         &server,

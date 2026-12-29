@@ -493,6 +493,52 @@ test('a side Thread retains its source slot and restores both slots from workspa
 	assert.deepEqual(restored.codePanes.get().flatMap(pane => pane.selection.get() ?? []).map(selectionId), ['session:session:source']);
 });
 
+test('clearing a side chat replaces its own slot without displacing either neighbor', async () => {
+	const root = session('session', 'main');
+	using sessions = new FakeSessionService([copySession(root, {
+		chats: [...root.chats.get(), { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
+	}), session('right', 'other')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	await view.openThread('session', 'side', { sideBySide: true });
+	await view.openThread('right', 'other', { sideBySide: true });
+	await view.openThread('session', 'side');
+	const [left, , right] = view.codePanes.get();
+	await view.clearChat('session', 'side');
+	assert.equal(view.codePanes.get().length, 3);
+	assert.equal(view.codePanes.get()[0], left);
+	assert.equal(view.codePanes.get()[2], right);
+	assert.equal(view.activePane.get(), view.codePanes.get()[1]);
+	assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
+	assert.equal(sessions.untitledSessions.length, 1);
+	assert.equal(sessions.startNewSessionCalls, 0);
+});
+
+test('clearing a chat respects navigation during archive and keeps the source on rejection', async () => {
+	const gate = new DeferredPromise<void>();
+	const started = new DeferredPromise<void>();
+	using sessions = new FakeSessionService([session('first', 'main'), session('second', 'other')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	sessions.archiveChat = async () => { throw new Error('Offline'); };
+	await assert.rejects(view.clearChat('first', 'main'), /Offline/);
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:first:main');
+	sessions.archiveChat = async () => {
+		await started.complete();
+		await gate.p;
+		sessions.removeSession('first');
+	};
+	const clearing = view.clearChat('first', 'main');
+	await started.p;
+	await view.openThread('second', 'other');
+	await gate.complete();
+	await clearing;
+	assert.equal(selectionId(view.codeHost.selection.get()), 'session:second:other');
+	assert.equal(sessions.untitledSessions.length, 0);
+});
+
 test('deletion retires every slot and visit for a session and activates the nearest surviving left pane', async () => {
 	const target = session('target', 'main');
 	using sessions = new FakeSessionService([session('first', 'root'), session('left', 'root'), copySession(target, {
@@ -1509,6 +1555,12 @@ class FakeSessionService implements ISessionsManagementService {
 	async startNewSession(): Promise<IActiveSessionThread> { this.startNewSessionCalls++; throw new Error('Not implemented'); }
 	async stopSession(): Promise<void> { }
 	async archiveSession(): Promise<void> { }
+	async archiveChat(sessionId: SessionId, threadId: ThreadId): Promise<void> {
+		this._sessions = this._sessions.map(session => session.sessionId === sessionId ? copySession(session, {
+			chats: session.chats.get().map(chat => chat.threadId === threadId ? copyChat(chat, { status: 'archived' }) : chat),
+		}) : session);
+		this._onDidChange.fire();
+	}
 	async renameSession(): Promise<never> { throw new Error('Unexpected rename'); }
 	async deleteSession(sessionId: string): Promise<void> {
 		this._sessions = this._sessions.filter(session => session.sessionId !== sessionId);

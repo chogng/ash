@@ -309,6 +309,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 	const sessions: ISessionsService = {
 		setChatSource() { },
 		async openNewChatInSession() { },
+		async clearChat() { throw new Error('Unexpected clear'); },
 		gridHost: { kind: 'grid', content: constObservable({ kind: 'empty' } as const), id: 'test', selection: constObservable(undefined), session: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined) },
 		activePane: constObservable(undefined), panes: constObservable([]),
 		chatSelection: constObservable(undefined), ...testSessionPanes({ compact: () => undefined, grid: () => { return { visibleSelections: [], activeSelection: undefined }; }, visible: () => ([]), code: () => (undefined) }), async restoreChatSelection() { },

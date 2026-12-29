@@ -1,8 +1,21 @@
 import '../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { JSDOM } from 'jsdom';
+import { registerWindow } from '../../../base/browser/window.js';
+import { Event } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import { DisposableStore } from '../../../base/common/lifecycle.js';
+import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
+import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
+import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
+import { IFileService, type IFileBytes } from '../../../platform/files/common/files.js';
+import { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
+import { BrowserClipboardService } from '../../../platform/clipboard/browser/clipboardService.js';
+import { INotificationService } from '../../../platform/notification/common/notification.js';
+import { IHostService } from '../../../workbench/services/host/browser/host.js';
+import { TestHostService } from '../../../workbench/services/host/test/browser/testHostService.js';
+import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
+import { SessionsEditorService } from '../../browser/sessionsEditorService.js';
 import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { URI } from '../../../base/common/uri.js';
@@ -59,11 +72,58 @@ function fixture(onSetInput?: () => Promise<void>) {
 	}
 	resources.add(inputSerializers.register(new EmptyFileEditorSerializer()));
 	const hosts = resources.add(createDesktopEditorTestServices(services, { registry, inputSerializers }, browserEnvironment.window.document));
-	return Object.assign(resources, { storage: services.get(IStorageService), editor: hosts.editor, mainPart: hosts.mainPart, contextKeys: services.get(IContextKeyService) });
+	return Object.assign(resources, { services, storage: services.get(IStorageService), editor: hosts.editor, mainPart: hosts.mainPart, contextKeys: services.get(IContextKeyService) });
 }
 
 suite('Desktop editor groups', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('image previews keep their destination through slow reads and release the URL with its window', async () => {
+		using hosts = fixture();
+		const popup = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+		using close = toDisposable(() => popup.window.close());
+		popup.window.HTMLElement.prototype.scrollTo = () => { };
+		Object.defineProperty(popup.window, 'ResizeObserver', { value: class { observe() { } disconnect() { } } });
+		const urls: string[] = [];
+		popup.window.URL.createObjectURL = () => { urls.push('created'); return 'blob:picture'; };
+		popup.window.URL.revokeObjectURL = url => urls.push(url);
+		using registration = registerWindow(popup.window as unknown as Window, 251);
+		using part = hosts.editor.createEditorPart(popup.window.document.body, {});
+		using attached = hosts.editor.registerWindowEditorPart(part, () => part);
+		using services = hosts.services.createChild();
+		using views = new BrowserContextViewService(document.body);
+		using clipboard = new BrowserClipboardService(undefined);
+		using notifications = new TestNotificationService();
+		services.registerInstance(IContextViewService, views);
+		services.registerInstance(IContextMenuService, {
+			contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
+			showContextMenu() { }, hideContextMenu() { },
+		});
+		services.registerInstance(IHostService, new TestHostService());
+		services.registerInstance(IClipboardService, clipboard);
+		services.registerInstance(INotificationService, notifications);
+		let read = new DeferredPromise<IFileBytes>();
+		services.get(IFileService).readFileBytes = () => read.p;
+		using editors = services.createInstance(SessionsEditorService, hosts.editor);
+		const resource = URI.file('/project/preview.png');
+		const image = { resource, label: 'Selected screenshot' };
+		const data = { bytes: new Uint8Array([1]), resource, revision: '1' };
+		const preview = editors.openEditor(image, { ignoreError: true }, { groupId: part.activeGroup.id });
+		await read.complete(data);
+		await preview;
+		assert.equal(document.querySelector('.ash-image-preview-popup'), null);
+		assert.equal(popup.window.document.querySelector('.ash-image-preview-popup')?.getAttribute('aria-label'), 'Preview Selected screenshot');
+		views.hide();
+		assert.deepEqual(urls, ['created', 'blob:picture']);
+
+		read = new DeferredPromise<IFileBytes>();
+		const late = editors.openEditor(image, { ignoreError: true, modal: { windowId: 251 } }, 'modalGroup');
+		registration.dispose();
+		await read.complete(data);
+		await late;
+		assert.deepEqual(urls, ['created', 'blob:picture']);
+		assert.equal(popup.window.document.querySelector('.ash-image-preview-popup'), null);
+	});
 
 	test('Files, Search, Browser, Changes and Terminal use the same initial group', async () => {
 		using hosts = fixture();

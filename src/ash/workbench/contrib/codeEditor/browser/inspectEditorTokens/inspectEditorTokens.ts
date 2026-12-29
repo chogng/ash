@@ -32,6 +32,7 @@ class InspectEditorTokens extends Action2 {
 		const layout = accessor.get(ILayoutService);
 		const contextKeys = accessor.get(IContextKeyService);
 		const accessibleViews = accessor.get(IAccessibleViewService);
+		const host = accessor.getOptional(IHostService);
 		const version = model.getVersionId();
 		const language = model.getLanguageId();
 		using lifetime = new DisposableStore();
@@ -83,7 +84,7 @@ class InspectEditorTokens extends Action2 {
 				lifetime.add(contextKeys.createScoped(body)).createKey('inspectEditorTokensVisible', true);
 			},
 			cancelId: 0,
-		}, accessor.getOptional(IHostService))));
+		}, host)));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			lifetime.add(AccessibleViewRegistry.register({
 				name: 'inspectEditorTokens', type, priority: 150, when: ContextKeyExpr.has('inspectEditorTokensVisible'),

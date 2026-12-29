@@ -58,7 +58,8 @@ suite('Agent Sessions shared Tree in a browser', () => {
 		test(`session toolbar refreshes, filters, searches and changes layout (${locale})`, async () => {
 			const { page } = browser;
 			await page.goto(`/agentSessions.html?locale=${locale}`);
-			await page.evaluate(() => window.agentSessionsFixture.ready());
+			await expect(page.locator('[data-item="session-1"]')).toBeVisible();
+			await expect.poll(() => page.evaluate(() => window.agentSessionsFixture.refreshCount)).toBe(0);
 			await page.getByRole('button', { name: locale === 'en' ? 'Refresh Sessions' : '刷新会话', exact: true }).click();
 			await expect(page.locator('[data-item="session-1"] .ash-agent-session-title')).toHaveText('Refreshed Session');
 			await expect.poll(() => page.evaluate(() => window.agentSessionsFixture.refreshCount)).toBe(1);

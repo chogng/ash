@@ -228,6 +228,8 @@ export class AgentSessionsControl extends Disposable {
 			}).catch(onUnexpectedError);
 		}));
 		this._register(this.model.onDidChangeSessions(() => { void this.update().catch(onUnexpectedError); }));
+		// The sidebar is created lazily and may have missed the catalog's initial change.
+		void this.update().catch(onUnexpectedError);
 	}
 
 	public focus(): void {

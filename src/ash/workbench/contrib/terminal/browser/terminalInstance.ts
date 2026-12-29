@@ -270,6 +270,12 @@ export class TerminalInstance extends Disposable implements ITerminalInstance {
 	public get instanceId(): number { return this.instanceNumber; }
 
 	public get cwd(): string | undefined { return this.shellProcessManager?.cwd; }
+	public get os(): OperatingSystem | undefined { return this.custom ? undefined : this.processes.operatingSystem; }
+	public get userHome(): string | undefined {
+		const env = this.capabilities.get(TerminalCapability.ShellEnvDetection)?.env;
+		if (!env?.isTrusted || this.os === undefined) return undefined;
+		return env.value?.[this.os === OperatingSystem.Windows ? 'USERPROFILE' : 'HOME'];
+	}
 	public get shellIntegration() { return this.shellProcessManager?.shellIntegration; }
 	public get shellType() { return this.ready.shellType; }
 	/** Actual argv is display-only; split/relaunch must use the original profile arguments. */

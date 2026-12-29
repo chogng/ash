@@ -519,6 +519,24 @@ test('Session catalog and subscriptions share the Agent domain snapshot boundary
 	assert.deepEqual(requests, ['session/read', 'session/list', 'session/catalog/subscribe', 'session/subscribe']);
 });
 
+test('archiveThread verifies the session and archived chat in the session/request response', async () => {
+	const params = { commandId: 'archive', sessionId: 'session', threadId: 'parallel' };
+	const session = { sessionId: 'session', status: 'active', threads: [{ threadId: 'parallel', status: 'active' }] };
+	const service = createAppServerAgentSessionService({
+		async request(definition: { method: string; }, input: unknown) {
+			assert.equal(definition.method, 'session/request');
+			assert.deepEqual(input, { sessionId: 'session', commandId: 'archive', request: { type: 'archiveThread', threadId: 'parallel' } });
+			return { type: 'session', value: { session, agentTree: { roots: [] } } };
+		},
+	} as unknown as AppServerProtocolClient);
+	await assert.rejects(service.archiveThread(params), /different session/);
+	session.threads[0]!.status = 'archived';
+	session.sessionId = 'other';
+	await assert.rejects(service.archiveThread(params), /different session/);
+	session.sessionId = 'session';
+	assert.equal((await service.archiveThread(params)).session.threads[0]?.status, 'archived');
+});
+
 test('Chat and Code release only their own Session catalog lease', async () => {
 	const methods: string[] = [];
 	let generation = 1;

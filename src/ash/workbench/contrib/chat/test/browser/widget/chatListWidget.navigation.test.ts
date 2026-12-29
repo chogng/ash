@@ -71,6 +71,33 @@ suite('Chat transcript navigation', () => {
 		expect(Math.abs((await second.boundingBox())!.y - (await viewport.boundingBox())!.y)).toBeLessThanOrEqual(1);
 	});
 
+	test('queued messages remain draggable next to the prompt timeline in narrow chats', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?promptTimeline');
+		const destination = { sessionId: 'session', threadId: 'thread', expectedRevision: 3 };
+		const queued = ['one', 'two'].map(commandId => ({
+			id: commandId, type: 'queuedMessage' as const, transient: false,
+			text: commandId, queueTarget: { ...destination, commandId },
+		}));
+		await page.evaluate(async rows => {
+			const fixture = window.ashChatTranscriptIntegration;
+			const container = document.querySelector('main')!;
+			container.style.width = '320px';
+			container.classList.add('ash-chat-content-layout');
+			fixture.setMessageForkEnabled(true);
+			await fixture.setPromptTimeline('gutter');
+			fixture.renderItems(rows);
+		}, [...messages, ...queued]);
+		const gutter = page.locator('.ash-prompt-timeline-gutter');
+		await expect(gutter).toBeVisible();
+		const handle = page.locator('[data-item-id="one"] [data-chat-queue-reorder]');
+		await handle.hover();
+		expect((await handle.boundingBox())!.x).toBeGreaterThan(await gutter.evaluate(node => node.getBoundingClientRect().right));
+		await handle.dragTo(page.locator('[data-item-id="two"]'));
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.pendingMoves))
+			.toEqual([[queued[0]!.queueTarget, 'down']]);
+	});
+
 	test('navigates loaded prompts and opens a turn review directly from its counts', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?locale=zh-CN&promptTimeline');

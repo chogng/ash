@@ -200,7 +200,7 @@ suite('Builtin dictation ownership', () => {
 		};
 	}
 
-	for (const scenario of ['success', 'disabled', 'aiDisabled', 'timeout', 'cancel', 'failure', 'long', 'empty', 'editor', 'terminal'] as const) test('dictation cleanup ' + scenario, async () => {
+	for (const scenario of ['success', 'disabled', 'aiDisabled', 'timeout', 'cancel', 'failure', 'long', 'empty', 'editor', 'terminal', 'edited', 'editDuringCleanup'] as const) test('dictation cleanup ' + scenario, async () => {
 		using owner = new DisposableStore();
 		const local = new LocalCapture();
 		const clock = deadlineWindow();
@@ -221,9 +221,10 @@ suite('Builtin dictation ownership', () => {
 		};
 		await fixture.speech.start(clock.target, scenario === 'editor' || scenario === 'terminal' ? scenario : 'chat');
 		assert.equal(calls.length, 0);
-		const stopped = fixture.speech.stopAndTranscribe();
+		let edited = scenario === 'edited';
+		const stopped = fixture.speech.stopAndTranscribe({ isTranscriptEdited: () => edited });
 		assert.equal(fixture.speech.stopAndTranscribe(), stopped);
-		if (['disabled', 'aiDisabled', 'long', 'editor', 'terminal'].includes(scenario)) {
+		if (['disabled', 'aiDisabled', 'long', 'editor', 'terminal', 'edited'].includes(scenario)) {
 			assert.equal(await stopped, local.finalText);
 			assert.deepEqual(calls, []);
 			return;
@@ -232,7 +233,8 @@ suite('Builtin dictation ownership', () => {
 		assert.deepEqual(calls, [[local.finalText, { provider: 'example', model: 'small/v1' }]]);
 		if (scenario === 'timeout') clock.expire(5000);
 		if (scenario === 'cancel') await fixture.speech.cancel();
-		if (scenario === 'success') await response.complete('Final local text.');
+		if (scenario === 'editDuringCleanup') edited = true;
+		if (scenario === 'success' || scenario === 'editDuringCleanup') await response.complete('Final local text.');
 		assert.equal(await stopped, scenario === 'cancel' ? undefined : scenario === 'success' ? 'Final local text.' : local.finalText);
 		assert.equal(signal.aborted, scenario === 'cancel' || scenario === 'timeout');
 		if (!response.isSettled) await response.complete('late');

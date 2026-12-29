@@ -18,7 +18,7 @@ import { TerminalHistoryCommandId } from '../common/terminal.history.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { TerminalCapability } from '../../../../../platform/terminal/common/capabilities/capabilities.js';
 import { GeneralShellType, PosixShellType } from '../../../../../platform/terminal/common/terminal.js';
-import { escapeNonWindowsPath } from '../../../../../platform/terminal/common/terminalEnvironment.js';
+import { collapseTildePath, escapeNonWindowsPath } from '../../../../../platform/terminal/common/terminalEnvironment.js';
 import type { ITerminalInstance } from '../../../terminal/browser/terminal.js';
 
 const HISTORY_CONTRIBUTION_ID = 'terminal.history';
@@ -65,6 +65,10 @@ function directoryScope(workspace: IWorkspaceContextService, instance: ITerminal
 	return root ? JSON.stringify([current.id, current.remoteAuthority ?? '', root.uri.scheme, root.uri.authority]) : undefined;
 }
 
+interface DirectoryHistoryPick extends IQuickPickItem {
+	readonly path: string;
+}
+
 registerEditorToolAction(class GoToRecentDirectoryAction extends Action2 {
 	constructor() {
 		super({ id: TerminalHistoryCommandId.GoToRecentDirectory, title: localize2('terminal.history.goToDirectory', 'Terminal: Go to Recent Directory...'), f1: true, precondition: TerminalHasActiveInstanceContext.isEqualTo(true) });
@@ -80,10 +84,12 @@ registerEditorToolAction(class GoToRecentDirectoryAction extends Action2 {
 		if (!scope || shell !== GeneralShellType.PowerShell && shell !== PosixShellType.Bash && shell !== PosixShellType.Zsh) throw new Error(localize('terminal.path.unsupportedShell', 'This terminal does not have a supported, confirmed shell for sending paths.'));
 		const history = new TerminalDirectoryHistory(accessor.get(IConfigurationService), accessor.get(IStorageService));
 		using lifetime = new DisposableStore();
-		const picker = lifetime.add(accessor.get(IQuickInputService).createQuickPick<IQuickPickItem>());
+		const picker = lifetime.add(accessor.get(IQuickInputService).createQuickPick<DirectoryHistoryPick>());
 		picker.ariaLabel = localize('terminal.history.directoryAria', 'Recent directories on this terminal execution host');
 		const refresh = (): void => {
-			const items = history.getDirectories(scope).filter(path => shell === GeneralShellType.PowerShell || path.startsWith('/')).map(path => ({ label: path }));
+			const { userHome, os } = instance;
+			const items = history.getDirectories(scope).filter(path => shell === GeneralShellType.PowerShell || path.startsWith('/'))
+				.map(path => ({ path, label: os === undefined ? path : collapseTildePath(path, userHome, os) }));
 			picker.placeholder = items.length ? localize('terminal.history.directoryPlaceholder', 'Select a directory to open in this terminal') : localize('terminal.history.directoryEmpty', 'No verified directories for this terminal execution host');
 			picker.items = items;
 		};
@@ -99,8 +105,8 @@ registerEditorToolAction(class GoToRecentDirectoryAction extends Action2 {
 		const canSend = (): boolean => !retired && terminals.activeInstance === instance && terminals.instances.includes(instance)
 			&& instance.processId === processId && instance.state === 'running' && !instance.isReadOnly
 			&& instance.shellType === shell && directoryScope(workspace, instance) === scope;
-		let selected: IQuickPickItem | undefined;
-		const directory = await new Promise<IQuickPickItem | undefined>(resolve => {
+		let selected: DirectoryHistoryPick | undefined;
+		const directory = await new Promise<DirectoryHistoryPick | undefined>(resolve => {
 			lifetime.add(picker.onDidAccept(() => { selected = picker.selectedItems[0]; picker.hide(); }));
 			lifetime.add(picker.onDidHide(() => resolve(selected)));
 			lifetime.add(toDisposable(() => resolve(undefined)));
@@ -108,7 +114,7 @@ registerEditorToolAction(class GoToRecentDirectoryAction extends Action2 {
 		});
 		if (!directory || !canSend()) return;
 		const command = shell === GeneralShellType.PowerShell ? 'Set-Location -LiteralPath ' : 'cd -- ';
-		await instance.sendText(command + escapeNonWindowsPath(directory.label, shell), true);
+		await instance.sendText(command + escapeNonWindowsPath(directory.path, shell), true);
 		if (canSend()) instance.xterm?.focus();
 	}
 });
@@ -150,8 +156,19 @@ registerEditorToolAction(class RunRecentCommandAction extends Action2 {
 		const processId = instance.processId;
 		const workspace = accessor.get(IWorkspaceContextService);
 		const history = new TerminalCommandHistory(accessor.get(IConfigurationService), accessor.get(IStorageService));
+		// Directory context belongs to the current terminal, not the shared profile history.
+		const { userHome, os, shellIntegration } = instance;
+		const directories = new Map<string, string>();
+		if (shellIntegration && !shellIntegration.commandStorageDisabled) {
+			for (const entry of shellIntegration.commands) {
+				if (entry.isTrusted && entry.command && entry.cwd) {
+					directories.set(entry.command, os === undefined ? entry.cwd : collapseTildePath(entry.cwd, userHome, os));
+				}
+			}
+		}
 		const items = history.getCommands(shellId).map(({ command }) => ({
 			label: command.replace(/\s+/g, ' ').slice(0, 160),
+			description: directories.get(command),
 			command,
 			shellId,
 		}));

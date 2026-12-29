@@ -2318,6 +2318,81 @@ test('queued submission cannot dispatch with an already cancelled owner', async 
 	assert.equal(f.queues.length, 0);
 });
 
+test('stopping an early send releases it before shared history initialization finishes', async () => {
+	const history = new DeferredPromise<ThreadSubscription>();
+	const f = fixture('Code', () => history.p);
+	using resources = f.resources;
+	const initializing = f.model.initialize();
+	const cancelled = DeferredPromise.fromPromise(assert.rejects(f.model.send('Waiting for history'), isCancellationError));
+	try {
+		await f.model.interrupt();
+		await waitFor(() => cancelled.isSettled);
+		await cancelled.p;
+		assert.equal(history.isSettled, false);
+	} finally {
+		await history.complete({ ...snapshot('A'), updates: [] });
+		await initializing;
+	}
+	assert.deepEqual(f.starts, []);
+	await f.model.send('After stop');
+	assert.equal(f.starts.length, 1);
+});
+
+test('each stop retires only the submissions already waiting for dispatch on this chat', async () => {
+	const f = fixture('Code', undefined, true);
+	using resources = f.resources;
+	await f.model.initialize();
+	const dispatch = f.sessions.sendRequest;
+	const waiting: DeferredPromise<void>[] = [];
+	f.sessions.sendRequest = async (...args) => {
+		const gate = new DeferredPromise<void>();
+		waiting.push(gate);
+		await gate.p;
+		await dispatch(...args);
+	};
+	const send = (text: string, queue: ChatRequestQueueKind) => f.model.send(text, undefined, undefined, { queue });
+	const first = assert.rejects(send('before stop', ChatRequestQueueKind.Queued), isCancellationError);
+	await waitFor(() => waiting.length === 1);
+	await f.model.interrupt();
+	const second = assert.rejects(send('before second stop', ChatRequestQueueKind.Steering), isCancellationError);
+	await waitFor(() => waiting.length === 2);
+	await f.model.interrupt();
+	const next = send('after stop', ChatRequestQueueKind.Queued);
+	await waitFor(() => waiting.length === 3);
+	await Promise.all(waiting.map(gate => gate.complete()));
+	await Promise.all([first, second, next]);
+	assert.deepEqual(f.queues.map(request => request.input), [[{ type: 'text', text: 'after stop' }]]);
+	assert.equal(f.steers.length, 0);
+	assert.equal(f.model.state, 'ready');
+});
+
+for (const retire of ['switch', 'dispose'] as const) {
+	test(`queued submission cannot leave its original chat after ${retire}`, async () => {
+		const f = fixture('Code', undefined, true);
+		using resources = f.resources;
+		await f.model.initialize();
+		const dispatch = f.sessions.sendRequest;
+		const entered = new DeferredPromise<void>();
+		const release = new DeferredPromise<void>();
+		f.sessions.sendRequest = async (...args) => {
+			await entered.complete();
+			await release.p;
+			await dispatch(...args);
+		};
+		const result = assert.rejects(f.model.send('Old message', undefined, undefined, { queue: ChatRequestQueueKind.Queued }), isCancellationError);
+		await entered.p;
+		if (retire === 'switch') {
+			await f.model.selectThread({ session: f.session, threadId: 'B' });
+			await f.model.selectThread({ session: f.session, threadId: 'A' });
+		} else {
+			f.model.dispose();
+		}
+		await release.complete();
+		await result;
+		assert.deepEqual(f.queues, []);
+	});
+}
+
 test('queue and steering preserve the source-owned idempotency key', async () => {
 	const f = fixture('Code'); using resources = f.resources; await f.model.initialize();
 	await f.chat.queueTurn({ sessionId: 'session', threadId: 'A', expectedSequence: 1, text: 'Queue', approvalMode: 'manual', commandId: 'owned-queue' });

@@ -63,9 +63,9 @@ function* runs(tree: Tree): IterableIterator<Leaf> {
 export type LineIds = GeneratedIds | readonly string[];
 
 export class GeneratedIds {
-	readonly #root: Tree;
-	private constructor(root: Tree) {
-		this.#root = root;
+	private constructor(private readonly root: Tree) {
+		// History snapshots share subtrees. Enumerating each entry must not walk them again.
+		Object.defineProperty(this, 'root', { enumerable: false });
 		Object.freeze(this);
 	}
 
@@ -74,12 +74,12 @@ export class GeneratedIds {
 	}
 
 	get length(): number {
-		return this.#root.length;
+		return this.root.length;
 	}
 
 	at(index: number): string | undefined {
 		if (index < 0 || index >= this.length) return undefined;
-		let node = this.#root;
+		let node = this.root;
 		while ('left' in node) {
 			if (index < node.left.length) node = node.left;
 			else {
@@ -94,7 +94,7 @@ export class GeneratedIds {
 	// on the root would retain a second directory for every historical query.
 	reverseIndex(): (id: string) => number {
 		let offset = 0;
-		const table = Array.from(runs(this.#root), (run) => {
+		const table = Array.from(runs(this.root), (run) => {
 			const row = { first: run.first, length: run.length, offset };
 			offset += run.length;
 			return row;
@@ -116,7 +116,7 @@ export class GeneratedIds {
 	}
 
 	*[Symbol.iterator](): IterableIterator<string> {
-		for (const run of runs(this.#root)) {
+		for (const run of runs(this.root)) {
 			for (let i = 0; i < run.length; i++) yield 'line:' + (run.first + i);
 		}
 	}
@@ -132,11 +132,11 @@ export class GeneratedIds {
 		let result: Tree | undefined;
 		let cursor = 0;
 		for (const { replaceRange, newLength } of edits) {
-			result = join(result, slice(this.#root, cursor, replaceRange.start));
+			result = join(result, slice(this.root, cursor, replaceRange.start));
 			if (newLength) result = join(result, leaf(first, newLength));
 			cursor = replaceRange.endExclusive;
 			first += newLength;
 		}
-		return new GeneratedIds(join(result, slice(this.#root, cursor, this.length))!);
+		return new GeneratedIds(join(result, slice(this.root, cursor, this.length))!);
 	}
 }

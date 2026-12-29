@@ -14,7 +14,7 @@ export interface IChatSlashCommandData {
 	readonly parameters?: readonly SlashCommandParameter[];
 	readonly executeDuringRequest?: boolean;
 	/** Local UI commands never start side chats or receive the composer's attachments. */
-	readonly ui?: { readonly runOnAccept?: boolean; };
+	readonly ui?: { readonly runOnAccept?: boolean; readonly requiresTaskInput?: boolean; };
 }
 
 type SlashCommandHandler = (prompt: string, sessionResource: URI, options?: IChatSideChatRequestOptions, params?: SlashCommandValues) => Promise<void>;

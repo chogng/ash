@@ -202,6 +202,13 @@ async fn durable_startup_reclaims_only_old_unmodified_orphans() {
     let clean = provision("old-fork").await;
     let dirty = provision("edited-fork").await;
     let fresh = provision("in-flight").await;
+    // Exercise the Windows long-path spelling of a child of an ordinary checkout.
+    let child = PathBuf::from("directory-".repeat(14)).join("nested-".repeat(20));
+    fs::create_dir_all(source.path().join(&child)).unwrap();
+    fs::write(source.path().join(&child).join("note"), "open").unwrap();
+    let opening = provision("being-opened").await;
+    let opening_root = opening.dir().join(child);
+    age(&opening);
     age(&clean);
     age(&dirty);
     fs::write(dirty.dir().join("draft"), "keep").unwrap();
@@ -217,7 +224,13 @@ async fn durable_startup_reclaims_only_old_unmodified_orphans() {
     .unwrap();
     assert!(clean.checkout_root().exists());
     drop(ephemeral);
-    let reopened = open_app_server(open(), TEST_ADAPTERS).await.unwrap();
+    let reopened = open_app_server(open().with_dir_root(&opening_root), TEST_ADAPTERS)
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(opening_root.join("note")).unwrap(),
+        "open"
+    );
     let retained = reopened.retained_directories(&[]).await.unwrap();
     let legacy = retained
         .iter()

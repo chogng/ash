@@ -43,6 +43,7 @@ suite('Quick Input browser behavior', () => {
 			await page.getByRole('button', { name: `Open ${kind}`, exact: true }).click();
 			await page.evaluate(() => window.quickTreeTest.setAnchor('overlay'));
 			const surface = page.locator('.ash-quick-input-host > .ash-quick-pick');
+			await expect(surface.getByRole('separator')).toHaveCount(0);
 			const anchorBounds = await page.getByRole('button', { name: 'Open tree', exact: true }).boundingBox();
 			const overlayBounds = await surface.boundingBox();
 			expect(Math.abs(overlayBounds!.width - anchorBounds!.width)).toBeLessThan(1);
@@ -114,6 +115,11 @@ suite('Quick Input browser behavior', () => {
 		await page.goto('/quickTree.html?many');
 		await page.getByRole('button', { name: 'Open tree', exact: true }).click();
 		const input = page.getByRole('combobox');
+		const tree = page.getByRole('tree');
+		const originalHeight = (await tree.boundingBox())!.height;
+		expect(originalHeight).toBeGreaterThan(300);
+		await page.getByRole('separator', { name: 'Resize Quick Input from the right' }).press('ArrowRight');
+		expect((await tree.boundingBox())!.height).toBe(originalHeight);
 		expect(await page.getByRole('treeitem').count()).toBeLessThan(50);
 		await input.press('Control+End');
 		const last = page.getByRole('treeitem', { name: 'Other', exact: true });

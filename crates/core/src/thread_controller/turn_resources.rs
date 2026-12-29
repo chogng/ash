@@ -1,5 +1,4 @@
 use super::ThreadController;
-use super::is_interruptible_turn;
 use crate::ActionPolicyService;
 use crate::CoreError;
 use crate::ModelService;
@@ -160,7 +159,7 @@ impl ThreadController {
                 );
             }
         }
-        if !is_interruptible_turn(turn.status) {
+        if !turn.is_active() {
             return Ok(());
         }
         // The per-thread mutation permit keeps this turn stable while account resolution

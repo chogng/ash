@@ -52,9 +52,12 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const tree = input.type === QuickInputType.QuickTree ? input as IQuickTree<IQuickTreeItem> : undefined;
 			const picker = input.type === QuickInputType.QuickPick ? input as IQuickPick<IQuickPickItem> : undefined;
 			const provider = new AccessibleContentProvider(AccessibleViewProviderId.QuickInput, { type }, () => {
-				if (type === AccessibleViewType.Help) return tree
-					? localize('quickTree.accessibilityHelp', 'Quick Tree\nType to filter. Up and Down move into the tree and return to the search field at either end. Tab moves through links, the tree and item actions. In the tree, Left and Right collapse or expand groups, and Space toggles the focused item and its children. Use <keybinding:quickInput.toggleCheckbox> to toggle from the search field. Select all also changes hidden items. Enter or Apply accepts the selection. Escape discards it and returns focus to the previous control.')
-					: localize('quickInput.accessibilityHelp', 'Quick Pick\nType to filter. Up and Down browse results; Enter accepts. Tab moves to item actions, including Pin item and Unpin item when available. Pinned items appear above other results when search is empty. Escape closes the picker and restores focus.');
+				if (type === AccessibleViewType.Help) {
+					const help = tree
+						? localize('quickTree.accessibilityHelp', 'Quick Tree\nType to filter. Up and Down move into the tree and return to the search field at either end. Tab moves through links, the tree and item actions. In the tree, Left and Right collapse or expand groups, and Space toggles the focused item and its children. Use <keybinding:quickInput.toggleCheckbox> to toggle from the search field. Select all also changes hidden items. Enter or Apply accepts the selection. Escape discards it and returns focus to the previous control.')
+						: localize('quickInput.accessibilityHelp', 'Quick Pick\nType to filter. Up and Down browse results. Enter accepts. Tab moves to item actions, including Pin item and Unpin item when available. Pinned items appear above other results when search is empty. Escape closes the picker and restores focus.');
+					return input.anchor ? help : help + '\n' + localize('quickInput.resizeHelp', 'Tab to either edge and use Left or Right to resize. Press Enter to restore the default width.');
+				}
 				if (tree) {
 					const describe = (items: readonly IQuickTreeItem[], depth = 0): string[] => items.flatMap(item => {
 						const state = item.disabled ? localize('quickTree.disabled', 'Unavailable')

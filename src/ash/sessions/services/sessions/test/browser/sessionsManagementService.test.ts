@@ -1749,6 +1749,49 @@ test('the backend marks Agent tree changes for the opened Session', async () => 
 	assert.equal(service.sessions[0]?.chats.get()[0]?.threadId, 'thread-1');
 });
 
+test('a catalog-only archive refreshes membership without dropping the other agent', async () => {
+	const main = session('session-1', 'thread-1');
+	const tree = { ...agentNode(), children: [{ ...agentNode(), threadId: 'thread-2' }] };
+	const fake = sessionHost([{ ...main, threads: [...main.threads, ...session('session-1', 'thread-2').threads] }], tree);
+	using service = createManagement(fake);
+	await service.initialize();
+	const owner = service.getSession('session-1')!;
+	await waitFor(() => owner.agentTree.get()?.[0]?.children[0]?.membershipStatus === 'active');
+	const current = fake.sessions[0]!;
+	fake.sessions[0] = { ...current, threads: current.threads.map(thread => thread.threadId === 'thread-2' ? { ...thread, status: 'archived' } : thread) };
+	fake.emit({ method: 'session/changed', params: { sessionId: 'session-1', agentTreeChanged: false } });
+	await waitFor(() => owner.agentTree.get()?.[0]?.children[0]?.membershipStatus === 'archived');
+	assert.equal(owner.getChat('thread-2')?.isArchived.get(), true);
+	assert.equal(owner.agentTree.get()?.[0]?.membershipStatus, 'active');
+	assert.equal(service.active?.threadId, 'thread-1');
+});
+
+test('archiveChat distinguishes the native main chat from a secondary root and rejects stale identities', async () => {
+	const root = session('first', 'first');
+	const tree = { ...agentNode(), threadId: 'first', children: [{ ...agentNode(), threadId: 'parallel' }] };
+	const fake = sessionHost([{ ...root, threads: [...session('first', 'parallel').threads, ...root.threads] }, session('other', 'sibling')], tree);
+	using service = createManagement(fake);
+	await service.initialize();
+	await assert.rejects(service.archiveChat('first', 'sibling'));
+	await service.archiveChat('first', 'parallel');
+	assert.equal(fake.archiveRequests.length, 0);
+	assert.equal(fake.archiveThreadRequests.length, 1);
+	assert.equal(fake.archiveThreadRequests[0]?.threadId, 'parallel');
+	const owner = service.getSession('first')!;
+	assert.equal(owner.getChat('parallel')?.isArchived.get(), true);
+	assert.equal(owner.getChat('first')?.isArchived.get(), false);
+	assert.equal(owner.isArchived.get(), false);
+	assert.equal(owner.agentTree.get()?.[0]?.membershipStatus, 'active');
+	assert.equal(owner.agentTree.get()?.[0]?.children[0]?.membershipStatus, 'archived');
+	await assert.rejects(service.interruptThread('first', 'parallel'), /not available/);
+	assert.deepEqual(fake.interruptRequests, []);
+	await assert.rejects(service.archiveChat('first', 'parallel'));
+	await service.archiveChat('first', 'first');
+	assert.equal(fake.archiveRequests[0]?.sessionId, 'first');
+	assert.equal(owner.isArchived.get(), true);
+	assert.equal(service.getSession('other')?.isArchived.get(), false);
+});
+
 test('archive sends only the Session grouping identity', async () => {
 	const fake = sessionHost([session('session-1', 'thread-1'), session('session-2', 'thread-2')]);
 	using service = createManagement(fake);
@@ -1948,6 +1991,7 @@ function sessionHost(initial: SessionDto[], tree?: AgentTreeNodeProjection, work
 	const sessions = [...initial];
 	const agentTree = { roots: tree ? [tree] : [] };
 	const archiveRequests: Parameters<IAgentSessionService['archive']>[0][] = [];
+	const archiveThreadRequests: Parameters<IAgentSessionService['archiveThread']>[0][] = [];
 	const restoreRequests: Parameters<IAgentSessionService['restore']>[0][] = [];
 	const interruptRequests: Parameters<IAgentTurnService['interrupt']>[0][] = [];
 	let subscribeCount = 0;
@@ -1982,6 +2026,13 @@ function sessionHost(initial: SessionDto[], tree?: AgentTreeNodeProjection, work
 		},
 		async unsubscribe() { },
 		async createThread() { throw new Error('Not used'); },
+		async archiveThread(params) {
+			archiveThreadRequests.push(params);
+			const index = sessions.findIndex(candidate => candidate.sessionId === params.sessionId);
+			const current = sessions[index]!;
+			sessions[index] = { ...current, threads: current.threads.map(thread => thread.threadId === params.threadId ? { ...thread, status: 'archived' } : thread) };
+			return { session: sessions[index]!, agentTree };
+		},
 		async archive(params) {
 			archiveRequests.push(params);
 			const index = sessions.findIndex(candidate => candidate.sessionId === params.sessionId);
@@ -2029,6 +2080,7 @@ function sessionHost(initial: SessionDto[], tree?: AgentTreeNodeProjection, work
 		host: { session: api, model: { ...createDisconnectedRendererApi().model, readModel: async (): Promise<ModelRef | null> => null }, turn, workspace, selectWorkspace: async (_folders: readonly { readonly label: string; readonly target: SessionExecutionTarget; }[]): Promise<SessionExecutionTarget | undefined> => undefined },
 		sessions,
 		archiveRequests,
+		archiveThreadRequests,
 		restoreRequests,
 		interruptRequests,
 		get subscribeCount() { return subscribeCount; },

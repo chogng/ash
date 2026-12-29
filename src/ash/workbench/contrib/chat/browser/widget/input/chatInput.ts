@@ -126,6 +126,8 @@ export interface ChatInputDelegate {
 		removeFile(id: string): void;
 	};
 	readonly voiceConversation?: { readonly isAvailable: boolean; readonly isActive: boolean; readonly isConnecting?: boolean; readonly isConnected: boolean; readonly connectedPlaceholder?: string; toggle(): Promise<void>; interrupt(): Promise<void>; };
+	/** Cancels preparation for this send without removing attachments from the draft. */
+	getPendingSendSignal?(): AbortSignal | undefined;
 	/** Carries the original composer lifetime through the host’s asynchronous context resolution. */
 	send(text: string, skills?: readonly SkillReference[], contexts?: readonly ChatContextAttachment[], submissionSignal?: AbortSignal, queue?: ChatRequestQueueKind): Promise<void>;
 	sendInBackground?(text: string, skills: readonly SkillReference[] | undefined, contexts: readonly ChatContextAttachment[], submissionSignal: AbortSignal): Promise<void>;

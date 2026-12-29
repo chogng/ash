@@ -270,6 +270,164 @@ async fn session_execution_target_survives_catalog_reload() {
 }
 
 #[tokio::test]
+async fn archiving_one_thread_interrupts_only_its_own_turns_and_checks_session_membership() {
+    let store = Arc::new(InMemoryThreadStore::default());
+    let threads = ThreadController::with_store(store.clone());
+    let selected = create_thread(&threads, "selected").await;
+    let sibling = create_thread(&threads, "sibling").await;
+    start_turn(&threads, &selected, "first").await;
+    start_turn(&threads, &selected, "second").await;
+    start_turn(&threads, &sibling, "sibling").await;
+    let before = threads.read_thread(&selected).await.unwrap();
+    let other = threads.read_thread(&sibling).await.unwrap();
+    let command = CommandId::new("archive-one").unwrap();
+    let reason = ash_protocol::ThreadArchiveReason::Completed;
+    let wrong_session = SessionId::new("another-session").unwrap();
+    assert!(matches!(
+        threads
+            .archive_session_thread(&wrong_session, &selected, &command, reason)
+            .await,
+        Err(CoreError::InvalidInput(_))
+    ));
+    assert_eq!(
+        threads.read_thread(&selected).await.unwrap().sequence,
+        before.sequence
+    );
+    threads
+        .archive_session_thread(&before.session_id, &selected, &command, reason)
+        .await
+        .unwrap();
+    let archived = threads.read_thread(&selected).await.unwrap();
+    assert_eq!(archived.status, ash_protocol::ThreadStatus::Archived);
+    assert_eq!(archived.turns.len(), 2);
+    assert!(
+        archived
+            .turns
+            .iter()
+            .all(|turn| turn.status == TurnStatus::Interrupted)
+    );
+    assert_eq!(archived.commands.len(), before.commands.len() + 2);
+    assert_eq!(archived.archive_reason, Some(reason));
+    threads
+        .archive_session_thread(&before.session_id, &selected, &command, reason)
+        .await
+        .unwrap();
+    drop(threads);
+    let reopened = ThreadController::with_store(store);
+    assert_eq!(reopened.read_thread(&selected).await.unwrap(), archived);
+    assert_eq!(reopened.read_thread(&sibling).await.unwrap(), other);
+}
+
+#[tokio::test]
+async fn session_archive_rejects_a_waiting_send_but_preserves_the_old_receipt() {
+    let store = Arc::new(PerThreadBlockingStore::default());
+    let threads = ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
+    let thread = create_thread(&threads, "queued behind archive").await;
+    let original = start_turn(&threads, &thread, "original").await;
+    let session = threads.read_thread(&thread).await.unwrap().session_id;
+    let command = CommandId::new("archive-before-send").unwrap();
+    store.block_next_append_for(thread.clone());
+    let mut archive = std::pin::pin!(threads.archive_session_thread(
+        &session,
+        &thread,
+        &command,
+        ash_protocol::ThreadArchiveReason::Completed,
+    ));
+    let mut send = std::pin::pin!(threads.start_turn(&thread, start_request("waiting")));
+    // The sender reads an active Thread, then waits behind its pending archive at the writer.
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(std::future::Future::poll(archive.as_mut(), &mut cx).is_pending());
+    assert!(std::future::Future::poll(send.as_mut(), &mut cx).is_pending());
+    store.release.notify_one();
+    archive.await.unwrap();
+    assert!(matches!(send.await, Err(CoreError::InvalidInput(_))));
+
+    let replay = threads
+        .start_turn(&thread, start_request("original"))
+        .await
+        .unwrap();
+    assert_eq!(replay.turn_id, original);
+    assert_eq!(replay.disposition, StartTurnDisposition::Replayed);
+    let snapshot = threads.read_thread(&thread).await.unwrap();
+    assert_eq!(snapshot.turns.len(), 1);
+    assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
+}
+
+#[tokio::test]
+async fn session_archive_write_failure_keeps_the_turn_and_approval_live() {
+    let store = Arc::new(PerThreadBlockingStore::default());
+    let threads = ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
+    let thread = create_thread(&threads, "archive with approval").await;
+    let turn = start_turn(&threads, &thread, "pending-approval").await;
+    threads
+        .request_turn_interaction(
+            &thread,
+            &turn,
+            RequestTurnInteraction {
+                request_id: RequestId::new("archive-approval").unwrap(),
+                item_id: None,
+                request: approval_interaction(),
+                deadline: None,
+            },
+        )
+        .await
+        .unwrap();
+    let before = threads.read_thread(&thread).await.unwrap();
+    let command = CommandId::new("archive-with-approval").unwrap();
+    let archive = || {
+        threads.archive_session_thread(
+            &before.session_id,
+            &thread,
+            &command,
+            ash_protocol::ThreadArchiveReason::Completed,
+        )
+    };
+    store.reject_archives.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        archive().await,
+        Err(CoreError::ThreadStore(ThreadStoreError::Storage(_)))
+    ));
+    assert_eq!(
+        threads.thread_sequence(&thread).await.unwrap(),
+        before.sequence
+    );
+    let reopened = ThreadController::with_store(store.inner.clone());
+    assert_eq!(reopened.read_thread(&thread).await.unwrap(), before);
+
+    store.reject_archives.store(false, Ordering::Relaxed);
+    archive().await.unwrap();
+    let restored = ThreadController::with_store(store.inner.clone());
+    let archived = restored.read_thread(&thread).await.unwrap();
+    assert_eq!(archived.status, ash_protocol::ThreadStatus::Archived);
+    assert_eq!(archived.turns[0].status, TurnStatus::Interrupted);
+    assert!(archived.turns[0].pending_interaction.is_none());
+    let replay = restored
+        .interrupt_turn(
+            &thread,
+            InterruptTurnRequest {
+                command_id: CommandId::new(format!("thread-archive/{command}/{thread}/{turn}"))
+                    .unwrap(),
+                expected_sequence: SequenceExpectation::Any,
+                turn_id: turn,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay.disposition, InterruptTurnDisposition::Replayed);
+    assert_eq!(replay.sequence + 1, archived.sequence);
+}
+
+#[tokio::test]
 async fn restoring_a_session_replays_durably_without_reopening_children() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
@@ -1504,6 +1662,7 @@ async fn recovery_interrupts_non_terminal_turns() {
 #[derive(Default)]
 struct PerThreadBlockingStore {
     yield_binding: AtomicBool,
+    reject_archives: AtomicBool,
     inner: Arc<InMemoryThreadStore>,
     full_reads: AtomicU64,
     range_reads: Mutex<Vec<(u64, usize)>>,
@@ -1740,6 +1899,16 @@ impl ThreadStore for PerThreadBlockingStore {
         &self,
         batch: &ThreadEventBatch,
     ) -> Result<AppendBatchResult, ThreadStoreError> {
+        if self.reject_archives.load(Ordering::Relaxed)
+            && batch
+                .events
+                .iter()
+                .any(|stored| matches!(stored.event, ThreadEvent::ThreadArchived { .. }))
+        {
+            return Err(ThreadStoreError::Storage(
+                "simulated archive failure".into(),
+            ));
+        }
         let should_block = self
             .blocked
             .lock()
@@ -2622,6 +2791,64 @@ async fn completed_turn_rejects_a_late_interrupt() {
     assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
 }
 
+async fn persist_cancelling_prefix(
+    store: &InMemoryThreadStore,
+    original: &ThreadController,
+    thread: &ThreadId,
+    turn: &TurnId,
+) {
+    // Replay a valid rollout prefix left by a process that persisted cancellation first.
+    let mut cancelling = store.load(thread).await.unwrap().pop().unwrap();
+    cancelling.event_id = ash_history::EventId("recover-cancellation".into());
+    cancelling.sequence += 1;
+    cancelling.command = None;
+    cancelling.event = ThreadEvent::TurnCancelling {
+        thread_id: thread.clone(),
+        turn_id: turn.clone(),
+    };
+    let mut catalog = original.thread_catalog_record(thread).await.unwrap();
+    catalog.sequence = cancelling.sequence;
+    store
+        .append_batch(&ThreadEventBatch {
+            history_index: None,
+            history_prefixes: Vec::new(),
+            batch_id: "recover-cancellation".into(),
+            thread_id: thread.clone(),
+            expected_sequence: cancelling.sequence - 1,
+            events: vec![cancelling],
+            catalog,
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn session_archive_finishes_a_turn_already_marked_cancelling() {
+    let store = Arc::new(InMemoryThreadStore::default());
+    let original = ThreadController::with_store(store.clone());
+    let thread = create_thread(&original, "archive during cancellation").await;
+    let turn = start_turn(&original, &thread, "already-cancelling").await;
+    persist_cancelling_prefix(&store, &original, &thread, &turn).await;
+    drop(original);
+
+    let threads = ThreadController::with_store(store);
+    let before = threads.read_thread(&thread).await.unwrap();
+    assert_eq!(before.turns[0].status, TurnStatus::Cancelling);
+    threads
+        .archive_session_thread(
+            &before.session_id,
+            &thread,
+            &CommandId::new("archive-cancelling").unwrap(),
+            ash_protocol::ThreadArchiveReason::Completed,
+        )
+        .await
+        .unwrap();
+    let archived = threads.read_thread(&thread).await.unwrap();
+    assert_eq!(archived.status, ash_protocol::ThreadStatus::Archived);
+    assert_eq!(archived.turns[0].status, TurnStatus::Interrupted);
+    assert_eq!(archived.sequence, before.sequence + 2);
+}
+
 #[tokio::test]
 async fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
     for execution_started in [false, true] {
@@ -2658,29 +2885,7 @@ async fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
                 .await
                 .unwrap();
         }
-        // Replay a valid rollout prefix left by a process that persisted cancellation first.
-        let mut cancelling = store.load(&thread).await.unwrap().pop().unwrap();
-        cancelling.event_id = ash_history::EventId("recover-cancellation".into());
-        cancelling.sequence += 1;
-        cancelling.command = None;
-        cancelling.event = ThreadEvent::TurnCancelling {
-            thread_id: thread.clone(),
-            turn_id: turn.clone(),
-        };
-        let mut catalog = original.thread_catalog_record(&thread).await.unwrap();
-        catalog.sequence = cancelling.sequence;
-        store
-            .append_batch(&ThreadEventBatch {
-                history_index: None,
-                history_prefixes: Vec::new(),
-                batch_id: "recover-cancellation".into(),
-                thread_id: thread.clone(),
-                expected_sequence: cancelling.sequence - 1,
-                events: vec![cancelling],
-                catalog,
-            })
-            .await
-            .unwrap();
+        persist_cancelling_prefix(&store, &original, &thread, &turn).await;
         drop(original);
 
         let recovered = ThreadController::with_store(store);

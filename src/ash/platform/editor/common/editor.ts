@@ -30,6 +30,8 @@ export interface IEditorOptions {
 }
 
 export interface IModalEditorPartOptions {
+	/** Preserve the invoking window across asynchronous work. Defaults to the active window. */
+	readonly windowId?: number;
 	/** Keep the current page mounted when it opens a modal editor and restore it on close. */
 	readonly retainOnOpen?: boolean;
 	/** Preferred outer size; the modal host constrains it to the available viewport. */

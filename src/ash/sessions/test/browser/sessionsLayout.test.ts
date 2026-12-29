@@ -61,6 +61,9 @@ suite('sessions browser component', () => {
 		const option = page.getByRole('option', { name: /@Agent-B/u });
 		await expect(option).toBeVisible();
 		await expect(page.getByText('智能体', { exact: true }).filter({ visible: true })).toBeVisible();
+		await expect(option).not.toHaveAttribute('aria-selected', 'true');
+		await editor.input.press('ArrowDown');
+		await expect(option).toHaveAttribute('aria-selected', 'true');
 		await editor.input.press('Enter');
 		await expect.poll(async () => (await editor.lines.allTextContents()).join('\n').trim()).toBe('@Agent-B');
 		await editor.waitForTypeInEditor('Check this file');
@@ -1999,7 +2002,7 @@ suite('sessions browser component', () => {
 
 	test('Session resource protection restores a background stop in Chat and never reruns the command', async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&resourceProtection&locale=en');
+		await page.goto('/sessions.html?multiHost&sessionMode=chat&sidebarGroups&projectPicker&resourceProtection&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const chat = page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host B', exact: true });
 		await expect(chat).toBeVisible();
@@ -2997,19 +3000,22 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();
 		await page.keyboard.insertText('Navigation draft');
 		const current = activityNavigation.locator('[aria-current="page"]');
-		await expect(current).toHaveCount(0);
-		await expect(chat).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(current).toHaveCount(1);
+		await expect(chat).toHaveAttribute('aria-current', 'page');
+		await expect(chat).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(page.locator('.ash-sessions-list [data-item^="untitled:"]')).toHaveCount(0);
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(page.locator('html')).toHaveAttribute('data-color-theme', theme);
 			await chat.click();
 			await page.mouse.move(400, 180);
-			await expect(current).toHaveCount(0);
-			await expect(chat).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(current).toHaveCount(1);
+			await expect(chat).toHaveAttribute('aria-current', 'page');
+			const chatBackground = await chat.evaluate(element => getComputedStyle(element).backgroundColor);
 			await chat.hover();
 			if (theme.includes('high-contrast')) await expect(chat).toHaveCSS('outline-style', 'solid');
-			else await expect(chat).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			else expect(chatBackground).not.toBe('rgba(0, 0, 0, 0)');
+			await expect(chat).toHaveCSS('background-color', chatBackground);
 			await projects.hover();
 			await expect(projects).not.toHaveAttribute('aria-current');
 			const rowHover = await projects.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -3021,12 +3027,13 @@ suite('sessions browser component', () => {
 			await expect(search).toBeFocused();
 			await search.press('ArrowDown');
 			await expect(projects).toBeFocused();
-			await expect(current).toHaveCount(0);
+			await expect(chat).toHaveAttribute('aria-current', 'page');
 			if (theme.includes('high-contrast')) {
 				await expect(projects).toHaveCSS('outline-style', 'solid');
 			}
 			await projects.click();
 			await expect(page.locator('.ash-projects')).toBeVisible();
+			await expect(current).toHaveCount(1);
 			await expect(projects).toHaveAttribute('aria-current', 'page');
 			await page.mouse.move(400, 180);
 			const selectedBackground = await projects.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -5002,7 +5009,10 @@ suite('sessions browser component', () => {
 		await inbox.click();
 		const previousWidth = (await footer.boundingBox())!.width;
 		await page.locator('.ash-primary-sidebar-sash').press('ArrowRight');
+		// Moving keyboard focus to the sash dismisses the menu.
+		await expect(panel).toBeHidden();
 		await expect.poll(async () => (await footer.boundingBox())!.width).toBeGreaterThan(previousWidth);
+		await inbox.press('Enter');
 		await expectEvenInsets();
 		await inbox.click();
 		await expect(panel).toBeHidden();
@@ -5207,15 +5217,15 @@ suite('sessions browser component', () => {
 		await expect(list.locator('[data-section="pinned"]')).toBeVisible();
 		await input.fill('Unsent question');
 		const general = list.getByRole('button', { name: /^general(?:\.|$)/u });
-		await expect(general).toHaveCount(2);
-		await expect(general.first()).toHaveAccessibleDescription('Draft · Unsent question');
+		await expect(general).toHaveCount(1);
+		await expect(general).toHaveAccessibleDescription('Draft · Unsent question');
 		const design = list.getByRole('button', { name: /^design(?:\.|$)/u });
 		await expect(design).toHaveAccessibleDescription(/Unread$/);
 		await design.click();
 		await expect(design).not.toHaveAccessibleDescription(/Unread$/);
 		await expect(input).toHaveValue('');
 		await expect(view.getByRole('log')).not.toContainText('Review the release');
-		await general.first().click();
+		await general.click();
 		await expect(input).toHaveValue('Unsent question');
 		await expect(view.getByRole('log')).toContainText('Review the release');
 		await expect(view.getByRole('button', { name: 'Shared Notes' })).toBeVisible();
@@ -5228,7 +5238,7 @@ suite('sessions browser component', () => {
 		await tree.getByRole('treeitem', { name: 'design', exact: true }).click();
 		await expect(view.locator('header')).toContainText('design');
 		await expect(input).toHaveValue('');
-		await general.first().click();
+		await general.click();
 		await expect(input).toHaveValue('Unsent question');
 		await expect(tree.getByRole('treeitem', { name: 'general', exact: true })).toHaveAttribute('aria-selected', 'true');
 	});
@@ -7546,10 +7556,14 @@ suite('sessions browser component', () => {
 		await expect(item('Paste')).toBeDisabled();
 		await item('Copy').click();
 		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Selection');
-		const original = (await selection.boundingBox())!;
+		// Paste replaces the SVG selection. Compare live geometry with the same stroke-independent measurement.
+		const original = await selection.evaluate(rect => {
+			const { x, width } = rect.getBoundingClientRect();
+			return { x, width };
+		});
 		await canvas.press('Shift+F10');
 		await item('Paste').click();
-		await expect.poll(async () => (await selection.boundingBox())!.x).toBeGreaterThan(original.x);
+		await expect.poll(() => selection.evaluateAll(rects => rects[0]?.getBoundingClientRect().x ?? -Infinity)).toBeGreaterThan(original.x);
 		const objects = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id] > [data-shape-id]');
 		await expect(objects).toHaveCount(2);
 		const pasted = (await objects.last().getAttribute('data-shape-id'))!;
@@ -7577,7 +7591,7 @@ suite('sessions browser component', () => {
 		await item('Copy properties').click();
 		await open();
 		await item('Paste to replace').click();
-		await expect.poll(async () => (await selection.boundingBox())!.width).toBeCloseTo(original.width, 0);
+		await expect.poll(() => selection.evaluateAll(rects => rects[0]?.getBoundingClientRect().width ?? 0)).toBeCloseTo(original.width, 0);
 		await open();
 		await item('Paste properties').click();
 		await expect(canvas.locator('.ash-slide-text-toolbar')).toContainText('45');
@@ -8892,7 +8906,8 @@ suite('sessions browser component', () => {
 		await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expectContentBoundary();
 		const sash = page.locator('.ash-primary-sidebar-sash');
-		await expect(page.locator('.ash-sessions-window')).toHaveClass(/ash-sash-handle-scope/);
+		await expect(page.locator('.ash-sessions-window')).not.toHaveClass(/ash-sash-handle-scope/);
+		await expect(page.locator('.ash-sessions-workbench-layout > .ash-grid.ash-sash-handle-scope .ash-primary-sidebar-sash')).toBeVisible();
 		await sash.focus();
 		await sash.press('ArrowRight');
 		await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(initialWidth);
@@ -9991,7 +10006,7 @@ suite('sessions browser component', () => {
 	for (const locale of ['en', 'zh-CN']) test(`Sessions typography stays independent of IDE defaults (${locale})`, async function () {
 		const { page, context, info: testInfo } = browserTests;
 		const chinese = locale === 'zh-CN';
-		await page.goto(`/sessions.html?catalog&search&multiHost&pinnedProject=search-project&locale=${locale}`);
+		await page.goto(`/sessions.html?catalog&search&multiHost&sessionMode=chat&pinnedProject=search-project&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sessionsWindow = page.locator('.ash-sessions-window');
 		const mac = await page.locator('.ash-workbench').getAttribute('data-os') === 'mac';

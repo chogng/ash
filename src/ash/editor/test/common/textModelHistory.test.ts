@@ -60,9 +60,11 @@ test('restoring history preserves current logical line identities and cached sna
 	original.applyOperations([{ range: new Range(1, 2, 1, 2), text: '\n' }]);
 	original.applyOperations([{ range: new Range(1, 2, 1, 2), text: '\n' }]);
 	const ids = [0, 1, 2].map(index => original.getLineId(index));
+	const snapshot = original.createUndoRedoSnapshot()!;
+	assert.deepEqual(Object.keys(snapshot.lineIds!), []);
 	using reopened = new TextModel(original.getText());
 	void reopened.lineDocument;
-	assert.equal(reopened.restoreUndoRedoSnapshot(original.createUndoRedoSnapshot()!), true);
+	assert.equal(reopened.restoreUndoRedoSnapshot(snapshot), true);
 	assert.deepEqual([0, 1, 2].map(index => reopened.lineDocument.lines.at(index)!.id), ids);
 	assert.deepEqual(ids.map(id => reopened.getLineIndex(id)), [0, 1, 2]);
 	reopened.undo();

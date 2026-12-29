@@ -6,6 +6,8 @@ use ash_app_server_protocol::protocol::storage::{
     DirectoryRetentionReason, RetainedDirectory, StorageDiscardDirectoryParams,
 };
 use ash_protocol::{SessionExecutionTarget, SessionId, ThreadId};
+use ash_utils_absolute_path::canonicalize_native;
+use ash_utils_path::strip_native_prefix;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -71,7 +73,7 @@ impl ProfileDirectoryCleanup {
         let path = self.receipt_path(binding);
         let parent = path.parent().expect("receipt parent");
         std::fs::create_dir_all(parent)?;
-        if dunce::canonicalize(parent)? != dunce::simplified(parent) {
+        if canonicalize_native(parent)? != dunce::simplified(parent) {
             return Err(std::io::Error::other("invalid receipt directory"));
         }
         let file = tempfile::NamedTempFile::new_in(parent)?;
@@ -90,7 +92,7 @@ impl ProfileDirectoryCleanup {
     fn forget(&self, binding: &ManagedDirBinding) {
         let path = self.receipt_path(binding);
         if let Some(parent) = path.parent()
-            && dunce::canonicalize(parent).is_ok_and(|p| p == dunce::simplified(parent))
+            && canonicalize_native(parent).is_ok_and(|p| p == dunce::simplified(parent))
             && let Err(error) = std::fs::remove_file(path)
             && error.kind() != std::io::ErrorKind::NotFound
         {
@@ -280,7 +282,7 @@ impl AppServer {
         }
         let protected: Vec<_> = protected
             .into_iter()
-            .map(|path| dunce::canonicalize(&path).unwrap_or(path))
+            .map(|path| canonicalize_native(&path).unwrap_or(path))
             .collect();
         for (manager, binding) in candidates {
             let ManagedDirOwner::Thread { thread_id } = binding.owner();
@@ -290,9 +292,10 @@ impl AppServer {
             if live.contains(&owner) || deleted.is_some_and(|ids| !ids.contains(&owner)) {
                 continue;
             }
+            // A long Windows child can acquire a verbatim prefix even when its checkout did not.
             let shared = protected
                 .iter()
-                .any(|path| path.starts_with(binding.checkout_root()));
+                .any(|path| strip_native_prefix(path, binding.checkout_root()).is_ok());
             if binding.kind() == ManagedDirKind::Source {
                 // Only automatic cleanup can remove a source receipt. Its folder is never a discard target.
                 if !shared && matches!(operation, Operation::Deleted(..)) {

@@ -5,7 +5,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IChatWidgetService, type IChatWidget } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { IChatAttachmentResolveService } from '../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
-import { getGitHubRepositoryFromRemoteUrl } from '../../../../workbench/contrib/git/common/utils.js';
+import { getGitHubRepositoryFromRemoteUrl } from '../../../../platform/github/common/githubUrls.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IAccountService } from '../../../../platform/accounts/common/accountService.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';

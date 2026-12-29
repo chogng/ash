@@ -17,6 +17,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { getChatCodeBlockCardAccessibilityHelp, getChatRequestAccessibilityHelp, getChatTableAccessibilityHelp } from '../../../../workbench/contrib/chat/browser/actions/chatAccessibilityHelp.js';
+import { getSessionsChatInputLayoutHelp } from '../../../../workbench/contrib/sessions/browser/chat/chatPresentation.js';
 import { getAshShareAccessibilityHelp, getChatBrowserAccessibilityHelp } from '../../../../workbench/contrib/sessions/browser/chat/sessionsChatAccessibilityHelp.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp, getSessionsListNavigationHelp } from '../../../../workbench/contrib/sessions/browser/views/sessionProjectActions.js';
 import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
@@ -49,7 +50,6 @@ import { IWorkflowCatalog, mainWorkflow, WorkflowOverviewId } from '../../workfl
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ashDocumentConversationStorageKey, DocumentConversation } from '../browser/documentConversation.js';
 import { INativeChatModelPreferencesService } from '../browser/nativeChatModelPreferencesService.js';
-import '../browser/chat.contribution.js';
 
 const newAshChatCommand = 'sessions.chat.newAshChat';
 
@@ -362,6 +362,7 @@ function registerAshChatAccessibility(): void {
 					() => type === AccessibleViewType.Help
 						? localize('sessions.chat.ashAccessibilityHelp', 'Ash Chat has its own chat history and drafts. Use Tab to reach the model picker and Enter to open it. Enter sends a message, Shift+Enter inserts a line break, and Stop interrupts a reply. Open Accessible View to read the transcript. The Chat sidebar opens saved chats. New Chat starts a draft.')
 						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'Focus a saved chat in the sidebar and press Shift+F10. Choose Add to project to select or create a project. Joining a project uses its primary folder. Removing the chat restores its own folder. In Chat, the project name appears below the input when the chat belongs to a project. Choose Open in new window to view the chat in a separate window.')
+						+ '\n\n' + getSessionsChatInputLayoutHelp()
 						+ '\n\n' + getChatDraftProjectPickerHelp()
 						+ '\n\n' + getSessionsListNavigationHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()

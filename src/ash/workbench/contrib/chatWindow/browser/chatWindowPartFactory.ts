@@ -36,7 +36,7 @@ export class ChatWindowPartFactory extends Disposable implements IPartGridPartFa
 		lifetime.add(this.editors.registerWindowEditorPart(part, () => part));
 		lifetime.add(toDisposable(() => part.dispose()));
 		lifetime.add(part.onDidChangeEditors(event => {
-			if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed') {
+			if ((event.kind === 'groupChanged' && event.event.kind === 'editorClosed') || (event.kind === 'modalEditorChanged' && !event.visible)) {
 				queueMicrotask(() => this.removeIfEmpty(part));
 			}
 		}));
@@ -44,7 +44,7 @@ export class ChatWindowPartFactory extends Disposable implements IPartGridPartFa
 	}
 
 	removeIfEmpty(part: IEditorPart): void {
-		if (this.isDisposed || !this.canRemove() || !this.created.has(part)
+		if (this.isDisposed || !this.canRemove() || !this.created.has(part) || part.isModalEditorVisible
 			|| part.groups.some(group => group.inputs.length || this.grid.isTransferring(group))) return;
 		const focused = part.domNode.contains(part.domNode.ownerDocument.activeElement);
 		this.grid.removeCell(part);

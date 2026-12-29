@@ -301,7 +301,8 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		}));
 	}
 	getBracketPairs(range: Range): readonly TreeSitterBracket[] {
-		this.refreshRange(range.startLineNumber, range.endLineNumber);
+		// Folding and decoration queries can span the entire document. Only
+		// views and explicit token requests should expand the highlight viewport.
 		if (this.parsedVersion !== this.model.version) return [];
 		return this.brackets.filter(pair => Range.areIntersectingOrTouching(pair.range, range));
 	}

@@ -45,6 +45,7 @@ import { convertBufferToScreenshotVariable } from '../../attachments/chatScreens
 import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { EditorOption } from '../../../../../../editor/common/config/editorOptions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
+import { raceCancellationError } from '../../../../../../base/common/async.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
 import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputCompactControls, type ChatInputControlHosts, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
 import { ImageAttachmentWidget, type IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
@@ -283,6 +284,8 @@ export interface IChatInputPart extends IDisposable {
 	readonly attachmentHintContainerElement: HTMLElement;
 	readonly inputEditor?: IChatInputEditor['codeEditor'];
 	readonly isSubmitting?: boolean;
+	/** A provisional composer can be released only while it has no input or pending work. */
+	readonly canDiscardDraft: boolean;
 	readonly changesActionsHost?: HTMLElement;
 	readonly changesSummaryVisible?: IObservable<boolean>;
 	readonly composerForm?: HTMLElement;
@@ -490,7 +493,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.delegate = delegate;
 		const updateClientCommands = () => {
 			this.slashCommands.setClientCommands(clientCommands.getCommands().filter(command => {
-				if (command.ui) return true;
+				if (command.ui) return !command.ui.requiresTaskInput || !this.replyOnly && !!delegate.executeServerCommand;
 				if (command.command === 'btw' && !delegate.supportsInlineFollowUps) return false;
 				return !this.replyOnly || !!options.replySideChat && (command.command === ProductSlashCommands.side.name || command.command === 'btw');
 			}));
@@ -1145,6 +1148,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	get inlineReferences(): Pick<ChatDynamicVariableModel, 'variables' | 'onDidChangeReferences' | 'addReference'> { return this.inlineContext; }
 
 	get isSubmitting(): boolean { return this.submitting; }
+	get canDiscardDraft(): boolean {
+		return !this.isDisposed && !this.submitting && !this.dictationSession.isActive && !this.input.value
+			&& !this.state.draft?.files.length && !this.attachmentModel.hasPendingContext && this.attachmentModel.size === 0;
+	}
 
 	get changesActionsHost(): HTMLElement { return this.changesRow.domNode; }
 	get replyOnly(): boolean { return this.options.replyOnly === true; }
@@ -1555,6 +1562,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		// Interim speech is not part of the draft until stopping flushes the transcript.
 		if (!this.dictationSession.isActive && !this.commandText().trim() && !this.state.draft?.files.length && !this.attachmentModel.hasPendingContext && !this.contexts.some(attachment => attachment.kind !== 'toolSelection')) return;
 		const lifecycle = this.inputLifecycle.signal;
+		const sendSignal = intent.kind === 'message' ? this.delegate.getPendingSendSignal?.() : undefined;
+		const prepareContext = () => {
+			const resolving = this.attachmentModel.resolvePendingContext();
+			return sendSignal ? raceCancellationError(resolving, sendSignal) : resolving;
+		};
 		this.submitting = true;
 		this.renderToolbar();
 		try {
@@ -1564,7 +1576,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if ((intent.kind === 'message' || intent.kind === 'command' && intent.binding.origin === 'client') && this.attachmentModel.hasPendingMessageContext) {
 				let edited = false;
 				using listener = this.input.onDidChange(() => { if (!this.acceptingContext) edited = true; });
-				await this.attachmentModel.resolvePendingContext();
+				await prepareContext();
 				// A waiting Send covers prepared references, never subsequent edits to an unsent draft.
 				if (edited) return;
 			}
@@ -1580,14 +1592,14 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			}
 			// Commands do not submit context. Their settings and management actions remain available during reads.
 			const contexts = (input.kind === 'message' || input.kind === 'command' && input.binding.origin === 'client') && this.attachmentModel.hasPendingContext
-				? [...new Map([...draft.attachments, ...await this.attachmentModel.resolvePendingContext()].map(attachment => [attachment.id, attachment])).values()] : draft.attachments;
+				? [...new Map([...draft.attachments, ...await prepareContext()].map(attachment => [attachment.id, attachment])).values()] : draft.attachments;
 			// Workspace values are captured at Send, independently of editable draft references and history.
 			const requestContexts: readonly ChatContextAttachment[] = !this.delegate.draft && (input.kind === 'message' || input.kind === 'command' && input.binding.origin === 'client')
 				? [...contexts, ...this.providedContexts.getWorkspaceContextItems().map(item => ({
 					id: item.id, kind: item.kind, name: item.name,
 					resolve: async () => ({ name: item.name, content: item.modelDescription ? `${item.modelDescription}\n\n${item.value}` : item.value }),
 				}))] : contexts;
-			if (this.isDisposed || lifecycle.aborted || !this.visible) return;
+			if (this.isDisposed || lifecycle.aborted || sendSignal?.aborted || !this.visible) return;
 			const localCommand = this.isManagementCommand(input);
 			// Preparation can outlast the permission to send. Recheck before consuming the draft or recording history.
 			if (this.isSubmissionBlocked(localCommand)) return;
@@ -1623,9 +1635,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				return;
 			}
 			await this.submit(draft, textRevision, lifecycle, async () => {
+				if (sendSignal?.aborted) throw new CancellationError();
 				if (options?.cancelCurrentRequest) {
-					await this.delegate.interrupt();
-					if (this.isDisposed || lifecycle.aborted || !this.visible) throw new CancellationError();
+					const interrupt = this.delegate.interrupt();
+					const nextSignal = this.delegate.getPendingSendSignal?.();
+					await interrupt;
+					if (this.isDisposed || lifecycle.aborted || nextSignal?.aborted || !this.visible) throw new CancellationError();
 				}
 				const skills = draft.skills.length > 0 ? draft.skills : undefined;
 				if (sendInBackground) await sendInBackground(draft.text, skills, requestContexts, lifecycle);

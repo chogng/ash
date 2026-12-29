@@ -100,13 +100,15 @@ export class ChatWindowService extends Disposable implements IChatWindowService 
 		if (!provider || !content?.isAvailable()) return undefined;
 
 		return this.opening.run(content.element, async () => {
+			if (this.provider !== provider || !content.isAvailable()) return;
+			const target = options?.window && this.windows.get(options.window.windowId);
+			if (options?.window && target !== options.window) return;
 			const existing = [...this.windows].find(([, window]) => window.has(content.element))?.[1];
 			if (existing) {
 				await existing.reveal(content.element, options?.preserveFocus);
 				return existing.isDisposed ? undefined : existing;
 			}
-			const target = options?.window && this.windows.get(options.window.windowId);
-			if (target === options?.window && target) {
+			if (target) {
 				await target.addChat(chat, content, options?.preserveFocus);
 				return target.isDisposed ? undefined : target;
 			}
@@ -141,10 +143,24 @@ export class ChatWindowService extends Disposable implements IChatWindowService 
 
 	get hasWindowsToRestore(): boolean { return this.restoration.hasPendingWindows; }
 
-	async openNewChat(window: IChatWindow): Promise<void> {
-		if (this.getWindow(window.windowId) !== window) return;
-		const resource = this.provider?.createChat?.(window.chat.get());
-		if (resource) await this.open(resource, { window });
+	async openNewChat(window: IChatWindow, signal?: AbortSignal): Promise<URI | undefined> {
+		const provider = this.provider;
+		if (!provider?.createChat || signal?.aborted || this.getWindow(window.windowId) !== window) return;
+		const source = window.chat.get();
+		const isCurrent = () => !signal?.aborted && this.provider === provider && this.getWindow(window.windowId) === window && window.chat.get() === source;
+		const draft = await provider.createChat(source, isCurrent);
+		if (!draft) return;
+		const key = draft.resource.toString();
+		try {
+			if (!isCurrent()) return;
+			await provider.prepareChat?.(draft.resource);
+			if (!isCurrent()) return;
+			const opened = await this.open(draft.resource, { window });
+			if (opened === window && window.chat.get()?.toString() === key) return draft.resource;
+		} finally {
+			// Losing focus after mounting is not a failed open. A user can already be typing.
+			if (![...this.windows].some(([, owner]) => owner.chats.get().some(chat => chat.toString() === key))) draft.discard();
+		}
 	}
 
 	pickChat(window: IChatWindow): void {
@@ -242,7 +258,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 	private readonly announcements;
 	private tabQueue = Promise.resolve();
 	private closing = false;
-	private returned = false;
+	private returnedChat: URI | undefined;
 	private opening = true;
 
 	constructor(
@@ -303,11 +319,11 @@ class ChatWindow extends Disposable implements IChatWindow {
 				if (this.lifecycle.willShutdown) return;
 				const veto = this.getMoveVeto();
 				if (veto) event.veto(veto);
-				else if (this.hasEditors()) event.join(() => this.prepareReturn());
+				else if (this.hasEditors() || this.modalPart) event.join(() => this.prepareReturn());
 			}));
 			this._register(window.onDidClose(() => {
 				// A chat-only window can return its active tab synchronously once the close is final.
-				if (!this.returned && !this.isDisposed && !this.lifecycle.willShutdown) this.selectReturnChat();
+				if (!this.isDisposed && !this.lifecycle.willShutdown && this.returnedChat !== this.chat.get()) this.selectReturnChat();
 				this.close();
 			}));
 			this._register(window.onWillLayout(size => this.grid.layout(new Dimension(size.width, Math.max(0, size.height - this.titlebar.header.offsetHeight)))));
@@ -360,6 +376,10 @@ class ChatWindow extends Disposable implements IChatWindow {
 
 	private get transferableParts(): readonly IEditorPart[] {
 		return [this.mainPart, this.terminalsPart, ...this.grid.partGrid.createdParts];
+	}
+
+	private get modalPart(): IEditorPart | undefined {
+		return [this.chatPart, ...this.transferableParts].find(part => part.isModalEditorVisible);
 	}
 
 	finishOpening(): boolean {
@@ -423,24 +443,23 @@ class ChatWindow extends Disposable implements IChatWindow {
 
 	async prepareReturn(): Promise<boolean> {
 		if (this.closing || this.isDisposed) return false;
-		if (this.returned) return true;
-		if (!this.hasEditors()) {
-			this.selectReturnChat();
-			this.returned = true;
-			return true;
-		}
 		this.closing = true;
 		try {
+			const modal = this.modalPart;
+			if (modal && (!await modal.closeModalEditors() || this.isDisposed || this.modalPart)) return false;
+			if (!this.hasEditors()) return true;
+			const chat = this.chat.get();
 			this.selectReturnChat();
 			await this.editors.whenReadyForWindowEditorReturn();
-			if (this.isDisposed) return false;
+			if (this.isDisposed || this.modalPart || this.chat.get() !== chat || this.getMoveVeto() !== undefined) return false;
 			const transfers = this.getTransfers();
 			await movePartEditors(transfers);
+			if (this.isDisposed) return false;
 			const groups = [...new Set(transfers.map(entry => entry.target))];
 			for (const group of groups) this.editors.setGroupVisible(group.id, true);
 			if (groups[0]) this.editors.revealReturnedEditors(groups[0]);
-			this.returned = true;
-			return true;
+			this.returnedChat = chat;
+			return !this.modalPart && !this.hasEditors();
 		} finally {
 			this.closing = false;
 			for (const part of this.grid.partGrid.createdParts) this.partFactory.removeIfEmpty(part);
@@ -460,7 +479,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 	private closeWhenEmpty(): void {
 		if (this.opening || this.closing || this.tabs.size) return;
 		queueMicrotask(() => {
-			if (!this.isDisposed && !this.closing && !this.tabs.size && !this.hasEditors()) this.close();
+			if (!this.isDisposed && !this.closing && !this.tabs.size && !this.hasEditors() && !this.modalPart) this.close();
 		});
 	}
 
@@ -503,6 +522,11 @@ class ChatWindow extends Disposable implements IChatWindow {
 				titleId: this.titlebar.title.id,
 				resources,
 				close: () => { void this.removeChat(input).catch(onUnexpectedError); },
+				closeWindowIfLastChat: () => {
+					if (this.isDisposed || this.lifecycle.willShutdown || this.tabs.size !== 1 || this.hasEditors()) return false;
+					this.window.window.close();
+					return true;
+				},
 				focus: () => this.reveal(element),
 				setTitle: title => {
 					const resource = content.getResource();
@@ -541,7 +565,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 	async focus(): Promise<void> {
 		try { await this.window.focus(); }
 		catch (error) { if (!this.isDisposed) throw error; }
-		if (!this.isDisposed) (this.tabs.size ? this.chatPart : this.mainPart.activeInput ? this.mainPart : this.terminalsPart).focus();
+		if (!this.isDisposed) (this.modalPart ?? (this.tabs.size ? this.chatPart : this.mainPart.activeInput ? this.mainPart : this.terminalsPart)).focus();
 	}
 
 	close(): boolean {

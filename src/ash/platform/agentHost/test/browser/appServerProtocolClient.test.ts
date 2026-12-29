@@ -6,6 +6,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { AppServerGitHubService } from '../../../github/browser/appServerGitHubService.js';
+import { AppServerWorkflowService } from '../../../workflows/browser/appServerWorkflowService.js';
 import { APP_SERVER_METHODS, APP_SERVER_SERVER_REQUESTS } from '../../../../../../.build/protocol/typescript/index.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { AppServerConnectionRecovery, AppServerProtocolClient } from '../../browser/appServerProtocolClient.js';
@@ -250,6 +251,31 @@ test('Model domain invalidations preserve scope across decoding, connection isol
 	listener.dispose();
 	transport.frame(catalog);
 	assert.deepEqual(invalidations, [...expected, expected[0]]);
+});
+
+test('workflow task updates follow the connection queue exactly once across reconnects', async () => {
+	const transport = new ProtocolTransport(() => {
+		const { capabilities, ...rest } = createTestInitializeResult();
+		return { ...rest, capabilities: { ...capabilities, contracts: { ...capabilities.contracts, workflows: { version: 1 }, workflowDispatch: { version: 1 } } } };
+	});
+	const client = new AppServerProtocolClient(transport);
+	using cleanup = toDisposable(() => client.dispose());
+	await client.connect();
+	const turns = createAppServerAgentTurnService(client);
+	using workflows = new AppServerWorkflowService(client, turns.onDidChangeQueue);
+	const observed: (string | undefined)[] = [];
+	using listener = workflows.tasks!.onDidChangeTask(id => observed.push(id));
+	const update = { method: 'queue/changed', params: { target: { sessionId: 'session', threadId: 'thread' } } };
+	transport.frame(update);
+	transport.frame({ method: 'queue/changed', params: {} });
+	assert.deepEqual(observed, ['session', undefined]);
+	client.disconnect();
+	await client.connect();
+	transport.frame(update);
+	assert.deepEqual(observed, ['session', undefined, 'session']);
+	workflows.dispose();
+	transport.frame(update);
+	assert.equal(observed.length, 3);
 });
 
 test('Goal, queue and change ledger events stay on their owning connection through reconnect and consumer disposal', async () => {

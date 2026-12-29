@@ -3,6 +3,7 @@ import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
+import type { IAgentTurnService } from '../../agentHost/common/agentService.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import type { IWorkflowBackend, IWorkflowDispatchBackend, WorkflowDefinition, WorkflowRecord } from '../common/workflowService.js';
 
@@ -12,16 +13,16 @@ export class AppServerWorkflowService extends Disposable implements IWorkflowBac
 	private readonly taskChanged = this._register(new Emitter<string | undefined>());
 	readonly tasks?: IWorkflowDispatchBackend;
 
-	constructor(private readonly client: AppServerProtocolClient) {
+	constructor(private readonly client: AppServerProtocolClient, onDidChangeQueue: IAgentTurnService['onDidChangeQueue']) {
 		super();
 		this._register(client.onStateChange(state => { if (state === 'ready') this.changed.fire(); }));
 		this._register(client.onNotification(event => {
 			if (event.method === 'workflow/changed') this.changed.fire();
 			if (event.method === 'session/changed') this.taskChanged.fire(event.params.sessionId);
-			if (event.method === 'queue/changed') this.taskChanged.fire(event.params.target?.sessionId);
 			if (event.method === 'symphony/changed') this.taskChanged.fire(undefined);
 		}));
 		if (client.capabilities?.contracts.workflowDispatch?.version === 1) {
+			this._register(onDidChangeQueue(target => this.taskChanged.fire(target?.sessionId)));
 			this.tasks = {
 				onDidChangeTask: this.taskChanged.event,
 				supportsReviewRequests: client.capabilities.contracts.workflowReviewRequests?.version === 1,

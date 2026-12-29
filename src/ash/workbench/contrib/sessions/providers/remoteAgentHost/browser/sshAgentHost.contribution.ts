@@ -1,5 +1,3 @@
-import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
-import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../../nls.js';
 import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
@@ -8,43 +6,11 @@ import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { OpenSettingsCommandId } from '../../../../preferences/common/preferences.js';
-import { canonicalRemoteConnectionDefinition, IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../../../platform/remote/common/remoteConnectionService.js';
+import { IRemoteConnectionService } from '../../../../../../platform/remote/common/remoteConnectionService.js';
+import { editSSHConnection } from '../../../browser/agentHost/sshConnectionDialog.js';
 import { IRemoteAgentHostService } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 
 const manageHostsCommand = 'sessions.action.manageAgentHosts';
-
-export async function editSSHConnection(
-	dialogs: IDialogService,
-	original: RemoteConnectionDefinition | undefined,
-	save: (connection: RemoteConnectionDefinition) => Promise<RemoteConnectionDefinition | undefined>,
-): Promise<RemoteConnectionDefinition | undefined> {
-	let draft = original;
-	let detail: string | undefined;
-	while (true) {
-		const result = await dialogs.input({
-			message: original ? localize('sessions.settings.connections.editSSH', 'Edit SSH Connection')
-				: localize('sessions.environment.newSSH', 'New SSH Connection'),
-			detail,
-			inputs: [
-				{ placeholder: localize('sessions.environment.connectionName', 'Connection name'), value: draft?.name },
-				{ placeholder: localize('sessions.environment.sshHost', 'OpenSSH host alias'), value: draft?.host },
-				{ placeholder: localize('sessions.environment.workspacePath', 'Absolute workspace path'), value: draft?.workspace },
-			],
-			primaryButton: localize('sessions.environment.save', 'Save'),
-		});
-		if (!result.confirmed || !result.values) return;
-		const [name, host, workspace] = result.values;
-		draft = { name, host, workspace };
-		try {
-			const connection = canonicalRemoteConnectionDefinition(draft);
-			if (original && original.name === connection.name && original.host === connection.host && original.workspace === connection.workspace) return;
-			return await save(connection);
-		} catch (error) {
-			if (isCancellationError(error)) return;
-			detail = localize('sessions.settings.connections.saveFailed', 'Could not save the SSH connection: {0}', toErrorMessage(error));
-		}
-	}
-}
 
 /** Opens the Connections settings and handles remote setup from the environment picker. */
 export class SSHAgentHostContribution extends Disposable {

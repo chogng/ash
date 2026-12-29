@@ -52,6 +52,8 @@ export interface IDictationAccuracyMeasurement {
 
 export interface IChatSpeechToTextStopOptions {
 	readonly preserveLiveTranscript?: boolean;
+	/** A full rewrite is safe only while the displayed speech is still intact. */
+	readonly isTranscriptEdited?: () => boolean;
 }
 
 export interface IChatSpeechToTextService {
@@ -438,7 +440,7 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 		if (recording.waitingForLocalModel && !recording.started && !recording.cancelled) return this.cancel().then(() => undefined);
 		recording.preserveLiveTranscript = options?.preserveLiveTranscript;
 		// Reserve stop before notifying state listeners, which may request it again.
-		recording.stopping = Promise.resolve().then(() => this.stopRecording(recording));
+		recording.stopping = Promise.resolve().then(() => this.stopRecording(recording, options));
 		if (!recording.cancelled) this.setState(ChatSpeechToTextState.Transcribing);
 		return recording.stopping;
 	}
@@ -453,7 +455,7 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 		await Promise.all([recording.cancelling, this.stopAndTranscribe()]);
 	}
 
-	private async stopRecording(recording: Recording): Promise<string | undefined> {
+	private async stopRecording(recording: Recording, options?: IChatSpeechToTextStopOptions): Promise<string | undefined> {
 		try {
 			if (recording.starting) await raceCancellation(recording.starting, recording.cancellation.token);
 			if (recording.cancelled) { await this.cancelHandle(recording); return undefined; }
@@ -461,9 +463,10 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 			if (recording.cancelled) return undefined;
 			if (final !== undefined && final !== recording.finalText) this.receiveTranscript(recording, final, true, true);
 			const text = recording.finalText ?? (recording.finalizedText || undefined);
-			if (!text || recording.timedOut || recording.preserveLiveTranscript || this.currentSurface !== 'chat') return text;
+			if (!text || recording.timedOut || recording.preserveLiveTranscript || this.currentSurface !== 'chat' || options?.isTranscriptEdited?.()) return text;
 			const cleaned = await this.cleanupTranscript(recording, text);
-			return recording.cancelled ? undefined : cleaned;
+			if (recording.cancelled) return undefined;
+			return options?.isTranscriptEdited?.() ? text : cleaned;
 		} catch (error) {
 			if (recording.cancelled || isCancellationError(error)) return undefined;
 			throw error;

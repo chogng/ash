@@ -11,7 +11,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { entryOpenOptions, IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { libraryActivityContext, openLibraryCommand, showLibraryCommand } from '../common/library.js';
-import { librarySectionRegistry, type LibraryLayout } from './library.js';
+import { libraryEditorEntry, librarySectionRegistry, type LibraryLayout } from './library.js';
 
 export const libraryLayoutCommands = {
 	grid: { id: 'sessions.artifacts.layoutGrid', title: localize2('sessions.artifacts.layoutGrid', 'Grid view'), icon: Lxicon.layoutGrid },
@@ -32,8 +32,7 @@ export function registerLibraryActions(): void {
 		const options = entryOpenOptions(source);
 		const activate = librarySectionRegistry.all.map(section => section.prepareOpen?.(accessor, options));
 		return accessor.get(IAgentWindowService).openEntry({
-			id: 'artifacts.home', agentWindowMode: 'chat', activityContext: libraryActivityContext, content: 'editor',
-			showEditorTabs: false, restoreCommand: showLibraryCommand, focus: 'editor',
+			...libraryEditorEntry, id: 'artifacts.home', showEditorTabs: false,
 			editorInput: {
 				resource: URI.from({ scheme: 'ash-artifacts', path: '/page' }), label: localize('sessions.library.title', 'Your library'),
 				showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose,

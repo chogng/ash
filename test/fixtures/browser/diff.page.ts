@@ -1,5 +1,6 @@
 import { testSessionPanes } from '../../../src/ash/sessions/test/browser/testSessionPanes.js';
 import { testSessionLookup } from '../../../src/ash/workbench/contrib/sessions/test/browser/testSessionLookup.js';
+import { createSession } from '../../../src/ash/workbench/contrib/sessions/common/sessionModel.js';
 import { registerTestWorkbenchHostServices } from '../../../src/ash/workbench/test/common/workbenchHostTestServices.js';
 import { IAppServerApi } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import { Orientation } from '../../../src/ash/base/browser/ui/sash/sash.js';
@@ -296,7 +297,11 @@ function createSessionChangesPane(): SessionChangesEditor {
 		sessionServices.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'diff-integration', flushInterval: 0 })));
 		sessionServices.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);
 		sessionServices.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
-		const sessions = [{ sessionId: 'review', chats: [{ threadId: 'review-thread' }], workspace: { authorityId: 'local', root: '/workspace' } }, { sessionId: 'other', chats: [{ threadId: 'other-thread' }] }];
+		const sessions = ['review', 'other'].map(sessionId => createSession({
+			sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
+			workspace: sessionId === 'review' ? { authorityId: 'local', root: '/workspace' } : null,
+			chats: [{ threadId: sessionId + '-thread', origin: { type: 'root' }, status: 'active' }],
+		}));
 		sessionServices.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions } as unknown as ISessionsManagementService);
 		sessionServices.registerInstance(ISessionsService, { onDidChange: Event.None, ...testSessionPanes({ code: () => ({ kind: 'session', active: { session: sessions[0], threadId: 'review-thread' } }) }) } as unknown as ISessionsService);
 		sessionServices.registerInstance(IEditorService, { ...emptyEditorServiceState, focusActiveEditor() { }, openEditor: async input => { sessionOpenedFiles.push(input.resource.toString()); } } as IEditorService);
@@ -906,6 +911,10 @@ const harness = {
 	async reviewSessionFile(index: number, revision = sessionRevision, canonical = false): Promise<void> {
 		const resource = URI.parse(`ash-turn-diff:/review-change/file-${index}.ts?session=review&thread=review-thread&revision=${revision}${canonical ? '' : '&side=after'}`);
 		await sessionServices!.get(ICommandService).executeCommand('changeset.review', { resource });
+	},
+	async runSessionFileCommand(index: number, command: 'collapseUnchangedRegions' | 'expandFullFile' | 'previewFile'): Promise<void> {
+		const resource = URI.parse(`ash-turn-diff:/review-change/file-${index}.ts?session=review&thread=review-thread&revision=${sessionRevision}&side=after`);
+		await sessionServices!.get(ICommandService).executeCommand(`workbench.agentSessions.changes.${command}`, resource);
 	},
 	sessionReviewState(): readonly string[] { return [...sessionServices!.get(IChangesViewService).reviewedFilesObs.get()]; },
 	readSessionComparisonState(): { hasControl: boolean; accessibleContent: string; } {

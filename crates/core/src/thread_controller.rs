@@ -422,6 +422,7 @@ enum BatchCommand {
         index: usize,
         receipt: ThreadCommandReceipt,
     },
+    AtEvents(BTreeMap<usize, ThreadCommandReceipt>),
 }
 
 struct ExtensionRegistries {
@@ -3140,31 +3141,10 @@ impl ThreadController {
             if !observed_active_turn {
                 validate_thread_expectation(request.expected_sequence, snapshot.sequence)?;
             }
-            let pending_interaction = turn.pending_interaction.clone();
-            let command_event_index = usize::from(pending_interaction.is_some());
             let mut events = Vec::with_capacity(3);
-            if let Some(interaction) = pending_interaction {
-                events.push(ThreadEvent::InteractionCancelled {
-                    thread_id: thread_id.clone(),
-                    turn_id: request.turn_id.clone(),
-                    request_id: interaction.request_id,
-                    reason: InteractionCancelReason::TurnInterrupted,
-                });
-            }
-            events.extend([
-                ThreadEvent::TurnCancelling {
-                    thread_id: thread_id.clone(),
-                    turn_id: request.turn_id.clone(),
-                },
-                ThreadEvent::TurnInterrupted {
-                    thread_id: thread_id.clone(),
-                    turn_id: request.turn_id,
-                    error: None,
-                },
-            ]);
-            let (next_snapshot, batch) = self.project_batch(
-                Some(snapshot.clone()),
-                thread_id,
+            let command_event_index = append_turn_interruption(&mut events, thread_id, turn);
+            self.record_command_batch(
+                snapshot,
                 events,
                 BatchCommand::AtEvent {
                     index: command_event_index,
@@ -3174,24 +3154,26 @@ impl ThreadController {
                     },
                 },
             ).await?;
-            self.commit_batch(&batch).await?;
-            *snapshot = next_snapshot;
             Ok(InterruptTurnResult {
                 sequence: snapshot.sequence,
                 disposition: InterruptTurnDisposition::Interrupted,
             })
         }).await?;
+        self.finish_interrupted_turn(thread_id, &turn_id_for_cancellation);
+        Ok(result)
+    }
+
+    fn finish_interrupted_turn(&self, thread_id: &ThreadId, turn_id: &TurnId) {
         self.live_interactions.cancel_turn(
             thread_id,
-            &turn_id_for_cancellation,
+            turn_id,
             InteractionCancelReason::TurnInterrupted,
         );
         self.finish_turn_execution(
             thread_id,
-            &turn_id_for_cancellation,
+            turn_id,
             crate::TurnExecutionTerminalState::Interrupted,
         );
-        Ok(result)
     }
 
     /// Reads the published position of an active thread without loading history from storage.
@@ -3437,10 +3419,7 @@ impl ThreadController {
             }
             if self
                 .with_thread_snapshot(&record.thread.thread_id, |snapshot| {
-                    Ok(snapshot
-                        .turns
-                        .iter()
-                        .any(|turn| is_interruptible_turn(turn.status)))
+                    Ok(snapshot.has_active_turn())
                 })
                 .await?
             {
@@ -3572,38 +3551,35 @@ impl ThreadController {
             return Err(CoreError::NotFound(session_id.to_string()));
         }
         for thread in threads {
-            loop {
-                let snapshot = self.read_thread(&thread.thread_id).await?;
-                let active_turns = snapshot
-                    .turns
-                    .iter()
-                    .filter(|turn| is_interruptible_turn(turn.status))
-                    .map(|turn| turn.turn_id.clone())
-                    .collect::<Vec<_>>();
-                if active_turns.is_empty() {
-                    break;
-                }
-                for turn_id in active_turns {
-                    let interrupt_command = CommandId::new(format!(
-                        "thread-archive/{}/{}/{}",
-                        command_id, thread.thread_id, turn_id
-                    ))
-                    .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
-                    self.interrupt_turn(
-                        &thread.thread_id,
-                        InterruptTurnRequest {
-                            command_id: interrupt_command,
-                            expected_sequence: SequenceExpectation::Any,
-                            turn_id,
-                        },
-                    )
-                    .await?;
-                }
-            }
-            self.archive_thread_with_reason(&thread.thread_id, reason)
+            self.archive_session_thread(session_id, &thread.thread_id, command_id, reason)
                 .await?;
         }
         self.list_session_threads(session_id).await
+    }
+
+    pub(crate) async fn archive_session_thread(
+        &self,
+        session_id: &SessionId,
+        thread_id: &ThreadId,
+        command_id: &CommandId,
+        reason: ash_protocol::ThreadArchiveReason,
+    ) -> Result<(), CoreError> {
+        let interrupted = self
+            .mutate_thread(thread_id, async |snapshot| {
+                if &snapshot.session_id != session_id {
+                    return Err(CoreError::InvalidInput(
+                        "Thread is no longer in the source Session".into(),
+                    ));
+                }
+                self.record_thread_archive(snapshot, reason, Some(command_id))
+                    .await
+            })
+            .await?;
+        // Leave running work and pending approvals intact if the journal rejected the archive.
+        for turn_id in interrupted {
+            self.finish_interrupted_turn(thread_id, &turn_id);
+        }
+        Ok(())
     }
 
     /// Permanently removes every durable Thread in one Session tree.
@@ -3979,29 +3955,67 @@ impl ThreadController {
     }
 
     pub async fn archive_thread(&self, thread_id: &ThreadId) -> Result<ThreadSnapshot, CoreError> {
-        self.archive_thread_with_reason(thread_id, ash_protocol::ThreadArchiveReason::Completed)
-            .await
-    }
-
-    async fn archive_thread_with_reason(
-        &self,
-        thread_id: &ThreadId,
-        reason: ash_protocol::ThreadArchiveReason,
-    ) -> Result<ThreadSnapshot, CoreError> {
         self.mutate_thread(thread_id, async |snapshot| {
-            if snapshot.status == ash_protocol::ThreadStatus::Active {
-                self.record_batch(
-                    snapshot,
-                    vec![ThreadEvent::ThreadArchived {
-                        thread_id: thread_id.clone(),
-                        reason,
-                    }],
-                )
-                .await?;
-            }
+            self.record_thread_archive(
+                snapshot,
+                ash_protocol::ThreadArchiveReason::Completed,
+                None,
+            )
+            .await?;
             Ok(snapshot.clone())
         })
         .await
+    }
+
+    async fn record_thread_archive(
+        &self,
+        snapshot: &mut ThreadSnapshot,
+        reason: ash_protocol::ThreadArchiveReason,
+        interrupt_command: Option<&CommandId>,
+    ) -> Result<Vec<TurnId>, CoreError> {
+        if snapshot.status != ThreadStatus::Active {
+            return Ok(Vec::new());
+        }
+        let thread_id = &snapshot.thread_id;
+        let mut interrupted = Vec::new();
+        let mut events = Vec::new();
+        let mut receipts = BTreeMap::new();
+        if let Some(command_id) = interrupt_command {
+            for turn in snapshot.turns.iter().filter(|turn| turn.is_active()) {
+                let turn_id = &turn.turn_id;
+                if turn.status == TurnStatus::Cancelling {
+                    // A previous process already recorded cancellation and its command receipt.
+                    events.push(ThreadEvent::TurnInterrupted {
+                        thread_id: thread_id.clone(),
+                        turn_id: turn_id.clone(),
+                        error: None,
+                    });
+                } else {
+                    let index = append_turn_interruption(&mut events, thread_id, turn);
+                    receipts.insert(
+                        index,
+                        ThreadCommandReceipt {
+                            command_id: CommandId::new(format!(
+                                "thread-archive/{command_id}/{thread_id}/{turn_id}"
+                            ))
+                            .map_err(|error| CoreError::InvalidInput(error.to_string()))?,
+                            command: ThreadCommand::InterruptTurn {
+                                turn_id: turn_id.clone(),
+                            },
+                        },
+                    );
+                }
+                interrupted.push(turn_id.clone());
+            }
+        }
+        // Publish one durable batch. Another writer cannot complete or start a Turn mid-archive.
+        events.push(ThreadEvent::ThreadArchived {
+            thread_id: thread_id.clone(),
+            reason,
+        });
+        self.record_command_batch(snapshot, events, BatchCommand::AtEvents(receipts))
+            .await?;
+        Ok(interrupted)
     }
 
     pub async fn thread_updates_after(
@@ -4097,7 +4111,7 @@ impl ThreadController {
             });
         }
         for turn in snapshot.turns.clone() {
-            if !is_interruptible_turn(turn.status) {
+            if !turn.is_active() {
                 continue;
             }
             if turn.status == crate::TurnStatus::Cancelling {
@@ -4135,25 +4149,7 @@ impl ThreadController {
                         | crate::TurnStatus::WaitingForCapability
                 ) && !snapshot.has_resumable_tool_continuation(&turn.turn_id))
             {
-                if let Some(interaction) = turn.pending_interaction {
-                    recovery_events.push(ThreadEvent::InteractionCancelled {
-                        thread_id: thread_id.clone(),
-                        turn_id: turn.turn_id.clone(),
-                        request_id: interaction.request_id,
-                        reason: InteractionCancelReason::TurnInterrupted,
-                    });
-                }
-                recovery_events.extend([
-                    ThreadEvent::TurnCancelling {
-                        thread_id: thread_id.clone(),
-                        turn_id: turn.turn_id.clone(),
-                    },
-                    ThreadEvent::TurnInterrupted {
-                        thread_id: thread_id.clone(),
-                        turn_id: turn.turn_id,
-                        error: None,
-                    },
-                ]);
+                append_turn_interruption(&mut recovery_events, thread_id, &turn);
             }
         }
         if !recovery_events.is_empty() {
@@ -4273,13 +4269,18 @@ impl ThreadController {
         snapshot: &mut ThreadSnapshot,
         events: Vec<ThreadEvent>,
     ) -> Result<(), CoreError> {
+        self.record_command_batch(snapshot, events, BatchCommand::None)
+            .await
+    }
+
+    async fn record_command_batch(
+        &self,
+        snapshot: &mut ThreadSnapshot,
+        events: Vec<ThreadEvent>,
+        command: BatchCommand,
+    ) -> Result<(), CoreError> {
         let (next_snapshot, batch) = self
-            .project_batch(
-                Some(snapshot.clone()),
-                &snapshot.thread_id,
-                events,
-                BatchCommand::None,
-            )
+            .project_batch(Some(snapshot.clone()), &snapshot.thread_id, events, command)
             .await?;
         self.commit_batch(&batch).await?;
         *snapshot = next_snapshot;
@@ -4360,6 +4361,17 @@ impl ThreadController {
                 .iter()
                 .rposition(|event| matches!(event, ThreadEvent::ItemCompleted { .. }));
             for (index, mut event) in events.into_iter().enumerate() {
+                // A send can finish preparation after another writer archived the Thread.
+                // Check admission under the writer lease, without changing historical replay.
+                if matches!(event, ThreadEvent::TurnAccepted { .. })
+                    && projection
+                        .as_ref()
+                        .is_some_and(|thread| thread.status == ThreadStatus::Archived)
+                {
+                    return Err(CoreError::InvalidInput(
+                        "Cannot start a Turn on an archived Thread".into(),
+                    ));
+                }
                 let event_id = self.next_identifier("event");
                 if let ThreadEvent::ItemCompleted {
                     turn_id,
@@ -4429,6 +4441,9 @@ impl ThreadController {
                             if index == &event_index =>
                         {
                             Some(receipt.clone())
+                        }
+                        (BatchCommand::AtEvents(receipts), event_index) => {
+                            receipts.get(&event_index).cloned()
                         }
                         _ => None,
                     },
@@ -4712,16 +4727,31 @@ fn validate_thread_title(command_id: &CommandId, title: &str) -> Result<(), Core
     Ok(())
 }
 
-fn is_interruptible_turn(status: TurnStatus) -> bool {
-    matches!(
-        status,
-        TurnStatus::Created
-            | TurnStatus::Running
-            | TurnStatus::WaitingForApproval
-            | TurnStatus::WaitingForUserInput
-            | TurnStatus::WaitingForCapability
-            | TurnStatus::Cancelling
-    )
+/// Returns the index of the cancellation event that carries the command receipt.
+fn append_turn_interruption(
+    events: &mut Vec<ThreadEvent>,
+    thread_id: &ThreadId,
+    turn: &crate::TurnSnapshot,
+) -> usize {
+    if let Some(interaction) = &turn.pending_interaction {
+        events.push(ThreadEvent::InteractionCancelled {
+            thread_id: thread_id.clone(),
+            turn_id: turn.turn_id.clone(),
+            request_id: interaction.request_id.clone(),
+            reason: InteractionCancelReason::TurnInterrupted,
+        });
+    }
+    let index = events.len();
+    events.push(ThreadEvent::TurnCancelling {
+        thread_id: thread_id.clone(),
+        turn_id: turn.turn_id.clone(),
+    });
+    events.push(ThreadEvent::TurnInterrupted {
+        thread_id: thread_id.clone(),
+        turn_id: turn.turn_id.clone(),
+        error: None,
+    });
+    index
 }
 
 fn command_thread_id(prefix: &str, command_id: &CommandId) -> Result<ThreadId, CoreError> {
@@ -4896,10 +4926,7 @@ fn thread_requires_startup_recovery(snapshot: &ThreadSnapshot) -> bool {
             .hook_runs
             .iter()
             .any(|run| run.status == ash_protocol::HookRunStatus::Running)
-        || snapshot
-            .turns
-            .iter()
-            .any(|turn| is_interruptible_turn(turn.status))
+        || snapshot.has_active_turn()
 }
 
 fn thread_manager_info(snapshot: &ThreadSnapshot) -> SessionManagerInfo {

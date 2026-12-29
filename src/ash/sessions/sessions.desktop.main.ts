@@ -32,7 +32,7 @@ import '../workbench/services/browserView/electron-browser/playwrightWorkbenchSe
 import './contrib/browserView/browser/sessionBrowserView.contribution.js';
 import { McpChatSessions } from '../workbench/contrib/chat/browser/chatSessions/mcpChatSessions.js';
 import { registerChatWorkspace } from './contrib/chat/electron-browser/chatWorkspace.contribution.js';
-import './sessions.common.main.js';
+export { sessionsChatContributionIds } from './sessions.common.main.js';
 import '../platform/update/common/update.config.contribution.js';
 import '../workbench/services/update/electron-browser/updateService.js';
 import '../workbench/contrib/update/electron-browser/update.contribution.js';

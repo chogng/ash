@@ -19,6 +19,7 @@ interface EditorRecording {
 	readonly wholeDraft: boolean;
 	readonly revert: () => void;
 	readonly applyTranscript: (text: string, final?: boolean) => void;
+	readonly isTranscriptEdited: () => boolean;
 	starting: Promise<void>;
 	committed: string;
 	cancelled: boolean;
@@ -93,7 +94,11 @@ async function bindEditor(service: IChatSpeechToTextService, editor: ICodeEditor
 			}
 		}
 	};
-	const current: EditorRecording = { service, editor, lifetime, surface, wholeDraft: model.getValue().length === 0, revert, applyTranscript, starting: Promise.resolve(), committed: '', cancelled: false };
+	const current: EditorRecording = {
+		service, editor, lifetime, surface, wholeDraft: model.getValue().length === 0, revert, applyTranscript,
+		isTranscriptEdited: () => !!current.committed && !getUneditedTranscript(),
+		starting: Promise.resolve(), committed: '', cancelled: false,
+	};
 	lifetime.add(toDisposable(() => {
 		if (!model.isDisposed()) model.deltaDecorations([...edits.keys()], []);
 		edits.clear();
@@ -103,8 +108,8 @@ async function bindEditor(service: IChatSpeechToTextService, editor: ICodeEditor
 	if (signal) lifetime.add(addDisposableListener(signal, 'abort', abort, { once: true }));
 	// Formatting can revise the first word. Never replace a gap, an undone
 	// phrase, or a range the user edited while waiting for the model.
-	function replaceDictatedText(text: string): void {
-		if (!text || !model || editor.getModel() !== model || editor.getOption(EditorOption.readOnly)) return;
+	function getUneditedTranscript(): { span: Range; separator: string; } | undefined {
+		if (!model || editor.getModel() !== model || editor.getOption(EditorOption.readOnly)) return;
 		let span: Range | undefined;
 		for (const [id, { dictated }] of edits) {
 			const range = model.getDecorationRange(id);
@@ -115,7 +120,12 @@ async function bindEditor(service: IChatSpeechToTextService, editor: ICodeEditor
 		if (!span) return;
 		const raw = model.getValueInRange(span);
 		const separator = raw === ' ' + current.committed ? ' ' : '';
-		if (raw !== separator + current.committed) return;
+		return raw === separator + current.committed ? { span, separator } : undefined;
+	}
+	function replaceDictatedText(text: string): void {
+		const transcript = getUneditedTranscript();
+		if (!text || !transcript) return;
+		const { span, separator } = transcript;
 		editor.pushUndoStop();
 		if (editor.executeEdits('dictation', [{ range: span, text: separator + text }])) current.committed = text;
 		editor.pushUndoStop();
@@ -180,7 +190,7 @@ export async function stopDictation(): Promise<void> {
 		try {
 			await current.starting;
 			if (!current.cancelled) {
-				const final = await current.service.stopAndTranscribe();
+				const final = await current.service.stopAndTranscribe({ isTranscriptEdited: current.isTranscriptEdited });
 				if (final) current.applyTranscript(final, true);
 			}
 		} finally {

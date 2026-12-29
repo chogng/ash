@@ -310,10 +310,14 @@ for (const inputKind of ['editContext', 'textarea'] as const) {
 		await expect(page.locator('.ash-hover')).toHaveText('Match case');
 		await wholeWord.hover();
 		await expect(page.locator('.ash-hover')).toHaveText('Match whole word', { timeout: 300 });
-		await matchCase.focus();
+		await page.mouse.move(0, 0);
+		await wholeWord.focus();
+		await page.keyboard.press('Shift+Tab');
+		await expect(matchCase).toBeFocused();
 		await expect(page.locator('.ash-hover')).toHaveText('Match case');
 		await expect(matchCase).toHaveAttribute('aria-describedby', /ash-hover-/);
-		await wholeWord.focus();
+		await page.keyboard.press('Tab');
+		await expect(wholeWord).toBeFocused();
 		await expect(page.locator('.ash-hover')).toHaveText('Match whole word');
 		await page.emulateMedia({ forcedColors: 'active' });
 		await sash.hover();
@@ -1451,6 +1455,7 @@ for (const inputKind of ['editContext', 'textarea'] as const) {
 		expect((await page.evaluate(() => window.ashStandaloneIntegration.readInlineRequests())).requests).toEqual([{ kind: 'automatic', text: 'abc', languageId: 'plaintext', aborted: false }]);
 		await page.clock.runFor(240);
 		await page.evaluate(() => window.ashStandaloneIntegration.finishInlineRequest(0));
+		await page.clock.runFor(32);
 		await expect(page.locator('#caller .stanza-editor-inline-completion')).toBeVisible();
 		expect((await page.evaluate(() => window.ashStandaloneIntegration.readInlineRequests())).delay).toBe(240);
 		await page.keyboard.type('d');

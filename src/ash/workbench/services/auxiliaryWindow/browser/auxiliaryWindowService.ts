@@ -56,7 +56,7 @@ export interface AuxiliaryWindowOpenOptions extends Partial<IAuxiliaryWindowStat
 
 export interface AuxiliaryWindowBeforeUnloadEvent {
 	veto(reason: string): void;
-	/** Pause unloading while the owner prepares to close. */
+	/** Prepare in registration order. A veto stops subsequent participants. */
 	join(close: () => Promise<boolean>): void;
 }
 
@@ -349,24 +349,24 @@ export class AuxiliaryWindow extends BaseWindow implements IAuxiliaryWindow {
 			return;
 		}
 		let reason: string | undefined;
-		let close: (() => Promise<boolean>) | undefined;
+		const participants: (() => Promise<boolean>)[] = [];
 		this.beforeUnloadEmitter.fire({
 			veto: candidate => { reason ??= candidate; },
-			join: participant => { close ??= participant; },
+			join: participant => { participants.push(participant); },
 		});
 		const confirm = !reason && this.layoutEnabled && this.shouldConfirmClose();
-		if (!reason && !close && !confirm) {
+		if (!reason && !participants.length && !confirm) {
 			if (this.layoutEnabled) this.closingState = this.readCurrentState();
 			return;
 		}
 		this.preventUnload(event, reason);
 		this.pendingClose = true;
-		void this.prepareClose(reason, close, confirm).catch(onUnexpectedError).finally(() => {
+		void this.prepareClose(reason, participants, confirm).catch(onUnexpectedError).finally(() => {
 			this.pendingClose = false;
 		});
 	}
 
-	private async prepareClose(reason: string | undefined, close: (() => Promise<boolean>) | undefined, confirm: boolean): Promise<void> {
+	private async prepareClose(reason: string | undefined, participants: readonly (() => Promise<boolean>)[], confirm: boolean): Promise<void> {
 		// Let the current beforeunload dispatch finish before showing a dialog or closing again.
 		await Promise.resolve();
 		if (this.isDisposed || this.window.closed) return;
@@ -375,8 +375,9 @@ export class AuxiliaryWindow extends BaseWindow implements IAuxiliaryWindow {
 			return;
 		}
 		if (confirm && !await this.confirmClose()) return;
-		if (this.isDisposed || this.window.closed) return;
-		if (close && !await close()) return;
+		for (const prepare of participants) {
+			if (this.isDisposed || this.window.closed || !await prepare()) return;
+		}
 		if (this.isDisposed || this.window.closed) return;
 		this.closeApproved = true;
 		try {

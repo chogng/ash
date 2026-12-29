@@ -102,7 +102,7 @@ async fn run(
             Instant::now() < deadline,
             "time-context turn did not complete"
         );
-        std::thread::yield_now();
+        tokio::task::yield_now().await;
     }
 }
 

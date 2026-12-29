@@ -482,7 +482,7 @@ export class ViewModel extends Disposable implements IViewModel {
 			return lines.join(this.model.getEOL()) + trailingText;
 		});
 		return {
-			html: `<pre style="white-space: pre; tab-size: ${this.model.getOptions().tabSize}"><code>${fragments.join(this.model.getEOL())}</code></pre>`,
+			html: `<pre data-ash-editor-copy="true" style="white-space: pre; tab-size: ${this.model.getOptions().tabSize}"><code>${fragments.join(this.model.getEOL())}</code></pre>`,
 			mode: this.model.getLanguageId(),
 		};
 	}

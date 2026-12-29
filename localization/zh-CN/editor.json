@@ -516,6 +516,8 @@
     "trace.open": "开发者：打开 Trace 查看器",
     "quickInput.title": "快速选择",
     "quickInput.inputTitle": "快速输入",
+    "quickInput.resizeLeft": "从左侧调整快速输入框宽度",
+    "quickInput.resizeRight": "从右侧调整快速输入框宽度",
     "quickInput.results": "快速选择结果",
     "quickInput.empty": "没有匹配结果",
     "quickAccess.showAllCommands": "显示所有命令",

@@ -205,6 +205,26 @@ suite('Inbox session attention', () => {
 		assert.equal(restored.sessionAttention.get().get('old')?.tab, InboxTab.Working);
 	});
 
+	test('recent unread replies survive a missing or stale catalog timestamp at startup', () => {
+		using fixture = new AttentionFixture();
+		const service = fixture.createService();
+		using demand = service.acquireSessionAttention();
+		const cutoff = fixture.storage.getNumber(attentionStartTimeKey, StorageScope.PROFILE)!;
+		const recent = createSession('recent', 'completed', cutoff - 1000);
+		const stale = createSession('stale', 'completed', cutoff - 2000);
+		fixture.setSessions([
+			recent,
+			copySession(stale, { chats: [copyChat(stale.chats.get()[0]!, { updatedAt: new Date(1) })] }),
+			createSession('old', 'completed', cutoff - 8 * 24 * 60 * 60 * 1000),
+		]);
+		fixture.setSidebarVisible(true);
+		const rows = service.sessionRows.get();
+		assert.equal(rows.find(row => row.sessionId === 'old')?.tab, InboxTab.Done);
+		assert.equal(rows.find(row => row.sessionId === 'recent')?.tab, InboxTab.ReadyForYou);
+		assert.equal(rows.find(row => row.sessionId === 'stale')?.tab, InboxTab.ReadyForYou);
+		assert.equal(service.attentionCount.get(), 2);
+	});
+
 	test('passing CI requires every owned PR and yields to review and Thread attention', () => {
 		using fixture = new AttentionFixture();
 		fixture.setSessions([createSession('code', 'completed', 1)]);

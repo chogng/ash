@@ -105,6 +105,36 @@ test('automatic HTML paste retains Markdown through undo, redo and switching to 
 	assert.equal(target.references.variables.length, 0);
 });
 
+test('highlighted editor copies keep literal whitespace in Chat after private formats are stripped', async () => {
+	using resources = new DisposableStore();
+	const target = createSnapshotComposer(resources);
+	const text = '  x  =  a < b;\n\n\tlast';
+	using model = new TextModel(text, { languageId: 'typescript' });
+	const document = target.editor.element.ownerDocument;
+	const container = document.createElement('section');
+	document.body.append(container);
+	using source = target.services.createInstance(CodeEditorWidget, { container, model });
+	const selection = new Selection(1, 1, 3, 6);
+	const emptyLine = source._getViewModel()!.getRichTextToCopy([new Range(2, 1, 2, 1)], true)!;
+	assert.equal(JSDOM.fragment(emptyLine.html).querySelector('pre')?.textContent, '\n');
+	for (const [range, expected] of [[selection, text], [new Selection(2, 1, 3, 1), '\n']] as const) {
+		source.setSelection(range);
+		const copied = new SnapshotClipboard();
+		dispatchSnapshotClipboard({ codeEditor: source, focus: () => source.focus() }, 'copy', copied);
+		const html = copied.getData('text/html');
+		const pre = JSDOM.fragment(html).querySelector('pre');
+		assert.equal(pre?.textContent, expected);
+		assert.equal(copied.getData('text/plain').replaceAll('\r\n', '\n'), expected);
+		const clipboard = new SnapshotClipboard();
+		clipboard.setData('text/plain', copied.getData('text/plain'));
+		clipboard.setData('text/html', html);
+		target.editor.value = '';
+		dispatchSnapshotClipboard(target.editor, 'paste', clipboard);
+		await CopyPasteController.get(target.editor.codeEditor)!.finishedPaste();
+		assert.equal(target.editor.value, expected);
+	}
+});
+
 test('HTML paste only runs automatically for its owning live draft and defers to captured references', async () => {
 	using resources = new DisposableStore();
 	const target = createSnapshotComposer(resources);
@@ -119,11 +149,21 @@ test('HTML paste only runs automatically for its owning live draft and defers to
 	transfer.append(CHAT_ATTACHMENT_MIME_TYPE, createStringDataTransferItem('captured reference'));
 	assert.equal(await provide(), undefined);
 	transfer.delete(CHAT_ATTACHMENT_MIME_TYPE);
-	transfer.append('application/vnd.code.additional-editor-data', createStringDataTransferItem('copied code'));
-	assert.equal(await provide(), undefined);
-	transfer.delete('application/vnd.code.additional-editor-data');
 	transfer.append('vscode-editor-data', createStringDataTransferItem('{"version":1}'));
+	transfer.append('text/plain', createStringDataTransferItem('Rich'));
+	const replacement = await provide();
+	assert.equal(replacement?.edits[0]?.insertText, '**Rich**');
+	replacement?.dispose();
+	transfer.replace('text/html', createStringDataTransferItem('<pre other-data-ash-editor-copy="true">  Rich</pre>'));
+	const unmarked = await provide();
+	assert.equal(unmarked?.edits[0]?.insertText, '```\n  Rich\n```');
+	unmarked?.dispose();
+	transfer.replace('text/html', createStringDataTransferItem('<pre data-vscode-editor-copy="true">  Rich</pre>'));
 	assert.equal(await provide(), undefined);
+	transfer.delete('text/plain');
+	const htmlOnly = await provide();
+	assert.equal(htmlOnly?.edits[0]?.insertText, '```\n  Rich\n```');
+	htmlOnly?.dispose();
 	transfer.delete('vscode-editor-data');
 	const waiting = new DeferredPromise<string>();
 	transfer.replace('text/html', createStringDataTransferItem(waiting.p));

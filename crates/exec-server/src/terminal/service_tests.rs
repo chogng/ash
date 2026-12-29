@@ -1716,7 +1716,7 @@ fn windows_powershell_without_a_profile_reports_trusted_commands() {
         startup.elapsed(),
         observed.cursor_replies
     );
-    write_shell(&service, id, "Write-Output ('ASH_PS_' + 'READY')\r");
+    write_shell(&service, id, "Write-Output ('ASH_PS_' + '中文')\r");
     observed.wait_for(&service, id, |state| state.events.len() >= 2);
     let status = shell_status(&service, id);
     assert_eq!(
@@ -1726,7 +1726,7 @@ fn windows_powershell_without_a_profile_reports_trusted_commands() {
     assert_eq!(status.command_events[1].is_trusted, Some(true));
     assert_eq!(
         status.command_events[1].command.as_deref(),
-        Some("Write-Output ('ASH_PS_' + 'READY')")
+        Some("Write-Output ('ASH_PS_' + '中文')")
     );
     write_shell(&service, id, "Write-Error 'expected failure'\r");
     observed.wait_for(&service, id, |state| state.events.len() >= 4);

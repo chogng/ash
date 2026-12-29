@@ -169,6 +169,42 @@ test('a refreshed turn waiting on a different request retires the old approval w
 	assert.equal(f.service.getInteractionOffer('session', 'thread'), next);
 });
 
+test('replaying a pending approval while opening its thread keeps an in-flight decision valid', async () => {
+	const f = fixture(); using cleanup = f.lifetime;
+	const changes: (AgentInteractionOffer | undefined)[] = [];
+	cleanup.add(f.service.onDidChangeInteractionOffer(change => changes.push(change.offer)));
+	using model = new AgentSessionApprovalModel('session', 'thread', 'turn', f.service);
+	f.offers.fire(offer);
+	const read = new DeferredPromise<ThreadSubscription>();
+	f.service.readThread = () => read.p;
+	const submitted: string[] = [];
+	f.service.resolveInteraction = async options => { submitted.push(options.requestId); };
+	const deciding = model.respond(offer, { type: 'approval', response: { decision: 'approveOnce' } });
+	const owner = {};
+	const opening = f.service.subscribeThread('session', 'thread', 0, owner);
+	f.offers.fire(structuredClone(offer));
+	await opening;
+	const current = snapshot(offer.interaction.requestId);
+	await read.complete({ ...current, thread: { ...current.thread, status: 'active' } });
+	await deciding;
+	assert.deepEqual(submitted, [offer.interaction.requestId]);
+	assert.deepEqual(changes, [offer]);
+	assert.equal(f.service.getInteractionOffer('session', 'thread'), offer);
+	assert.equal(model.offer.get(), undefined);
+	await f.service.unsubscribeThread('session', 'thread', owner);
+});
+
+test('a changed offer with the same request ID replaces its previous authority', async () => {
+	const f = fixture(); using cleanup = f.lifetime;
+	const owner = {};
+	await f.service.subscribeThread('session', 'thread', 0, owner);
+	f.offers.fire(offer);
+	const next = { ...offer, interaction: { ...offer.interaction, deadline: { expiresAtUnixMs: Date.now() + 60_000 } } };
+	f.offers.fire(next);
+	assert.equal(f.service.getInteractionOffer('session', 'thread'), next);
+	await f.service.unsubscribeThread('session', 'thread', owner);
+});
+
 test('inline session approvals reject stale requests and release only their own thread subscription', async () => {
 	const f = fixture(); using cleanup = f.lifetime;
 	const editor = {};

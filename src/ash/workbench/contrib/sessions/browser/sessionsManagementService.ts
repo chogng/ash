@@ -490,9 +490,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return model;
 	}
 
-	async resolveNewSessionTarget(): ReturnType<ISessionsManagementService['resolveNewSessionTarget']> {
-		const draft = this.activeUntitledSession?.mode === 'chat' ? undefined : this.activeUntitledSession;
-		const currentSession = this.active?.session;
+	async resolveNewSessionTarget(fromSession?: ISession): ReturnType<ISessionsManagementService['resolveNewSessionTarget']> {
+		const draft = fromSession || this.activeUntitledSession?.mode === 'chat' ? undefined : this.activeUntitledSession;
+		const currentSession = fromSession ?? this.active?.session;
 		const session = !draft && currentSession && getSessionWindowMode(currentSession) === 'code' ? currentSession : undefined;
 		const providerId = draft?.providerId ?? session?.providerId ?? this.defaultProviderId;
 		const provider = this.providers.getProvider(providerId);
@@ -1024,6 +1024,16 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			await Promise.all([provider.catalog.invalidate(sessionId), provider.catalog.invalidate(destination)]);
 			if (this.catalogGeneration === generation) return;
 		}
+	}
+
+	async archiveChat(sessionId: SessionId, threadId: ThreadId): Promise<void> {
+		const session = this.activeSession(sessionId);
+		if (!session || session.getChat(threadId)?.isArchived.get() !== false) throw canceled();
+		if (session.mainChat.get()?.threadId === threadId) return this.archiveSession(sessionId);
+		const provider = this.owner(sessionId);
+		if (!provider.archiveChat) throw new Error(localize('sessions.archiveChat.unsupported', 'This provider cannot archive an individual chat.'));
+		await provider.catalog.archiveChat(session, threadId);
+		this.assertCurrentProvider(provider);
 	}
 
 	archiveSession(sessionId: SessionId, reason?: SessionArchiveReason): Promise<void> {

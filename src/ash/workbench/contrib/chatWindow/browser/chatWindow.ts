@@ -31,8 +31,15 @@ export interface IChatWindowMount {
 	readonly resources: DisposableStore;
 	/** Ends this chat's tab without ending the other tabs in the window. */
 	close(): void;
+	/** Request a native close for the sole remaining chat. Keep its view alive until unload, even on veto. */
+	closeWindowIfLastChat(): boolean;
 	setTitle(title: string): void;
 	focus(): Promise<void>;
+}
+
+export interface IChatWindowDraft {
+	readonly resource: URI;
+	discard(): void;
 }
 
 export interface IChatWindowProvider {
@@ -40,8 +47,8 @@ export interface IChatWindowProvider {
 	resolveContent(chat: URI): IChatWindowContent | undefined;
 	/** Waits for the host's catalog before preparing a saved tab. */
 	prepareChat?(chat: URI): Promise<void>;
-	/** Uses the active chat as context when the window has one. */
-	createChat?(chat: URI | undefined): URI | undefined;
+	/** The window releases a newly allocated draft if it cannot mount its tab. */
+	createChat?(chat: URI | undefined, isCurrent: () => boolean): Promise<IChatWindowDraft | undefined>;
 	getChats?(): readonly { readonly resource: URI; readonly title: string; readonly description?: string; }[];
 }
 
@@ -78,7 +85,7 @@ export interface IChatWindowService {
 	moveEditorGroup(group: IEditorGroupView, isCurrent: () => boolean): Promise<IChatWindow | undefined>;
 	readonly activeWindow: IChatWindow | undefined;
 	readonly hasWindowsToRestore: boolean;
-	openNewChat(window: IChatWindow): Promise<void>;
+	openNewChat(window: IChatWindow, signal?: AbortSignal): Promise<URI | undefined>;
 	pickChat(window: IChatWindow): void;
 	restoreWindows(): Promise<void>;
 	getWindow(windowId: number): IChatWindow | undefined;

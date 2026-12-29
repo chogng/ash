@@ -533,6 +533,37 @@ suite('Session GitHub associations', () => {
 		assert.deepEqual(merged, ['b'.repeat(40)]);
 	});
 
+	test('removing a recorded artifact retires a pending binding even if the branch still has the PR', async () => {
+		using changed = new Emitter<string>();
+		const reference = { repository: { host: 'github.com', owner: 'team', name: 'repo' }, number: 7, isArtifact: true };
+		const started = new DeferredPromise<CancellationToken>();
+		const repository = new DeferredPromise<Awaited<ReturnType<IGitHubService['readRepository']>>>();
+		let recorded = true;
+		using context = fixture({
+			onDidChangeSessionPullRequests: changed.event,
+			listSessionPullRequests: async () => recorded ? [reference] : [],
+			readRepository: async (_, token) => {
+				await started.complete(token!);
+				return repository.p;
+			},
+		});
+		const [request] = await context.load();
+		const action = context.service.invokePullRequestArtifact('session', request, async () => assert.fail('Stale picker'));
+		const rejected = assert.rejects(action, CancellationError);
+		const token = await started.p;
+		recorded = false;
+		const refreshed = context.nextChange();
+		changed.fire('session');
+		await refreshed;
+		const [discovered] = context.service.getSessionPullRequests('session');
+		assert.equal(discovered.number, reference.number);
+		assert.equal(discovered.artifact, undefined);
+		assert.equal(token.isCancellationRequested, true);
+		await rejected;
+		await repository.complete({ defaultBranch: 'main', fullName: 'team/repo', allowMergeCommit: true, allowSquashMerge: false, allowRebaseMerge: false, allowAutoMerge: false });
+		await assert.rejects(context.service.invokePullRequestArtifact('session', request, async () => assert.fail('Removed artifact')), CancellationError);
+	});
+
 	test('PR artifact action is retired when the conversation changes and returns to the same PR', async () => {
 		const reference = { repository: { host: 'github.com', owner: 'team', name: 'repo' }, number: 7, isArtifact: true };
 		let merges = 0;

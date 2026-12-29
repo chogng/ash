@@ -273,25 +273,38 @@ pub fn decode_text_with_options(
         if sample.contains(&0) {
             return Err(TextEncodingError::InvalidText);
         }
-        if std::str::from_utf8(bytes).is_ok() {
-            return decode_text(bytes, "utf8");
-        }
-        if std::str::from_utf8(bytes).is_err_and(|error| error.error_len().is_none()) {
-            return decode_text(bytes, preferred);
+        match std::str::from_utf8(bytes) {
+            Ok(_) => return decode_text(bytes, "utf8"),
+            Err(error) if error.error_len().is_none() => return decode_text(bytes, preferred),
+            Err(_) => {}
         }
         let mut detector = EncodingDetector::new(Iso2022JpDetection::Deny);
         detector.feed(sample, sample.len() == bytes.len());
-        let guessed = detector.guess(None, Utf8Detection::Allow);
-        if let Some(id) = detector_id(guessed) {
-            if (options.candidate_guess_encodings.is_empty()
+        let guessed = detector_id(detector.guess(None, Utf8Detection::Allow));
+        let four_byte = match guessed {
+            // The GBK decoder also accepts GB18030. Check its entire input
+            // before assigning a codec that cannot save four-byte characters.
+            Some("gbk") => has_gb18030_sequence(bytes, bytes.len()),
+            // For an inconclusive guess only inspect the detection sample.
+            None | Some("windows1252" | "utf8") => has_gb18030_sequence(bytes, sample.len()),
+            _ => false,
+        };
+        if four_byte
+            && options.candidate_guess_encodings.is_empty()
+            && let Some(decoded) = decode_lossless(bytes, "gb18030")
+        {
+            return Ok(decoded);
+        }
+        if let Some(id) = guessed
+            && !(id == "gbk" && four_byte)
+            && (options.candidate_guess_encodings.is_empty()
                 || options
                     .candidate_guess_encodings
                     .iter()
                     .any(|candidate| candidate == id))
-                && let Ok(decoded) = decode_text(bytes, id)
-            {
-                return Ok(decoded);
-            }
+            && let Ok(decoded) = decode_text(bytes, id)
+        {
+            return Ok(decoded);
         }
         // An excluded/statistically indeterminate guess must not select an arbitrary candidate.
         let mut matching: Option<DecodedText> = None;
@@ -299,9 +312,7 @@ pub fn decode_text_with_options(
             if candidate == "utf8" || candidate == "utf8bom" || candidate.starts_with("utf16") {
                 continue;
             }
-            if let Ok(decoded) = decode_text(bytes, candidate)
-                && encode_text(&decoded.text, candidate).is_ok_and(|encoded| encoded == bytes)
-            {
+            if let Some(decoded) = decode_lossless(bytes, candidate) {
                 if matching
                     .as_ref()
                     .is_some_and(|previous| previous.encoding == decoded.encoding)
@@ -319,6 +330,30 @@ pub fn decode_text_with_options(
         }
     }
     decode_text(bytes, preferred)
+}
+
+fn decode_lossless(bytes: &[u8], id: &str) -> Option<DecodedText> {
+    let decoded = decode_text(bytes, id).ok()?;
+    (encode_text(&decoded.text, id).ok()? == bytes).then_some(decoded)
+}
+
+fn has_gb18030_sequence(bytes: &[u8], sample_len: usize) -> bool {
+    // Advance by character, so a GBK trail byte cannot start a match. Only
+    // the character that starts inside the sample may extend past its end.
+    let mut offset = 0;
+    while offset < sample_len {
+        if bytes[offset] < 0x81 {
+            offset += 1;
+        } else if matches!(
+            &bytes[offset..],
+            [0x81..=0xfe, b'0'..=b'9', 0x81..=0xfe, b'0'..=b'9', ..]
+        ) {
+            return true;
+        } else {
+            offset += 2;
+        }
+    }
+    false
 }
 
 fn detector_id(encoding: &'static Encoding) -> Option<&'static str> {

@@ -123,8 +123,9 @@ export class ChatWidgetModel extends Disposable {
 	readonly onDidFinishHistoryBinding = this.historyBindingFinished.event;
 	private readonly _onDidChangeComposer = this._register(new Emitter<void>());
 	private _composerGeneration = 0;
+	private pendingSends = new AbortController();
 	private materializingComposer: { readonly untitledSessionId: string; readonly generation: number; readonly threadId: ThreadId; } | undefined;
-	private firstRequest: { readonly generation: number; readonly cancellation: AbortController; } | undefined;
+	private firstRequestGeneration: number | undefined;
 	private voiceDraft: { readonly id: string; readonly generation: number; } | undefined;
 	protected transcriptEntries: ThreadTranscriptEntry[] = [];
 	private transcriptRevision = 0;
@@ -210,6 +211,7 @@ export class ChatWidgetModel extends Disposable {
 	readonly onDidChangeComposer: Event<void> = this._onDidChangeComposer.event;
 
 	get composerGeneration(): number { return this._composerGeneration; }
+	get pendingSendSignal(): AbortSignal { return this.pendingSends.signal; }
 
 	protected get useCodeModelDefaults(): boolean { return !this.requestHandler; }
 	protected get initializeInConstructor(): boolean { return true; }
@@ -334,6 +336,7 @@ export class ChatWidgetModel extends Disposable {
 		this._register(toDisposable(() => {
 			this.generation++;
 			this._composerGeneration++;
+			this.cancelPendingSends();
 			const active = this.activeSession;
 			if (active) void this.chatService.unsubscribeThread(active.session.sessionId, active.threadId, this);
 			this._thread = undefined;
@@ -886,6 +889,7 @@ export class ChatWidgetModel extends Disposable {
 			this.durableSequence = 0;
 			this.snapshotRequest = 0;
 			this._composerGeneration++;
+			this.cancelPendingSends();
 			this._onDidChangeComposer.fire();
 		}
 		this.selection = { kind: 'session', active };
@@ -935,6 +939,7 @@ export class ChatWidgetModel extends Disposable {
 		}
 		const previous = this.activeSession;
 		this._composerGeneration++;
+		this.cancelPendingSends();
 		this._onDidChangeComposer.fire();
 		this.generation++;
 		if (previous) void this.chatService.unsubscribeThread(previous.session.sessionId, previous.threadId, this);
@@ -1083,20 +1088,18 @@ export class ChatWidgetModel extends Disposable {
 		this.assertAIEnabled();
 		this.assertWorkspaceSelected();
 		const draft = !this.requestHandler && this.selection.kind === 'untitled' && !this.selection.session.forkSource ? this.selection.session : undefined;
-		const preparation = draft ? { generation: this.composerGeneration, cancellation: new AbortController() } : undefined;
-		if (preparation && this.firstRequest?.generation === preparation.generation) throw canceled();
-		const signal = preparation && options?.signal ? AbortSignal.any([preparation.cancellation.signal, options.signal])
-			: preparation?.cancellation.signal ?? options?.signal;
+		if (draft && this.firstRequestGeneration === this.composerGeneration) throw canceled();
+		const sendSignal = this.pendingSendSignal;
+		const signal = options?.signal ? AbortSignal.any([sendSignal, options.signal]) : sendSignal;
 		const operation = this.captureOperation({ ...options, signal });
-		if (preparation) this.firstRequest = preparation;
 		const creationKind = this.creationKind;
 		const captured = this.activeSession && this.captureArtifact(this.activeSession, creationKind);
+		if (draft) this.firstRequestGeneration = operation.generation;
 		const stateRequest = ++this.stateRequest;
 		let modelBlock: Error | undefined;
 		try {
 			this.requireCurrentOperation(operation);
-			await this.initialize();
-			this.requireCurrentOperation(operation);
+			await this.awaitOperationPreparation(this.initialize(), operation);
 			if (this.historyStatus) throw new Error(this.historyStatus.message);
 			if (this.readOnly) {
 				throw new Error(this.supportsChatCreation
@@ -1167,7 +1170,7 @@ export class ChatWidgetModel extends Disposable {
 			if (!thread || thread.threadId !== active.threadId) {
 				throw new Error('Chat Thread is not available');
 			}
-			if (options?.signal?.aborted || options?.source && (active.session.sessionId !== options.source.sessionId || active.threadId !== options.source.threadId)) throw canceled();
+			if (signal.aborted || options?.source && (active.session.sessionId !== options.source.sessionId || active.threadId !== options.source.threadId)) throw canceled();
 			if (addressed?.requiredSkills?.length && thread.origin.type === 'root') {
 				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
 			}
@@ -1238,7 +1241,7 @@ export class ChatWidgetModel extends Disposable {
 					return active;
 				}
 				// The host may accept a dispatched request before Stop can take effect.
-				if (preparation?.cancellation.signal.aborted && operation.generation === this.composerGeneration) await this.interrupt();
+				if (sendSignal.aborted && operation.generation === this.composerGeneration) await this.interruptActiveTurn();
 				return;
 			}
 			const needsNewTurn = !!turn && (startsSeparateTurn || turn.kind !== 'coding' && turn.kind !== 'review' || turn.execution !== 'agent' || !!skills?.length);
@@ -1282,7 +1285,7 @@ export class ChatWidgetModel extends Disposable {
 			this.setError(error);
 			throw error;
 		} finally {
-			if (this.firstRequest === preparation) this.firstRequest = undefined;
+			if (draft && this.firstRequestGeneration === operation.generation) this.firstRequestGeneration = undefined;
 		}
 	}
 
@@ -1451,12 +1454,23 @@ export class ChatWidgetModel extends Disposable {
 		await this.send(`${command}Try again.`);
 	}
 
+	/** Rotate before aborting so a reentrant send belongs to the next request. */
+	private cancelPendingSends(): void {
+		const pending = this.pendingSends;
+		this.pendingSends = new AbortController();
+		pending.abort();
+	}
+
 	async interrupt(): Promise<void> {
+		this.cancelPendingSends();
 		if (this.selection.kind === 'untitled' && this._state === 'submitting') {
-			if (this.firstRequest?.generation === this.composerGeneration) this.firstRequest.cancellation.abort();
-			else this.sessionService.cancelUntitledSessionPreparation(this.selection.session.untitledSessionId);
+			if (this.firstRequestGeneration !== this.composerGeneration) this.sessionService.cancelUntitledSessionPreparation(this.selection.session.untitledSessionId);
 			return;
 		}
+		return this.interruptActiveTurn();
+	}
+
+	private async interruptActiveTurn(): Promise<void> {
 		const thread = this._thread;
 		const turn = activeTurn(thread);
 		if (!thread || !turn) return;

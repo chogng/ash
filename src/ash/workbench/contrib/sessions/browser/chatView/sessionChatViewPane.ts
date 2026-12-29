@@ -122,7 +122,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			}
 		}));
 		this._register(this.chatWindows.registerProvider(new SessionsChatWindowProvider(
-			this.panes, pane => pane.model.selectedSession, pane => this.getChatWindowContent(pane),
+			this.sessionService, this.panes, pane => pane.model.selectedSession, pane => this.getChatWindowContent(pane),
 			async resource => {
 				await this.sessionsReady;
 				if (this.viewDisposed) return;
@@ -143,13 +143,6 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				this.syncSessions(id);
 				const prepared = this.panes.get(id);
 				if (prepared && prepared.threadId !== chat.threadId) await prepared.model.selectThread({ session, threadId: chat.threadId });
-			},
-			resource => {
-				const source = resource && [...this.panes.values()].find(pane => getSessionChatResource(pane.model.selectedSession).toString() === resource.toString());
-				const selection = source?.model.selectedSession;
-				const draft = this.sessionService.createNewSession(undefined, selection?.kind === 'untitled' ? selection.session.workspace : undefined, undefined, false).composer!;
-				this.syncSessions(untitledSessionPaneId(draft));
-				return getSessionChatResource({ kind: 'untitled', session: draft });
 			},
 			() => getSessionChatWindowChoices(this.sessionService, false),
 		)));

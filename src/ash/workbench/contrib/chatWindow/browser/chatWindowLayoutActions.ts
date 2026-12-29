@@ -57,8 +57,9 @@ export function registerChatWindowLayoutActions(): void {
 			}
 		});
 	};
-	register(actions.newChat,
-		(accessor, window) => accessor.get(IChatWindowService).openNewChat(window));
+	register(actions.newChat, async (accessor, window) => {
+		await accessor.get(IChatWindowService).openNewChat(window);
+	});
 	register(actions.pickChat, (accessor, window) => accessor.get(IChatWindowService).pickChat(window));
 	register(actions.openFile, async (accessor, window) => {
 		const dialog = accessor.get(IFileDialogService);

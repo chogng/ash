@@ -221,6 +221,29 @@ import { TreeSitterWorker } from '../../common/services/treeSitter/treeSitterWor
 import { getLanguageFoldingRules } from '../../../platform/language/common/languageFolding.generated.js';
 import { TreeSitterSyntaxTokenBackend } from '../../common/model/tokens/treeSitter/treeSitterSyntaxTokenBackend.js';
 
+test('whole-document bracket reads do not expand the syntax viewport', async () => {
+	using model = new TextModel('x\n'.repeat(100_000));
+	const requests: unknown[] = [];
+	using backend = new TreeSitterSyntaxTokenBackend(model, {
+		update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request(operation, data) {
+			assert.equal(operation, 'highlight');
+			requests.push(data);
+			return { revision: model.version, measures: [], rows: [] };
+		},
+	}, () => undefined);
+	const visible = { startLineNumber: 10, endLineNumber: 30 };
+	backend.setVisibleLines([visible]);
+	backend.getBracketPairs(model.getFullModelRange());
+	await backend.whenReady(CancellationToken.None);
+	assert.deepEqual(requests, [{ ranges: [visible] }]);
+
+	backend.getBracketPairs(model.getFullModelRange());
+	backend.refreshRange(50, 50);
+	await backend.whenReady(CancellationToken.None);
+	assert.deepEqual(requests[1], { ranges: [{ startLineNumber: 50, endLineNumber: 50 }] });
+});
+
 test('visible syntax is ready before nearby work and a new viewport preempts prefetch', async () => {
 	using model = new TextModel('x\n'.repeat(400));
 	const calls: number[][] = [];

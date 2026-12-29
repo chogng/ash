@@ -55,7 +55,8 @@ import './media/sessionsPreferences.css';
 import '../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
 import '../../../../workbench/browser/media/settingsCard.css';
 import { createSettingRow, setSettingRowTitle } from '../../../../workbench/browser/settingRow.js';
-import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
+import { getWindowId } from '../../../../base/browser/window.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
@@ -94,7 +95,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPane, EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { EditorInputCapabilities, type IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegistry.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
 import type { ManagementFormField, ManagementFormModel, ManagementFormListRow } from '../../../../workbench/services/management/common/managementForms.js';
@@ -179,6 +180,7 @@ const desktopAppSubpages = [
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsInput: IResourceEditorInput = {
 	resource: URI.from({ scheme: 'ash-sessions-settings', path: '/page' }),
+	capabilities: EditorInputCapabilities.Singleton,
 	get label() { return settingsTitle(); },
 	showBreadcrumbs: false,
 	readOnly: true,
@@ -370,10 +372,11 @@ export class SessionsPreferences extends Disposable {
 			return;
 		}
 		const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
+		const windowId = this.instantiationService.invokeFunction(accessor => getWindowId(getWindow(accessor.get(IEditorPart).domNode)));
 		// Apply concurrent requests in order to one retained editor and its draft bindings.
 		return this.editorRequests.schedule(() => editors.openEditor(settingsInput, {
 			...getSettingsEditorOptions(validated),
-			modal: { retainOnOpen: true, size: { width: 1024, height: 800 } },
+			modal: { windowId, retainOnOpen: true, size: { width: 1024, height: 800 } },
 		}, 'modalGroup'));
 	}
 
@@ -1412,7 +1415,7 @@ export class ConnectionsSettings extends Disposable implements SettingsCompositi
 	}
 
 	private async edit(original?: RemoteConnectionDefinition): Promise<void> {
-		const { editSSHConnection } = await import('../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
+		const { editSSHConnection } = await import('../../../../workbench/contrib/sessions/browser/agentHost/sshConnectionDialog.js');
 		if (this.isDisposed || !this.visible) return;
 		const saved = await editSSHConnection(this.dialogs, original, async value => {
 			if (this.isDisposed || !this.visible) return;

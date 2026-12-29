@@ -85,7 +85,7 @@ export function dispatchQuickInputKeyDown(event: KeyboardEvent, input: IQuickInp
 	const values = new Map<string, ContextKeyValue>([
 		[inQuickInputContext.key, true],
 		[quickInputTypeContextKey.key, input.type],
-		[quickInputFocusContext.key, input.type !== QuickInputType.QuickWidget && !target.closest('button, [role="tab"]')],
+		[quickInputFocusContext.key, input.type !== QuickInputType.QuickWidget && !target.closest('button, [role="tab"], [role="separator"]')],
 		[endOfQuickInputBoxContext.key, !field || field.selectionStart === field.selectionEnd && field.selectionEnd === field.value.length],
 	]);
 	const context: Context = {

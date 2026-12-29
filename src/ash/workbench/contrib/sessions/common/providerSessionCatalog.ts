@@ -277,6 +277,27 @@ export class ProviderSessionCatalog extends Disposable {
 		if (generation === this.catalogGeneration && this.getSession(session.sessionId) === session) this.commit(this.project(result));
 	}
 
+	async archiveChat(session: ISession, threadId: ThreadId): Promise<void> {
+		const binding = this.context;
+		const { provider, defaultProviderId } = binding;
+		const identity = parseSessionIdentity(threadId, defaultProviderId);
+		if (!provider.archiveChat || identity.providerId !== provider.id || this.getSession(session.sessionId) !== session) throw canceled();
+		const revision = session.revision;
+		const result = await provider.archiveChat(backendSession(session, defaultProviderId), identity.backendSessionId);
+		if (binding !== this.attached) throw canceled();
+		const current = this.getSession(session.sessionId);
+		if (current?.getChat(threadId)?.isArchived.get()) return;
+		if (current !== session || current.revision !== revision) {
+			// A newer sibling update may have arrived before the archive response.
+			await this.invalidate(session.sessionId, true);
+			return;
+		}
+		const archived = this.project(result);
+		if (archived.sessionId !== session.sessionId || !archived.getChat(threadId)?.isArchived.get()) throw canceled();
+		this.commit(archived);
+		this.refreshed.fire({ id: session.sessionId, session });
+	}
+
 	async restore(session: ISession, ready: () => Promise<void>): Promise<void> {
 		const binding = this.context;
 		const { provider, defaultProviderId } = binding;
@@ -438,7 +459,7 @@ export class ProviderSessionCatalog extends Disposable {
 				const detailChanged = this.pendingDetailRefreshes.has(sessionId);
 				if (current?.agentTree.get() && listed?.isArchived.get() !== false) await this.unsubscribe(sessionId);
 				const membershipChanged = listed && current && (listed.chats.get().length !== current.chats.get().length
-					|| listed.chats.get().some(chat => !current.getChat(chat.threadId)));
+					|| listed.chats.get().some(chat => current.getChat(chat.threadId)?.isArchived.get() !== chat.isArchived.get()));
 				const refreshed = listed && (detailChanged || membershipChanged) && current?.agentTree.get() && listed.isArchived.get() === false
 					? await this.subscribe(listed)
 					: listed;

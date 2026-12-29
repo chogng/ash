@@ -821,6 +821,28 @@ impl AgentRuntime for Runtime<'_> {
         }
         Ok(())
     }
+    async fn archive_thread(
+        &self,
+        session_id: &SessionId,
+        thread_id: &ThreadId,
+        command_id: &CommandId,
+    ) -> Result<(), CoreError> {
+        if thread_id.as_str() == session_id.as_str() {
+            return Err(CoreError::InvalidInput(
+                "Archive the main Thread through its Session".into(),
+            ));
+        }
+        let before = self.threads.thread_sequence(thread_id).await?;
+        self.threads
+            .archive_session_thread(
+                session_id,
+                thread_id,
+                command_id,
+                ThreadArchiveReason::Completed,
+            )
+            .await?;
+        self.publish(thread_id, before).await
+    }
     async fn delete_session_threads(
         &self,
         session_id: &SessionId,

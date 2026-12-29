@@ -1,22 +1,20 @@
 use super::*;
-use std::sync::mpsc;
 
 struct BatchTools {
     cancellation: CancellationSource,
-    entered: Counter,
-    second: mpsc::Sender<()>,
-    ready: Mutex<mpsc::Receiver<()>>,
+    entered: AsyncCounter,
+    second: AsyncCounter,
+    host: tokio::runtime::Id,
     finished: Mutex<Vec<String>>,
 }
 
 impl BatchTools {
     fn new() -> Arc<Self> {
-        let (second, ready) = mpsc::channel();
         Arc::new(Self {
             cancellation: CancellationSource::new(),
-            entered: Counter::default(),
-            second,
-            ready: Mutex::new(ready),
+            entered: AsyncCounter::default(),
+            second: AsyncCounter::default(),
+            host: tokio::runtime::Handle::current().id(),
             finished: Mutex::default(),
         })
     }
@@ -58,23 +56,15 @@ impl ToolService for BatchTools {
                 panic!("test tool task failure");
             }
             if id.starts_with("runtime-") {
-                let handle = tokio::runtime::Handle::try_current().expect("Tokio blocking task");
-                assert_eq!(
-                    handle.runtime_flavor(),
-                    tokio::runtime::RuntimeFlavor::MultiThread
-                );
+                assert_eq!(tokio::runtime::Handle::current().id(), self.host);
                 assert!(tokio::task::try_id().is_some());
             }
             if id == "first" {
                 self.entered.increment();
-                self.ready
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5))
-                    .expect("second reader must run before first returns");
+                self.second.wait_for(1).await;
             }
             if id == "cancel" {
-                self.entered.wait_for(1);
+                self.entered.wait_for(1).await;
             }
             self.finished.lock().unwrap().push(id.to_owned());
             if id.starts_with("fail-") {
@@ -82,10 +72,10 @@ impl ToolService for BatchTools {
             }
             if id == "cancel" {
                 self.cancellation.cancel();
-                self.second.send(()).unwrap();
+                self.second.increment();
             }
             if id == "second" {
-                self.second.send(()).unwrap();
+                self.second.increment();
                 return Ok(ToolExecutionOutput::Failure("second failed".into()));
             }
             Ok(ToolExecutionOutput::Success(id.into()))
@@ -372,31 +362,9 @@ async fn digest(id: &str) -> ActionDigest {
 }
 
 #[derive(Default)]
-struct Counter(Mutex<usize>, std::sync::Condvar);
-
-impl Counter {
-    fn increment(&self) {
-        *self.0.lock().unwrap() += 1;
-        self.1.notify_all();
-    }
-
-    fn wait_for(&self, target: usize) {
-        let (count, _) = self
-            .1
-            .wait_timeout_while(self.0.lock().unwrap(), Duration::from_secs(5), |count| {
-                *count < target
-            })
-            .unwrap();
-        let actual = *count;
-        drop(count);
-        assert!(actual >= target, "expected {target} workers, saw {actual}");
-    }
-}
-
-#[derive(Default)]
 struct ConcurrentChecks {
-    checks: Counter,
-    starts: Counter,
+    checks: AsyncCounter,
+    starts: AsyncCounter,
 }
 
 const READERS: [&str; 10] = ["slow", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
@@ -414,9 +382,9 @@ impl ActionPolicyService for ConcurrentChecks {
     ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
         Box::pin(async move {
             self.checks.increment();
-            self.checks.wait_for(READERS.len());
+            self.checks.wait_for(READERS.len()).await;
             if request.action().digest() == &digest("slow").await {
-                self.starts.wait_for(READERS.len() - 1);
+                self.starts.wait_for(READERS.len() - 1).await;
             }
             SandboxActionPolicyService
                 .decide_async(None, request, cancellation)
@@ -437,7 +405,7 @@ impl crate::TurnExecutionObserver for ConcurrentChecks {
         _: &crate::TurnToolExecutionStarted,
     ) -> Result<(), CoreError> {
         self.starts.increment();
-        core_api::run_sync_callback(|| self.starts.wait_for(READERS.len()));
+        self.starts.wait_for(READERS.len()).await;
         Ok(())
     }
 }
@@ -463,8 +431,8 @@ async fn slow_permission_check_does_not_block_sibling_registration_or_force_revi
         .execute(&thread, &turn, &CancellationSource::new().token())
         .await
         .unwrap();
-    assert_eq!(*checks.checks.0.lock().unwrap(), READERS.len());
-    assert_eq!(*checks.starts.0.lock().unwrap(), READERS.len());
+    assert_eq!(checks.checks.value(), READERS.len());
+    assert_eq!(checks.starts.value(), READERS.len());
     assert_eq!(
         threads
             .read_thread(&thread)

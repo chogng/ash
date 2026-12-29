@@ -111,6 +111,7 @@ export interface ISessionsProvider extends IDisposable {
 	moveChat?(sessionId: SessionId, threadId: ThreadId, destination: SessionId, commandId: string): Promise<void>;
 	setModel(model: ModelRef): Promise<void>;
 	archiveSession(session: ISession, reason?: SessionArchiveReason): Promise<ISession>;
+	archiveChat?(session: ISession, threadId: ThreadId): Promise<ISession>;
 	deleteSession(session: ISession): Promise<void>;
 	renameSession(session: ISession, title: string): Promise<ISession>;
 	unarchiveSession(session: ISession): Promise<ISession>;

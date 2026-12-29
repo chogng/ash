@@ -1,10 +1,14 @@
 import './media/quickInput.css';
+import { getVisibleWCOTitlebarAreaRect, getWindowControlsOverlay } from '../../../base/browser/browser.js';
 import { mountOverlay } from '../../../base/browser/ui/contextview/overlay.js';
+import { getWindowControlsOverlayBounds } from '../../../base/browser/ui/contextview/windowControlsOverlay.js';
 import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
 import { suspendWindowDrag } from '../../../base/browser/window.js';
 import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
 import { setAriaAttribute, setRole } from '../../../base/browser/ui/aria/aria.js';
+import { Orientation, Sash } from '../../../base/browser/ui/sash/sash.js';
+import { clamp } from '../../../base/common/numbers.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
@@ -22,6 +26,7 @@ import { IOpenerService } from '../../opener/common/opener.js';
 import { IContextMenuService } from '../../contextview/browser/contextView.js';
 
 const viewStateStorageKey = 'workbench.quickInput.viewState';
+const minimumWidth = 300;
 
 /** Fractions of the host: top edge vertically, horizontal center horizontally. */
 interface QuickInputViewState {
@@ -40,7 +45,9 @@ export class QuickInputController extends Disposable {
 	private hidingFocus: HTMLElement | undefined;
 	private readonly visibleListeners = this._register(new DisposableStore());
 	private readonly dragListeners = this._register(new DisposableStore());
+	private readonly resizeEdges: Sash[] = [];
 	private viewState: QuickInputViewState | undefined;
+	private preferredWidth: number | undefined;
 	public readonly onShow = this.shown.event;
 	public readonly onHide = this.hidden.event;
 	public get currentQuickInput(): IQuickInput | undefined {
@@ -100,7 +107,7 @@ export class QuickInputController extends Disposable {
 		const updateFocus = (): void => {
 			if (!this.active) return;
 			const focused = this.host.ownerDocument.activeElement;
-			const within = this.active.type !== QuickInputType.QuickWidget && isHTMLElement(focused) && this.host.contains(focused) && !focused.closest('button, [role="tab"]');
+			const within = this.active.type !== QuickInputType.QuickWidget && isHTMLElement(focused) && this.host.contains(focused) && !focused.closest('button, [role="tab"], [role="separator"]');
 			const field = focused?.tagName === 'INPUT' ? focused as HTMLInputElement : undefined;
 			this.callbacks.onFocus?.(within, within && (!field || field.selectionStart === field.selectionEnd && field.selectionEnd === field.value.length));
 		};
@@ -227,35 +234,120 @@ export class QuickInputController extends Disposable {
 	/** Custom coordinates use the same host-relative fractions as saved positions. */
 	public setAlignment(alignment: 'top' | 'center' | { top: number; left: number; }): void {
 		if (this.active?.anchor) return;
+		if (!this.active) this.loadViewState();
 		this.dragListeners.clear();
 		this.viewState = alignment === 'top' ? undefined : alignment === 'center' ? { top: 0.25, left: 0.5 } : alignment;
 		this.saveViewState();
 		this.layoutActiveInput();
 	}
 
-	private loadViewState(): QuickInputViewState | undefined {
+	private loadViewState(): void {
+		this.viewState = undefined;
+		this.preferredWidth = undefined;
 		const stored = this.storageService.get(viewStateStorageKey, StorageScope.APPLICATION);
-		if (!stored) return undefined;
+		if (!stored) return;
 		try {
 			const value: unknown = JSON.parse(stored);
-			if (typeof value !== 'object' || value === null) return undefined;
-			const { top, left } = value as Record<string, unknown>;
+			if (typeof value !== 'object' || value === null) return;
+			const { top, left, width } = value as Record<string, unknown>;
+			if (typeof width === 'number' && Number.isSafeInteger(width) && width >= minimumWidth) this.preferredWidth = width;
 			if (typeof top === 'number' && Number.isFinite(top) && top >= 0 && top <= 1
 				&& typeof left === 'number' && Number.isFinite(left) && left >= 0 && left <= 1) {
-				return { top, left };
+				this.viewState = { top, left };
 			}
 		} catch {
 			// A damaged saved position must not prevent opening Quick Input.
 		}
-		return undefined;
 	}
 
 	private saveViewState(): void {
-		if (this.viewState) {
-			this.storageService.store(viewStateStorageKey, JSON.stringify(this.viewState), StorageScope.APPLICATION, StorageTarget.MACHINE);
+		if (this.viewState || this.preferredWidth !== undefined) {
+			const state = { ...this.viewState, width: this.preferredWidth };
+			this.storageService.store(viewStateStorageKey, JSON.stringify(state), StorageScope.APPLICATION, StorageTarget.MACHINE);
 		} else {
 			this.storageService.remove(viewStateStorageKey, StorageScope.APPLICATION);
 		}
+	}
+
+	private getWidthBounds(element: HTMLElement): { left: number; right: number; maximum: number; } {
+		const owner = getWindow(this.host);
+		const style = owner.getComputedStyle(this.host);
+		const width = this.host.clientWidth;
+		const available = Math.max(0, width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0));
+		const titlebar = getVisibleWCOTitlebarAreaRect(owner);
+		const host = titlebar && this.host.getBoundingClientRect();
+		if (titlebar && host?.width && host.height) {
+			const scaleX = width / host.width;
+			const scaleY = this.host.clientHeight / host.height;
+			const top = this.viewState ? Math.min(this.viewState.top * this.host.clientHeight, this.host.clientHeight - element.offsetHeight) : element.offsetTop;
+			const area = getWindowControlsOverlayBounds({
+				x: (titlebar.x - host.left) * scaleX, y: (titlebar.y - host.top) * scaleY,
+				width: titlebar.width * scaleX, height: titlebar.height * scaleY,
+			}, { left: 0, top: 0, width, height: this.host.clientHeight }, top, element.offsetHeight);
+			if (area) {
+				const left = Math.ceil(area.left);
+				const right = Math.floor(area.right);
+				return { left, right, maximum: Math.max(0, Math.min(available, right - left)) };
+			}
+		}
+		return { left: 0, right: width, maximum: available };
+	}
+
+	private addResizeEdge(element: HTMLElement, left: boolean): void {
+		const edge = this.visibleListeners.add(new Sash(element, {
+			getVerticalSashLeft: () => left ? 1 : element.clientWidth - 1,
+			getVerticalSashTop: () => 6,
+			getVerticalSashHeight: () => Math.max(0, element.clientHeight - 12),
+		}, { orientation: Orientation.VERTICAL }));
+		this.resizeEdges.push(edge);
+		// Apply remains the last control in the Quick Tree tab cycle.
+		element.querySelector(':scope > .ash-quick-tree-footer')?.before(edge.element);
+		edge.coalescePointerMoves = true;
+		edge.element.setAttribute('aria-label', left ? localize('quickInput.resizeLeft', 'Resize Quick Input from the left') : localize('quickInput.resizeRight', 'Resize Quick Input from the right'));
+		let startLeft = 0;
+		let startRight = 0;
+		let scale = 1;
+		let changed = false;
+		this.visibleListeners.add(edge.onDidStart(event => {
+			const host = this.host.getBoundingClientRect();
+			const bounds = element.getBoundingClientRect();
+			scale = host.width ? this.host.clientWidth / host.width : 1;
+			// Use the rendered box, which can differ from the saved center after a window resize.
+			startLeft = (bounds.left - host.left) * scale;
+			startRight = (bounds.right - host.left) * scale;
+			// When the opposite edge is pinned, its mirror still starts outside
+			// the window. Keep it pinned until the saved center fits again.
+			const center = (this.viewState?.left ?? 0.5) * this.host.clientWidth;
+			if (left) startRight = Math.max(startRight, 2 * center - startLeft);
+			else startLeft = Math.min(startLeft, 2 * center - startRight);
+			if (event.input === 'keyboard') scale = 1;
+			changed = false;
+		}));
+		this.visibleListeners.add(edge.onDidChange(event => {
+			const bounds = this.getWidthBounds(element);
+			if (bounds.maximum <= minimumWidth) return;
+			const delta = (left ? -1 : 1) * (event.currentX - event.startX) * scale;
+			// Both edges move until one reaches a boundary, then only the other moves.
+			const span = Math.min(startRight + delta, bounds.right) - Math.max(startLeft - delta, bounds.left);
+			const width = clamp(Math.round(span), minimumWidth, bounds.maximum);
+			if (width === element.offsetWidth) return;
+			this.preferredWidth = width;
+			changed = true;
+			this.layoutActiveInput();
+		}));
+		this.visibleListeners.add(edge.onDidEnd(() => { if (changed) this.saveViewState(); }));
+		const reset = (): void => {
+			this.preferredWidth = undefined;
+			this.saveViewState();
+			this.layoutActiveInput();
+		};
+		this.visibleListeners.add(edge.onDidReset(reset));
+		this.visibleListeners.add(addDisposableListener(edge.element, 'keydown', event => {
+			if (event.key === 'Enter') {
+				event.preventDefault();
+				reset();
+			}
+		}));
 	}
 
 	private isDragTarget(target: EventTarget | null): boolean {
@@ -289,7 +381,7 @@ export class QuickInputController extends Disposable {
 			const bounds = this.host.getBoundingClientRect();
 			const width = this.host.clientWidth;
 			const height = this.host.clientHeight;
-			if (!width || !height) return;
+			if (!width || !height || !bounds.width || !bounds.height) return;
 			const maxLeft = Math.max(0, width - input.element.offsetWidth);
 			const maxTop = Math.max(0, height - input.element.offsetHeight);
 			let left = Math.max(0, Math.min(maxLeft, (move.clientX - bounds.left) * width / bounds.width - offsetX));
@@ -314,18 +406,35 @@ export class QuickInputController extends Disposable {
 	private layoutActiveInput(): void {
 		const input = this.active;
 		if (!input) return;
-		if (this.viewState && !input.anchor) {
-			const element = input.element;
-			const desiredLeft = this.viewState.left * this.host.clientWidth - element.offsetWidth / 2;
-			const desiredTop = this.viewState.top * this.host.clientHeight;
-			const left = Math.max(0, Math.min(this.host.clientWidth - element.offsetWidth, desiredLeft));
+		const element = input.element;
+		const bounds = this.resizeEdges.length ? this.getWidthBounds(element) : undefined;
+		const hasControls = bounds && (bounds.left > 0 || bounds.right < this.host.clientWidth);
+		if (bounds) {
+			element.style.width = this.preferredWidth === undefined ? '' : `${this.preferredWidth}px`;
+			element.style.maxWidth = hasControls ? `${bounds.maximum}px` : '';
+		}
+		if ((this.viewState || hasControls) && !input.anchor) {
+			// The host centers its child. offsetLeft rounds half pixels and drifts for odd widths.
+			const originLeft = (this.host.clientWidth - element.offsetWidth) / 2;
+			const desiredLeft = originLeft + ((this.viewState?.left ?? 0.5) - 0.5) * this.host.clientWidth;
+			const desiredTop = this.viewState ? this.viewState.top * this.host.clientHeight : element.offsetTop;
+			const left = Math.max(bounds?.left ?? 0, Math.min((bounds?.right ?? this.host.clientWidth) - element.offsetWidth, desiredLeft));
 			const top = Math.max(0, Math.min(this.host.clientHeight - element.offsetHeight, desiredTop));
 			// Translate the existing flex surface so its width, padding and typography stay unchanged.
-			element.style.transform = `translate(${left - element.offsetLeft}px, ${top - element.offsetTop}px)`;
+			element.style.transform = `translate(${left - originLeft}px, ${top - element.offsetTop}px)`;
 		} else {
 			input.element.style.removeProperty('transform');
 		}
 		input.layout();
+		if (bounds) {
+			const { maximum } = bounds;
+			for (const edge of this.resizeEdges) {
+				edge.element.setAttribute('aria-valuemin', String(Math.min(minimumWidth, maximum)));
+				edge.element.setAttribute('aria-valuemax', String(maximum));
+				edge.element.setAttribute('aria-valuenow', String(input.element.offsetWidth));
+				edge.layout();
+			}
+		}
 	}
 
 	private show(quickPick: IBrowserQuickInputHost): void {
@@ -348,9 +457,15 @@ export class QuickInputController extends Disposable {
 		}
 		this.visibleListeners.add(mount);
 		this.visibleListeners.add(suspendWindowDrag(this.host.ownerDocument));
-		this.viewState = this.loadViewState();
+		this.loadViewState();
 		quickPick.element.classList.toggle('anchored', !!anchor);
 		if (!anchor) for (const property of ['width', 'left', 'top']) quickPick.element.style.removeProperty(property);
+		if (!anchor && quickPick.type !== QuickInputType.QuickWidget) {
+			this.addResizeEdge(quickPick.element, true);
+			this.addResizeEdge(quickPick.element, false);
+			const overlay = getWindowControlsOverlay(getWindow(this.host));
+			if (overlay) this.visibleListeners.add(addDisposableListener(overlay, 'geometrychange', () => this.layoutActiveInput()));
+		}
 		// Laying out the results can resize the picker during observer delivery.
 		const resizeLayout = this.visibleListeners.add(new AnimationFrameScheduler(getWindow(quickPick.element), () => this.layoutActiveInput()));
 		if (!isHTMLElement(anchor)) {
@@ -396,6 +511,8 @@ export class QuickInputController extends Disposable {
 		this.active = undefined;
 		const shouldRestoreFocus = this.callbacks.shouldRestoreFocus?.() !== false && quickPick.element.contains(this.host.ownerDocument.activeElement);
 		this.dragListeners.clear();
+		if (this.resizeEdges.length) quickPick.element.style.removeProperty('max-width');
+		this.resizeEdges.length = 0;
 		this.visibleListeners.clear();
 		const focusToRestore = this.focusToRestore;
 		this.focusToRestore = undefined;

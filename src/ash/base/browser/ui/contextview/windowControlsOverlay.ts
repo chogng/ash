@@ -23,24 +23,24 @@ export interface IWindowControlsOverlayPosition {
 }
 
 /**
- * Keeps a floating view out of the control strips on either side of the titlebar.
+ * Returns the usable horizontal span when a view intersects the native titlebar.
  * The titlebar rectangle is relative to the viewport origin; positions include that origin.
  */
-export function avoidWindowControlsOverlay(
+export function getWindowControlsOverlayBounds(
 	titlebarAreaRect: IWindowControlsOverlayTitlebarRect | undefined,
 	viewport: IWindowControlsOverlayViewport,
-	view: IWindowControlsOverlaySize,
-	position: IWindowControlsOverlayPosition,
-): IWindowControlsOverlayPosition {
+	top: number,
+	height: number,
+): { readonly left: number; readonly right: number; readonly bottom: number; } | undefined {
 	if (!titlebarAreaRect) {
-		return position;
+		return undefined;
 	}
 	const titlebarRight = titlebarAreaRect.x + titlebarAreaRect.width;
 	const titlebarBottom = titlebarAreaRect.y + titlebarAreaRect.height;
 	// The optional browser API can report empty or unusable geometry during mode changes.
 	if (titlebarAreaRect.width <= 0 || titlebarAreaRect.height <= 0 ||
 		!Number.isFinite(titlebarRight) || !Number.isFinite(titlebarBottom)) {
-		return position;
+		return undefined;
 	}
 	const right = viewport.left + viewport.width;
 	const bottom = viewport.top + viewport.height;
@@ -48,12 +48,27 @@ export function avoidWindowControlsOverlay(
 	const bandBottom = Math.min(bottom, viewport.top + titlebarBottom);
 	const safeLeft = Math.max(viewport.left, viewport.left + titlebarAreaRect.x);
 	const safeRight = Math.min(right, viewport.left + titlebarRight);
-	if (bandBottom <= bandTop || position.top >= bandBottom || position.top + view.height <= bandTop ||
-		(position.left >= safeLeft && position.left + view.width <= safeRight)) {
+	if (bandBottom <= bandTop || top >= bandBottom || top + height <= bandTop || safeRight <= safeLeft) {
+		return undefined;
+	}
+	return { left: safeLeft, right: safeRight, bottom: bandBottom };
+}
+
+/** Keeps a floating view out of the control strips on either side of the titlebar. */
+export function avoidWindowControlsOverlay(
+	titlebarAreaRect: IWindowControlsOverlayTitlebarRect | undefined,
+	viewport: IWindowControlsOverlayViewport,
+	view: IWindowControlsOverlaySize,
+	position: IWindowControlsOverlayPosition,
+): IWindowControlsOverlayPosition {
+	const bounds = getWindowControlsOverlayBounds(titlebarAreaRect, viewport, position.top, view.height);
+	if (!bounds || (position.left >= bounds.left && position.left + view.width <= bounds.right)) {
 		return position;
 	}
 
 	// Keep the anchor's horizontal placement when there is room below the native controls.
+	const { left: safeLeft, right: safeRight, bottom: bandBottom } = bounds;
+	const bottom = viewport.top + viewport.height;
 	if (bandBottom + view.height <= bottom) {
 		return { left: position.left, top: bandBottom };
 	}

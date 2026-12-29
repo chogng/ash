@@ -3,14 +3,14 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Activity {
     entered: AtomicUsize,
-    released: Arc<AtomicUsize>,
+    released: Arc<AsyncCounter>,
 }
 
-struct Scope(Arc<AtomicUsize>);
+struct Scope(Arc<AsyncCounter>);
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.0.increment();
     }
 }
 
@@ -24,21 +24,14 @@ impl core_api::TurnExecutionActivity for Activity {
 impl Activity {
     pub(super) fn assert_active(&self, count: usize) {
         assert_eq!(
-            self.entered.load(Ordering::SeqCst) - self.released.load(Ordering::SeqCst),
+            self.entered.load(Ordering::SeqCst) - self.released.value(),
             count
         );
     }
 
-    pub(super) fn wait_released(&self, count: usize) {
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while self.released.load(Ordering::SeqCst) < count {
-            assert!(
-                Instant::now() < deadline,
-                "execution scope was not released"
-            );
-            thread::sleep(Duration::from_millis(1));
-        }
-        assert_eq!(self.released.load(Ordering::SeqCst), count);
+    pub(super) async fn wait_released(&self, count: usize) {
+        self.released.wait_for(count).await;
+        assert_eq!(self.released.value(), count);
     }
 }
 
@@ -84,7 +77,7 @@ async fn mailbox_execution_holds_activity_until_success_or_failure() {
         )
         .with_execution_activity(activity.clone());
         executor.start(&thread_id, &turn_id).await.unwrap();
-        activity.wait_released(1);
+        activity.wait_released(1).await;
         activity.assert_active(0);
         assert_eq!(
             threads.read_thread(&thread_id).await.unwrap().turns[0].status,
@@ -224,7 +217,7 @@ async fn tool_turn_keeps_its_profile_across_approval_without_invoking_a_model() 
         .unwrap()
         .turn_id;
     executor.start(&thread_id, &turn_id).await.unwrap();
-    activity.wait_released(1);
+    activity.wait_released(1).await;
     assert!(profiles.try_recv().is_err());
     approve_once(
         &threads,
@@ -233,7 +226,7 @@ async fn tool_turn_keeps_its_profile_across_approval_without_invoking_a_model() 
     )
     .await;
     executor.resume(&thread_id, &turn_id).await.unwrap();
-    activity.wait_released(2);
+    activity.wait_released(2).await;
     let profile = profiles.try_recv().unwrap();
     assert_eq!(profile.thread_id, thread_id);
     assert_eq!(profile.turn_id, turn_id);
@@ -281,7 +274,7 @@ async fn approval_wait_releases_activity_and_resume_reacquires_it() {
     )
     .with_execution_activity(activity.clone());
     executor.start(&thread_id, &turn_id).await.unwrap();
-    activity.wait_released(1);
+    activity.wait_released(1).await;
     activity.assert_active(0);
     let snapshot = threads.read_thread(&thread_id).await.unwrap();
     assert_eq!(snapshot.turns[0].status, TurnStatus::WaitingForApproval);
@@ -301,7 +294,7 @@ async fn approval_wait_releases_activity_and_resume_reacquires_it() {
     assert_eq!(text.snapshot.durations.user_wait, Duration::ZERO);
     approve_once(&threads, &snapshot, &turn_id).await;
     executor.resume(&thread_id, &turn_id).await.unwrap();
-    activity.wait_released(2);
+    activity.wait_released(2).await;
     activity.assert_active(0);
     let tool = milestones.try_recv().unwrap();
     assert_eq!(
@@ -361,5 +354,5 @@ async fn provider_unwinding_releases_the_execution_scope() {
         .is_err()
     );
     activity.assert_active(0);
-    assert_eq!(activity.released.load(Ordering::SeqCst), 1);
+    assert_eq!(activity.released.value(), 1);
 }

@@ -138,12 +138,15 @@ export class ImagePreviewPopup {
 		@IHostService private readonly host: IHostService,
 		@IWebWorkerService private readonly workers: IWebWorkerService,
 	) {
-		const document = isNode(anchor) ? anchor.ownerDocument : contextViews.container.ownerDocument;
+		const document = isNode(anchor) ? anchor.ownerDocument : anchor.targetWindow?.document ?? contextViews.container.ownerDocument;
 		const { name } = source;
 		const frame = this.frame = h(document, 'div', {
 			className: 'ash-image-preview-popup',
 			attributes: { role: 'dialog', 'aria-label': localize('media.image.previewNamed', 'Preview {0}', name) },
 		});
+		// The shared DOM factory creates nodes in the main realm. Bind the viewer's
+		// resize observer and animation frames to the destination before showing it.
+		if (frame.ownerDocument !== document) document.adoptNode(frame);
 		const title = h(document, 'span', {}, name);
 		resources.add(getHoverDelegate().setupDelayedHover(title, () => ({
 			content: title.scrollWidth > title.clientWidth ? name : '',

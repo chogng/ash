@@ -61,6 +61,8 @@ export interface ISessionsService {
 	markVisibleThreadViewed(entry: SessionRecencyEntry): void;
 	initialize(): Promise<void>;
 	openNewChatInSession(): Promise<void>;
+	/** Archives the source and replaces its grid slot unless navigation has moved on. */
+	clearChat(sessionId: SessionId, threadId: ThreadId, signal?: AbortSignal): Promise<ISessionComposerState | undefined>;
 	openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void>;
 	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void>;
 	openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void>;
@@ -483,6 +485,23 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		await this.openReference({ kind: 'untitled', untitledSessionId }, options);
 	}
+	async clearChat(sessionId: SessionId, threadId: ThreadId, signal?: AbortSignal): Promise<ISessionComposerState | undefined> {
+		const source = this.activeSelection;
+		if (source?.kind !== 'session' || source.active.session.sessionId !== sessionId || source.active.threadId !== threadId) throw canceled();
+		const revision = this.navigationRevision;
+		const { references, active } = this.slots.snapshot();
+		const target = await this.sessionService.resolveNewSessionTarget(source.active.session);
+		if (this.isDisposed || signal?.aborted || revision !== this.navigationRevision
+			|| this.sessionService.getSession(sessionId) !== source.active.session) throw canceled();
+		await this.sessionService.archiveChat(sessionId, threadId);
+		// Archiving retires the source input. Only a newer navigation supersedes its replacement.
+		if (this.isDisposed || revision !== this.navigationRevision) return;
+		const index = references.slice(0, active).filter(reference => this.resolve(reference)).length;
+		const session = this.sessionService.createNewSession(undefined, target.workspace, target.providerId, true, undefined, target).composer!;
+		this.select({ kind: 'untitled', session }, { index, replacedBy: referenceForSelection(source) });
+		return session;
+	}
+
 	openNewSession(title?: string, options?: Parameters<ISessionsService['openNewSession']>[1]): ISessionComposerState {
 		if (isWeb && !options?.mode) options = { ...options, mode: this.agentWindowMode.get() };
 		const session = this.sessionService.createNewSession(title, options?.workspace, options?.providerId, true, options?.forkSource, options).composer!;

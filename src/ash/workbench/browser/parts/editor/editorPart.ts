@@ -112,6 +112,8 @@ export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSour
 	activateEditorIdentifier(identifier: EditorIdentifier): IEditorPane | undefined;
 	activateEditorMru(offset: number): IEditorPane | undefined;
 	closeEditor(input: IResourceEditorInput): Promise<boolean>;
+	/** Confirm and close the entire modal stack before its window releases any tabs. */
+	closeModalEditors(): Promise<boolean>;
 	closeEditorIdentifier(identifier: EditorIdentifier): Promise<boolean>;
 	confirmCloseAllEditors(options?: EditorCloseAllOptions, closingEditors?: readonly IEditorIdentifier[]): Promise<boolean>;
 	closeAllEditors(options?: EditorCloseAllOptions, closingEditors?: readonly IEditorIdentifier[]): Promise<boolean>;
@@ -215,6 +217,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	public readonly onDidLayout = this.layoutEmitter.event;
 	private readonly groupHosts = this._register(new DisposableMap<EditorGroupId, EditorGroupHost>());
 	private readonly modalEditor: ModalEditorPart;
+	private closingModal: Promise<boolean> | undefined;
 	private movingModalEditor = false;
 	private readonly groupOptions: Omit<EditorGroupOptions, 'onDidActivate' | 'dragAndDrop'>;
 	private get supportsGroupSplitting(): boolean {
@@ -783,7 +786,18 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const modals = this.modalEditor.editors;
 		const index = modals.findIndex(entry => this.isSameEditor(entry.input, input));
 		if (index < 0) return this._activeGroup.closeEditor(input);
-		const entries = modals.slice(0, index + 1);
+		if (this.closingModal) {
+			if (!await this.closingModal) return false;
+			// A window close can also cover pages underneath the pending dismissal.
+			return !this.modalEditor.editors.some(entry => entry.pane === modals[index]!.pane) || this.closeEditor(input);
+		}
+		const closing = this.confirmAndCloseModals(modals.slice(0, index + 1));
+		this.closingModal = closing;
+		try { return await closing; }
+		finally { this.closingModal = undefined; }
+	}
+
+	private async confirmAndCloseModals(entries: ModalEditorPart['editors']): Promise<boolean> {
 		const closing = entries.map(entry => ({ editor: entry.input, groupId: -1 }));
 		const discards = new EditorCloseDiscards();
 		for (const { input, pane } of entries) {
@@ -1087,11 +1101,11 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this._activeGroup.focus();
 	}
 
-	private async closeModalEditors(): Promise<boolean> {
-		if (!this.modalEditor.isVisible) return true;
+	async closeModalEditors(): Promise<boolean> {
+		this.openingIdentities.get('modalGroup')?.abort();
+		this.modalEditor.cancelPendingOpen();
 		const input = this.modalEditors.at(-1);
-		if (!input) return true;
-		return await this.closeEditor(input);
+		return !input || await this.closeEditor(input);
 	}
 
 	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly EditorGroupId[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards, checkedHandler = false): Promise<boolean> {

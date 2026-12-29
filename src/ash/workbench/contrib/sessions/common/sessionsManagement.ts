@@ -78,7 +78,8 @@ export interface ISessionsManagementService {
 	interruptThread(sessionId: SessionId, threadId: ThreadId): Promise<void>;
 	/** Background presentations can retain a draft without changing foreground selection. */
 	createNewSession(title?: string, workspace?: SessionWorkspaceSelection, providerId?: string, activate?: boolean, forkSource?: ISessionComposerState['forkSource'], options?: { readonly mode?: ISessionComposerState['mode']; readonly devContainer?: boolean; readonly projectId?: string; }): ISession;
-	resolveNewSessionTarget(): Promise<{ readonly providerId: string; readonly workspace: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; }>;
+	/** A detached composer can supply its own source independently of the foreground selection. */
+	resolveNewSessionTarget(source?: ISession): Promise<{ readonly providerId: string; readonly workspace: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; }>;
 	restoreUntitledSession(session: ISessionComposerState): void;
 	selectUntitledSession(untitledSessionId: string): void;
 	/** Automatic release leaves a foreground draft or pending first materialization alone. */
@@ -108,6 +109,8 @@ export interface ISessionsManagementService {
 	/** A pending archive can hide the list row while the durable Session stays active. */
 	readonly pendingArchives: IObservable<ReadonlySet<SessionId>>;
 	archiveSession(sessionId: SessionId, reason?: SessionArchiveReason): Promise<void>;
+	/** Archiving a main chat ends its Session. Other chats are archived individually. */
+	archiveChat(sessionId: SessionId, threadId: ThreadId): Promise<void>;
 	/** Restores the canonical catalog entry without changing foreground selection or drafts. */
 	unarchiveSession(sessionId: SessionId): Promise<void>;
 	deleteSession(sessionId: SessionId): Promise<void>;

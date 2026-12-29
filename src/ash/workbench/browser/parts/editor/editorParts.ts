@@ -4,7 +4,7 @@ import { EditorInput } from '../../../common/editor/editorInput.js';
 import { CODE_EDITOR_ID } from '../../../common/editor/codeEditorId.js';
 import { EditorPanes, type IEditorPaneDescriptor } from '../../editor.js';
 import { PART_GRID_CLASS } from './partGridClass.js';
-import { addDisposableListener, getWindow, isElement } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, getWindowId, isElement } from '../../../../base/browser/dom.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -43,6 +43,7 @@ export interface IEditorPartsService extends IEditorPart {
 	readonly mainPart: IEditorPart;
 	readonly parts: readonly IEditorPart[];
 	readonly activePart: IEditorPart;
+	readonly activeWindowId: number | undefined;
 	readonly onDidCreateAuxiliaryEditorPart: Event<IEditorPart>;
 	createEditorPart(container: HTMLElement, options: IEditorPartOptions): IEditorPart;
 	registerWindowEditorPart(part: IEditorPart, getDefaultPart: () => IEditorPart): IDisposable;
@@ -124,6 +125,11 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			const activate = (event: globalThis.Event) => {
 				const target = event.target;
 				if (!isElement(target)) return;
+				const modal = this.modalPartInDocument(document);
+				if (modal) {
+					this.setActivePart(modal);
+					return;
+				}
 				const grid = target.closest(`.${PART_GRID_CLASS}`);
 				if (!grid) return;
 				let fallback: (() => IEditorPart) | undefined;
@@ -172,6 +178,21 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		});
 	}
 	get activePart(): IEditorPart { return this._activePart; }
+	get activeWindowId(): number | undefined { return this.windowId(this._activePart); }
+	private windowId(part: IEditorPart): number | undefined {
+		return this.partWindows.get(part)?.id ?? getWindowId(getWindow(part.domNode));
+	}
+
+	/** Resolve the destination before opening or asynchronously loading a preview. */
+	getPartForTarget(target: EditorOpenTarget | undefined, windowId?: number): IEditorPart | undefined {
+		if (typeof target === 'object') return this.parts.find(part => part.getGroup(target.groupId));
+		if (target === 'modalGroup' && windowId !== undefined) return this.parts.find(part => this.windowId(part) === windowId);
+		return this._activePart;
+	}
+
+	private modalPartInDocument(document: Document): IEditorPart | undefined {
+		return this.parts.find(part => part.domNode.ownerDocument === document && part.isModalEditorVisible);
+	}
 	get domNode(): HTMLElement { return this._activePart.domNode; }
 	get groups(): readonly IEditorGroupView[] { return this.parts.flatMap(part => part.groups); }
 	get activeGroup(): IEditorGroupView { return this._activePart.activeGroup; }
@@ -364,61 +385,73 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			?? this.mainPart.addGroup(this.mainPart.activeGroup.id, GroupDirection.RIGHT);
 	}
 
+	private getAuxiliaryMoveVeto(part: IEditorPart, target?: IEditorGroupView): { editor: EditorIdentifier; reason: string; } | undefined {
+		for (const group of part.groups) for (const editor of group.editors) {
+			if (!editor.input.canMove) continue;
+			target ??= this.getReturnGroup();
+			const reason = editor.input.canMove(group.id, target.id);
+			if (typeof reason === 'string') return { editor, reason };
+		}
+		return undefined;
+	}
+
 	private async prepareAuxiliaryClose(part: IEditorPart): Promise<boolean> {
 		if (!this.auxiliary.has(part)) return false;
+		// Leave the modal intact when a tab already prevents the window from closing.
+		if (part.isModalEditorVisible && this.getAuxiliaryMoveVeto(part)) return false;
+		if (!await part.closeModalEditors() || this.isDisposed || !this.auxiliary.has(part) || part.isModalEditorVisible) return false;
 		const target = this.getReturnGroup();
+		const veto = this.getAuxiliaryMoveVeto(part, target);
+		if (veto) {
+			part.activateEditorIdentifier(veto.editor);
+			return false;
+		}
 		const editors = part.groups.flatMap(group => group.editors.map(editor => ({ group, editor })));
 		for (const { group, editor } of editors) {
-			const veto = editor.input.canMove?.(group.id, target.id);
-			if (typeof veto === 'string') {
-				part.activateEditorIdentifier(editor);
-				return false;
-			}
-		}
-		for (const { group, editor } of editors) {
-			if (this.isDisposed || !this.auxiliary.has(part)) return false;
+			if (this.isDisposed || !this.auxiliary.has(part) || part.isModalEditorVisible) return false;
 			if (editor.isDirty) {
 				await group.moveEditorTo(editor.input, target, target.inputs.length);
 			} else {
 				await group.closeEditor(editor.input, { skipConfirmation: true, reason: 'move' });
 			}
 		}
+		if (part.isModalEditorVisible || part.groups.some(group => group.inputs.length > 0)) return false;
 		this.removeAuxiliaryPart(part);
 		this.mainPart.focus();
 		return true;
 	}
 
 	async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<IEditorPane> {
-		const windowPart = typeof target === 'object'
-			? [...this.windowParts.keys()].find(part => part.groups.some(group => group.id === target.groupId))
-			: this.windowParts.get(this._activePart)?.();
-		if (windowPart) return windowPart.openEditor(input, options, target);
-		if ((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton) {
-			const owner = this.findPartForInput(input);
-			if (owner) {
-				const pane = await owner.openEditor(input, options);
-				this.embedded.get(owner)?.reveal();
-				if (!options?.preserveFocus) {
-					this.setActivePart(owner);
-					this.partWindows.get(owner)?.window.focus();
-				}
-				return pane;
-			}
-		}
-		// Explicit opens belong to the requested group. Input types only choose a default part.
-		const groupId = typeof target === 'object' ? target.groupId : undefined;
-		const part = groupId !== undefined
-			? this.parts.find(part => part.groups.some(group => group.id === groupId))
-			: [...this.embedded].find(([, registration]) => registration.accepts(input))?.[0]
-			?? (this.embedded.has(this._activePart) ? this.mainPart : this._activePart);
-		if (!part) { throw new EditorOpenSupersededError(input); }
+		const origin = this.getPartForTarget(target, options?.modal?.windowId);
+		if (!origin) throw new EditorOpenSupersededError(input);
 		const previousPart = this._activePart;
+		const owner = (input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton
+			? this.findPartForInput(input) : undefined;
+		let part = origin;
+		if (owner) {
+			part = owner;
+			target = this.matchesModal(owner, input) ? 'modalGroup' : undefined;
+		} else if (typeof target !== 'object') {
+			const windowPart = this.windowParts.get(origin)?.();
+			const fallback = this.embedded.has(origin) ? this.mainPart : origin;
+			part = target === 'modalGroup'
+				? this.modalPartInDocument(origin.domNode.ownerDocument) ?? windowPart ?? fallback
+				: windowPart ?? [...this.embedded].find(([, registration]) => registration.accepts(input))?.[0] ?? fallback;
+		}
+		if (target === 'modalGroup' && origin.domNode.ownerDocument !== previousPart.domNode.ownerDocument) {
+			options = { ...options, preserveFocus: true };
+		} else if (target !== 'modalGroup') {
+			// A chat window may contain several editor parts sharing one modal surface.
+			const modal = this.modalPartInDocument(part.domNode.ownerDocument);
+			if (modal && modal !== part && !await modal.closeModalEditors()) throw new EditorOpenSupersededError(input);
+		}
 		const pane = await part.openEditor(input, options, target);
 		this.embedded.get(part)?.reveal();
 		// An explicit open can target a tab already selected by a background open.
 		if (!options?.preserveFocus && !options?.inactive
 			&& this._activePart === previousPart && this.parts.includes(part) && part.activePane === pane) {
 			this.setActivePart(part);
+			if (owner && owner.domNode.ownerDocument !== previousPart.domNode.ownerDocument) getWindow(owner.domNode).focus();
 		}
 		return pane;
 	}
@@ -468,6 +501,8 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		const part = this.findPartForInput(input) ?? this._activePart;
 		return part.closeEditor(input);
 	}
+
+	closeModalEditors(): Promise<boolean> { return this._activePart.closeModalEditors(); }
 
 	async replaceEditorResource(source: IEditorGroupView, input: IResourceEditorInput, replacement: IResourceEditorInput): Promise<void> {
 		const key = editorInputKey(input);
@@ -537,7 +572,8 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	private registerPart(part: IEditorPart, auxiliaryWindow?: IAuxiliaryWindow, embedded = false): void {
 		const listeners = new DisposableStore();
 		listeners.add(part.onDidChangeEditors(event => {
-			if (isActivationEvent(event)) this.setActivePart(part, false);
+			if (isActivationEvent(event) || (event.kind === 'modalEditorChanged' && event.visible
+				&& part.domNode.ownerDocument === this._activePart.domNode.ownerDocument)) this.setActivePart(part, false);
 			this.editorChangeEmitter.fire(event);
 		}));
 		listeners.add(addDisposableListener(part.domNode, 'focusin', () => this.setActivePart(part)));
@@ -559,12 +595,9 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		if (auxiliaryWindow) listeners.add(addDisposableListener(auxiliaryWindow.container, 'focusin', () => this.setActivePart(part)));
 		if (auxiliaryWindow) listeners.add(auxiliaryWindow.onBeforeUnload(event => {
 			if (this.isDisposed) return;
-			const target = this.getReturnGroup();
-			for (const group of part.groups) for (const editor of group.editors) {
-				const veto = editor.input.canMove?.(group.id, target.id);
-				if (typeof veto === 'string') { event.veto(veto); return; }
-			}
-			event.join(() => this.closeAuxiliaryEditorPart(part));
+			const veto = this.getAuxiliaryMoveVeto(part);
+			if (veto) event.veto(veto.reason);
+			else event.join(() => this.closeAuxiliaryEditorPart(part));
 		}));
 		if (auxiliaryWindow) listeners.add(auxiliaryWindow.onDidClose(() => {
 			if (!this.isDisposed) void this.returnEditorsToMainPart(part);
@@ -606,12 +639,20 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	}
 
 	protected findPartForInput(input: IResourceEditorInput): IEditorPart | undefined {
+		if (this._activePart.modalEditors.includes(input)) return this._activePart;
+		const parts = this.parts;
+		const exact = parts.find(part => part.modalEditors.includes(input));
+		if (exact) return exact;
 		const key = editorInputKey(input);
-		return this.parts.find(part => part.groups.some(group => group.inputs.some(candidate => {
+		return parts.find(part => this.matchesModal(part, input) || part.groups.some(group => group.inputs.some(candidate => {
 			if (candidate instanceof EditorInput) return candidate.matches(input);
 			if (input instanceof EditorInput) return input.matches(candidate);
 			return editorInputKey(candidate) === key;
 		})));
+	}
+
+	private matchesModal(part: IEditorPart, input: IResourceEditorInput): boolean {
+		return part.modalEditors.some(candidate => editorInputKey(candidate) === editorInputKey(input));
 	}
 }
 

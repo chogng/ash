@@ -350,14 +350,18 @@ test('unchanged response media keeps its DOM and corrected metadata updates its 
 	} finally { observer.disconnect(); }
 });
 
-test('a code card resolves a late language alias without replacing the response document', () => {
+test('a code card changes its fence URI and resolves a late language alias in place', () => {
 	using resources = new DisposableStore();
 	const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
 	using part = services.createInstance(CodeBlockPart, document, 'card');
 	const data = { text: 'const value = 1;', languageId: 'plaintext', codeBlockIndex: 0, element: response, chatSessionResource: undefined };
 	part.render(data, 300);
-	const model = part.model!;
+	const previous = part.model!;
 	part.render({ ...data, languageId: 'ts' }, 300);
+	const model = part.model!;
+	assert.equal(previous.isDisposed(), true);
+	assert.match(model.uri.path, /\.ts$/u);
+	assert.equal(model.getValue(), data.text);
 	assert.equal(model.getLanguageId(), 'plaintext');
 	resources.add(services.get(ILanguageService).registerLanguage({ id: 'typescript', aliases: ['TypeScript', 'ts'] }));
 	assert.equal(part.model, model);

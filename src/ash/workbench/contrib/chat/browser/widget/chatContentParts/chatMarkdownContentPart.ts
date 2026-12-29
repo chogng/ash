@@ -4,6 +4,7 @@ import { Emitter } from '../../../../../../base/common/event.js';
 import { addDisposableListener, getWindow, getWindowId, h } from '../../../../../../base/browser/dom.js';
 import { renderWorkbenchMarkdown, sanitizeMarkdownHtmlToFragment, type MarkdownRenderOptions } from '../../../../../../base/browser/markdownRenderer.js';
 import { observeResize } from '../../../../../../base/browser/observer.js';
+import { ContextView } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { Dialog } from '../../../../../../base/browser/ui/dialog/dialog.js';
 import type { ScrollableElement } from '../../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../../../../base/common/actions.js';
@@ -620,12 +621,18 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 			if (!url) return;
 			const resources = Object.assign(new DisposableStore(), { anchor });
 			this.inlineImagePreview.value = resources;
+			const owner = anchor.ownerDocument;
+			const revision = ContextView.getPopupRevision(owner);
 			anchor.focus({ preventScroll: true });
 			const controller = new AbortController();
 			resources.add(toDisposable(() => controller.abort()));
 			void (async () => {
 				const blob = await readImage?.(controller.signal).catch(() => undefined);
 				if (resources.isDisposed) return;
+				if (!anchor.isConnected || anchor.ownerDocument !== owner || ContextView.getPopupRevision(owner) !== revision) {
+					this.inlineImagePreview.clear();
+					return;
+				}
 				const preview = this.instantiation.createInstance(ImagePreviewPopup, { name, url, blob }, anchor, resources, undefined, () => {
 					if (this.inlineImagePreview.value === resources) this.inlineImagePreview.clear();
 				});

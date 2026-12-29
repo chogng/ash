@@ -284,7 +284,11 @@ suite('themes browser component', () => {
 		expect(await notification.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
 		expect(await contextView.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
 		expect(await hoverView.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
-		expect(await dropRow.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
+		const dropMarker = () => dropRow.evaluate(element => {
+			const style = getComputedStyle(element, '::before');
+			return { color: style.backgroundColor, height: style.height, content: style.content };
+		});
+		expect(await dropMarker()).toEqual({ color: expect.stringMatching(/^rgb\(/), height: '1px', content: '""' });
 		for (const [id, border] of [['ash-high-contrast-dark', 'rgb(255, 255, 255)'], ['ash-high-contrast-light', 'rgb(0, 0, 0)']] as const) {
 			await page.evaluate(id => window.selectColorTheme(id), id);
 			await expect(root).toHaveAttribute('data-color-theme', id);
@@ -303,7 +307,7 @@ suite('themes browser component', () => {
 				border: getComputedStyle(element).borderColor,
 				style: getComputedStyle(element).borderStyle,
 			}))).toEqual({ shadow: 'none', border, style: 'solid' });
-			expect(await dropRow.evaluate(element => getComputedStyle(element).boxShadow)).toContain(border);
+			expect(await dropMarker()).toEqual({ color: border, height: '1px', content: '""' });
 
 		}
 	});

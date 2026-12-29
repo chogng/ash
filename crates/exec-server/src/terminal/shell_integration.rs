@@ -527,6 +527,7 @@ const POWERSHELL: &str = r#"
 if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {
     $global:__AshNonce = '__ASH_SHELL_NONCE__'
     __ASH_ENVIRONMENT_MUTATIONS__
+    # The host writes Unicode directly even when the console code page is lossy.
     function global:__AshOscValue($value) {
         [regex]::Replace($value, '[\x00-\x20\\;]', {
             param($match) '\x{0:x2}' -f [int][char]$match.Value
@@ -539,13 +540,13 @@ if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {
     $global:__AshPrompt = $function:prompt
     $global:__AshCommandActive = $false
     if (Test-Path Function:PSConsoleHostReadLine) {
-      [Console]::Write("$([char]27)]633;P;HasRichCommandDetection=True$([char]7)")
+      $Host.UI.Write("$([char]27)]633;P;HasRichCommandDetection=True$([char]7)")
       function global:PSConsoleHostReadLine {
         $line = $global:__AshReadLine.Invoke()
         if (-not [string]::IsNullOrWhiteSpace($line)) {
             $global:__AshCommandActive = $true
             $command = __AshOscValue $line
-            [Console]::Write("$([char]27)]633;E;$command;$global:__AshNonce$([char]7)$([char]27)]633;C$([char]7)")
+            $Host.UI.Write("$([char]27)]633;E;$command;$global:__AshNonce$([char]7)$([char]27)]633;C$([char]7)")
         }
         $line
       }
@@ -554,9 +555,9 @@ if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {
         elseif ($env:POSH_SESSION_ID) { 'oh-my-posh' }
         elseif (Get-Module posh-git) { 'posh-git' }
         else { '' }
-    if ($framework) { [Console]::Write("$([char]27)]633;P;PromptType=$framework$([char]7)") }
+    if ($framework) { $Host.UI.Write("$([char]27)]633;P;PromptType=$framework$([char]7)") }
     function global:__AshEnvironment {
-        [Console]::Write("$([char]27)]633;EnvSingleStart;1;$global:__AshNonce$([char]7)")
+        $Host.UI.Write("$([char]27)]633;EnvSingleStart;1;$global:__AshNonce$([char]7)")
         $bytes = 0
         $count = 0
         foreach ($entry in Get-ChildItem Env:) {
@@ -567,12 +568,12 @@ if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {
             $bytes += $size
             $count++
             if ($size -gt 60000 -or $bytes -gt 262144 -or $count -gt 512) {
-                [Console]::Write("$([char]27)]633;EnvJson;unavailable$([char]7)")
+                $Host.UI.Write("$([char]27)]633;EnvJson;unavailable$([char]7)")
                 return
             }
-            [Console]::Write("$([char]27)]633;EnvSingleEntry;$key;$value;$global:__AshNonce$([char]7)")
+            $Host.UI.Write("$([char]27)]633;EnvSingleEntry;$key;$value;$global:__AshNonce$([char]7)")
         }
-        [Console]::Write("$([char]27)]633;EnvSingleEnd;$global:__AshNonce$([char]7)")
+        $Host.UI.Write("$([char]27)]633;EnvSingleEnd;$global:__AshNonce$([char]7)")
     }
     function global:prompt {
         $succeeded = $?
@@ -581,12 +582,12 @@ if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') {
             # PowerShell pipelines report success through $?, independently of
             # stale LASTEXITCODE values left by earlier external programs.
             $result = [int](-not $succeeded)
-            [Console]::Write("$([char]27)]633;D;$result$([char]7)")
+            $Host.UI.Write("$([char]27)]633;D;$result$([char]7)")
         }
-        [Console]::Write("$([char]27)]633;A$([char]7)")
+        $Host.UI.Write("$([char]27)]633;A$([char]7)")
         if ($pwd.Provider.Name -eq 'FileSystem') {
             $directory = __AshOscValue $pwd.ProviderPath
-            [Console]::Write("$([char]27)]633;P;Cwd=$directory;$global:__AshNonce$([char]7)")
+            $Host.UI.Write("$([char]27)]633;P;Cwd=$directory;$global:__AshNonce$([char]7)")
         }
         # Preserve $? for prompts that render the last command's status.
         if (-not $succeeded) { Write-Error 'command failed' -ErrorAction Ignore }

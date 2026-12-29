@@ -117,6 +117,31 @@ mod loop_decision_tests;
 #[path = "tool_batch_tests.rs"]
 mod tool_batch_tests;
 
+/// Observes progress without parking the host runtime that drives the tested tasks.
+#[derive(Default)]
+struct AsyncCounter(tokio::sync::watch::Sender<usize>);
+
+impl AsyncCounter {
+    fn increment(&self) {
+        self.0.send_modify(|count| *count += 1);
+    }
+
+    fn value(&self) -> usize {
+        *self.0.borrow()
+    }
+
+    async fn wait_for(&self, target: usize) {
+        let mut counts = self.0.subscribe();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            counts.wait_for(|count| *count >= target),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("expected {target} events, saw {}", self.value()))
+        .expect("counter is still alive");
+    }
+}
+
 fn observe_milestones(
     threads: &ThreadController,
     text: impl Fn(AssistantTextCandidate<'_>) -> bool + Send + Sync + 'static,
@@ -1014,7 +1039,7 @@ async fn steering_during_a_model_call_discards_its_stale_completion_and_replans(
         .with_thread_updates(updates.clone());
 
     executor.start(&thread_id, &turn_id).await.unwrap();
-    activity.wait_released(1);
+    activity.wait_released(1).await;
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert!(!request_contains(&requests[0], "steer toward tests"));
@@ -2114,7 +2139,7 @@ async fn failed_turn_records_one_terminal_path_without_a_text_milestone() {
         .start(&thread_id, &turn_id)
         .await
         .unwrap();
-    activity.wait_released(1);
+    activity.wait_released(1).await;
     let path = terminal_path(&profiles, &turn_id, TurnExecutionTerminalState::Failed);
     assert_eq!(path.durations.sampling_requests, 2);
     assert_eq!(path.durations.sampling_retries, 1);
@@ -2345,7 +2370,7 @@ async fn failed_recovery_dispatch_is_durable_and_does_not_retry_on_the_next_rest
     )
     .await;
     assert_eq!(model.requests().len(), 1);
-    activity.wait_released(1);
+    activity.wait_released(1).await;
     assert!(
         milestones.try_recv().is_err(),
         "no start time survives recovery"
@@ -3140,7 +3165,7 @@ async fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() 
         TurnStatus::Completed,
     )
     .await;
-    activity.wait_released(1);
+    activity.wait_released(1).await;
     activity.assert_active(1);
 
     threads
@@ -3163,7 +3188,7 @@ async fn per_thread_mailboxes_run_independently_and_interrupt_the_active_turn() 
     .await;
 
     wait_for_flag(&model.slow_was_cancelled, "slow model was not cancelled");
-    activity.wait_released(2);
+    activity.wait_released(2).await;
     activity.assert_active(0);
     assert!(model.late_delta_rejected.load(Ordering::Relaxed));
     let event = milestones.try_recv().unwrap();
@@ -5288,7 +5313,7 @@ async fn wait_for_turn_status(
             return;
         }
         assert!(Instant::now() < deadline, "Turn did not reach {expected:?}");
-        thread::sleep(Duration::from_millis(1));
+        tokio::time::sleep(Duration::from_millis(1)).await;
     }
 }
 

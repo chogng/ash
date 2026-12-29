@@ -24,7 +24,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { GitHubIssueState, IGitHubService, type GitHubRepository } from '../../../../../platform/github/common/githubService.js';
-import { parseGitHubLinkPath } from '../../../../../platform/github/common/githubUrls.js';
+import { getGitHubRepositoryFromRemoteUrl, parseGitHubLinkPath } from '../../../../../platform/github/common/githubUrls.js';
 import { filterQuickPickItems } from '../../../../../platform/quickinput/browser/quickInputList.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { showToolsPicker } from './chatToolPicker.js';
@@ -35,7 +35,6 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { convertBufferToScreenshotVariable } from '../attachments/chatScreenshotContext.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { readLocalRepositories } from '../../../../services/github/common/localRepository.js';
-import { getGitHubRepositoryFromRemoteUrl } from '../../../git/common/utils.js';
 import { createChatReferenceVariableEntry } from '../../common/attachments/chatVariableEntries.js';
 
 /** Registers stateless sources once; each invocation borrows its composer's state. */

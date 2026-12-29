@@ -91,6 +91,14 @@ export class SessionsAgentSessionService extends Disposable implements IAgentSes
 			return projectResult(result, scope);
 		});
 	}
+	archiveThread(params: SessionOperationInput<'archiveThread'>): Promise<SessionResult> {
+		return this.run(params.sessionId, async scope => {
+			const result = await scope.services.host.session.archiveThread({
+				...params, sessionId: scope.backendIdentity(params.sessionId), threadId: scope.backendIdentity(params.threadId),
+			});
+			return projectResult(result, scope);
+		});
+	}
 	allowHighMemory(params: SessionOperationInput<'allowHighMemory'>): Promise<SessionResult> {
 		return this.run(params.sessionId, async scope => {
 			const sessions = scope.services.host.session;

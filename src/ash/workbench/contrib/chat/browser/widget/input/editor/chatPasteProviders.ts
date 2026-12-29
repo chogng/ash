@@ -96,12 +96,15 @@ class PasteHtmlProvider implements DocumentPasteEditProvider {
 		context: DocumentPasteContext, token: CancellationToken): Promise<DocumentPasteEditsSession | undefined> {
 		const lifecycle = this.currentLifecycle();
 		if (model !== this.input.getModel?.() || lifecycle.aborted || token.isCancellationRequested || context.triggerKind !== DocumentPasteTriggerKind.Automatic
-			|| transfer.has(CHAT_ATTACHMENT_MIME_TYPE) || transfer.has(copiedEditorMime) || transfer.has('vscode-editor-data')
+			|| transfer.has(CHAT_ATTACHMENT_MIME_TYPE)
 			|| [...transfer].some(([, item]) => !!item.asFile())) { return undefined; }
-		// Editors already supply literal source text; their HTML only adds syntax highlighting.
 		const html = await transfer.get(Mimes.html)?.asString();
-		if (!html || token.isCancellationRequested || lifecycle.aborted || this.currentLifecycle() !== lifecycle || model !== this.input.getModel?.()
-			|| !/<(?:a|strong|b|em|i|h[1-6]|code|pre|ul|ol|li|blockquote|del|s|strike|img|hr|table)\b/i.test(html)) { return undefined; }
+		if (!html || !/<(?:a|strong|b|em|i|h[1-6]|code|pre|ul|ol|li|blockquote|del|s|strike|img|hr|table)\b/i.test(html)) return undefined;
+		// Private clipboard formats can disappear or outlive a provider's replacement HTML.
+		// Prefer literal source only for the editor's own syntax-highlighted representation.
+		if (/<pre(?=\s)[^<>]*?\sdata-(?:ash|vscode)-editor-copy\s*=\s*(?:"true"|'true'|true)(?=[\s>])/i.test(html)
+			&& await transfer.get(Mimes.text)?.asString()) return undefined;
+		if (token.isCancellationRequested || lifecycle.aborted || this.currentLifecycle() !== lifecycle || model !== this.input.getModel?.()) return undefined;
 		const markdown = convertHtmlToMarkdown(html);
 		if (!markdown) { return undefined; }
 		return {

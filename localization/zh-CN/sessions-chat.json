@@ -84,6 +84,8 @@
     "sessions.requestVersions.pick": "选择要与原始版本比较的版本",
     "sessions.requestVersions.identical": "两个版本的文件结果相同。",
     "sessions.nestedChat.action": "在当前会话中新建并行任务",
+    "sessions.clearChat": "归档当前聊天并开始新聊天",
+    "sessions.archiveChat.unsupported": "此提供方不支持单独归档聊天。",
     "sessions.nestedChat.title": "新并行任务",
     "sessions.nestedChat.notice": "并行任务会沿用当前会话的 Agent、代码和历史记录。",
     "sessions.nestedChat.sourceUnavailable": "源会话不可用。",

@@ -6,6 +6,7 @@ import { getAcceptedChatRequest, isTaskSlashCommand } from '../common/chatServic
 import type { AgentInteractionOffer, AgentInput, CommandInterpretation, ThreadRead, ThreadSnapshotHistory } from '../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../nls.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
+import { structuralEquals } from '../../../../base/common/equals.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -115,6 +116,9 @@ export class ChatService extends Disposable implements IChatService {
 		const subscription = this.threadSubscriptions.get(JSON.stringify([offer.sessionId, offer.threadId]));
 		if (this.isDisposed || !subscription || subscription.owners.size === 0 || subscription.generation !== offer.connectionGeneration || offer.connectionGeneration !== this.appServerApi.connectionGeneration) return;
 		if (offer.interaction.deadline && offer.interaction.deadline.expiresAtUnixMs <= Date.now()) return;
+		// Opening a Thread can replay its Session's pending request. A response in flight
+		// holds the original offer by identity. Changed terms must still replace it.
+		if (subscription.offer && structuralEquals(subscription.offer, offer)) return;
 		clearTimeout(subscription.offerExpiry);
 		subscription.offer = offer;
 		this.scheduleInteractionExpiry(subscription);

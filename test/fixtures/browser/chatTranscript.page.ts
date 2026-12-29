@@ -411,8 +411,12 @@ const accessibleView = resources.add(services.createInstance(AccessibleViewServi
 services.registerInstance(IAccessibleViewService, accessibleView);
 let imageReads = 0;
 const openedAppLinks: { uri: string; options: unknown; }[] = [];
+const pendingMoves: Parameters<IChatService['movePendingRequest']>[] = [];
 services.registerInstance(IChatService, {
-	movePendingRequest: async () => { throw new Error('Unexpected queue reorder'); },
+	movePendingRequest: async (target, direction) => {
+		pendingMoves.push([target, direction]);
+		return { ...target, revision: target.expectedRevision + 1, status: 'pending', execution: 'agent', text: target.commandId, contextCount: 0 };
+	},
 } satisfies Pick<IChatService, 'movePendingRequest'> as unknown as IChatService);
 const appServices = resources.add(services.createChild());
 if (new URLSearchParams(location.search).has('sentImageViewer')) {
@@ -801,6 +805,7 @@ declare global {
 			setAutoExpandToolFailures(value: boolean): Promise<void>;
 			setTypography(values: Readonly<Record<string, string | number | undefined>>): Promise<void>;
 			setPromptTimeline(value: 'off' | 'gutter' | 'ruler'): Promise<void>;
+			readonly pendingMoves: typeof pendingMoves;
 			setTheme(value: 'dark' | 'light' | 'hc' | 'hcLight'): void;
 			showHistoryFailure(): void;
 			showHistoryPagination(fail?: boolean): void;
@@ -1032,6 +1037,7 @@ window.ashChatTranscriptIntegration = {
 		for (const [key, value] of Object.entries(values)) await services.get(IConfigurationService).updateValue(key, value);
 	},
 	setPromptTimeline: value => services.get(IConfigurationService).updateValue('sessions.chatTimeline.display', value),
+	pendingMoves,
 	setTheme: value => {
 		const palette = value === 'dark' ? darkColorTheme : value === 'light' ? lightColorTheme : value === 'hcLight' ? highContrastLightColorTheme : highContrastDarkColorTheme;
 		theme.setColorTheme(palette);

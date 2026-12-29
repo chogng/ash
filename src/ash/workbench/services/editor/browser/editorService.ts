@@ -6,6 +6,7 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
+import type { IEditorPartsService } from '../../../browser/parts/editor/editorParts.js';
 import type { EditorOpenOptions, EditorOpenTarget, IEditorService, ISaveAllEditorsOptions, ISaveEditorsOptions, ISaveEditorsResult } from '../common/editorService.js';
 import { findGroup } from '../common/editorGroupFinder.js';
 import type { EditorPartChangeEvent, EditorPartState } from '../common/editorState.js';
@@ -24,7 +25,7 @@ export class EditorService extends Disposable implements IEditorService {
 	readonly onDidVisibleEditorsChange = this.visibleEditorsChangeEmitter.event;
 
 	constructor(
-		private readonly editorPart: IEditorPart,
+		private readonly editorPart: IEditorPart & Partial<Pick<IEditorPartsService, 'parts' | 'activeWindowId'>>,
 		private readonly startupRestoration?: Promise<void>,
 		private readonly prepareUserOpen?: (input: IResourceEditorInput, options: EditorOpenOptions) => string | Promise<void> | undefined,
 		private readonly openStartupEditor?: (input: IResourceEditorInput, options: EditorOpenOptions, target?: EditorOpenTarget) => Promise<boolean>,
@@ -53,15 +54,20 @@ export class EditorService extends Disposable implements IEditorService {
 		return this.editorPart.activePane;
 	}
 
+	private get visibleModalParts(): readonly IEditorPart[] {
+		const parts = this.editorPart.parts ?? [this.editorPart];
+		return parts.filter(part => part.isModalEditorVisible);
+	}
+
 	get visibleEditors(): readonly IResourceEditorInput[] {
 		const editors = this.editorPart.groups.flatMap(group => this.editorPart.isGroupVisible(group.id) && group.activeInput ? [group.activeInput] : []);
-		if (this.editorPart.isModalEditorVisible && this.editorPart.activeInput) editors.unshift(this.editorPart.activeInput);
+		for (const part of this.visibleModalParts) if (part.activeInput) editors.unshift(part.activeInput);
 		return Object.freeze(editors);
 	}
 
 	get visibleEditorPanes(): readonly IEditorPane[] {
 		const panes = this.editorPart.groups.flatMap(group => this.editorPart.isGroupVisible(group.id) && group.activePane ? [group.activePane] : []);
-		if (this.editorPart.isModalEditorVisible && this.editorPart.activePane) panes.unshift(this.editorPart.activePane);
+		for (const part of this.visibleModalParts) if (part.activePane) panes.unshift(part.activePane);
 		return panes;
 	}
 
@@ -76,6 +82,9 @@ export class EditorService extends Disposable implements IEditorService {
 		this.pendingOpens++;
 		try {
 			if (options?.source === EditorOpenSource.USER && this.startupRestoration) {
+				if (target === 'modalGroup' && options.modal?.windowId === undefined && this.editorPart.activeWindowId !== undefined) {
+					options = { ...options, modal: { ...options.modal, windowId: this.editorPart.activeWindowId } };
+				}
 				if (await this.openStartupEditor?.(input, options, target)) {
 					if (!this.isDisposed && options.preserveFocus !== true) this.editorPart.focus();
 					return;
@@ -90,7 +99,8 @@ export class EditorService extends Disposable implements IEditorService {
 				}
 			}
 			const group = findGroup(this.editorPart, input, target);
-			await this.editorPart.openEditor(input, options, group);
+			const pane = await this.editorPart.openEditor(input, options, group);
+			if (target === 'modalGroup' && this.editorPart.activePane !== pane) return;
 		} catch (error) {
 			// Resource navigation can be replaced or closed while its pane loads.
 			// The part retains its rejection contract; UI callers need no error or focus change.
@@ -148,7 +158,7 @@ export class EditorService extends Disposable implements IEditorService {
 	}
 
 	private getActiveEditorSignature(): string {
-		if (this.editorPart.isModalEditorVisible) return `modal:${editorInputSignature(this.editorPart.activeInput)}`;
+		if (this.editorPart.isModalEditorVisible) return `modal:${this.editorPart.activeGroup.id}:${editorInputSignature(this.editorPart.activeInput)}`;
 		const active = this.editorPart.activeGroup.activeEditor;
 		return active ? `${active.instanceId}:${active.paneId}` : '';
 	}
@@ -159,7 +169,7 @@ export class EditorService extends Disposable implements IEditorService {
 			const active = group.activeEditor;
 			return active ? [`${active.instanceId}:${active.paneId}`] : [];
 		});
-		if (this.editorPart.isModalEditorVisible) visible.unshift(`modal:${editorInputSignature(this.editorPart.activeInput)}`);
+		for (const part of this.visibleModalParts) visible.unshift(`modal:${part.activeGroup.id}:${editorInputSignature(part.activeInput)}`);
 		return visible.join('\0');
 	}
 }

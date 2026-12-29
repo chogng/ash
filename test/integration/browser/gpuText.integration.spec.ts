@@ -348,17 +348,15 @@ async function clearedGpuEditorState(page: Page): Promise<ClearedGpuEditorState>
 async function gpuFrameLayeringState(page: Page): Promise<GpuFrameLayeringState> {
 	return page.evaluate(() => {
 		const passes = window.ashGpuTextIntegration.readGpuFrameTrace();
-		const hasFrame = passes.length >= 2 && passes.length % 2 === 0;
-		let everyFrameIsLayered = hasFrame;
-		for (let index = 0; everyFrameIsLayered && index < passes.length; index += 2) {
-			const rectanglePass = passes[index]!;
-			const textPass = passes[index + 1]!;
-			everyFrameIsLayered = rectanglePass.label === 'Ash rectangle pass'
-				&& rectanglePass.loadOp === 'clear'
-				&& textPass.label === 'Stanza ViewLinesGpu pass'
-				&& textPass.loadOp === 'load'
-				&& textPass.submissionId === rectanglePass.submissionId + 1;
-		}
+		const text = 'Ash ViewLinesGpu pipeline';
+		const hasFrame = passes.length > 0 && (!window.ashGpuTextIntegration.getValue() || passes.some(pass => pass.pipelines.includes(text)));
+		// Shapes and glyphs share a single clear, render pass and submission. An
+		// empty document can clear the frame without drawing either layer.
+		const everyFrameIsLayered = passes.every(({ loadOp, pipelines, submissionId }, index) =>
+			loadOp === 'clear' && submissionId !== passes[index - 1]?.submissionId &&
+			(pipelines.length === 0 ||
+				(pipelines.length === 1 && (pipelines[0] === 'Ash rectangle pipeline' || pipelines[0] === text)) ||
+				(pipelines.length === 2 && pipelines[0] === 'Ash rectangle pipeline' && pipelines[1] === text)));
 		return {
 			hasFrame,
 			everyFrameIsLayered,

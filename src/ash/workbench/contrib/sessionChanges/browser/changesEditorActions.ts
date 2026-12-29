@@ -39,15 +39,17 @@ class OpenChangedFileAction extends Action2 {
 		if (!(resource instanceof URI)) { return; }
 		const pane = accessor.get(IEditorPart).activePane;
 		if (!(pane instanceof SessionChangesEditor)) { return; }
+		const sessions = accessor.get(ISessionsManagementService);
+		const editors = accessor.get(IEditorService);
 		const change = await pane.getFileChange(resource);
 		if (!change) { return; }
 		const owner = 'summary' in change ? change.summary : change;
-		const session = getSessionById(accessor.get(ISessionsManagementService), owner.sessionId);
+		const session = getSessionById(sessions, owner.sessionId);
 		const workspace = session?.getChat(owner.threadId)?.workspace.get() ?? session?.workspace.get();
 		if (!workspace) { return; }
 		const root = sessionWorkspaceUri(workspace);
 		const fileResource = root.with({ path: `${root.path.replace(/\/$/u, '')}/${change.file.path}` });
-		await accessor.get(IEditorService).openEditor({ resource: fileResource }, { pinned: true });
+		await editors.openEditor({ resource: fileResource }, { pinned: true });
 	}
 }
 
@@ -124,10 +126,11 @@ class PreviewChangesetFileAction extends Action2 {
 		if (!(resource instanceof URI)) { return; }
 		const pane = accessor.get(IEditorPart).activePane;
 		if (!(pane instanceof SessionChangesEditor)) { return; }
+		const changes = accessor.get(ISessionChangesService);
 		const change = await pane.getFileChange(resource);
 		if (!change || !('summary' in change)) { return; }
 		const sessionResource = URI.from({ scheme: 'ash-session', path: `/${change.summary.sessionId}`, query: new URLSearchParams({ thread: change.summary.threadId }).toString() });
-		const changeset = await accessor.get(ISessionChangesService).resolveChangeset(sessionResource, change.summary.changeSetId);
+		const changeset = await changes.resolveChangeset(sessionResource, change.summary.changeSetId);
 		const operation = changeset.operations.get().find(operation => operation.id === 'preview');
 		if (operation && operation.status !== SessionChangesetOperationStatus.Disabled && operation.status !== SessionChangesetOperationStatus.Running) {
 			await changeset.invokeOperation(operation.id, { kind: 'resource', resource: change.uri });

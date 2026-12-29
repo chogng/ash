@@ -496,6 +496,12 @@ pub trait AgentRuntime {
         command_id: &CommandId,
         reason: ThreadArchiveReason,
     ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send;
+    fn archive_thread(
+        &self,
+        session_id: &SessionId,
+        thread_id: &ThreadId,
+        command_id: &CommandId,
+    ) -> impl std::future::Future<Output = Result<(), CoreError>> + Send;
     fn restore_session(
         &self,
         session_id: &SessionId,

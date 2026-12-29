@@ -16,7 +16,7 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { libraryAssetEditorId as assetEditorId, registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
-import { libraryActivityContext, showLibraryCommand } from '../../library/common/library.js';
+import { libraryEditorEntry } from '../../library/browser/library.js';
 import { renderAssetForm } from './assetForm.js';
 import { AssetImagePreview } from './assetImagePreview.js';
 import { IAssetLibraryService, type SavedAsset } from './assetLibraryService.js';
@@ -52,8 +52,7 @@ class AssetInput implements IResourceEditorInput {
 
 function assetEntry(asset: SavedAsset, imageIds: readonly string[]): IAgentWindowEntry {
 	return {
-		id: 'library.asset.' + asset.id, agentWindowMode: 'chat', activityContext: libraryActivityContext,
-		content: 'editor', editorTool: 'artifacts', focus: 'editor', restoreCommand: showLibraryCommand,
+		...libraryEditorEntry, id: 'library.asset.' + asset.id, editorTool: 'artifacts',
 		editorInput: new AssetInput(asset, imageIds),
 	};
 }

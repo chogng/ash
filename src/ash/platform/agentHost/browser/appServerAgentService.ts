@@ -90,6 +90,7 @@ export function createDisconnectedAgentSessionService(unavailable: UnavailableOp
 		subscribe: () => unavailable('session.subscribe'),
 		unsubscribe: () => unavailable('session.unsubscribe'),
 		createThread: () => unavailable('session.createThread'),
+		archiveThread: () => unavailable('session.archiveThread'),
 		archive: () => unavailable('session.archive'),
 		rename: () => unavailable('session.rename'),
 		delete: () => unavailable('session.delete'),
@@ -390,6 +391,13 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 					if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 					return { session: toAgentSession(result.session, remoteHost), threadId: result.threadId };
 				}),
+		archiveThread: async params => {
+			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'archiveThread', threadId: params.threadId })));
+			if (result.session.sessionId !== params.sessionId || !result.session.threads.some(thread => thread.threadId === params.threadId && thread.status === 'archived')) {
+				throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
+			}
+			return toSessionResult(result, remoteHost);
+		},
 		allowHighMemory: async params => {
 			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'allowHighMemory', threadId: params.threadId, stoppedAtUnixMs: params.stoppedAtUnixMs })));
 			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));

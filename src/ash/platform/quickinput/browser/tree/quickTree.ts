@@ -30,6 +30,7 @@ export class QuickTree<T extends IQuickTreeItem> extends QuickInput implements I
 	private ariaLabelValue: string | undefined;
 	private placeholderValue: string | undefined;
 	private readonly empty: HTMLDivElement;
+	private readonly chrome: readonly HTMLElement[];
 	private readonly accepted = this._register(new Emitter<void>());
 	private readonly applyButton: Button;
 	readonly onDidAccept = this.accepted.event;
@@ -93,6 +94,9 @@ export class QuickTree<T extends IQuickTreeItem> extends QuickInput implements I
 			onClick: () => this.accept(),
 		}));
 		this.element.append(this.empty, this.message, footer);
+		// Only in-flow controls reserve space. Counting the resize sashes would feed the
+		// previous picker height back into the next virtual tree layout.
+		this.chrome = [this.header, this.input.element, this.descriptionElement, this.progress, header, this.empty, this.message, footer];
 		this.onDidChangeValue = this.input.onDidChange;
 		this.onDidChangeActive = this.controller.onDidChangeActive as IQuickTree<T>['onDidChangeActive'];
 		this.onDidChangeCheckedLeafItems = this.controller.onDidChangeCheckedLeafItems as IQuickTree<T>['onDidChangeCheckedLeafItems'];
@@ -207,9 +211,7 @@ export class QuickTree<T extends IQuickTreeItem> extends QuickInput implements I
 	protected override layoutContents(availableHeight?: number): void {
 		if (!this.visible) return;
 		const room = this.host.getBoundingClientRect().bottom - this.element.getBoundingClientRect().top;
-		const chrome = [...this.element.children]
-			.filter(child => child !== this.controller.tree.domNode)
-			.reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
+		const chrome = this.chrome.reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
 		this.controller.layout(Math.max(0, Math.min(360, (availableHeight ?? room - 16) - chrome)));
 	}
 	private updateState(): void {

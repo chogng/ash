@@ -6231,6 +6231,166 @@ test('slow directory identity cannot replace a newer editor or ordinary content'
 	}
 });
 
+function createModalWindowFixture(resources: DisposableStore) {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
+	const services = resources.add(createTestEditorServices(undefined, undefined, dom.window.document));
+	const registry = resources.add(new EditorPaneRegistry());
+	const root = dom.window.document.body;
+	const main = resources.add(createEditorPart(root, { registry }, services));
+	const windows = resources.add(new TestAuxiliaryWindowService());
+	const accessibility = resources.add(new AccessibilityService({ root, contextKeyService: services.get(IContextKeyService), configurationService: services.get(IConfigurationService) }));
+	const parts = resources.add(createEditorParts(main, windows, container => createAuxiliaryPart(container, registry), accessibility, services.get(IStorageService)));
+	resources.add(toDisposable(() => dom.window.close()));
+	return { services, registry, main, windows, parts };
+}
+
+test('closing the active window modal leaves a matching tab and another window modal intact', async () => {
+	using resources = new DisposableStore();
+	const { services, registry, main, parts } = createModalWindowFixture(resources);
+	using registration = registry.registerEditorPane(descriptor('test.preview', '.ts', () => new TestEditorPane('test.preview')));
+	using editors = new EditorService(parts);
+	using commands = new CommandService(services);
+	services.registerInstance(IEditorPart, parts);
+	services.registerInstance(IEditorGroupsService, parts);
+	const tab = input('/project/shared.ts');
+	const mainModal = input('/project/main.ts');
+	const preview = input('/project/shared.ts');
+	await parts.openEditor(tab);
+	await parts.openEditor(mainModal, {}, 'modalGroup');
+	const auxiliary = await parts.createAuxiliaryEditorPart();
+	const pane = await parts.openEditor(preview, {}, 'modalGroup');
+	assert.equal(auxiliary.activePane, pane);
+	await commands.executeCommand('workbench.action.closeActiveEditor');
+	assert.equal(auxiliary.isModalEditorVisible, false);
+	assert.deepEqual(main.activeGroup.inputs, [tab]);
+	assert.deepEqual(main.modalEditors, [mainModal]);
+	assert.ok(editors.visibleEditors.includes(mainModal));
+	assert.ok(editors.visibleEditorPanes.includes(main.activePane!));
+});
+
+test('an auxiliary window honors a pending modal veto before returning any editors', async () => {
+	using resources = new DisposableStore();
+	const { registry, main, parts } = createModalWindowFixture(resources);
+	const gate = new DeferredPromise<boolean>();
+	let confirmations = 0;
+	using previews = registry.registerEditorPane(descriptor('test.preview', '.preview', () => Object.assign(new TestEditorPane('test.preview'), {
+		confirmClose: () => ++confirmations === 1 ? gate.p : true,
+	})));
+	using files = registry.registerEditorPane(descriptor('test.file', '.ts', () => new TestEditorPane('test.file')));
+	const auxiliary = await parts.createAuxiliaryEditorPart();
+	let allowMove = false;
+	const file = { ...input('/project/one.ts'), canMove: () => allowMove ? true as const : 'Cannot move' };
+	await auxiliary.openEditor(file);
+	const modal = await parts.openEditor(input('/project/draft.preview'), {}, 'modalGroup') as TestEditorPane;
+	assert.equal(await parts.closeAuxiliaryEditorPart(auxiliary), false);
+	assert.equal(confirmations, 0);
+	assert.equal(auxiliary.activePane, modal);
+	allowMove = true;
+	const closing = parts.closeAuxiliaryEditorPart(auxiliary);
+	assert.equal(parts.closeAuxiliaryEditorPart(auxiliary), closing);
+	const escape = auxiliary.closeEditor(auxiliary.activeInput!);
+	await gate.complete(false);
+	assert.equal(await closing, false);
+	assert.equal(await escape, false);
+	assert.equal(confirmations, 1);
+	assert.equal(auxiliary.activePane, modal);
+	assert.equal(modal.disposed, false);
+	assert.deepEqual(auxiliary.activeGroup.inputs, [file]);
+	assert.equal(parts.activePart, auxiliary);
+	assert.equal(await parts.closeAuxiliaryEditorPart(auxiliary), true);
+	assert.equal(confirmations, 2);
+	assert.equal(modal.disposed, true);
+	assert.deepEqual(parts.parts, [main]);
+});
+
+test('closing a window retires a pending modal factory without creating an error page', async () => {
+	using resources = new DisposableStore();
+	const { registry, parts, main } = createModalWindowFixture(resources);
+	const started = new DeferredPromise<void>();
+	const factory = new DeferredPromise<TestEditorPane>();
+	using registration = registry.registerEditorPane(descriptor('test.preview', '.ts', () => {
+		void started.complete();
+		return factory.p;
+	}));
+	const auxiliary = await parts.createAuxiliaryEditorPart();
+	const windowId = parts.activeWindowId;
+	const preview = input('/project/pending.ts');
+	const opening = assert.rejects(parts.openEditor(preview, {}, 'modalGroup'), EditorOpenSupersededError);
+	await started.p;
+	assert.equal(await parts.closeAuxiliaryEditorPart(auxiliary), true);
+	const late = new TestEditorPane('test.preview');
+	await factory.complete(late);
+	await opening;
+	assert.equal(late.disposed, true);
+	await assert.rejects(parts.openEditor(preview, { modal: { windowId } }, 'modalGroup'), EditorOpenSupersededError);
+	assert.equal(main.isModalEditorVisible, false);
+});
+
+test('a singleton modal stays with its owner while ordinary previews remain window-local', async () => {
+	using resources = new DisposableStore();
+	const { registry, parts, main } = createModalWindowFixture(resources);
+	using registration = registry.registerEditorPane(descriptor('test.settings', '.ts', () => new TestEditorPane('test.settings')));
+	let focused = 0;
+	main.domNode.ownerDocument.defaultView!.focus = () => { focused++; };
+	const settings = { ...input('/project/settings.ts'), capabilities: EditorInputCapabilities.Singleton };
+	const original = await parts.openEditor(settings, { modal: { retainOnOpen: true } }, 'modalGroup');
+	const auxiliary = await parts.createAuxiliaryEditorPart();
+	const preview = input('/project/preview.ts');
+	await parts.openEditor(preview, {}, 'modalGroup');
+	assert.equal(await parts.openEditor({ ...settings }, {}, 'modalGroup'), original);
+	assert.equal(parts.activePart, main);
+	assert.equal(focused, 1);
+	assert.equal(auxiliary.activeInput, preview);
+	assert.equal(main.modalEditors.length, 1);
+});
+
+test('a window with multiple parts confirms its modal before opening an explicitly targeted group', async () => {
+	using resources = new DisposableStore();
+	const { registry, parts, main } = createModalWindowFixture(resources);
+	using files = registry.registerEditorPane(descriptor('test.file', '.ts', () => new TestEditorPane('test.file')));
+	let allowClose = false;
+	using previews = registry.registerEditorPane(descriptor('test.preview', '.preview', () =>
+		Object.assign(new TestEditorPane('test.preview'), { confirmClose: () => allowClose })));
+	const chat = resources.add(main.createEditorPart(main.domNode.ownerDocument.body, { registry }));
+	using attached = parts.registerWindowEditorPart(chat, () => chat);
+	const preview = input('/project/one.preview');
+	await chat.openEditor(preview, {}, 'modalGroup');
+	const file = input('/project/two.ts');
+	const target = { groupId: main.activeGroup.id };
+	await assert.rejects(parts.openEditor(file, {}, target), EditorOpenSupersededError);
+	assert.equal(chat.activeInput, preview);
+	assert.deepEqual(main.activeGroup.inputs, []);
+	allowClose = true;
+	await parts.openEditor(file, {}, target);
+	assert.equal(chat.isModalEditorVisible, false);
+	assert.deepEqual(main.activeGroup.inputs, [file]);
+});
+
+test('a modal request waiting for startup stays in its window and leaves the foreground editor focused', async () => {
+	using resources = new DisposableStore();
+	const { registry, main, parts } = createModalWindowFixture(resources);
+	using registration = registry.registerEditorPane(descriptor('test.preview', '.ts', () => new TestEditorPane('test.preview')));
+	const startup = new DeferredPromise<void>();
+	using editors = new EditorService(parts, startup.p);
+	const foreground = await main.openEditor(input('/project/main.ts')) as TestEditorPane;
+	const auxiliary = await parts.createAuxiliaryEditorPart();
+	const preview = input('/project/preview.ts');
+	const pending = editors.openEditor(preview, { source: EditorOpenSource.USER }, 'modalGroup');
+	parts.activateGroup(main.activeGroup.id);
+	const focusCount = foreground.focusCount;
+	await startup.complete();
+	await pending;
+	assert.equal(parts.activePart, main);
+	assert.equal(foreground.focusCount, focusCount);
+	assert.deepEqual(auxiliary.modalEditors, [preview]);
+	assert.equal(main.isModalEditorVisible, false);
+	await editors.openEditor(input('/project/other.ts'), {}, { groupId: main.activeGroup.id });
+	assert.equal(auxiliary.activeInput, preview);
+	await editors.openEditor(input('/project/next.ts'), { preserveFocus: true }, { groupId: auxiliary.activeGroup.id });
+	assert.equal(auxiliary.isModalEditorVisible, false);
+});
+
 test('EditorParts moves an editor to an auxiliary window without changing its instance identity', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' });
 	const registry = new EditorPaneRegistry();
@@ -6890,6 +7050,24 @@ test('BrowserAuxiliaryWindowService opens, registers, mirrors styles, and releas
 	nextPopup = reopenedPopup;
 	const otherFeature = await service.open({ title: 'Voice', width: 400, height: 480 });
 	assert.match(openFeatures, /width=400,height=480$/);
+	const prepared: string[] = [];
+	const approval = new DeferredPromise<boolean>();
+	let allow = false;
+	otherFeature.onBeforeUnload(event => {
+		event.join(async () => { prepared.push('modal'); return allow || approval.p; });
+		event.join(async () => { prepared.push('owner'); return false; });
+		event.join(async () => { prepared.push('cleanup'); return true; });
+	});
+	const tryClose = () => reopenedPopup.window.dispatchEvent(new reopenedPopup.window.Event('beforeunload', { cancelable: true }));
+	assert.equal(tryClose(), false);
+	assert.equal(tryClose(), false);
+	await approval.complete(false);
+	await nextTask();
+	assert.deepEqual(prepared, ['modal']);
+	allow = true;
+	assert.equal(tryClose(), false);
+	await nextTask();
+	assert.deepEqual(prepared, ['modal', 'modal', 'owner']);
 	otherFeature.dispose();
 	nextPopup = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost' });
 	const reopened = await service.open({ stateKey });
@@ -7282,6 +7460,7 @@ class TestAuxiliaryWindow extends Disposable implements IAuxiliaryWindow {
 
 	constructor() {
 		super();
+		this.dom.window.HTMLElement.prototype.scrollTo = () => undefined;
 		this._register(
 			toDisposable(() => {
 				this.closeEmitter.fire();

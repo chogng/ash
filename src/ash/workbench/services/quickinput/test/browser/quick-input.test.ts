@@ -1121,11 +1121,12 @@ suite('Quick Input shared foundations', () => {
 		assert.throws(() => service.createQuickTree(), /contextMenuService/);
 		services.registerInstance(IContextMenuService, contextMenus);
 		const key = 'workbench.quickInput.viewState';
-		for (const value of ['broken json', 'null', '[]', '{"top":0.2}', '{"top":-1,"left":0.5}', '{"top":0.2,"left":2}', '{"top":"0.2","left":0.5}']) {
+		for (const value of ['broken json', 'null', '[]', '{"top":0.2}', '{"top":-1,"left":0.5}', '{"top":0.2,"left":2}', '{"top":"0.2","left":0.5}', '{"width":-1}', '{"width":"600"}', '{"width":450.5}']) {
 			storage.store(key, value, StorageScope.APPLICATION, StorageTarget.MACHINE);
 			using picker = service.createQuickPick();
 			picker.show();
 			assert.equal(dom.window.document.querySelector<HTMLElement>('.ash-quick-pick')!.style.transform, '');
+			assert.equal(dom.window.document.querySelector<HTMLElement>('.ash-quick-pick')!.style.width, '');
 			picker.hide();
 		}
 		storage.store('unrelated', 'preserved', StorageScope.APPLICATION, StorageTarget.MACHINE);
@@ -1133,6 +1134,11 @@ suite('Quick Input shared foundations', () => {
 		assert.deepEqual(JSON.parse(storage.get(key, StorageScope.APPLICATION)!), { top: 0.25, left: 0.5 });
 		service.setAlignment('top');
 		assert.equal(storage.get(key, StorageScope.APPLICATION), undefined);
+		storage.store(key, '{"width":510,"top":-1,"left":0.5}', StorageScope.APPLICATION, StorageTarget.MACHINE);
+		service.setAlignment('center');
+		assert.deepEqual(JSON.parse(storage.get(key, StorageScope.APPLICATION)!), { top: 0.25, left: 0.5, width: 510 });
+		service.setAlignment('top');
+		assert.deepEqual(JSON.parse(storage.get(key, StorageScope.APPLICATION)!), { width: 510 });
 		assert.equal(storage.get('unrelated', StorageScope.APPLICATION), 'preserved');
 	});
 

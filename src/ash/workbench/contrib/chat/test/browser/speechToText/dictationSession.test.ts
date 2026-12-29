@@ -11,7 +11,7 @@ import { createTestCodeEditor } from '../../../../../../editor/test/browser/test
 import { TextModel } from '../../../../../../editor/common/model/textModel.js';
 import { Selection } from '../../../../../../editor/common/core/selection.js';
 import { NullLoggerService } from '../../../../../../platform/log/common/log.js';
-import { ChatSpeechToTextState, IChatSpeechToTextService, type IChatDictationTranscript, type IDictationAccuracyMeasurement, type ChatDictationSurface } from '../../../browser/speechToText/chatSpeechToTextService.js';
+import { ChatSpeechToTextState, IChatSpeechToTextService, type IChatSpeechToTextStopOptions, type IChatDictationTranscript, type IDictationAccuracyMeasurement, type ChatDictationSurface } from '../../../browser/speechToText/chatSpeechToTextService.js';
 import { activeDictationEditor, cancelDictation, isDictating, notifyDictationSubmitted, onDidChangeDictationEditor, startDictation, stopDictation, stopDictationForEditor } from '../../../browser/speechToText/dictationSession.js';
 import { registerChatSpeechToTextActions } from '../../../browser/actions/chatSpeechToTextActions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
@@ -55,17 +55,19 @@ class Recognition extends Disposable implements IChatSpeechToTextService {
 	cancelBarrier?: DeferredPromise<void>;
 	finalText = '';
 	cleanedText?: string;
+	editedBeforeCleanup?: boolean;
 	readonly measurements: IDictationAccuracyMeasurement[] = [];
 	async switchMicrophone() { return undefined; }
 	async start(_window: Window & typeof globalThis, surface: ChatDictationSurface = 'chat') {
 		this.starts++; this.currentSurface = surface; this.isBusy = true; this.state = this.startState;
 		this.states.fire(this.state); await this.startBarrier?.p;
 	}
-	async stopAndTranscribe() {
+	async stopAndTranscribe(options?: IChatSpeechToTextStopOptions) {
 		this.stops++;
 		if (this.idleBeforeStop) this.idle();
 		await this.stopBarrier?.p;
 		this.transcripts.fire({ text: this.finalText, finalizedText: this.finalText });
+		this.editedBeforeCleanup = options?.isTranscriptEdited?.();
 		this.idle(); return this.cleanedText ?? this.finalText;
 	}
 	async cancel() { this.cancels++; await this.cancelBarrier?.p; this.idle(); }
@@ -215,10 +217,25 @@ suite('Dictation editor binding', () => {
 		f.speech.cleanedText = 'Hello, world!';
 		await stopDictation();
 		assert.equal(f.model.getValue(), edited ? 'Draft my world' : 'Draft Hello, world!');
+		assert.equal(f.speech.editedBeforeCleanup, edited);
 		if (!edited) {
 			await f.model.undo();
 			assert.equal(f.model.getValue(), 'Draft hello world');
 		}
+	});
+	test('an edit during finalization protects committed words and still inserts the last phrase', async () => {
+		using f = fixture();
+		await startDictation(f.speech, f.editor, f.window, f.log);
+		f.speech.transcripts.fire({ text: 'plan one', finalizedText: 'plan one' });
+		f.speech.stopBarrier = new DeferredPromise<void>();
+		f.speech.finalText = 'plan one for today';
+		const stopping = stopDictation();
+		f.editor.executeEdits('typing', [{ range: new Selection(1, 6, 1, 9), text: 'two' }]);
+		f.editor.setSelection(new Selection(1, 9, 1, 9));
+		await f.speech.stopBarrier.complete();
+		await stopping;
+		assert.equal(f.speech.editedBeforeCleanup, true);
+		assert.equal(f.model.getValue(), 'plan two for today');
 	});
 	test('cleanup appends punctuation to the spoken phrase even if the cursor moves', async () => {
 		using f = fixture();

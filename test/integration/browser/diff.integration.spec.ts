@@ -409,10 +409,11 @@ for (const locale of ['en', 'zh-CN'] as const) test(`session Changes keeps Viewe
 	const message = page.locator('#session-changes .ash-sessions-editor-message');
 	await expect(message).toBeHidden();
 	const first = page.locator('#session-changes .stanza-multi-diff-editor-section').filter({ has: page.getByText('file-0.ts', { exact: true }) });
-	const viewed = first.getByRole('button', { name: localized(locale, 'Viewed', '已查看'), exact: true });
-	await clickFileAction(first, localized(locale, 'Viewed', '已查看'));
-	await expect(viewed).toHaveAttribute('aria-pressed', 'true');
-	await viewed.focus();
+	const markViewed = first.getByRole('button', { name: localized(locale, 'Mark as viewed', '标记为已查看'), exact: true });
+	const markUnviewed = first.getByRole('button', { name: localized(locale, 'Mark as unviewed', '标记为未查看'), exact: true });
+	await clickFileAction(first, localized(locale, 'Mark as viewed', '标记为已查看'));
+	await expect(markUnviewed).toHaveAttribute('aria-pressed', 'true');
+	await markUnviewed.focus();
 	await page.evaluate(() => window.ashDiffIntegration.advanceSessionRevision());
 	await expect(message).toContainText(localized(locale, 'This Turn capture changed while loading.', '此回合的更改在加载期间已更新。'));
 	await expect(page.locator('#session-changes .stanza-multi-diff-editor-section')).toHaveCount(0);
@@ -420,15 +421,15 @@ for (const locale of ['en', 'zh-CN'] as const) test(`session Changes keeps Viewe
 	await expect(page.locator('#session-changes .ash-session-changes-editor')).toBeFocused();
 	await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change'));
 	await expect(message).toBeHidden();
-	await expect(viewed).toHaveAttribute('aria-pressed', 'false');
+	await expect(markViewed).toHaveAttribute('aria-pressed', 'false');
 	await expect(first.getByRole('button', { name: /file-0.ts/ })).toHaveAttribute('aria-expanded', 'true');
 	await page.evaluate(() => window.ashDiffIntegration.reviewSessionFile(0, 1, true));
-	await expect(viewed).toHaveAttribute('aria-pressed', 'false');
-	await clickFileAction(first, localized(locale, 'Viewed', '已查看'));
-	await expect(viewed).toHaveAttribute('aria-pressed', 'true');
+	await expect(markViewed).toHaveAttribute('aria-pressed', 'false');
+	await clickFileAction(first, localized(locale, 'Mark as viewed', '标记为已查看'));
+	await expect(markUnviewed).toHaveAttribute('aria-pressed', 'true');
 	await page.evaluate(() => window.ashDiffIntegration.advanceSessionRevision());
 	await expect(message).toBeHidden();
-	await expect(viewed).toHaveAttribute('aria-pressed', 'false');
+	await expect(markViewed).toHaveAttribute('aria-pressed', 'false');
 	await expect(first.getByRole('button', { name: /file-0.ts/ })).toHaveAttribute('aria-expanded', 'true');
 	expect(errors).toEqual([]);
 });
@@ -448,7 +449,7 @@ for (const locale of ['en', 'zh-CN'] as const) test(`session Changes rejects con
 	await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change'));
 	await expect(message).toBeHidden();
 	const first = page.locator('#session-changes .stanza-multi-diff-editor-section').filter({ has: page.getByText('file-0.ts', { exact: true }) });
-	await clickFileAction(first, localized(locale, 'Viewed', '已查看'));
+	await clickFileAction(first, localized(locale, 'Mark as viewed', '标记为已查看'));
 	await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionReviewState())).toEqual(['ash-turn-diff:/review-change/file-0.ts?session=review&thread=review-thread&revision=2']);
 	expect(errors).toEqual([]);
 });
@@ -471,9 +472,9 @@ for (const locale of ['en', 'zh-CN'] as const) test(`session Changes reveals a l
 	const toggle = row.getByRole('button', { name: /file-7.ts/ });
 	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 	await expect(row.locator('.stanza-diff-editor')).toBeVisible();
-	const viewed = row.getByRole('button', { name: localized(locale, 'Viewed', '已查看'), exact: true });
+	const viewed = row.getByRole('button', { name: localized(locale, 'Mark as viewed', '标记为已查看'), exact: true });
 	const actions = row.getByRole('toolbar', { name: localized(locale, 'file-7.ts actions', 'file-7.ts 操作'), exact: true });
-	for (const icon of ['check', 'go-to-file', 'unfold', 'fold', 'git-commit']) {
+	for (const icon of ['circle-large', 'go-to-file', 'ellipsis']) {
 		const glyph = actions.locator(`[data-ash-icon-id="${icon}"]`);
 		await expect(glyph).toBeVisible();
 		await expect(glyph.locator('xpath=ancestor::button').locator('.ash-button-label')).toBeHidden();
@@ -482,15 +483,17 @@ for (const locale of ['en', 'zh-CN'] as const) test(`session Changes reveals a l
 	await page.keyboard.press('Space');
 	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 	await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionReviewState())).toEqual(['ash-turn-diff:/review-change/file-7.ts?session=review&thread=review-thread&revision=1']);
-	await clickFileAction(row, localized(locale, 'Viewed', '已查看'));
+	await expect(actions.locator('[data-ash-icon-id="pass-filled"]')).toBeVisible();
+	await clickFileAction(row, localized(locale, 'Mark as unviewed', '标记为未查看'));
 	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-	await clickFileAction(row, localized(locale, 'Open File', '打开文件'));
+	await clickFileAction(row, localized(locale, 'Go to File', '转到文件'));
 	await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionOpenedFiles())).toEqual(['file:///workspace/file-7.ts']);
-	await clickFileAction(row, localized(locale, 'Collapse Unchanged Regions', '折叠未更改区域'));
+	await page.evaluate(() => window.ashDiffIntegration.runSessionFileCommand(7, 'collapseUnchangedRegions'));
 	await expect(row.locator('.ash-diff-hidden-region')).not.toHaveCount(0);
-	await clickFileAction(row, localized(locale, 'Expand Full File', '展开整个文件'));
+	await clickFileAction(row, localized(locale, 'More Actions', '更多操作'));
+	await page.getByRole('menuitem', { name: localized(locale, 'Show whole file', '显示整个文件'), exact: true }).click();
 	await expect(row.locator('.ash-diff-hidden-region')).toHaveCount(0);
-	await clickFileAction(row, localized(locale, 'Preview commit…', '预览提交…'));
+	await page.evaluate(() => window.ashDiffIntegration.runSessionFileCommand(7, 'previewFile'));
 	await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionPreparedFiles())).toEqual([{ selections: [{ changeSetId: 'review-change', expectedRevision: 1, paths: ['file-7.ts'] }], message: 'Reviewed file' }]);
 	expect(await page.evaluate(() => window.ashDiffIntegration.rejectInvalidSessionReveal())).toBe(true);
 	await page.evaluate(() => window.ashDiffIntegration.advanceSessionRevision());
@@ -502,7 +505,8 @@ for (const locale of ['en', 'zh-CN'] as const) test(`session Changes reveals a l
 	await page.evaluate(() => window.ashDiffIntegration.unsealSessionCapture());
 	await expect(page.locator('#session-changes .ash-sessions-editor-message')).toBeHidden();
 	await page.evaluate(() => window.ashDiffIntegration.revealSessionFile(7));
-	await expect(row.getByRole('button', { name: localized(locale, 'Preview commit…', '预览提交…'), exact: true })).toBeDisabled();
+	await page.evaluate(() => window.ashDiffIntegration.runSessionFileCommand(7, 'previewFile'));
+	expect(await page.evaluate(() => window.ashDiffIntegration.sessionPreparedFiles())).toHaveLength(1);
 	expect(errors).toEqual([]);
 });
 

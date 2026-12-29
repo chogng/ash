@@ -1,5 +1,5 @@
 import type { URI } from '../../../../base/common/uri.js';
-import type { IChatWindowContent, IChatWindowProvider } from '../../chatWindow/browser/chatWindow.js';
+import type { IChatWindowContent, IChatWindowDraft, IChatWindowProvider } from '../../chatWindow/browser/chatWindow.js';
 import type { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { getMainChat, isInlineFollowUp, sessionResource } from '../../../services/sessions/common/session.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
@@ -7,22 +7,37 @@ import type { SessionsViewSelection } from '../../../services/sessions/browser/v
 /** Resolves resources against the host's retained views as drafts become durable chats. */
 export class SessionsChatWindowProvider<TView> implements IChatWindowProvider {
 	constructor(
+		private readonly sessions: ISessionsManagementService,
 		private readonly views: ReadonlyMap<string, TView>,
 		private readonly getSelection: (view: TView) => SessionsViewSelection,
 		private readonly createContent: (view: TView) => IChatWindowContent,
-		readonly prepareChat?: (chat: URI) => Promise<void>,
-		readonly createChat?: IChatWindowProvider['createChat'],
+		readonly prepareChat: (chat: URI) => Promise<void>,
 		readonly getChats?: IChatWindowProvider['getChats'],
 	) { }
 
-	resolveContent(chat: URI): IChatWindowContent | undefined {
+	private findView(chat: URI): TView | undefined {
 		const key = chat.toString();
 		for (const view of this.views.values()) {
-			if (getSessionChatResource(this.getSelection(view)).toString() === key) {
-				return this.createContent(view);
-			}
+			if (getSessionChatResource(this.getSelection(view)).toString() === key) return view;
 		}
 		return undefined;
+	}
+
+	resolveContent(chat: URI): IChatWindowContent | undefined {
+		const view = this.findView(chat);
+		return view === undefined ? undefined : this.createContent(view);
+	}
+
+	async createChat(chat: URI | undefined, isCurrent: () => boolean): Promise<IChatWindowDraft | undefined> {
+		const source = chat && this.findView(chat);
+		const parent = source === undefined ? undefined : this.getSelection(source);
+		const target = parent?.kind === 'session' ? await this.sessions.resolveNewSessionTarget(parent.active.session) : parent?.session;
+		if (!isCurrent()) return;
+		const draft = this.sessions.createNewSession(undefined, target?.workspace, target?.providerId, false, undefined, target).composer!;
+		return {
+			resource: getSessionChatResource({ kind: 'untitled', session: draft }),
+			discard: () => this.sessions.discardUntitledSession(draft.untitledSessionId, { onlyIfParked: true }),
+		};
 	}
 }
 

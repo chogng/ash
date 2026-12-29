@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { fragment, h, svg } from '../../browser/dom.js';
+import { fragment, h, svg, text } from '../../browser/dom.js';
+import { registerWindow } from '../../browser/window.js';
+
+test('registered windows own their nodes when the host has no global main window', () => {
+	const dom = new JSDOM();
+	try {
+		const document = dom.window.document;
+		using registration = registerWindow(document.defaultView!);
+		for (const node of [h(document, 'div'), svg(document, 'svg'), text(document, 'title'), fragment(document)]) {
+			assert.equal(node.ownerDocument, document);
+		}
+	} finally {
+		dom.window.close();
+	}
+});
 
 test('DOM construction creates typed nested HTML in the supplied document', () => {
 	const firstDocument = new JSDOM('<!doctype html><body></body>').window.document;

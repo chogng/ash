@@ -583,6 +583,17 @@ export class AppServerSessionsProvider extends SessionsProvider implements IAgen
 		return this.toSession(result.session, artifactSource(session), [], session);
 	}
 
+	async archiveChat(session: ISession, threadId: ThreadId): Promise<ISession> {
+		this.assertNotDisposed();
+		const generation = this.appServer.connectionGeneration;
+		const epoch = this.connectionEpoch;
+		const result = await this.sessionApi.archiveThread({
+			commandId: commandId('archive-thread'), sessionId: session.sessionId, threadId,
+		});
+		this.assertCurrentConnection(generation, epoch);
+		return this.toSession(result.session, artifactSource(session), [], session, result.agentTree.roots);
+	}
+
 	async stop(session: ISession): Promise<ISession> {
 		this.assertNotDisposed();
 		const generation = this.appServer.connectionGeneration;
@@ -627,7 +638,7 @@ export class AppServerSessionsProvider extends SessionsProvider implements IAgen
 		const epoch = this.connectionEpoch;
 		const current = await this.sessionApi.read({ sessionId: session.sessionId });
 		this.assertCurrentConnection(generation, epoch);
-		const node = findAgentNode(current.agentTree.roots.map(toAgentTreeNode), threadId);
+		const node = findAgentNode(toAgentTree(current.session, current.agentTree.roots), threadId);
 		if (!node?.currentTurnId || !canInterrupt(node)) throw new Error(`Running Agent Thread is not available: ${threadId}`);
 		await this.turnApi.interrupt({
 			commandId: commandId('agent-interrupt'),
@@ -802,11 +813,17 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 				executionStatus: detail ? executionStatus(detail.turns.at(-1)?.status) : prior?.executionStatus.get() ?? 'idle',
 			};
 		}),
-		agentTree: session.status === 'active' ? agentTree?.map(toAgentTreeNode) ?? previous?.agentTree.get() : undefined,
+		agentTree: session.status === 'active' ? (agentTree ? toAgentTree(session, agentTree) : previous?.agentTree.get()) : undefined,
 	} satisfies Parameters<typeof createSession>[0];
 }
 
-function toAgentTreeNode(node: AgentExecutionNode): AgentTreeNode {
+function toAgentTree(session: AgentSession, roots: readonly AgentExecutionNode[]): AgentTreeNode[] {
+	// Execution can retain a completed or interrupted turn after the catalog archives its chat.
+	const archived = new Set(session.threads.filter(thread => thread.status === 'archived').map(thread => thread.threadId));
+	return roots.map(node => toAgentTreeNode(node, archived));
+}
+
+function toAgentTreeNode(node: AgentExecutionNode, archived: ReadonlySet<ThreadId>): AgentTreeNode {
 	return {
 		threadId: node.threadId,
 		threadSequence: node.threadSequence,
@@ -815,7 +832,7 @@ function toAgentTreeNode(node: AgentExecutionNode): AgentTreeNode {
 			: node.parentThreadId || node.forkedFromId
 				? { type: 'fork', parentThreadId: node.parentThreadId ?? node.forkedFromId!, parentSequence: node.threadSequence }
 				: { type: 'root' },
-		membershipStatus: 'active',
+		membershipStatus: archived.has(node.threadId) ? 'archived' : 'active',
 		executionStatus: node.executionStatus,
 		...(node.currentTurnId ? { currentTurnId: node.currentTurnId } : {}),
 		...(node.waitingReason ? { waitingReason: node.waitingReason } : {}),
@@ -824,7 +841,7 @@ function toAgentTreeNode(node: AgentExecutionNode): AgentTreeNode {
 		...(node.role ? { role: { name: node.role.name, selectionReason: node.role.selectionReason } } : {}),
 		...(node.result ? { result: { status: node.result.status, summary: node.result.summary } } : {}),
 		joins: (node.joins ?? []).map(join => ({ status: join.status })),
-		children: (node.children ?? []).map(toAgentTreeNode),
+		children: (node.children ?? []).map(child => toAgentTreeNode(child, archived)),
 	};
 }
 

@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { OperatingSystem } from '../../../../../../base/common/platform.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
@@ -139,7 +140,7 @@ test('Run Recent Command executes only an accepted item in the still-active term
 	}
 });
 
-function createHistoryPickerTest(resources: DisposableStore) {
+function createHistoryPickerTest(resources: DisposableStore, cwd = '/saved directory', os = OperatingSystem.Linux) {
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	resources.add(toDisposable(() => dom.window.close()));
 	const configuration = resources.add(new WorkbenchConfigurationService());
@@ -147,7 +148,7 @@ function createHistoryPickerTest(resources: DisposableStore) {
 	const folder = { id: 'folder', uri: URI.file('/workspace'), name: 'root', index: 0 };
 	const workspace = resources.add(new TestWorkspaceService({ id: 'history-lifetime', folders: [folder] }));
 	new TerminalCommandHistory(configuration, storage).record('bash', 'succeeded', 'echo accepted', true, false);
-	new TerminalDirectoryHistory(configuration, storage).record(JSON.stringify(['history-lifetime', '', 'file', '']), '/saved directory', true, false);
+	new TerminalDirectoryHistory(configuration, storage).record(JSON.stringify(['history-lifetime', '', 'file', '']), cwd, true, false);
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	services.registerInstance(IConfigurationService, configuration);
@@ -165,6 +166,13 @@ function createHistoryPickerTest(resources: DisposableStore) {
 	let processId = 10;
 	const instance = {
 		dirId: folder.id, profile: { profileId: 'bash', title: 'Bash', isDefault: true },
+		os, userHome: '/home/dev',
+		shellIntegration: {
+			commands: [
+				{ command: 'echo accepted', cwd, isTrusted: true },
+				{ command: 'echo accepted', cwd: '/other', isTrusted: false },
+			]
+		},
 		shellType: PosixShellType.Bash, state: 'running', isReadOnly: false,
 		get processId() { return processId; },
 		onDidChangeState: states.event, onDidExit: exits.event,
@@ -193,7 +201,7 @@ function createHistoryPickerTest(resources: DisposableStore) {
 	} as unknown as IQuickPick<IQuickPickItem>;
 	services.registerInstance(IQuickInputService, { createQuickPick: () => picker } as unknown as IQuickInputService);
 	return {
-		services, workspace, folder, instance, shown, sent, started: started.p,
+		services, workspace, folder, instance, shown, sent, started: started.p, picker,
 		get hideCount() { return hideCount; },
 		get focusCount() { return focusCount; },
 		accept: () => { picker.selectedItems = [picker.items[0]! as IQuickPickItem]; accepted.fire({ inBackground: false }); },
@@ -210,6 +218,30 @@ function createHistoryPickerTest(resources: DisposableStore) {
 		delaySend: (gate: Promise<void>) => { sendGate = gate; },
 	};
 }
+
+test('Run Recent shows the trusted command directory using the execution host case rules', async () => {
+	for (const [os, description] of [[OperatingSystem.Macintosh, '~/Work'], [OperatingSystem.Linux, '/home/DEV/Work']] as const) {
+		using resources = new DisposableStore();
+		const fixture = createHistoryPickerTest(resources, '/home/DEV/Work', os);
+		const running = fixture.services.invokeFunction(CommandsRegistry.getCommand(TerminalHistoryCommandId.RunRecentCommand)!);
+		await fixture.shown;
+		assert.equal((fixture.picker.items[0] as IQuickPickItem).description, description);
+		fixture.accept();
+		await running;
+		assert.deepEqual(fixture.sent, [{ text: 'echo accepted', shouldExecute: true }]);
+	}
+});
+
+test('Recent Directory executes the original path when its label uses a tilde', async () => {
+	using resources = new DisposableStore();
+	const fixture = createHistoryPickerTest(resources, '/home/dev/Work Files');
+	const running = fixture.services.invokeFunction(CommandsRegistry.getCommand(TerminalHistoryCommandId.GoToRecentDirectory)!);
+	await fixture.shown;
+	assert.equal(fixture.picker.items[0]?.label, '~/Work Files');
+	fixture.accept();
+	await running;
+	assert.deepEqual(fixture.sent, [{ text: "cd -- '/home/dev/Work Files'", shouldExecute: true }]);
+});
 
 for (const commandId of [TerminalHistoryCommandId.RunRecentCommand, TerminalHistoryCommandId.GoToRecentDirectory]) {
 	for (const scenario of ['switch away and back', 'reconnect', 'exit', 'dispose', 'replace workspace'] as const) {

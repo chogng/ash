@@ -781,6 +781,7 @@ suite('diff browser component', () => {
 	test('session Changes retains collapse and scroll through hiding, refresh and deferred restoration', async function () {
 		const { page } = browserTests;
 
+		await page.clock.install();
 		await openDiffPage(page);
 		await page.evaluate(() => window.ashDiffIntegration.openSessionChanges());
 		const message = page.locator('#session-changes .ash-sessions-editor-message');
@@ -793,7 +794,15 @@ suite('diff browser component', () => {
 		await expect(firstHeader).toHaveAttribute('aria-expanded', 'false');
 		await editor.evaluate(element => { element.scrollTop = 100; });
 		await expect.poll(() => page.evaluate(() => (window.ashDiffIntegration.readSessionViewState() as { scrollTop?: number; } | null)?.scrollTop)).toBe(100);
+		// A short toggle reuses the rows. An idle hidden tab releases them while retaining its view state.
+		await editor.evaluate(element => element.setAttribute('data-test-comparison', 'original'));
 		await page.evaluate(() => window.ashDiffIntegration.setSessionChangesVisible(false));
+		await page.evaluate(() => window.ashDiffIntegration.setSessionChangesVisible(true));
+		await expect(editor).toHaveAttribute('data-test-comparison', 'original');
+		await expect(firstHeader).toHaveAttribute('aria-expanded', 'false');
+		await expect.poll(() => editor.evaluate(element => element.scrollTop)).toBe(100);
+		await page.evaluate(() => window.ashDiffIntegration.setSessionChangesVisible(false));
+		await page.clock.fastForward(10_000);
 		await expect(editor).toHaveCount(0);
 		await expect(comparisonPane).toHaveAttribute('data-test-comparison-pane', 'original');
 		await page.evaluate(() => window.ashDiffIntegration.setSessionChangesVisible(true));

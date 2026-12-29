@@ -2002,10 +2002,15 @@ suite('textModel browser component', () => {
 		await expect(lineDecoration).toHaveCount(2);
 		await expect(firstLineDecoration).toHaveCount(1);
 		await expect(lineDecoration.first()).toHaveAttribute('title', 'Model line decoration');
-		expect(await lineDecoration.first().evaluate(element => ({
-			left: getComputedStyle(element).left === (element as HTMLElement).style.left,
-			width: getComputedStyle(element).width === (element as HTMLElement).style.width,
-		}))).toEqual({ left: true, width: true });
+		// Folding can replace a gutter row between resolving a handle and reading its styles.
+		// Query and measure the live decorations in the same browser task.
+		const positions = await lineDecoration.evaluateAll(elements => elements.map(element => {
+			const computed = getComputedStyle(element);
+			const { left, width } = (element as HTMLElement).style;
+			return { inline: { left, width }, computed: { left: computed.left, width: computed.width } };
+		}));
+		expect(positions).toHaveLength(2);
+		for (const position of positions) expect(position.computed).toEqual(position.inline);
 		await expect(blockDecoration).toHaveCount(1);
 		const geometry = await page.locator('.stanza-editor').evaluate(element => {
 			const inlineDecoration = element.querySelector<HTMLElement>('.ash-model-decoration-inline');

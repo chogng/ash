@@ -14,7 +14,6 @@ import { CollabService } from '../../workbench/services/collab/browser/collabSer
 import { AppServerCollabService } from '../../workbench/services/collab/browser/appServerCollabService.js';
 import { ISymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
 import { IRemoteAgentHostService, NullRemoteAgentHostService } from '../../platform/agentHost/common/remoteAgentHostService.js';
-import { bindSashFeedbackPresentation } from '../../base/browser/ui/sash/sash.js';
 import { StatusbarService } from '../../workbench/browser/parts/statusbar/statusbarPart.js';
 import { ILanguageServerStatusService } from '../../workbench/services/language/common/languageServerStatusService.js';
 import { IProjectService } from '../../platform/projects/common/projectService.js';
@@ -880,7 +879,6 @@ export abstract class Workbench extends Disposable {
 			if (event.affectsConfiguration(WorkbenchConfiguration.modernUIDensity)) updateDensity();
 			if (event.affectsConfiguration(SessionsConfiguration.interfaceFontFamily) || event.affectsConfiguration(SessionsConfiguration.pageTitleFontFamily)) applyFonts();
 		}));
-		this._register(bindSashFeedbackPresentation(domNode, 'handle'));
 		domNode.setAttribute('aria-busy', 'true');
 		// Include sibling overlays in the desktop cursor rule without a root
 		// :has() selector that invalidates every role on a grid edit.
@@ -980,7 +978,8 @@ export abstract class Workbench extends Disposable {
 		this._register(workspace.onDidChangeWorkspace(() => workspaceFolderCount.set(workspace.getWorkspace().folders.length)));
 		const agentWindowModeKeys = new Set([AgentWindowModeContext.key]);
 		this._register(contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(agentWindowModeKeys)) updateMode();
+			// Resetting the mode key during teardown must not replace the saved Code grid with Chat.
+			if (!this.isDisposed && !this.lifecycleService.willShutdown && event.affectsSome(agentWindowModeKeys)) updateMode();
 		}));
 		// Locale changes resolve the host, which uses this window's context keys.
 		services.registerInstance(ILocaleService, this._register(services.createInstance(WorkbenchLocaleService)));

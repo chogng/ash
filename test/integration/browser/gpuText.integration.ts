@@ -51,9 +51,8 @@ interface GpuTextIntegrationHarness {
 }
 
 interface GpuRenderPassTrace {
-	readonly label: string;
 	readonly loadOp: GPULoadOp;
-	readonly viewId: number;
+	readonly pipelines: readonly string[];
 	readonly submissionId: number;
 }
 
@@ -232,8 +231,6 @@ function installGpuFrameTrace(): GpuFrameTraceController {
 	if (!gpu) return { reset: () => undefined, read: () => [], dispose: () => undefined };
 	const originalRequestAdapter = gpu.requestAdapter;
 	let passes: GpuRenderPassTrace[] = [];
-	let viewIds = new WeakMap<GPUTexture | GPUTextureView, number>();
-	let nextViewId = 1;
 	let nextSubmissionId = 1;
 	const commandBufferPasses = new WeakMap<GPUCommandBuffer, Omit<GpuRenderPassTrace, 'submissionId'>[]>();
 	gpu.requestAdapter = async options => {
@@ -260,20 +257,16 @@ function installGpuFrameTrace(): GpuFrameTraceController {
 				const encodedPasses: Omit<GpuRenderPassTrace, 'submissionId'>[] = [];
 				const originalBeginRenderPass = encoder.beginRenderPass;
 				encoder.beginRenderPass = descriptor => {
-					const label = descriptor.label ?? '';
-					if (label === 'Ash rectangle pass' || label === 'Stanza ViewLinesGpu pass') {
-						const attachment = [...descriptor.colorAttachments][0];
-						if (attachment) {
-							let viewId = viewIds.get(attachment.view);
-							if (viewId === undefined) {
-								viewId = nextViewId;
-								nextViewId += 1;
-								viewIds.set(attachment.view, viewId);
-							}
-							encodedPasses.push(Object.freeze({ label, loadOp: attachment.loadOp, viewId }));
-						}
-					}
-					return originalBeginRenderPass.call(encoder, descriptor);
+					const pass = originalBeginRenderPass.call(encoder, descriptor);
+					if (descriptor.label !== 'Ash editor pass') return pass;
+					const pipelines: string[] = [];
+					const originalSetPipeline = pass.setPipeline;
+					pass.setPipeline = pipeline => {
+						pipelines.push(pipeline.label);
+						originalSetPipeline.call(pass, pipeline);
+					};
+					encodedPasses.push({ loadOp: [...descriptor.colorAttachments][0]!.loadOp, pipelines });
+					return pass;
 				};
 				const originalFinish = encoder.finish;
 				encoder.finish = descriptor => {
@@ -290,8 +283,6 @@ function installGpuFrameTrace(): GpuFrameTraceController {
 	return {
 		reset: () => {
 			passes = [];
-			viewIds = new WeakMap();
-			nextViewId = 1;
 			nextSubmissionId = 1;
 		},
 		read: () => Object.freeze([...passes]),

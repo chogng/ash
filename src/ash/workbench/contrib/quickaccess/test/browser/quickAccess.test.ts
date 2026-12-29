@@ -192,6 +192,141 @@ suite('quickAccess browser component', () => {
 		await browserTests.info.attach(`quick-access-shared-geometry-${locale}-${layout}.png`, { body: await picker.screenshot(), contentType: 'image/png' });
 	});
 
+	for (const theme of ['light', 'dark', 'hc', 'hcLight']) test(`Quick Input resizes from either edge and preserves its width independently of position (${theme})`, async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1100, height: 700 });
+		await page.goto('/quickAccess.html?theme=' + theme);
+		const trigger = page.getByRole('button', { name: 'Open files' });
+		await trigger.click();
+		const picker = page.getByRole('dialog');
+		const field = picker.getByRole('combobox');
+		const left = picker.getByRole('separator', { name: 'Resize Quick Input from the left' });
+		const right = picker.getByRole('separator', { name: 'Resize Quick Input from the right' });
+		const bounds = async () => {
+			const box = (await picker.boundingBox())!;
+			return [Math.round(box.x), Math.round(box.width)];
+		};
+		const drag = async (edge: typeof left, delta: number) => {
+			const box = (await edge.boundingBox())!;
+			const x = box.x + box.width / 2;
+			const y = box.y + box.height / 2;
+			await page.mouse.move(x, y);
+			await page.mouse.down();
+			await page.mouse.move(x + delta, y, { steps: 3 });
+			await page.mouse.up();
+		};
+		expect(await bounds()).toEqual([250, 600]);
+		await field.fill('file');
+		await field.selectText();
+		await right.hover();
+		await expect(right).toHaveClass(/ash-sash-hover/);
+		await expect(right).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { pseudo: 'after' });
+		await drag(right, 40);
+		expect(await bounds()).toEqual([210, 680]);
+		await drag(left, -35);
+		expect(await bounds()).toEqual([175, 750]);
+		await expect(field).toBeFocused();
+		expect(await field.evaluate(input => [(input as HTMLInputElement).selectionStart, (input as HTMLInputElement).selectionEnd])).toEqual([0, 4]);
+		await page.evaluate(() => window.ashQuickAccessIntegration.align('center'));
+		await page.reload();
+		await trigger.click();
+		expect(await bounds()).toEqual([175, 750]);
+		await page.evaluate(() => window.ashQuickAccessIntegration.align('top'));
+		await page.setViewportSize({ width: 260, height: 600 });
+		await expect.poll(bounds).toEqual([16, 228]);
+		await page.setViewportSize({ width: 1100, height: 700 });
+		await expect.poll(bounds).toEqual([175, 750]);
+		await field.press('Escape');
+		await page.evaluate(() => window.ashQuickAccessIntegration.showAnchored());
+		await expect(picker.getByRole('separator')).toHaveCount(0);
+		expect((await bounds())[1]).toBe(380);
+		await field.press('Escape');
+		await trigger.click();
+		expect(await bounds()).toEqual([175, 750]);
+		await right.focus();
+		await right.press('ArrowRight');
+		await expect(right).toHaveAttribute('aria-valuenow', '770');
+		await right.press('Enter');
+		expect(await bounds()).toEqual([250, 600]);
+		await drag(left, 300);
+		expect(await bounds()).toEqual([400, 300]);
+		await left.dblclick();
+		expect(await bounds()).toEqual([250, 600]);
+		await field.press('Escape');
+		await expect(trigger).toBeFocused();
+	});
+
+	test('Quick Input follows the dragged edge when the opposite edge was already clamped', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1100, height: 700 });
+		await page.goto('/quickAccess.html');
+		await page.getByRole('button', { name: 'Open files' }).click();
+		const picker = page.getByRole('dialog');
+		const box = (await picker.boundingBox())!;
+		await page.mouse.move(box.x + 3, box.y + 3);
+		await page.mouse.down();
+		await page.mouse.move(23, box.y + 3);
+		await page.mouse.up();
+		await expect.poll(() => picker.boundingBox()).toMatchObject({ x: 20, width: 600 });
+		const edge = picker.getByRole('separator', { name: 'Resize Quick Input from the right' });
+		const resize = async (delta: number) => {
+			const { x, y, width, height } = (await edge.boundingBox())!;
+			await page.mouse.move(x + width / 2, y + height / 2);
+			await page.mouse.down();
+			await page.mouse.move(x + width / 2 + delta, y + height / 2);
+			await page.mouse.up();
+		};
+		await resize(100);
+		expect(await picker.boundingBox()).toMatchObject({ x: 0, width: 720 });
+		await resize(-40);
+		expect(await picker.boundingBox()).toMatchObject({ x: 0, width: 680 });
+		await resize(-50);
+		expect(await picker.boundingBox()).toMatchObject({ x: 10, width: 620 });
+		await edge.dblclick();
+		expect(await picker.boundingBox()).toMatchObject({ x: 20, width: 600 });
+	});
+
+	test('Quick Input fits between live titlebar controls without overwriting its free width', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1000, height: 700 });
+		await page.addInitScript(() => {
+			const overlay = Object.assign(new EventTarget(), {
+				visible: false,
+				getTitlebarAreaRect: () => new DOMRect(80, 0, 780, 40),
+			});
+			Object.defineProperty(navigator, 'windowControlsOverlay', { value: overlay });
+			window.addEventListener('toggle-controls', () => {
+				overlay.visible = !overlay.visible;
+				overlay.dispatchEvent(new Event('geometrychange'));
+			});
+		});
+		await page.goto('/quickAccess.html');
+		const trigger = page.getByRole('button', { name: 'Open files' });
+		await trigger.click();
+		const picker = page.getByRole('dialog');
+		const edge = picker.getByRole('separator', { name: 'Resize Quick Input from the right' });
+		const box = (await edge.boundingBox())!;
+		await page.mouse.move(box.x + box.width / 2, box.y + 10);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 150, box.y + 10);
+		await page.mouse.up();
+		const free = (await picker.boundingBox())!;
+		expect(free.width).toBeGreaterThan(880);
+		await page.keyboard.press('Escape');
+		await page.reload();
+		await page.evaluate(() => window.dispatchEvent(new Event('toggle-controls')));
+		await trigger.click();
+		expect(await picker.boundingBox()).toMatchObject({ x: 80, width: 780, y: 8 });
+		await expect(edge).toHaveAttribute('aria-valuemax', '780');
+		await page.evaluate(() => window.ashQuickAccessIntegration.align('center'));
+		expect(await picker.boundingBox()).toMatchObject({ x: free.x, width: free.width, y: 175 });
+		await page.evaluate(() => window.ashQuickAccessIntegration.align('top'));
+		expect(await picker.boundingBox()).toMatchObject({ x: 80, width: 780 });
+		await page.evaluate(() => window.dispatchEvent(new Event('toggle-controls')));
+		expect(await picker.boundingBox()).toMatchObject({ x: free.x, width: free.width });
+		await expect(edge).toHaveAttribute('aria-valuemax', '968');
+	});
+
 	test('Quick Input releases an interrupted drag when the picker closes', async () => {
 		const { page } = browserTests;
 		await page.goto('/quickAccess.html');

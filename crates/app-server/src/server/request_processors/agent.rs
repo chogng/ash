@@ -924,6 +924,17 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     self.session_result(&session_id).await?,
                 ))
             }
+            SessionRequest::ArchiveThread { thread_id } => {
+                self.context
+                    .agent_runtime()
+                    .archive_thread(&session_id, &thread_id, &command_id)
+                    .await
+                    .map_err(core_error)?;
+                self.updates.publish_session_changed(&session_id);
+                result(&SessionRequestResult::Session(
+                    self.session_result(&session_id).await?,
+                ))
+            }
             SessionRequest::Archive | SessionRequest::ArchiveProjectMember => {
                 let reason = if matches!(request, SessionRequest::ArchiveProjectMember) {
                     ThreadArchiveReason::ProjectRemoval

@@ -216,6 +216,10 @@ export class GitHubService extends Disposable implements IGitHubService {
 		if (!reference?.isArtifact || !artifact) {
 			throw new CancellationError();
 		}
+		// Branch discovery can retain the same PR after the recorded artifact is removed.
+		const isRecorded = () => this.getSessionPullRequests(sessionId).some(item =>
+			item.artifact?.id === artifact.id && item.artifact.resource === artifact.resource);
+		if (!isRecorded()) throw new CancellationError();
 		const scope = this.capture(sessionId);
 		const readSelection = () => {
 			const active = this.sessions.codeHost.selection.get();
@@ -240,6 +244,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 		const onNavigation = () => { if (!isCurrent()) cancellation.cancel(); };
 		using navigation = this.sessions.onDidChange(onNavigation);
 		using chatNavigation = this.sessions.chatSelection?.onDidChange(onNavigation);
+		using artifacts = this.onDidChange(() => { if (!isRecorded()) cancellation.cancel(); });
 		using scopes = this.scopes.onDidChangeScopes(() => {
 			try { scope.assertCurrent(); } catch { cancellation.cancel(); }
 		});

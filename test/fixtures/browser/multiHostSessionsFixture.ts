@@ -63,6 +63,7 @@ export function installMultiHostSessionsFixture(): {
 	sortChats(direction: 'ascending' | 'descending'): void;
 	pauseNextRename(): void;
 	rejectPausedRename(): void;
+	pauseNextArchive(): { resume(): void; };
 	pauseNextUserSettingsRead(): { readonly paused: boolean; resume(): void; };
 	openSlowEditor(): { resume(): Promise<void>; };
 	stopForMemory(host: string): void;
@@ -74,6 +75,7 @@ export function installMultiHostSessionsFixture(): {
 	const calls: { host: string; method: string; sessionId: string; threadId: string; }[] = [];
 	const submissions: Submission[] = [];
 	let pausedRename: DeferredPromise<void> | undefined;
+	let pausedArchive: DeferredPromise<void> | undefined;
 	const memoryEvents = new Map<string, () => void>();
 	let completeRequiredCheck = () => { };
 	let requiredCheckReads = 0;
@@ -399,6 +401,16 @@ export function installMultiHostSessionsFixture(): {
 						: { type: 'current' },
 					readCatalog: async (id: string) => discussionSessions.get(id) ?? (id === createdChat?.sessionId ? createdChat : catalogSession()),
 					subscribe: async (value: ISession) => discussionSessions.get(value.sessionId) ?? (value.sessionId === createdChat?.sessionId ? createdChat : session), unsubscribe: async () => { },
+					archiveSession: async (target: ISession) => {
+						record('archive', target.sessionId, 'same');
+						if (pausedArchive) {
+							const pending = pausedArchive;
+							pausedArchive = undefined;
+							await pending.p;
+						}
+						session = copySession(session, { status: 'archived', chats: session.chats.get().map(thread => copyChat(thread, { status: 'archived' })) });
+						return session;
+					},
 					unarchiveSession: async (target: ISession) => {
 						record('restore', target.sessionId, 'same');
 						if (failArchiveRestore) {
@@ -501,6 +513,11 @@ export function installMultiHostSessionsFixture(): {
 		},
 		pauseNextRename() {
 			pausedRename = new DeferredPromise<void>();
+		},
+		pauseNextArchive() {
+			const gate = new DeferredPromise<void>();
+			pausedArchive = gate;
+			return { resume() { void gate.complete(); } };
 		},
 		rejectPausedRename() {
 			const pending = pausedRename;

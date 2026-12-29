@@ -3,6 +3,7 @@ import type { IAgentCommandTerminalTarget, ITerminalAutoReply } from '../../../.
 import type { ITerminalProcessOwnership } from '../../../services/terminal/common/terminal.js';
 import { localize } from '../../../../nls.js';
 import type { URI } from '../../../../base/common/uri.js';
+import type { OperatingSystem } from '../../../../base/common/platform.js';
 import type { IMarker, Terminal } from '@xterm/xterm';
 import type { ISearchOptions, ISearchResultChangeEvent } from '@xterm/addon-search';
 import type { ITerminalConfiguration } from '../common/terminal.js';
@@ -169,6 +170,8 @@ export interface ITerminalInstance extends IDisposable {
 	readonly processId: number;
 	readonly initialCwd: string;
 	readonly cwd?: string;
+	readonly os?: OperatingSystem;
+	readonly userHome?: string;
 	readonly shellIntegration?: ITerminalShellIntegration;
 	readonly injectedArgs?: import('../../../../platform/terminal/common/terminal.js').TerminalArguments;
 	readonly shellType?: import('../../../../platform/terminal/common/terminal.js').TerminalShellType;

@@ -402,6 +402,10 @@ pub enum SessionRequest {
         source: ash_protocol::ThreadTitleSource,
     },
     Archive,
+    /// Archives one secondary Thread without ending the Session or releasing its workspace.
+    ArchiveThread {
+        thread_id: ThreadId,
+    },
     /// Archives the Session and keeps its worktrees out of automatic cleanup while archived.
     ArchiveProjectMember,
     Restore,

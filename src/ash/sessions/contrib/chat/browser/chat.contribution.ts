@@ -5,6 +5,9 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import { NewChatInSessionsWindowAction, NewSessionFromNavigationAction } from './newSessionAction.js';
 import { NewSessionFolderQuickPickAction } from './newSessionFolderQuickPickAction.js';
 import { OpenSessionLinkOpenerContribution } from './openSessionLinkOpener.contribution.js';
+import { BtwSlashCommandContribution } from '../../../../workbench/contrib/chat/browser/btwSlashCommand.js';
+import { SideChatSlashCommandContribution } from '../../../../workbench/contrib/chat/browser/sideChatSlashCommand.js';
+import { registerClearSlashCommand } from './clearSlashCommand.contribution.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { SessionSideChatEditor } from './sessionSideChatEditor.js';
 import { SessionSideChatEditorInput } from './sessionSideChatEditorInput.js';
@@ -41,6 +44,18 @@ librarySectionRegistry.register({
 });
 
 registerWorkbenchContribution(SessionsChatCopyActionRendering.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(SessionsChatCopyActionRendering));
+const clearSlashCommandId = 'sessions.chat.clearSlashCommand';
+registerWorkbenchContribution(clearSlashCommandId, WorkbenchPhase.BlockStartup, registerClearSlashCommand);
+
+export const sessionsChatContributionIds = [
+	SessionsChatCopyActionRendering.ID,
+	'chat.queuePickerRendering',
+	SideChatSlashCommandContribution.ID,
+	BtwSlashCommandContribution.ID,
+	clearSlashCommandId,
+	'workbench.contrib.chatSideChat',
+	'workbench.contrib.chatInputSessionLinks',
+] as const;
 
 registerSingleton(IChatViewFactory, ChatViewFactory, InstantiationType.Delayed);
 registerSingleton(ISessionsChatViewStateService, SessionsChatViewStateService, InstantiationType.Delayed);

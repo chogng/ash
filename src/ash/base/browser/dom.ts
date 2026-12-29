@@ -580,9 +580,9 @@ export function fragment(
 
 function creationDocument(ownerDocument: Document): Document {
 	const targetWindow = ownerDocument.defaultView;
-	return targetWindow && targetWindow !== mainWindow && getWindowId(targetWindow) !== undefined
-		? mainWindow.document
-		: ownerDocument;
+	if (!targetWindow || targetWindow === mainWindow || getWindowId(targetWindow) === undefined) return ownerDocument;
+	// A host can register independent windows before a global main window exists.
+	return mainWindow?.document ?? ownerDocument;
 }
 
 function applyElementOptions<TElement extends HTMLElement | SVGElement>(

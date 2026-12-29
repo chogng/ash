@@ -288,6 +288,45 @@ suite('Chat image generation', () => {
 		await expect(images.last()).toBeInViewport({ ratio: 1 });
 	});
 
+	test('a Markdown image read cannot open its preview in a different document after the chat moves', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sentImageViewer&workbench');
+		await page.evaluate(() => {
+			const image = document.createElement('canvas');
+			image.width = image.height = 40;
+			window.ashChatTranscriptIntegration.showCopiedMessage(`![Design](${image.toDataURL()})`);
+		});
+		const preview = page.locator('.ash-chat-media-preview-trigger');
+		await expect(preview).toBeVisible();
+		await preview.evaluate(async element => {
+			const frame = document.createElement('iframe');
+			document.body.append(frame);
+			const fetch = window.fetch;
+			let reading: Promise<Response> | undefined;
+			window.fetch = (...args) => reading = fetch(...args);
+			try {
+				(element as HTMLElement).click();
+				if (!reading) throw new Error('Expected a local Markdown image read');
+				frame.contentDocument!.body.append(element);
+				await reading;
+				await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+			} finally {
+				window.fetch = fetch;
+			}
+		});
+		await expect(page.locator('.ash-image-preview-popup')).toHaveCount(0);
+		const destination = page.frameLocator('iframe');
+		const popup = destination.locator('.ash-image-preview-popup');
+		await expect(popup).toHaveCount(0);
+		const moved = destination.locator('.ash-chat-media-preview-trigger');
+		await moved.press('Enter');
+		await expect(popup.locator('.ash-image-viewer-image')).toBeVisible();
+		await expect(page.locator('.ash-image-preview-popup')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(popup).toHaveCount(0);
+		await expect(moved).toBeFocused();
+	});
+
 	test('generated image comments stay in the image popup and reopen with the same image', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?sentImageViewer&workbench');

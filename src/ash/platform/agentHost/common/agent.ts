@@ -51,6 +51,7 @@ export type AgentInput =
 
 interface SessionOperations {
 	readonly createThread: { readonly title: string; };
+	readonly archiveThread: { readonly threadId: ThreadId; };
 	readonly archive: { readonly reason?: SessionArchiveReason; };
 	readonly rename: { readonly title: string; };
 	readonly allowHighMemory: { readonly threadId: ThreadId; readonly stoppedAtUnixMs: number; };

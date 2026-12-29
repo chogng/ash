@@ -120,6 +120,7 @@
 }
 
 .ash-quick-pick {
+	position: relative;
 	display: flex;
 	box-sizing: border-box;
 	pointer-events: auto;

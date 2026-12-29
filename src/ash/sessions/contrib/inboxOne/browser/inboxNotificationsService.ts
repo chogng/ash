@@ -389,6 +389,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			if (!presenting.read(reader)) return [];
 			const workflow = this.workflow.read(reader);
 			const attention = this.sessionAttention.read(reader);
+			const unreadSince = Date.now() - unreadHistoryWindow;
 			const rows: IInboxSessionRow[] = [];
 			for (const entry of sessionEntries.read(reader)) {
 				const { session, resource, notifications, threads, root, working, tab: attentionTab } = entry;
@@ -399,9 +400,13 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 				const liveAttention = attention.get(session.sessionId);
 				const activity = getSessionInboxActivity(session, reader);
 				let state = preference?.kind === 'resumed' ? undefined : preference;
-				if (!preference && liveAttention?.isHistoricalCompletion
-					&& (session.isRead.read(reader) || (session.updatedAt.read(reader)?.getTime() ?? 0) < Date.now() - unreadHistoryWindow)) {
-					state = { kind: 'done', activity, notificationIds: liveAttention.notificationIds, isHistoricalCompletion: true };
+				if (!preference && liveAttention?.isHistoricalCompletion) {
+					// A thread's completion can arrive before the catalog updates the Session timestamp.
+					const recent = (session.updatedAt.read(reader)?.getTime() ?? 0) >= unreadSince
+						|| notifications.some(item => item.kind === InboxNotificationKind.Completed && item.timestamp >= unreadSince);
+					if (!recent || session.isRead.read(reader)) {
+						state = { kind: 'done', activity, notificationIds: liveAttention.notificationIds, isHistoricalCompletion: true };
+					}
 				}
 				const section = getSessionInboxSection(session, state, reader, liveAttention);
 				const completed = [session.management.get(), ...threads.map(thread => thread.management.get())].some(management =>

@@ -222,14 +222,14 @@ export class EditorParts extends WorkbenchEditorParts {
 	public isWorkingSetGroup(groupId: number): boolean { return !this.mainPart.hasProductPage && this.inWorkingSet(groupId); }
 
 	public override async openEditor(input: IResourceEditorInput, options: EditorOpenOptions = {}, target?: EditorOpenTarget): Promise<IEditorPane> {
-		const destination = typeof target === 'object' ? this.parts.find(part => part.groups.some(group => group.id === target.groupId)) : this.activePart;
+		const destination = this.getPartForTarget(target, options.modal?.windowId);
 		if (destination && this.isWindowEditorPart(destination)) return super.openEditor(input, options, target);
 		const resolved = findGroup(this, input, target);
 		if (!options.inactive && resolved !== 'modalGroup') {
 			this.mainPart.setGroupVisible(typeof resolved === 'object' ? resolved.groupId : this.mainPart.activeGroup.id, true);
 		}
 		const pane = await super.openEditor(input, options, resolved);
-		if (!options.inactive && !options.preserveFocus) this.revealed.fire();
+		if (!options.inactive && !options.preserveFocus && this.activePane === pane) this.revealed.fire();
 		return pane;
 	}
 

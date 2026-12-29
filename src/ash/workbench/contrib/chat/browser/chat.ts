@@ -217,6 +217,7 @@ export interface IChatWidget {
 	readonly defaultTaskCommand?: IChatWidgetViewOptions['defaultTaskCommand'];
 	readonly input: IChatInputPart;
 	readonly sessionId: string | undefined;
+	readonly untitledSessionId?: string;
 	readonly sessionMcpServers?: ISessionMcpServerManagement;
 	readonly threadId: string | undefined;
 	readonly domNode: HTMLElement;

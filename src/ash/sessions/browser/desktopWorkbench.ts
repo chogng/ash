@@ -1,4 +1,4 @@
-import { type IBoundarySashes, Orientation } from '../../base/browser/ui/sash/sash.js';
+import { bindSashFeedbackPresentation, type IBoundarySashes, Orientation } from '../../base/browser/ui/sash/sash.js';
 import { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../base/browser/dom.js';
 import { registerMenuRegions } from '../../base/browser/ui/contextview/contextview.js';
@@ -710,7 +710,7 @@ export class DesktopWorkbenchLayout
 		this.grid.layout(dimension.width, dimension.height);
 		this.restorePartVisibility();
 		this.updateLayoutChrome();
-		this.gridChangeHandle.value = combinedDisposable(this.grid.onDidSashChange(() => {
+		this.gridChangeHandle.value = combinedDisposable(bindSashFeedbackPresentation(this.grid.element, 'handle'), this.grid.onDidSashChange(() => {
 			if (!this.compactTools && !this.sidebarSuppressed) this.rememberSidebarWidth();
 			if (!this.grid.hasMaximizedView() && this.isViewVisible(this.view('auxiliarybar')))
 				this.detailsWidth = this.getViewSize(this.view('auxiliarybar')).width;

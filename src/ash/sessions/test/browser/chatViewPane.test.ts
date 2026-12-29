@@ -1,4 +1,7 @@
 import { testSessionPanes } from './testSessionPanes.js';
+import { registerClearSlashCommand } from '../../contrib/chat/browser/clearSlashCommand.contribution.js';
+import { registerWindow } from '../../../base/browser/window.js';
+import { sessionResource } from '../../../workbench/services/sessions/common/session.js';
 import { copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { SEND_IN_BACKGROUND_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
@@ -1340,6 +1343,29 @@ async function sessionsWidgetFixture(send: (text: string, signal?: AbortSignal) 
 		return { ...fixture, input: widget.input, widget, [Symbol.dispose]() { widget.dispose(); contribution.dispose(); fixture[Symbol.dispose](); } };
 	} catch (error) { fixture[Symbol.dispose](); throw error; }
 }
+
+test('the clear command leaves a new Code composer untitled and sends no message', async () => {
+	using fixture = await sessionsWidgetFixture(async () => assert.fail('Unexpected send'));
+	using registration = fixture.services.invokeFunction(registerClearSlashCommand);
+	const sessions = fixture.services.get(ISessionsManagementService);
+	const original = sessions.activeUntitledSession;
+	await fixture.widget.acceptInput('/clear');
+	assert.equal(sessions.activeUntitledSession, original);
+	assert.equal(sessions.untitledSessions.length, 1);
+	assert.equal(await fixture.input.captureDraft(), undefined);
+});
+
+test('the clear command stays literal in reply-only inputs', async () => {
+	const sent: string[] = [];
+	using fixture = await sessionsInputFixture(async text => { sent.push(text); });
+	fixture.disposeInput();
+	using registration = fixture.services.invokeFunction(registerClearSlashCommand);
+	using inputOwner = new DisposableStore();
+	using input = fixture.services.createInstance(ReplyChatInputFactory).createSessionInput(document.body, fixture.delegate, fixture.model, inputOwner);
+	input.render(fixture.model.inputState);
+	await input.acceptInput('/clear');
+	assert.deepEqual(sent, ['/clear']);
+});
 
 test('Sessions Chat and Code virtualize the first full page of prompt and reply pairs', async () => {
 	const history = Array.from({ length: 20 }, (_, index) => [
@@ -5748,8 +5774,10 @@ function nextTask(): Promise<void> {
 
 async function waitForSessionsTree(pane: InstanceType<typeof SessionChatViewPane>): Promise<HTMLElement> {
 	pane.setVisible(true);
-	const tree = pane.element.querySelector<HTMLElement>('[role="tree"]')!;
-	await waitFor(() => tree.getAttribute('aria-busy') === 'false' && pane.element.querySelector<HTMLElement>('.ash-agent-sessions-empty')!.hidden === true);
+	const sidebar = pane.element.querySelector<HTMLElement>('.ash-chat-sessions-sidebar')!;
+	const tree = sidebar.querySelector<HTMLElement>('[role="tree"]')!;
+	const empty = sidebar.querySelector<HTMLElement>('.ash-agent-sessions-empty')!;
+	await waitFor(() => tree.getAttribute('aria-busy') === 'false' && empty.hidden === true);
 	return tree;
 }
 
@@ -6424,6 +6452,23 @@ function navigationThreadSnapshot(threadId: string): import('../../../platform/a
 }
 
 
+function runningNavigationSnapshot() {
+	const running = navigationThreadSnapshot('thread-1');
+	return {
+		...running, thread: {
+			...running.thread, turns: [{
+				turnId: 'turn-1', status: 'running' as const, execution: 'agent' as const, kind: 'coding' as const, toolMode: 'direct' as const,
+				approvalMode: 'manual' as const, usage: emptyUsage(), items: [],
+			}]
+		}, transcript: {
+			...running.transcript, entries: [{
+				type: 'item' as const, entryId: 'entry-1', turnId: 'turn-1', transient: false,
+				item: { type: 'agentMessage' as const, itemId: 'item-1', turnId: 'turn-1', text: 'Still working' },
+			}]
+		}, updates: []
+	};
+}
+
 class TestChatAuxiliaryWindow extends Disposable implements IAuxiliaryWindow {
 	readonly dom = new JSDOM('<!doctype html><body><main></main></body>');
 	readonly window = this.dom.window as unknown as Window;
@@ -6462,7 +6507,7 @@ class TestChatAuxiliaryWindows extends Disposable implements IAuxiliaryWindowSer
 	async open(): Promise<IAuxiliaryWindow> {
 		this.openCount++;
 		await this.opening;
-		const window = this._register(new TestChatAuxiliaryWindow(this.windows.length + 1));
+		const window = this._register(new TestChatAuxiliaryWindow(this.windows.length + 805));
 		this.windows.push(window);
 		return window;
 	}
@@ -6472,6 +6517,8 @@ class TestChatAuxiliaryWindows extends Disposable implements IAuxiliaryWindowSer
 async function createNavigationInputPane(configurationSource = '{}', configurationFiles?: IFileService, threadApi: Partial<IAgentThreadService> = {}, restoredStorage?: InstanceType<typeof BrowserStorageService>, initialization?: Promise<void>, editorGroups?: IEditorGroupsService) {
 	const resources = new DisposableStore();
 	const dom = new JSDOM('<!doctype html><body></body>');
+	// Detached chats return to the main document during auxiliary window disposal.
+	resources.add(toDisposable(() => dom.window.close()));
 	dom.window.focus = () => { };
 	const auxiliaryWindows = new TestChatAuxiliaryWindows();
 	const contextView = resources.add(new BrowserContextViewService(dom.window.document.body));
@@ -6553,9 +6600,148 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	const chatPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat')!;
 	const input = chatPane.querySelector<HTMLTextAreaElement>('.ash-chat-textarea-input')!;
 	assert.ok(input);
-	resources.add(toDisposable(() => dom.window.close()));
 	return { resources, dom, fake, pane, sessions, chatPane, input, configuration, commands, inputServices, storage, layout, commandServices, contextMenus, auxiliaryWindows, chatWindows: viewServices.get(IChatWindowService) };
 }
+
+test('a detached draft that cannot open is released without archiving its source', async () => {
+	const { resources, chatWindows, sessions, fake } = await createNavigationInputPane();
+	using lifetime = resources;
+	const source = sessionResource('thread', 'session-1', 'thread-1');
+	const popup = await chatWindows.open(source);
+	assert.ok(popup);
+	const before = sessions.untitledSessions.map(session => session.untitledSessionId);
+	const controller = new AbortController();
+	const pending = chatWindows.openNewChat(popup, controller.signal);
+	controller.abort();
+	assert.equal(await pending, undefined);
+	const open = chatWindows.open;
+	try {
+		chatWindows.open = async () => { throw new Error('Cannot mount'); };
+		await assert.rejects(chatWindows.openNewChat(popup), /Cannot mount/);
+		chatWindows.open = async () => undefined;
+		assert.equal(await chatWindows.openNewChat(popup), undefined);
+	} finally {
+		chatWindows.open = open;
+	}
+	assert.deepEqual(sessions.untitledSessions.map(session => session.untitledSessionId), before);
+	assert.deepEqual(popup.chats.get().map(chat => chat.toString()), [source.toString()]);
+	assert.deepEqual(fake.archiveRequests, []);
+});
+
+async function createDetachedClearPane(lifetime: DisposableStore) {
+	const { resources, chatWindows, auxiliaryWindows, chatPane, inputServices, sessions, fake } = await createNavigationInputPane();
+	lifetime.add(resources);
+	const source = sessionResource('thread', 'session-1', 'thread-1');
+	const popup = await chatWindows.open(source);
+	assert.ok(popup);
+	const owner = auxiliaryWindows.windows[0]!;
+	lifetime.add(registerWindow(owner.window, popup.windowId));
+	const services = lifetime.add(inputServices.createChild());
+	services.registerInstance(ISessionsManagementService, sessions);
+	services.registerInstance(IChatWindowService, chatWindows);
+	lifetime.add(services.invokeFunction(registerClearSlashCommand));
+	const widgets = services.get(IChatWidgetService);
+	const widget = widgets.getAllWidgets().find(candidate => candidate.domNode === chatPane);
+	assert.ok(widget?.visible);
+	assert.equal(widget.domNode.ownerDocument, owner.window.document);
+	return { chatWindows, auxiliaryWindows, sessions, fake, source, popup, owner, widgets, widget };
+}
+
+test('the clear command keeps the replacement in the original detached chat window', async () => {
+	using lifetime = new DisposableStore();
+	const { chatWindows, auxiliaryWindows, sessions, fake, source, popup, owner, widget } = await createDetachedClearPane(lifetime);
+	const archive = sessions.archiveChat;
+	sessions.archiveChat = async () => { throw new Error('Offline'); };
+	await assert.rejects(widget.acceptInput('/clear'), /Offline/);
+	sessions.archiveChat = archive;
+	assert.equal(popup.chat.get()?.toString(), source.toString());
+	assert.equal(sessions.untitledSessions.length, 0);
+	await waitFor(() => popup.chats.get().length === 1);
+	await widget.acceptInput('/clear');
+	await waitFor(() => popup.chats.get().length === 1 && popup.chat.get()?.path.startsWith('/draft/') === true);
+	assert.equal(chatWindows.getWindow(popup.windowId), popup);
+	assert.equal(auxiliaryWindows.openCount, 1);
+	assert.ok(owner.container.querySelector('.ash-chat[data-untitled-session-id]'));
+	assert.deepEqual(fake.archiveRequests.map(request => request.sessionId), ['session-1']);
+	assert.deepEqual(fake.turnStartRequests, []);
+});
+
+for (const edit of ['typed text', 'a pending attachment']) {
+	test(`the clear command preserves ${edit} in a detached draft when archiving fails`, async () => {
+		using lifetime = new DisposableStore();
+		const { sessions, popup, owner, widgets, widget } = await createDetachedClearPane(lifetime);
+		const archive = new DeferredPromise<void>();
+		const attachment = new DeferredPromise<void>();
+		let started = false;
+		sessions.archiveChat = () => { started = true; return archive.p; };
+		const clearing = assert.rejects(widget.acceptInput('/clear'), /Offline/);
+		await waitFor(() => started);
+		const next = widgets.getAllWidgets().find(candidate => candidate.visible && candidate.untitledSessionId
+			&& candidate.domNode.ownerDocument === owner.window.document);
+		assert.ok(next);
+		let preparing: Promise<unknown> | undefined;
+		if (edit === 'typed text') {
+			next.input.appendToDraft('Keep this text');
+		} else {
+			preparing = next.acquireContext(async () => {
+				await attachment.p;
+				return [{ id: 'pending', kind: 'file', name: 'pending.txt', resolve: async () => ({ name: 'pending.txt', content: 'File' }) }];
+			});
+		}
+		await archive.error(new Error('Offline'));
+		await clearing;
+		await attachment.complete();
+		await preparing;
+		assert.equal(popup.chats.get().length, 2);
+		assert.equal(sessions.untitledSessions.length, 1);
+		assert.ok(next.visible);
+		const captured = await next.input.captureDraft();
+		if (edit === 'typed text') assert.equal(captured?.draft.text, 'Keep this text');
+		else assert.equal(captured?.draft.contexts[0]?.name, 'pending.txt');
+	});
+}
+
+test('the clear command bypasses sending and waits for a fresh tab in its own window', async () => {
+	const { resources, dom, chatPane, inputServices, fake, sessions } = await createNavigationInputPane();
+	using lifetime = resources;
+	using windowRegistration = registerWindow(dom.window as unknown as Window, 804);
+	using services = inputServices.createChild();
+	services.registerInstance(ISessionsManagementService, sessions);
+	const widget = services.get(IChatWidgetService).getAllWidgets().find(candidate => candidate.domNode === chatPane)!;
+	const original = sessionResource('thread', 'session-1', 'thread-1');
+	const current = observableValue('tab', original);
+	const popup = { windowId: 804, chat: current };
+	let status: 'blocked' | 'switched' | 'ready' = 'blocked';
+	services.registerInstance(IChatWindowService, {
+		getWindow: (id: number) => id === popup.windowId ? popup : undefined,
+		open: async (resource: URI) => { current.set(resource, undefined); return popup; },
+		openNewChat: async (owner: unknown) => {
+			assert.equal(owner, popup);
+			assert.deepEqual(fake.archiveRequests, []);
+			if (status === 'blocked') return;
+			const draft = sessionResource('draft', 'new');
+			current.set(status === 'switched' ? sessionResource('draft', 'other') : draft, undefined);
+			return draft;
+		},
+	} as unknown as IChatWindowService);
+	using registration = services.invokeFunction(registerClearSlashCommand);
+	await assert.rejects(widget.acceptInput('/clear with text'));
+	await assert.rejects(widget.acceptInput('/clear'));
+	assert.equal(fake.archiveRequests.length, 0);
+	status = 'switched';
+	await assert.rejects(widget.acceptInput('/clear'));
+	assert.equal(current.get().toString(), sessionResource('draft', 'other').toString());
+	current.set(original, undefined);
+	status = 'ready';
+	const archive = sessions.archiveChat;
+	sessions.archiveChat = async () => { throw new Error('Offline'); };
+	await assert.rejects(widget.acceptInput('/clear'), /Offline/);
+	assert.equal(current.get(), original);
+	sessions.archiveChat = archive;
+	await widget.acceptInput('/clear');
+	assert.deepEqual(fake.archiveRequests.map(request => request.sessionId), ['session-1']);
+	assert.deepEqual(fake.turnStartRequests, []);
+});
 
 test('chat content width follows the projected title and body into the editor', async () => {
 	const { resources, pane, configuration, dom, chatPane, inputServices } = await createNavigationInputPane();
@@ -6712,20 +6898,7 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 	const transfer = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>();
 	try {
 		let subscriptions = 0;
-		const running = navigationThreadSnapshot('thread-1');
-		const snapshot = {
-			...running, thread: {
-				...running.thread, turns: [{
-					turnId: 'turn-1', status: 'running' as const, execution: 'agent' as const, kind: 'coding' as const, toolMode: 'direct' as const,
-					approvalMode: 'manual' as const, usage: emptyUsage(), items: [],
-				}]
-			}, transcript: {
-				...running.transcript, entries: [{
-					type: 'item' as const, entryId: 'entry-1', turnId: 'turn-1', transient: false,
-					item: { type: 'agentMessage' as const, itemId: 'item-1', turnId: 'turn-1', text: 'Still working' },
-				}]
-			}, updates: []
-		};
+		const snapshot = runningNavigationSnapshot();
 		let editor: ChatEditor | undefined;
 		const group = { inputs: [] as ChatEditorInput[], closeEditor: async () => { editor?.clearInput(); group.inputs = []; return true; } };
 		const fixture = await createNavigationInputPane('{}', undefined, { subscribe: async () => { subscriptions++; return snapshot; } }, undefined, undefined,
@@ -7804,6 +7977,34 @@ for (const text of ['', 'Private request for A']) {
 	}
 }
 
+test('Stop cancels a queue request still resolving an attachment and keeps the next draft', async () => {
+	const fixture = await createNavigationInputPane('{}', undefined, { subscribe: async () => runningNavigationSnapshot() });
+	using resources = fixture.resources;
+	const { fake, inputServices, chatPane, dom, input } = fixture;
+	const widget = inputServices.get(IChatWidgetService).getAllWidgets().find(candidate => candidate.domNode === chatPane);
+	assert.ok(widget instanceof ChatWidget);
+	await waitFor(() => widget.model.inputState.canInterrupt);
+	const reading = new DeferredPromise<void>();
+	const source = new DeferredPromise<{ name: string; content: string; }>();
+	typeChatText(dom.window, input, 'Queue with snapshot');
+	widget.addContext({
+		id: 'working', kind: 'file', name: 'working.txt', resolve: async () => {
+			await reading.complete();
+			return source.p;
+		}
+	});
+	const sending = assert.rejects(widget.acceptInput(undefined, { queue: ChatRequestQueueKind.Queued }), isCancellationError);
+	await reading.p;
+	typeChatText(dom.window, input, 'New draft');
+	assert.equal(widget.cancelTranscriptProgress(), true);
+	await sending;
+	await source.complete({ name: 'working.txt', content: 'Late result' });
+	await nextTask();
+	assert.deepEqual(fake.queuedRequests, []);
+	assert.deepEqual(fake.turnStartRequests, []);
+	assert.equal(input.value, 'New draft');
+});
+
 test('composer navigation stable A sends held file context exactly once', async () => {
 	const fixture = await createNavigationInputPane();
 	using resources = fixture.resources;
@@ -8566,8 +8767,15 @@ test('Welcome routes the accepted snapshot before model send and restores a reje
 	using services = createInputServices(contextView, chat);
 	let reject = false;
 	const routed: { text: string; attachments: readonly string[]; }[] = [];
-	const submitHandler: NonNullable<IChatWidgetViewOptions['submitHandler']> = async (text, contexts) => {
+	const routing = new DeferredPromise<AbortSignal>();
+	let handoff: DeferredPromise<boolean> | undefined;
+	const submitHandler: NonNullable<IChatWidgetViewOptions['submitHandler']> = async (text, contexts, signal) => {
 		assert.equal(await widget.captureDraft(), undefined, 'routing must use the accepted snapshot after the live input clears');
+		if (handoff) {
+			assert.ok(signal);
+			await routing.complete(signal);
+			return handoff.p;
+		}
 		routed.push({ text, attachments: await Promise.all(contexts.map(async context => (await context.resolve()).content)) });
 		if (reject) { throw new Error('Cannot open chosen workspace'); }
 		return true;
@@ -8587,6 +8795,15 @@ test('Welcome routes the accepted snapshot before model send and restores a reje
 	reject = true;
 	widget.appendToDraft('Keep the failed handoff');
 	await assert.rejects(widget.acceptInput(), /Cannot open chosen workspace/);
+	assert.equal((await widget.captureDraft())?.draft.text, 'Keep the failed handoff');
+	handoff = new DeferredPromise<boolean>();
+	const cancelled = assert.rejects(widget.acceptInput(), isCancellationError);
+	const signal = await routing.p;
+	await model.interrupt();
+	assert.equal(signal.aborted, true);
+	await cancelled;
+	await handoff.complete(false);
+	await nextTask();
 	assert.equal((await widget.captureDraft())?.draft.text, 'Keep the failed handoff');
 	assert.equal(fake.turnStartRequests.length, 0);
 	assert.equal(sessions.sessions.length, 0);

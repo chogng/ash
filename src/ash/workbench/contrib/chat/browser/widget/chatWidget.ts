@@ -21,6 +21,7 @@ import './media/chat.css';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import { Emitter, type Event } from '../../../../../base/common/event.js';
+import { raceCancellationError } from '../../../../../base/common/async.js';
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
 import { CommandsRegistry, type ICommandService } from '../../../../../platform/commands/common/commands.js';
 import type { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -91,6 +92,8 @@ export interface IChatWidgetModel extends IDisposable {
 	readonly onDidChangePresentation?: Event<ChatStreamingResponseUpdate | void>;
 	readonly onDidChangeComposer: Event<void>;
 	readonly composerGeneration: number;
+	/** Includes preparation before the model receives the message. Stop leaves the composer usable. */
+	readonly pendingSendSignal?: AbortSignal;
 	readonly keepInputOnDraftRecovery?: boolean;
 	readonly sessionId: SessionId | undefined;
 	readonly threadId: ThreadId | undefined;
@@ -424,6 +427,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 				}),
 				interrupt: () => this.runVoice(() => voiceClient.stopSpeaking()),
 			},
+			getPendingSendSignal: () => model.pendingSendSignal,
 			send: (text, skills, contexts, submissionSignal, queue) => this.send(text, skills, contexts, undefined, submissionSignal, queue),
 			isLocalSlashActionAvailable: actionId => CommandsRegistry.hasCommand(actionId)
 				&& (actionId !== OPEN_CHAT_PERMISSIONS_COMMAND_ID || !!model.selectApprovalMode),
@@ -731,18 +735,22 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private async send(text: string, skills?: readonly SkillReference[], contexts: readonly ChatContextAttachment[] = [], appSource?: Parameters<IChatMcpAppDelegate['sendMessage']>[0], submissionSignal?: AbortSignal, queue?: ChatRequestQueueKind): Promise<void> {
 		const model = this.model;
 		const generation = model.composerGeneration;
-		if (this.isDisposed || submissionSignal?.aborted) throw canceled();
+		const sendSignal = model.pendingSendSignal;
+		const preparation = sendSignal && submissionSignal ? AbortSignal.any([sendSignal, submissionSignal]) : sendSignal ?? submissionSignal;
+		if (this.isDisposed || preparation?.aborted) throw canceled();
 		const taskCommand = this.defaultTaskCommand;
-		if (this.viewOptions?.submitHandler && await this.viewOptions.submitHandler(text, contexts, submissionSignal, taskCommand)) {
-			return;
+		if (this.viewOptions?.submitHandler) {
+			const handoff = this.viewOptions.submitHandler(text, contexts, preparation, taskCommand);
+			if (preparation ? await raceCancellationError(handoff, preparation) : await handoff) return;
 		}
-		if (this.isDisposed || submissionSignal?.aborted || generation !== model.composerGeneration) { throw canceled(); }
+		if (this.isDisposed || preparation?.aborted || generation !== model.composerGeneration) throw canceled();
 
 		this.submittedGeneration = generation;
 		this.updateConversationState();
 		try {
-			const resolvedContexts = await Promise.all(contexts.map(resolveChatContextAttachment));
-			if (this.isDisposed || submissionSignal?.aborted || generation !== model.composerGeneration) throw canceled();
+			const resolving = Promise.all(contexts.map(resolveChatContextAttachment));
+			const resolvedContexts = preparation && contexts.length ? await raceCancellationError(resolving, preparation) : await resolving;
+			if (this.isDisposed || preparation?.aborted || generation !== model.composerGeneration) throw canceled();
 			if (appSource) this.appContextId(appSource);
 			const options = appSource ? { source: { sessionId: appSource.sessionId, threadId: appSource.threadId }, signal: submissionSignal } : submissionSignal ? { signal: submissionSignal } : undefined;
 			const explicitWorkflow = model.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);

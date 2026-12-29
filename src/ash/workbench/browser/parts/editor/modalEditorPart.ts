@@ -136,7 +136,8 @@ export class ModalEditorPart extends Disposable {
 			this.requestClose();
 		}));
 		this._register(toDisposable(() => {
-			this.hide();
+			this.openSequence++;
+			this.hide(false);
 			this.domNode.remove();
 		}));
 	}
@@ -167,8 +168,8 @@ export class ModalEditorPart extends Disposable {
 	}
 
 	public async openEditor(input: IResourceEditorInput, openOptions: EditorOpenOptions = {}, prepared?: ResolvedEditor<IEditorPaneDescriptor>): Promise<IEditorPane> {
-		const sequence = ++this.openSequence;
 		this.cancelPendingOpen();
+		const sequence = this.openSequence;
 		using identityLifetime = this.uriIdentity.retainUri(input.resource);
 		try {
 			const identity = this.uriIdentity.resolveCanonicalUri(input.resource);
@@ -263,7 +264,6 @@ export class ModalEditorPart extends Disposable {
 
 	public closeEditor(input: IResourceEditorInput, restorePreviousFocus = true, discards?: EditorCloseDiscards): boolean {
 		if (!this.currentEntry || !this.isSameEditor(this.currentEntry.input, input)) return false;
-		this.openSequence += 1;
 		this.cancelPendingOpen();
 		if (this.activePane) discards?.apply(this.activePane);
 		if (this.stack.size === 1) this.hide(restorePreviousFocus);
@@ -293,8 +293,9 @@ export class ModalEditorPart extends Disposable {
 		return left.editorId === right.editorId && this.uriIdentity.extUri.isEqual(left.resource, right.resource);
 	}
 
-	private cancelPendingOpen(): void {
-		for (const [sequence] of this.pending) this.pending.deleteAndDispose(sequence);
+	public cancelPendingOpen(): void {
+		this.openSequence++;
+		this.pending.clearAndDisposeAll();
 	}
 
 	private focusEditorContent(): void {

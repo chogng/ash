@@ -2,8 +2,15 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { ISettableObservable } from '../../../../base/common/observable.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { libraryActivityContext, showLibraryCommand } from '../common/library.js';
 
 export type LibraryLayout = 'grid' | 'list';
+
+/** Library editors share an activity and return to the same page when restored. */
+export const libraryEditorEntry = {
+	agentWindowMode: 'chat', activityContext: libraryActivityContext, content: 'editor',
+	restoreCommand: showLibraryCommand, focus: 'editor',
+} as const;
 
 export interface ILibrarySectionHost {
 	/** One instance per library editor, shared across its lazily mounted sections. */

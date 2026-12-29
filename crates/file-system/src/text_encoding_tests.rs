@@ -203,6 +203,91 @@ fn detection_respects_bom_utf16_settings_and_candidates() {
 }
 
 #[test]
+fn detects_lossless_gb18030_even_when_the_sample_ends_inside_a_character() {
+    let options = TextDecodingOptions {
+        auto_guess_encoding: true,
+        ..Default::default()
+    };
+    for text in ["🦀", "文件名：𠮷野家 🦀\r\n", "a𠮷b"]
+        .map(String::from)
+        .into_iter()
+        .chain((1..=3).map(|split| format!("{}🦀测试", "a".repeat(64 * 1024 - split))))
+    {
+        let bytes = encode_text(&text, "gb18030").unwrap();
+        let decoded = decode_text_with_options(&bytes, &options).unwrap();
+        assert_eq!(decoded.encoding, "gb18030", "{} bytes", bytes.len());
+        assert_eq!(decoded.text, text);
+        assert_eq!(
+            encode_text(&decoded.text, &decoded.encoding).unwrap(),
+            bytes
+        );
+    }
+}
+
+#[test]
+fn a_gbk_prefix_must_not_label_a_four_byte_document_as_gbk() {
+    let text = format!("{}🦀", "中文文件内容。".repeat(6000));
+    let bytes = encode_text(&text, "gb18030").unwrap();
+    assert!(bytes.len() > 64 * 1024 + 4);
+    let decoded = decode_text_with_options(
+        &bytes,
+        &TextDecodingOptions {
+            auto_guess_encoding: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(decoded.encoding, "gb18030");
+    assert_eq!(
+        encode_text(&decoded.text, &decoded.encoding).unwrap(),
+        bytes
+    );
+}
+
+#[test]
+fn gb18030_detection_requires_a_complete_character_and_respects_candidates() {
+    let options = TextDecodingOptions {
+        auto_guess_encoding: true,
+        ..Default::default()
+    };
+    let bytes = encode_text("𠮷🦀", "gb18030").unwrap();
+    for missing in 1..=3 {
+        assert!(
+            !decode_text_with_options(&bytes[..bytes.len() - missing], &options)
+                .is_ok_and(|read| read.encoding == "gb18030")
+        );
+    }
+    let candidates = ["utf8".into(), "gbk".into()];
+    assert!(
+        decode_text_with_options(
+            &bytes,
+            &TextDecodingOptions {
+                candidate_guess_encodings: &candidates,
+                ..options
+            }
+        )
+        .is_err()
+    );
+    assert!(decode_text_with_options(&bytes, &TextDecodingOptions::default()).is_err());
+    let candidates = ["gbk".into(), "gb18030".into()];
+    let read = decode_text_with_options(
+        &bytes,
+        &TextDecodingOptions {
+            candidate_guess_encodings: &candidates,
+            ..options
+        },
+    )
+    .unwrap();
+    assert_eq!(read.encoding, "gb18030");
+    // A GBK trail byte followed by an ASCII digit must not start a four-byte character.
+    let gbk = encode_text("中1中2中文文件编码测试", "gbk").unwrap();
+    assert_ne!(
+        decode_text_with_options(&gbk, &options).unwrap().encoding,
+        "gb18030"
+    );
+}
+
+#[test]
 fn unconstrained_detection_handles_japanese_cyrillic_and_western_text() {
     let options = TextDecodingOptions {
         auto_guess_encoding: true,
