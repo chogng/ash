@@ -175,6 +175,20 @@ impl AnthropicMessagesSseDecoder {
                 append_string_field(&mut block.content, "text", text)?;
                 Ok(vec![ModelStreamEvent::TextDelta(text.into())])
             }
+            (ContentBlockKind::Text, "citations_delta") => {
+                let Some(citation) = delta.get("citation") else {
+                    return Ok(Vec::new());
+                };
+                let entries = &mut block.content["citations"];
+                if entries.is_null() {
+                    *entries = Value::Array(Vec::new());
+                }
+                let entries = entries.as_array_mut().ok_or_else(|| {
+                    ApiError::InvalidResponse("Anthropic text citations must be an array".into())
+                })?;
+                entries.push(citation.clone());
+                Ok(Vec::new())
+            }
             (ContentBlockKind::Thinking, "thinking_delta") => {
                 let thinking = required_string(delta, "thinking", "Anthropic thinking_delta")?;
                 append_string_field(&mut block.content, "thinking", thinking)?;

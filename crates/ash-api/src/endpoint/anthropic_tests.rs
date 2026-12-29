@@ -3,6 +3,63 @@ use crate::ImageDetail;
 use crate::ReasoningConfig;
 
 #[test]
+fn hosted_web_search_uses_server_tool_and_streams_only_safe_citations() {
+    let mut request = ModelRequest::text("Look it up");
+    request.hosted_web_search = true;
+    let body = build_request("test", &request).unwrap();
+    assert_eq!(
+        body["tools"],
+        json!([{
+            "name":"web_search","type":"web_search_20250305","max_uses":5,
+            "cache_control":{"type":"ephemeral"}
+        }])
+    );
+    assert_eq!(
+        body["tools"],
+        build_count_request("test", &request).unwrap()["tools"]
+    );
+    let mut decoder = crate::AnthropicMessagesSseDecoder::new();
+    let source = json!({"type":"web_search_result_location","title":"Docs",
+        "url":"https://example.org/docs","encrypted_index":"opaque"});
+    for event in [
+        json!({"type":"message_start","message":{"id":"m1"}}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","name":"web_search","id":"s1"}}),
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}),
+        json!({"type":"content_block_stop","index":0}),
+        json!({"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"s1","content":[]}}),
+        json!({"type":"content_block_stop","index":1}),
+        json!({"type":"content_block_start","index":2,"content_block":{"type":"text","text":"First. "}}),
+        json!({"type":"content_block_stop","index":2}),
+        json!({"type":"content_block_start","index":3,"content_block":{"type":"text","text":"Second.","citations":null}}),
+        json!({"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":source}}),
+        json!({"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":source}}),
+        json!({"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"file:///private"}}}),
+        json!({"type":"content_block_stop","index":3}),
+        json!({"type":"message_stop"}),
+    ] {
+        let frame = ash_client::SseFrame::Event(ash_client::SseEvent {
+            event: None,
+            data: event.to_string(),
+            id: None,
+            retry: None,
+        });
+        assert!(decoder.decode(&frame).unwrap().is_empty());
+    }
+    let response = parse_response(decoder.finish_response().unwrap()).unwrap();
+    let [OutputItem::Message(message)] = response.output.as_slice() else {
+        panic!("expected one cited message");
+    };
+    assert_eq!(message.text, "First. Second.");
+    assert_eq!(
+        message.citations.as_ref().unwrap(),
+        &[ash_protocol::ResponseCitation::Web {
+            title: "Docs".into(),
+            url: "https://example.org/docs".into(),
+        }]
+    );
+}
+
+#[test]
 fn responses_request_settings_are_rejected_by_messages() {
     for (verbosity, summary) in [
         (Some(ash_protocol::ModelVerbosity::High), None),

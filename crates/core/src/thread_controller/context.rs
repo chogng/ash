@@ -41,6 +41,7 @@ pub(crate) struct ModelStepInputs {
     pub(crate) read_paths: Vec<PathBuf>,
     pub(crate) first_query: Option<String>,
     pub(crate) tool_results: Vec<ToolActivationResult<'static>>,
+    pub(crate) allows_web_search: bool,
     pub(crate) needs_continuation_instruction: bool,
 }
 
@@ -80,7 +81,22 @@ impl ThreadController {
                         ..
                     })
                 );
+            // A hosted tool has no local executor, but it is subject to the same user and
+            // delegated capability limits as the corresponding function tool.
+            let search = ash_protocol::ToolName::new(ash_protocol::ToolName::WEB_SEARCH)
+                .expect("valid web search tool name");
+            let allows_web_search = turn.kind == ash_protocol::TurnKind::Coding
+                && turn.tool_mode.exposes_direct_tools()
+                && turn.tool_profile.as_ref().is_some_and(|profile| {
+                    profile.allows_tool(&search)
+                        && (profile.id != crate::tool_profile::SELECTED_CODING_TOOL_PROFILE_ID
+                            || profile.tool_names.contains(&search))
+                })
+                && snapshot
+                    .agent_configuration()
+                    .is_none_or(|agent| agent.capability_scope.tools.contains(&search));
             Ok(ModelStepInputs {
+                allows_web_search,
                 turn: turn.clone(),
                 session_id: snapshot.session_id.clone(),
                 sequence: snapshot.sequence,

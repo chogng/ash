@@ -47,6 +47,11 @@ pub type ModelFuture<'a> =
 /// before beginning expensive work and at every safe checkpoint supported by their transport.
 #[async_trait::async_trait]
 pub trait ModelService: Send + Sync {
+    /// Only a bound runtime can advertise search on the selected model connection.
+    fn web_search(&self) -> crate::ModelWebSearch {
+        crate::ModelWebSearch::Unavailable
+    }
+
     /// Returns the final response and forwards incremental output to the optional sink.
     fn execute_async<'a>(
         &'a self,

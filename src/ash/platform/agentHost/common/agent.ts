@@ -1117,7 +1117,20 @@ export interface IRestoreMessageOptions {
 	readonly commandId: string;
 }
 
-/** Locates a stored media part without exposing a backend path or accepting a storage digest. */
+/** Identifies a single delivery. Search suggestions are never part of the transcript. */
+export interface WebSearchSource {
+	readonly sessionId: SessionId;
+	readonly threadId: ThreadId;
+	readonly turnId: string;
+	readonly toolCallId: string;
+}
+
+export interface GroundedWebAnswer {
+	readonly text: string;
+	readonly sources: readonly { readonly title: string; readonly url: string; }[];
+	readonly suggestionsHtml: string;
+}
+
 export interface ToolResultTextSource {
 	readonly sessionId: string;
 	readonly threadId: string;
@@ -1131,6 +1144,7 @@ export interface ToolResultTextPage {
 	readonly nextOffset?: number;
 }
 
+/** Locates a stored media part without exposing a backend path or accepting a storage digest. */
 export interface AgentAttachmentSource {
 	readonly sessionId: SessionId;
 	readonly threadId: ThreadId;

@@ -159,11 +159,9 @@ deletedSessions = ["deleted-session-id"]
 - 持久会话的笔记存入 profile 的 `state.sqlite3`，临时会话仅保存于内存；均与 Session 删除同步清理；它们不替代需要用户授权的长期 Memory。
 - Session、Thread、Turn 身份来自宿主调用上下文，工具参数不能选择其他任务。
 
-## 网络搜索
+## Web search
 
-宿主注入 `WebSearchBackend` 后，[搜索扩展](../ext/web-search/src/extension.rs)才注册 `web_search`。
-工具校验查询参数，后端声明确切网络范围和可选凭据引用。App Server 将范围绑定到动作摘要，执行前检查本次外部访问授权。
-[`JsonWebSearchBackend`](../ext/web-search/src/backend.rs) 通过 HTTP 发送 `WebSearchRequest` 并接收 `WebSearchResponse`，服务地址由宿主提供。
+The [frozen model connection](../model-provider-info/docs/model-template.md#26-hosted-web-search) selects hosted search or a [standalone provider service](../model-provider-info/docs/model-template.md#27-standalone-provider-web-search). The [web search extension](../ext/web-search/src/tool.rs) exposes at most one function and resolves its network and credential permissions from the turn. The runtime verifies the same authority at approval and execution. An embedding host can supply a fallback with `AppServerOptions::with_web_search_backend`. [JsonWebSearchBackend](../ext/web-search/src/backend.rs) sends `WebSearchRequest` to a host-configured endpoint and expects `WebSearchResponse`.
 
 ## 图片服务与署名策略
 

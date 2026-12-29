@@ -304,13 +304,19 @@ export class ChatRichLinkDecorator extends Disposable {
 }
 
 export function bindChatLinkPreviewActivation(preview: HTMLElement, trigger: HTMLElement, hide: () => void, openLink: (href: string) => void): IDisposable {
+	return bindChatSourceLinks(preview, href => {
+		if (preview.contains(preview.ownerDocument.activeElement)) trigger.focus({ preventScroll: true });
+		hide();
+		openLink(href);
+	});
+}
+
+export function bindChatSourceLinks(preview: HTMLElement, openLink: (href: string) => void): IDisposable {
 	return addDisposableListener(preview, 'click', event => {
 		const href = (event.target as Element | null)?.closest?.('a[href]')?.getAttribute('href');
 		if (!href) return;
 		event.preventDefault();
 		event.stopPropagation();
-		if (preview.contains(preview.ownerDocument.activeElement)) trigger.focus({ preventScroll: true });
-		hide();
 		openLink(href);
 	});
 }

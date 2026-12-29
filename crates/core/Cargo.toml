@@ -51,6 +51,7 @@ ash-utils-image = { workspace = true }
 ash-utils-stream-parser = { workspace = true }
 
 [dev-dependencies]
+ash-web-search.workspace = true
 allocation-counter = { workspace = true }
 ash-rollout-trace = { workspace = true }
 attachment-store = { workspace = true }

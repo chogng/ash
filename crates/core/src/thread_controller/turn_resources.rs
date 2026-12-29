@@ -21,6 +21,7 @@ use std::sync::Weak;
 
 pub(crate) struct TurnModelServices {
     pub(crate) model: Arc<dyn ModelService>,
+    pub(crate) web_search: core_api::ModelWebSearch,
     pub(crate) policy: Arc<dyn ActionPolicyService>,
     pub(crate) advisor: Option<(ModelRef, Arc<dyn ModelService>)>,
 }
@@ -237,6 +238,20 @@ impl ThreadController {
             });
         let tools = owner.scoped_to_turn(thread_id, turn_id).unwrap_or(owner);
         Some((Arc::clone(&resources.runtime), tools))
+    }
+
+    /// The same immutable search backend is used at review, authorization and dispatch.
+    pub fn turn_web_search_backend(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+    ) -> Option<Arc<dyn core_api::WebSearchBackend>> {
+        let resources = self.turn_resources.lock().ok()?;
+        let turn = resources.get(&(thread_id.clone(), turn_id.clone()))?;
+        match &turn.runtime.models.as_ref()?.web_search {
+            core_api::ModelWebSearch::Backend(backend) => Some(Arc::clone(backend)),
+            core_api::ModelWebSearch::Hosted | core_api::ModelWebSearch::Unavailable => None,
+        }
     }
 
     pub(crate) fn turn_advisor_model(

@@ -3,5 +3,6 @@ tools:
   web_search:
     input_schema: web_search
     description: >-
-      Search the public web through the host-configured provider. Supports up to four exact queries with optional
-      domain and recency filters.
+      Search the public web using the current connection. Submit up to four queries. Domain and recency filters
+      depend on the provider. Google Search displays the answer directly in chat and returns a receipt. In that
+      case omit filters and refer to the displayed answer without inventing a summary.

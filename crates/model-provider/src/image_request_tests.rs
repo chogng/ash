@@ -35,6 +35,7 @@ fn model_request_final_gate_sanitizes_message_and_tool_result_images() {
             }),
         ],
         tools: Vec::new(),
+        hosted_web_search: false,
         tool_choice: ToolChoice::Auto,
         parallel_tool_calls: false,
         reasoning: None,

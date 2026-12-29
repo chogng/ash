@@ -6,6 +6,8 @@ import { IAccessibleViewService } from '../../../../../platform/accessibility/br
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
+import { getWindowId } from '../../../../../base/browser/window.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IVoiceModeOnboardingService } from '../../../../../workbench/contrib/agentsVoice/browser/voiceModeOnboarding.js';
 import { getChatWidthOverride } from '../../../../../workbench/contrib/sessions/browser/chat/chatView.js';
@@ -32,6 +34,7 @@ export class NativeChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel
 		@ICommandService commands: ICommandService,
 		@IAccessibleViewService accessibleViews: IAccessibleViewService,
 		@INotificationService notifications: INotificationService,
+		@IOpenerService opener: IOpenerService,
 		@IDialogService dialogs: IDialogService,
 		@IQuickInputService quickInput: IQuickInputService,
 		@IChatWidgetService widgets: IChatWidgetService,
@@ -40,7 +43,17 @@ export class NativeChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel
 		@IConfigurationService configuration: IConfigurationService,
 	) {
 		super(container, panelId, model, openNewComposer, contextMenus, contextViews, commands, accessibleViews, notifications,
-			undefined, undefined, undefined, createInput, { classPrefix: 'ash-native-chat', showWelcome: false, messageActionSurface: 'chat', virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM) },
+			undefined, undefined, undefined, createInput, {
+			classPrefix: 'ash-native-chat', showWelcome: false, messageActionSurface: 'chat',
+			virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),
+			// Share web navigation without enabling Code's command or editor links.
+			openWebLink: async resource => {
+				await opener.open(resource, {
+					openExternal: true, fromUserGesture: true, allowCommands: false, allowContributedOpeners: true,
+					sourceWindowId: getWindowId(container.ownerDocument.defaultView!),
+				});
+			},
+		},
 			instantiation, dialogs, quickInput, widgets, contextKeys, voiceOnboarding, configuration);
 	}
 

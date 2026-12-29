@@ -477,6 +477,16 @@ impl Provider {
         request: &ModelRequest,
     ) -> Result<ModelRequest, ModelProviderError> {
         let mut request = request.clone();
+        if request.hosted_web_search
+            && !matches!(
+                self.web_search(model),
+                ash_web_search::ModelWebSearch::Hosted
+            )
+        {
+            return Err(ModelProviderError::InvalidRequest(
+                "hosted web search is unavailable for this model connection".into(),
+            ));
+        }
         if let Some(reasoning) = &request.reasoning
             && !reasoning.effort.is_fixed()
             && (reasoning.effort == ash_protocol::ReasoningEffort::Ultra
@@ -599,6 +609,101 @@ impl Provider {
             ));
         }
         Ok(model.settings.resolve_acceleration(option))
+    }
+
+    fn web_search(&self, model: &Model) -> ash_web_search::ModelWebSearch {
+        use ash_web_search::ModelWebSearch;
+        let model_provider_info::EndpointPolicy::ProviderDefault { base_url } =
+            &self.definition.endpoint
+        else {
+            return ModelWebSearch::Unavailable;
+        };
+        // Compatibility does not establish search support on proxies or subscription routes.
+        if self.config.base_url != *base_url {
+            return ModelWebSearch::Unavailable;
+        }
+        let connection = self.config.connection.as_str();
+        let endpoint = self.target.endpoint(self.adapter.endpoint());
+        // External Kimi model IDs come from signed-in catalogs. Validate the actual
+        // service and its credential owner separately from the model endpoint.
+        if endpoint == ApiEndpoint::OpenAiChatCompletions {
+            match &self.target {
+                ProviderTarget::KimiCli(cli) => {
+                    return crate::web_search::kimi_external(
+                        &self.config.connection,
+                        cli.clone(),
+                        &self.client,
+                    );
+                }
+                ProviderTarget::KimiDesktop(desktop) => {
+                    return crate::web_search::kimi_external(
+                        &self.config.connection,
+                        desktop.clone(),
+                        &self.client,
+                    );
+                }
+                _ => {}
+            }
+        }
+        let spec = |id: &str| {
+            model_provider_info::STATIC_MODEL_CATALOG
+                .iter()
+                .find(|spec| {
+                    spec.provider_id == self.config.provider.as_str() && spec.model_id == id
+                })
+        };
+        match (connection, endpoint) {
+            ("openai" | "xai" | "meta", ApiEndpoint::OpenAiResponses)
+            | ("chatgpt-subscription", ApiEndpoint::ChatGptResponses)
+            | ("chatgpt-plan", ApiEndpoint::ChatGptPlanResponses)
+            | ("anthropic", ApiEndpoint::AnthropicMessages)
+                if spec(self.upstream_model(model))
+                    .is_some_and(|spec| spec.hosted_web_search == Some(true)) =>
+            {
+                ModelWebSearch::Hosted
+            }
+            // Standalone search does not send a model ID. Acceleration aliases such as
+            // kimi-for-coding-highspeed use the same API as their catalog model.
+            _ if spec(model.id.as_str()).is_none() => ModelWebSearch::Unavailable,
+            ("google", ApiEndpoint::OpenAiChatCompletions) => {
+                let ProviderTarget::Fixed(target) = &self.target else {
+                    return ModelWebSearch::Unavailable;
+                };
+                crate::web_search::google::for_model(
+                    &self.config.connection,
+                    self.upstream_model(model),
+                    target,
+                    &self.client,
+                )
+            }
+            ("bigmodel-coding-plan" | "zai-coding-plan", ApiEndpoint::OpenAiChatCompletions) => {
+                let (ProviderTarget::Glm(auth), Some(account)) =
+                    (&self.target, &self.account_identity)
+                else {
+                    return ModelWebSearch::Unavailable;
+                };
+                crate::web_search::glm_coding::for_account(connection, auth, account)
+            }
+            ("kimi-subscription", ApiEndpoint::OpenAiChatCompletions) => {
+                let (ProviderTarget::Kimi(auth), Some(account)) =
+                    (&self.target, &self.account_identity)
+                else {
+                    return ModelWebSearch::Unavailable;
+                };
+                crate::web_search::kimi_code(auth, account, &self.client)
+            }
+            _ => {
+                let ProviderTarget::Fixed(target) = &self.target else {
+                    return ModelWebSearch::Unavailable;
+                };
+                crate::web_search::for_connection(
+                    &self.config.connection,
+                    endpoint,
+                    target,
+                    &self.client,
+                )
+            }
+        }
     }
 
     fn upstream_model<'a>(&'a self, model: &'a Model) -> &'a str {
@@ -2111,6 +2216,11 @@ pub type ModelFuture<'a> =
 /// state or mutable product configuration; a newly resolved invoker is used when configuration
 /// changes should affect a later invocation.
 pub trait ModelInvoker: Send + Sync {
+    /// Resolves the native search route of this exact model and connection.
+    fn web_search(&self) -> ash_web_search::ModelWebSearch {
+        ash_web_search::ModelWebSearch::Unavailable
+    }
+
     /// Starts a dedicated, best-effort transport for one frozen automatic reviewer.
     /// Providers without a review transport keep their existing invoker.
     fn review_session(&self) -> Option<Arc<dyn ModelInvoker>> {
@@ -2202,6 +2312,10 @@ struct RegisteredModelInvoker {
 }
 
 impl ModelInvoker for RegisteredModelInvoker {
+    fn web_search(&self) -> ash_web_search::ModelWebSearch {
+        self.provider.web_search(&self.model)
+    }
+
     fn review_session(&self) -> Option<Arc<dyn ModelInvoker>> {
         let mut provider = self.provider.clone();
         let session = review_session::ReviewSession::start(&provider, &self.model)?;

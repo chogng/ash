@@ -3,6 +3,75 @@ use crate::Message;
 use crate::ReasoningEffort;
 
 #[test]
+fn hosted_web_search_is_not_a_function_and_survives_token_preflight() {
+    let mut request = ModelRequest::text("Look it up");
+    request.hosted_web_search = true;
+    for endpoint in [
+        ApiEndpoint::OpenAiResponses,
+        ApiEndpoint::ChatGptResponses,
+        ApiEndpoint::ChatGptPlanResponses,
+    ] {
+        let body = build_request(endpoint, "test", &request).unwrap();
+        assert_eq!(body["tools"], json!([{"type": "web_search"}]));
+        assert_eq!(body["tool_choice"], "auto");
+    }
+    request.tools.push(ToolDefinition {
+        name: ToolName::new("read_file").unwrap(),
+        parameters: json!({"type":"object"}),
+        description: "Read a file".into(),
+        strict: false,
+    });
+    let body = build_count_request("test", &request).unwrap();
+    assert_eq!(body["tools"][0]["name"], "read_file");
+    assert_eq!(body["tools"][1], json!({"type":"web_search"}));
+    let plan = build_request(ApiEndpoint::ChatGptPlanResponses, "test", &request).unwrap();
+    assert_eq!(plan["tools"], json!([{"type":"web_search"}]));
+    assert_eq!(plan["input"][0]["type"], "additional_tools");
+    assert_eq!(plan["input"][0]["tools"], json!([body["tools"][0]]));
+    request.tool_choice = ToolChoice::None;
+    assert!(build_request(ApiEndpoint::OpenAiResponses, "test", &request).is_err());
+    request.tool_choice = ToolChoice::Auto;
+    request.tools[0].name = ToolName::new("web_search").unwrap();
+    assert!(build_request(ApiEndpoint::OpenAiResponses, "test", &request).is_err());
+}
+
+#[test]
+fn hosted_web_search_stream_keeps_sources_without_dispatching_a_local_call() {
+    let mut decoder = ResponsesEventDecoder::new();
+    let search = json!({"type":"web_search_call", "id":"ws_1", "status":"completed",
+        "action":{"type":"search","query":"test"}});
+    let message = json!({"type":"message","id":"m1","content":[{
+        "type":"output_text","text":"Answer","annotations":[
+            {"type":"url_citation","url":"https://example.org/page"}
+        ]
+    }]});
+    for (index, item) in [search, message].into_iter().enumerate() {
+        decoder
+            .decode_json(
+                &json!({"type":"response.output_item.done","output_index":index,"item":item}),
+            )
+            .unwrap();
+    }
+    decoder
+        .decode_json(&json!({"type":"response.completed","response":{"status":"completed"}}))
+        .unwrap();
+    let result = parse_response(decoder.finish_response().unwrap()).unwrap();
+    let [OutputItem::Message(message)] = result.output.as_slice() else {
+        panic!("expected only an assistant message");
+    };
+    assert_eq!(
+        message.citations.as_deref(),
+        Some(
+            [ash_protocol::ResponseCitation::Web {
+                url: "https://example.org/page".into(),
+                title: "https://example.org/page".into(),
+            }]
+            .as_slice()
+        )
+    );
+}
+
+#[test]
 fn compatible_apis_encode_the_same_levels_in_protocol_specific_fields() {
     let mut request = ModelRequest::text("hello");
     let chat = super::super::chat_completions::build_request;

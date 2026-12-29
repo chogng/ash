@@ -111,6 +111,7 @@ export function createDisconnectedAgentThreadService(unavailable: UnavailableOpe
 		onDidUpdateThread: Event.None,
 		onDidUpdateThreadTranscript: Event.None,
 		onDidUpdateGoal: Event.None,
+		takeWebSearchAnswer: () => unavailable('thread.takeWebSearchAnswer'),
 		readToolResultText: () => unavailable('thread.readToolResultText'),
 		readAttachment: () => unavailable('thread.readAttachment'),
 		readToolResource: () => unavailable('thread.readToolResource'),
@@ -534,6 +535,13 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 			if (event.method === 'thread/goal/updated') listener.call(thisArgs, { threadId: event.params.threadId, goal: { ...event.params.goal } });
 			else if (event.method === 'thread/goal/cleared') listener.call(thisArgs, { threadId: event.params.threadId });
 		})),
+		takeWebSearchAnswer: async ({ sessionId, threadId, turnId, toolCallId }, signal) => {
+			if (signal?.aborted) throw canceled();
+			const generation = connection.generation;
+			const { answer } = await appServerRequest(connection, 'extension/webSearch/take', { sessionId, threadId, turnId, toolCallId });
+			if (signal?.aborted || connection.generation !== generation) throw canceled();
+			return answer ? { text: answer.text, sources: answer.sources.map(({ title, url }) => ({ title, url })), suggestionsHtml: answer.suggestionsHtml } : undefined;
+		},
 		readToolResultText: async ({ sessionId, threadId, turnId, itemId, itemOrdinal }, offset, signal) => {
 			if (signal?.aborted) throw canceled();
 			const generation = connection.generation;

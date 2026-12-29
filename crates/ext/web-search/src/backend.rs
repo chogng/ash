@@ -11,21 +11,7 @@ use crate::WebSearchError;
 use crate::WebSearchRequest;
 use crate::WebSearchResponse;
 
-/// Executes one validated Web Search request against a host-selected external service.
-///
-/// Implementations must use only their configured endpoint and credential binding, observe
-/// cancellation, bound response bodies in their transport, and return no hidden side effects.
-#[async_trait::async_trait]
-pub trait WebSearchBackend: Send + Sync {
-    fn service_name(&self) -> &str;
-    fn network_scopes(&self) -> Vec<String>;
-    fn credential_reference(&self) -> Option<String>;
-    async fn search(
-        &self,
-        request: &WebSearchRequest,
-        cancellation: &CancellationToken,
-    ) -> Result<WebSearchResponse, WebSearchError>;
-}
+use crate::WebSearchBackend;
 
 /// JSON-over-HTTP backend for a host-configured Search service.
 ///

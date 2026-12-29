@@ -7,6 +7,7 @@
       "description": "Our most capable and intuitive model.",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "tools": true,
         "reasoning": true,
@@ -82,6 +83,7 @@
       "description": "Latest workhorse model for coding and everyday work.",
       "context_window": 500000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "tools": true,
         "reasoning": true,
@@ -158,6 +160,7 @@
       "description": "Efficient model for clear writing, visual understanding, and computer use.",
       "context_window": 500000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true,
@@ -233,6 +236,7 @@
       "description": "Previous generation workhorse model.",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true,
@@ -308,6 +312,7 @@
       "description": "Fast and affordable model for easier tasks.",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true,
@@ -378,6 +383,7 @@
       "description": "Frontier intelligence for the most demanding work.",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "tools": true,
         "reasoning": true,
@@ -454,6 +460,7 @@
       "description": "Older generation workhorse model.",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true,
@@ -529,6 +536,7 @@
       "description": "Older balanced model for straightforward work.",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true,
@@ -604,6 +612,7 @@
       "description": "Older fast and efficient model.",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true,
@@ -673,6 +682,7 @@
       "display_name": "GPT-5.6",
       "context_window": 272000,
       "max_context_window": 872000,
+      "hosted_web_search": true,
       "capabilities": {
         "reasoning": true,
         "image_detail_original": true,

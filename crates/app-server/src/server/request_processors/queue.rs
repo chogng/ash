@@ -247,6 +247,50 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         .await
     }
 
+    pub(super) async fn take_web_search(
+        &self,
+        connection: &ConnectionState,
+        value: &Value,
+    ) -> Result<Value, RpcError> {
+        use ash_app_server_protocol::protocol::extension_items::{
+            GroundedWebAnswer, SearchSource, WebSearchTakeParams, WebSearchTakeResult,
+        };
+        let params: WebSearchTakeParams = decode(value)?;
+        if !connection.allows_search_display()
+            || !self.updates.observes_session_thread(
+                connection.connection_id,
+                &params.session_id,
+                &params.thread_id,
+            )
+        {
+            return result(&WebSearchTakeResult { answer: None });
+        }
+        self.context
+            .read_session_thread(&params.session_id, &params.thread_id)
+            .await?;
+        let answer = ash_web_search_extension::take_grounded_answer(
+            self.agent_extensions.state(),
+            &params.session_id,
+            &params.thread_id,
+            &params.turn_id,
+            &params.tool_call_id,
+        )
+        .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?
+        .map(|answer| GroundedWebAnswer {
+            text: answer.text,
+            sources: answer
+                .sources
+                .into_iter()
+                .map(|source| SearchSource {
+                    title: source.title,
+                    url: source.url,
+                })
+                .collect(),
+            suggestions_html: answer.suggestions_html,
+        });
+        result(&WebSearchTakeResult { answer })
+    }
+
     pub(super) async fn extension_items(&self, value: &Value) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::extension_items::ExtensionItemsParams =
             decode(value)?;

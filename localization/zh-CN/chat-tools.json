@@ -13,6 +13,7 @@
     "chat.tool.openSessionResult": "打开会话",
     "chat.tool.automationConfigured": "已配置任务：{0}",
     "chat.tool.openAutomationResult": "查看任务",
+    "chat.tool.groundingExpired": "这条 Google 搜索结果仅在当时的对话中显示。",
     "chat.tool.resultUnavailable": "此结果在其来源主机上不可用。",
     "chat.tool.originalContent": "原始内容",
     "chat.tool.proposedContent": "拟修改内容",

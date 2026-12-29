@@ -5,12 +5,14 @@ import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import type { ToolResultTextPage, ToolResultTextSource } from '../../../../../../platform/agentHost/common/agent.js';
 import { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
+import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { h } from '../../../../../../base/browser/dom.js';
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../../nls.js';
 import { isArtifactTool } from './chatToolGroupSummary.js';
+import { bindChatSourceLinks, createChatLinkPreview, createChatLinkPreviewRow } from './chatRichLink.js';
 import './media/chatCollapsibleContentPart.css';
 
 function requestFields(document: Document, text: string, invocation: IChatToolInvocation): HTMLElement | undefined {
@@ -33,6 +35,26 @@ function requestFields(document: Document, text: string, invocation: IChatToolIn
 	} catch {
 		return undefined;
 	}
+}
+
+/** Only the built-in source-producing tool can turn its JSON into links. */
+function webSearchResults(document: Document, text: string): HTMLElement | undefined {
+	if (text.length > 65536 || !text.startsWith('{')) return undefined;
+	let results: unknown;
+	try { results = JSON.parse(text)?.results; } catch { return undefined; }
+	if (!Array.isArray(results) || !results.length || results.length > 64) return undefined;
+	const links = new Map<string, HTMLAnchorElement>();
+	for (const result of results) {
+		const url = typeof result?.url === 'string' && URL.parse(result.url);
+		if (!url || !['https:', 'http:'].includes(url.protocol) || !url.hostname || url.username || url.password || links.has(url.href)) continue;
+		const row = createChatLinkPreviewRow(document, url.href, typeof result.title === 'string' ? result.title : '');
+		row.rel = 'noopener noreferrer';
+		links.set(url.href, row);
+	}
+	if (!links.size) return undefined;
+	const preview = createChatLinkPreview(document, [...links.values()]);
+	preview.classList.add('ash-chat-tool-result', 'ash-chat-disclosure-scroll');
+	return preview;
 }
 
 /** Keep the exact payload available alongside a readable, inert summary. */
@@ -68,7 +90,7 @@ export interface IToolOutputPresentation {
 	readonly result: string;
 }
 
-/** Projects tool evidence into independently scrollable disclosures without interpreting its contents. */
+/** Projects tool evidence into independently scrollable disclosures with access to the original. */
 export class ChatCollapsibleInputOutputContentPart extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly sections = new Map<'input' | 'stdout' | 'stderr' | 'result', ToolTextSection>();
@@ -79,7 +101,10 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 	private readonly changedHeight = this._register(new Emitter<void>());
 	public readonly onDidChangeHeight = this.changedHeight.event;
 
-	constructor(document: Document, @IInstantiationService private readonly instantiation: IInstantiationService) {
+	constructor(document: Document,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IOpenerService private readonly opener: IOpenerService,
+	) {
 		super();
 		this.domNode = h(document, 'div');
 		this.domNode.className = 'ash-chat-tool-io';
@@ -155,15 +180,19 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 			section.content.classList.toggle('ash-chat-disclosure-scroll', !!invocation.groupLabel);
 			// The command line already presents the input. Keep its original request in technical details.
 			const commandInput = key === 'input' && invocation.call.binding?.activity?.type === 'command';
-			if (invocation.groupLabel && !commandInput && section.details.hidden && value.text) setChatDisclosureExpanded(section.details, true);
-			if (invocation.groupLabel && !commandInput && !invocation.streaming && (key === 'input' || key === 'result')) {
+			const search = key === 'result' && invocation.call.name === 'web_search'
+				&& invocation.call.binding?.sourceChain.some(source => source.type === 'extension' && source.id === 'web_search');
+			const formatted = (invocation.groupLabel || search) && !commandInput;
+			if (formatted && section.details.hidden && value.text && !search) setChatDisclosureExpanded(section.details, true);
+			if (formatted && !invocation.streaming && (key === 'input' || key === 'result')) {
 				const input = key === 'input';
-				const text = !input && this.pager.value ? '' : value.text;
+				const text = !input && (this.pager.value || result?.isError || result?.outputPreview) ? '' : value.text;
 				if ((input ? this.requestText : this.responseText) !== text) {
 					if (input) this.requestText = text;
 					else this.responseText = text;
 					const document = section.details.ownerDocument;
-					const readable = input ? requestFields(document, text, invocation) : !result?.isError && responseSummary(text, invocation);
+					const sources = search ? webSearchResults(document, text) : undefined;
+					const readable = input ? requestFields(document, text, invocation) : sources ?? (invocation.groupLabel && responseSummary(text, invocation));
 					const previous = section.content.closest<HTMLDetailsElement>('details.ash-chat-tool-raw');
 					if (previous) previous.replaceWith(section.content);
 					section.details.querySelector('.ash-chat-tool-fields, .ash-chat-tool-result')?.remove();
@@ -172,6 +201,12 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 						const summary = h(document, 'summary', {}, localize('chat.tool.raw', 'View original'));
 						const raw = h(document, 'details', { className: 'ash-chat-tool-raw' }, summary);
 						section.original ??= this._register(new DisposableStore());
+						if (sources) {
+							if (section.details.hidden) setChatDisclosureExpanded(section.details, true);
+							section.original.add(bindChatSourceLinks(sources, href => {
+								void this.opener.open(href, { openExternal: true, fromUserGesture: true, allowCommands: false, allowContributedOpeners: false });
+							}));
+						}
 						bindChatDisclosure(section.original, raw, () => this.changedHeight.fire(), previous?.open);
 						section.details.append(typeof readable === 'string' ? h(document, 'pre', { className: 'ash-chat-tool-result ash-chat-disclosure-scroll' }, readable) : readable, raw);
 						raw.append(section.content);

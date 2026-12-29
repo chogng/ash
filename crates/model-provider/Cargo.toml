@@ -32,10 +32,13 @@ supergrok = { workspace = true }
 model-provider-info = { workspace = true }
 ash-models-manager = { workspace = true }
 ash-protocol = { workspace = true }
+ash-rmcp-client.workspace = true
 ash-utils-output-truncation = { workspace = true }
 ash-ollama = { workspace = true }
 ash-secrets = { workspace = true }
 ash-websocket-client = { workspace = true }
+ash-web-search.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 login = { package = "ash-login", path = "../login" }

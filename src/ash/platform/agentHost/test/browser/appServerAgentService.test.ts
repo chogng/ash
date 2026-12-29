@@ -272,6 +272,28 @@ test('Tool result previews stay scoped to their durable Item and page reads use 
 	]);
 });
 
+test('web search delivery uses the exact source once and ignores retired connections', async () => {
+	let generation = 1;
+	let calls = 0;
+	const source = { sessionId: 'session', threadId: 'thread', turnId: 'turn', toolCallId: 'call' };
+	const answer = { text: 'Answer', sources: [{ title: 'Docs', url: 'https://example.org/' }], suggestionsHtml: '<a href="https://www.google.com/search?q=test">Test</a>' };
+	const service = createAppServerAgentThreadService({
+		get generation() { return generation; },
+		request: async (definition: { method: string; }, params: unknown) => {
+			assert.equal(definition.method, 'extension/webSearch/take');
+			assert.deepEqual(params, source);
+			calls++;
+			if (calls === 3) generation++;
+			return { answer: calls === 2 ? null : answer };
+		},
+	} as unknown as AppServerProtocolClient);
+	assert.deepEqual(await service.takeWebSearchAnswer(source), answer);
+	assert.equal(await service.takeWebSearchAnswer(source), undefined);
+	await assert.rejects(service.takeWebSearchAnswer(source));
+	await assert.rejects(service.takeWebSearchAnswer(source, AbortSignal.abort()));
+	assert.equal(calls, 3);
+});
+
 test('Only a missing thread invalidates reads and subscriptions', async () => {
 	let failure = new AppServerRemoteError(-32011, 'ThreadNotFound', { kind: 'ThreadNotFound' });
 	const service = createAppServerAgentThreadService({ request: async () => { throw failure; } } as unknown as AppServerProtocolClient);

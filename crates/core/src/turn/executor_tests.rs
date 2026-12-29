@@ -519,6 +519,7 @@ async fn frozen_tool_profile_rejects_definition_drift_before_model_invocation() 
         Ok(text_response("unused")),
     ]));
     let tools = Arc::new(MutableDefinitionsTool {
+        name: "weather",
         description: Mutex::new("stable definition".into()),
     });
     let executor = TurnExecutor::new(
@@ -3390,6 +3391,7 @@ async fn only_auto_turns_initialize_a_frozen_review_session() {
 }
 
 struct ScriptedModel {
+    web_search: core_api::ModelWebSearch,
     responses: Mutex<VecDeque<Result<ModelResponse, CoreError>>>,
     requests: Mutex<Vec<ModelRequest>>,
     reasoning: Option<ReasoningConfig>,
@@ -4332,6 +4334,7 @@ impl ModelService for BlockingFirstModel {
 impl ScriptedModel {
     fn new(responses: impl IntoIterator<Item = Result<ModelResponse, CoreError>>) -> Self {
         Self {
+            web_search: core_api::ModelWebSearch::Unavailable,
             responses: Mutex::new(responses.into_iter().collect()),
             requests: Mutex::new(Vec::new()),
             reasoning: None,
@@ -4350,6 +4353,10 @@ impl ScriptedModel {
 
 #[async_trait::async_trait]
 impl ModelService for ScriptedModel {
+    fn web_search(&self) -> core_api::ModelWebSearch {
+        self.web_search.clone()
+    }
+
     async fn reasoning_config(
         &self,
         _: ModelSelection<'_>,
@@ -4390,13 +4397,14 @@ struct FailingWeatherTool;
 struct DeferredWeatherTools;
 
 struct MutableDefinitionsTool {
+    name: &'static str,
     description: Mutex<String>,
 }
 
 impl ToolService for MutableDefinitionsTool {
     fn definitions(&self) -> Vec<ToolDefinition> {
         vec![ToolDefinition {
-            name: ToolName::new("weather").unwrap(),
+            name: ToolName::new(self.name).unwrap(),
             description: self.description.lock().unwrap().clone(),
             parameters: json!({"type": "object"}),
             strict: true,
@@ -6221,7 +6229,7 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             _: ModelSelection<'_>,
         ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
             self.snapshots.fetch_add(1, Ordering::SeqCst);
-            let frozen = Arc::new(ScriptedModel::new([Ok(ModelResponse {
+            let mut frozen = ScriptedModel::new([Ok(ModelResponse {
                 output: vec![ResponseItem::ToolCall(ToolCall {
                     id: ToolCallId::new("pending-weather").unwrap(),
                     name: ToolName::new("weather").unwrap(),
@@ -6230,7 +6238,10 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
                 usage: None,
                 billing: None,
                 stop_reason: StopReason::ToolUse,
-            })]));
+            })]);
+            frozen.web_search =
+                core_api::ModelWebSearch::Backend(Arc::new(TestSearch("frozen.test")));
+            let frozen = Arc::new(frozen);
             *self.frozen.lock().unwrap() = Arc::downgrade(&frozen);
             Ok(Some(frozen))
         }
@@ -6297,7 +6308,8 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             selector.clone(),
             tools.clone(),
             Arc::new(NetworkPromptPolicy),
-        );
+        )
+        .with_web_search_fallback(Arc::new(TestSearch("fallback.test")));
 
         let unblock = if wait_for_approval {
             None
@@ -6342,6 +6354,18 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
             drain_mailbox().await;
         }
         assert!(selector.frozen.lock().unwrap().upgrade().is_some());
+        assert_eq!(
+            threads
+                .turn_web_search_backend(&thread_id, &turn_id)
+                .unwrap()
+                .service_name(),
+            "frozen.test"
+        );
+        assert!(
+            threads
+                .turn_web_search_backend(&thread_id, &TurnId::new("other").unwrap())
+                .is_none()
+        );
         assert_eq!(tools.finishes.load(Ordering::SeqCst), 0);
 
         let interrupt = || crate::InterruptTurnRequest {
@@ -6360,6 +6384,11 @@ async fn interrupting_a_queued_or_waiting_turn_releases_its_resources_once() {
         executor.resume(&thread_id, &turn_id).await.unwrap();
 
         assert!(selector.frozen.lock().unwrap().upgrade().is_none());
+        assert!(
+            threads
+                .turn_web_search_backend(&thread_id, &turn_id)
+                .is_none()
+        );
         if let Some(unblock) = unblock {
             unblock.send(()).unwrap();
         }
@@ -6558,6 +6587,114 @@ async fn scoped_tool_turn(
     (threads, thread_id, turn.turn_id, executor)
 }
 
+struct TestSearch(&'static str);
+
+#[async_trait::async_trait]
+impl core_api::WebSearchBackend for TestSearch {
+    fn service_name(&self) -> &str {
+        self.0
+    }
+
+    fn network_scopes(&self) -> Vec<String> {
+        vec![self.0.to_owned()]
+    }
+
+    fn credential_reference(&self) -> Option<String> {
+        None
+    }
+
+    async fn search(
+        &self,
+        _: &ash_web_search::WebSearchRequest,
+        _: &CancellationToken,
+    ) -> Result<ash_web_search::WebSearchResponse, ash_web_search::WebSearchError> {
+        panic!("selecting a search service must not execute a query")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn web_search_selects_one_admitted_route_and_respects_scope() {
+    use core_api::ModelWebSearch::{Backend, Hosted, Unavailable};
+    let api = || Backend(Arc::new(TestSearch("provider.test")));
+    for (route, fallback, disabled, allowed, hosted, local) in [
+        (Hosted, true, &[][..], None, true, false),
+        (Unavailable, true, &[][..], None, false, true),
+        (Unavailable, false, &[][..], None, false, false),
+        (api(), false, &[][..], None, false, true),
+        (api(), true, &["web_search"][..], None, false, false),
+        (api(), true, &[][..], Some(&[][..]), false, false),
+        (Hosted, true, &["web_search"][..], None, false, false),
+        (Hosted, true, &[][..], Some(&[][..]), false, false),
+        (
+            Hosted,
+            false,
+            &[][..],
+            Some(&["web_search"][..]),
+            true,
+            false,
+        ),
+    ] {
+        let mut model = ScriptedModel::new([Ok(text_response("done"))]);
+        model.web_search = route;
+        let model = Arc::new(model);
+        let (threads, thread, turn, executor) = scoped_tool_turn(
+            Arc::new(MutableDefinitionsTool {
+                name: "web_search",
+                description: Mutex::new("Search the web".into()),
+            }),
+            model.clone(),
+            ash_protocol::ToolMode::Direct,
+            disabled,
+            allowed,
+        )
+        .await;
+        let executor = if fallback {
+            executor.with_web_search_fallback(Arc::new(TestSearch("fallback.test")))
+        } else {
+            executor
+        };
+        executor.start(&thread, &turn).await.unwrap();
+        wait_for_turn_status(&threads, &thread, &turn, TurnStatus::Completed).await;
+        let request = &model.requests()[0];
+        assert_eq!(request.hosted_web_search, hosted);
+        assert_eq!(
+            request
+                .tools
+                .iter()
+                .any(|tool| tool.name.as_str() == "web_search"),
+            local
+        );
+        assert_eq!(
+            request.tool_choice == ash_protocol::ToolChoice::Auto,
+            hosted || local
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hosted_web_search_needs_no_local_backend() {
+    let mut model = ScriptedModel::new([Ok(text_response("done"))]);
+    model.web_search = core_api::ModelWebSearch::Hosted;
+    let model = Arc::new(model);
+    let (threads, thread, turn, executor) = selected_tool_turn(
+        Arc::new(WeatherTool),
+        model.clone(),
+        ash_protocol::ToolMode::Direct,
+        &[],
+    )
+    .await;
+    executor.start(&thread, &turn).await.unwrap();
+    wait_for_turn_status(&threads, &thread, &turn, TurnStatus::Completed).await;
+    let request = &model.requests()[0];
+    assert!(request.hosted_web_search);
+    assert!(
+        request
+            .tools
+            .iter()
+            .any(|tool| tool.name.as_str() == "weather")
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_execution() {
     let model = Arc::new(ScriptedModel::new([Ok(ModelResponse {
@@ -6572,6 +6709,7 @@ async fn disabled_direct_tools_are_absent_and_malicious_model_calls_fail_before_
     })]));
     let (threads, thread_id, turn_id, executor) = selected_tool_turn(
         Arc::new(MutableDefinitionsTool {
+            name: "weather",
             description: Mutex::new("stable".into()),
         }),
         model.clone(),
@@ -6709,6 +6847,7 @@ async fn disabled_tools_are_unavailable_to_code_mode_nested_calls() {
     ]));
     let (threads, thread_id, turn_id, mut executor) = selected_tool_turn(
         Arc::new(MutableDefinitionsTool {
+            name: "weather",
             description: Mutex::new("stable".into()),
         }),
         model,

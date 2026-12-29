@@ -5,13 +5,22 @@ const MAX_CITATIONS: usize = 64;
 
 pub(crate) fn collect_web_citations(target: &mut Vec<ResponseCitation>, annotations: &Value) {
     collect(target, annotations, |entry| {
-        if entry.get("type")?.as_str()? != "url_citation" {
+        if !matches!(
+            entry.get("type")?.as_str()?,
+            "url_citation" | "web_search_result_location"
+        ) {
             return None;
         }
-        Some(ResponseCitation::Web {
-            url: source_url(entry.get("url")?)?,
-            title: entry.get("title")?.as_str()?.chars().take(512).collect(),
-        })
+        let url = source_url(entry.get("url")?)?;
+        let title = entry
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|title| !title.is_empty())
+            .unwrap_or(&url)
+            .chars()
+            .take(512)
+            .collect();
+        Some(ResponseCitation::Web { url, title })
     });
 }
 

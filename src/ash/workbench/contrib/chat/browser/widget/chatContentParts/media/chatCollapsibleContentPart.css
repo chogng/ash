@@ -77,6 +77,12 @@
 	line-height: var(--ash-chat-code-line-height, normal);
 }
 
+.ash-chat-tool-io-section > .ash-chat-link-preview {
+	inline-size: 100%;
+	max-block-size: 20em;
+	overflow: auto;
+}
+
 .ash-chat-tool-result-pager {
 	display: flex;
 	flex-wrap: wrap;

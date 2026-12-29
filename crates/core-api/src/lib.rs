@@ -18,6 +18,8 @@ mod view;
 mod worktree;
 
 pub use ash_thread_store::ThreadTranscriptMetadata;
+pub use ash_web_search::ModelWebSearch;
+pub use ash_web_search::WebSearchBackend;
 pub use browser::BrowserAction;
 pub use browser::BrowserActionResult;
 pub use browser::BrowserCanvasDefinition;

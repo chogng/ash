@@ -121,6 +121,10 @@ fn is_data_url(url: &str) -> bool {
 
 #[async_trait::async_trait]
 impl ModelService for AttachmentModelService {
+    fn web_search(&self) -> core_api::ModelWebSearch {
+        self.inner.web_search()
+    }
+
     fn execute_async<'a>(
         &'a self,
         selection: ModelSelection<'a>,

@@ -26,6 +26,31 @@ suite('Chat widget external links', () => {
 		});
 	}
 
+	test('native Chat opens inline and provider citations without granting command links', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench&recordChatLinks');
+		await page.evaluate(() => {
+			const chat = window.ashChatTranscriptIntegration;
+			chat.showChatApp(false, true);
+			chat.appendChatItem({
+				id: 'answer', type: 'agentMessage', transient: false,
+				text: '[Announcement](https://example.test/announcement) [Ignored](command:untrusted)',
+				citations: [{ type: 'web', title: 'Release notes', url: 'https://example.test/notes' }],
+			});
+		});
+		const answer = page.locator('#app-chat [data-item-id="answer"]');
+		await answer.getByRole('link', { name: 'Announcement' }).press('Enter');
+		const command = answer.locator('a[href^="command:"]');
+		if (await command.count()) await command.click();
+		await answer.locator('.ash-chat-response-sources button').click();
+		await page.getByRole('link', { name: /Release notes/ }).click();
+		const options = { openExternal: true, fromUserGesture: true, allowCommands: false, allowContributedOpeners: true, sourceWindowId: 1 };
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.openedAppLinks())).toEqual([
+			{ uri: 'https://example.test/announcement', options },
+			{ uri: 'https://example.test/notes', options },
+		]);
+	});
+
 	test('a rendered conversation link preserves its source window through the shared opener', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?recordChatLinks');

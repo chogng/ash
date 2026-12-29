@@ -295,6 +295,7 @@ impl ContextCompactionService for ModelContextCompactionService {
                     tool_calls: Vec::new(),
                 })],
                 tools: Vec::new().into(),
+                hosted_web_search: false,
                 tool_choice: ToolChoice::None,
                 parallel_tool_calls: false,
                 reasoning: None,

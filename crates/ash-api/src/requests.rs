@@ -13,6 +13,22 @@ use ash_protocol::ModelId;
 use ash_protocol::ModelResponseBilling;
 use serde_json::Value;
 
+/// Hosted tools and callable functions share one model-visible name.
+pub(crate) fn validate_hosted_web_search(request: &ModelRequest) -> Result<(), ApiError> {
+    if request.hosted_web_search
+        && (request.tool_choice != ash_protocol::ToolChoice::Auto
+            || request
+                .tools
+                .iter()
+                .any(|tool| tool.name.as_str() == ash_protocol::ToolName::WEB_SEARCH))
+    {
+        return Err(ApiError::InvalidRequest(
+            "hosted web search requires automatic tool selection and no web_search function".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn parse_response_billing(
     response: &Value,
 ) -> Result<Option<ModelResponseBilling>, ApiError> {

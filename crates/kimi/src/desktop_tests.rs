@@ -43,6 +43,47 @@ fn desktop_connection_reads_current_key_without_copying_or_rewriting_it() {
 }
 
 #[test]
+fn search_requires_desktops_explicit_service_and_does_not_fall_back_to_the_model_key() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let desktop = KimiDesktop::at(path.clone(), Arc::new(MemorySecretStore::default()));
+    let model = config("chat-only", DESKTOP_GATEWAY);
+    let service = format!(
+        r#"
+[services.moonshot_search]
+base_url = "{DESKTOP_GATEWAY}/search"
+api_key = "search-only"
+"#
+    );
+    for invalid in [
+        String::new(),
+        service.replace("search-only", " "),
+        service.replace("/search", "/other"),
+        service.replace("agent-gw.kimi.com", "api.kimi.com"),
+        service.replace("https:", "http:"),
+        service.replace("/search", "/search?x=1"),
+    ] {
+        fs::write(&path, format!("{model}{invalid}")).unwrap();
+        assert!(desktop.is_ready());
+        assert!(desktop.search_target().is_err());
+    }
+    let initial = format!("{model}{service}");
+    fs::write(&path, &initial).unwrap();
+    let target = desktop.search_target().unwrap();
+    assert_eq!(target.base_url(), DESKTOP_GATEWAY);
+    assert_eq!(
+        target
+            .headers()
+            .iter()
+            .filter(|h| h.name() == "Authorization")
+            .map(|h| h.value())
+            .collect::<Vec<_>>(),
+        ["Bearer search-only"]
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), initial);
+}
+
+#[test]
 fn desktop_connection_rejects_other_endpoints_and_missing_credentials() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.toml");

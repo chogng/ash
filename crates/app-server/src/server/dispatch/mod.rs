@@ -544,6 +544,9 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         ClientMethod::TurnChangesDiscardThread => ClientRoute::Domain(DomainRoute::TurnsRuntime(
             TurnsRuntimeMethod::Async(TurnsRuntimeAsyncMethod::TurnChangesDiscardThread),
         )),
+        ClientMethod::WebSearchTake => ClientRoute::Domain(DomainRoute::TurnsRuntime(
+            TurnsRuntimeMethod::Async(TurnsRuntimeAsyncMethod::WebSearchTake),
+        )),
         ClientMethod::ExtensionItems => ClientRoute::Domain(DomainRoute::TurnsRuntime(
             TurnsRuntimeMethod::Async(TurnsRuntimeAsyncMethod::ExtensionItems),
         )),

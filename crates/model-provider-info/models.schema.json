@@ -510,6 +510,13 @@
           "description": "Display name when the active connection supplies no name.",
           "type": "string"
         },
+        "hosted_web_search": {
+          "description": "Whether this exact model can combine provider-hosted web search with function tools.\nThe runtime must independently verify the connection and protocol.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "max_context_window": {
           "description": "Maximum context budget when long context is enabled; omission means no larger budget.",
           "type": [

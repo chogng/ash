@@ -35,6 +35,7 @@ pub(super) enum TurnsRuntimeAsyncMethod {
     TurnChangesCommit,
     TurnChangesDiscardThread,
     ExtensionItems,
+    WebSearchTake,
     QueueEdit,
     QueueEnqueue,
     QueueList,
@@ -180,6 +181,12 @@ async fn dispatch_async<'r>(
             server
                 .git_turn_changes_processor()
                 .turn_changes_discard_thread(&request.params)
+                .await
+        }
+        TurnsRuntimeAsyncMethod::WebSearchTake => {
+            server
+                .queue_processor()
+                .take_web_search(connection, &request.params)
                 .await
         }
         TurnsRuntimeAsyncMethod::ExtensionItems => {

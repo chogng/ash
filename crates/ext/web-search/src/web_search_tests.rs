@@ -69,6 +69,29 @@ async fn install_contributes_capability_tool_and_executes_backend() {
     let registry = builder.build();
     let contribution = registry.contribute_capability_tools().unwrap().remove(0);
     let executor = contribution.executor().clone();
+    assert_search_result(executor.as_ref(), &registry).await;
+}
+
+#[tokio::test]
+async fn web_search_resolves_the_admitted_backend_only_at_execution() {
+    let registry = ExtensionRegistryBuilder::new().build();
+
+    let executor = crate::turn_web_search_tool(
+        Arc::new(|thread, turn| {
+            assert_eq!(thread.as_str(), "thread");
+            assert_eq!(turn.as_str(), "turn-1");
+            Some(Arc::new(FakeBackend))
+        }),
+        Arc::clone(registry.state()),
+    );
+    assert_eq!(
+        executor.exposure(),
+        ash_tools::ToolExposure::DirectModelOnly
+    );
+    assert_search_result(executor.as_ref(), &registry).await;
+}
+
+async fn execute(executor: &dyn ash_tools::ToolExecutor) -> ToolExecutionOutcome {
     let definition = executor.definition();
     let binding = ToolBinding::new(
         ToolRegistryGeneration::new(1),
@@ -98,7 +121,14 @@ async fn install_contributes_capability_tool_and_executes_backend() {
         .with_thread_id(ash_protocol::ThreadId::new("thread").unwrap()),
     );
 
-    let outcome = executor.execute(invocation).await;
+    executor.execute(invocation).await
+}
+
+async fn assert_search_result(
+    executor: &dyn ash_tools::ToolExecutor,
+    registry: &ash_extension_api::ExtensionRegistry,
+) {
+    let outcome = execute(executor).await;
     let items = ash_extension_api::ExtensionItemStore::new(registry.state().clone());
     let items = ash_extension_api::ItemContributor::contribute(
         &items,
@@ -131,4 +161,91 @@ fn zero_recency_is_rejected_before_search() {
         request.validate(),
         Err(WebSearchError::InvalidRequest(_))
     ));
+}
+
+struct Grounding;
+#[async_trait::async_trait]
+impl WebSearchBackend for Grounding {
+    fn service_name(&self) -> &str {
+        "Grounding"
+    }
+    fn network_scopes(&self) -> Vec<String> {
+        vec!["example.org".into()]
+    }
+    fn credential_reference(&self) -> Option<String> {
+        None
+    }
+    fn requires_display(&self) -> bool {
+        true
+    }
+    async fn search(
+        &self,
+        _: &WebSearchRequest,
+        _: &ash_async_utils::CancellationToken,
+    ) -> Result<WebSearchResponse, WebSearchError> {
+        panic!("display data cannot go to the model")
+    }
+    async fn search_for_tool(
+        &self,
+        _: &WebSearchRequest,
+        _: &ash_async_utils::CancellationToken,
+    ) -> Result<ash_web_search::WebSearchOutput, WebSearchError> {
+        Ok(ash_web_search::WebSearchOutput::DisplayOnly(
+            ash_web_search::GroundedAnswer {
+                text: "private answer".into(),
+                sources: vec![ash_web_search::GroundingSource {
+                    title: "private title".into(),
+                    url: "https://example.org/secret".into(),
+                }],
+                suggestions_html: "<a>private html</a>".into(),
+            },
+        ))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn web_search_delivery_is_single_use_thread_bound_and_never_part_of_tool_history() {
+    let state = Arc::new(ash_extension_api::ExtensionState::default());
+    let tool =
+        crate::turn_web_search_tool(Arc::new(|_, _| Some(Arc::new(Grounding))), state.clone());
+    let session = ash_protocol::SessionId::new("session").unwrap();
+    let turn = TurnId::new("turn-1").unwrap();
+    let call = ash_protocol::ToolCallId::new("call-1").unwrap();
+    let take = |thread| {
+        crate::take_grounded_answer(
+            &state,
+            &session,
+            &ash_protocol::ThreadId::new(thread).unwrap(),
+            &turn,
+            &call,
+        )
+        .unwrap()
+    };
+    let ToolExecutionOutcome::Returned(receipt) = execute(tool.as_ref()).await else {
+        panic!("missing receipt")
+    };
+    assert!(
+        matches!(&receipt.content()[1],ToolContent::Artifact(artifact) if artifact.source == ash_protocol::ToolOutputArtifactSource::ViewMetadata && artifact.model_text().is_empty())
+    );
+    let debug = format!("{receipt:?}");
+    assert!(!debug.contains("private") && !debug.contains("example.org"));
+    let items = ash_extension_api::ItemContributor::contribute(
+        &ash_extension_api::ExtensionItemStore::new(state.clone()),
+        ash_extension_api::ThreadContext {
+            session_id: &session,
+            thread_id: &ash_protocol::ThreadId::new("thread").unwrap(),
+            sequence: 1,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(items.is_empty());
+    assert!(take("other").is_none());
+    let answer = take("thread").unwrap();
+    assert_eq!(answer.text, "private answer");
+    assert_eq!(answer.suggestions_html, "<a>private html</a>");
+    assert!(take("thread").is_none());
+    let _ = execute(tool.as_ref()).await;
+    tokio::time::advance(std::time::Duration::from_secs(91)).await;
+    assert!(take("thread").is_none());
 }

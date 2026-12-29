@@ -11,6 +11,7 @@ mod providers;
 mod request_settings;
 mod semantic_models;
 mod semantic_runtime;
+mod web_search;
 
 pub use ash_api::ApiError;
 pub use ash_api::ApiProtocol;

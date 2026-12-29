@@ -244,7 +244,12 @@ async fn explicit_ash_connection_and_bound_requests_keep_their_destination() {
         .unwrap();
     fixture.save_local("codex-user", 4_000_000_000);
     assert_eq!(fixture.preferred().await, "chatgpt-subscription");
+    assert!(matches!(
+        model.web_search(),
+        ash_web_search::ModelWebSearch::Hosted
+    ));
     let mut request = ModelRequest::text("hello");
+    request.hosted_web_search = true;
     request.reasoning = Some(ash_protocol::ReasoningConfig {
         effort: ash_protocol::ReasoningEffort::Low,
         summary: false,

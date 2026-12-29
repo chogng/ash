@@ -57,12 +57,16 @@ pub use cli::KimiCli;
 /// Implementations provide the current request target and a cache identity for model discovery.
 pub trait KimiExternalCredential: Send + Sync {
     fn api_target(&self) -> Result<ResolvedApiTarget, KimiError>;
+    fn search_target(&self) -> Result<ResolvedApiTarget, KimiError>;
     fn catalog_identity(&self) -> Result<String, KimiError>;
 }
 
 impl KimiExternalCredential for KimiDesktop {
     fn api_target(&self) -> Result<ResolvedApiTarget, KimiError> {
         self.api_target()
+    }
+    fn search_target(&self) -> Result<ResolvedApiTarget, KimiError> {
+        self.search_target()
     }
     fn catalog_identity(&self) -> Result<String, KimiError> {
         self.catalog_identity()
@@ -71,6 +75,9 @@ impl KimiExternalCredential for KimiDesktop {
 
 impl KimiExternalCredential for KimiCli {
     fn api_target(&self) -> Result<ResolvedApiTarget, KimiError> {
+        self.api_target()
+    }
+    fn search_target(&self) -> Result<ResolvedApiTarget, KimiError> {
         self.api_target()
     }
     fn catalog_identity(&self) -> Result<String, KimiError> {

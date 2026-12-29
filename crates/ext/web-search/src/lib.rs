@@ -2,19 +2,23 @@
 
 mod backend;
 mod extension;
-mod model;
+mod grounding;
 mod tool;
 
+pub use ash_web_search::WebSearchBackend;
+pub use ash_web_search::WebSearchError;
+pub use ash_web_search::WebSearchQuery;
+pub use ash_web_search::WebSearchRequest;
+pub use ash_web_search::WebSearchResponse;
+pub use ash_web_search::WebSearchResponseLength;
+pub use ash_web_search::WebSearchResult;
 pub use backend::JsonWebSearchBackend;
-pub use backend::WebSearchBackend;
+pub use extension::backend_authority;
 pub use extension::install;
-pub use model::WebSearchError;
-pub use model::WebSearchQuery;
-pub use model::WebSearchRequest;
-pub use model::WebSearchResponse;
-pub use model::WebSearchResponseLength;
-pub use model::WebSearchResult;
+pub use grounding::take_grounded_answer;
+pub use tool::TurnWebSearch;
 pub use tool::WEB_SEARCH_TOOL_NAME;
+pub use tool::turn_web_search_tool;
 pub use tool::web_search_definition;
 
 #[cfg(test)]

@@ -1486,6 +1486,7 @@ dependencies = [
  "ash-utils-image",
  "ash-utils-stream-parser",
  "ash-utils-string",
+ "ash-web-search",
  "async-trait",
  "image",
  "opentelemetry",
@@ -1509,6 +1510,7 @@ dependencies = [
  "ash-thread-store",
  "ash-utils-critical-path",
  "ash-utils-image",
+ "ash-web-search",
  "async-trait",
  "serde_json",
 ]
@@ -2960,14 +2962,17 @@ dependencies = [
  "ash-ollama",
  "ash-protocol",
  "ash-response-debug-context",
+ "ash-rmcp-client",
  "ash-secrets",
  "ash-semantic-model",
  "ash-supergrok",
  "ash-utils-image",
  "ash-utils-output-truncation",
+ "ash-web-search",
  "ash-websocket-client",
  "async-trait",
  "base64 0.22.1",
+ "chrono",
  "futures",
  "serde",
  "serde_json",
@@ -4473,6 +4478,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ash-web-search"
+version = "0.1.0"
+dependencies = [
+ "ash-async-utils",
+ "async-trait",
+ "serde",
+]
+
+[[package]]
 name = "ash-web-search-extension"
 version = "0.1.0"
 dependencies = [
@@ -4484,8 +4498,8 @@ dependencies = [
  "ash-protocol",
  "ash-tool-catalog",
  "ash-tools",
+ "ash-web-search",
  "async-trait",
- "serde",
  "serde_json",
  "tokio",
  "url",

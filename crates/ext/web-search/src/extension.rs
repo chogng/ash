@@ -11,29 +11,36 @@ use crate::tool::WebSearchTool;
 
 struct WebSearchExtension {
     backend: Arc<dyn WebSearchBackend>,
-    items: Arc<ash_extension_api::ExtensionItemStore>,
+    state: Arc<ash_extension_api::ExtensionState>,
 }
 
 impl CapabilityToolContributor for WebSearchExtension {
     fn contribute(&self) -> Result<Vec<CapabilityToolContribution>, ExtensionError> {
-        let network_scopes = self.backend.network_scopes();
-        if network_scopes.is_empty() || network_scopes.iter().any(|scope| scope.trim().is_empty()) {
-            return Err(ExtensionError::new(
-                "Web Search backend must declare at least one exact network scope",
-            ));
-        }
         Ok(vec![CapabilityToolContribution::new(
             Arc::new(WebSearchTool::new(
                 Arc::clone(&self.backend),
-                self.items.clone(),
+                Arc::clone(&self.state),
             )),
-            ExtensionToolAuthority::ExternalRead {
-                service: self.backend.service_name().to_owned(),
-                network_scopes,
-                credential_reference: self.backend.credential_reference(),
-            },
+            backend_authority(self.backend.as_ref())?,
         )])
     }
+}
+
+/// Materialize the destination and credential scope of the selected search backend.
+pub fn backend_authority(
+    backend: &dyn WebSearchBackend,
+) -> Result<ExtensionToolAuthority, ExtensionError> {
+    let network_scopes = backend.network_scopes();
+    if network_scopes.is_empty() || network_scopes.iter().any(|scope| scope.trim().is_empty()) {
+        return Err(ExtensionError::new(
+            "Web Search backend must declare at least one exact network scope",
+        ));
+    }
+    Ok(ExtensionToolAuthority::ExternalRead {
+        service: backend.service_name().to_owned(),
+        network_scopes,
+        credential_reference: backend.credential_reference(),
+    })
 }
 
 /// Installs Web Search into the capability-bearing extension registry.
@@ -42,7 +49,7 @@ pub fn install(builder: &mut ExtensionRegistryBuilder, backend: Arc<dyn WebSearc
         "web-search",
         Arc::new(WebSearchExtension {
             backend,
-            items: Arc::new(ash_extension_api::ExtensionItemStore::new(builder.state())),
+            state: builder.state(),
         }),
     );
 }

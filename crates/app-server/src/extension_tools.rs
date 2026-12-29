@@ -29,6 +29,7 @@ use ash_tools::EnvironmentId;
 use ash_tools::ToolDefinition;
 use ash_tools::ToolInvocationKind;
 use ash_tools::ToolPayload;
+use ash_web_search_extension::TurnWebSearch;
 use core_api::ActionPolicyService;
 use core_api::CoreError;
 use serde_json::json;
@@ -39,9 +40,19 @@ use crate::tool_composition::executor::ToolExecutorReviewer;
 
 const EXTENSION_TOOL_POLICY_REVISION: &str = "host-extension-authority-v2";
 
+#[cfg(test)]
 pub(crate) fn compose_extension_tools(
     registry: &ExtensionRegistry,
     profile: Option<&Arc<EditorExtensionPolicy>>,
+) -> Result<Option<ToolSource>, ExtensionToolCompositionError> {
+    compose_extension_tools_with_search(registry, profile, None)
+}
+
+/// Both startup and catalog refresh resolve provider search against the same turn owner.
+pub(crate) fn compose_extension_tools_with_search(
+    registry: &ExtensionRegistry,
+    profile: Option<&Arc<EditorExtensionPolicy>>,
+    search: Option<&Arc<TurnWebSearch>>,
 ) -> Result<Option<ToolSource>, ExtensionToolCompositionError> {
     let read_only_executors = registry
         .contribute_read_only_tools()
@@ -66,7 +77,7 @@ pub(crate) fn compose_extension_tools(
                 ExtensionToolRegistration {
                     definition: executor.definition(),
                     permission: None,
-                    authority: RegisteredExtensionAuthority::ReadOnlyLocal,
+                    authority: AuthoritySource::Fixed(RegisteredExtensionAuthority::ReadOnlyLocal),
                 },
             )
         })
@@ -105,9 +116,9 @@ pub(crate) fn compose_extension_tools(
                 ExtensionToolRegistration {
                     definition,
                     permission,
-                    authority: RegisteredExtensionAuthority::Capability(
+                    authority: AuthoritySource::Fixed(RegisteredExtensionAuthority::Capability(
                         contribution.authority().clone(),
-                    ),
+                    )),
                 },
             )
             .is_some()
@@ -117,6 +128,29 @@ pub(crate) fn compose_extension_tools(
             ));
         }
         executors.push(contribution.into_parts().0);
+    }
+    if let Some(search) = search {
+        let executor = ash_web_search_extension::turn_web_search_tool(
+            Arc::clone(search),
+            Arc::clone(registry.state()),
+        );
+        let definition = executor.definition();
+        if registrations
+            .insert(
+                definition.name().clone(),
+                ExtensionToolRegistration {
+                    definition,
+                    permission: None,
+                    authority: AuthoritySource::WebSearch(Arc::clone(search)),
+                },
+            )
+            .is_some()
+        {
+            return Err(ExtensionToolCompositionError(
+                "web_search is already registered".into(),
+            ));
+        }
+        executors.push(executor);
     }
     if executors.is_empty() {
         return Ok(None);
@@ -173,12 +207,17 @@ impl ToolExecutorReviewer for ExtensionToolReviewer {
     fn prepare_with_facts<'a>(
         &'a self,
         call: &'a ToolCall,
-        _: &'a ash_core::ToolExecutionFacts,
+        facts: &'a ash_core::ToolExecutionFacts,
     ) -> ash_core::ToolServiceFuture<'a, PreparedToolExecution> {
         Box::pin(async move {
             let registration = self.registrations.get(&call.name).ok_or_else(|| {
                 CoreError::Policy(format!("extension tool is not available: {}", call.name))
             })?;
+            let authority = registration.authority.resolve(
+                facts
+                    .execution_identity()
+                    .map(|id| (id.thread_id(), id.turn_id())),
+            )?;
             let definition = &registration.definition;
             let payload = match definition.invocation() {
                 ToolInvocationKind::Function { .. } => {
@@ -203,20 +242,20 @@ impl ToolExecutorReviewer for ExtensionToolReviewer {
             let canonical = serde_json::to_vec(&json!({
                 "tool": call.name.as_str(),
                 "definition_digest": definition.digest().as_str(),
-                "authority": authority_digest_value(&registration.authority),
+                "authority": authority_digest_value(&authority),
                 "arguments": call.arguments,
             }))
             .map_err(|error| CoreError::Policy(error.to_string()))?;
             let review = ActionReviewRequest::new(
                 ResolvedAction::new(
                     ActionDigest::from_canonical_bytes(canonical),
-                    extension_action_kind(&registration.authority),
-                    extension_summary(&call.name, &registration.authority),
-                    extension_capabilities(&call.name, &registration.authority),
+                    extension_action_kind(&authority),
+                    extension_summary(&call.name, &authority),
+                    extension_capabilities(&call.name, &authority),
                 ),
                 ActionProvenance::new(ActionSource::Plugin, call.name.as_str()),
                 SandboxCompatibility::NotApplicable {
-                    reason: extension_sandbox_reason(&registration.authority),
+                    reason: extension_sandbox_reason(&authority),
                 },
                 ActionPolicyRevision::new(EXTENSION_TOOL_POLICY_REVISION),
             );
@@ -236,7 +275,7 @@ impl ActionPolicyService for ExtensionToolPolicy {
 
     fn decide_async<'a>(
         &'a self,
-        _: Option<&'a core_api::ActionPolicyContext<'_>>,
+        context: Option<&'a core_api::ActionPolicyContext<'_>>,
         request: &'a ActionReviewRequest,
         cancellation: &'a CancellationToken,
     ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
@@ -248,16 +287,17 @@ impl ActionPolicyService for ExtensionToolPolicy {
             let registration = tool_name
                 .as_ref()
                 .and_then(|name| self.registrations.get(name));
-            let capabilities = tool_name
-                .as_ref()
-                .zip(registration)
-                .map(|(name, registration)| extension_capabilities(name, &registration.authority));
+            let (name, registration) = tool_name.as_ref().zip(registration).ok_or_else(|| {
+                CoreError::Policy("extension tool has no registered authority".into())
+            })?;
+            let authority = registration
+                .authority
+                .resolve(context.map(|context| (context.thread, context.turn)))?;
             if request.action_policy_revision().as_str() != EXTENSION_TOOL_POLICY_REVISION
                 || request.provenance().source() != &ActionSource::Plugin
-                || capabilities.as_ref() != Some(request.action().required_capabilities())
-                || registration.is_none_or(|registration| {
-                    request.action().kind() != &extension_action_kind(&registration.authority)
-                })
+                || &extension_capabilities(name, &authority)
+                    != request.action().required_capabilities()
+                || request.action().kind() != &extension_action_kind(&authority)
                 || !matches!(request.phase(), ActionReviewPhase::Initial)
                 || !matches!(
                     request.sandbox(),
@@ -269,11 +309,10 @@ impl ActionPolicyService for ExtensionToolPolicy {
                         .into(),
                 ));
             }
-            let registration = registration.expect("validated extension registration");
             if let Some(binding) = &registration.permission {
                 return Ok(binding.decide(registration.definition.name().as_str(), request));
             }
-            match &registration.authority {
+            match &authority {
                 RegisteredExtensionAuthority::Capability(
                     ExtensionToolAuthority::ManagedStateRead { .. }
                     | ExtensionToolAuthority::ManagedStateWrite { .. },
@@ -308,7 +347,34 @@ impl ActionPolicyService for ExtensionToolPolicy {
 struct ExtensionToolRegistration {
     permission: Option<ToolPermissionBinding>,
     definition: ToolDefinition,
-    authority: RegisteredExtensionAuthority,
+    authority: AuthoritySource,
+}
+
+#[derive(Clone)]
+enum AuthoritySource {
+    Fixed(RegisteredExtensionAuthority),
+    WebSearch(Arc<TurnWebSearch>),
+}
+
+impl AuthoritySource {
+    fn resolve(
+        &self,
+        turn: Option<(&ash_protocol::ThreadId, &ash_protocol::TurnId)>,
+    ) -> Result<RegisteredExtensionAuthority, CoreError> {
+        match self {
+            Self::Fixed(authority) => Ok(authority.clone()),
+            Self::WebSearch(resolve) => {
+                let backend = turn
+                    .and_then(|(thread, turn)| resolve(thread, turn))
+                    .ok_or_else(|| {
+                        CoreError::Policy("no web search backend for this turn".into())
+                    })?;
+                ash_web_search_extension::backend_authority(backend.as_ref())
+                    .map(RegisteredExtensionAuthority::Capability)
+                    .map_err(|error| CoreError::Policy(error.to_string()))
+            }
+        }
+    }
 }
 
 #[derive(Clone)]

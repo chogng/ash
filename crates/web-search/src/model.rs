@@ -34,7 +34,7 @@ pub struct WebSearchRequest {
 }
 
 impl WebSearchRequest {
-    pub(crate) fn validate(&self) -> Result<(), WebSearchError> {
+    pub fn validate(&self) -> Result<(), WebSearchError> {
         if self.search_query.is_empty() || self.search_query.len() > 4 {
             return Err(WebSearchError::InvalidRequest(
                 "web search requires between 1 and 4 queries".into(),

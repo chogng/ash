@@ -130,6 +130,9 @@ pub struct StaticModelSpec {
     )]
     #[schemars(with = "ModelCapabilitiesDeclaration", transform = remove_runtime_default)]
     pub capabilities: ModelCapabilities,
+    /// Whether this exact model can combine provider-hosted web search with function tools.
+    /// The runtime must independently verify the connection and protocol.
+    pub hosted_web_search: Option<bool>,
     /// Selectable reasoning levels, independent of thinking mode and token budgets.
     #[serde(default, deserialize_with = "reasoning_efforts")]
     #[schemars(with = "Vec<EffortDeclaration>", transform = remove_runtime_default)]

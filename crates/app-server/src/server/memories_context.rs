@@ -190,26 +190,7 @@ impl AppServer {
             });
             memories_extension::install(&mut builder, memories, scopes, self.updates.clone());
         }
-        let registry = Arc::new(builder.build());
-        let tools = crate::extension_tools::compose_extension_tools(
-            &registry,
-            self.editor_extension_policy.as_ref(),
-        )
-        .map_err(|error| error.to_string())?;
-        self.threads
-            .install_extensions(Arc::clone(&registry))
-            .map_err(|error| error.to_string())?;
-        let executor = self
-            .environment_runtime_mut()
-            .turn_executor
-            .clone()
-            .with_extensions(Arc::clone(&registry));
-        self.turn_backend.install_executor(executor.clone());
-        self.environment_runtime_mut().turn_executor = executor;
-        self.agent_extensions = registry;
-        self.update_extension_config_watcher();
-        self.with_extension_tool_source(tools)
-            .map_err(|error| error.to_string())
+        self.with_agent_extensions(builder)
     }
 }
 

@@ -22,6 +22,7 @@ ash-action-policy = { workspace = true }
 ash-async-utils = { workspace = true, features = ["runtime"] }
 ash-context-engine = { workspace = true }
 ash-protocol = { workspace = true }
+ash-web-search.workspace = true
 ash-thread-store = { workspace = true }
 serde_json = { workspace = true }
 

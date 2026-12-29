@@ -6,6 +6,7 @@ import { TerminalToolAutoExpand } from './terminalToolAutoExpand.js';
 import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
 import { ChatConfiguration } from '../../../../common/constants.js';
 import { chatToolResultPresentation, type IChatToolInvocation } from '../../../../common/chatService/chatService.js';
+import { ChatGroundedSearchPart } from './chatGroundedSearchPart.js';
 import { ChatMcpAppSubPart } from './chatMcpAppSubPart.js';
 import type { IChatMcpAppDelegate } from './chatMcpAppModel.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
@@ -67,7 +68,7 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 	/** Live output and manually opened details retain their interaction state outside the viewport. */
 	public get keepMounted(): boolean {
 		const { result, stopped, waitingFor } = this.invocation;
-		return !!waitingFor || (!result && !stopped) || this.app.value?.keepMounted === true || (this.details.open && this.progress.hasUserInteracted);
+		return this.grounding.value?.keepMounted === true || !!waitingFor || (!result && !stopped) || this.app.value?.keepMounted === true || (this.details.open && this.progress.hasUserInteracted);
 	}
 	public readonly domNode: HTMLElement;
 	public readonly toolCallId: string;
@@ -79,6 +80,9 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 	private readonly outputLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private readonly streaming: ChatToolStreamingSubPart;
 	private readonly simple: ChatSimpleToolProgressPart;
+	private readonly grounding = this._register(new MutableDisposable<ChatGroundedSearchPart>());
+	private readonly groundingChanges = this._register(new MutableDisposable());
+	private groundingIdentity: string | undefined;
 	private readonly app = this._register(new MutableDisposable<ChatMcpAppSubPart>());
 	private readonly subagent = this._register(new MutableDisposable<ChatSubagentContentPart>());
 	private subagentIdentity: string | undefined;
@@ -170,6 +174,7 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		const { invocation, source } = this;
 		const { call, result } = invocation;
 		this.renderSubagent(invocation, source);
+		this.renderGrounding(invocation, source);
 		const imageGeneration = isImageGenerationToolInvocation(invocation);
 		const content = result?.content ?? [];
 		const command = invocation.call.binding?.activity?.type === 'command';
@@ -212,6 +217,23 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		} else {
 			this.appChanges.clear();
 			this.app.clear();
+		}
+	}
+
+	private renderGrounding({ call, result }: IChatToolInvocation, source: IChatListItem['attachmentSource']): void {
+		const receipt = call.name === 'web_search' && result && !result.isError && result.content?.some(part =>
+			part.type === 'artifact' && part.artifact.source.type === 'viewMetadata' && part.artifact.mimeType === 'application/vnd.ash.google-search');
+		const identity = receipt && source ? JSON.stringify([source, call.turnId, call.toolCallId]) : undefined;
+		if (identity === this.groundingIdentity) return;
+		this.groundingIdentity = identity;
+		this.groundingChanges.clear();
+		this.grounding.clear();
+		if (identity && source) {
+			const part = this.grounding.value = this.instantiation.createInstance(ChatGroundedSearchPart, this.domNode.ownerDocument, {
+				sessionId: source.sessionId, threadId: source.threadId, turnId: call.turnId, toolCallId: call.toolCallId,
+			});
+			this.groundingChanges.value = part.onDidChangeHeight(() => this._onDidChangeHeight.fire());
+			this.domNode.append(part.domNode);
 		}
 	}
 

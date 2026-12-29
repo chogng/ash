@@ -71,8 +71,8 @@ fn missing() -> RpcError {
 }
 
 // Read responses can arrive without a paired request (for example when capture
-// begins mid-request). Redact the profile result shape independently of pairing.
-fn redact_environment_variables(envelope: &Value) -> Option<String> {
+// begins mid-request). Redact sensitive results independently of pairing.
+fn redact_sensitive_fields(envelope: &Value) -> Option<String> {
     let params = envelope.get("params");
     let location = if params.is_some_and(|value| value.get("environmentVariables").is_some()) {
         ("params", "environmentVariables")
@@ -87,6 +87,9 @@ fn redact_environment_variables(envelope: &Value) -> Option<String> {
         .is_some_and(|value| value.len() == 1 && value.contains_key("variables"))
     {
         ("result", "variables")
+    } else if envelope.pointer("/result/answer/suggestionsHtml").is_some() {
+        // The complete response, source URLs and suggestions belong only in the live view.
+        ("result", "answer")
     } else {
         return None;
     };
@@ -286,7 +289,7 @@ impl WireLog {
                 WireLogFrameKind::Notification => {}
             }
         }
-        let redacted = redact_environment_variables(envelope);
+        let redacted = redact_sensitive_fields(envelope);
         let captured = redacted.as_deref().unwrap_or(raw);
         let mut end = captured.len().min(MAX_FRAME_BYTES);
         while !captured.is_char_boundary(end) {

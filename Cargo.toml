@@ -160,6 +160,7 @@ members = [
     "crates/ext/mcp",
     "crates/ext/skills",
     "crates/ext/web-search",
+    "crates/web-search",
     "crates/secrets",
     "crates/exec",
     "crates/execpolicy",
@@ -614,6 +615,7 @@ connectors = { package = "ash-connectors-extension", path = "crates/ext/connecto
 ash-mcp-extension = { path = "crates/ext/mcp" }
 ash-skills-extension = { path = "crates/ext/skills" }
 ash-web-search-extension = { path = "crates/ext/web-search" }
+ash-web-search = { path = "crates/web-search" }
 ash-exec = { path = "crates/exec" }
 ash-execpolicy = { path = "crates/execpolicy" }
 ash-execpolicy-rules = { path = "crates/execpolicy-rules" }

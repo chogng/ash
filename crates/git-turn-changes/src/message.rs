@@ -139,6 +139,7 @@ impl TurnChangeSet {
                 ash_protocol::Message::text(ash_protocol::MessageRole::User, prompt),
             )],
             tools: Vec::new(),
+            hosted_web_search: false,
             tool_choice: ash_protocol::ToolChoice::None,
             parallel_tool_calls: false,
             reasoning: None,

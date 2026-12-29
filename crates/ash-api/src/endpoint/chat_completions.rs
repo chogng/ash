@@ -141,6 +141,11 @@ pub(crate) fn build_request(model: &str, request: &ModelRequest) -> Result<Value
             "Responses text and summary parameters require a Responses endpoint".into(),
         ));
     }
+    if request.hosted_web_search {
+        return Err(ApiError::InvalidRequest(
+            "hosted web search is unavailable on this Chat Completions endpoint".into(),
+        ));
+    }
     crate::requests::openai_tools::validate_tools(&request.tools)?;
     crate::requests::require_materialized_attachments(request)?;
     for item in &request.input {

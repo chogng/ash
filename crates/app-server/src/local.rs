@@ -342,7 +342,8 @@ impl AppServerOptions {
 
     /// Installs the opt-in capability-bearing Web Search extension.
     ///
-    /// Without an injected backend the `web_search` tool is absent. The backend's network and
+    /// Only the fallback `web_search` function requires this backend. Hosted search is
+    /// selected independently by the active model connection. The backend's network and
     /// credential scopes are still reviewed by the ordinary extension policy before each call.
     pub fn with_web_search_backend(
         mut self,
@@ -2841,6 +2842,7 @@ async fn open_directory_server(
         policy: editor_extension_policy,
         changes,
         registry: server.agent_extension_registry(),
+        turn_web_search: server.turn_web_search.clone(),
     });
     server = server.with_tool_config_watcher(ToolConfigWatcher::start(ToolConfigWatcherInputs {
         built_in_tools,
@@ -2896,6 +2898,7 @@ pub(crate) struct ToolConfigWatcher {
 }
 
 struct BuiltInToolUpdates {
+    turn_web_search: Option<Arc<ash_web_search_extension::TurnWebSearch>>,
     watch_github: bool,
     accounts: Accounts,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
@@ -3028,9 +3031,10 @@ impl ToolConfigWatcher {
                         catalog_dirty |= !account_revisions.is_empty();
                         enabled_apps = enabled;
                     }
-                    let refreshed = crate::extension_tools::compose_extension_tools(
+                    let refreshed = crate::extension_tools::compose_extension_tools_with_search(
                         &updates.registry,
                         Some(&updates.policy),
+                        updates.turn_web_search.as_ref(),
                     )
                     .map_err(|error| error.to_string())
                     .and_then(|source| {
@@ -4416,6 +4420,10 @@ impl ProviderModelService {
 
 #[async_trait::async_trait]
 impl ModelService for ProviderModelService {
+    fn web_search(&self) -> core_api::ModelWebSearch {
+        self.invoker.web_search()
+    }
+
     async fn output_transport(
         &self,
         _: ModelSelection<'_>,
@@ -4784,6 +4792,10 @@ struct FrozenModelService {
 }
 #[async_trait::async_trait]
 impl ModelService for FrozenModelService {
+    fn web_search(&self) -> core_api::ModelWebSearch {
+        self.provider.web_search()
+    }
+
     async fn output_transport(
         &self,
         _: ModelSelection<'_>,

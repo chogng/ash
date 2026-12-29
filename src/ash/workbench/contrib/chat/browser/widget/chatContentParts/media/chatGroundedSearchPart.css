@@ -1,0 +1,33 @@
+.ash-chat-grounded-search {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--ash-spacing-size80);
+	margin-block: var(--ash-spacing-size80);
+	overflow-wrap: anywhere;
+}
+
+.ash-chat-grounded-answer {
+	white-space: pre-wrap;
+	user-select: text;
+}
+
+.ash-chat-grounded-sources {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size60) var(--ash-spacing-size120);
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-chat-grounded-sources a {
+	color: var(--ash-textLink-foreground);
+	text-decoration: underline;
+}
+
+.ash-chat-grounded-sources a:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+}
+
+.ash-chat-search-suggestions {
+	contain: layout paint;
+	overflow-x: auto;
+}

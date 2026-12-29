@@ -585,7 +585,7 @@
 }
 
 .ash-chat-tool-raw > pre,
-.ash-chat-tool-result {
+pre.ash-chat-tool-result {
 	color: var(--ash-foreground);
 	max-height: 20em;
 	overflow: auto;

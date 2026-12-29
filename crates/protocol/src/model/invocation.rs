@@ -54,6 +54,9 @@ pub struct ModelRequest {
     pub instructions: Option<String>,
     pub input: Vec<InputItem>,
     pub tools: Vec<ToolDefinition>,
+    /// Provider-executed search selected for this step. It has no local function binding.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hosted_web_search: bool,
     pub tool_choice: ToolChoice,
     pub parallel_tool_calls: bool,
     pub reasoning: Option<ReasoningConfig>,
@@ -76,6 +79,7 @@ impl ModelRequest {
             instructions: None,
             input: vec![InputItem::Message(Message::text(MessageRole::User, prompt))],
             tools: Vec::new(),
+            hosted_web_search: false,
             tool_choice: ToolChoice::Auto,
             parallel_tool_calls: true,
             reasoning: None,

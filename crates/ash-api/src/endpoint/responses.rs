@@ -242,6 +242,7 @@ pub(super) fn build_request(
     request: &ModelRequest,
 ) -> Result<Value, ApiError> {
     crate::requests::openai_tools::validate_tools(&request.tools)?;
+    crate::requests::validate_hosted_web_search(request)?;
     crate::requests::require_materialized_attachments(request)?;
     for item in &request.input {
         let (content, allowed_role) = match item {
@@ -293,11 +294,30 @@ pub(super) fn build_request(
     if let Some(verbosity) = request.verbosity {
         body.insert("text".into(), json!({"verbosity": verbosity}));
     }
-    if !request.tools.is_empty() {
-        body.insert(
-            "tools".into(),
-            Value::Array(request.tools.iter().map(convert_tool).collect()),
-        );
+    if !request.tools.is_empty() || request.hosted_web_search {
+        // Plan usage takes function definitions in an additional_tools input item.
+        // Server tools stay at the top level on all Responses routes.
+        let mut tools = if endpoint == ApiEndpoint::ChatGptPlanResponses {
+            Vec::new()
+        } else {
+            request.tools.iter().map(convert_tool).collect::<Vec<_>>()
+        };
+        if request.hosted_web_search {
+            if !matches!(
+                endpoint,
+                ApiEndpoint::OpenAiResponses
+                    | ApiEndpoint::ChatGptResponses
+                    | ApiEndpoint::ChatGptPlanResponses
+            ) {
+                return Err(ApiError::InvalidRequest(
+                    "hosted web search is unavailable on this Responses endpoint".into(),
+                ));
+            }
+            tools.push(json!({"type": "web_search"}));
+        }
+        if !tools.is_empty() {
+            body.insert("tools".into(), Value::Array(tools));
+        }
         body.insert(
             "tool_choice".into(),
             convert_responses_tool_choice(&request.tool_choice),
@@ -387,7 +407,6 @@ pub(super) fn build_request(
         }
         if !request.tools.is_empty() {
             input.insert(0, json!({"type":"additional_tools", "tools": request.tools.iter().map(convert_tool).collect::<Vec<_>>() }));
-            body.remove("tools");
         }
     }
     Ok(Value::Object(body))

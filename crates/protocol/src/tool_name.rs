@@ -10,6 +10,9 @@ use ts_rs::TS;
 pub struct ToolName(String);
 
 impl ToolName {
+    /// Shared scope identity for the provider-hosted and local web search implementations.
+    pub const WEB_SEARCH: &'static str = "web_search";
+
     pub fn new(value: impl Into<String>) -> Result<Self, InvalidToolName> {
         let value = value.into();
         let valid = !value.is_empty()

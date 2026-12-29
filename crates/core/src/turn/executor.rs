@@ -105,6 +105,8 @@ pub struct TurnExecutor {
     tool_executor: Handle,
     pub(super) threads: Arc<ThreadController>,
     model: Arc<dyn ModelService>,
+    web_search: core_api::ModelWebSearch,
+    web_search_fallback: Option<Arc<dyn core_api::WebSearchBackend>>,
     // A continuation starts a new Turn and must read the profile again, even when launched by a frozen executor.
     pub(super) model_source: Arc<dyn ModelService>,
     model_compaction: bool,
@@ -409,6 +411,8 @@ impl TurnExecutor {
             tool_executor,
             threads,
             model_source: Arc::clone(&model),
+            web_search: core_api::ModelWebSearch::Unavailable,
+            web_search_fallback: None,
             model,
             model_compaction: true,
             tools,
@@ -543,6 +547,15 @@ impl TurnExecutor {
         self
     }
 
+    /// Sets the host service to use only when the selected connection has no native search.
+    pub fn with_web_search_fallback(
+        mut self,
+        backend: Arc<dyn core_api::WebSearchBackend>,
+    ) -> Self {
+        self.web_search_fallback = Some(backend);
+        self
+    }
+
     pub fn policy_revision(&self) -> String {
         self.policy.revision()
     }
@@ -592,7 +605,19 @@ impl TurnExecutor {
         } else {
             None
         };
+        let web_search = if turn.kind == TurnKind::Coding {
+            let has_window = turn
+                .instructions
+                .as_ref()
+                .is_some_and(|instructions| instructions.window_instructions().is_some());
+            model
+                .web_search()
+                .for_turn(has_window, self.web_search_fallback.as_ref())
+        } else {
+            core_api::ModelWebSearch::Unavailable
+        };
         Ok(TurnModelServices {
+            web_search,
             model,
             policy,
             advisor,
@@ -640,6 +665,7 @@ impl TurnExecutor {
             self.milestones = runtime.milestones.clone();
             if let Some(services) = &runtime.models {
                 self.model = Arc::clone(&services.model);
+                self.web_search = services.web_search.clone();
                 self.policy = Arc::clone(&services.policy);
                 if self.model_compaction {
                     self.compaction = Arc::new(ModelContextCompactionService::new(
@@ -1000,6 +1026,15 @@ impl TurnExecutor {
                 .for_session(&step.session_id)
                 .await
                 .map_err(ExecutionFailure::model)?;
+            let hosted_web_search = step.allows_web_search
+                && matches!(self.web_search, core_api::ModelWebSearch::Hosted);
+            let tool_catalog = if step.allows_web_search
+                && matches!(self.web_search, core_api::ModelWebSearch::Backend(_))
+            {
+                tool_catalog
+            } else {
+                tool_catalog.without_web_search_function()
+            };
             let tools = tool_catalog.shared_definitions();
             let frozen_model = turn.model.clone();
             let model = match frozen_model.as_ref() {
@@ -1143,6 +1178,10 @@ impl TurnExecutor {
             let mut request = ContextAssembler::assemble(invocation.context())
                 .map_err(ExecutionFailure::model)?;
             request.prompt_cache_key = Some(invocation.session_id().as_str().to_owned());
+            if hosted_web_search {
+                request.hosted_web_search = true;
+                request.tool_choice = ash_protocol::ToolChoice::Auto;
+            }
             if let Some(profile) = &turn.tool_profile {
                 request.parallel_tool_calls = profile.parallel_tool_calls;
             }

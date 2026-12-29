@@ -94,9 +94,9 @@ Ash 有 **141 个内置工具定义**，按用途分列。点击工具名可查�
 
 当前 ToolSet 为 `core.web`。[网页搜索](../../crates/ext/web-search/src/tool.rs)。
 
-| 工具与参数                                        | 用途         | 条件与结果                             |
-| ------------------------------------------------- | ------------ | -------------------------------------- |
-| [`web_search`](../agent-tools-spec.md#web_search) | 搜索公开网页 | 需要已配置的检索服务，单次最多四条查询 |
+| 工具与参数                                        | 用途                    | 条件与结果                                                                                                                   |
+| ------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [`web_search`](../agent-tools-spec.md#web_search) | Search public web pages | Ash uses hosted search, the selected provider’s search API or a configured fallback. The function accepts up to four queries |
 
 ## 图像
 

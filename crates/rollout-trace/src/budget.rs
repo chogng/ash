@@ -96,6 +96,7 @@ pub(super) fn request_bytes(request: &ModelRequest, limit: usize) -> Option<usiz
             reasoning_summary: _,
             speed: _,
             parallel_tool_calls: _,
+            hosted_web_search: _,
             reasoning: _,
             max_output_tokens: _,
             temperature: _,

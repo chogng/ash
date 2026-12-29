@@ -149,6 +149,7 @@ impl SharedExecutionPolicy {
 
     async fn decide_owned(
         &self,
+        context: Option<&core_api::ActionPolicyContext<'_>>,
         request: &ActionReviewRequest,
         cancellation: &CancellationToken,
     ) -> Result<ExecutionDecision, CoreError> {
@@ -189,7 +190,14 @@ impl SharedExecutionPolicy {
         }
         // A domain validates its exact capabilities and resource bindings even when a user rule
         // permits execution. Its hard denial and requested revision cannot be bypassed here.
-        let owned = self.owner.decide_async(None, request, cancellation).await?;
+        // Extension authorities may be bound to this exact turn. Keep the initial
+        // decision for other owners independent of their session grants.
+        let owner_context = context
+            .filter(|_| request.provenance().source() == &ash_protocol::ActionSource::Plugin);
+        let owned = self
+            .owner
+            .decide_async(owner_context, request, cancellation)
+            .await?;
         if matches!(
             owned,
             ExecutionDecision::Block(_) | ExecutionDecision::ReviseAction(_)
@@ -663,7 +671,7 @@ impl ActionPolicyService for SharedExecutionPolicy {
         cancellation: &'a CancellationToken,
     ) -> core_api::PolicyFuture<'a, ExecutionDecision> {
         Box::pin(async move {
-            let decision = self.decide_owned(request, cancellation).await?;
+            let decision = self.decide_owned(context, request, cancellation).await?;
             let Some(context) = context else {
                 return Ok(decision);
             };

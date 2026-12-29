@@ -243,6 +243,7 @@ export interface IAgentThreadService {
 	readonly onDidUpdateThread: Event<Agent.ThreadUpdateEnvelope>;
 	readonly onDidUpdateThreadTranscript: Event<Agent.ThreadTranscriptUpdateEnvelope>;
 	readonly onDidUpdateGoal: Event<Agent.ThreadGoalUpdate>;
+	takeWebSearchAnswer(source: Agent.WebSearchSource, signal?: AbortSignal): Promise<Agent.GroundedWebAnswer | undefined>;
 	readToolResultText(source: Agent.ToolResultTextSource, offset: number, signal?: AbortSignal): Promise<Agent.ToolResultTextPage>;
 	readAttachment(source: Agent.AgentAttachmentSource, signal?: AbortSignal): Promise<{ readonly bytes: Uint8Array; readonly mimeType: string; }>;
 	listAppTools(source: Agent.AgentAttachmentSource & { readonly contentIndex: number; }, signal?: AbortSignal): Promise<readonly Agent.AgentMcpAppTool[]>;

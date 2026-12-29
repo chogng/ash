@@ -460,6 +460,6 @@ to check the definitions exported by Ash.
 
 以下情况需要单独核实。
 
-- [本地宿主](../../crates/app-server/src/local.rs)只有注入搜索后端才提供 `web_search`。导出能看到定义不足以证明服务可用。
+- [Hosted search](../../crates/model-provider-info/docs/model-template.md#26-hosted-web-search) takes priority. Otherwise the single `web_search` function uses the [connection’s search service](../../crates/model-provider-info/docs/model-template.md#27-standalone-provider-web-search) or a fallback supplied by the [host](../../crates/app-server/src/local.rs).
 - `list_available_plugins_to_install`、`request_plugin_install` 属于规划中的发现入口。共享发现请求类型无法证明 Agent 已可调用它们。
 - 动态工具原连接断开后的持久化重启恢复，以及图片数据 URL 的字节、像素、MIME 限制和跨供应商编码，都需要独立的端到端验证。

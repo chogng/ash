@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "subscription_voice_live_tests.rs"]
 mod subscription_voice_live;
+#[path = "web_search_tests.rs"]
+mod web_search;
 #[path = "websocket_session_tests.rs"]
 mod websocket_sessions;
 use ash_api::{ModelRequest, ModelStreamEvent, StopReason, ToolDefinition, ToolName};
@@ -477,6 +479,117 @@ async fn registered_model_propagates_cancellation_to_the_operation_client() {
         ))
     );
     assert!(transport.cancellable_path.load(Ordering::Relaxed));
+}
+
+#[tokio::test]
+async fn hosted_web_search_is_selected_by_exact_model_and_connection() {
+    for (provider, id, expected_tool) in [
+        ("openai", "gpt-6.3-astra", "web_search"),
+        ("xai", "grok-4.7", "web_search"),
+        ("meta", "muse-spark-1.3", "web_search"),
+        ("anthropic", "claude-sonnet-5-5", "web_search_20250305"),
+    ] {
+        let response = if provider == "anthropic" {
+            json!({"id":"m1","content":[{"type":"text","text":"Answer"}],"stop_reason":"end_turn"})
+        } else {
+            responses_response("Answer")
+        };
+        let transport = Arc::new(CapturingTransport::new(response));
+        let runtime = ModelProviderRuntime::builtin_with_client(transport.clone());
+        let model = runtime
+            .build_model(&provider_config(provider), &model_ref(provider, id))
+            .await
+            .unwrap();
+        assert!(
+            matches!(model.web_search(), ash_web_search::ModelWebSearch::Hosted),
+            "{provider}"
+        );
+        let mut request = ModelRequest::text("Search for the latest release");
+        request.hosted_web_search = true;
+        let result = model
+            .execute_async(&request, &CancellationSource::new().token(), None)
+            .await
+            .unwrap();
+        assert_eq!(result.text(), "Answer");
+        let (_, _, body) = transport.request.lock().unwrap().take().unwrap();
+        assert_eq!(body["tools"].as_array().unwrap().len(), 1);
+        assert_eq!(body["tools"][0]["type"], expected_tool);
+        assert!(body["tools"][0].get("parameters").is_none());
+    }
+}
+
+#[tokio::test]
+async fn web_search_never_follows_a_model_name_to_an_unverified_endpoint() {
+    let transport = Arc::new(CapturingTransport::new(responses_response("unused")));
+    let secrets = Arc::new(MemorySecretStore::default());
+    let runtime = ModelProviderRuntime::with_client_and_secrets(
+        ProviderConfigRegistry::builtin(),
+        transport.clone(),
+        secrets.clone(),
+    );
+    for (config, id) in [
+        (provider_config("openai"), "unknown-model"),
+        (
+            provider_config_with_endpoint("openai", "https://example.test/v1"),
+            "gpt-6.3-astra",
+        ),
+        (
+            provider_config_with_endpoint("anthropic", "https://example.test"),
+            "claude-sonnet-5-5",
+        ),
+        (
+            provider_config_with_endpoint("openai-compatible", "https://example.test/v1"),
+            "gpt-6.3-astra",
+        ),
+        (
+            provider_config_with_endpoint("google", "https://example.test/v1"),
+            "gemini-3.8-flash",
+        ),
+        (
+            provider_config_with_endpoint("deepseek", "https://example.test/v1"),
+            "deepseek-flash",
+        ),
+        (
+            provider_config_with_endpoint("kimi", "https://example.test/v1"),
+            "kimi-k3",
+        ),
+        (
+            provider_config_with_endpoint("zai", "https://example.test/v1"),
+            "glm-5.3",
+        ),
+        (
+            provider_config_with_endpoint("bigmodel", "https://example.test/v1"),
+            "glm-5.3",
+        ),
+        (provider_config("deepseek"), "unverified"),
+    ] {
+        secrets
+            .store(
+                &provider_api_key_secret_key(&config.connection),
+                &SecretValue::new(b"fixture-secret".to_vec()),
+            )
+            .unwrap();
+        let model = runtime
+            .build_model(&config, &model_ref(config.provider.as_str(), id))
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                model.web_search(),
+                ash_web_search::ModelWebSearch::Unavailable
+            ),
+            "{id}"
+        );
+        let mut request = ModelRequest::text("Should not be sent");
+        request.hosted_web_search = true;
+        assert!(matches!(
+            model
+                .execute_async(&request, &CancellationSource::new().token(), None)
+                .await,
+            Err(ModelProviderError::InvalidRequest(_))
+        ));
+    }
+    assert!(transport.request.lock().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -1062,7 +1175,12 @@ async fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
         .unwrap();
 
     // All ChatGPT model validation is restricted to Luna / low, including this wire fixture.
+    assert!(matches!(
+        model.web_search(),
+        ash_web_search::ModelWebSearch::Hosted
+    ));
     let mut input = ModelRequest::text("hello");
+    input.hosted_web_search = true;
     input.prompt_cache_key = Some("shared-session".into());
     input.reasoning = Some(ash_protocol::ReasoningConfig {
         effort: ash_protocol::ReasoningEffort::Low,
@@ -1082,6 +1200,7 @@ async fn chatgpt_subscription_runtime_uses_local_oauth_and_ash_agent_loop() {
     );
     let (endpoint, headers, request) = transport.0.request.lock().unwrap().clone().unwrap();
     assert_eq!(endpoint, "https://chatgpt.com/backend-api/codex/responses");
+    assert_eq!(request["tools"], json!([{"type":"web_search"}]));
     assert!(headers.iter().any(|header| {
         header.name() == "Authorization" && header.value() == format!("Bearer {access}")
     }));
@@ -1652,11 +1771,21 @@ key = "oauth/kimi-code"
         .build_model(&config, &model_ref("kimi-cli", "kimi-k2"))
         .await
         .unwrap();
+    let ash_web_search::ModelWebSearch::Backend(search) = model.web_search() else {
+        panic!("the official Kimi Code CLI must use its own search service");
+    };
+    assert_eq!(search.network_scopes(), vec!["api.kimi.ai"]);
     std::fs::write(
         &token_path,
         json!({"access_token":"rotated-token","expires_at":4102444800u64}).to_string(),
     )
     .unwrap();
+    assert!(matches!(
+        search
+            .search(&web_search::query(), &CancellationSource::new().token())
+            .await,
+        Err(ash_web_search::WebSearchError::Unavailable(_))
+    ));
     assert_eq!(
         invoke_text(model.as_ref(), "hello").await,
         "Hello from Kimi CLI"
@@ -2355,6 +2484,7 @@ fn request_with_original_image() -> ModelRequest {
             tool_calls: Vec::new(),
         })],
         tools: Vec::new(),
+        hosted_web_search: false,
         tool_choice: ash_api::ToolChoice::None,
         parallel_tool_calls: false,
         reasoning: None,

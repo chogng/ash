@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "local_web_search_tests.rs"]
+mod web_search;
+
 #[path = "local_connector_tests.rs"]
 mod connector;
 
@@ -3283,7 +3286,7 @@ impl WebSearchBackend for UnusedSearchBackend {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn local_web_search_is_absent_by_default_and_registered_when_injected() {
+async fn local_web_search_registers_one_route_with_or_without_a_fallback() {
     let profile = tempfile::tempdir().unwrap();
     let default_server = open_app_server(
         AppServerOptions::new(profile.path())
@@ -3293,13 +3296,15 @@ async fn local_web_search_is_absent_by_default_and_registered_when_injected() {
     )
     .await
     .unwrap();
-    assert!(
+    assert_eq!(
         default_server
             .local_tool_runtime()
             .unwrap()
             .definitions()
             .iter()
-            .all(|definition| definition.name.as_str() != "web_search")
+            .filter(|definition| definition.name.as_str() == "web_search")
+            .count(),
+        1
     );
 
     let injected_profile = tempfile::tempdir().unwrap();
@@ -3312,13 +3317,15 @@ async fn local_web_search_is_absent_by_default_and_registered_when_injected() {
     )
     .await
     .unwrap();
-    assert!(
+    assert_eq!(
         injected_server
             .local_tool_runtime()
             .unwrap()
             .definitions()
             .iter()
-            .any(|definition| definition.name.as_str() == "web_search")
+            .filter(|definition| definition.name.as_str() == "web_search")
+            .count(),
+        1
     );
 }
 

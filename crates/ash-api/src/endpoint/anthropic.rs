@@ -256,8 +256,16 @@ fn build_request_with_prelude(
     if !system.is_empty() {
         body.insert("system".into(), Value::Array(system));
     }
-    if !request.tools.is_empty() {
+    crate::requests::validate_hosted_web_search(request)?;
+    if !request.tools.is_empty() || request.hosted_web_search {
         let mut tools = request.tools.iter().map(convert_tool).collect::<Vec<_>>();
+        if request.hosted_web_search {
+            tools.push(json!({
+                "type": "web_search_20250305",
+                "name": "web_search",
+                "max_uses": 5,
+            }));
+        }
         if let Some(last) = tools.last_mut() {
             mark_cache_control(last);
         }
@@ -437,6 +445,7 @@ fn convert_anthropic_tool_choice(choice: &ToolChoice) -> Value {
 
 fn parse_response(response: Value) -> Result<ModelResponse, ApiError> {
     let mut output = Vec::new();
+    let mut citations = Vec::new();
     for item in response
         .get("content")
         .and_then(Value::as_array)
@@ -445,6 +454,9 @@ fn parse_response(response: Value) -> Result<ModelResponse, ApiError> {
     {
         match item.get("type").and_then(Value::as_str) {
             Some("text") => {
+                if let Some(entries) = item.get("citations") {
+                    crate::response_citations::collect_web_citations(&mut citations, entries);
+                }
                 if let Some(text) = item.get("text").and_then(Value::as_str)
                     && !text.is_empty()
                 {
@@ -467,6 +479,34 @@ fn parse_response(response: Value) -> Result<ModelResponse, ApiError> {
             })),
             _ => {}
         }
+    }
+    // Messages streams one unscoped text sequence. Preserve all text blocks, including
+    // uncited blocks, on the same assistant message when attaching its sources.
+    if !citations.is_empty()
+        && let Some(first) = output
+            .iter()
+            .position(|item| matches!(item, OutputItem::Text(_)))
+    {
+        let mut text = String::new();
+        output.retain(|item| {
+            if let OutputItem::Text(part) = item {
+                text.push_str(part);
+                return false;
+            }
+            true
+        });
+        output.insert(
+            first,
+            OutputItem::Message(ash_protocol::AssistantMessage {
+                id: response["id"]
+                    .as_str()
+                    .unwrap_or("anthropic-message")
+                    .into(),
+                text,
+                phase: None,
+                citations: Some(citations),
+            }),
+        );
     }
     if output.is_empty() {
         return Err(ApiError::InvalidResponse(

@@ -13,7 +13,8 @@ path = "src/lib.rs"
 [dependencies]
 async-trait = { workspace = true }
 extension-items = { workspace = true }
-serde = { workspace = true }
+ash-web-search.workspace = true
+ash-protocol.workspace = true
 serde_json = { workspace = true }
 url = { workspace = true }
 ash-async-utils = { workspace = true }
@@ -21,10 +22,10 @@ ash-client = { workspace = true }
 ash-extension-api = { workspace = true }
 ash-http-client = { workspace = true }
 ash-tools = { workspace = true }
+tokio = { workspace = true, features = ["rt", "time"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
-ash-protocol = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [build-dependencies]
 ash-tool-catalog.workspace = true

@@ -86,6 +86,19 @@ impl ModelToolCatalogSnapshot {
         Arc::clone(&self.definitions)
     }
 
+    /// Do not accept a function call when search is hosted, unavailable or out of scope.
+    pub(crate) fn without_web_search_function(mut self) -> Self {
+        if self
+            .definitions
+            .iter()
+            .any(|tool| tool.name.as_str() == ash_protocol::ToolName::WEB_SEARCH)
+        {
+            Arc::make_mut(&mut self.definitions)
+                .retain(|tool| tool.name.as_str() != ash_protocol::ToolName::WEB_SEARCH);
+        }
+        self
+    }
+
     /// Narrows an owned tool's parameters after profile validation. The callback
     /// only runs if this tool survives the invocation's capability filters.
     pub fn bind_session_parameters(

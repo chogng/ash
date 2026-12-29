@@ -182,7 +182,7 @@ import { CodeHighlightingService, createCodeHighlightingProvider, ICodeHighlight
 import { WebWorkerService } from '../../../src/ash/platform/webWorker/browser/webWorkerServiceImpl.js';
 import { localize } from '../../../src/ash/nls.js';
 import type { IChatSessionHistoryStatus } from '../../../src/ash/platform/chat/common/chatSessionHistory.js';
-import { decodeAppServerResponse } from '../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
+import { decodeAppServerResponse, decodeAppServerResult } from '../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
 import type { SessionThreadReadResult } from '../../../.build/protocol/typescript/index.js';
 import { ChatSessionArchiveActionWordingSettingId } from '../../../src/ash/platform/chat/common/sessionArchiveActions.js';
 import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browser/rendererApi.js';
@@ -657,6 +657,15 @@ const toolService = createAppServerAgentThreadService({
 	onStateChange: (listener: () => void) => connectionChanges.event(listener),
 	onNotification: (listener: (notification: ServerNotification) => void) => toolNotifications.event(listener),
 	async request(definition: { method: string; }, params: unknown) {
+		if (definition.method === 'extension/webSearch/take') {
+			return decodeAppServerResult(definition.method, {
+				answer: {
+					text: 'The release is available today.',
+					sources: [{ title: 'Release notes', url: 'https://example.org/releases' }],
+					suggestionsHtml: '<style>.suggestions{display:flex;gap:8px;flex-wrap:wrap;}.chip{padding:4px;color:inherit;}</style><div class="suggestions"><a class="chip" href="https://www.google.com/search?q=release">Latest release</a><a class="chip" href="https://www.google.com/search?q=download">Download</a></div>',
+				},
+			});
+		}
 		if (definition.method === 'session/thread/read' || definition.method === 'session/thread/subscribe') {
 			const bounded = !!(params as { history?: unknown; }).history;
 			const wire = historyWires.get(`${definition.method}:${bounded}`);

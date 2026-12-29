@@ -1198,6 +1198,12 @@ use crate::protocol::extension_items::ExtensionItemsParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_items::ExtensionItemsResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_items::GroundedWebAnswer;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_items::WebSearchTakeParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_items::WebSearchTakeResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::extensions::ExtensionCatalogReloadDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extensions::ExtensionColorThemeReadResult;
@@ -4088,6 +4094,7 @@ client_methods! {
     TaskReceive => "task/receive" { params: TaskPackage, response: TaskReceipt, serialization: GlobalExclusive, },
     TaskRead => "task/read" { params: TaskReadParams, response: TaskReport, serialization: GlobalSharedRead, },
     QueueEdit => "queue/edit" { params: QueueEditParams, response: QueuedMessage, serialization: None, },
+    WebSearchTake => "extension/webSearch/take" { params: WebSearchTakeParams, response: WebSearchTakeResult, serialization: None, },
     ExtensionItems => "extension/items/list" { params: ExtensionItemsParams, response: ExtensionItemsResult, serialization: None, },
     QueueEnqueue => "queue/enqueue" {
         params: QueueEnqueueParams, response: QueuedMessage, serialization: None,
@@ -8325,6 +8332,9 @@ typescript_bindings! {
     AutomationRunStatus,
     ExtensionItemsParams,
     ExtensionItemsResult,
+    GroundedWebAnswer,
+    WebSearchTakeParams,
+    WebSearchTakeResult,
     ExtensionItem,
     ExtensionItemStatus,
     ExtensionItemContent,

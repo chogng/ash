@@ -1025,6 +1025,21 @@ impl UpdateBroker {
         });
     }
 
+    pub(super) fn observes_session_thread(
+        &self,
+        connection_id: u64,
+        session_id: &SessionId,
+        thread_id: &ThreadId,
+    ) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            state
+                .subscribers
+                .get(&connection_id)
+                .and_then(|subscriber| subscriber.threads.get(thread_id))
+                .is_some_and(|subscription| subscription.sessions.contains_key(session_id))
+        })
+    }
+
     pub(super) fn subscribe_session_thread(
         &self,
         connection_id: u64,

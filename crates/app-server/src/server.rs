@@ -453,6 +453,7 @@ pub struct AppServer {
     semantic_model_provider: Option<Arc<dyn ash_model_provider::SemanticModelProvider>>,
     pub(super) slash_commands: SlashCommandCatalog,
     agent_extensions: Arc<ExtensionRegistry>,
+    pub(crate) turn_web_search: Option<Arc<ash_web_search_extension::TurnWebSearch>>,
     git_attribution_policy: Option<Arc<dyn git_attribution::GitAttributionPolicySource>>,
     notes: Option<Arc<history_notes::NotesStore>>,
     message_board: Option<agent_message_board_host::MessageBoard>,
@@ -695,6 +696,10 @@ impl ConnectionState {
 
     fn allows_local_media(&self) -> bool {
         self.authority == ConnectionAuthority::ProductHost
+    }
+
+    fn allows_search_display(&self) -> bool {
+        self.window().is_some() && self.authority != ConnectionAuthority::Client
     }
 
     fn allows_extension_source_configuration(&self) -> bool {
@@ -1729,6 +1734,7 @@ impl AppServer {
             semantic_model_provider: None,
             slash_commands: SlashCommandCatalog::default(),
             agent_extensions,
+            turn_web_search: None,
             git_attribution_policy: None,
             notes: None,
             message_board: None,
@@ -2858,9 +2864,10 @@ impl AppServer {
         builder: ash_extension_api::ExtensionRegistryBuilder,
     ) -> Result<Self, String> {
         let registry = Arc::new(builder.build());
-        let port = crate::extension_tools::compose_extension_tools(
+        let port = crate::extension_tools::compose_extension_tools_with_search(
             &registry,
             self.editor_extension_policy.as_ref(),
+            self.turn_web_search.as_ref(),
         )
         .map_err(|e| e.to_string())?;
         self.threads
@@ -2902,8 +2909,18 @@ impl AppServer {
             ash_extension_api::ExtensionRegistryBuilder::from_registry(&self.agent_extensions);
         ash_skills_extension::install(&mut builder, Arc::clone(&runtime));
         if let Some(backend) = web_search_backend {
-            ash_web_search_extension::install(&mut builder, backend);
+            ash_web_search_extension::backend_authority(backend.as_ref())
+                .map_err(|e| e.to_string())?;
+            let executor = self
+                .turn_executor_snapshot()
+                .with_web_search_fallback(backend);
+            self.turn_backend.install_executor(executor.clone());
+            self.environment_runtime_mut().turn_executor = executor;
         }
+        let threads = Arc::downgrade(&self.threads);
+        self.turn_web_search = Some(Arc::new(move |thread, turn| {
+            threads.upgrade()?.turn_web_search_backend(thread, turn)
+        }));
         self._skill_watcher = Some(
             runtime
                 .start_watching(self.executor())

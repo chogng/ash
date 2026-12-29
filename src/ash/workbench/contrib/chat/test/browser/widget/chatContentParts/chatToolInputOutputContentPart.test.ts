@@ -14,6 +14,10 @@ import { IAccessibleViewService } from '../../../../../../../platform/accessibil
 import type { ChatToolCallBinding } from '../../../../../../../platform/agentHost/common/agent.js';
 import type { ToolResultPresentation } from '../../../../../../../platform/agentHost/common/agent.js';
 import { IChatSessionNavigationService } from '../../../../../../services/chat/common/chatSessionNavigationService.js';
+import { IAgentThreadService } from '../../../../../../../platform/agentHost/common/agentService.js';
+import { IOpenerService } from '../../../../../../../platform/opener/common/opener.js';
+import { ChatGroundedSearchPart } from '../../../../browser/widget/chatContentParts/toolInvocationParts/chatGroundedSearchPart.js';
+import { ChatToolInvocationPart } from '../../../../browser/widget/chatContentParts/toolInvocationParts/chatToolInvocationPart.js';
 import { ChatToolOutputSubPart } from '../../../../browser/widget/chatContentParts/toolInvocationParts/chatToolOutputPart.js';
 import { groupChatTools } from '../../../../browser/widget/chatContentParts/chatToolGroupSummary.js';
 import { ChatListWidget } from '../../../../browser/widget/chatListWidget.js';
@@ -303,6 +307,96 @@ suite('Tool activity and input/output presentation', () => {
 		});
 	}
 
+	test('Web Search lists safe sources, preserves the original response and retires old links', () => {
+		using resources = new DisposableStore();
+		const services = createToolTestServices(resources);
+		const opened: string[] = [];
+		services.registerInstance(IOpenerService, { open: async (href: string) => { opened.push(href); return true; } } as unknown as IOpenerService);
+		using part = services.createInstance(ChatToolOutputSubPart, document);
+		const base = toolItem({ type: 'search', target: 'web' }).toolInvocation!;
+		const call = { ...base.call, name: 'web_search', binding: { ...base.call.binding!, sourceChain: [{ type: 'extension' as const, id: 'web_search' }] } };
+		const text = JSON.stringify({
+			results: [
+				{ title: '<img src=x> Release', url: 'https://example.org/release', snippet: 'Text' },
+				{ title: 'Duplicate', url: 'https://example.org/release' },
+				{ title: 'Unsafe', url: 'command:danger' },
+				{ title: 'Credentials', url: 'https://user:secret@example.org' },
+				{ title: 'Other', url: 'http://example.org/other' },
+			]
+		});
+		const result = { type: 'toolResult' as const, toolCallId: call.toolCallId, turnId: call.turnId, itemId: 'result', isError: false, text };
+		const invocation = { ...base, call, result };
+		using unrelated = services.createInstance(ChatToolOutputSubPart, document);
+		unrelated.inputOutput.render({ ...invocation, call: { ...call, binding: base.call.binding } });
+		assert.equal(unrelated.domNode.querySelector('a'), null);
+		part.inputOutput.render(invocation);
+		const section = part.inputOutput.getSection('result').details;
+		const link = section.querySelector<HTMLAnchorElement>('a')!;
+		assert.equal(section.open, true);
+		assert.deepEqual([...section.querySelectorAll('a')].map(a => a.href), ['https://example.org/release', 'http://example.org/other']);
+		assert.equal(section.querySelector('img'), null);
+		assert.equal(link.querySelector('.ash-chat-citation-title')?.textContent, '<img src=x> Release');
+		assert.equal(section.querySelector('.ash-chat-tool-raw pre')?.textContent, text);
+		link.click();
+		part.inputOutput.render({ ...invocation, result: { ...result, isError: true } });
+		assert.equal(section.querySelector('a'), null);
+		link.click();
+		assert.deepEqual(opened, ['https://example.org/release']);
+	});
+
+	test('Google Search displays the intact answer and safe suggestions outside collapsed tool details exactly once', async () => {
+		using resources = new DisposableStore();
+		const services = createToolTestServices(resources);
+		const opened: string[] = [];
+		const requests: unknown[] = [];
+		const answer = {
+			text: 'Answer <b>verbatim</b>',
+			sources: [{ title: 'Docs', url: 'https://example.org/read' }],
+			suggestionsHtml: '<style>.chip { color: blue }</style><a class="chip" href="https://www.google.com/search?q=one" onclick="bad()"><svg viewBox="0 0 2 2"><path d="M0 0"/></svg>One</a><script>bad()</script><img src="https://tracker.test">',
+		};
+		services.registerInstance(IAgentThreadService, { takeWebSearchAnswer: async (source: unknown) => { requests.push(source); return answer; } } as unknown as IAgentThreadService);
+		services.registerInstance(IOpenerService, { open: async (uri: unknown) => { opened.push(String(uri)); return true; } } as unknown as IOpenerService);
+		const base = toolItem().toolInvocation!;
+		const source = { sessionId: 'origin', threadId: 'thread', itemId: 'result', kind: 'toolResult' as const };
+		const invocation = {
+			...base, call: { ...base.call, name: 'web_search' },
+			result: {
+				type: 'toolResult' as const, toolCallId: 'call', turnId: 'turn', itemId: 'result', isError: false, text: 'receipt',
+				content: [{ type: 'artifact' as const, artifact: { source: { type: 'viewMetadata' as const }, mimeType: 'application/vnd.ash.google-search', data: { type: 'text' as const, text: '' }, contentDigest: 'metadata', truncated: false } }],
+			},
+		};
+		using part = services.createInstance(ChatToolInvocationPart, document, invocation, source, undefined);
+		document.body.append(part.domNode);
+		resources.add(toDisposable(() => part.domNode.remove()));
+		await Promise.resolve();
+		part.render(invocation, source);
+		assert.deepEqual(requests, [{ sessionId: 'origin', threadId: 'thread', turnId: 'turn', toolCallId: 'call' }]);
+		assert.equal(part.domNode.querySelector('.ash-chat-grounded-answer')?.textContent, answer.text);
+		assert.equal(part.domNode.querySelector('details .ash-chat-grounded-answer'), null);
+		assert.equal(part.keepMounted, true);
+		const shadow = part.domNode.querySelector('.ash-chat-search-suggestions')!.shadowRoot!;
+		assert.equal(shadow.querySelector('script, img, [onclick]'), null);
+		assert.ok(shadow.querySelector('svg path'));
+		assert.ok(shadow.querySelector('style'));
+		shadow.querySelector('a')!.click();
+		part.domNode.querySelector<HTMLAnchorElement>('.ash-chat-grounded-sources a')!.click();
+		assert.deepEqual(opened, ['https://www.google.com/search?q=one', 'https://example.org/read']);
+	});
+
+	test('Google Search never separates an answer from required suggestions or loads unsafe markup', async () => {
+		const source = { sessionId: 's', threadId: 't', turnId: 'turn', toolCallId: 'call' };
+		for (const suggestionsHtml of ['', '<a href="javascript:alert(1)">unsafe</a>', '<style>div{background:url(https://tracker.test)}</style><a href="https://www.google.com/">Test</a>']) {
+			using resources = new DisposableStore();
+			const services = createToolTestServices(resources);
+			services.registerInstance(IAgentThreadService, { takeWebSearchAnswer: async () => ({ text: 'hidden', sources: [{ title: 'Docs', url: 'https://example.org' }], suggestionsHtml }) } as unknown as IAgentThreadService);
+			using part = services.createInstance(ChatGroundedSearchPart, document, source);
+			await Promise.resolve();
+			assert.equal(part.domNode.querySelector('.ash-chat-grounded-answer'), null);
+			assert.ok(!part.domNode.textContent?.includes('hidden'));
+			assert.equal(part.keepMounted, false);
+		}
+	});
+
 	test('typed result navigation carries its original host and cancels retired actions without parsing ordinary JSON', async () => {
 		using resources = new DisposableStore();
 		const services = createToolTestServices(resources);
@@ -396,6 +490,62 @@ suite('Rendered tool input/output', () => {
 		const result = { type: 'toolResult' as const, itemId: 'result-' + id, turnId: call.turnId, toolCallId: id, isError: false, text };
 		return { ...item, id, transient: false, toolInvocation: { ...invocation, call, result } };
 	}
+
+	test('Web Search opens a result with the keyboard and keeps its original JSON collapsed', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench&recordChatLinks');
+		const item = toolItem({ type: 'search', target: 'web' });
+		const base = item.toolInvocation!;
+		const call = { ...base.call, name: 'web_search', binding: { ...base.call.binding!, sourceChain: [{ type: 'extension' as const, id: 'web_search' }] } };
+		const url = 'https://example.org/release';
+		const text = JSON.stringify({ results: [{ title: 'Release notes', url, snippet: 'Details' }] });
+		const result = { type: 'toolResult' as const, toolCallId: call.toolCallId, turnId: call.turnId, itemId: 'result', isError: false, text };
+		const items = groupChatTools([{ ...item, transient: false, toolInvocation: { ...base, call, result } }]);
+		await page.evaluate(items => window.ashChatTranscriptIntegration.renderItems(items), items);
+		const tool = page.locator('details.ash-chat-tool-invocation');
+		await tool.locator(':scope > summary').click();
+		const link = tool.getByRole('link', { name: /Release notes/ });
+		await expect(link).toBeVisible();
+		await expect(link).toHaveAttribute('href', url);
+		await link.focus();
+		await page.keyboard.press('Enter');
+		assert.deepEqual(await page.evaluate(() => window.ashChatTranscriptIntegration.openedAppLinks().map(entry => entry.uri)), [url]);
+		const raw = tool.locator('[data-tool-section="result"] .ash-chat-tool-raw');
+		await expect(raw.locator('pre')).toBeHidden();
+		await raw.locator('summary').click();
+		await expect(raw.locator('pre')).toHaveText(text);
+	});
+
+	test('Google Search stays visible and keyboard accessible beside a closed tool in Agent Window', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench');
+		const item = toolItem({ type: 'search', target: 'web' });
+		const tool = item.toolInvocation!;
+		const invocation = {
+			...tool, call: { ...tool.call, name: 'web_search' },
+			result: {
+				type: 'toolResult' as const, toolCallId: 'call', turnId: 'turn', itemId: 'result', isError: false, text: 'receipt',
+				content: [{ type: 'artifact' as const, artifact: { source: { type: 'viewMetadata' as const }, mimeType: 'application/vnd.ash.google-search', data: { type: 'text' as const, text: '' }, contentDigest: 'metadata', truncated: false } }],
+			},
+		};
+		const items = groupChatTools([{ ...item, toolInvocation: invocation, attachmentSource: { sessionId: 'session', threadId: 'thread', itemId: 'result', kind: 'toolResult' } }]);
+		await page.evaluate(items => window.ashChatTranscriptIntegration.renderItems(items), items);
+		const answer = page.locator('.ash-chat-grounded-search');
+		await expect(answer).toBeVisible();
+		await expect(answer.locator('.ash-chat-grounded-answer')).toHaveText('The release is available today.');
+		await expect(page.locator('[data-tool-call-id="call"] > details')).not.toHaveAttribute('open');
+		for (const theme of ['dark', 'light', 'hc', 'hcLight'] as const) {
+			await page.setViewportSize({ width: theme === 'dark' || theme === 'hc' ? 380 : 920, height: 680 });
+			await page.evaluate(theme => window.ashChatTranscriptIntegration.setTheme(theme), theme);
+			const first = answer.getByRole('link', { name: 'Latest release' });
+			await expect(first).toBeVisible();
+			await first.hover();
+			await answer.getByRole('link', { name: 'Release notes' }).focus();
+			await page.keyboard.press('Tab');
+			await expect(first).toBeFocused();
+			assert.ok(await answer.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+		}
+	});
 
 	test('Agent Window appends tools below the latest heading without losing focus or hiding failures', async () => {
 		const { page } = browserTests;

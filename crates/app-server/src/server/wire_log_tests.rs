@@ -191,6 +191,31 @@ fn wire_log_bounds_untrusted_metadata_without_changing_the_frame_kind() {
 }
 
 #[test]
+fn web_search_answers_are_redacted_even_for_unpaired_replies() {
+    let mut log = WireLog::default();
+    log.start(&params()).unwrap();
+    incoming(
+        &mut log,
+        json!({"id":1,"method":"extension/webSearch/take","params":{}}),
+    );
+    for id in [1, 2] {
+        log.sent(
+            &json!({"id":id,"result":{"answer":{
+                "text":"private answer",
+                "sources":[{"title":"private title","url":"https://private.example"}],
+                "suggestionsHtml":"private widget"
+            }}})
+            .to_string(),
+        );
+    }
+    let frames = page(&log, 0, 100).frames;
+    assert_eq!(frames.len(), 3);
+    for frame in &frames[1..] {
+        assert!(frame.raw.contains("[REDACTED]") && !frame.raw.contains("private"));
+    }
+}
+
+#[test]
 fn wire_log_redacts_session_environment_values_even_for_unpaired_replies() {
     let mut log = WireLog::default();
     log.start(&params()).unwrap();

@@ -244,3 +244,90 @@ async fn capability_extension_tools_freeze_scopes_and_require_user_approval() {
         Ok(ExecutionDecision::AskUser(_))
     ));
 }
+
+#[tokio::test]
+async fn web_search_authority_requires_the_exact_turn_backend() {
+    use ash_protocol::{Capability, CapabilityKind, CapabilitySet, SessionId, ThreadId, TurnId};
+    use ash_web_search_extension::{
+        TurnWebSearch, WebSearchBackend, WebSearchError, WebSearchRequest, WebSearchResponse,
+    };
+
+    struct Search(&'static str);
+    #[async_trait::async_trait]
+    impl WebSearchBackend for Search {
+        fn service_name(&self) -> &str {
+            self.0
+        }
+        fn network_scopes(&self) -> Vec<String> {
+            vec![self.0.into()]
+        }
+        fn credential_reference(&self) -> Option<String> {
+            Some(format!("provider/{}/key", self.0))
+        }
+        async fn search(
+            &self,
+            _: &WebSearchRequest,
+            _: &ash_async_utils::CancellationToken,
+        ) -> Result<WebSearchResponse, WebSearchError> {
+            panic!("reviewing a query must not dispatch it")
+        }
+    }
+    let resolve: Arc<TurnWebSearch> =
+        Arc::new(|thread, turn| match (thread.as_str(), turn.as_str()) {
+            ("thread", "turn") => Some(Arc::new(Search("api.example.org"))),
+            ("thread", "other") => Some(Arc::new(Search("other.example.org"))),
+            _ => None,
+        });
+    let port = super::compose_extension_tools_with_search(
+        &ExtensionRegistryBuilder::new().build(),
+        None,
+        Some(&resolve),
+    )
+    .unwrap()
+    .unwrap();
+    let combined = compose_test_tools(vec![port]).unwrap().unwrap();
+    let call = ToolCall {
+        id: ToolCallId::new("call-search").unwrap(),
+        name: ToolName::new("web_search").unwrap(),
+        arguments: json!({"search_query":[{"q":"ash"}]}),
+    };
+    let review = combined
+        .tools
+        .prepare_with_facts(&call, &ash_core::ToolExecutionFacts::test_turn())
+        .await
+        .unwrap();
+    assert_eq!(
+        review.action().required_capabilities(),
+        &CapabilitySet::new([
+            Capability::new(CapabilityKind::Network, "api.example.org"),
+            Capability::new(
+                CapabilityKind::CredentialUse,
+                "provider/api.example.org/key"
+            ),
+        ])
+    );
+    let token = CancellationSource::new().token();
+    assert!(
+        combined
+            .policy
+            .decide_async(None, &review, &token)
+            .await
+            .is_err()
+    );
+    for (turn, allowed) in [("turn", true), ("other", false), ("missing", false)] {
+        let context = core_api::ActionPolicyContext {
+            session: &SessionId::new("session").unwrap(),
+            thread: &ThreadId::new("thread").unwrap(),
+            turn: &TurnId::new(turn).unwrap(),
+        };
+        let decision = combined
+            .policy
+            .decide_async(Some(&context), &review, &token)
+            .await;
+        if allowed {
+            assert!(matches!(decision, Ok(ExecutionDecision::AskUser(_))));
+        } else {
+            assert!(decision.is_err());
+        }
+    }
+}

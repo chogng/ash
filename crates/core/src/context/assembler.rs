@@ -273,6 +273,7 @@ impl ContextAssembler {
             instructions: resolved_instructions(plan),
             input,
             tools: plan.tools().to_vec(),
+            hosted_web_search: false,
             tool_choice,
             parallel_tool_calls: true,
             reasoning: None,

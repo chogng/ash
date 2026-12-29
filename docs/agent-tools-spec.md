@@ -80,7 +80,8 @@
 - [`browser_open`](#browser_open) 的 `canvas=null` 打开普通标签。复用画布实例时保持 `instance_id`。[`canvas_open`](#canvas_open) 使用已注册的扩展 ID 和画布 ID。后续操作传返回的 `target_id`。
 - [`browser_observe`](#browser_observe) 的两个开关分别控制 DOM 和截图。点击、拖动和下载使用最近观察的节点 ID。输入时 `node_id=null` 使用当前焦点。[`browser_cdp`](#browser_cdp) 的 `params_json` 是序列化后的 JSON 对象字符串，子目标使用对应的 CDP 会话 ID。
 - [`computer_use_act`](#computer_use_act) 的 `observation` 和 `element` 必须来自最近观察。只有 `set_value` 传字面文本，其他动作的 `value` 均传 `null`。
-- `web_search` 每条检索可按域名和最近天数过滤。`response_length` 默认 `medium`。[`imagegen`](#imagegen) 新建时 `reference_images=[]`，编辑时使用本线程的附件 ID 或已有 `saved_path`。返回 `publication_error` 时图片已保存，可复用路径。
+- `web_search` defaults to `response_length: medium`. [Provider limits](../crates/model-provider-info/docs/model-template.md#27-standalone-provider-web-search) apply to domain and recency filters. Google Search requires an interactive window and returns a display receipt to the model.
+- [`imagegen`](#imagegen) 新建时 `reference_images=[]`，编辑时使用本线程的附件 ID 或已有 `saved_path`。返回 `publication_error` 时图片已保存，可复用路径。
 
 ### GitHub 与远程执行
 
@@ -1183,7 +1184,7 @@ Release the selected Windows app window for this turn.
 
 #### `web_search`
 
-搜索公开网页。需要已配置的检索服务，单次最多四条查询。
+Search public web pages。Ash uses hosted search, the selected provider’s search API or a configured fallback. The function accepts up to four queries。
 
 ```text
 {
@@ -1200,7 +1201,7 @@ Release the selected Windows app window for this turn.
 <summary>模型说明（strict=false）</summary>
 
 ```text
-Search the public web through the host-configured provider. Supports up to four exact queries with optional domain and recency filters.
+Search the public web using the current connection. Submit up to four queries. Domain and recency filters depend on the provider. Google Search displays the answer directly in chat and returns a receipt. In that case omit filters and refer to the displayed answer without inventing a summary.
 ```
 
 </details>
