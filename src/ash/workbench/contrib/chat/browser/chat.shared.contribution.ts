@@ -346,6 +346,22 @@ configurationRegistry.registerConfiguration<EditorAssociations>({
 });
 
 configurationRegistry.registerConfiguration<boolean>({
+	key: ChatConfiguration.ShowVersionPicker,
+	defaultValue: true,
+	scope: ConfigurationScope.APPLICATION,
+	schema: { type: 'boolean' },
+	parse(value: unknown): boolean {
+		if (typeof value === 'boolean') return value;
+		throw new TypeError(localize('chat.versionPicker.invalid', 'Choose whether to show the version picker.'));
+	},
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize('chat.versionPicker.title', 'Show chat versions'); },
+		get description() { return localize('chat.versionPicker.description', 'Switch between versions or compare them side by side in Ash Chat. Edits and retries always keep earlier versions.'); },
+	},
+});
+
+configurationRegistry.registerConfiguration<boolean>({
 	key: ChatConfiguration.TipsEnabled,
 	defaultValue: true,
 	scope: ConfigurationScope.APPLICATION,

@@ -80,6 +80,9 @@ import type { HoverContent } from '../../../base/browser/ui/hover/hover.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../base/browser/ui/contextview/contextview.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { createSessionPreviewHover, getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
+import { NativeChatCatalogSource } from '../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import type { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
+import { ASH_CHAT_SELECTED_CONTEXT } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import '../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
 
@@ -1205,6 +1208,54 @@ test('Session preview requests Code branch metadata on open and preserves projec
 		assert.equal(icon?.getAttribute('data-ash-icon-id'), Lxicon.chatSession.id);
 		assert.equal(icon?.getAttribute('aria-hidden'), 'true');
 	}
+});
+
+test('Chat groups revisions into their original conversation and only shows explicit forks as branches', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'chat-versions', flushInterval: 0 });
+	using context = new ContextKeyService();
+	context.setContext(ASH_CHAT_SELECTED_CONTEXT, true);
+	const session = createSession({
+		sessionId: 'chat', windowMode: 'chat', title: 'Original', status: 'active', nextApprovalMode: 'manual',
+		chats: [
+			{ threadId: 'chat', origin: { type: 'root' }, status: 'active' },
+			{ threadId: 'edit', origin: { type: 'rewind', parentThreadId: 'chat', parentSequence: 1, beforeTurnId: 'turn' }, status: 'active' },
+			{ threadId: 'retry', origin: { type: 'rewind', parentThreadId: 'edit', parentSequence: 2, beforeTurnId: 'edited' }, status: 'active' },
+			{ threadId: 'fork', origin: { type: 'fork', parentThreadId: 'edit', parentSequence: 2 }, status: 'active' },
+			{ threadId: 'fork-edit', origin: { type: 'rewind', parentThreadId: 'fork', parentSequence: 2, beforeTurnId: 'fork-turn' }, status: 'active' },
+			{ threadId: 'archived', origin: { type: 'fork', parentThreadId: 'chat', parentSequence: 1 }, status: 'archived' },
+			{ threadId: 'saved', origin: { type: 'rewind', parentThreadId: 'archived', parentSequence: 3, beforeTurnId: 'other' }, status: 'active' },
+		],
+	});
+	const management = {
+		...testSessionLookup, sessions: [session], pendingArchives: noPendingArchives, onDidChange: Event.None, initialize: async () => { },
+	} as unknown as ISessionsManagementService;
+	const opened: string[] = [];
+	const view = {
+		chatSelection: constObservable({ kind: 'thread', sessionId: 'chat', threadId: 'retry' }),
+		selectChatThread: (_sessionId: string, threadId: string) => opened.push(threadId),
+	} as unknown as ISessionsService;
+	const list = { onDidChange: Event.None, isSessionListed: () => true, isSessionPinned: () => false } as unknown as ISessionsListModelService;
+	using catalog = new NativeChatCatalogSource(list, emptyGroups, listCommands, {} as IAgentWindowService, context, management, view, storage);
+	const { entries, forkEntries } = catalog.snapshot.get();
+	const [root] = entries;
+	assert.ok(forkEntries);
+	assert.equal(entries.length, 1);
+	assert.equal(root.rootThreadId, 'chat');
+	assert.equal(root.forkTarget?.threadId, 'retry');
+	assert.equal(root.selected, true);
+	assert.deepEqual(forkEntries.map(row => row.forkTarget?.threadId), ['fork-edit', 'saved']);
+	const [fork, saved] = forkEntries;
+	assert.equal(fork.forkSource?.id, root.id);
+	assert.equal(fork.selected, false);
+	assert.equal(saved.forkSource?.id, root.id);
+	const signal = new AbortController().signal;
+	await root.open(signal);
+	await fork.open(signal);
+	await fork.forkSource!.open!(signal);
+	await saved.open(signal);
+	assert.deepEqual(opened, ['retry', 'fork-edit', 'edit', 'saved']);
 });
 
 test('Conversation branches expand independently and keep their state through refresh', () => {

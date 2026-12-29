@@ -10,6 +10,7 @@ import { localize } from '../../../../nls.js';
 import { autorun, derived, observableSignalFromEvent, observableValue, transaction, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { chatVersionGroups, chatVersionStorageKey } from './chat/chatVersions.js';
 import { SessionsNavigation, type SessionNavigationIntent } from './sessionNavigation.js';
 import { hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../common/newChatDraftState.js';
 import { isWeb } from '../../../../base/common/platform.js';
@@ -37,7 +38,7 @@ export interface ISessionsService {
 	readonly onDidChange: Event<void>;
 	readonly codeHost: ISessionHost;
 	readonly codePanes: IObservable<readonly ISessionGridPane[]>;
-	readonly compactPane: ISessionGridPane;
+	readonly compactPane: ChatVersionPane;
 	readonly gridHost: ISessionHost;
 	readonly activePane: IObservable<ISessionGridPane | undefined>;
 	readonly panes: IObservable<readonly ISessionGridPane[]>;
@@ -55,8 +56,10 @@ export interface ISessionsService {
 	openChatDraft(model?: ModelRef, prepare?: (draftId: string) => void): void;
 	/** Retire a confirmed missing thread only if the window is still displaying it. */
 	recoverMissingThread(sessionId: SessionId, threadId: ThreadId, model?: ModelRef): boolean;
-	selectChatThread(sessionId: SessionId, threadId: ThreadId): void;
-	setChatModelPreference(preference: SessionsChatModelPreference): void;
+	selectChatThread(sessionId: SessionId, threadId: ThreadId, pane?: ChatVersionPane): void;
+	openChatVersion(pane: ChatVersionPane, threadId: ThreadId, toSide: boolean): Promise<void>;
+	closeChatPane(pane: ChatVersionPane): void;
+	setChatModelPreference(preference: SessionsChatModelPreference, pane?: ChatVersionPane): void;
 	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined;
 	markVisibleThreadViewed(entry: SessionRecencyEntry): void;
 	initialize(): Promise<void>;
@@ -75,6 +78,14 @@ export interface ISessionsService {
 	reopenLastClosedItem(): Promise<void>;
 	openPreviousSession(): Promise<void>;
 	openNextSession(): Promise<void>;
+}
+
+export class ChatVersionPane extends SessionGridPane {
+	readonly reference = observableValue<(StoredChatSelection & { readonly recoveredFromThreadId?: ThreadId; }) | undefined>(this, undefined);
+
+	constructor(draft: ISessionsManagementService['getDraftSession']) {
+		super(SessionGridPaneKind.Slot, draft, ASH_CHAT_SOURCE);
+	}
 }
 
 export const ISessionsService = createServiceIdentifier<ISessionsService>('sessionsService');
@@ -107,8 +118,10 @@ export class SessionsService extends Disposable implements ISessionsService {
 	private conversationNavigation: (() => Promise<void>) | undefined;
 	private initialized = false;
 	private readonly storedState: ISessionGridState | undefined;
-	private readonly compactSelection = observableValue<(StoredChatSelection & { readonly recoveredFromThreadId?: ThreadId; }) | undefined>(this, undefined);
-	readonly chatSelection: ISessionsService['chatSelection'] = this.compactSelection;
+	private readonly activeChatPane = observableValue(this, this.createChatPane());
+	private readonly chatPanes = observableValue<readonly ChatVersionPane[]>(this, [this.activeChatPane.get()]);
+	get compactPane(): ChatVersionPane { return this.activeChatPane.get(); }
+	readonly chatSelection = derived(reader => this.activeChatPane.read(reader).reference.read(reader));
 	private checkingChat: ChatThreadSelection | undefined;
 	private readonly chatCatalog;
 
@@ -135,9 +148,11 @@ export class SessionsService extends Disposable implements ISessionsService {
 		super();
 		this._register(toDisposable(() => this.navigation.cancelNavigation()));
 		this.sessionService = sessionService;
-		this.compactSelection.set(loadChatSelection(storage), undefined);
+		this.compactPane.reference.set(loadChatSelection(storage), undefined);
 		this.chatCatalog = observableSignalFromEvent(this, sessionService.onDidChange);
-		this._register(autorun(reader => this.compactPane.show(this.resolveCompactSelection(reader))));
+		this._register(autorun(reader => {
+			for (const pane of this.chatPanes.read(reader)) pane.show(this.resolveCompactSelection(reader, pane));
+		}));
 		this.editingDraftId = derived(reader => {
 			if (!this.conversationVisible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
 			const pane = this.activePane.read(reader);
@@ -208,7 +223,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 		try {
 			this.presentation.set({ part });
 			binding.add(part.onDidFocusPane(id => {
-				const selection = this.panes.get().find(pane => pane.id === id)?.selection.get();
+				const pane = this.panes.get().find(candidate => candidate.id === id);
+				if (pane instanceof ChatVersionPane) return this.activateChatPane(pane);
+				const selection = pane?.selection.get();
 				if (selection) this.activateSelection(selection);
 			}));
 			binding.add(autorun(reader => {
@@ -216,8 +233,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 				if (presentation?.deferred) return;
 				const source = presentation?.source;
 				if (source) {
-					source.selection.read(reader);
-					part.updatePanes([source], source);
+					const active = this.activePane.read(reader)!;
+					active.selection.read(reader);
+					part.updatePanes(this.panes.read(reader), active);
 					return;
 				}
 				// VisibleSessions publishes a fresh array for every selection transaction.
@@ -234,16 +252,22 @@ export class SessionsService extends Disposable implements ISessionsService {
 
 	readonly codeHost = new SessionGridHost(this.slots.activePane);
 	readonly codePanes = this.slots.panes;
-	readonly compactPane = new SessionGridPane(SessionGridPaneKind.Slot, id => this.sessionService.getDraftSession(id), ASH_CHAT_SOURCE);
+	private createChatPane(): ChatVersionPane {
+		return new ChatVersionPane(id => this.sessionService.getDraftSession(id));
+	}
+
 	readonly activePane = derived(reader => {
 		const presentation = this.presentation.read(reader);
 		// Restored selection is available before the window registers its Chat sources.
-		if (!presentation && this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader)) return this.compactPane;
+		if (presentation?.source instanceof ChatVersionPane || (!presentation && this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader))) {
+			return this.activeChatPane.read(reader);
+		}
 		return presentation?.source ?? this.slots.activePane.read(reader);
 	});
 	readonly gridHost = new SessionGridHost(this.activePane);
 	readonly panes = derived(reader => {
 		const active = this.activePane.read(reader);
+		if (active instanceof ChatVersionPane) return this.chatPanes.read(reader);
 		return active?.chatSource !== undefined ? [active] : this.slots.panes.read(reader);
 	});
 
@@ -256,8 +280,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 			this.presentation.set({ part });
 			return;
 		}
-		part.prepareChatSource(sourceId);
 		const source = sourceId === ASH_CHAT_SOURCE ? this.compactPane : new SessionGridPane(SessionGridPaneKind.Slot, () => undefined, sourceId);
+		part.prepareChatSource(source);
 		this.presentation.set({ part, source });
 	}
 
@@ -265,8 +289,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 	get canNavigateBack(): boolean { return this.navigation.canGoBack; }
 	get canNavigateForward(): boolean { return this.navigation.canGoForward; }
 
-	private resolveCompactSelection(reader?: IReader): SessionsViewSelection | undefined {
-		const reference = this.chatSelection.read(reader);
+	private resolveCompactSelection(reader?: IReader, pane = this.compactPane): SessionsViewSelection | undefined {
+		const reference = pane.reference.read(reader);
 		this.chatCatalog.read(reader);
 		if (reference?.kind === 'draft') {
 			const session = this.sessionService.untitledSessions.find(draft => draft.untitledSessionId === reference.id);
@@ -333,25 +357,110 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 	}
 
-	selectChatThread(sessionId: SessionId, threadId: ThreadId): void {
-		const current = this.chatSelection.get();
-		if (current?.kind === 'thread' && current.sessionId === sessionId && current.threadId === threadId) return;
-		this.setChatSelection({ kind: 'thread', sessionId, threadId });
+	private findChatPane(sessionId: SessionId, threadId: ThreadId): ChatVersionPane | undefined {
+		return this.chatPanes.get().find(pane => {
+			const ref = pane.reference.get();
+			return ref?.kind === 'thread' && ref.sessionId === sessionId && ref.threadId === threadId;
+		});
 	}
 
-	setChatModelPreference(preference: SessionsChatModelPreference): void {
-		const current = this.chatSelection.get();
-		if (current) {
+	private activateChatPane(pane: ChatVersionPane): void {
+		if (this.compactPane === pane) return;
+		const reference = pane.reference.get();
+		if (reference) this.persistChatSelection(reference);
+		this.activeChatPane.set(pane);
+	}
+
+	closeChatPane(pane: ChatVersionPane): void {
+		const panes = this.chatPanes.get();
+		const index = panes.indexOf(pane);
+		if (panes.length < 2 || index < 0) return;
+		transaction(tx => {
+			this.chatPanes.set(panes.filter(item => item !== pane), tx);
+			if (this.compactPane === pane) this.activateChatPane(panes[index + 1] ?? panes[index - 1]);
+		});
+		if (this.activePane.get() === this.compactPane) this.presentation.get()?.part.focusPane(this.compactPane);
+	}
+
+	/** Only revisions share the sidebar identity. Forks and unrelated chats leave the comparison. */
+	private isChatVersion(pane: ChatVersionPane, sessionId: SessionId, threadId: ThreadId): boolean {
+		const ref = pane.reference.get();
+		if (ref?.kind !== 'thread' || ref.sessionId !== sessionId) return false;
+		if (ref.threadId === threadId) return true;
+		const session = this.sessionService.getSession(sessionId);
+		return !!session && chatVersionGroups(session).some(({ versions }) =>
+			versions.some(chat => chat.threadId === ref.threadId) && versions.some(chat => chat.threadId === threadId));
+	}
+
+	async openChatVersion(pane: ChatVersionPane, threadId: ThreadId, toSide: boolean): Promise<void> {
+		const ref = pane.reference.get();
+		const presentation = this.presentation.get();
+		if (ref?.kind !== 'thread' || !presentation || !this.panes.get().includes(pane)) return;
+		await this.sessionService.prepareThread(ref.sessionId, threadId);
+		if (this.isDisposed || presentation !== this.presentation.get() || !this.panes.get().includes(pane)
+			|| pane.reference.get() !== ref || !this.isChatVersion(pane, ref.sessionId, threadId)) return;
+		let target = this.findChatPane(ref.sessionId, threadId);
+		if (!target && toSide) {
+			const next = this.createChatPane();
+			next.reference.set({ kind: 'thread', sessionId: ref.sessionId, threadId });
+			const selection = this.resolveCompactSelection(undefined, next);
+			if (!selection) return;
+			next.show(selection);
+			presentation.part.prepareChatSource(next);
+			const panes = this.chatPanes.get();
+			const index = panes.indexOf(pane) + 1;
+			transaction(tx => {
+				this.chatPanes.set([...panes.slice(0, index), next, ...panes.slice(index)], tx);
+				this.activateChatPane(next);
+			});
+			target = next;
+		} else if (!target) {
+			this.selectChatThread(ref.sessionId, threadId, pane);
+			// A retry may finish after focus moved to a sibling composer.
+			if (this.compactPane !== pane) return;
+			target = pane;
+		}
+		this.activateChatPane(target);
+		presentation.part.focusPane(target);
+	}
+
+	selectChatThread(sessionId: SessionId, threadId: ThreadId, pane = this.compactPane): void {
+		if (!this.chatPanes.get().includes(pane)) return;
+		const visible = this.findChatPane(sessionId, threadId);
+		if (visible) return this.activateChatPane(visible);
+		this.setChatSelection({ kind: 'thread', sessionId, threadId }, undefined, pane);
+	}
+
+	setChatModelPreference(preference: SessionsChatModelPreference, pane = this.compactPane): void {
+		const current = pane.reference.get();
+		if (current && this.chatPanes.get().includes(pane)) {
 			const { recoveredFromThreadId: _source, ...selection } = current;
-			this.setChatSelection({ ...selection, model: preference.model, effort: preference.effort });
+			this.setChatSelection({ ...selection, model: preference.model, effort: preference.effort }, undefined, pane);
 		}
 	}
 
-	private setChatSelection(selection: StoredChatSelection, recoveredFromThreadId?: ThreadId): void {
-		const previous = this.chatSelection.get();
+	private persistChatSelection(selection: StoredChatSelection): void {
+		if (selection.kind === 'thread') {
+			const session = this.sessionService.getSession(selection.sessionId);
+			const group = session && chatVersionGroups(session).find(({ versions }) =>
+				versions.length > 1 && versions.some(chat => chat.threadId === selection.threadId));
+			if (group) this.storage.store(chatVersionStorageKey(selection.sessionId, group.source), selection.threadId, StorageScope.PROFILE, StorageTarget.MACHINE);
+		}
 		saveChatSelection(this.storage, selection);
-		// Only a live input needs the transfer source. Never persist the invalidated identity.
-		this.compactSelection.set(recoveredFromThreadId ? { ...selection, recoveredFromThreadId } : selection, undefined);
+	}
+
+	private setChatSelection(selection: StoredChatSelection, recoveredFromThreadId?: ThreadId, pane = this.compactPane): void {
+		const previous = pane.reference.get();
+		const collapse = this.chatPanes.get().length > 1 && (selection.kind !== 'thread' || !this.isChatVersion(pane, selection.sessionId, selection.threadId));
+		if (pane === this.compactPane || collapse) this.persistChatSelection(selection);
+		transaction(tx => {
+			if (collapse) {
+				this.chatPanes.set([pane], tx);
+				this.activeChatPane.set(pane, tx);
+			}
+			// Only a live input needs the transfer source. Never persist the invalidated identity.
+			pane.reference.set(recoveredFromThreadId ? { ...selection, recoveredFromThreadId } : selection, tx);
+		});
 		if (previous?.kind === 'draft' && (selection.kind !== 'draft' || selection.id !== previous.id)) {
 			this.discardUnusedDraft(previous.id);
 		}
@@ -618,8 +727,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	recoverMissingThread(sessionId: SessionId, threadId: ThreadId, model?: ModelRef): boolean {
-		const chat = this.chatSelection.get();
-		if (!(chat?.kind === 'thread' && chat.sessionId === sessionId && chat.threadId === threadId)
+		if (!this.findChatPane(sessionId, threadId)
 			&& !this.slots.find(entry => entry.kind === 'session' && entry.sessionId === sessionId && entry.threadId === threadId)) return false;
 		this.forgetSession(sessionId, threadId, model);
 		return true;
@@ -629,6 +737,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 		const matches = (entry: NavigationEntry) => entry.kind === 'session' && entry.sessionId === sessionId
 			&& (threadId === undefined || entry.threadId === threadId);
 		const chat = this.chatSelection.get();
+		const missing = threadId && this.findChatPane(sessionId, threadId);
+		if (missing) this.closeChatPane(missing);
 		const closed = this.closedItems.lastClosedItem;
 		if (closed && matches(closed.reference)) this.closedItems.clear(closed);
 		this.recency.remove(sessionId, threadId);

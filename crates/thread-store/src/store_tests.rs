@@ -76,6 +76,20 @@ fn batch(expected_sequence: u64, event_sequence: u64) -> ThreadEventBatch {
 }
 
 #[test]
+fn session_catalog_preserves_revisions_without_replaying_threads() {
+    let mut record = batch(0, 1).catalog;
+    let parent_thread_id = ThreadId::new("parent").unwrap();
+    record.thread.forked_from_id = Some(parent_thread_id.clone());
+    let origin = ash_protocol::ThreadOrigin::Rewind {
+        parent_thread_id,
+        before_turn_id: ash_protocol::TurnId::new("original").unwrap(),
+    };
+    record.binding.origin = origin.clone();
+    let session = session_from_catalog(vec![record]).unwrap();
+    assert_eq!(session.threads[0].origin, Some(origin));
+}
+
+#[test]
 fn validation_rejects_stale_expected_sequence() {
     assert_eq!(
         validate_append_batch(&batch(3, 4), 2),

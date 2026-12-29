@@ -136,7 +136,7 @@ pub enum SessionExecutionTarget {
 pub struct SessionThread {
     pub thread_id: ThreadId,
     pub title: String,
-    /// Origin details required to place an inline follow-up in its source transcript.
+    /// Origin details for placing inline follow-ups and grouping revisions with their source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub origin: Option<ThreadOrigin>,

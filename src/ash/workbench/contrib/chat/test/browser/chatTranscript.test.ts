@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 import { chatArtifactDotKinds, chatDotFrames, chatDotGrow } from '../../browser/widget/chatWorkingLogoDraw.js';
 import { ChatMarkdownRichContentBuilder } from '../../common/model/chatMarkdownRichContent.js';
 
@@ -885,7 +886,9 @@ suite('chatTranscript browser component', () => {
 			await expect(input).toBeFocused();
 			const inputBackground = await composer.locator('.ash-chat-input-container').evaluate(element => getComputedStyle(element).backgroundColor);
 			await expect(input).toHaveCSS('background-color', inputBackground);
-			const description = locale === 'en' ? 'Sending creates a new chat from before this request.' : '发送后将从此请求之前创建新聊天';
+			const description = locale === 'en'
+				? cowork ? 'Sending saves a new version of this chat.' : 'Sending creates a new chat from before this request.'
+				: productLanguagePackCatalogs.find(catalog => catalog.locale === locale)!.bundles.ash[cowork ? 'chat.edit.version' : 'chat.edit.description'];
 			await expect(input).toHaveAccessibleDescription(new RegExp(description));
 			await expect(chat.getByText(description)).toBeHidden();
 			await expect(input).toHaveValue('Original request');

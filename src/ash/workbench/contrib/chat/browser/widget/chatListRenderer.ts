@@ -771,7 +771,9 @@ export class ChatListItemRenderer extends Disposable {
 			const explanation = h(document, 'span');
 			explanation.id = generateUuid();
 			explanation.hidden = true;
-			explanation.textContent = localize('chat.edit.description', 'Sending creates a new chat from before this request. Its context and attachments are kept; the original chat and draft stay available.');
+			explanation.textContent = this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key) === 'chat'
+				? localize('chat.edit.version', 'Sending saves a new version of this chat. The original messages and draft stay available.')
+				: localize('chat.edit.description', 'Sending creates a new chat from before this request. Its context and attachments are kept; the original chat and draft stay available.');
 			input.setAttribute('aria-describedby', explanation.id);
 			const feedback = h(document, 'div', { className: 'ash-chat-request-edit-feedback' });
 			feedback.setAttribute('role', 'status');

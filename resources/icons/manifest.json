@@ -1887,6 +1887,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "chat-versions",
+      "files": {
+        "20": "agent-window/chat-versions.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "check-large",
       "files": {
         "20": "agent-window/check-large.svg"

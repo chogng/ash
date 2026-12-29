@@ -12,6 +12,7 @@ export function usesChatSelection(contexts: IContextKeyService): boolean {
 
 /** A draft in one mode must never expose a conversation retained by the other mode. */
 export function getChatDebugSession(sessions: ISessionsService, chat: boolean, reader?: IReader): IActiveSessionThread | undefined {
+	if (chat) sessions.chatSelection.read(reader);
 	const selection = chat ? sessions.compactPane.selection.read(reader) : sessions.codeHost.selection.read(reader);
 	return selection?.kind === 'session' ? selection.active : undefined;
 }

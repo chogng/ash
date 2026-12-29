@@ -88,7 +88,10 @@ export class SessionGridLayout extends Disposable {
 			if (grid?.hasMaximizedView() && (changed || !next.some(item => item.entry.id === active && grid.isViewMaximized(item)))) {
 				this.preserveFocus(() => grid.exitMaximizedView());
 			}
-			if (changed) this.preserveFocus(() => this.updateGrid(next));
+			if (changed) this.preserveFocus(() => {
+				this.updateGrid(next);
+				if (!persistLayout) this.fitChatPanes(next);
+			});
 			this.items = next;
 			this.element.classList.toggle('split', next.length > 1);
 			for (const item of next) {
@@ -128,7 +131,7 @@ export class SessionGridLayout extends Disposable {
 			}
 		}
 		for (const item of added) {
-			grid.addView(item, Sizing.Split, order.at(-1)!, Direction.Right);
+			grid.addView(item, Sizing.Split, order.at(-1)!, !this.persistLayout && grid.orientation === Orientation.VERTICAL ? Direction.Down : Direction.Right);
 			order.push(item);
 		}
 		for (const [index, item] of next.entries()) {
@@ -160,11 +163,23 @@ export class SessionGridLayout extends Disposable {
 		});
 		this.scheduleRestore();
 	}
+
+	private fitChatPanes(items: readonly SessionGridItem[]): void {
+		const grid = this.grid.value;
+		if (!grid || !this.dimension || grid.hasMaximizedView()) return;
+		const stacked = items.length > 1 && this.dimension.width < items.reduce((width, item) => width + item.minimumWidth, 0);
+		const orientation = stacked ? Orientation.VERTICAL : Orientation.HORIZONTAL;
+		if (grid.orientation !== orientation) this.preserveFocus(() => { grid.orientation = orientation; });
+	}
+
 	layout(width: number, height: number): void {
 		if (this.dimension?.width === width && this.dimension.height === height) return;
 		this.dimension = { width, height };
 		this.changing = true;
-		try { this.grid.value!.layout(width, height); }
+		try {
+			if (!this.persistLayout) this.fitChatPanes(this.items);
+			this.grid.value!.layout(width, height);
+		}
 		finally { this.changing = false; }
 		this.scheduleRestore();
 		// Resizing the host doesn't change the user's split. Only seed a new layout here.

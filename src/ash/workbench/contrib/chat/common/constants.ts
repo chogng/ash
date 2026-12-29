@@ -17,6 +17,7 @@ export enum ChatConfiguration {
 	RequestQueueingDefaultAction = 'chat.requestQueuing.defaultAction',
 	AutoExpandToolFailures = 'chat.tools.autoExpandFailures',
 	TipsEnabled = 'chat.tips.enabled',
+	ShowVersionPicker = 'chat.showVersionPicker',
 	EditorAssociations = 'chat.editorAssociations',
 }
 

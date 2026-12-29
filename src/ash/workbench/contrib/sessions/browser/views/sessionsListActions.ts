@@ -162,12 +162,12 @@ function registerSessionActions(menuId: MenuId): void {
 }
 
 export interface ChatMenuEntry {
-	/** Workspace changes apply to the root thread even when a different version is selected. */
+	/** Workspace changes apply to the root thread even when a branch is selected. */
 	readonly rootThreadId?: string;
-	/** Fork and Open in new window follow the displayed version or branch. */
+	/** Fork and Open in new window follow the displayed chat. */
 	readonly forkTarget?: IActiveSessionThread;
 	readonly copy?: ConversationCopyOperations;
-	/** Provider navigation, including chat versions. */
+	/** Additional navigation actions supplied by the provider. */
 	readonly getActions?: (signal: AbortSignal, sidebarContainerId?: string) => readonly IAction[] | Promise<readonly IAction[]>;
 	readonly setPinned?: (pinned: boolean) => void | Promise<void>;
 	readonly rename?: (title: string) => Promise<void>;

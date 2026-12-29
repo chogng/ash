@@ -78,7 +78,8 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 	if (scenario === 'versions' && surface !== 'Agents Code') continue;
 	const ashChat = surface === 'Ash Chat';
 	if (scenario === 'reply' || scenario === 'retry' ? surface === 'IDE' : ashChat) continue;
-	test(`${surface} ${requestActionScenarios[scenario]}`, { tag: ashChat ? ['@electron-app-server'] : ['@electron-app-server', '@browser-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
+	const description = ashChat && scenario === 'retry' ? 'reopens Retry and Edit versions in place and continues both side by side without a sidebar branch' : requestActionScenarios[scenario];
+	test(`${surface} ${description}`, { tag: ashChat ? ['@electron-app-server'] : ['@electron-app-server', '@browser-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
 		const clipboardOnly = scenario === 'clipboard';
 		const writesFiles = scenario === 'turnChanges' || scenario === 'versions';
 		const needsCheckpoint = scenario === 'checkpoint' || scenario === 'reply' || scenario === 'retry' || scenario === 'restore' || scenario === 'redo' || writesFiles;
@@ -253,13 +254,144 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				]));
 				expect(original.turns[1].items).toContainEqual(expect.objectContaining({ type: 'agentMessage', text: expect.stringContaining('Request action answer 2') }));
 				expect(modelCalls).toBe(3);
+				const picker = transcript.getByRole('button', { name: 'Chat versions', exact: true }).last();
+				const chooseVersion = async (version: number, side = false) => {
+					await picker.click();
+					if (side) {
+						const submenu = page.getByRole('menuitem', { name: 'Open to the Side', exact: true });
+						await submenu.press('ArrowRight');
+						await expect(submenu).toHaveAttribute('aria-expanded', 'true');
+					}
+					await page.getByRole('menu').last().getByText(`Version ${version}`, { exact: true }).click();
+				};
 				if (ashChat) {
-					await page.locator(`.ash-chat-navigation [data-item="ash:${sessionId}"] .ash-sessions-list-item`).click();
+					await expect(picker).toBeVisible();
+					await chooseVersion(1);
 				} else {
 					await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
 				}
 				await expect(chat).toHaveAttribute('data-thread-id', root);
 				await expect(composer.locator('.view-lines')).toContainText('Keep this unsent draft');
+				if (ashChat) {
+					const sidebar = page.locator('.ash-chat-navigation');
+					const source = sidebar.locator(`[data-item="ash:${sessionId}"]`);
+					const branch = sidebar.locator('[data-thread-depth="1"] .ash-sessions-list-item');
+					await expect(branch).toHaveCount(0);
+					await source.hover();
+					await source.getByRole('button', { name: 'More actions', exact: true }).click();
+					await expect(page.getByRole('menuitem', { name: 'Fork', exact: true })).toBeVisible();
+					await expect(page.getByRole('menuitem', { name: 'Chat versions', exact: true })).toHaveCount(0);
+					await page.keyboard.press('Escape');
+					await chooseVersion(2);
+					await expect(chat).toHaveAttribute('data-thread-id', alternate.threadId);
+					await expect(transcript).toContainText('Request action answer 3');
+					const request = transcript.locator('.ash-chat-item-userMessage').filter({ hasText: 'Follow-up request' });
+					await request.hover();
+					await request.getByRole('button', { name: 'Edit message', exact: true }).click();
+					await chat.getByRole('textbox', { name: 'Edit request', exact: true }).fill('Edited follow-up');
+					await chat.getByRole('button', { name: 'Send edited request', exact: true }).click();
+					await expect(transcript).toContainText('Request action answer 4');
+					const edited = (await chat.getAttribute('data-thread-id'))!;
+					expect((await read(edited)).origin).toMatchObject({ type: 'rewind', parentThreadId: alternate.threadId });
+					await expect(branch).toHaveCount(0);
+					await chooseVersion(1, true);
+					const panes = page.locator('.ash-sessions-chat-slot:visible').filter({ has: page.locator('.ash-native-chat-widget') });
+					const left = panes.first();
+					const right = panes.last();
+					await expect(panes).toHaveCount(2);
+					await expect(left.locator('.ash-chat-version-label')).toHaveText('Version 3');
+					await expect(right.locator('.ash-chat-version-label')).toHaveText('Version 1');
+					await expect(left).toContainText('Edited follow-up');
+					await expect(right).toContainText('Request action answer 2');
+					const leftInput = left.locator('.ash-chat-input-part .stanza-editor-input');
+					const rightInput = right.locator('.ash-chat-input-part .stanza-editor-input');
+					await expect(right.locator('.ash-chat-input-part .view-lines')).toContainText('Keep this unsent draft');
+					await leftInput.focus();
+					await page.keyboard.insertText('Continue the edited request');
+					await expect(left.locator('.ash-chat-input-part .view-lines')).toContainText('Continue the edited request');
+					await expect(right.locator('.ash-chat-input-part .view-lines')).toContainText('Keep this unsent draft');
+					await expect.poll(async () => (await right.boundingBox())!.x).toBeGreaterThan((await left.boundingBox())!.x);
+					await page.screenshot({ path: testInfo.outputPath('chat-version-comparison.png') });
+					if ('windows' in application) {
+						const host = await application.browserWindow(page);
+						try {
+							const [width, height] = await host.evaluate(host => host.getSize());
+							await host.evaluate(host => host.setSize(800, 800));
+							await expect.poll(async () => (await right.boundingBox())!.y - (await left.boundingBox())!.y).toBeGreaterThan(100);
+							await expect(rightInput).toBeVisible();
+							await host.evaluate((host, size) => host.setSize(size.width, size.height), { width, height });
+						} finally {
+							await host.dispose();
+						}
+					}
+					await rightInput.press('Enter');
+					await expect(right).toContainText('Request action answer 5');
+					await expect(left).not.toContainText('Request action answer 5');
+					await leftInput.press('Enter');
+					await expect(left).toContainText('Request action answer 6');
+					await expect(right).not.toContainText('Request action answer 6');
+					expect((await read(root)).turns.at(-1)?.items).toContainEqual(expect.objectContaining({ type: 'userMessage', text: 'Keep this unsent draft' }));
+					expect((await read(edited)).turns.at(-1)?.items).toContainEqual(expect.objectContaining({ type: 'userMessage', text: 'Continue the edited request' }));
+					await expect(branch).toHaveCount(0);
+					await right.locator('.ash-sessions-chat-slot-close button').click();
+					await expect(panes).toHaveCount(1);
+					await expect(chat).toHaveAttribute('data-thread-id', edited);
+					await source.hover();
+					await source.getByRole('button', { name: 'More actions', exact: true }).click();
+					await page.getByRole('menuitem', { name: 'Fork', exact: true }).click();
+					await expect(branch).toHaveAttribute('aria-current', 'page');
+					const fork = (await chat.getAttribute('data-thread-id'))!;
+					expect((await read(fork)).origin).toMatchObject({ type: 'fork', parentThreadId: edited });
+					await expect(picker).toBeHidden();
+					await source.locator('.ash-sessions-list-item').click();
+					await expect(chat).toHaveAttribute('data-thread-id', edited);
+					await expect(picker).toBeVisible();
+					for (const enabled of [false, true]) {
+						await window.quickaccess.runCommand('workbench.action.openSettings2');
+						const settings = page.getByRole('region', { name: 'Settings', exact: true });
+						await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true }).click();
+						const toggle = settings.locator('[data-settings-item-id="chat.showVersionPicker"]').getByRole('switch');
+						await toggle.press('Space');
+						await expect(toggle).toBeChecked({ checked: enabled });
+						await sessionsSettingsCloseButton(settings).click();
+						await expect(picker).toBeVisible({ visible: enabled });
+						await expect(chat).toHaveAttribute('data-thread-id', edited);
+						await expect(branch).toHaveCount(1);
+					}
+					await chooseVersion(1);
+					await expect(transcript).toContainText('Request action answer 2');
+					expect(modelCalls).toBe(6);
+					await branch.click();
+					await expect(chat).toHaveAttribute('data-thread-id', fork);
+					await source.locator('.ash-sessions-list-item').click();
+					await expect(chat).toHaveAttribute('data-thread-id', root);
+					await retry.click();
+					await expect(transcript).toContainText('Request action answer 7');
+					await chooseVersion(1, true);
+					await expect(panes).toHaveCount(2);
+					await expect(right).toContainText('Request action answer 5');
+					await expect(branch).toHaveCount(1);
+					for (const [label, id] of [['Ash Dark', 'ash-dark'], ['Ash High Contrast Dark', 'ash-high-contrast-dark'], ['Ash High Contrast Light', 'ash-high-contrast-light']] as const) {
+						await workbench.quickaccess.runCommand('workbench.action.selectTheme');
+						await workbench.quickaccess.select(label);
+						await expect(page.locator('#app')).toHaveAttribute('data-color-theme', id);
+						await expect(right.locator('.ash-chat-version-label')).toHaveText('Version 1');
+						await expect(left.locator('.ash-chat-version-label')).toHaveText('Version 4');
+						await expect(right.locator('.ash-sessions-chat-slot-close button')).toBeVisible();
+					}
+					await rightInput.focus();
+					await page.keyboard.insertText('Continue after closing the other version');
+					await left.getByRole('button', { name: 'Retry', exact: true }).click();
+					await expect(left).toContainText('Request action answer 8');
+					await expect(left.locator('.ash-chat-version-label')).toHaveText('Version 5');
+					await expect(right.locator('.ash-chat-version-label')).toHaveText('Version 1');
+					await expect(right).not.toContainText('Request action answer 8');
+					await expect(branch).toHaveCount(1);
+					await left.locator('.ash-sessions-chat-slot-close button').click();
+					await expect(panes).toHaveCount(1);
+					await expect(chat).toHaveAttribute('data-thread-id', root);
+					await expect(composer.locator('.view-lines')).toContainText('Continue after closing the other version');
+				}
 				return;
 			}
 			if (scenario === 'reply') {
@@ -424,7 +556,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 					await button.press('Enter');
 					const picker = page.getByRole('combobox', { name: 'Choose a checkpoint to restore into a new chat' });
 					await picker.fill('Before this message');
-					await picker.press('Enter');
+					await page.keyboard.press('Enter');
 				} else if (surface === 'Agents Code') {
 					await expect(button).toHaveCount(0);
 					const request = transcript.locator('.ash-chat-item-userMessage').filter({ hasText: 'Follow-up request' });

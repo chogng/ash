@@ -1,3 +1,5 @@
+import type { ChatVersionPane } from './sessionsService.js';
+import { ChatVersionPicker } from './chat/chatVersionPicker.js';
 import { SessionArtifacts } from './chat/sessionArtifacts.js';
 import { ChatWidgetModel } from './chat/chatWidgetModel.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -89,11 +91,11 @@ export class ChatViewFactory extends Disposable implements IChatViewFactory {
 		return this.instantiation.createInstance(NewChatView, container, options);
 	}
 
-	createChatView(sourceId: string, container: HTMLElement): ISessionPane {
+	createChatView(sourceId: string, container: HTMLElement, pane?: ChatVersionPane): ISessionPane {
 		const options = this.sources.get(sourceId);
 		if (!options) throw new Error(`Unknown Chat view source: ${sourceId}`);
 		if (typeof options === 'function') return options(container);
-		return this.instantiation.createInstance(CompactChatWidgetFactory).createView(container, options);
+		return this.instantiation.createInstance(CompactChatWidgetFactory).createView(container, options, pane);
 	}
 }
 
@@ -127,7 +129,7 @@ class CompactChatWidgetFactory {
 		await openChatBrowserTab(url, this.entries, this.browsers, this.editors, true);
 	}
 
-	createView(container: HTMLElement, options: IChatViewSource): ChatView {
+	createView(container: HTMLElement, options: IChatViewSource, pane?: ChatVersionPane): ChatView {
 		return new ChatView(container, (root, owner, shown) => {
 			const contextKeys = owner.add(this.contextKeys.createScoped(root));
 			contextKeys.createKey(options.accessibility.focusContext, true);
@@ -135,7 +137,7 @@ class CompactChatWidgetFactory {
 			const services = new ServiceCollection();
 			services.set(IContextKeyService, contextKeys);
 			const instantiation = owner.add(this.instantiation.createChild(services));
-			const model = instantiation.createInstance(options.model);
+			const model = pane ? instantiation.createInstance(options.model, pane) : instantiation.createInstance(options.model);
 			try {
 				const paragraphSources = instantiation.getOptional(IChatParagraphSources);
 				const createDraftPicker = options.createDraftPicker;
@@ -149,7 +151,7 @@ class CompactChatWidgetFactory {
 				}));
 				let input!: ReturnType<ReplyChatInputFactory['create']>;
 				const widget = instantiation.createInstance(ChatWidget<ICompactChatModel>,
-					root, options.id, model, () => model.newChat(),
+					root, pane ? options.id + '-' + pane.id : options.id, model, () => model.newChat(),
 					this.menus, this.contextViews, this.commands, this.accessibleViews, this.notifications,
 					this.opener, this.editors, undefined,
 					(container: HTMLElement, delegate: ChatInputDelegate) => {
@@ -177,6 +179,7 @@ class CompactChatWidgetFactory {
 						virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),
 					} satisfies IChatWidgetViewOptions);
 				if (model instanceof ChatWidgetModel) owner.add(instantiation.createInstance(SessionArtifacts, widget, model));
+				if (pane) owner.add(instantiation.createInstance(ChatVersionPicker, root, pane, shown));
 				const starters = owner.add(new ChatPromptStarters(widget.element, input));
 				const canShowStarters = observableFromEvent(owner, model.onDidChange, () => {
 					const { aiDisabled, interaction, phase } = model.inputState;

@@ -442,6 +442,24 @@ async fn append_created_thread(
     thread_id: &ThreadId,
     ordinal: u64,
 ) {
+    append_thread_with_origin(store, session_id, thread_id, ordinal, Default::default()).await;
+}
+
+async fn append_thread_with_origin(
+    store: &SqliteThreadStore,
+    session_id: &SessionId,
+    thread_id: &ThreadId,
+    ordinal: u64,
+    origin: ash_protocol::ThreadOrigin,
+) {
+    let mut record = catalog(session_id, thread_id, 1);
+    record.binding.origin = origin.clone();
+    if let ash_protocol::ThreadOrigin::Rewind {
+        parent_thread_id, ..
+    } = &origin
+    {
+        record.thread.forked_from_id = Some(parent_thread_id.clone());
+    }
     store
         .append_batch(&ThreadEventBatch {
             history_index: None,
@@ -462,14 +480,14 @@ async fn append_created_thread(
                     access: ash_protocol::SessionAccess::Workspace,
                     execution_target: None,
                     agent_id: Some(ash_protocol::AgentId::new("agent-test").unwrap()),
-                    origin: Default::default(),
+                    origin,
                     agent: None,
                     session_id: session_id.clone(),
                     thread_id: thread_id.clone(),
                     title: "Primary".into(),
                 },
             }],
-            catalog: catalog(session_id, thread_id, 1),
+            catalog: record,
         })
         .await
         .unwrap();
@@ -1206,8 +1224,37 @@ async fn sqlite_session_cache_migration_retains_outer_branch_management_without_
             .fetch_one(&mut connection)
             .await
             .unwrap(),
-        3
+        4
     );
+}
+
+#[tokio::test]
+async fn legacy_session_cache_recovers_revisions_from_thread_bindings() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("revisions.sqlite3");
+    let session = SessionId::new("original").unwrap();
+    let parent = ThreadId::new(session.as_str()).unwrap();
+    let child = ThreadId::new("revision").unwrap();
+    let store = SqliteThreadStore::open(&path).await.unwrap();
+    append_created_thread(&store, &session, &parent, 1).await;
+    let origin = ash_protocol::ThreadOrigin::Rewind {
+        parent_thread_id: parent,
+        before_turn_id: ash_protocol::TurnId::new("original-turn").unwrap(),
+    };
+    append_thread_with_origin(&store, &session, &child, 2, origin.clone()).await;
+    let mut cached = store.read_session(&session).await.unwrap().unwrap();
+    assert_eq!(cached.threads[1].origin.take(), Some(origin.clone()));
+    let json = serde_json::to_string(&cached).unwrap();
+    sqlx::query(
+        "UPDATE session_catalog SET record_version = 3, record_json = ?1, record_digest = ?2",
+    )
+    .bind(&json)
+    .bind(ash_protocol::ContentDigest::sha256(json.as_bytes()).as_str())
+    .execute(&mut crate::test_connection(&path).await)
+    .await
+    .unwrap();
+    let restored = store.read_session(&session).await.unwrap().unwrap();
+    assert_eq!(restored.threads[1].origin, Some(origin));
 }
 
 #[tokio::test]

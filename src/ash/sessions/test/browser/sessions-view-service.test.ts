@@ -626,6 +626,44 @@ test('confirmed compact deletion recovers the draft without a mounted chat or ch
 	assert.ok(!storage.get('sessions.chat.ashSelection', StorageScope.WORKSPACE)?.includes('message'));
 });
 
+test('Chat revisions keep their own pane identities and only the active version is restored', async () => {
+	const root = session('shared', 'main', 'chat');
+	const revision = (threadId: string) => ({
+		threadId, origin: { type: 'rewind' as const, parentThreadId: 'main', parentSequence: 1, beforeTurnId: 'turn' }, status: 'active' as const,
+	});
+	using sessions = new FakeSessionService([copySession(root, { chats: [...root.chats.get(), revision('retry'), revision('edit')] }), session('other', 'source', 'chat')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	using binding = observePaneMounts(view, []);
+	await view.initialize();
+	view.selectChatThread('shared', 'main');
+	view.setChatSource(ASH_CHAT_SOURCE);
+	const left = view.compactPane;
+	await view.openChatVersion(left, 'retry', true);
+	const right = view.compactPane;
+	assert.notEqual(right, left);
+	assert.deepEqual(view.panes.get(), [left, right]);
+	view.selectChatThread('shared', 'edit', left);
+	assert.equal(view.compactPane, right);
+	assert.equal(selectionId(left.selection.get()), 'session:shared:edit');
+	assert.equal(selectionId(right.selection.get()), 'session:shared:retry');
+	await view.openChatVersion(right, 'edit', true);
+	assert.equal(view.compactPane, left);
+	assert.equal(view.panes.get().length, 2);
+	view.setChatSource(undefined);
+	view.setChatSource(ASH_CHAT_SOURCE);
+	assert.deepEqual(view.panes.get(), [left, right]);
+	view.closeChatPane(left);
+	assert.equal(view.compactPane, right);
+	assert.deepEqual(view.panes.get(), [right]);
+	using restored = createView(sessions, storage);
+	assert.equal(selectionId(restored.compactPane.selection.get()), 'session:shared:retry');
+	await view.openChatVersion(right, 'main', true);
+	view.selectChatThread('other', 'source');
+	assert.equal(view.panes.get().length, 1);
+	assert.equal(selectionId(view.compactPane.selection.get()), 'session:other:source');
+});
+
 test('a late catalog miss cannot supersede another Chat selection', async () => {
 	const gate = new DeferredPromise<void>();
 	const lookup = new DeferredPromise<void>();

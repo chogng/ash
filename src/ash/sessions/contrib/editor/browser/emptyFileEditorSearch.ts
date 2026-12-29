@@ -104,7 +104,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 		lifetime.add(this.workspace.onDidChangeWorkspaceFolders(closeWhenStale));
 		const modeContextKeys = sessionFileSearchWhen?.keys();
 		lifetime.add(this.contextKeys.onDidChangeContext(event => { if (modeContextKeys && event.affectsSome(modeContextKeys)) closeWhenStale(); }));
-		if (!code) lifetime.add(autorun(reader => { this.sessions.compactPane.selection.read(reader); closeWhenStale(); }));
+		if (!code) lifetime.add(autorun(reader => { this.sessions.chatSelection.read(reader); this.sessions.compactPane.selection.read(reader); closeWhenStale(); }));
 		lifetime.add(toDisposable(() => openedPicker.hide()));
 		return openedPicker;
 	}

@@ -4578,7 +4578,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 	const reference = { kind: 'thread' as const, sessionId: active.session.sessionId, threadId: active.threadId };
 	const selection = observableValue<StoredChatSelection>('selection', reference);
 	const view = {
-		chatSelection: selection, ...testSessionPanes({ compact: () => ({ kind: 'session', active }) }),
+		chatSelection: selection, ...testSessionPanes({ reference: selection, compact: () => ({ kind: 'session', active }) }),
 		setChatModelPreference: (preference: SessionsChatModelPreference) => selection.set({ ...reference, ...preference }),
 	} as unknown as ISessionsService;
 	services.registerInstance(ISessionsService, view);
@@ -4595,7 +4595,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 		{ records: constObservable([]), activity: constObservable(undefined), watch: () => { throw new Error('Unexpected watch'); }, write: async () => { throw new Error('Unexpected write'); } },
 	);
 	assert.ok(source);
-	using widget = services.createInstance(source.model);
+	using widget = services.createInstance(source.model, view.compactPane);
 	assert.ok(widget instanceof AshChatModel);
 	await widget.initialize();
 	await widget.selectModel(first);

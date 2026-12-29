@@ -86,6 +86,11 @@ pub fn session_from_catalog(
                     record.thread.title = record.preview.take().unwrap_or_default();
                 }
                 record.thread.manager = Some(record.manager);
+                // Older catalogs only retained the distinction between a revision and
+                // an explicit fork in the durable binding.
+                if let origin @ ash_protocol::ThreadOrigin::Rewind { .. } = record.binding.origin {
+                    record.thread.origin = Some(origin);
+                }
                 record.thread
             })
             .collect(),

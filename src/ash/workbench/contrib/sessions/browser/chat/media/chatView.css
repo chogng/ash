@@ -65,3 +65,11 @@
 .ash-compact-chat-view {
 	flex-direction: column;
 }
+
+.ash-chat-version-label {
+	flex: none;
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size400)
+		var(--ash-spacing-size80) var(--ash-spacing-size160);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+}

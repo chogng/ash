@@ -1248,7 +1248,7 @@ function toAgentSession(session: SessionDto, remoteHost?: string | { readonly au
 			createdAtUnixMs: thread.createdAtUnixMs,
 			lastActivityAtUnixMs: thread.lastActivityAtUnixMs ?? undefined,
 			...(thread.recap != null ? { recap: thread.recap } : {}),
-			...(thread.origin?.type === 'sideChat' ? { origin: { ...thread.origin } } : {}),
+			...(thread.origin?.type === 'sideChat' || thread.origin?.type === 'rewind' ? { origin: { ...thread.origin } } : {}),
 			status: thread.status,
 			parentThreadId: thread.parentThreadId,
 			forkedFromId: thread.forkedFromId,

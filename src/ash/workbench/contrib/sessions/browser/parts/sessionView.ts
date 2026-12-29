@@ -1,3 +1,4 @@
+import type { ChatVersionPane } from '../sessionsService.js';
 import './media/sessionView.css';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Event } from '../../../../../base/common/event.js';
@@ -34,7 +35,7 @@ export type ISessionPane = IDisposable & Pick<ISessionChatView, 'element' | 'set
 
 export interface ISessionPaneFactory {
 	readonly onDidUnregisterSource: Event<string>;
-	createChatView(sourceId: string, container: HTMLElement): ISessionPane;
+	createChatView(sourceId: string, container: HTMLElement, pane?: ChatVersionPane): ISessionPane;
 	createSessionChatView(container: HTMLElement, options: {
 		readonly panelId: string;
 		readonly selection: SessionsViewSelection;

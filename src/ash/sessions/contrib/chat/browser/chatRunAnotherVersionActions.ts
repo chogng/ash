@@ -21,14 +21,15 @@ abstract class ReplayChatRequestAction extends Action2 {
 	protected async replay(accessor: ServicesAccessor, target: ChatResponseFeedbackTarget, retry?: ChatResponseActionContext): Promise<void> {
 		const navigation = accessor.get(IChatSessionNavigationService);
 		// Compact Chat owns a separate selection. The Code pane can remain mounted underneath it.
-		const compact = retry?.surface === 'chat' ? accessor.get(ISessionsService).chatSelection : undefined;
+		const sessions = retry?.surface === 'chat' ? accessor.get(ISessionsService) : undefined;
+		const compact = sessions?.compactPane;
 		const retryResponseId = retry?.item.feedbackSource?.itemId;
 		const revision = navigation.revision;
 		const { sessionId, threadId, turnId, itemId } = target;
 		const isCurrent = () => {
 			if (revision !== navigation.revision || (retry && !retry.visible)) return false;
 			if (compact) {
-				const selection = compact.get();
+				const selection = compact.reference.get();
 				return selection?.kind === 'thread' && selection.sessionId === sessionId && selection.threadId === threadId;
 			}
 			const current = navigation.getActiveConversation();
@@ -48,7 +49,12 @@ abstract class ReplayChatRequestAction extends Action2 {
 				}
 			}
 			const result = await chat.rewriteRequest({ sessionId, threadId, turnId, itemId, commandId: generateUuid(), retryResponseId });
-			if (isCurrent()) await navigation.openConversation(result.sessionId, result.threadId);
+			if (!isCurrent()) return;
+			if (compact && sessions && result.sessionId === sessionId) {
+				await sessions.openChatVersion(compact, result.threadId, false);
+			} else {
+				await navigation.openConversation(result.sessionId, result.threadId);
+			}
 		} finally {
 			this.pending.delete(key);
 		}

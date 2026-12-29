@@ -5,7 +5,7 @@ import type { SessionsViewSelection } from '../../../workbench/services/sessions
 type Read = (reader?: IReader) => unknown;
 
 /** Bind lightweight fixture selections to the same observables used by window consumers. */
-export function testSessionPanes(input: { code?: Read; compact?: Read; visible?: Read; grid?: Read; }) {
+export function testSessionPanes(input: { code?: Read; compact?: Read; reference?: ISessionsService['chatSelection']; visible?: Read; grid?: Read; }) {
 	const grid = (reader: IReader) => input.grid?.(reader) as { activeSelection?: SessionsViewSelection; visibleSelections?: SessionsViewSelection[]; } | undefined;
 	const selection = derived(reader => (grid(reader)?.activeSelection ?? input.code?.(reader)) as SessionsViewSelection | undefined);
 	const compact = derived(reader => input.compact?.(reader) as SessionsViewSelection | undefined);
@@ -13,5 +13,8 @@ export function testSessionPanes(input: { code?: Read; compact?: Read; visible?:
 		const values = input.visible ? input.visible(reader) as SessionsViewSelection[] : grid(reader)?.visibleSelections;
 		return (values ?? []).map(value => ({ selection: derived(() => value) }));
 	});
-	return { codeHost: { selection }, compactPane: { selection: compact }, codePanes } as unknown as Pick<ISessionsService, 'codeHost' | 'compactPane' | 'codePanes'>;
+	return {
+		codeHost: { selection }, compactPane: { selection: compact, reference: input.reference }, codePanes,
+		async openChatVersion() { }, closeChatPane() { },
+	} as unknown as Pick<ISessionsService, 'codeHost' | 'compactPane' | 'codePanes' | 'openChatVersion' | 'closeChatPane'>;
 }

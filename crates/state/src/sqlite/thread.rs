@@ -680,18 +680,18 @@ impl ThreadStore for SqliteThreadStore {
                     ))
                 }))
             .map_err(storage_error)?;
-        let sessions = rows
-            .map(|row| {
-                let (id, json, version, digest, host, root) = row.map_err(storage_error)?;
-                let id = SessionId::new(id).map_err(storage_error)?;
-                let mut session = verify_session_catalog(&id, &json, version, &digest)?;
-                if let Some(host) = host {
-                    ash_thread_store::ThreadExecutionBinding::Remote { host, root }
-                        .apply(&mut session.execution_target);
-                }
-                Ok(session)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut sessions = Vec::new();
+        for row in rows {
+            let (id, json, version, digest, host, root) = row.map_err(storage_error)?;
+            let id = SessionId::new(id).map_err(storage_error)?;
+            let mut session =
+                verify_session_catalog(&mut connection, &id, &json, version, &digest).await?;
+            if let Some(host) = host {
+                ash_thread_store::ThreadExecutionBinding::Remote { host, root }
+                    .apply(&mut session.execution_target);
+            }
+            sessions.push(session);
+        }
         Ok(ash_thread_store::SessionCatalogPage::from_window(
             sessions,
             query.limit,
@@ -1503,7 +1503,7 @@ async fn decode_session_catalog(
     version: i64,
     digest: &str,
 ) -> Result<Session, ThreadStoreError> {
-    let mut session = verify_session_catalog(session_id, json, version, digest)?;
+    let mut session = verify_session_catalog(connection, session_id, json, version, digest).await?;
 
     let binding: Option<(String, Option<String>)> = sqlx::query(
         "SELECT bindings.host, bindings.root FROM remote_history_bindings AS bindings JOIN thread_catalog AS catalog USING(thread_id) WHERE catalog.session_id = ?1 ORDER BY (catalog.thread_id = catalog.session_id) DESC, catalog.thread_id LIMIT 1",
@@ -1516,19 +1516,36 @@ async fn decode_session_catalog(
     Ok(session)
 }
 
-fn verify_session_catalog(
+async fn verify_session_catalog(
+    connection: &mut sqlx::SqliteConnection,
     session_id: &SessionId,
     json: &str,
     version: i64,
     digest: &str,
 ) -> Result<Session, ThreadStoreError> {
-    if version != 3 || ContentDigest::sha256(json.as_bytes()).as_str() != digest {
+    if !matches!(version, 3 | 4) || ContentDigest::sha256(json.as_bytes()).as_str() != digest {
         return Err(ThreadStoreError::SessionCatalogDamaged(session_id.clone()));
     }
     let mut session = serde_json::from_str::<Session>(json)
         .map_err(|_| ThreadStoreError::SessionCatalogDamaged(session_id.clone()))?;
     if &session.session_id != session_id {
         return Err(ThreadStoreError::SessionCatalogDamaged(session_id.clone()));
+    }
+    // Version 3 flattened revisions into forks. Only legacy sessions with branches
+    // need their verified bindings until the next catalog write upgrades the cache.
+    if version == 3
+        && session.threads.iter().any(|thread| {
+            thread.origin.is_none()
+                && (thread.parent_thread_id.is_some() || thread.forked_from_id.is_some())
+        })
+    {
+        let records = query_catalog(
+            connection,
+            "WHERE catalog.session_id = ?1 ORDER BY catalog.thread_id",
+            &[session_id.as_str()],
+        )
+        .await?;
+        return session_from_catalog(records);
     }
     // Catalogs written before provenance was stored still have the original
     // creation identity. Recover it without accessing the automation store.
@@ -1569,7 +1586,7 @@ async fn write_session_catalog(
     let digest = ContentDigest::sha256(json.as_bytes());
     sqlx::query(
         "INSERT INTO session_catalog (session_id, record_json, record_version, record_digest)
-             VALUES (?1, ?2, 3, ?3)
+             VALUES (?1, ?2, 4, ?3)
              ON CONFLICT(session_id) DO UPDATE SET
                  record_json = excluded.record_json,
                  record_version = excluded.record_version,
@@ -1610,7 +1627,7 @@ pub(super) async fn rebuild_session_catalog(
     let digest = ContentDigest::sha256(json.as_bytes());
     sqlx::query(
         "INSERT INTO session_catalog (session_id, record_json, record_version, record_digest)
-             VALUES (?1, ?2, 3, ?3)
+             VALUES (?1, ?2, 4, ?3)
              ON CONFLICT(session_id) DO UPDATE SET
                  record_json = excluded.record_json,
                  record_version = excluded.record_version,

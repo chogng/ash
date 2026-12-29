@@ -1,3 +1,4 @@
+import './chatVersionActions.js';
 import { getSessionWindowMode } from '../../../../workbench/services/sessions/common/session.js';
 import { PluginViews, type PluginViewSelectors } from '../browser/pluginViews.js';
 import { ExtensionChatListSource } from './extensionChatListSource.js';
@@ -47,7 +48,7 @@ import { ISymphonyService } from '../../symphony/browser/symphonyService.js';
 import { WorkflowActions } from '../../workflows/browser/workflowActions.js';
 import { withWorkflowInbox } from '../../workflows/browser/workflowInbox.js';
 import { IWorkflowCatalog, mainWorkflow, WorkflowOverviewId } from '../../workflows/browser/workflowCatalog.js';
-import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { type ChatVersionPane, ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ashDocumentConversationStorageKey, DocumentConversation } from '../browser/documentConversation.js';
 import { INativeChatModelPreferencesService } from '../browser/nativeChatModelPreferencesService.js';
 
@@ -79,6 +80,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 	constructor(
 		private readonly pluginViewSkills: PluginViewSelectors,
 		private readonly workflows: IWorkflowCatalog,
+		private readonly pane: ChatVersionPane,
 		@ISessionsService private readonly view: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionPrimaryProviderServices primary: ISessionProviderServices,
@@ -89,7 +91,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		@INativeChatModelPreferencesService modelPreferences: INativeChatModelPreferencesService,
 		@IInstantiationService private readonly workflowServices: IInstantiationService,
 	) {
-		const initial = view.compactPane.selection.get();
+		const initial = pane.selection.get();
 		if (!initial) throw new Error('The compact Chat view needs a restored Sessions selection');
 		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences, workflowServices);
 
@@ -101,10 +103,10 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 			pluginViewSkills.read(reader);
 			this.notifyPresentationChanged();
 		}));
-		let previous: ReturnType<typeof view.chatSelection.get>;
+		let previous: ReturnType<typeof pane.reference.get>;
 		this._register(autorun(reader => {
-			const selection = view.compactPane.selection.read(reader);
-			const reference = view.chatSelection.read(reader);
+			const selection = pane.selection.read(reader);
+			const reference = pane.reference.read(reader);
 			this.transferringInput = reference?.kind === 'draft' && !!this.threadId && reference.recoveredFromThreadId === this.threadId;
 			if (selection) this.bindSelection(selection);
 			if (reference !== previous && reference?.kind === 'thread' && this.threadId === reference.threadId) {
@@ -141,7 +143,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 	}
 
 	protected override recoverMissingThread(): boolean {
-		const reference = this.view.chatSelection.get();
+		const reference = this.pane.reference.get();
 		if (reference?.kind !== 'thread' || reference.sessionId !== this.sessionId || reference.threadId !== this.threadId) return false;
 		return this.view.recoverMissingThread(reference.sessionId, reference.threadId, this.selectedModel);
 	}
@@ -149,13 +151,13 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 	override async selectModel(model: ModelRef): Promise<void> {
 		const generation = this.composerGeneration;
 		await super.selectModel(model);
-		if (generation === this.composerGeneration) this.view.setChatModelPreference({ model, effort: this.preferredReasoningEffort() });
+		if (generation === this.composerGeneration) this.view.setChatModelPreference({ model, effort: this.preferredReasoningEffort() }, this.pane);
 	}
 
 	override async selectReasoningEffort(effort: ModelReasoningEffort | undefined): Promise<void> {
 		const generation = this.composerGeneration;
 		await super.selectReasoningEffort(effort);
-		if (generation === this.composerGeneration) this.view.setChatModelPreference({ model: this.selectedModel, effort });
+		if (generation === this.composerGeneration) this.view.setChatModelPreference({ model: this.selectedModel, effort }, this.pane);
 	}
 
 	async submitRequestEdit(item: IChatListItem, text: string, commandId: string): Promise<void> {
@@ -167,13 +169,13 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		const target = await this.chatService.rewriteRequest({ ...source, text, commandId, commandInterpretation: this.commandInterpretation });
 		if (!isCurrent()) return;
 		await this.management.prepareThread(target.sessionId, target.threadId);
-		if (isCurrent()) this.view.selectChatThread(target.sessionId, target.threadId);
+		if (isCurrent()) this.view.selectChatThread(target.sessionId, target.threadId, this.pane);
 	}
 
 	newChat(): void { void this.commands.executeCommand(newAshChatCommand).catch(onUnexpectedError); }
 
 	readWelcomeDraft(reader: IReader) {
-		const reference = this.view.chatSelection.read(reader);
+		const reference = this.pane.reference.read(reader);
 		const id = reference?.kind === 'draft' ? reference.id : reference?.threadId === this.threadId ? this.welcomeDraftId : undefined;
 		return id ? { id, revision: 0 } : undefined;
 	}
@@ -367,13 +369,12 @@ function registerAshChatAccessibility(): void {
 						+ '\n\n' + getSessionsListNavigationHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()
 						+ '\n\n' + getChatRequestAccessibilityHelp(true)
-						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. When a voice is available, choose Read aloud after Copy message. Choose Stop reading aloud or press Escape to stop. Retry on the latest reply runs the original request in a new chat. Fork starts a new Ash chat through this response. To copy the chat link, open the title menu and choose Copy, then Copy Deep Link.')
+						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. When a voice is available, choose Read aloud after Copy message. Choose Stop reading aloud or press Escape to stop. Retry runs the latest request again and keeps the previous reply in this chat. Fork creates a sidebar branch through the selected reply. To copy the chat link, open the title menu and choose Copy, then Copy Deep Link.')
 						+ '\n\n' + getChatCodeBlockCardAccessibilityHelp()
 						+ '\n\n' + getChatTableAccessibilityHelp()
 						+ '\n\n' + getChatParagraphSourcesAccessibilityHelp()
 						+ '\n\n' + getChatBrowserAccessibilityHelp()
-						+ '\n\n' + localize('sessions.chat.versionsHelp', 'For a chat with edits, open More actions on its sidebar row and choose Chat versions. Use Right Arrow to open the submenu and Enter to open a version.')
-						+ '\n\n' + localize('sessions.list.forkSidebarHelp', 'On a chat row, open More actions or press Shift+F10 and choose Fork to branch the chat. On a branch, this menu also opens the source chat. Use the arrow beside More actions to expand or collapse branches. Right Arrow expands a chat or moves to its first branch. Left Arrow collapses it or moves to its parent.')
+						+ '\n\n' + localize('sessions.list.forkSidebarHelp', 'Editing a message or choosing Retry keeps earlier versions in this chat. Choose Chat versions below a reply to switch versions, or Open to the Side to continue both versions independently. To hide the button, turn off Show chat versions in Desktop app settings. To create a sidebar branch, open More actions or press Shift+F10 on a chat row and choose Fork. On a branch, this menu also opens the source chat. Use the arrow beside More actions to expand or collapse branches. Right Arrow expands a chat or moves to its first branch. Left Arrow collapses it or moves to its parent. Press Enter to open the selected chat.')
 						+ '\n\n' + localize('sessions.titlebar.ashChatHelp', 'For a saved chat, focus More chat actions in the title bar and press Enter or Down Arrow to open the menu. Choose Rename or double-click the title to edit it in place. Press Enter to save or Escape to cancel. The menu also offers pin, archive, and delete actions when available.')
 						+ '\n\n' + getAshShareAccessibilityHelp()
 						: model.items.filter(item => !item.transient).map(item => item.text).filter(Boolean).join('\n\n'),

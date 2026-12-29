@@ -54,6 +54,9 @@ export function mapAgentSession(value: import('../../../../platform/agentHost/co
 		threads: value.threads.map(thread => ({
 			...thread, threadId: identity(thread.threadId), parentThreadId: thread.parentThreadId && identity(thread.parentThreadId),
 			forkedFromId: thread.forkedFromId && identity(thread.forkedFromId),
+			...(thread.origin?.type === 'rewind' && {
+				origin: { ...thread.origin, parentThreadId: identity(thread.origin.parentThreadId) },
+			}),
 			...(thread.origin?.type === 'sideChat' && {
 				origin: { ...thread.origin, parentThreadId: identity(thread.origin.parentThreadId), contextThreadId: identity(thread.origin.contextThreadId) },
 			}),

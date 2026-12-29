@@ -559,7 +559,8 @@
     "slides-large": "E231",
     "unmute-large": "E232",
     "whiteboard-large": "E233",
-    "projects-remove": "E234"
+    "projects-remove": "E234",
+    "chat-versions": "E235"
   },
   "sources": {
     "ide": {
@@ -832,6 +833,7 @@
       "chart-column": "476691cf0e3c4a1c8ac995c104b11ef18d7b0158fd5f8ba8949d4387adaec6c8",
       "chart": "ba95240c868db320af49ec6f82b6f3bc4c26eddb93a5ef411eee7e438a172a67",
       "chat-session": "b28d7eb17b9ad442427d866745108cc557ac3c01f9974506aa2abc6909a4f523",
+      "chat-versions": "7bc63ab646a8516a301a87d793ea52d517d643c1aff3d7b1d3bcab49e4db9e67",
       "chat": "2cca0d59aa6ba186127a3ae7ae884639a9892e85cbec0ed657b45952d001c2d3",
       "check-large": "9ff9eb01bba16a43abc04b35a5480cf890fd9ba8468c1217223d9c480eadbd11",
       "check": "fe8d8a9ebc52a6a90908aa8b303df7ea46416342e16c17e418a877852c42cb23",

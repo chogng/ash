@@ -803,9 +803,10 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 				createdAt: thread.createdAtUnixMs === undefined ? undefined : new Date(thread.createdAtUnixMs),
 				updatedAt: thread.lastActivityAtUnixMs === undefined ? undefined : new Date(thread.lastActivityAtUnixMs),
 				workspace: snapshot ? buildAgentHostChatWorkspace(snapshot.directory ?? null) : directoryChanged ? undefined : prior?.ownWorkspace.get(),
-				origin: thread.origin?.type === 'sideChat' ? thread.origin : thread.parentThreadId || thread.forkedFromId
-					? { type: 'fork' as const, parentThreadId: thread.parentThreadId ?? thread.forkedFromId!, parentSequence: detail?.sequence ?? 0 }
-					: { type: 'root' as const },
+				origin: thread.origin?.type === 'rewind' ? { ...thread.origin, parentSequence: detail?.sequence ?? 0 }
+					: thread.origin?.type === 'sideChat' ? thread.origin : thread.parentThreadId || thread.forkedFromId
+						? { type: 'fork' as const, parentThreadId: thread.parentThreadId ?? thread.forkedFromId!, parentSequence: detail?.sequence ?? 0 }
+						: { type: 'root' as const },
 				status: thread.status,
 				recap: thread.recap ?? undefined,
 				title: detail?.title || thread.title || localize('chat.title.new', 'New Chat'),
