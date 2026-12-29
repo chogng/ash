@@ -1,5 +1,6 @@
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
+import type { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import './media/editortabscontrol.css';
 import type { TabListDropPosition } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -16,7 +17,7 @@ export interface EditorTabDescriptor {
 	readonly sticky?: boolean;
 	readonly isDirty?: boolean;
 	readonly hasExternalChange?: boolean;
-	readonly closeActionTooltip?: string;
+	readonly closeActionKeybinding?: ResolvedKeybinding;
 }
 
 /** Callbacks through which an Editor tab presentation requests group-level mutations. */

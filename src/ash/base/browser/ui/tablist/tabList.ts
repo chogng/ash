@@ -36,8 +36,9 @@ export interface TabListItem<T> {
 	readonly ariaLabel?: string;
 	readonly ariaDescription?: string;
 	readonly tooltip?: string;
-	/** Host-resolved close tooltip, including its configured shortcut when available. */
+	/** Host-provided caption for the default close button. */
 	readonly closeActionTooltip?: string;
+	readonly closeActionKeybinding?: IAction['keybinding'];
 	readonly icon?: Icon;
 	/** Creates a custom label once per item identity; the caller updates it and the view owns its lifetime. */
 	readonly renderLabel?: (container: HTMLElement) => IDisposable;

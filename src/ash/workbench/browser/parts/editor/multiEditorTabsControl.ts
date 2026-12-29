@@ -5,13 +5,14 @@ import { TAB_CLOSE_ACTION_ID } from '../../../../base/browser/ui/tablist/tabList
 import { stopEvent } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { IAction } from '../../../../base/common/actions.js';
+import { getKeybindingLabel } from '../../../../base/common/keybindingLabels.js';
 import { localize } from '../../../../nls.js';
 import { containsExternalEditorDrop } from './editorDropData.js';
 import { EditorTabsControl, editorInputKey, type EditorTabDescriptor, type EditorTabsDelegate } from './editorTabsControl.js';
 import { IResourceLabelService, type IResourceLabel, type ResourceLabels } from '../../labels.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorTabsFocusContext } from '../../../common/contextkeys.js';
+import { ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorTabsFocusContext, IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -134,6 +135,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		this.editors = editors;
 		this.activeInput = activeInput;
 		this.selectedIds = selectedIds;
+		const sessions = this.tabContext.getValue(IsSessionsWindowContext.key) === true;
 		const format = this.configurationService.getValue<EditorLabelFormat>(EditorLabelFormatConfiguration);
 		// Both tab rows use the whole group so pinning never removes disambiguation.
 		const groupLabels = this.model.getEditors().map(input => editorInputLabel(input, this.labelService));
@@ -224,7 +226,10 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 				},
 				// The resource label owns one hover for the whole tab, including its padding.
 				tooltip: '',
-				closeActionTooltip: editor.closeActionTooltip,
+				closeActionTooltip: !sessions && editor.closeActionKeybinding
+					? localize('workbench.closeEditorWithKeybinding', 'Close ({0})', getKeybindingLabel(editor.closeActionKeybinding))
+					: localize('workbench.closeEditor', 'Close'),
+				closeActionKeybinding: sessions ? editor.closeActionKeybinding : undefined,
 				ariaLabel: editorTabAriaLabel(editor, label.name),
 				ariaDescription,
 				state: editorTabState(editor),

@@ -196,10 +196,12 @@ export class TabActionViewItem<T> extends ActionViewItem {
 		if (previous && (previous.label !== item.label || previous.tooltip !== item.tooltip)) {
 			this.hover?.update(this.tabAction.tooltip);
 		}
-		if (previous && previous.label === item.label && previous.actions === item.actions && previous.primaryAction === item.primaryAction && previous.closeActionTooltip === item.closeActionTooltip) {
+		const sameCloseAction = previous && previous.label === item.label && previous.primaryAction === item.primaryAction
+			&& previous.closeActionTooltip === item.closeActionTooltip && previous.closeActionKeybinding === item.closeActionKeybinding;
+		if (sameCloseAction && previous.actions === item.actions) {
 			return;
 		}
-		if (this.onClose && !item.primaryAction && (!this.closeAction || previous?.primaryAction || previous?.label !== item.label || previous.closeActionTooltip !== item.closeActionTooltip)) {
+		if (this.onClose && !item.primaryAction && !sameCloseAction) {
 			this.closeAction = closeTabAction(this.tabAction, this.onClose, this.closeActionIcon);
 		}
 		const primaryAction = this.primaryAction;
@@ -265,6 +267,7 @@ function closeTabAction<T>(action: TabAction<T>, close: (value: T) => void, icon
 		id: TAB_CLOSE_ACTION_ID,
 		label,
 		tooltip: action.tab.closeActionTooltip ?? localize('tabList.close', 'Close'),
+		keybinding: action.tab.closeActionKeybinding,
 		icon: icon ?? Lxicon.close,
 		enabled: true,
 		run: () => close(action.tab.value),

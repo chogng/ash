@@ -14,7 +14,6 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { validateJsonValue } from '../../../../base/common/jsonValue.js';
 import { Disposable, DisposableStore, DisposableMap, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { getKeybindingLabel } from '../../../../base/common/keybindingLabels.js';
 import { URI } from '../../../../base/common/uri.js';
 import { EditorOpenSource } from '../../../../platform/editor/common/editor.js';
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
@@ -323,6 +322,8 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.createEmptyState = options.titleActions && options.createEmptyState;
 		if (!this.createEmptyState && options.keybindingService) {
 			this.watermark = this._register(instantiationService.createInstance(EditorGroupWatermark, this.contentDomNode));
+		}
+		if (options.keybindingService) {
 			this._register(options.keybindingService.onDidUpdateKeybindings(() => this.renderChrome()));
 		}
 		this.domNode.append(this.titleControl.domNode, this.contentDomNode);
@@ -1221,10 +1222,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		if (!this.activeInput) { label = localize('workbench.editorGroup.emptyLabel', 'Empty editor group'); }
 		else if (this.isLocked) { label = localize('workbench.editorGroup.lockedLabel', 'Editor group, locked'); }
 		this.domNode.setAttribute('aria-label', label);
-		const closeKeybinding = this.keybindingService?.lookupKeybinding('workbench.action.closeActiveEditor');
-		const closeActionTooltip = closeKeybinding
-			? localize('workbench.closeEditorWithKeybinding', 'Close ({0})', getKeybindingLabel(closeKeybinding))
-			: localize('workbench.closeEditor', 'Close');
+		const closeActionKeybinding = this.keybindingService?.lookupKeybinding('workbench.action.closeActiveEditor');
 		const tabbedEntries = this.visibleEntries.filter(entry => entry.paneInstance.pane.showEditorTab !== false);
 		this.titleControl.setEditors(tabbedEntries.map(entry => ({
 			instanceId: entry.instanceId,
@@ -1235,7 +1233,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			sticky: entry.sticky,
 			isDirty: entry.isDirty,
 			hasExternalChange: entry.hasExternalChange,
-			closeActionTooltip,
+			closeActionKeybinding,
 		})), this.activeInput, this.activePane, this.model.selectedEditorIds);
 		const input = this.activeInput;
 		this.titleControl.setEditorTypes(input ? this.getEditorChoices(input) : [], async id => {

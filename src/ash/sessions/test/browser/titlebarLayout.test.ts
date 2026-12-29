@@ -284,6 +284,9 @@ suite('Sessions native titlebar layout', () => {
 		await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await close.hover();
 		await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		const tooltip = page.locator('.ash-hover-compact');
+		await expect(tooltip.locator('.ash-hover-action > span').first()).toHaveText('Close');
+		await expect(tooltip.locator('.ash-keybinding-label-keycap kbd')).toHaveText([process.platform === 'darwin' ? '⌘' : 'Ctrl', 'W']);
 		const closeBounds = (await close.boundingBox())!;
 		expect(closeBounds).toMatchObject({ width: 24, height: 24 });
 		expect(closeBounds.y - idle.y).toBe(2);
