@@ -4,7 +4,7 @@
     "sessions.assets.missingMention": "素材不可用，请用 @ 重新选择",
     "sessions.assets.mentioned": "仅本次 · {0}",
     "sessions.assets.pinLabel": "当前对话默认使用 · {0}",
-    "sessions.assets.mentionHint": "输入 @ 选择素材集、图片或文本",
+    "sessions.assets.mentionHint": "输入消息，或用 @ 引用素材…",
     "sessions.assets.groupDetail": "素材集 · {0} 项",
     "sessions.assets.imageDetail": "图片",
     "sessions.assets.textDetail": "文本",

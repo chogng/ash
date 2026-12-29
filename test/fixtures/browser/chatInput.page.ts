@@ -235,6 +235,7 @@ declare global {
 		recoveryState(): { pending: boolean; drafts: NonNullable<Parameters<ChatInputPart['restoreDraft']>[0]>[]; };
 		setRunning(running: boolean): void;
 		setHasConversation(value: boolean): void;
+		setOnboardingPlaceholder(value: string | undefined): void;
 		setLocale(locale: string): void;
 		setInputLayout(value: 'auto' | 'stacked' | 'compact'): Promise<void>;
 		setPendingRequests(messages: { text: string; id: string; revision?: number; status?: 'pending' | 'rejected' | 'paused' | 'delivering'; contextCount?: number; }[], turnId?: string): void;
@@ -1403,6 +1404,7 @@ window.ashChatInputIntegration = {
 	removeFooterStatus: () => footerStatus?.dispose(),
 	historyState: () => ({ writes: historyWrites, submissions: historySubmissions, reads: historyReads }),
 	setHasConversation: value => part.setHasConversation(value),
+	setOnboardingPlaceholder: value => part.setOnboardingPlaceholder(value),
 	setLocale,
 	setInputLayout: value => services.get(IConfigurationService).updateValue(SessionsConfiguration.chatInputLayout, value),
 	setRunning: running => { state = { ...state, canInterrupt: running, interaction: undefined }; part.render(state); },

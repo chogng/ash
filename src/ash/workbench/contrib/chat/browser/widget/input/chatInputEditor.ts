@@ -119,10 +119,14 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		this.editor.setModel(this.model);
 		SuggestController.get(this.editor)?.forceRenderingAbove();
 		this.verticalScrollbarSize = this.editor.getOption(EditorOption.scrollbar).verticalScrollbarSize;
-		if (options.ariaDescribedBy) {
-			const { textArea, element } = this.editor.controller;
-			(textArea ?? element).setAttribute('aria-describedby', options.ariaDescribedBy);
-		}
+		const { textArea, element } = this.editor.controller;
+		const textbox = textArea ?? element;
+		if (options.ariaDescribedBy) textbox.setAttribute('aria-describedby', options.ariaDescribedBy);
+		// The visual placeholder is an aria-hidden editor overlay.
+		textbox.setAttribute('aria-placeholder', options.placeholder);
+		this._register(this.editor.onDidChangeConfiguration(event => {
+			if (event.hasChanged(EditorOption.placeholder)) textbox.setAttribute('aria-placeholder', this.editor.getOption(EditorOption.placeholder) ?? '');
+		}));
 		this.inlineAttachments = this._register(instantiationService.createInstance(ChatInlineAttachments, this.editor, options.imageAnnotationTarget));
 		if (options.slashCommands) {
 			this._register(new InputEditorCommandArgumentHint(this.editor, options.slashCommands));

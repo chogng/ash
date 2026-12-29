@@ -1,4 +1,5 @@
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -10,6 +11,8 @@ import { type IOnboardingScenarioService, ONBOARDING_ENABLED_CONFIG } from '../c
 import { SpotlightPresentation } from './spotlight/spotlightPresentation.js';
 import { onboardingTargetRegistry } from './spotlight/onboardingTarget.js';
 
+const shownPrefix = 'onboarding.shown.';
+
 export class OnboardingScenarioService extends Disposable implements IOnboardingScenarioService {
 	private readonly active = this._register(new MutableDisposable<CancellationTokenSource>());
 	private readonly presentation: SpotlightPresentation;
@@ -18,7 +21,8 @@ export class OnboardingScenarioService extends Disposable implements IOnboarding
 	private started = false;
 	private evaluating = false;
 	private rescheduleRequested = false;
-	private readonly shownInWindow = new Set<string>();
+	private readonly nudgesChanged = this._register(new Emitter<void>());
+	public readonly onDidChangeNudges = this.nudgesChanged.event;
 
 	constructor(
 		@IConfigurationService private readonly configuration: IConfigurationService,
@@ -38,9 +42,28 @@ export class OnboardingScenarioService extends Disposable implements IOnboarding
 		this._register(onboardingTargetRegistry.onDidChange(() => this.schedule()));
 		this._register(this.contextKeys.onDidChangeContext(() => this.schedule()));
 		this._register(this.configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(ONBOARDING_ENABLED_CONFIG)) this.schedule();
+			if (!event.affectsConfiguration(ONBOARDING_ENABLED_CONFIG)) return;
+			this.nudgesChanged.fire();
+			this.schedule();
 		}));
+		this._register(this.storage.onDidChangeValue(event => {
+			if (event.scope === StorageScope.PROFILE && event.key.startsWith(shownPrefix)) this.nudgesChanged.fire();
+		}));
+		this.nudgesChanged.fire();
 		this.schedule();
+	}
+
+	public shouldShowNudge(id: string): boolean {
+		return this.started && !this.isDisposed && !this.active.value
+			&& this.configuration.getValue<boolean>(ONBOARDING_ENABLED_CONFIG) === true && !this.hasBeenShown(id);
+	}
+
+	public hasBeenShown(id: string): boolean {
+		return this.storage.getBoolean(shownPrefix + id, StorageScope.PROFILE, false);
+	}
+
+	public markShown(id: string): void {
+		this.storage.store(shownPrefix + id, true, StorageScope.PROFILE, StorageTarget.USER);
 	}
 
 	public async run(id: string, token: CancellationToken = CancellationToken.None): Promise<OnboardingOutcome> {
@@ -59,10 +82,14 @@ export class OnboardingScenarioService extends Disposable implements IOnboarding
 			if (this.isDisposed || version !== this.requestVersion || token.isCancellationRequested) return 'cancelled';
 			const source = new CancellationTokenSource(token);
 			this.active.value = source;
+			this.nudgesChanged.fire();
 			try {
 				return await this.presentation.show(steps, source.token, scope);
 			} finally {
-				if (this.active.value === source) this.active.clear();
+				if (this.active.value === source) {
+					this.active.clear();
+					this.nudgesChanged.fire();
+				}
 			}
 		};
 		const result = this.pending.then(run, run);
@@ -71,10 +98,10 @@ export class OnboardingScenarioService extends Disposable implements IOnboarding
 	}
 
 	public resetAll(): void {
-		for (const scenario of onboardingScenarioRegistry.getScenarios()) {
-			this.storage.remove(this.storageKey(scenario.id), StorageScope.PROFILE);
+		// Inline hints and lazy features may not be mounted when the user resets guides.
+		for (const key of this.storage.keys(StorageScope.PROFILE, StorageTarget.USER)) {
+			if (key.startsWith(shownPrefix)) this.storage.remove(key, StorageScope.PROFILE);
 		}
-		this.shownInWindow.clear();
 		this.schedule();
 	}
 
@@ -92,22 +119,18 @@ export class OnboardingScenarioService extends Disposable implements IOnboarding
 
 	private async evaluate(): Promise<void> {
 		for (const scenario of onboardingScenarioRegistry.getScenarios()) {
-			if (this.isDisposed || this.active.value) return;
-			if (this.shownInWindow.has(scenario.id)) continue;
-			if (this.storage.getBoolean(this.storageKey(scenario.id), StorageScope.PROFILE, false)) continue;
+			if (!this.shouldShowNudge(scenario.id)) continue;
 			if (!this.contextKeys.contextMatchesRules(scenario.when)) continue;
-			if (scenario.isEligible && !await scenario.isEligible(CancellationToken.None)) continue;
-			if (this.isDisposed || this.active.value || this.configuration.getValue<boolean>(ONBOARDING_ENABLED_CONFIG) !== true) return;
+			if (scenario.isEligible) {
+				if (!await scenario.isEligible(CancellationToken.None)) continue;
+				// A different window may have completed the guide while eligibility was pending.
+				if (!this.shouldShowNudge(scenario.id) || !this.contextKeys.contextMatchesRules(scenario.when)) continue;
+			}
 			const result = await this.showSteps(scenario.steps, CancellationToken.None);
 			if (result === 'completed' || result === 'dismissed') {
-				this.shownInWindow.add(scenario.id);
-				this.storage.store(this.storageKey(scenario.id), true, StorageScope.PROFILE, StorageTarget.USER);
+				this.markShown(scenario.id);
 			}
 			return;
 		}
-	}
-
-	private storageKey(id: string): string {
-		return `onboarding.shown.${id}`;
 	}
 }

@@ -363,6 +363,35 @@ suite('Sessions input stack browser layout', () => {
 		await expect.poll(async () => (await field.boundingBox())!.height).toBe(welcomeHeight);
 	});
 
+	test('inline onboarding fits the reply field and restores the usual prompt without replacing a draft', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/chatInput.html?inlineCode&compact&agentScreenshot&theme=light&replyChat');
+		await page.locator('main').evaluate(main => { main.style.width = '348px'; });
+		await page.evaluate(() => {
+			window.ashChatInputIntegration.showModels();
+			window.ashChatInputIntegration.setHasConversation(true);
+		});
+		const card = page.locator('.ash-chat-input-container');
+		const input = card.getByRole('textbox');
+		const placeholder = card.locator('.stanza-editor-placeholder-text');
+		await expect(placeholder).toHaveText('Write a message…');
+		await input.focus();
+		await page.evaluate(() => window.ashChatInputIntegration.setOnboardingPlaceholder('Write a message or type @…'));
+		await expect(placeholder).toHaveText('Write a message or type @…');
+		await expect(card).not.toHaveClass(/\bexpanded\b/u);
+		await expect.poll(() => placeholder.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+		await card.screenshot({ path: info.outputPath('reply-onboarding.png') });
+		await page.keyboard.insertText('Keep this draft');
+		await expect(placeholder).toBeHidden();
+		await page.evaluate(() => window.ashChatInputIntegration.setOnboardingPlaceholder(undefined));
+		await expect(input).toBeFocused();
+		await expect(card.locator('.view-lines')).toHaveText('Keep this draft');
+		await input.press('ControlOrMeta+a');
+		await input.press('Backspace');
+		await expect(placeholder).toBeVisible();
+		await expect(placeholder).toHaveText('Write a message…');
+	});
+
 	for (const mode of ['Chat', 'Code'] as const) test(`${mode} measures the localized reply placeholder between the two toolbars`, async () => {
 		const { page } = browserTests;
 		await page.goto(`/chatInput.html?inlineCode&compact&agentScreenshot&${mode === 'Chat' ? 'replyChat' : 'codeMenu'}`);

@@ -22,6 +22,10 @@ suite('OnboardingTryoutService', () => {
 		let shown = 0;
 		services.registerInstance(ICommandService, commands);
 		services.registerInstance(IOnboardingScenarioService, {
+			onDidChangeNudges: Event.None,
+			shouldShowNudge() { return false; },
+			hasBeenShown() { return false; },
+			markShown() { },
 			start() { },
 			async run() { return 'unavailable' as const; },
 			async showSteps() { shown += 1; return 'completed' as const; },

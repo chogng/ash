@@ -428,6 +428,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private state: ChatInputState = { queuedMessages: 0, approvalMode: 'manual', phase: 'loading', canInterrupt: false, models: [], isAutomaticModel: false, slashCommands: [], skillSelectors: [], canSelectAgent: false };
 	private toolbarState: ChatInputToolbarState = { voiceAvailable: false, voiceActive: false, voiceConnecting: false, voiceConnected: false, canSubmit: false, hasInput: false, canInterrupt: false, inputKind: 'message', models: [], isAutomaticModel: false, canSelectAgent: false };
 	private draftPlaceholder: string | undefined;
+	private onboardingPlaceholder: string | undefined;
 	private placeholderPreview: string | undefined;
 	private serverSlashCommands: ChatInputState['slashCommands'] = [];
 	private skillSelectors: ChatInputState['skillSelectors'] = [];
@@ -2265,6 +2266,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.updatePlaceholder();
 	}
 
+	public setOnboardingPlaceholder(placeholder: string | undefined): void {
+		if (this.onboardingPlaceholder === placeholder || this.isDisposed) return;
+		this.onboardingPlaceholder = placeholder;
+		this.updatePlaceholder();
+	}
+
 	private get dictationPlaceholder(): string | undefined {
 		if (!this.dictationSession.isActive) return undefined;
 		if (this.dictationSession.preparationLabel) return undefined;
@@ -2280,7 +2287,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			? this.options.followUpPlaceholder ?? localize('chat.input.followUpPlaceholder', 'Write a message…') : undefined;
 		this.input.setPlaceholder(inlineVoice && this.toolbarState.voiceConnecting ? localize('chat.voice.connectingPlaceholder', 'Connecting…')
 			: inlineVoice && this.toolbarState.voiceConnected ? this.toolbarState.voiceConnectedPlaceholder ?? localize('chat.voice.listeningPlaceholder', 'Listening…')
-				: this.dictationPlaceholder ?? this.placeholderPreview ?? this.draftPlaceholder ?? followUp);
+				: this.dictationPlaceholder ?? this.placeholderPreview ?? this.onboardingPlaceholder ?? this.draftPlaceholder ?? followUp);
 	}
 
 	private renderToolbarActions(updateModelPresentation = true): void {

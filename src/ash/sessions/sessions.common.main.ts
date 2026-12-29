@@ -43,6 +43,7 @@ import '../workbench/contrib/commands/common/commands.contribution.js';
 import '../workbench/contrib/extensions/browser/extensions.contribution.js';
 import '../workbench/contrib/chat/browser/aiCustomization/customizationMarketplace.contribution.js';
 import '../workbench/contrib/preferences/browser/preferences.contribution.js';
+import '../workbench/contrib/onboarding/browser/onboarding.contribution.js';
 import './contrib/preferences/browser/sessionsKeyboardShortcuts.contribution.js';
 import '../workbench/contrib/advisor/browser/advisor.contribution.js';
 import '../workbench/contrib/search/browser/grep.contribution.js';

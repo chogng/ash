@@ -7,12 +7,47 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
-import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { BrowserStorageService } from '../../../../services/storage/browser/storageService.js';
 import { OnboardingScenarioService } from '../../browser/onboardingService.js';
 import { registerOnboardingTargetProvider } from '../../browser/spotlight/onboardingTarget.js';
 import { registerOnboardingScenario } from '../../common/onboardingRegistry.js';
 
 suite('OnboardingScenarioService', () => {
+	test('remembers completed inline hints across workspaces and resets only guide state in the current profile', () => {
+		const dom = new JSDOM('<!doctype html><body><main></main></body>', { url: 'https://ash.invalid/' });
+		try {
+			const options = { ownerWindow: dom.window as unknown as Window, workspaceId: 'first', flushInterval: 0 };
+			using services = new InstantiationService();
+			using context = new ContextKeyService();
+			using storage = new BrowserStorageService(options);
+			services.registerInstance(IConfigurationService, { getValue: () => true, onDidChangeConfiguration: Event.None } as unknown as IConfigurationService);
+			services.registerInstance(IContextKeyService, context);
+			services.registerInstance(ILayoutService, { mainContainer: dom.window.document.querySelector('main')! } as ILayoutService);
+			services.registerInstance(IStorageService, storage);
+			using service = services.createInstance(OnboardingScenarioService);
+			const id = 'test.inline';
+			const changes: boolean[] = [];
+			using listener = service.onDidChangeNudges(() => changes.push(service.shouldShowNudge(id)));
+			assert.equal(service.shouldShowNudge(id), false);
+			service.start();
+			assert.equal(service.shouldShowNudge(id), true);
+			service.markShown(id);
+			assert.equal(service.shouldShowNudge(id), false);
+			using restored = new BrowserStorageService({ ...options, workspaceId: 'second' });
+			using other = new BrowserStorageService({ ...options, profileId: 'other' });
+			assert.equal(restored.getBoolean('onboarding.shown.test.inline', StorageScope.PROFILE), true);
+			assert.equal(other.getBoolean('onboarding.shown.test.inline', StorageScope.PROFILE), undefined);
+			storage.store('unrelated', true, StorageScope.PROFILE, StorageTarget.USER);
+			service.resetAll();
+			assert.equal(storage.getBoolean('unrelated', StorageScope.PROFILE), true);
+			assert.equal(service.shouldShowNudge(id), true);
+			assert.deepEqual(changes, [true, false, true]);
+		} finally {
+			dom.window.close();
+		}
+	});
+
 	test('starts a pending guide when its owned target appears', async () => {
 		const dom = new JSDOM('<!doctype html><body><main><button id="target">Target</button></main></body>', { url: 'https://ash.invalid/' });
 		const previousWindow = globalThis.window;
@@ -26,7 +61,8 @@ suite('OnboardingScenarioService', () => {
 			services.registerInstance(IConfigurationService, { getValue: () => true, onDidChangeConfiguration: Event.None } as unknown as IConfigurationService);
 			services.registerInstance(IContextKeyService, context);
 			services.registerInstance(ILayoutService, { mainContainer: container } as ILayoutService);
-			services.registerInstance(IStorageService, { getBoolean: () => false, store() { }, remove() { } } as unknown as IStorageService);
+			using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'late', flushInterval: 0 });
+			services.registerInstance(IStorageService, storage);
 			using scenario = registerOnboardingScenario({ id: 'test.lateTarget', steps: [{ target: 'test.lateTarget.control', title: 'Late target', description: 'Appeared after startup' }] });
 			using service = services.createInstance(OnboardingScenarioService);
 			service.start();
@@ -59,7 +95,7 @@ suite('OnboardingScenarioService', () => {
 		try {
 			const container = dom.window.document.querySelector('main')!;
 			const target = dom.window.document.querySelector<HTMLButtonElement>('#target')!;
-			const values = new Map<string, boolean>();
+			using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'automatic', flushInterval: 0 });
 			using services = new InstantiationService();
 			using context = new ContextKeyService();
 			services.registerInstance(IConfigurationService, {
@@ -68,11 +104,7 @@ suite('OnboardingScenarioService', () => {
 			} as unknown as IConfigurationService);
 			services.registerInstance(IContextKeyService, context);
 			services.registerInstance(ILayoutService, { mainContainer: container } as ILayoutService);
-			services.registerInstance(IStorageService, {
-				getBoolean: (key: string, scope: StorageScope) => scope === StorageScope.PROFILE && values.get(key) === true,
-				store: (key: string, value: boolean) => { values.set(key, value); },
-				remove: (key: string) => { values.delete(key); },
-			} as unknown as IStorageService);
+			services.registerInstance(IStorageService, storage);
 			using scenario = registerOnboardingScenario({
 				id: 'test.automatic',
 				steps: [{ target: 'test.automatic.target', title: 'Automatic', description: 'Follow this guide' }],
@@ -89,9 +121,12 @@ suite('OnboardingScenarioService', () => {
 				observer.observe(container, { childList: true, subtree: true });
 			});
 			assert.equal(container.querySelector('[role="dialog"] h2')?.textContent, 'Automatic');
+			assert.equal(service.shouldShowNudge('test.inline'), false);
 			container.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click();
 			await new Promise<void>(resolve => setImmediate(resolve));
-			assert.deepEqual({ shown: values.get('onboarding.shown.test.automatic'), dialogs: container.querySelectorAll('[role="dialog"]').length }, { shown: true, dialogs: 0 });
+			assert.equal(service.shouldShowNudge('test.inline'), true);
+			assert.equal(service.hasBeenShown('test.automatic'), true);
+			assert.equal(container.querySelectorAll('[role="dialog"]').length, 0);
 		} finally {
 			Object.assign(globalThis, { window: previousWindow, HTMLElement: previousHTMLElement });
 			dom.window.close();

@@ -1,24 +1,27 @@
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
 import { CompletionItemKind, createCompletionRequest } from '../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
+import { IOnboardingScenarioService } from '../../../../workbench/contrib/onboarding/common/onboardingScenarioService.js';
 import { getActiveArtifactBinding, onDidChangeDraftArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { artifactAssetId } from '../../../../workbench/services/chat/common/chatContextService.js';
 import { assetDocumentId, IAssetLibraryService, artifactAssetSnapshot, type AssetCollection } from '../../assets/browser/assetLibraryService.js';
 import { artifactAssetReferences, hasUnboundAssetMention, mentionedArtifactAssets, type ArtifactAssetReference } from '../../assets/browser/assetReferences.js';
 import type { AshChatModel } from './ashChatModel.js';
 import './media/artifactAssetComposer.css';
+
+const assetMentionGuide = 'sessions.assets.mention';
 
 export class ArtifactAssetComposer extends Disposable {
 	constructor(
@@ -28,6 +31,7 @@ export class ArtifactAssetComposer extends Disposable {
 		@IStorageService storage: IStorageService,
 		@INotificationService notifications: INotificationService,
 		@IAssetLibraryService library: IAssetLibraryService,
+		@IOnboardingScenarioService onboarding: IOnboardingScenarioService,
 	) {
 		super();
 		const editor = input.inputEditor;
@@ -42,6 +46,12 @@ export class ArtifactAssetComposer extends Disposable {
 		let pinned: AssetCollection | undefined;
 		let generation = 0;
 		let rendered = '';
+		// The editor hides the placeholder while typing. Only recheck eligibility when its inputs change.
+		const updateHint = () => {
+			const showHint = target !== undefined && !pinned && !editor.getOption(EditorOption.readOnly)
+				&& references.some(item => item.count > 0) && onboarding.shouldShowNudge(assetMentionGuide);
+			input.setOnboardingPlaceholder(showHint ? localize('sessions.assets.mentionHint', 'Write a message or type @…') : undefined);
+		};
 		const render = () => {
 			const ids = input.inlineReferences.variables.map(artifactAssetId).filter(id => id !== undefined);
 			const { selected, missing: unresolved } = mentionedArtifactAssets(ids, references);
@@ -50,8 +60,7 @@ export class ArtifactAssetComposer extends Disposable {
 			const pin = pinned;
 			const label = missing ? localize('sessions.assets.missingMention', 'Asset unavailable · select again with @')
 				: selected.length ? localize('sessions.assets.mentioned', 'This message · {0}', selected.map(item => item.label).join(', '))
-					: pin ? localize('sessions.assets.pinLabel', 'Default for this chat · {0}', pin.name)
-						: references.length ? localize('sessions.assets.mentionHint', 'Type @ to use a collection, image or text') : '';
+					: pin ? localize('sessions.assets.pinLabel', 'Default for this chat · {0}', pin.name) : '';
 			const collection = selected.length === 1 && selected[0].kind === 'collection' ? selected[0] : undefined;
 			const key = JSON.stringify([documentId, label, pin?.id, collection?.id]);
 			if (rendered === key) return;
@@ -91,6 +100,7 @@ export class ArtifactAssetComposer extends Disposable {
 				target = next;
 				references = [];
 				pinned = undefined;
+				updateHint();
 				render();
 			}
 			if (next === undefined) return;
@@ -98,6 +108,7 @@ export class ArtifactAssetComposer extends Disposable {
 			if (this.isDisposed || current !== generation) return;
 			references = snapshot ? artifactAssetReferences(snapshot) : [];
 			pinned = snapshot?.collections.find(item => item.id === snapshot.pins.get(next));
+			updateHint();
 			render();
 		};
 		this._register(model.onDidChange(() => void refresh()));
@@ -105,6 +116,15 @@ export class ArtifactAssetComposer extends Disposable {
 		this._register(storage.onDidChangeValue(event => { if (event.key.startsWith('sessions.artifacts.')) void refresh(); }));
 		this._register(onDidChangeDraftArtifactBindings(() => void refresh()));
 		this._register(library.onDidChange(() => { if (target !== undefined) void refresh(true); }));
+		this._register(onboarding.onDidChangeNudges(updateHint));
+		this._register(onDidChangeLanguage(() => { updateHint(); render(); }));
+		this._register(editor.onDidChangeConfiguration(event => {
+			if (event.hasChanged(EditorOption.readOnly)) updateHint();
+		}));
+		this._register(toDisposable(() => {
+			input.setOnboardingPlaceholder(undefined);
+			row.remove();
+		}));
 		this._register(text.onDidChangeContent(() => { if (target !== undefined) render(); }));
 		this._register(input.inlineReferences.onDidChangeReferences(() => { if (target !== undefined) render(); }));
 		void refresh();
@@ -148,6 +168,7 @@ export class ArtifactAssetComposer extends Disposable {
 					id, kind: 'artifactAsset', name, reference: { start, end },
 					resolve: async () => ({ name, content: '' }),
 				}, false);
+				if (references.some(item => item.id === id && item.count > 0)) onboarding.markShown(assetMentionGuide);
 			},
 		}));
 	}

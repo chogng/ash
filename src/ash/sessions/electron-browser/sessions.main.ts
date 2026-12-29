@@ -382,6 +382,7 @@ export async function main(
 					: undefined,
 				contributionIds: [
 					'workbench.contrib.bulkEditPreview',
+					'workbench.contrib.onboarding',
 					PerfviewContrib.ID,
 					'sessions.artifactAutoSave',
 					'sessions.data.toolbar',
