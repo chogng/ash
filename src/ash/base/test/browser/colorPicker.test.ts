@@ -10,13 +10,13 @@ const document = environment.window.document;
 suiteTeardown(() => environment.window.close());
 const { ColorPicker } = await import('../../browser/ui/colorPicker/colorPicker.js');
 
-function fixture() {
+function fixture(swatchOnly = false) {
 	let dismiss: ((commit: boolean) => void) | undefined;
 	let panel: HTMLElement | undefined;
 	let configurations = 0;
 	let configurationDisposed = false;
 	const picker = new ColorPicker(document, 'input', {
-		color: 'Fill color', value: 'Fill hex', opacity: 'Fill opacity',
+		color: 'Fill color', value: 'Fill hex', opacity: 'Fill opacity', swatchOnly,
 		popup: {
 			show: (_anchor, content, onHide) => { panel = content; dismiss = onHide; document.body.append(content); return true; },
 			hide: () => hide(false),
@@ -43,6 +43,18 @@ function change(input: HTMLInputElement, value: string): void {
 	input.dispatchEvent(new environment.window.Event('change', { bubbles: true }));
 }
 function hex(color: Color): string { return Color.Format.CSS.formatHexA(color, true); }
+
+test('ColorPicker swatch omits inline fields and opens the full editor with the current color', () => {
+	using view = fixture(true);
+	const root = view.picker.domNode;
+	assert.equal(root.querySelector('input'), null);
+	view.picker.setColor(Color.fromHex('#33669980'));
+	assert.equal(root.querySelector<HTMLElement>('.ash-color-picker-input-preview')!.style.getPropertyValue('--ash-color-picker-value'), '#33669980');
+	view.open();
+	assert.equal(field(view.panel, 'Color value').value, '336699');
+	view.hide(false);
+	assert.equal(root.querySelector('button')!.getAttribute('aria-expanded'), 'false');
+});
 
 test('ColorPicker input validates hex and opacity through the same color model', () => {
 	using view = fixture();

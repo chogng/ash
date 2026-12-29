@@ -1,5 +1,6 @@
 .ash-segmented-control {
 	--ash-segmented-control-count: 2;
+	--ash-segmented-control-option-size: var(--ash-spacing-size280);
 	--ash-segmented-control-selected-index: 0;
 	--ash-segmented-control-direction: 1;
 
@@ -63,7 +64,7 @@
 	display: inline-flex;
 	box-sizing: border-box;
 	min-width: var(--ash-spacing-size320);
-	min-height: var(--ash-spacing-size280);
+	min-height: var(--ash-segmented-control-option-size);
 	align-items: center;
 	justify-content: center;
 	gap: var(--ash-spacing-size40);
@@ -87,10 +88,10 @@
 }
 
 .ash-segmented-control-icon > .ash-segmented-control-option {
-	--ash-icon-paint-size: var(--ash-spacing-size280);
+	--ash-icon-paint-size: var(--ash-segmented-control-option-size);
 	min-width: 0;
-	width: var(--ash-spacing-size280);
-	height: var(--ash-spacing-size280);
+	width: var(--ash-segmented-control-option-size);
+	height: var(--ash-segmented-control-option-size);
 	padding: 0;
 }
 

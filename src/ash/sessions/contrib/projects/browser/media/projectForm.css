@@ -47,34 +47,12 @@
 	margin-block-end: var(--ash-spacing-size80);
 }
 
-.ash-project-text-selection-toolbar {
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-widget-border));
-	border-radius: var(--ash-cornerRadius-xLarge);
-	padding: var(--ash-spacing-size40);
-	background: var(--ash-editor-background);
-	color: var(--ash-foreground);
-	box-shadow: var(--ash-sessions-soft-shadow);
-}
-
-.ash-project-text-selection-toolbar > .ash-toolbar[hidden] {
-	display: none;
-}
-
-.ash-project-text-selection-toolbar .ash-button.checked {
-	color: var(--ash-accent-foreground);
-}
-
 .ash-project-text-link-field:not([hidden]) {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: start;
 	gap: var(--ash-spacing-size40);
 	inline-size: min(256px, 60vw);
-}
-
-:is(.hc-black, .hc-light) .ash-project-text-selection-toolbar {
-	box-shadow: none;
 }
 
 .ash-project-text-preview.ash-dialog {

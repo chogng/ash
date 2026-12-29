@@ -33,7 +33,12 @@
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
-	min-height: 30px;
+	min-height: calc(
+		var(--ash-toolbar-actionSize) + 2 * var(--ash-strokeThickness)
+	);
+}
+.ash-catalog-tools > .ash-button {
+	min-height: var(--ash-toolbar-actionSize);
 }
 .ash-catalog-tools:not([hidden]) {
 	display: flex;
@@ -98,7 +103,6 @@
 	min-width: 0;
 }
 .ash-library-card-toolbar {
-	--ash-toolbar-actionSize: var(--ash-spacing-size320);
 	position: absolute;
 	inset-block-start: var(--ash-spacing-size160);
 	inset-inline-end: var(--ash-spacing-size160);

@@ -1,3 +1,4 @@
+import { expectFloatingToolbarLayout } from '../../../../../test/automation/floatingToolbar.js';
 import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../../../test/automation/sessionsSettings.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { EditorGroup } from '../../../../../test/automation/editors.js';
@@ -15,6 +16,55 @@ import { expectCenteredIcon, expectIconLayout } from '../../../../../test/unit/b
 suite('sessions browser component', () => {
 	const browserTests = useBrowserTests();
 	const runtimeErrors = new WeakMap<Page, string[]>();
+
+	test('Agent Window toolbar sizing follows the window across Chat, the library and Code', async () => {
+		const { page } = browserTests;
+		const windowRoot = page.locator('.ash-sessions-window').first();
+		const setSizes = async (standard: number, compact: number) => {
+			await windowRoot.evaluate((node, [standard, compact]) => {
+				node.style.setProperty('--ash-toolbar-actionSize', `${standard}px`);
+				node.style.setProperty('--ash-sessions-compact-action-size', `${compact}px`);
+			}, [standard, compact]);
+		};
+		const square = async (button: Locator, size: number) => {
+			await expect(button).toHaveCSS('width', `${size}px`);
+			await expect(button).toHaveCSS('height', `${size}px`);
+		};
+
+		await page.goto('/sessions.html?artifacts&artifactExamples');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const navigation = page.locator('.ash-sessions-navigation');
+		const mode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
+		const footer = page.locator('.ash-sessions-sidebar-footer');
+		const inbox = footer.getByRole('button', { name: 'Inbox' });
+		const group = page.locator('.ash-sessions-list-more:visible button').first();
+		await square(inbox, 28);
+		await square(group, 24);
+		await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
+		const library = page.locator('.ash-library');
+		const more = library.locator('.ash-library-card-toolbar button').first();
+		await square(more, 28);
+		for (const [size, compact] of [[30, 26], [26, 22]] as const) {
+			await setSizes(size, compact);
+			await square(inbox, size);
+			await square(page.locator('.ash-sessions-titlebar-left').getByRole('button', { name: 'Back', exact: true }), size);
+			await expect(mode).toHaveCSS('height', `${size}px`);
+			await square(group, compact);
+			await square(navigation.getByRole('button', { name: 'New project', exact: true }), compact);
+			await square(library.getByRole('button', { name: 'Grid view', exact: true }), size);
+			await square(more, size);
+		}
+
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await mode.click();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.showSessionActivityBar', true));
+		await setSizes(30, 26);
+		await square(group, 26);
+		await square(page.locator('.ash-session-activity-strip .ash-toolbar button:visible').first(), 26);
+		await expect(page.getByRole('button', { name: /^Run on:/ })).toHaveCSS('height', '30px');
+		await expect(page.getByRole('button', { name: 'Choose project', exact: true })).toHaveCSS('height', '30px');
+	});
 
 	test('Code sidebar hover places time beside the title and shows the execution branch in Chinese', async () => {
 		const { page } = browserTests;
@@ -1640,7 +1690,7 @@ suite('sessions browser component', () => {
 		await expect(more).toHaveCSS('border-top', '1px solid rgb(212, 212, 212)');
 		const cover = (await sheet.locator('.ash-library-illustration').boundingBox())!;
 		const button = (await more.boundingBox())!;
-		expect([button.width, button.height]).toEqual([32, 32]);
+		expect([button.width, button.height]).toEqual([28, 28]);
 		expect(button.y - cover.y).toBeCloseTo(16);
 		expect(cover.x + cover.width - button.x - button.width).toBeCloseTo(16);
 		await more.click();
@@ -1701,6 +1751,7 @@ suite('sessions browser component', () => {
 		await expect(data.locator('.ash-data-header')).toHaveCount(0);
 		await expect(header.locator('[data-action-id="submenu.sessions.artifacts.titleActions"]')).toHaveCount(1);
 		await expect(data.locator('.ash-floating-toolbar [data-action-id="submenu.data.add"]')).toBeVisible();
+		await expectFloatingToolbarLayout(data.locator('.ash-floating-toolbar'));
 		await header.getByRole('button', { name: 'Source options' }).click();
 		await expect(page.getByRole('menuitemcheckbox', { name: 'First row as headers' })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -1736,6 +1787,7 @@ suite('sessions browser component', () => {
 		const toolbar = page.locator('.ash-artifact-draft-pane:visible .ash-floating-toolbar');
 		await expect(toolbar.locator('[data-action-id="sheet.bold"]')).toBeVisible();
 		await expect(toolbar.locator('[data-action-id="sheet.ask"]')).toBeVisible();
+		await expectFloatingToolbarLayout(toolbar);
 		await expect(toolbar.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
 	});
 
@@ -7902,9 +7954,22 @@ suite('sessions browser component', () => {
 		await page.getByRole('button', { name: 'Blank', exact: true }).click();
 		await expect(tools.getByRole('button')).toHaveCount(6);
 		await expect(button('Ask Ash')).toBeVisible();
+		await expectFloatingToolbarLayout(tools);
 		const iconColor = (name: string) => button(name).locator('.ash-icon').first().evaluate(icon => getComputedStyle(icon).color);
+		await expect(button('Rectangle').locator('.ash-icon-square')).toHaveCSS('font-size', '20px');
+		for (const [name, primary, width] of [['Insert media', 'Insert media', 42], ['Shape tools', 'Rectangle', 16]] as const) {
+			const trigger = button(name);
+			const chevron = trigger.locator('.ash-dropdown-menu-indicator > .ash-icon');
+			await expect(chevron).toHaveAttribute('data-ash-icon-id', 'chevron-down-micro');
+			await expect(chevron).toHaveCSS('font-size', '8px');
+			await expect(chevron).toHaveCSS('color', await iconColor(primary));
+			expect(await chevron.boundingBox()).toMatchObject({ width: 8, height: 8 });
+			expect(await trigger.boundingBox()).toMatchObject({ width, height: 28 });
+		}
 		expect(await iconColor('Table')).toBe(await iconColor('Text'));
-		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true }).click();
+		const view = page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true });
+		await expect(view.locator('.ash-dropdown-menu-indicator > .ash-icon')).toHaveCSS('font-size', '12px');
+		await view.click();
 		const menu = page.locator('.ash-slides-view-menu');
 		const check = menu.getByRole('menuitemcheckbox', { name: 'One slide' }).locator('.ash-icon-check-large:visible');
 		const accent = await canvas.evaluate(element => getComputedStyle(element).getPropertyValue('--ash-accent-foreground').trim());
@@ -7928,6 +7993,14 @@ suite('sessions browser component', () => {
 		const rectangle = grid.getByRole('button', { name: 'Rectangle', exact: true, pressed: true });
 		const rounded = grid.getByRole('button', { name: 'Rounded rectangle' });
 		await expect(rectangle).toBeFocused();
+		const windowRoot = page.locator('.ash-sessions-window').first();
+		for (const size of ['30px', '']) {
+			await windowRoot.evaluate((node, value) => node.style.setProperty('--ash-toolbar-actionSize', value), size);
+			await expect(rectangle).toHaveCSS('width', size || '28px');
+			await expect(rectangle).toHaveCSS('height', size || '28px');
+		}
+		await expect(rectangle.locator('.ash-icon-square')).toBeVisible();
+		await expect(rounded.locator('.ash-slide-shape-icon')).toBeVisible();
 		await expect(rounded).toHaveCSS('background-color', transparent);
 		await rounded.hover();
 		await expect(rounded).toHaveCSS('background-color', menuHover);
@@ -8056,7 +8129,13 @@ suite('sessions browser component', () => {
 		await expect(text).toBeFocused();
 		await expect(bar).toBeVisible();
 		await canvas.screenshot({ path: info.outputPath('slides-text-toolbar.png') });
+		await expectFloatingToolbarLayout(bar);
 		await expect(button('Body 30')).toBeVisible();
+		for (const [primary, menu] of [['Underline', 'Decoration'], ['Bulleted list', 'Lists']]) {
+			const split = bar.locator('.ash-split-action.separated').filter({ has: page.getByRole('button', { name: primary, exact: true }) });
+			await expect(split.getByRole('button', { name: menu, exact: true })).toBeVisible();
+			await expect(button(menu).locator('.ash-dropdown-menu-indicator > .ash-icon')).toHaveCSS('font-size', '8px');
+		}
 		const box = (await text.boundingBox())!;
 		const toolbar = (await canvas.locator('.ash-slide-text-toolbar').boundingBox())!;
 		expect(toolbar.x + toolbar.width / 2).toBeCloseTo(box.x + box.width / 2, -1);
@@ -8524,6 +8603,7 @@ suite('sessions browser component', () => {
 		await rectangle.click();
 		await expect(canvas.locator('[data-canvas-resize]:visible')).toHaveCount(4);
 		await expect(bar.getByRole('toolbar', { name: 'Shape formatting' })).toBeVisible();
+		await expectFloatingToolbarLayout(bar);
 		const box = (await objects.boundingBox())!;
 		const toolbar = (await bar.boundingBox())!;
 		expect(toolbar.x + toolbar.width / 2).toBeCloseTo(box.x + box.width / 2, -1);
@@ -9021,6 +9101,8 @@ suite('sessions browser component', () => {
 		await create.press('Enter');
 		const form = page.getByRole('dialog', { name: 'Create pull request' });
 		await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('feature');
+		const actions = form.getByRole('button', { name: 'Pull request action', exact: true });
+		await expect(actions.locator('.ash-icon-chevron-down-micro')).toHaveCSS('font-size', '8px');
 		await page.keyboard.press('Escape');
 		await expect(create).toBeFocused();
 		const other = tasks.getByRole('button', { name: /^Task from Host B(?:\.|$)/u });

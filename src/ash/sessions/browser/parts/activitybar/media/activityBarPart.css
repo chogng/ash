@@ -157,7 +157,7 @@
 .ash-sessions-sidebar-footer
 	.ash-sessions-activity-bottom.labeled
 	> .ash-sessions-activity-item {
-	--ash-icon-label-icon-slot-size: var(--ash-spacing-size240);
+	--ash-icon-label-icon-slot-size: var(--ash-sessions-compact-action-size);
 	display: flex;
 	width: 100%;
 	justify-content: flex-start;

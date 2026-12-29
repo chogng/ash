@@ -131,7 +131,7 @@ export class DocsToolbar extends Disposable {
 		register('checklist', localize2({ bundle: 'ash.docs', key: 'checklist' }, 'Checklist'), checklistIcon, floating('navigation_1', 3), (_, widget) => widget.setListKind('task'));
 		register('dropdown', localize2({ bundle: 'ash.docs', key: 'insertDropdown' }, 'Insert dropdown'), Lxicon.dropdown, floating('navigation_1', 4), owner => owner.insertDropdown());
 		register('comments', localize2({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), Lxicon.shapeComment, { id: Menus.ArtifactContext, when: docs }, owner => owner.showComments(), available.isEqualTo(true));
-		register('askAsh', localize2({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), undefined, floating('navigation_1', 6), owner => owner.askAsh(), ask.isEqualTo(true));
+		register('askAsh', localize2({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), Lxicon.chat, floating('navigation_1', 6), owner => owner.askAsh(), ask.isEqualTo(true));
 		register('bulletedList', localize2({ bundle: 'ash.docs', key: 'bulletedList' }, 'Bulleted list'), Lxicon.listUnordered, floating('more_1', 1),
 			(_, widget) => widget.setListKind('bullet'), editable, list.isEqualTo('bullet'));
 		register('numberedList', localize2({ bundle: 'ash.docs', key: 'numberedList' }, 'Numbered list'), Lxicon.listOrdered, floating('more_1', 2),
@@ -262,7 +262,7 @@ export class DocsToolbar extends Disposable {
 			new Separator(),
 			new ToolBarMenu('sessions.docs.lists', localize({ bundle: 'ash.docs', key: 'lists' }, 'Lists'), listMenu,
 				formatting?.list === 'ordered' ? Lxicon.listOrdered : formatting?.list === 'task' ? checklistIcon : Lxicon.listUnordered,
-				{ enabled, checked: !!formatting?.list, buttonClassName: 'ash-docs-list-selector' }),
+				{ enabled, checked: !!formatting?.list }),
 			new Separator(),
 			{ ...format('link', localize({ bundle: 'ash.docs', key: 'insertLink' }, 'Insert link'), Lxicon.link, () => this.insertLink()), enabled: !!widget && !tableSelection && !this.editor.isReadonly },
 		];

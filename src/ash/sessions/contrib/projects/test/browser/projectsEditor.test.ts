@@ -1,3 +1,4 @@
+import { expectFloatingToolbarLayout } from '../../../../../../../test/automation/floatingToolbar.js';
 import { expect } from '@playwright/test';
 import { suite, test, teardown } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
@@ -933,6 +934,7 @@ suite('Projects toolbar', () => {
 			const blockStyle = formatting.getByRole('button', { name: chinese ? /^段落样式：/u : /^Block style: /u });
 			await page.keyboard.press('Shift+F10');
 			await expect(blockStyle).toBeFocused();
+			await expectFloatingToolbarLayout(formatting);
 			await blockStyle.press('Enter');
 			await page.getByRole('menuitemradio', { name: chinese ? '一级标题' : 'Heading 1', exact: true }).click();
 			await expect(editor.input).toBeFocused();

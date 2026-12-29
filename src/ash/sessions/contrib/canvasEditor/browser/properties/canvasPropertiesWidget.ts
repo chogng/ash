@@ -407,8 +407,14 @@ export class CanvasPropertiesWidget extends Disposable {
 	}
 
 	/** The inspector and contextual toolbar share the same preview, commit and undo behavior. */
-	public createFillControl(): HTMLElement {
-		const picker = this._register(createCanvasColorPicker(this.instantiation, this.domNode.ownerDocument, { color: localize('sessions.design.fill', 'Fill'), value: localize('sessions.design.fillColor', 'Fill color'), opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'), getDocumentColors: () => [...new Set(flattenCanvasShapes(this.workingCopy.model.value.shapes).filter(shape => (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image').flatMap(shape => canvasPaints(shape).flatMap(paint => paint.type === 'solid' ? [paint.color.toLowerCase()] : paint.stops.map(stop => stop.color.toLowerCase()))))].map(fill => Color.Format.CSS.parseHex(fill)!) }));
+	public createFillControl(presentation: 'field' | 'swatch' = 'field'): HTMLElement {
+		const picker = this._register(createCanvasColorPicker(this.instantiation, this.domNode.ownerDocument, {
+			swatchOnly: presentation === 'swatch',
+			color: localize('sessions.design.fill', 'Fill'),
+			value: localize('sessions.design.fillColor', 'Fill color'),
+			opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'),
+			getDocumentColors: () => [...new Set(flattenCanvasShapes(this.workingCopy.model.value.shapes).filter(shape => (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image').flatMap(shape => canvasPaints(shape).flatMap(paint => paint.type === 'solid' ? [paint.color.toLowerCase()] : paint.stops.map(stop => stop.color.toLowerCase()))))].map(fill => Color.Format.CSS.parseHex(fill)!),
+		}));
 		this.fillColors.push(picker);
 		this._register(picker.onDidChangeColor(color => {
 			const shape = this.selectedShape; if (!shape) { return; }

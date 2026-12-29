@@ -37,13 +37,15 @@ function outline(kind: Exclude<SlideShape, 'line' | 'connector' | 'ellipse' | 'r
 	return { closed: true, nodes };
 }
 
-export function shapeIconPath(kind: SlideShape): string {
+export function shapeIconPath(kind: Exclude<SlideShape, 'rectangle'>): string {
+	const frame = { x: 3, y: 3, width: 14, height: 14 };
 	switch (kind) {
-		case 'rectangle': return 'M3 3H17V17H3Z';
+		// Keep the two rectangle choices distinct at toolbar size.
+		case 'roundedRectangle': return canvasPathData([roundedRectangle(14, 14, 4.5)], frame);
 		case 'ellipse': return 'M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0';
 		case 'line': return 'M4 16L16 4';
 		case 'connector': return 'M4 16L16 4M6 4H16V14';
-		default: return canvasPathData([outline(kind, 14, 14)], { x: 3, y: 3, width: 14, height: 14 });
+		default: return canvasPathData([outline(kind, 14, 14)], frame);
 	}
 }
 

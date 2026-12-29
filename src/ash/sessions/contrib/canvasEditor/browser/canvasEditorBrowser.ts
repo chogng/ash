@@ -51,7 +51,7 @@ export interface CanvasShapeDrag {
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
 	/** A dedicated menu presentation replaces the shared canvas controls. */
-	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'compact' | 'horizontalInset' | 'actionViewItemProvider'>;
+	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'horizontalInset' | 'actionViewItemProvider'>;
 	readonly registeredToolKeys?: ReadonlySet<string>;
 	getDocumentActions?(): readonly IAction[];
 	getSelectionActions?(shape: CanvasShape): readonly IAction[];
@@ -89,7 +89,7 @@ export interface ICanvasPropertiesContribution {
 	readonly components: HTMLElement;
 	readonly resources: HTMLElement;
 	readonly shapeSections: readonly HTMLElement[];
-	createFillControl(): HTMLElement;
+	createFillControl(presentation?: 'field' | 'swatch'): HTMLElement;
 	readonly layoutGuide: HTMLElement;
 	getExportSection(label?: string): HTMLElement;
 	/** Explicit page color or its live preview. An untouched page has neither. */

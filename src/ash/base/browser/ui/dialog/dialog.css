@@ -1,4 +1,5 @@
 .ash-dialog {
+	--ash-dialog-form-header-height: var(--ash-spacing-size280);
 	box-sizing: border-box;
 	width: 440px;
 	max-width: calc(100vw - 32px);
@@ -54,10 +55,7 @@
 }
 
 .ash-dialog-form > .ash-dialog-header {
-	block-size: var(
-		--ash-dialog-form-header-height,
-		var(--ash-spacing-size280)
-	);
+	block-size: var(--ash-dialog-form-header-height);
 	margin-block-end: var(--ash-spacing-size160);
 	padding: 0;
 }
@@ -147,15 +145,13 @@
 }
 
 .ash-dialog-close {
-	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	flex-shrink: 0;
-	width: var(--ash-toolbar-actionSize);
-	height: var(--ash-toolbar-actionSize);
 }
 
 .ash-dialog-close .ash-action-label {
 	box-sizing: border-box;
-	width: var(--ash-toolbar-actionSize);
+	width: var(--ash-dialog-form-header-height);
+	min-height: var(--ash-dialog-form-header-height);
 	padding: 0;
 	color: inherit;
 }

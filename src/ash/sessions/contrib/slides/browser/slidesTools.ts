@@ -258,7 +258,6 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 
 function createSlidesToolMenu(context: CanvasEditorContributionContext, menus: IContextMenuService, views: IContextViewService): ICanvasEditorContribution['toolMenu'] {
 	return {
-		compact: true,
 		horizontalInset: 8,
 		actionViewItemProvider: (action, options) => {
 			if (action instanceof SubmenuItemAction) {
@@ -280,26 +279,29 @@ function createSlidesToolMenu(context: CanvasEditorContributionContext, menus: I
 }
 
 function shapeIcon(owner: Document, action: IAction): SVGSVGElement {
-	const kind = action.id.split('.').at(-1) as SlideShape;
+	const kind = action.id.split('.').at(-1) as Exclude<SlideShape, 'rectangle'>;
 	return svg(owner, 'svg', { className: 'ash-slide-shape-icon', attributes: { viewBox: '0 0 20 20', 'aria-hidden': 'true' } },
 		svg(owner, 'path', { attributes: { d: shapeIconPath(kind) } }));
 }
 
 /** Keep the toolbar's split-button navigation and dismissal, replacing just the list with a grid. */
 class SlideShapeActionViewItem extends DropdownWithPrimaryActionViewItem {
+	private readonly useShapePath: boolean;
+
 	constructor(menu: SubmenuItemAction, active: boolean, options: ActionViewItemOptions, views: IContextViewService) {
 		const current = menu.actions.find(action => action.checked) ?? menu.actions[0];
 		super({
-			id: current.id, icon: menu.icon, label: current.label, tooltip: current.tooltip,
+			id: current.id, icon: current.icon ?? menu.icon, label: current.label, tooltip: current.tooltip,
 			enabled: current.enabled, checked: active, run: context => current.run(context),
 		}, menu, menu.actions, {
 			showContextMenu: request => showShapeGrid(views, request, menu.label),
-		}, { ...options, iconOnly: true, separateButtons: true, openMenuOnVerticalArrows: true });
+		}, { ...options, iconOnly: true, openMenuOnVerticalArrows: true });
+		this.useShapePath = !current.icon;
 	}
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.primaryButton!.replaceChildren(shapeIcon(container.ownerDocument, this.action));
+		if (this.useShapePath) this.primaryButton!.replaceChildren(shapeIcon(container.ownerDocument, this.action));
 	}
 }
 

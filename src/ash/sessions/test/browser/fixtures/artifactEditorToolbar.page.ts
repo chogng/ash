@@ -2,6 +2,7 @@ import '../../../contrib/design/browser/code/designCode.contribution.js';
 import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../../base/browser/ui/styles.css';
+import '../../../browser/media/style.css';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';

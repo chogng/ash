@@ -13,7 +13,7 @@ import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown
 import { type MenuActionViewItemOptions, SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
 import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { MenuWorkbenchToolBar, ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { addDisposableListener, getWindow, getWindowId, h, stopEvent } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -179,7 +179,6 @@ export class DataEditorWidget extends Disposable {
 			horizontalInset: 16,
 			actionContext: this,
 			ariaLabel: labels.visuals,
-			compact: true,
 			contextMenuProvider: this.dropdown,
 		} satisfies IFloatingToolbarOptions));
 		this.domNode.append(this.dashboard, this.toolbar.element);
@@ -614,7 +613,7 @@ export class DataEditorWidget extends Disposable {
 			this.scope.setContext(canMoveDown.key, !!visuals.down);
 			this.scope.setContext(canReset.key, !!visuals.reset);
 		});
-		if (this.toolbar.actions instanceof MenuWorkbenchToolBar) this.toolbar.actions.refresh();
+		this.toolbar.actions.refresh();
 	}
 
 	public setTitle(title: string): void {

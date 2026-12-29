@@ -155,7 +155,7 @@ export class DocsEditorPane extends EditorPane {
 		}));
 		parent.append(this.root);
 		this.editor.create(this.body);
-		this.selectionToolbar = this._register(scopedInstantiation.createInstance(DocsSelectionToolbar, this.root, () => this.editor.getControl(), () => this.docsToolbar.getSelectionActions()));
+		this.selectionToolbar = this._register(scopedInstantiation.createInstance(DocsSelectionToolbar, main, () => this.editor.getControl(), () => this.docsToolbar.getSelectionActions()));
 		// The source editor retains its own text-editing menu; the rich document uses Artifact actions.
 		const isDocumentTarget = (target: EventTarget | null): boolean => !!target && this.editor.getControl()?.getMode() === 'rich' && this.body.contains(target as Node);
 		this._register(addDisposableListener(this.body, 'contextmenu', event => {

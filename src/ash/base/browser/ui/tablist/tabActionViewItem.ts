@@ -21,7 +21,7 @@ class TabMenuActionViewItem extends ButtonActionViewItem {
 		super.render(container);
 		container.classList.add('icon');
 		this.button.element.setAttribute('aria-haspopup', 'menu');
-		appendDropdownIndicator(this.button.element, { compactIndicator: true });
+		appendDropdownIndicator(this.button.element, { compactIndicator: true, embedded: true });
 	}
 }
 

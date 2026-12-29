@@ -229,7 +229,7 @@
 }
 
 .ash-sheet-view-filter .ash-button.icon-only {
-	width: 28px;
+	width: var(--ash-sessions-control-height);
 	padding: 0;
 }
 
@@ -525,8 +525,7 @@
 	padding-inline-end: var(--ash-spacing-size200);
 }
 
-.ash-sheet-dropdown-chip > .ash-icon.ash-dropdown-indicator-compact {
-	font-size: var(--ash-lxiconFontSize-micro);
+.ash-sheet-dropdown-chip > .ash-icon {
 	position: absolute;
 	inset-block: 0;
 	margin-block: auto;
@@ -687,11 +686,6 @@
 
 .ash-sheet-tools .ash-floating-toolbar {
 	pointer-events: auto;
-}
-
-.ash-sheet-tools .ash-floating-toolbar-group .ash-button:not(.icon-only) {
-	width: auto;
-	padding-inline: var(--ash-spacing-size100);
 }
 
 .ash-sheet-tools :is(.ash-icon-text-color, .ash-icon-fill-color) {
@@ -936,11 +930,6 @@
 	--ash-sheet-chrome: var(--ash-sheet-surface);
 	--ash-sheet-highlight: var(--ash-list-activeSelectionBackground);
 	--ash-sheet-header-text: var(--ash-list-activeSelectionForeground);
-}
-
-[data-color-scheme="hcDark"] .ash-sheet-tools > *,
-[data-color-scheme="hcLight"] .ash-sheet-tools > * {
-	box-shadow: none;
 }
 
 .ash-sheet-menu .ash-sheet-rule-row {
@@ -1196,8 +1185,9 @@
 }
 
 .ash-sheet-chart-header .ash-button {
-	width: var(--ash-spacing-size280);
-	height: var(--ash-spacing-size280);
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
+	min-height: var(--ash-toolbar-actionSize);
 	padding: 0;
 	color: var(--ash-description-foreground);
 }

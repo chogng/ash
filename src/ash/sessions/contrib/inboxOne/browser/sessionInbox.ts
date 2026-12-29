@@ -20,7 +20,6 @@ import { equals } from '../../../../base/common/arrays.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -526,7 +525,7 @@ class InboxActionViewItem extends ActionViewItem {
 	}
 
 	override render(container: HTMLElement): void {
-		this.button = this.createButton(container, { label: this.action.label, icon: Lxicon.inbox, iconOnly: true, title: this.action.label });
+		this.button = this.createButton(container, { label: this.action.label, icon: this.action.icon, iconOnly: true, title: this.action.label });
 		this.button.element.classList.add('ash-sessions-inbox-button');
 		this._register(this.attachButton(this.button));
 	}

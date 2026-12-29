@@ -2,8 +2,9 @@
 	--ash-button-border-radius: var(--ash-cornerRadius-circle);
 	position: relative;
 	flex: none;
-	inline-size: var(--ash-spacing-size280);
-	block-size: var(--ash-spacing-size280);
+	inline-size: var(--ash-toolbar-actionSize);
+	min-inline-size: var(--ash-toolbar-actionSize);
+	block-size: var(--ash-toolbar-actionSize);
 }
 
 .ash-symphony-display-trigger.modified::after {
@@ -63,10 +64,9 @@
 
 .ash-symphony-display-fields {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) var(--ash-spacing-size280) minmax(
-			0,
-			56%
-		);
+	grid-template-columns:
+		minmax(0, 1fr) var(--ash-sessions-control-height)
+		minmax(0, 56%);
 	align-items: center;
 	gap: var(--ash-spacing-size40) var(--ash-spacing-size80);
 }
@@ -89,7 +89,7 @@
 	--ash-cornerRadius-medium: var(--ash-cornerRadius-large);
 	grid-column: 3;
 	width: 100%;
-	min-block-size: var(--ash-spacing-size280);
+	min-block-size: var(--ash-sessions-control-height);
 }
 
 .ash-symphony-display-board:not([hidden]) {

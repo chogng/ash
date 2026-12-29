@@ -5,9 +5,9 @@ import { CommandsRegistry } from '../../../commands/common/commands.js';
 import { CommandService } from '../../../../workbench/services/commands/common/commandService.js';
 import { NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
 import { BrowserStorageService } from '../../../../workbench/services/storage/browser/storageService.js';
-import { MenuId, MenusRegistry, type MenuItemAction } from '../../common/actions.js';
+import { MenuId, MenusRegistry, type MenuItemAction, SubmenuItemAction } from '../../common/actions.js';
 import { MenuService } from '../../common/menuService.js';
-import { HiddenItemStrategy, MenuWorkbenchToolBar, WorkbenchToolBar } from '../../browser/toolbar.js';
+import { HiddenItemStrategy, MenuWorkbenchToolBar, ToolBarMenu, WorkbenchToolBar } from '../../browser/toolbar.js';
 import { createTestMenuToolbarServices } from './testMenuToolbarServices.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { ContextKeyExpr } from '../../../contextkey/common/contextkey.js';
@@ -17,6 +17,7 @@ import { JSDOM } from 'jsdom';
 import { h } from '../../../../base/browser/dom.js';
 import { Event } from '../../../../base/common/event.js';
 import { Action, ActionRunner, Separator } from '../../../../base/common/actions.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { INotificationService } from '../../../notification/common/notification.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { DropdownWithPrimaryActionViewItem } from '../../browser/dropdownWithPrimaryActionViewItem.js';
@@ -214,6 +215,27 @@ test('toolbar submenu items retain toolbar button semantics', async () => {
 	item.dispose();
 	dom.window.close();
 	Reflect.deleteProperty(globalThis, 'window');
+});
+
+test('Agent Window separates quiet split actions while preserving menu buttons and filled actions', () => {
+	const dom = new JSDOM('<body class="ash-sessions-window"></body>');
+	try {
+		const menu = new ToolBarMenu('media', 'Media', [testAction('image')], Lxicon.image);
+		const shapes = { ...testAction('rectangle'), icon: Lxicon.square, dropdown: { label: 'Shapes', actions: [testAction('ellipse')] } };
+		const filled = { ...shapes, id: 'create', presentation: 'primary' as const };
+		const declared = new SubmenuItemAction({ title: 'Tools', submenu: MenuId.for('test.agent.tools'), isSplitButton: true }, [testAction('select'), testAction('hand')]);
+		using toolbar = new WorkbenchToolBar(dom.window.document.body, { showContextMenu() { } }, { iconOnly: true });
+		toolbar.setActions([menu, shapes, declared, filled]);
+		const [media, shape, tools, create] = [...toolbar.element.children];
+		assert.equal(media.querySelectorAll('button').length, 1);
+		for (const split of [shape, tools]) {
+			assert.ok(split.classList.contains('separated'));
+			assert.equal(split.querySelectorAll('button').length, 2);
+			assert.ok(split.querySelector('.ash-split-action-dropdown .ash-icon-chevron-down-micro'));
+		}
+		assert.ok(create.classList.contains('primary'));
+		assert.ok(!create.classList.contains('separated'));
+	} finally { dom.window.close(); }
 });
 
 test('split toolbar representations propagate replaced runners and context to both triggers', async () => {

@@ -1,9 +1,10 @@
+import './canvasShapePicker.css';
 import { addDisposableListener, stopEvent } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 
-type ShapeItem = Pick<IAction, 'id' | 'label' | 'tooltip' | 'enabled' | 'checked'>;
+type ShapeItem = Pick<IAction, 'id' | 'label' | 'tooltip' | 'enabled' | 'checked' | 'icon'>;
 
 interface CanvasShapePickerOptions<T extends ShapeItem> {
 	readonly items: readonly T[];
@@ -18,13 +19,15 @@ interface CanvasShapePickerOptions<T extends ShapeItem> {
 export function renderCanvasShapePicker<T extends ShapeItem>(container: HTMLElement, options: CanvasShapePickerOptions<T>) {
 	const store = new DisposableStore();
 	const { items, columns } = options;
+	container.classList.add('ash-canvas-shape-picker');
+	container.style.gridTemplateColumns = `repeat(${columns}, var(--ash-toolbar-actionSize))`;
 	const buttons = items.map(item => {
 		const button = store.add(new Button(container, {
-			label: '', iconOnly: true, ariaLabel: item.label, checked: item.checked, enabled: item.enabled,
+			label: '', icon: item.icon, iconOnly: true, ariaLabel: item.label, checked: item.checked, enabled: item.enabled,
 			hoverGroupId: 'canvas.shapes', onClick: () => options.onPick(item),
 		}));
 		button.setTitle(item.tooltip || item.label, item.id);
-		button.element.append(options.createIcon(container.ownerDocument, item));
+		if (!item.icon) button.element.append(options.createIcon(container.ownerDocument, item));
 		button.element.tabIndex = -1;
 		return button.element;
 	});

@@ -22,9 +22,12 @@ export function frameOnCanvas(frame: InteractionFrame, viewport: CanvasEditorCon
 }
 
 /** Keep the controls upright and within reach when the top or right edge is offscreen. */
-export function positionFrameControls(element: HTMLElement, bounds: CanvasBounds, minRight: number): void {
-	element.style.left = `clamp(${minRight}px, ${bounds.x + bounds.width}px, 100% - 4px)`;
-	element.style.top = `max(4px, ${bounds.y - 34}px)`;
+export function positionFrameControls(element: HTMLElement, bounds: CanvasBounds): void {
+	const right = Math.max(4, bounds.x + bounds.width);
+	// Translate by the actual control width, including borders and all playback actions.
+	element.style.left = `min(${right}px, 100% - 4px)`;
+	element.style.transform = `translateX(max(-100%, ${4 - right}px))`;
+	element.style.top = `max(4px, ${bounds.y}px - var(--ash-toolbar-actionSize) - 6px)`;
 }
 
 export class ArtboardPlayButtons extends Disposable {
@@ -66,7 +69,7 @@ export class ArtboardPlayButtons extends Disposable {
 				button.label = label;
 				button.setTitle(label);
 			}
-			positionFrameControls(button.element, bounds, 32);
+			positionFrameControls(button.element, bounds);
 		}
 		for (const id of this.buttons.keys()) {
 			if (!visible.has(id)) this.buttons.deleteAndDispose(id);

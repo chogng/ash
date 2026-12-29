@@ -27,7 +27,27 @@ By default each item keeps its measured width. Set `kind` to `last` or `all` to 
 
 Use `getActionAnchor(id)` for a picker launched from a toolbar. The overflow action factory also receives a callback that resolves the current More Actions button when invoked. A plain `SubmenuAction` opens a dropdown without a custom view.
 
+A toolbar can mix [menu buttons and split buttons](../button/button.design.md#menu-buttons-and-split-buttons). Each occupies one action bar item, even when it has two focus targets.
+
+Use [`DropdownMenuActionViewItem`](../dropdown/dropdownMenuActionViewItem.ts) for a menu button. Set `indicator: 'visible'` to show the chevron beside an icon.
+
+Use [`DropdownWithPrimaryActionViewItem`](../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.ts) for a split button with an explicit default, or register a submenu with `isSplitButton` to run its first command. Quiet split buttons in the Agent Window use two rounded hover surfaces by default. Filled buttons keep their shared edge. In horizontal toolbars, `openMenuOnVerticalArrows` also lets Up and Down open the menu from the primary button.
+
 Use the [inline actions pattern](../../../../../../.agents/skills/design-system/patterns/inline-actions.design.md) for controls attached to a row. The row reserves space for the group and the toolbar owns the buttons' treatment.
+
+## Sizing
+
+Standard toolbars and action bars inherit `--ash-toolbar-actionSize` from the window. The [Agent Window](../../../../sessions/browser/media/style.css) sets it to 28px for Chat and Code, including floating, canvas and selection tools. Apply the same token to custom controls and any space reserved for them. Labels and visible chevrons can widen a target. A registered icon action can occupy an icon slot without an `.icon-only` class on its button.
+
+Scope compact sizing to the row or rail that needs it. Fixed rows use `--ash-sessions-compact-action-size` (24px). Flexible inline actions use `--ash-sessions-inline-action-size`, which grows to 44px for coarse pointers. Keep unrelated toolbars outside that scope. Verify inheritance by changing the window size token and checking the rendered targets in both directions.
+
+## Floating toolbars
+
+[`FloatingToolbar`](../../../../platform/actions/browser/floatingToolbar.ts) owns the surface and measures the available width. It always composes one [`MenuWorkbenchToolBar`](../../../../platform/actions/browser/toolbar.ts). The host positions the surface and supplies a `MenuId` for its commands. Give selection tools their own menu location so insertion commands stay in the document toolbar.
+
+Host CSS controls placement and visibility. Keep button dimensions, spacing, hover and selection feedback in the shared controls. For a color preview, use `ColorPicker` with `swatchOnly: true`. Check the rendered toolbar in its host with [`expectFloatingToolbarLayout`](../../../../../../test/automation/floatingToolbar.ts).
+
+Use `FloatingToolbar.setActions` for actions tied to the current selection or editor instance. It calls `setAdditionalActions` so registered commands and local actions share keyboard navigation and one overflow menu. A local refresh preserves registered commands.
 
 ## Accessibility
 

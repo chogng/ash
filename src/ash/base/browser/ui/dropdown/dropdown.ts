@@ -21,15 +21,28 @@ export interface IActionProvider {
 }
 
 export interface DropdownIndicatorOptions {
-	/** Use the compact chevron and its smaller glyph size without shrinking the trigger. */
+	/** Request a compact chevron in the standalone IDE. Agent Window sizes it by role. */
 	readonly compactIndicator?: boolean;
 }
 
+interface DropdownIndicatorPresentation extends DropdownIndicatorOptions {
+	/** The indicator accompanies an icon or occupies a small action inside another control. */
+	readonly embedded?: boolean;
+	readonly indicator?: Icon;
+}
+
+export function getDropdownIndicatorIcon(document: Document, { compactIndicator, indicator, embedded }: DropdownIndicatorPresentation): Icon {
+	return indicator ?? getWindowIcon(document,
+		compactIndicator ? Lxicon.chevronDownCompact : Lxicon.chevronDown,
+		embedded ? Lxicon.chevronDownMicro : Lxicon.chevronDownCompact);
+}
+
 /** Custom triggers can render the same indicator without taking on popup behavior. */
-export function appendDropdownIndicator(container: HTMLElement, { compactIndicator, indicator }: Pick<DropdownOptions, 'compactIndicator' | 'indicator'>): HTMLSpanElement {
-	const drawing = indicator ?? (compactIndicator ? Lxicon.chevronDownCompact : getWindowIcon(container.ownerDocument, Lxicon.chevronDown, Lxicon.chevronDownCompact));
+export function appendDropdownIndicator(container: HTMLElement, options: DropdownIndicatorPresentation): HTMLSpanElement {
+	const drawing = getDropdownIndicatorIcon(container.ownerDocument, options);
 	const icon = appendIcon(drawing, container);
-	if (compactIndicator || drawing === Lxicon.chevronDownCompact) icon.classList.add('ash-dropdown-indicator-compact');
+	if (drawing === Lxicon.chevronDownMicro) icon.classList.add('ash-dropdown-indicator-micro');
+	else if (options.compactIndicator || drawing === Lxicon.chevronDownCompact) icon.classList.add('ash-dropdown-indicator-compact');
 	return icon;
 }
 

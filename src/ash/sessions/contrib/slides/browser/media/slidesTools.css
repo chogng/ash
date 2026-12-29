@@ -1,34 +1,6 @@
-.ash-artifacts-workspace[data-artifact-mode="slides"]
-	.ash-sessions-design-stage
-	> .ash-floating-toolbar:not(.ash-slide-selection-toolbar) {
-	--ash-actionBar-gap: var(--ash-spacing-size40);
-
-	.ash-slides-ask {
-		border-color: transparent;
-		padding-inline: var(--ash-spacing-size80);
-
-		&:not(:hover, :active) {
-			background: color-mix(in srgb, currentColor 6%, transparent);
-		}
-	}
-}
-
-.ash-slide-shapes {
-	display: grid;
-	grid-template-columns: repeat(4, 28px);
-	padding: var(--ash-spacing-size60);
-	gap: var(--ash-spacing-size40);
-
-	.ash-button.ash-button-standard {
-		width: 28px;
-		height: 28px;
-		padding: 0;
-	}
-
-	.ash-button.checked {
-		color: var(--ash-menu-check-foreground, currentColor);
-		background: color-mix(in srgb, currentColor 12%, transparent);
-	}
+.ash-slide-shapes .ash-button.checked {
+	color: var(--ash-menu-check-foreground, currentColor);
+	background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .ash-slide-shape-icon {
@@ -36,7 +8,7 @@
 	height: 20px;
 	fill: none;
 	stroke: currentColor;
-	stroke-width: 1.3;
+	stroke-width: 1.25;
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }

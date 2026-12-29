@@ -3,6 +3,7 @@ import { ISessionInboxDecisionsService } from '../../../../workbench/contrib/ses
 import { SessionInboxDecisionsService } from '../../../../workbench/contrib/sessions/browser/sessionInboxDecisionsService.js';
 import { inboxVisible } from '../../../browser/parts/sidebarFooter.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -27,6 +28,7 @@ registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: SHOW_INBOX_NOTIFICATIONS_COMMAND_ID,
+			icon: Lxicon.inbox,
 			title: localize2({ bundle: 'ash.sessions', key: 'sessions.inbox.show' }, 'Show Inbox'),
 			shortTitle: localize2({ bundle: 'ash.sessions', key: 'sessions.inbox.title' }, 'Inbox'),
 			f1: true,

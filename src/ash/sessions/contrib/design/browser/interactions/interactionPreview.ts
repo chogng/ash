@@ -136,7 +136,7 @@ export class InteractionPreview extends Disposable {
 			this.scene.style.width = `${box.width}px`;
 			this.scene.style.height = `${box.height}px`;
 			this.scene.style.transform = `rotate(${box.rotation}deg)`;
-			positionFrameControls(this.controls, canvasBounds([box]), 92);
+			positionFrameControls(this.controls, canvasBounds([box]));
 		} else {
 			this.scene.removeAttribute('style');
 			this.controls.removeAttribute('style');

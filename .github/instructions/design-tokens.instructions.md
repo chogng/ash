@@ -122,10 +122,10 @@ Both windows share the 16px base token. [Agent Window](../../src/ash/sessions/br
 | --- | --- | --- | --- |
 | `--ash-lxiconFontSize-large` | 18px | 20px | Primary navigation, such as Back and Forward |
 | `--ash-lxiconFontSize` | 16px | 16px | Submenu arrows and list item expanders |
-| `--ash-lxiconFontSize-compact` | 12px | 12px | Sidebar group headings, dropdown indicators on buttons and breadcrumb separators |
-| `--ash-lxiconFontSize-micro` | 8px | 8px | Small indicators inside chat citations and spreadsheet dropdown chips |
+| `--ash-lxiconFontSize-compact` | 12px | 12px | Sidebar group headings, dropdowns on labeled buttons and select fields, and breadcrumb separators |
+| `--ash-lxiconFontSize-micro` | 8px | 8px | Small dropdown indicators beside toolbar icons, on the menu side of split actions, and inside inputs, tabs, chat citations and spreadsheet chips |
 
-Size the glyph independently of the [control's hit target](../../.agents/skills/agent-window-design/SKILL.md#icons-and-targets). See [chevron artwork](../../.agents/skills/svg-icon-font/references/agent-window.md#chevron-artwork) to choose the matching Lxicon name.
+In Agent Window toolbars, `micro` chevrons inherit the button foreground on both [menu buttons and split buttons](../../src/ash/base/browser/ui/button/button.design.md#menu-buttons-and-split-buttons). In Slides, View uses `compact` beside its text label. Keep the indicator slot and [control's hit target](../../.agents/skills/agent-window-design/SKILL.md#icons-and-targets) stable when sizing the glyph. Choose the matching [chevron artwork](../../.agents/skills/svg-icon-font/references/agent-window.md#chevron-artwork).
 
 ## Stroke — border width
 

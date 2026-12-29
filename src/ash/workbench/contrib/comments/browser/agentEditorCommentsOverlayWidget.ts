@@ -16,6 +16,7 @@ import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { MenuId } from '../../../../platform/actions/common/actions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { CommentThreadEditorWidget } from './commentThreadEditorWidget.js';
@@ -82,8 +83,8 @@ class AgentEditorCommentsOverlayWidget extends Disposable implements IOverlayWid
 		super();
 		const document = editor.getContainerDomNode().ownerDocument;
 		const toolbar = this._register(instantiation.createInstance(FloatingToolbar, editor.getContainerDomNode(), {
+			menuId: MenuId.AgentEditorCommentsToolbar,
 			ariaLabel: localize('agentEditorComments.label', 'Agent comments'),
-			compact: true,
 			responsiveBehavior: {
 				getAvailableWidth: () => {
 					const layout = editor.getLayoutInfo();

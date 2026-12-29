@@ -1,3 +1,4 @@
+import { expectFloatingToolbarLayout } from '../../automation/floatingToolbar.js';
 import { expectInlineInput } from '../../automation/inlineEdit.js';
 import { excelFixture, xlsFixture, xlsmFixture } from '../../../src/ash/sessions/contrib/sheets/test/browser/excelFixture.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
@@ -228,6 +229,7 @@ test('Library assets collect a selected excerpt and a loaded chat image', async 
 	]));
 	await page.getByText('Along the coast', { exact: true }).evaluate(node => node.ownerDocument.getSelection()!.selectAllChildren(node));
 	const actions = page.getByRole('toolbar', { name: 'Selected text actions' });
+	await expectFloatingToolbarLayout(actions);
 	await actions.getByRole('button', { name: 'Save to library' }).click();
 	await page.evaluate(() => window.ashChatTranscriptIntegration.showMedia(false));
 	const row = page.locator('[data-item-id="image"]');
@@ -1082,6 +1084,9 @@ test('Docs selection toolbar preserves the selection across a shared dropdown an
 	const selection = docs.getByRole('toolbar', { name: 'Selection formatting', exact: true });
 	const styles = selection.getByRole('button', { name: 'Text style', exact: true });
 	await expect(styles).toBeVisible();
+	await expect(styles.locator('.ash-dropdown-menu-indicator > .ash-icon')).toHaveCSS('font-size', '8px');
+	await expect(selection.locator('.ash-split-action')).toHaveCount(0);
+	await expectFloatingToolbarLayout(selection);
 	const selected = () => page.evaluate(() => window.getSelection()?.toString());
 	const text = await selected();
 	expect(text).toBeTruthy();
@@ -1092,7 +1097,8 @@ test('Docs selection toolbar preserves the selection across a shared dropdown an
 	expect(await selected()).toBe(text);
 });
 
-test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@artifact-examples' }, async ({ page }) => {
+test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.setViewportSize({ width: 1512, height: 870 });
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.docs').click();
 	const toolbar = page.locator('.ash-docs-workspace:visible > .ash-floating-toolbar');
@@ -1101,6 +1107,20 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await expect(toolbar.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0);
 	await expect(comments).toBeVisible();
 	await expect(more).toHaveCount(1);
+	const checklist = toolbar.getByRole('button', { name: 'Checklist', exact: true });
+	const ask = toolbar.getByRole('button', { name: 'Ask Ash', exact: true });
+	await expect(ask.locator('[data-ash-icon-id="chat"]')).toBeVisible();
+	await expect(ask).toHaveText('Ask Ash');
+	await expect(toolbar.getByRole('button')).toHaveCount(7);
+	for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+		await checklist.hover();
+		await toolbar.screenshot({ path: testInfo.outputPath(`docs-toolbar-${theme}.png`) });
+		await expectFloatingToolbarLayout(toolbar);
+	}
+	await checklist.focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(toolbar.getByRole('button', { name: 'Insert dropdown', exact: true })).toBeFocused();
 	await page.setViewportSize({ width: 600, height: 700 });
 	await expect(toolbar.getByRole('button', { name: 'Ask Ash', exact: true })).toHaveCount(0);
 	await expect(toolbar.getByRole('button', { name: /^More/u })).toHaveCount(1);
@@ -2283,8 +2303,8 @@ test('Sheet address and formula fields stay borderless before, during and after 
 		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 		await expectInlineInput(address);
 		await expect(names).toHaveCSS('background-color', transparent);
-		await expect(names.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-down-compact');
-		await expect(names.locator('.ash-icon')).toHaveCSS('font-size', '12px');
+		await expect(names.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-down-micro');
+		await expect(names.locator('.ash-icon')).toHaveCSS('font-size', '8px');
 		const target = (await names.boundingBox())!;
 		expect(target.width).toBeGreaterThanOrEqual(24);
 		await address.hover();
@@ -3793,6 +3813,9 @@ test('Sheet alignment keeps one hit area for both icons when toolbar styles load
 	const arrow = (await align.locator('.ash-dropdown-menu-indicator').boundingBox())!;
 	expect([button.width, button.height]).toEqual([42, 28]);
 	expect([icon.width, icon.height, arrow.width, arrow.height]).toEqual([20, 20, 12, 12]);
+	const chevron = align.locator('.ash-dropdown-menu-indicator > .ash-icon');
+	await expect(chevron).toHaveAttribute('data-ash-icon-id', 'chevron-down-micro');
+	expect(await chevron.boundingBox()).toMatchObject({ x: arrow.x + 2, y: arrow.y + 2, width: 8, height: 8 });
 	expect(arrow.x - icon.x - icon.width).toBe(2);
 	expect(icon.x - button.x).toBe(button.x + button.width - arrow.x - arrow.width);
 	for (const target of [icon, arrow]) {
@@ -4093,8 +4116,8 @@ test('Sheets footer separates the add and tab menu triggers and keeps keyboard n
 		const primary = (await main.boundingBox())!;
 		const menu = (await arrow.boundingBox())!;
 		expect([primary.height, menu.width, menu.height, menu.x - primary.x - primary.width]).toEqual([28, 16, 28, 2]);
-		await expect(arrow.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-down-compact');
-		await expect(arrow.locator('.ash-icon')).toHaveCSS('font-size', '12px');
+		await expect(arrow.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'chevron-down-micro');
+		await expect(arrow.locator('.ash-icon')).toHaveCSS('font-size', '8px');
 		await arrow.hover();
 		await expect(arrow).not.toHaveCSS('background-color', transparent);
 		const radius = await arrow.evaluate(button => getComputedStyle(button.parentElement!).borderRadius);
@@ -6122,7 +6145,10 @@ test('Whiteboard opens the shape picker from More Actions and returns focus on E
 	await more.click();
 	await page.getByRole('menuitemradio', { name: 'Shape tools', exact: true }).click();
 	const picker = page.getByRole('toolbar', { name: 'Shape tools', exact: true });
-	await expect(picker.getByRole('button', { name: 'Rectangle', exact: true })).toBeFocused();
+	const rectangle = picker.getByRole('button', { name: 'Rectangle', exact: true });
+	await expect(rectangle).toBeFocused();
+	await expect(rectangle).toHaveCSS('width', '28px');
+	await expect(rectangle).toHaveCSS('height', '28px');
 	await page.keyboard.press('Escape');
 	await expect(picker).toBeHidden();
 	await expect(more).toBeFocused();
@@ -7107,7 +7133,8 @@ design('Sessions artifact toolbar stays centered at the bottom and clears the mo
 		await expect(page.locator('#app')).toHaveAttribute('data-color-theme', theme);
 		await expect(toolbar).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-menu-background'));
 		await expect(toolbar).toHaveCSS('border-radius', '12px');
-		await expect(toolbar.getByRole('button', { name: 'Design', exact: true })).toHaveCSS('width', '32px');
+		await expect(toolbar.getByRole('button', { name: 'Design', exact: true })).toBeVisible();
+		await expectFloatingToolbarLayout(toolbar);
 		if (theme.includes('high-contrast')) await expect(toolbar).toHaveCSS('box-shadow', 'none');
 	}
 	for (const width of [1600, 600]) {
@@ -7127,6 +7154,7 @@ design('Sessions artifact toolbar stays centered at the bottom and clears the mo
 	await page.getByRole('menuitemradio', { name: 'Motion', exact: true }).click();
 	const timeline = canvas.locator('.ash-design-motion-widget');
 	await expect(timeline).toBeVisible();
+	await expectFloatingToolbarLayout(toolbar);
 	const motion = (await timeline.boundingBox())!;
 	const tools = (await toolbar.boundingBox())!;
 	expect(motion.y + motion.height + 16).toBeLessThanOrEqual(tools.y + 1);
@@ -7134,6 +7162,7 @@ design('Sessions artifact toolbar stays centered at the bottom and clears the mo
 	await more.click();
 	await page.getByRole('menuitemradio', { name: 'Code', exact: true }).click();
 	await expect(canvas.locator('.ash-design-code-widget')).toBeVisible();
+	await expectFloatingToolbarLayout(toolbar);
 	await more.click();
 	await page.getByRole('menuitemradio', { name: 'Design', exact: true }).click();
 	await expect(timeline).toBeHidden();
@@ -7246,7 +7275,8 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 	const viewport = canvas.locator('.ash-canvas-viewport');
 	const viewportBounds = (await viewport.boundingBox())!;
 	const toolsBounds = (await tools.boundingBox())!;
-	expect(toolsBounds.height).toBeLessThanOrEqual(48);
+	expect(toolsBounds.height).toBe(38);
+	await expectFloatingToolbarLayout(tools);
 	expect(Math.abs(toolsBounds.x + toolsBounds.width / 2 - viewportBounds.x - viewportBounds.width / 2)).toBeLessThan(1);
 	expect(viewportBounds.y + viewportBounds.height - toolsBounds.y - toolsBounds.height).toBeCloseTo(16, 0);
 	const rows = await tools.getByRole('button').evaluateAll(buttons => [...new Set(buttons.map(button => Math.round(button.getBoundingClientRect().top)))]);
@@ -7257,8 +7287,6 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 	for (const name of ['Draw', 'Design', 'Motion', 'Code']) {
 		const button = tools.getByRole('button', { name, exact: true });
 		await expect(button.locator('.ash-icon')).toHaveCount(1);
-		await expect(button).toHaveCSS('width', '32px');
-		await expect(button).toHaveCSS('height', '32px');
 		await expect(button.locator('.ash-icon-label-container')).toBeHidden();
 	}
 	await tools.getByRole('button', { name: 'Select (V)', exact: true }).focus();

@@ -122,6 +122,8 @@ export class MenuId {
 	static readonly MultiDiffEditorFileToolbar = new MenuId('MultiDiffEditorFileToolbar');
 	static readonly DiffEditorHunkToolbar = new MenuId('DiffEditorHunkToolbar');
 	static readonly DiffEditorSelectionToolbar = new MenuId('DiffEditorSelectionToolbar');
+	static readonly AgentEditorCommentsToolbar = new MenuId('AgentEditorCommentsToolbar');
+	static readonly ChatEditingReviewToolbar = new MenuId('ChatEditingReviewToolbar');
 	static readonly ChatTitle = new MenuId('ChatTitle');
 	static readonly ChatContext = new MenuId('ChatContext');
 	static readonly ChatResponseSelection = new MenuId('ChatResponseSelection');

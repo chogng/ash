@@ -7,4 +7,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	/* Keep the same button geometry when the glyph inside the slot is smaller. */
+	min-width: var(--ash-lxiconFontSize-compact);
+	min-height: var(--ash-lxiconFontSize-compact);
 }

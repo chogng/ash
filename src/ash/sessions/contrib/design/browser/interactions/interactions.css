@@ -23,7 +23,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	min-width: 0;
-	min-height: 28px;
+	min-height: var(--ash-sessions-control-height);
 	padding: var(--ash-spacing-size40);
 	color: var(--ash-input-foreground);
 	background: var(--ash-input-background);
@@ -68,7 +68,7 @@
 .ash-artboard-play-buttons > .ash-button,
 .ash-interaction-preview.on-canvas > .ash-interaction-preview-controls {
 	position: absolute;
-	transform: translateX(-100%);
+	width: max-content;
 	color: var(--ash-foreground);
 	background: var(--ash-menu-background);
 	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
@@ -77,8 +77,9 @@
 }
 .ash-artboard-play-buttons > .ash-button,
 .ash-interaction-preview.on-canvas .ash-button {
-	width: 28px;
-	height: 28px;
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
+	min-height: var(--ash-toolbar-actionSize);
 	padding: 0;
 	pointer-events: auto;
 }

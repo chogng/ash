@@ -5,6 +5,23 @@ import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 
 suite('Canvas editor toolbar reuses shared action views', () => {
 	const browser = useBrowserTests();
+	test('floating buttons follow the Agent Window toolbar size when it changes', async () => {
+		const { page } = browser;
+		await page.goto('/artifactEditorToolbar.html');
+		const host = page.locator('main.ash-sessions-window');
+		const select = host.getByRole('button', { name: 'Select (V)', exact: true });
+		const dropdown = host.getByRole('button', { name: 'Selection tools', exact: true });
+		await expect(select).toBeVisible();
+		for (const override of ['30px', '']) {
+			await host.evaluate((node, value) => node.style.setProperty('--ash-toolbar-actionSize', value), override);
+			const size = override || '28px';
+			await expect(select).toHaveCSS('width', size);
+			await expect(select).toHaveCSS('height', size);
+			await expect(dropdown).toHaveCSS('height', size);
+			await expect(dropdown.locator('.ash-icon-chevron-down-micro')).toHaveCSS('font-size', '8px');
+		}
+	});
+
 	for (const theme of ['light', 'dark', 'hcDark', 'hcLight']) {
 		test(`document toolbar follows the window surface in ${theme}`, async () => {
 			const { page } = browser;
@@ -39,7 +56,9 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 				const secondary = arrow.getBoundingClientRect();
 				return { width: primary.width, height: primary.height, arrowWidth: secondary.width, arrowHeight: secondary.height, gap: secondary.left - primary.right, labelDisplay: getComputedStyle(main.querySelector('.ash-icon-label-container')!).display };
 			});
-			assert.deepEqual(geometry, { width: 32, height: 32, arrowWidth: 20, arrowHeight: 32, gap: 0, labelDisplay: 'none' });
+			assert.deepEqual(geometry, { width: 28, height: 28, arrowWidth: 16, arrowHeight: 28, gap: 2, labelDisplay: 'none' });
+			await expect(dropdown.locator('.ash-icon-chevron-down-micro')).toHaveCSS('font-size', '8px');
+			await expect(tools.locator('.ash-split-action.separated')).toHaveCount(2);
 			await expect(page.locator('.ash-floating-toolbar .ash-icon-label-container:visible')).toHaveCount(0);
 			await expect(select).toHaveAttribute('aria-pressed', 'true');
 			await select.focus();
@@ -49,7 +68,7 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 			await expect(dropdown).toHaveAttribute('aria-expanded', 'true');
 			const current = page.getByRole('menuitemradio', { name: 'Select (V)', exact: true, checked: true });
 			await expect(current.locator('.ash-menu-leading-slot [data-ash-icon-id="cursor-2"]')).toBeVisible();
-			await expect(current.locator('.ash-menu-trailing-check > [data-ash-icon-id="check"]')).toBeVisible();
+			await expect(current.locator('.ash-menu-trailing-check > [data-ash-icon-id="check-large"]')).toBeVisible();
 			await expect(page.getByRole('menuitemradio', { name: 'Move canvas (H)', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect(dropdown).toBeFocused();

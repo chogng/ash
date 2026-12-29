@@ -5,16 +5,13 @@ import type { IToolBarResponsiveBehaviorOptions } from '../../../base/browser/ui
 import type { IAction } from '../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../contextkey/browser/contextKeyService.js';
-import { IContextMenuService } from '../../contextview/browser/contextView.js';
 import { IInstantiationService } from '../../instantiation/common/instantiation.js';
 import { type MenuId, MenuItemAction, SubmenuItemAction } from '../common/actions.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from './toolbar.js';
+import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from './toolbar.js';
 
 export interface IFloatingToolbarOptions extends Omit<IMenuWorkbenchToolBarOptions, 'orientation' | 'responsiveBehavior'> {
 	readonly ariaLabel: string;
-	/** Omit for instance actions without a registered menu. */
-	readonly menuId?: MenuId;
-	readonly compact?: boolean;
+	readonly menuId: MenuId;
 	/** Space reserved on each side of the host's content box. */
 	readonly horizontalInset?: number;
 	readonly responsiveBehavior?: Omit<IToolBarResponsiveBehaviorOptions, 'enabled' | 'observedElement'>;
@@ -23,27 +20,27 @@ export interface IFloatingToolbarOptions extends Omit<IMenuWorkbenchToolBarOptio
 /** A horizontal toolbar sized to a viewport. Its owner mounts and positions the element. */
 export class FloatingToolbar extends Disposable {
 	readonly element: HTMLElement;
-	readonly actions: WorkbenchToolBar;
+	readonly actions: MenuWorkbenchToolBar;
 
 	constructor(
 		host: HTMLElement,
 		options: IFloatingToolbarOptions,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IContextMenuService contextMenus: IContextMenuService,
 	) {
 		super();
-		const { menuId, compact, horizontalInset = 0, responsiveBehavior, ...toolbarOptions } = options;
+		const { menuId, horizontalInset = 0, responsiveBehavior, ...toolbarOptions } = options;
 		const group = h(host.ownerDocument, 'div', { className: 'ash-floating-toolbar-group' });
 		this.element = h(host.ownerDocument, 'div', { className: 'ash-floating-toolbar' }, group);
-		this.element.classList.toggle('compact', !!compact);
 		this._register(toDisposable(() => this.element.remove()));
 
-		const controls: IMenuWorkbenchToolBarOptions = {
+		this.actions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, group, menuId, {
+			menuOptions: { shouldForwardArgs: true },
 			iconOnly: true,
 			compactIndicator: true,
 			highlightToggledItems: true,
 			...toolbarOptions,
+			contextKeyService: options.contextKeyService ?? contextKeys,
 			responsiveBehavior: {
 				enabled: true,
 				observedElement: host,
@@ -57,26 +54,12 @@ export class FloatingToolbar extends Disposable {
 				},
 				overflowsLast: responsiveBehavior?.overflowsLast ?? (action => !(action instanceof MenuItemAction || action instanceof SubmenuItemAction)),
 			},
-		};
-		if (menuId) {
-			this.actions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, group, menuId, {
-				menuOptions: { shouldForwardArgs: true },
-				...controls,
-				contextKeyService: options.contextKeyService ?? contextKeys,
-			}));
-		} else {
-			this.actions = this._register(new WorkbenchToolBar(group, options.contextMenuProvider ?? contextMenus, controls));
-			this.actions.context = options.actionContext;
-		}
+		} satisfies IMenuWorkbenchToolBarOptions));
 	}
 
-	/** Replace instance actions while retaining contributions from the optional menu. */
+	/** Replace instance actions while retaining the menu's contributions. */
 	setActions(primary: readonly IAction[], secondary: readonly IAction[] = [], trailing: readonly IAction[] = []): void {
-		if (this.actions instanceof MenuWorkbenchToolBar) {
-			this.actions.setAdditionalActions(primary, secondary, trailing);
-		} else {
-			this.actions.setActions(primary, secondary, trailing);
-		}
+		this.actions.setAdditionalActions(primary, secondary, trailing);
 	}
 
 	/** Reserve space for a control that stays visible when actions overflow. */

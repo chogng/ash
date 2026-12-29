@@ -1,12 +1,12 @@
 import { defaultButtonStyles } from '../../theme/browser/defaultStyles.js';
 import '../../../base/browser/ui/dropdown/dropdown.css';
-import { addDisposableListener, h, ModifierKeyEmitter, stopEvent } from '../../../base/browser/dom.js';
+import { addDisposableListener, ModifierKeyEmitter, stopEvent } from '../../../base/browser/dom.js';
 import { observeElementSize } from '../../../base/browser/observer.js';
 import { setAriaAttribute } from '../../../base/browser/ui/aria/aria.js';
 import { ActionViewItem, ButtonActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import type { DropdownIndicatorOptions } from '../../../base/browser/ui/dropdown/dropdown.js';
-import { DropdownMenuActionViewItem } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { createSplitActionParts, DropdownMenuActionViewItem } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { Separator, SubmenuAction, type IAction, type IActionRunner } from '../../../base/common/actions.js';
 import { Event } from '../../../base/common/event.js';
 import { isLinux, isWindows } from '../../../base/common/platform.js';
@@ -269,7 +269,7 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 			? new MenuEntryActionViewItem(defaultAction, options)
 			: new ButtonActionViewItem(defaultAction, { buttonStyles: defaultButtonStyles, ...options }));
 		const split = action.item.isSplitButton;
-		this.dropdownItem = this._register(new SubmenuEntryActionViewItem(action, contextMenuProvider, { ...options, compactIndicator: true },
+		this.dropdownItem = this._register(new SubmenuEntryActionViewItem(action, contextMenuProvider, { ...options, iconOnly: true, compactIndicator: true },
 			typeof split === 'object' && split.excludePrimaryActionFromDropdown
 				? () => action.actions.slice(action.actions.indexOf(defaultAction) + 1).filter((item, index) => index > 0 || !(item instanceof Separator))
 				: undefined));
@@ -281,18 +281,14 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 	}
 
 	public override render(container: HTMLElement): void {
-		container.classList.add('ash-dropdown-with-default-action-view-item', 'ash-split-action');
+		const { primaryContainer, dropdownContainer } = createSplitActionParts(container, this.defaultAction, this.options);
+		container.classList.add('ash-dropdown-with-default-action-view-item');
 		const split = this.action instanceof SubmenuItemAction ? this.action.item.isSplitButton : undefined;
 		container.classList.toggle('highlight-checked', typeof split === 'object' && split.highlightChecked === true);
-		container.classList.toggle('primary', this.options.buttonPresentation === 'primary');
 		const updateChecked = (): void => { container.classList.toggle('checked', this.defaultAction.checked === true); };
 		updateChecked();
 		if (this.defaultAction.onDidChange) this._register(this.defaultAction.onDidChange(updateChecked));
-		const primaryContainer = h(container.ownerDocument, 'div');
-		primaryContainer.className = 'ash-split-action-primary';
-		primaryContainer.classList.toggle('icon', this.defaultAction.icon !== undefined);
-		const dropdownContainer = this.dropdownContainer = h(container.ownerDocument, 'div');
-		dropdownContainer.className = 'ash-split-action-dropdown';
+		this.dropdownContainer = dropdownContainer;
 		container.append(primaryContainer, dropdownContainer);
 		this.defaultItem.render(primaryContainer);
 		this.dropdownItem.render(dropdownContainer);

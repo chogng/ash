@@ -102,17 +102,23 @@
 		)
 		time {
 		visibility: hidden;
-		min-inline-size: var(--ash-spacing-size240);
+		min-inline-size: calc(
+			var(--ash-toolbar-actionSize) - var(--ash-spacing-size40)
+		);
 	}
 
 	@media (hover: none), (pointer: coarse) {
 		&:has(.ash-toolbar:not([hidden])) time {
-			margin-inline-end: var(--ash-spacing-size320);
+			margin-inline-end: calc(
+				var(--ash-toolbar-actionSize) + var(--ash-spacing-size40)
+			);
 		}
 	}
 
 	&:has(.ash-toolbar:not([hidden])):has(time[hidden]) {
-		padding-inline-end: var(--ash-spacing-size400);
+		padding-inline-end: calc(
+			var(--ash-toolbar-actionSize) + var(--ash-spacing-size120)
+		);
 	}
 }
 

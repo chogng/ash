@@ -29,6 +29,11 @@ export let mainWindow = globalThis.window as BrowserWindow;
 
 registerMainWindowIfAvailable();
 
+/** Detached controls use the same presentation as the window that owns them. */
+export function isAgentWindow(document: Document): boolean {
+	return document.querySelector('.ash-sessions-window') !== null;
+}
+
 export const onDidRegisterWindow: Event<IRegisteredWindow> =
 	onDidRegisterEmitter.event;
 export const onWillUnregisterWindow: Event<IRegisteredWindow> =

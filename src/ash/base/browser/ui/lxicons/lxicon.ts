@@ -6,6 +6,7 @@ import { getLxiconDefinition } from '../../../common/lxiconsUtil.js';
 import { setAriaAttribute } from '../aria/aria.js';
 import { h } from '../../dom.js';
 import { PixelRatio } from '../../pixelRatio.js';
+import { isAgentWindow } from '../../window.js';
 
 const iconResolversByDocument = new WeakMap<Document, (icon: Icon) => IconDefinition | undefined>();
 const mountedIcons = new WeakSet<HTMLSpanElement>();
@@ -52,7 +53,7 @@ export function setIconResolver(document: Document, resolver: (icon: Icon) => Ic
 }
 
 function windowIconSize(document: Document): 16 | 20 {
-	return document.querySelector('.ash-sessions-window') ? 20 : 16;
+	return isAgentWindow(document) ? 20 : 16;
 }
 
 /** Shared controls choose an explicit drawing for each window. */
