@@ -1889,7 +1889,7 @@
     "sessions.notification.inputSetting": "会话输入通知",
     "sessions.notification.inputDescription": "当会话需要你的输入或批准时显示系统通知。",
     "sessions.notification.responseSetting": "会话响应通知",
-    "sessions.notification.responseDescription": "当会话完成或失败时显示系统通知。",
+    "sessions.notification.responseDescription": "当结果就绪、会话完成或失败时显示系统通知。",
     "sessions.notification.invalidMode": "请选择有效的会话通知模式。",
     "sessions.notification.off": "关闭",
     "sessions.notification.unfocused": "窗口失焦时",

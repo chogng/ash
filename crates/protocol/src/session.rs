@@ -23,6 +23,7 @@ pub use status::SessionStatus;
 pub use summary::SessionManagerActivity;
 pub use summary::SessionManagerInfo;
 pub use summary::SessionManagerStatus;
+pub use summary::SessionReadyResult;
 pub use thread_origin::{SideChatPresentation, ThreadOrigin};
 
 /// A read-only view of Threads grouped by their shared `session_id`.

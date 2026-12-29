@@ -5128,35 +5128,38 @@ async fn long_thread_model_step_benchmark() {
 
         let executor =
             TurnExecutor::without_tools(threads.clone(), Arc::new(ScriptedModel::new([])));
-        let read_full_snapshot =
-            || {
-                let snapshot = ash_async_utils::block_on(threads.read_thread(&thread_id)).unwrap();
-                let tool_results = tool_activation_results(
-                    snapshot
-                        .items
-                        .iter()
-                        .filter(|item| item.turn_id() == &turn_id),
+        let read_full_snapshot = || {
+            let snapshot = ash_async_utils::block_on(threads.read_thread(&thread_id)).unwrap();
+            let tool_results = tool_activation_results(
+                snapshot
+                    .items
+                    .iter()
+                    .filter(|item| item.turn_id() == &turn_id),
+            )
+            .unwrap();
+            let turn = snapshot
+                .turns
+                .iter()
+                .find(|turn| turn.turn_id == turn_id)
+                .unwrap();
+            let catalog = executor
+                .context_tool_catalog(
+                    &tool_results,
+                    Some(turn),
+                    snapshot.is_primary_turn(turn)
+                        && turn.reasoning_effort == Some(ash_protocol::ReasoningEffort::Persistent),
+                    turn.tool_mode,
+                    turn.instructions.as_ref(),
                 )
                 .unwrap();
-                let turn = snapshot
-                    .turns
-                    .iter()
-                    .find(|turn| turn.turn_id == turn_id)
-                    .unwrap();
-                let catalog = executor
-                    .context_tool_catalog(
-                        &tool_results,
-                        Some(turn),
-                        turn.tool_mode,
-                        turn.instructions.as_ref(),
-                    )
-                    .unwrap();
-                let read_paths = read_paths_for_turn(&snapshot, &turn_id);
-                // The active Turn already has a Tool Call, so it has no first-invocation query.
-                assert!(snapshot.items.iter().any(|item| item.turn_id() == &turn_id
-                    && matches!(item, ThreadItem::ToolCall { .. })));
-                (catalog, read_paths, None)
-            };
+            let read_paths = read_paths_for_turn(&snapshot, &turn_id);
+            // The active Turn already has a Tool Call, so it has no first-invocation query.
+            assert!(
+                snapshot.items.iter().any(|item| item.turn_id() == &turn_id
+                    && matches!(item, ThreadItem::ToolCall { .. }))
+            );
+            (catalog, read_paths, None)
+        };
         let read_step = || {
             let step =
                 ash_async_utils::block_on(threads.read_model_step(&thread_id, &turn_id)).unwrap();
@@ -5164,6 +5167,9 @@ async fn long_thread_model_step_benchmark() {
                 .context_tool_catalog(
                     &step.tool_results,
                     Some(&step.turn),
+                    step.primary
+                        && step.turn.reasoning_effort
+                            == Some(ash_protocol::ReasoningEffort::Persistent),
                     step.turn.tool_mode,
                     step.turn.instructions.as_ref(),
                 )

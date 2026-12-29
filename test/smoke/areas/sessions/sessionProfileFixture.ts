@@ -44,7 +44,7 @@ export async function enableFixtureModel(workbench: Workbench, model: { provider
 
 // Each scenario shares its product's real profile daemon. This extra connection
 // seeds durable facts through the public API and is released before fixture cleanup.
-export async function connectProfile(application: PlaywrightApplication, web: WebLaunchResult | undefined, workspaceRoot: string, source: Page, options: { readonly directoryGrantsHost?: boolean; readonly profileRoot?: string; } = {}): Promise<{ client: AppServerProtocolClient; close(): Promise<void>; }> {
+export async function connectProfile(application: PlaywrightApplication, web: WebLaunchResult | undefined, workspaceRoot: string, source: Page, options: { readonly directoryGrantsHost?: boolean; readonly profileRoot?: string; } = {}): Promise<{ client: AppServerProtocolClient; launcher?: ReturnType<typeof createAppServerDaemonLauncher>['launcher']; close(): Promise<void>; }> {
 	if (web && options.profileRoot) throw new Error('A browser fixture cannot override its authenticated profile');
 	if (web && !options.directoryGrantsHost) {
 		// Browser authentication and socket upgrades require the exact Origin. Keep
@@ -151,6 +151,6 @@ export async function connectProfile(application: PlaywrightApplication, web: We
 			},
 		}, { capabilities: options.directoryGrantsHost ? { directoryGrantsHost: { version: 1 } } : {} });
 		await client.connect();
-		return { client, close };
+		return { client, launcher, close };
 	} catch (error) { await close(); throw error; }
 }

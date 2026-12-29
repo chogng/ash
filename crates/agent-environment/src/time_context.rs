@@ -22,6 +22,15 @@ pub struct TimeSnapshot {
 }
 
 impl TimeSnapshot {
+    /// Uses the same UTC layout as the clock tool, independently of the user's zone.
+    pub fn format_utc(unix_ms: u64) -> Result<String, AgentEnvironmentError> {
+        let instant = i64::try_from(unix_ms)
+            .ok()
+            .and_then(DateTime::<Utc>::from_timestamp_millis)
+            .ok_or_else(|| invalid("UTC timestamp is out of range"))?;
+        Ok(instant.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+    }
+
     /// Resolves the calendar offset once when sampling; the facts can then be persisted.
     pub fn capture(
         sampled_at_unix_ms: ash_protocol::UnixMillis,

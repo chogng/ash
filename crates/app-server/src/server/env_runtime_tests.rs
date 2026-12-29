@@ -2796,6 +2796,7 @@ async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permiss
         server.switch_local_dir_root(dir.path.clone()).await,
         Ok(dir.root().canonical_path().to_path_buf())
     );
+    let policy = server.turn_executor_snapshot().policy_revision();
     let tools = &server.local_environment_host.as_ref().unwrap().tools;
     assert!(
         !tools
@@ -2861,6 +2862,9 @@ async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permiss
             .iter()
             .any(|definition| definition.name.as_str() == "browser_open")
     );
+    // A detached window changes tool availability, while the permission policy
+    // governing an interrupted Turn must remain stable across a managed restart.
+    assert_eq!(server.turn_executor_snapshot().policy_revision(), policy);
     server.close_connection(second_connection).await;
     assert!(
         !tools
@@ -2868,6 +2872,7 @@ async fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permiss
             .iter()
             .any(|definition| definition.name.as_str() == "browser_open")
     );
+    assert_eq!(server.turn_executor_snapshot().policy_revision(), policy);
     server.close_connection(connection).await;
     assert!(
         !tools

@@ -34,7 +34,6 @@ use core_api::CoreError;
 use super::ToolGeneration;
 use super::ToolRoute;
 use super::ToolRouter;
-use super::discovery_tool_definitions;
 
 type ToolTurn = (ThreadId, TurnId);
 
@@ -402,7 +401,10 @@ impl ToolService for ReloadableToolService {
     }
 
     fn conditional_tool_definitions(&self) -> Vec<ProtocolToolDefinition> {
-        discovery_tool_definitions()
+        self.runtime
+            .current_generation()
+            .tools
+            .conditional_tool_definitions()
     }
 
     fn agent_tool_catalog(&self) -> AgentToolCatalog {

@@ -17,6 +17,12 @@ fn frozen_model_messages_restore_all_assets_and_reject_changed_text() {
         instructions: base.as_text(),
         digest: crate::ContentDigest::sha256(base.body().as_bytes()),
         messages: Some(ModelInstructionMessages {
+            persistent_turn_budget: Some(PersistentTurnBudget {
+                instructions: asset("BUDGET"),
+                deadline_template: asset("Due {{ deadline }}"),
+                budget_seconds: 3600,
+                refresh_interval_seconds: Some(1800),
+            }),
             tools: [(crate::ToolName::new("spawn_agent").unwrap(), asset("TOOL"))].into(),
             task_commands: [(crate::TaskExecution::Plan, asset("PLAN"))].into(),
             compact: Some(asset("COMPACT")),
@@ -36,6 +42,7 @@ fn frozen_model_messages_restore_all_assets_and_reject_changed_text() {
         .unwrap()
         .as_object_mut()
         .unwrap();
+    messages.remove("persistentTurnBudget");
     messages.remove("compact");
     messages.remove("review");
     let restored_legacy: TurnInstructions = serde_json::from_value(legacy.clone()).unwrap();
@@ -44,6 +51,8 @@ fn frozen_model_messages_restore_all_assets_and_reject_changed_text() {
     for path in [
         "/modelGuidance/messages/tools/spawn_agent/body",
         "/modelGuidance/messages/taskCommands/plan/body",
+        "/modelGuidance/messages/persistentTurnBudget/instructions/body",
+        "/modelGuidance/messages/persistentTurnBudget/deadlineTemplate/body",
         "/modelGuidance/messages/compact/body",
         "/modelGuidance/messages/review/body",
         "/modelGuidance/messages/root/body",

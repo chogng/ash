@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 pub(crate) const NAME: &str = "request_user_input";
 pub(crate) const ASYNC_NAME: &str = "request_user_input_async";
+pub(crate) const MESSAGE_NAME: &str = "send_message_to_user_async";
 const CHOICE: &str = "ash.choice";
 
 pub(super) struct UserInputTool(pub(super) ActionPolicyRevision);
@@ -141,10 +142,31 @@ fn answer(question: &UserInputQuestion, outcome: ToolUserInputOutcome) -> Result
     }
 }
 
+fn message_text(arguments: &Value) -> Result<&str, CoreError> {
+    arguments
+        .as_object()
+        .filter(|args| args.len() == 1)
+        .and_then(|args| args.get("message"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| {
+            CoreError::InvalidInput("Provide a nonempty message and no other arguments".into())
+        })
+}
+
 async fn ask(
     call: &ToolCall,
     interactions: &dyn ToolInteractionService,
 ) -> Result<ToolExecutionOutput, CoreError> {
+    if call.name.as_str() == MESSAGE_NAME {
+        interactions
+            .send_message_to_user_async(message_text(&call.arguments)?.to_owned())
+            .await?;
+        return Ok(ToolExecutionOutput::Success(
+            json!({"accepted": true}).to_string(),
+        ));
+    }
     let question = Choice::parse(&call.arguments)?;
     let request = RequestUserInput {
         questions: vec![question],
@@ -224,6 +246,17 @@ impl ToolService for UserInputTool {
             parameters: parameters.clone(),
             strict: true,
         })
+        .chain([ToolDefinition {
+            name: ToolName::new(MESSAGE_NAME).expect("static tool name is valid"),
+            description: crate::tool_descriptions::SEND_MESSAGE_TO_USER_ASYNC.into(),
+            parameters: json!({
+                "type": "object",
+                "properties": { "message": { "type": "string", "minLength": 1 } },
+                "required": ["message"],
+                "additionalProperties": false
+            }),
+            strict: true,
+        }])
         .collect()
     }
 
@@ -233,13 +266,22 @@ impl ToolService for UserInputTool {
         _: &'a ash_core::ToolExecutionFacts,
     ) -> ToolServiceFuture<'a, ActionReviewRequest> {
         Box::pin(async move {
-            if !matches!(call.name.as_str(), NAME | ASYNC_NAME) {
-                return Err(CoreError::Policy(format!(
-                    "tool is not available: {}",
-                    call.name
-                )));
-            }
-            Choice::parse(&call.arguments)?;
+            let description = match call.name.as_str() {
+                NAME | ASYNC_NAME => {
+                    Choice::parse(&call.arguments)?;
+                    "ask the user to choose an option"
+                }
+                MESSAGE_NAME => {
+                    message_text(&call.arguments)?;
+                    "show an update in the current conversation"
+                }
+                _ => {
+                    return Err(CoreError::Policy(format!(
+                        "tool is not available: {}",
+                        call.name
+                    )));
+                }
+            };
             let canonical =
                 serde_json::to_vec(&json!({"tool":call.name,"arguments":call.arguments}))
                     .map_err(|error| CoreError::Policy(error.to_string()))?;
@@ -247,12 +289,12 @@ impl ToolService for UserInputTool {
                 ResolvedAction::new(
                     ActionDigest::from_canonical_bytes(canonical),
                     ActionKind::SystemOperation,
-                    "ask the user to choose an option",
+                    description,
                     CapabilitySet::new([]),
                 ),
                 ActionProvenance::new(ActionSource::BuiltInTool, call.name.as_str()),
                 SandboxCompatibility::NotApplicable {
-                    reason: "Only asks the current user for a choice in this turn".into(),
+                    reason: "Only communicates with the current user in this turn".into(),
                 },
                 self.0.clone(),
             ))

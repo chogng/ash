@@ -51,6 +51,7 @@ import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { RestoreAgentSessionActionId } from '../agentSessions/agentSessionsActions.js';
 import { ChatReadOnlyBanner, type ChatReadOnlyNotice } from './chatReadOnlyBanner.js';
 import { SessionBackgroundShellsControl } from '../sessionBackgroundShellsControl.js';
+import { ChatPersistentProgress } from './chatPersistentProgress.js';
 import { ChatWindowBlurListener } from './chatWindowBlurListener.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { AgentsVoiceWidget } from '../../../agentsVoice/browser/agentsVoiceWidget.js';
@@ -186,6 +187,11 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private recapView: { sessionId: SessionId; threadId: ThreadId; focused: boolean; } | undefined;
 	private recapPresencePending = Promise.resolve();
 	private workingProgress: IChatWorkingProgress | undefined;
+	private readonly persistentProgress = this._register(new MutableDisposable<ChatPersistentProgress>());
+
+	private get transcriptProgress(): IChatWorkingProgress | undefined {
+		return this.persistentProgress.value ? undefined : this.workingProgress;
+	}
 
 	constructor(
 		container: HTMLElement,
@@ -526,7 +532,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			previous.element.replaceWith(widget.element);
 			this.listWidget = widget;
 			widget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element, this.input.queueHost);
-			widget.restoreViewState(state, this.presentationItems(), this.workingProgress);
+			widget.restoreViewState(state, this.presentationItems(), this.transcriptProgress);
 		}));
 		this._register(this.model.onDidChangeComposer(() => {
 			this.input.invalidatePendingInput();
@@ -636,6 +642,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		if (!visible && voiceClient?.hasRequest) void this.runVoice(() => voiceClient.disconnect());
 		this.syncRecapPresence(visible);
 		this.input.setVisible(visible && !this.readOnlyBanner.visible);
+		this.persistentProgress.value?.render(this.model.inputState.persistent, visible ? this.workingProgress : undefined);
 		if (visible) {
 			this.listWidget.setVisible(true);
 			if (!wasVisible) this.updateConversationState();
@@ -648,7 +655,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	public restoreViewState(state: IChatWidgetViewState): void {
-		this.listWidget.restoreViewState({ ...state, visible: this.visible, focus: undefined }, this.presentationItems(), this.workingProgress);
+		this.listWidget.restoreViewState({ ...state, visible: this.visible, focus: undefined }, this.presentationItems(), this.transcriptProgress);
 	}
 
 	public focus(item?: IChatListItem): void {
@@ -861,7 +868,17 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		}
 		const turn = inputState.canInterrupt ? this.model.thread?.turns.at(-1) : undefined;
 		this.workingProgress = working ? chatWorkingProgress(this.workingProgress, this.model.composerGeneration, turn, items, Date.now(), this.model.boundArtifactKind) : undefined;
-		this.listWidget.render(this.presentationItems(items), this.workingProgress);
+		if (inputState.persistent && this.workingProgress) {
+			if (!this.persistentProgress.value) {
+				const control = this.persistentProgress.value = new ChatPersistentProgress(this.element.ownerDocument);
+				this.element.insertBefore(control.element, this.input.element);
+			}
+			this.persistentProgress.value.render(inputState.persistent, this.visible ? this.workingProgress : undefined);
+		} else {
+			this.persistentProgress.value?.element.remove();
+			this.persistentProgress.clear();
+		}
+		this.listWidget.render(this.presentationItems(items), this.transcriptProgress);
 		this.agentPickerHidden?.set(!hasChatAgentPicker(inputState, this.viewOptions?.agentPicker ?? 'visible'));
 		this.input.render({
 			...inputState,

@@ -20,7 +20,7 @@ for (const setting of [
 	{
 		key: ChatConfiguration.NotifyWindowOnResponseReceived,
 		title: () => localize({ bundle: 'ash.sessions', key: 'sessions.notification.responseSetting' }, 'Session response notifications'),
-		description: () => localize({ bundle: 'ash.sessions', key: 'sessions.notification.responseDescription' }, 'Show a system notification when a session completes or fails.'),
+		description: () => localize({ bundle: 'ash.sessions', key: 'sessions.notification.responseDescription' }, 'Show a system notification when a result is ready or a session completes or fails.'),
 	},
 ]) {
 	registry.registerConfiguration<ChatNotificationMode>({

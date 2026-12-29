@@ -225,6 +225,7 @@ impl TurnExecutor {
         &self,
         results: &[ToolActivationResult<'_>],
         turn: Option<&crate::TurnSnapshot>,
+        persistent: bool,
         mode: ash_protocol::ToolMode,
         instructions: Option<&ash_protocol::TurnInstructions>,
     ) -> Result<crate::ModelToolCatalogSnapshot, CoreError> {
@@ -252,11 +253,16 @@ impl TurnExecutor {
         } else {
             catalog
         };
-        let catalog = if turn.is_none_or(|turn| turn.advisor.is_none()) {
+        let advisor = turn.is_some_and(|turn| turn.advisor.is_some());
+        let catalog = if !advisor || !persistent {
             let names = catalog
                 .definitions()
                 .iter()
-                .filter(|tool| tool.name.as_str() != "advisor")
+                .filter(|tool| match tool.name.as_str() {
+                    "advisor" => advisor,
+                    "update_up_next" | "curr_time" | "send_message_to_user_async" => persistent,
+                    _ => true,
+                })
                 .map(|tool| tool.name.clone())
                 .collect::<Vec<_>>();
             catalog.restrict_to_names(&names)
@@ -1015,10 +1021,26 @@ impl TurnExecutor {
                 .await
                 .map_err(ExecutionFailure::model)?;
             let turn = &step.turn;
+            let frozen_model = turn.model.clone();
+            let model = frozen_model
+                .as_ref()
+                .map_or(ModelSelection::ConfiguredDefault, ModelSelection::Session);
+            // Resolve once, before selecting tools. Defaults and unsupported presets can
+            // change the effective effort without changing the user's saved preference.
+            let reasoning = self
+                .model
+                .reasoning_config(model, turn.reasoning_effort)
+                .await
+                .map_err(ExecutionFailure::service)?;
+            let persistent = step.primary
+                && reasoning.as_ref().is_some_and(|config| {
+                    config.effort == ash_protocol::ReasoningEffort::Persistent
+                });
             let tool_catalog = self
                 .context_tool_catalog(
                     &step.tool_results,
                     Some(turn),
+                    persistent,
                     turn.tool_mode,
                     turn.instructions.as_ref(),
                 )
@@ -1036,11 +1058,6 @@ impl TurnExecutor {
                 tool_catalog.without_web_search_function()
             };
             let tools = tool_catalog.shared_definitions();
-            let frozen_model = turn.model.clone();
-            let model = match frozen_model.as_ref() {
-                Some(model) => ModelSelection::Session(model),
-                None => ModelSelection::ConfiguredDefault,
-            };
             let configured_budget = self
                 .model
                 .context_budget(model)
@@ -1132,6 +1149,18 @@ impl TurnExecutor {
                     .sample_time_context()
                     .map_err(ExecutionFailure::model)?,
             );
+            if persistent {
+                additional_instructions.push(persistent_instruction(&tools));
+                additional_instructions.extend(
+                    self.persistent_budget_instruction(
+                        thread_id,
+                        turn,
+                        harness_context.time_context(),
+                        true,
+                    )
+                    .map_err(ExecutionFailure::model)?,
+                );
+            }
             let invocation = match self
                 .threads
                 .prepare_model_invocation(
@@ -1186,11 +1215,7 @@ impl TurnExecutor {
                 request.parallel_tool_calls = profile.parallel_tool_calls;
             }
             let model = invocation.model().as_service_selection();
-            request.reasoning = self
-                .model
-                .reasoning_config(model, turn.reasoning_effort)
-                .await
-                .map_err(ExecutionFailure::service)?;
+            request.reasoning = reasoning;
             let billing_scope = self
                 .model
                 .billing_scope(model)
@@ -1973,6 +1998,89 @@ impl TurnExecutionBackend for TurnExecutor {
         // The durable input is already visible to the next local model/tool safe point.
         Ok(())
     }
+}
+
+impl TurnExecutor {
+    /// Assemble one current deadline in each fresh request. No reminders accumulate in history.
+    pub(super) fn persistent_budget_instruction(
+        &self,
+        thread_id: &ash_protocol::ThreadId,
+        turn: &crate::TurnSnapshot,
+        time: Option<&ash_protocol::TimeContext>,
+        advance: bool,
+    ) -> Result<Option<InstructionFragment>, CoreError> {
+        let budget = turn
+            .instructions
+            .as_ref()
+            .and_then(|instructions| instructions.model_guidance())
+            .and_then(|selection| selection.messages())
+            .and_then(|messages| messages.persistent_turn_budget.as_ref());
+        let (Some(budget), Some(start)) = (budget, turn.started_at_unix_ms) else {
+            return Ok(None);
+        };
+        let now = match time {
+            Some(time) => time.sampled_at_unix_ms.get(),
+            None => current_unix_ms()?,
+        };
+        let anchor = self.threads.persistent_budget_start(
+            thread_id,
+            &turn.turn_id,
+            start,
+            now,
+            budget.refresh_interval_seconds,
+            advance,
+        );
+        let deadline = anchor
+            .checked_add(u64::from(budget.budget_seconds) * 1000)
+            .ok_or_else(|| CoreError::Context("Persistent deadline overflow".into()))?;
+        let utc = ash_agent_environment::TimeSnapshot::format_utc(deadline)
+            .map_err(|error| CoreError::Context(error.to_string()))?;
+        let text = format!(
+            "{}\n\n{}",
+            budget.instructions.body,
+            budget
+                .deadline_template
+                .body
+                .replace("{{ deadline }}", &utc)
+        );
+        Ok(Some(InstructionFragment::new(
+            InstructionSource::new(
+                "models-manager",
+                "persistent-turn-budget",
+                ash_protocol::ContentDigest::sha256(text.as_bytes()).to_string(),
+            ),
+            InstructionPlacement::Product,
+            InstructionRetention::Required,
+            text,
+        )))
+    }
+}
+
+pub(super) fn persistent_instruction(
+    tools: &[ash_protocol::ToolDefinition],
+) -> InstructionFragment {
+    let mut text = String::from(
+        "Persistent mode is active. Keep working on the authorized task through verification. Follow up on outstanding results that directly affect the task. Respect the user's timing and stop conditions. Do not invent new work or expand permissions. Finish with a final answer when the goal is met, cancelled, or progress requires the user's decision. A final answer ends this turn.",
+    );
+    let available = |name: &str| tools.iter().any(|tool| tool.name.as_str() == name);
+    if available("send_message_to_user_async") {
+        text.push_str(" Use send_message_to_user_async for an important finding or an answer the user needs while work continues. Do not repeat an update without a meaningful change.");
+    }
+    if available("curr_time") {
+        text.push_str(" Use curr_time to check UTC when an absolute deadline matters. Never use clock reads for polling.");
+    }
+    if available("sleep") {
+        text.push_str(" When waiting for an external change, prefer a completion signal. Otherwise use sleep between checks, choosing a useful interval and backing off if progress is slow. After waking, handle new input first, then recheck the actual condition. Avoid duplicate updates. Share a usable result in the conversation before waiting if only monitoring remains.");
+        if available("update_up_next") {
+            text.push_str(" Before each sleep, call update_up_next with the next check. Include result_ready and history_summary once when only monitoring remains. Correct rejected arguments before sleeping.");
+        }
+    }
+    InstructionFragment::new(
+        InstructionSource::new("core", "persistent-mode", "v2"),
+        InstructionPlacement::Product,
+        InstructionRetention::Required,
+        text,
+    )
 }
 
 fn decide_model_response(

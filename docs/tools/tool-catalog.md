@@ -1,6 +1,6 @@
 # 当前工具表
 
-Ash 有 **141 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
+Ash 有 **144 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
 
 总数按 [App Server 导出](../../crates/app-server/src/server/tool_catalog_export.rs)的精确工具名去重，包含条件启用的工具和 Core 注入的入口。各节标注当前 ToolSet，同一集合可以出现在多节。未独立分组的入口仍须满足各自的装配条件。实际可见性还取决于平台、窗口、配置、授权和本轮范围，排查单个实例见[运行时目录](tools.md#174-查看工具目录与范围诊断)。
 
@@ -189,11 +189,14 @@ Ash 有 **141 个内置工具定义**，按用途分列。点击工具名可查�
 
 当前 ToolSet 为 `agent.control`。[提问工具](../../crates/app-server/src/server/user_input_tool.rs)、[等待工具](../../crates/ext/sleep/src/lib.rs)。
 
-| 工具与参数                                                                    | 用途         | 条件与结果                             |
-| ----------------------------------------------------------------------------- | ------------ | -------------------------------------- |
-| [`request_user_input`](../agent-tools-spec.md#request_user_input)             | 等待用户回答 | 返回选择、文本或取消结果，继续当前轮次 |
-| [`request_user_input_async`](../agent-tools-spec.md#request_user_input_async) | 询问可选偏好 | 立即返回收据，用户稍后通过消息回答     |
-| [`sleep`](../agent-tools-spec.md#sleep)                                       | 暂停当前执行 | 最长 12 小时，取消时结束，重启后不恢复 |
+| 工具与参数                                                                        | 用途                      | 条件与结果                                                                               |
+| --------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
+| [`request_user_input`](../agent-tools-spec.md#request_user_input)                 | 等待用户回答              | 返回选择、文本或取消结果，继续当前轮次                                                   |
+| [`request_user_input_async`](../agent-tools-spec.md#request_user_input_async)     | 询问可选偏好              | 立即返回收据，用户稍后通过消息回答                                                       |
+| [`send_message_to_user_async`](../agent-tools-spec.md#send_message_to_user_async) | Share an important update | Persistent mode only. Continue without waiting for a reply                               |
+| [`curr_time`](../agent-tools-spec.md#curr_time)                                   | Read the UTC clock        | Check an absolute deadline in Persistent mode                                            |
+| [`sleep`](../agent-tools-spec.md#sleep)                                           | Pause the current Turn    | Wait up to 12 hours or until a steer arrives. Cancellation and process exit end the wait |
+| [`update_up_next`](../agent-tools-spec.md#update_up_next)                         | Describe the next check   | Persistent effort only. A successful status is shown during the next wait                |
 
 ## 计划与目标
 

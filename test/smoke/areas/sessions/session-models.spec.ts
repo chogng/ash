@@ -1,8 +1,10 @@
+import { languagePackCatalog } from '../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { expandChatModelList } from './chatModelPicker.js';
 import { connectProfile } from './sessionProfileFixture.js';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -755,6 +757,25 @@ interface DefaultsFixtureRequest {
 	readonly input: readonly unknown[];
 	readonly tools?: readonly { readonly name?: string; }[];
 }
+
+function persistentDeadlines(request: DefaultsFixtureRequest): string[] {
+	return Array.from(JSON.stringify(request).matchAll(/The task deadline is (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC)\./g), match => match[1]);
+}
+
+function waitFixtureOutput(request: DefaultsFixtureRequest) {
+	const input = JSON.stringify(request.input);
+	const call = (name: string, args: unknown) => ({
+		type: 'function_call', id: `item-${name}`, call_id: `call-${name}`, name, arguments: JSON.stringify(args),
+	});
+	if (request.reasoning?.effort !== 'high' && !input.includes('call-curr_time')) return [call('curr_time', {})];
+	if (request.reasoning?.effort !== 'high' && !input.includes('call-update_up_next')) return [
+		call('send_message_to_user_async', { message: 'The report is ready. The remaining checks need more quota.' }),
+		call('update_up_next', { status: 'Check the quota again.', result_ready: true, history_summary: 'Report ready. Waiting for quota recovery.' }),
+	];
+	if (!input.includes('call-sleep')) return [call('sleep', { duration_ms: 120_000 })];
+	return [{ type: 'message', id: 'awake', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Quota checked.' }] }];
+}
+
 const defaultsTest = test.extend<{
 	defaultsEndpoint: { readonly url: string; readonly requests: DefaultsFixtureRequest[]; };
 }>({
@@ -762,7 +783,7 @@ const defaultsTest = test.extend<{
 		const requests: DefaultsFixtureRequest[] = [];
 		const server = createServer(async (request, response) => {
 			if (request.method === 'GET') {
-				response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'gpt-6.1-sol' }, { id: 'gpt-6-astra' }] }));
+				response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'gpt-6.1-sol' }, { id: 'gpt-6-astra' }, { id: 'gpt-6.3-astra' }] }));
 				return;
 			}
 			try {
@@ -773,7 +794,7 @@ const defaultsTest = test.extend<{
 				requests.push(body);
 				const consult = body.model === 'gpt-6.1-sol' && JSON.stringify(body.input).includes('defaults-fixture-consult') && !JSON.stringify(body.input).includes('defaults-advice-call');
 				if (consult && !body.tools?.some(tool => tool.name === 'advisor')) throw new Error('The real Turn did not expose its configured Advisor');
-				const output = consult
+				const output = body.model === 'gpt-6.3-astra' ? waitFixtureOutput(body) : consult
 					? [
 						{
 							type: 'function_call',
@@ -822,16 +843,213 @@ const defaultsTest = test.extend<{
 	},
 });
 
-async function chooseEffortFixtureProject(client: AppServerProtocolClient, page: Page, composer: ReturnType<Page['locator']>, directory: string): Promise<void> {
+// Seed Code projects before window startup so its first catalog read includes the fixture.
+async function createEffortFixtureProject(client: AppServerProtocolClient, directory: string): Promise<string> {
 	const { project } = await client.request(APP_SERVER_METHODS['project/create'], {
-		commandId: randomUUID(), projectId: randomUUID(), name: 'Effort fixture project', description: '',
+		commandId: randomUUID(), projectId: randomUUID(), scope: 'code', name: 'Effort fixture project', description: '',
 		materials: [{ kind: 'folder', name: 'Workspace', path: pathToFileURL(directory).href }],
 	});
+	return project.name;
+}
+
+async function chooseEffortFixtureProject(page: Page, composer: ReturnType<Page['locator']>, name: string): Promise<void> {
 	const projectPicker = composer.locator('.ash-sessions-workspace-picker');
 	await projectPicker.click();
-	await page.getByRole('menu').getByText(project.name, { exact: true }).click();
-	await expect(projectPicker).toHaveText(project.name);
+	await page.getByRole('menu').getByText(name, { exact: true }).click();
+	await expect(projectPicker).toHaveText(name);
 }
+
+// A new process must be able to read the simulated provider key from the isolated profile.
+const restartTest = defaultsTest.extend({ useInMemorySecretStorage: false });
+
+for (const { restart, effort } of [
+	{ restart: true, effort: 'persistent' },
+	{ restart: true, effort: 'high' },
+	{ restart: false, effort: 'persistent' },
+] as const) restartTest(restart
+	? `${effort === 'persistent' ? 'Persistent' : 'High'} effort continues once after a managed restart without resubmitting the message`
+	: 'Persistent effort stays interrupted after an explicit stop and cold start', { tag: '@electron-app-server' }, async ({ application, webAppServer, workbench, testWorkspace, defaultsEndpoint }) => {
+		restartTest.setTimeout(120_000);
+		if (!('windows' in application)) throw new Error('Expected Electron');
+		const connect = () => connectProfile(application, webAppServer, testWorkspace.directory, workbench.page, { directoryGrantsHost: true });
+		const connection = await connect();
+		const { client } = connection;
+		const model = { provider: 'openai', model: 'gpt-6.3-astra' };
+		const text = 'Prepare a report and watch for quota recovery after restart.';
+		const beforeRestart = effort === 'persistent' ? 3 : 1;
+		let identity: { sessionId: string; threadId: string; };
+		try {
+			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'openai', apiKey: 'isolated-effort-fixture-key' });
+			const config = await client.request(APP_SERVER_METHODS['config/read'], {});
+			await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'restart-profile', expectedRevision: config.revision, model });
+			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: 'restart-session', access: 'workspace', title: 'Managed restart', agent: { type: 'default' },
+				executionTarget: { type: 'local', root: testWorkspace.directory },
+			});
+			identity = { sessionId: session.sessionId, threadId: session.threads[0].threadId };
+			await client.request(APP_SERVER_METHODS['queue/enqueue'], {
+				...identity, commandId: 'before-restart', approvalMode: 'manual', model,
+				reasoningEffort: effort, input: [{ type: 'text', text }],
+			});
+			await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], identity)).thread.turns[0]?.startedToolCallIds, { timeout: 25_000 }).toContain('call-sleep');
+			const { launcher } = connection;
+			if (!launcher) throw new Error('Expected a managed daemon launcher');
+			if (restart) {
+				await launcher.restart();
+			} else {
+				await promisify(execFile)(launcher.executable, ['stop'], { env: launcher.environment, timeout: 45_000, windowsHide: true });
+			}
+		} finally {
+			await connection.close();
+		}
+		if (!restart) {
+			// The first connection after an explicit stop cold-starts the daemon.
+			const fresh = await connect();
+			try {
+				const { thread } = await fresh.client.request(APP_SERVER_METHODS['session/thread/read'], identity);
+				expect(thread.turns.map(turn => turn.status)).toEqual(['interrupted']);
+				expect(defaultsEndpoint.requests).toHaveLength(beforeRestart);
+			} finally {
+				await fresh.close();
+			}
+			return;
+		}
+		// No fixture client or user submission should be necessary to trigger the next request.
+		await expect.poll(() => defaultsEndpoint.requests.length, { timeout: 30_000 }).toBe(beforeRestart + 1);
+		const resumed = defaultsEndpoint.requests[beforeRestart];
+		if (effort === 'persistent') {
+			expect(resumed.reasoning).toEqual({ experimental: { persistent: { deadline: '24h' } } });
+			expect(persistentDeadlines(resumed)).toHaveLength(1);
+		} else {
+			expect(resumed.reasoning).toMatchObject({ effort });
+			expect(persistentDeadlines(resumed)).toHaveLength(0);
+			expect(resumed.tools?.map(tool => tool.name)).not.toContain('update_up_next');
+			expect(resumed.tools).not.toContainEqual({ type: 'clock' });
+		}
+		expect(JSON.stringify(resumed)).toContain('The managed server restarted');
+		expect(JSON.stringify(resumed)).toContain('was due at Unix time');
+		const restored = await connect();
+		try {
+			const read = async () => (await restored.client.request(APP_SERVER_METHODS['session/thread/read'], identity)).thread.turns;
+			await expect.poll(async () => (await read()).map(turn => turn.status)).toEqual(['interrupted', 'completed']);
+			const turns = await read();
+			expect(turns.map(turn => turn.reasoningEffort)).toEqual([effort, effort]);
+			expect(turns[1].directory).toEqual(turns[0].directory);
+			expect(turns.flatMap(turn => turn.items.filter(item => item.type === 'userMessage'))).toMatchObject([{ text }]);
+			expect(defaultsEndpoint.requests).toHaveLength(beforeRestart + 1);
+		} finally {
+			await restored.close();
+		}
+	});
+
+for (const locale of ['en', 'zh-CN']) defaultsTest.describe(`Persistent effort in ${locale}`, () => {
+	defaultsTest.use({ electronUserSettings: { 'workbench.locale': locale, 'chat.requestQueuing.defaultAction': 'queue', 'chat.notifyWindowOnResponseReceived': 'always' } });
+
+	defaultsTest('Sleeps and wakes from the composer in the same Turn', { tag: '@electron-app-server' }, async ({ application, target, webAppServer, workbench, testWorkspace, defaultsEndpoint }, testInfo) => {
+		const label = (key: string, english: string) => locale === 'en' ? english : languagePackCatalog.bundles.ash[key];
+		if (!('windows' in application)) throw new Error('Expected Electron');
+		const connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page, { directoryGrantsHost: true });
+		const { client } = connection;
+		// Exercise the renderer, catalog and native IPC while keeping banners off the desktop.
+		const notifications = await application.evaluateHandle(({ Notification }) => {
+			const { show } = Notification.prototype;
+			const supported = Notification.isSupported;
+			const bodies: string[] = [];
+			Notification.isSupported = () => true;
+			Notification.prototype.show = function () { bodies.push(this.body); };
+			return {
+				bodies,
+				restore() {
+					Notification.prototype.show = show;
+					Notification.isSupported = supported;
+				},
+			};
+		});
+		try {
+			const model = { provider: 'openai', model: 'gpt-6.3-astra' };
+			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'openai', apiKey: 'isolated-effort-fixture-key' });
+			const config = await client.request(APP_SERVER_METHODS['config/read'], {});
+			await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'persistent-profile', expectedRevision: config.revision, model });
+			const page = await workbench.openAgentsWindow(target.kind, 'code');
+			const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: 'persistent-session', access: 'workspace', title: 'Persistent quota test', agent: { type: 'default' },
+				executionTarget: { type: 'local', root: testWorkspace.directory },
+			});
+			const { sessionId, threads: [{ threadId }] } = session;
+			await page.locator('.ash-sessions-list-item').filter({ hasText: session.title }).click();
+			await expect(chat).toHaveAttribute('data-thread-id', threadId);
+			await chat.locator('.ash-chat-input-model-action').press('ArrowDown');
+			const picker = page.getByRole('dialog', { name: label('chat.modelPicker.aria', 'Choose a chat model'), exact: true });
+			await expandChatModelList(picker);
+			await picker.getByRole('searchbox').fill(model.model);
+			await picker.getByRole('menuitemradio', { name: 'GPT-6.3-Astra', exact: true }).click();
+			await picker.locator('.ash-chat-slider-persistent').click();
+			await expect(picker.getByRole('slider', { name: label('chat.modelPicker.thinkingEffort', 'Effort') })).toHaveAttribute('aria-valuetext', label('chat.modelPicker.effortPersistent', 'Persistent'));
+			await page.keyboard.press('Escape');
+			const input = chat.locator('.stanza-editor-input');
+			await input.focus();
+			await page.keyboard.insertText('Prepare a report and watch for quota recovery.');
+			await input.press('Enter');
+			const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
+			const pill = chat.locator('.ash-chat-persistent-pill');
+			await expect.poll(async () => (await read()).turns[0]?.startedToolCallIds, { timeout: 25_000 }).toContain('call-sleep');
+			const catalogThread = async () => (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session?.threads.find(thread => thread.threadId === threadId);
+			const { turnId } = (await read()).turns[0];
+			await expect.poll(async () => (await catalogThread())?.manager).toMatchObject({
+				status: 'working', readyResult: { turnId, summary: 'Report ready. Waiting for quota recovery.' },
+			});
+			const readyBanners = () => notifications.evaluate(({ bodies }) => bodies.filter(body => body === 'Report ready. Waiting for quota recovery.'));
+			await expect.poll(readyBanners).toHaveLength(1);
+			await expect(pill).toContainText(label('chat.persistent.sleeping', 'Sleeping'));
+			await expect(chat).toContainText('The report is ready.');
+			await expect(chat.locator('.ash-chat-up-next')).toHaveText('Check the quota again.');
+			await expect(chat.locator('.ash-chat-up-next')).toHaveAttribute('title', 'Report ready. Waiting for quota recovery.');
+			await expect(pill.getByRole('timer')).toHaveText(locale === 'en' ? /\(1m \d+s remaining\)/ : /1\D+\d+/);
+			await expect(chat).toContainText(label('chat.persistent.wake', 'Send a message to wake Ash'));
+			const remaining = await pill.getByRole('timer').innerText();
+			const path = testInfo.outputPath(`persistent-wait-${locale}.png`);
+			const bounds = (await chat.boundingBox())!;
+			const height = Math.min(220, bounds.height);
+			await page.screenshot({ path, clip: { ...bounds, y: bounds.y + bounds.height - height, height } });
+			await testInfo.attach('persistent-wait', { path, contentType: 'image/png' });
+			await expect(pill.getByRole('timer')).not.toHaveText(remaining);
+			// Desktop may request a title using another model.
+			const primary = () => defaultsEndpoint.requests.filter(request => request.model === model.model);
+			expect(primary()).toHaveLength(3);
+			expect(primary()[0].tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['curr_time', 'sleep', 'update_up_next', 'send_message_to_user_async']));
+			// Responses may wrap a text result in content parts for prompt caching.
+			const clock = primary()[1].input.find(item => item && typeof item === 'object' && 'type' in item
+				&& item.type === 'function_call_output' && 'call_id' in item && item.call_id === 'call-curr_time');
+			expect(JSON.stringify(clock)).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC/);
+			const initial = persistentDeadlines(primary()[0]);
+			expect(initial).toHaveLength(1);
+			const start = (await catalogThread())?.activeTurnStartedAtUnixMs;
+			expect(start).toBeDefined();
+			expect(Date.parse(initial[0])).toBe(Math.floor(start! / 1000) * 1000 + 86_400_000);
+			for (const request of primary()) {
+				expect(persistentDeadlines(request)).toEqual(initial);
+				expect(request.reasoning).toEqual({ experimental: { persistent: { deadline: '24h' } } });
+				expect(request.tools).toContainEqual({ type: 'clock' });
+			}
+			await input.focus();
+			await page.keyboard.insertText('Check now.');
+			await input.press('Enter');
+			await expect(chat).toContainText('Quota checked.');
+			await expect(pill).toHaveCount(0);
+			expect((await read()).turns).toMatchObject([{ status: 'completed', reasoningEffort: 'persistent' }]);
+			expect(primary()).toHaveLength(4);
+			expect(persistentDeadlines(primary()[3])).toEqual(initial);
+			await expect.poll(async () => (await catalogThread())?.manager?.readyResult).toBeFalsy();
+			expect(JSON.stringify(primary()[3].input)).toContain('Check now.');
+			expect(await readyBanners()).toHaveLength(1);
+		} finally {
+			await connection.close();
+			await notifications.evaluate(recorder => recorder.restore());
+			await notifications.dispose();
+		}
+	});
+});
 
 defaultsTest('Effective effort reaches direct and queued model requests', { tag: '@electron-app-server' }, async ({ application, target, webAppServer, workbench, testWorkspace, defaultsEndpoint }) => {
 	const connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page, { directoryGrantsHost: true });
@@ -847,9 +1065,10 @@ defaultsTest('Effective effort reaches direct and queued model requests', { tag:
 		expect(catalog.models.find(entry => entry.model.provider === model.provider && entry.model.model === model.model)).toMatchObject({
 			display_name: 'GPT-6.1-Sol', default_reasoning_effort: 'medium', effective_reasoning_effort: 'high',
 		});
+		const projectName = await createEffortFixtureProject(client, testWorkspace.directory);
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const composer = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
-		await chooseEffortFixtureProject(client, page, composer, testWorkspace.directory);
+		await chooseEffortFixtureProject(page, composer, projectName);
 		const modelButton = composer.locator('.ash-chat-input-model-action');
 		await modelButton.press('ArrowDown');
 		const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
@@ -868,15 +1087,16 @@ defaultsTest('Effective effort reaches direct and queued model requests', { tag:
 		const threadId = (await composer.getAttribute('data-thread-id'))!;
 		const sessionId = (await composer.getAttribute('data-session-id'))!;
 		const completed = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread.turns.filter(turn => turn.status === 'completed').length;
+		const requests = () => defaultsEndpoint.requests.filter(request => request.model === model.model);
 		await expect.poll(completed).toBe(1);
-		expect(defaultsEndpoint.requests.at(-1)).toMatchObject({ model: model.model, reasoning: { effort: 'high' } });
+		expect(requests()[0]).toMatchObject({ reasoning: { effort: 'high' } });
 
 		await client.request(APP_SERVER_METHODS['queue/enqueue'], {
 			commandId: 'stale-queued-effort', sessionId, threadId, approvalMode: 'manual',
 			model, reasoningEffort: 'none', input: [{ type: 'text', text: 'Verify fallback from an unsupported queued effort.' }],
 		});
 		await expect.poll(completed).toBe(2);
-		expect(defaultsEndpoint.requests.at(-1)).toMatchObject({ model: model.model, reasoning: { effort: 'high' } });
+		expect(requests()[1]).toMatchObject({ reasoning: { effort: 'high' } });
 	} finally {
 		await connection.close();
 	}
@@ -1009,9 +1229,10 @@ for (const locale of ['en', 'zh-CN']) {
 				await page.getByRole('option').filter({ hasText: advisor.display_name }).first().click();
 				await expect.poll(async () => (await client.request(APP_SERVER_METHODS['config/read'], {})).advisor).toMatchObject({ model: advisor.model, enabled: true });
 				await page.keyboard.press('Escape');
+				const projectName = await createEffortFixtureProject(client, testWorkspace.directory);
 				page = await workbench.reopenAgentsWindow(application, page);
 				await expect(modelButton()).toHaveAccessibleName(`${primary.display_name} ${copy.high}`);
-				await chooseEffortFixtureProject(client, page, composer(), testWorkspace.directory);
+				await chooseEffortFixtureProject(page, composer(), projectName);
 				const input = composer().locator('.stanza-editor-input');
 				await input.focus();
 				await page.keyboard.insertText(`/plan defaults-fixture-consult-${locale}: Check the saved defaults.`);

@@ -90,22 +90,6 @@ impl TurnExecutor {
                 .map(crate::context::resolve_extension_fragment)
                 .collect::<Result<Vec<_>, _>>()?,
         );
-        let instructions = crate::context::turn_instruction_fragments(
-            &request.instructions,
-            request.approval_mode,
-            latest
-                .map(|turn| turn.execution_approach())
-                .unwrap_or_default(),
-            if snapshot
-                .as_ref()
-                .is_some_and(|snapshot| snapshot.parent_thread_id.is_some())
-            {
-                crate::context::AgentInstructionRole::Subagent
-            } else {
-                crate::context::AgentInstructionRole::Root
-            },
-            additional,
-        );
         let tool_results = match (snapshot.as_ref(), latest) {
             (Some(snapshot), Some(turn)) => crate::model_tool_catalog::tool_activation_results(
                 snapshot
@@ -124,9 +108,25 @@ impl TurnExecutor {
                 TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Interrupted
             )
         });
+        let persistent = match snapshot.as_ref().zip(live_turn) {
+            Some((snapshot, turn)) if snapshot.is_primary_turn(turn) => {
+                let model = turn
+                    .model
+                    .as_ref()
+                    .map_or(ModelSelection::ConfiguredDefault, ModelSelection::Session);
+                self.model_source
+                    .reasoning_config(model, turn.reasoning_effort)
+                    .await?
+                    .is_some_and(|config| {
+                        config.effort == ash_protocol::ReasoningEffort::Persistent
+                    })
+            }
+            _ => false,
+        };
         let catalog = self.context_tool_catalog(
             &tool_results,
             live_turn,
+            persistent,
             request.tool_mode,
             Some(&request.instructions),
         )?;
@@ -137,6 +137,32 @@ impl TurnExecutor {
             }
             None => tools,
         };
+        let time = self.threads.sample_time_context()?;
+        if persistent && let Some((snapshot, turn)) = snapshot.as_ref().zip(live_turn) {
+            additional.push(super::executor::persistent_instruction(&tools));
+            additional.extend(self.persistent_budget_instruction(
+                &snapshot.thread_id,
+                turn,
+                time.as_ref(),
+                false,
+            )?);
+        }
+        let instructions = crate::context::turn_instruction_fragments(
+            &request.instructions,
+            request.approval_mode,
+            latest
+                .map(|turn| turn.execution_approach())
+                .unwrap_or_default(),
+            if snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.parent_thread_id.is_some())
+            {
+                crate::context::AgentInstructionRole::Subagent
+            } else {
+                crate::context::AgentInstructionRole::Root
+            },
+            additional,
+        );
         let selection = request
             .model
             .as_ref()
@@ -163,7 +189,7 @@ impl TurnExecutor {
             .environment()
             .map(|environment| environment.render())
             .unwrap_or_default();
-        if let Some(time) = self.threads.sample_time_context()? {
+        if let Some(time) = time {
             if !environment.is_empty() {
                 environment.push('\n');
             }

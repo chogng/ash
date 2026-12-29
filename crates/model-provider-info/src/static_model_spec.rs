@@ -25,6 +25,19 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+/// Model-owned guidance for a renewable reasoning deadline on Persistent root Turns.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PersistentTurnBudget {
+    pub instructions: String,
+    /// UTC timestamp placeholder: {{ deadline }}.
+    pub deadline_template: String,
+    #[schemars(range(min = 1))]
+    pub budget_seconds: u32,
+    /// Missing or zero preserves the initial deadline for the entire Turn.
+    pub refresh_interval_seconds: Option<u32>,
+}
+
 /// Model-owned prompt text, assembled with runtime instructions before provider encoding.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +51,7 @@ pub struct ModelMessages {
     #[serde(default, deserialize_with = "instruction_body")]
     #[schemars(transform = remove_runtime_default)]
     pub instructions_template: String,
+    pub persistent_turn_budget: Option<PersistentTurnBudget>,
     /// Additional writing guidance for context checkpoints.
     pub compact: Option<String>,
     /// Additional analysis guidance for the built-in Code Review role.

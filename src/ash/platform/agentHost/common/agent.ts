@@ -153,6 +153,7 @@ export interface SessionCreateParams {
 export interface AgentSessionActivity {
 	readonly status: 'idle' | 'needsInput' | 'working' | 'readyForReview' | 'completed' | 'failed' | 'stopped';
 	readonly statusChangedAtUnixMs: number;
+	readonly readyResult?: { readonly turnId: string; readonly summary: string; } | null;
 	readonly activity?: { readonly type: 'operation' | 'question' | 'failure'; readonly text: string; } | null;
 	readonly summary?: string | null;
 }
@@ -622,6 +623,7 @@ export interface Turn {
 	readonly turnId: string;
 	readonly status: TurnStatus;
 	readonly execution: TaskExecution;
+	readonly resumedAfterRestart?: boolean;
 	readonly approvalMode: ApprovalMode;
 	readonly model?: ModelRef | null;
 	readonly modelRouting?: 'selected' | 'fallback' | 'reused' | 'upgraded';

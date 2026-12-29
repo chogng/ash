@@ -102,6 +102,7 @@ mod identity;
 pub(crate) mod live_interaction;
 mod loaded_thread;
 mod mailbox;
+mod restart;
 mod restore;
 mod steering;
 mod turn_resources;
@@ -1723,8 +1724,31 @@ impl ThreadController {
     pub async fn start_goal_turn(
         &self,
         thread_id: &ThreadId,
-        mut request: StartGoalTurnRequest,
+        request: StartGoalTurnRequest,
     ) -> Result<Option<StartTurnResult>, CoreError> {
+        self.start_continuation(thread_id, request, None).await
+    }
+
+    async fn start_continuation(
+        &self,
+        thread_id: &ThreadId,
+        mut request: StartGoalTurnRequest,
+        restart: Option<(u64, &crate::TurnSnapshot)>,
+    ) -> Result<Option<StartTurnResult>, CoreError> {
+        let previous = restart.map(|(_, turn)| turn);
+        let skills = previous
+            .map(|turn| turn.activated_skills.clone())
+            .unwrap_or_default();
+        let selections = skills
+            .iter()
+            .filter(|skill| skill.reason == SkillActivationReason::Explicit)
+            .map(|skill| UserInput::Skill {
+                skill: ash_protocol::SkillRef::pinned(
+                    skill.id.clone(),
+                    skill.content_digest.clone(),
+                ),
+            })
+            .collect();
         request
             .context_policy
             .validate()
@@ -1746,24 +1770,33 @@ impl ThreadController {
 
             instructions: Some(request.instructions.clone()),
             model: request.model.clone(),
-            model_routing: None,
+            model_routing: previous.and_then(|turn| turn.model_routing),
             reasoning_effort: request.reasoning_effort,
             advisor: request.advisor.clone(),
-            activated_skills: Vec::new(),
-            host_activated_skills: Some(Vec::new()),
+            activated_skills: skills.clone(),
+            host_activated_skills: Some(
+                skills
+                    .iter()
+                    .filter(|skill| skill.reason == SkillActivationReason::Automatic)
+                    .cloned()
+                    .collect(),
+            ),
             approval_mode: request.approval_mode,
             tool_mode: request.tool_mode,
             tool_profile: request.tool_profile.clone().map(Box::new),
-            input: Vec::new(),
+            input: selections,
         };
         self.mutate_thread(thread_id, async |snapshot| {
-            let Some(goal) = snapshot.goal.as_ref() else {
-                return Ok(None);
+            let eligible = match restart {
+                Some((expected, _)) => snapshot.sequence == expected,
+                None => snapshot.goal.as_ref().is_some_and(|goal| {
+                    goal.status.is_active()
+                        && goal
+                            .token_budget
+                            .is_none_or(|budget| goal.tokens_used < budget)
+                }),
             };
-            if !goal.status.is_active()
-                || goal
-                    .token_budget
-                    .is_some_and(|budget| goal.tokens_used >= budget)
+            if !eligible
                 || snapshot
                     .hook_runs
                     .iter()
@@ -1782,7 +1815,7 @@ impl ThreadController {
                 }
                 let ThreadCommandResult::TurnAccepted { turn_id } = &existing.result else {
                     return Err(CoreError::Journal(
-                        "Goal continuation command has an invalid result".into(),
+                        "Continuation command has an invalid result".into(),
                     ));
                 };
                 return Ok(Some(StartTurnResult {
@@ -1805,11 +1838,11 @@ impl ThreadController {
                             kind: TurnKind::Coding,
 
                             instructions: Some(request.instructions.clone()),
-                            directory: None,
+                            directory: previous.and_then(|turn| turn.directory.clone()),
                             policy_revision: request.policy_revision.clone(),
                             approval_mode: request.approval_mode,
                             tool_mode: request.tool_mode,
-                            activated_skills: Vec::new(),
+                            activated_skills: skills.clone(),
                             model: request.model.clone(),
                             reasoning_effort: request.reasoning_effort,
                             advisor: request.advisor.clone(),
@@ -4147,7 +4180,8 @@ impl ThreadController {
                     crate::TurnStatus::WaitingForApproval
                         | crate::TurnStatus::WaitingForUserInput
                         | crate::TurnStatus::WaitingForCapability
-                ) && !snapshot.has_resumable_tool_continuation(&turn.turn_id))
+                ) && (!snapshot.has_resumable_tool_continuation(&turn.turn_id)
+                    || snapshot.only_pending_sleep(&turn.turn_id)))
             {
                 append_turn_interruption(&mut recovery_events, thread_id, &turn);
             }
@@ -4953,6 +4987,7 @@ fn thread_manager_info(snapshot: &ThreadSnapshot) -> SessionManagerInfo {
             },
             activity: None,
             summary: None,
+            ready_result: None,
         };
     }
     if let Some(turn) = latest_catalog_turn(snapshot, |status| {
@@ -4972,6 +5007,7 @@ fn thread_manager_info(snapshot: &ThreadSnapshot) -> SessionManagerInfo {
                 }
             }),
             summary: None,
+            ready_result: None,
         };
     }
     if let Some(turn) = latest_catalog_turn(snapshot, |status| {
@@ -4985,6 +5021,11 @@ fn thread_manager_info(snapshot: &ThreadSnapshot) -> SessionManagerInfo {
             status_changed_at_unix_ms: turn.status_changed_at_unix_ms,
             activity: working_operation(snapshot, turn),
             summary: None,
+            ready_result: if turn.status == TurnStatus::Running {
+                turn.ready_result.clone()
+            } else {
+                None
+            },
         };
     }
     let Some(turn) = latest_catalog_turn(snapshot, |_| true) else {
@@ -4993,6 +5034,7 @@ fn thread_manager_info(snapshot: &ThreadSnapshot) -> SessionManagerInfo {
             status_changed_at_unix_ms: snapshot.created_at_unix_ms,
             activity: None,
             summary: None,
+            ready_result: None,
         };
     };
     let (status, activity) = match turn.status {
@@ -5013,6 +5055,7 @@ fn thread_manager_info(snapshot: &ThreadSnapshot) -> SessionManagerInfo {
         status_changed_at_unix_ms: turn.status_changed_at_unix_ms,
         activity,
         summary: None,
+        ready_result: None,
     }
 }
 

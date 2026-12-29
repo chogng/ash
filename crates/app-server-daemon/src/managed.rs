@@ -268,6 +268,16 @@ impl ManagedEndpoint {
         self.stopping.load(Ordering::Acquire)
     }
 
+    /// Identifies this generation and the one explicitly replaced by its launcher.
+    pub fn instance_id(&self) -> &str {
+        &self.record.instance_id
+    }
+
+    /// Only a managed restart or a selected binary replacement sets this value.
+    pub fn restart_from(&self) -> Option<String> {
+        std::env::var(crate::process::RESTART_FROM_ENV).ok()
+    }
+
     /// Incomplete handshakes keep the endpoint alive until they finish or reach their deadline.
     pub fn has_pending_connections(&self) -> bool {
         !self.pending.is_empty()

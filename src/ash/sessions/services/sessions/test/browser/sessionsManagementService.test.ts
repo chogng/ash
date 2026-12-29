@@ -1125,6 +1125,14 @@ for (const selected of [true, false]) {
 		assert.deepEqual(updated.management.get(), manager);
 		assert.ok(updated.chats.get().every(chat => chat.management.get()?.status === manager.status));
 		assert.deepEqual({ subscriptions: fake.subscribeCount, changes, active: service.active?.threadId, execution: updated.chats.get()[0]?.executionStatus.get() }, { subscriptions, changes: 1, active: selected ? 'thread-2' : 'thread-1', execution: 'idle' });
+
+		// Only this Thread's result changed. The Session and working timestamp are identical.
+		const readyResult = { turnId: 'turn-1', summary: 'Report ready.' };
+		fake.sessions[1] = { ...fake.sessions[1]!, threads: fake.sessions[1]!.threads.map(thread => ({ ...thread, manager: { ...manager, readyResult } })) };
+		fake.emit({ method: 'session/changed', params: { sessionId: 'session-2', agentTreeChanged: false } });
+		await waitFor(() => changes === 2);
+		assert.deepEqual(service.sessions[1]?.chats.get()[0]?.management.get()?.readyResult, readyResult);
+		assert.equal(fake.subscribeCount, subscriptions);
 	});
 }
 

@@ -32,17 +32,17 @@ Ash 原来的 `ext/clock` 只提供 `sleep`，没有读时间工具。原实现�
 
 ## 谁拥有状态
 
-| 位置                                  | 职责                                           | 不承担的工作                     |
-| ------------------------------------- | ---------------------------------------------- | -------------------------------- |
-| `async-utils` 的可选 `wait` feature   | 异步条件、单调截止时间、取消和通知             | 业务条件、模型调用、持久计划     |
-| `ext/sleep`                           | 模型侧计时等待及结构化结果                     | 读取墙上时间、轮询外部服务       |
-| `core` 的 Thread owner                | 保存输入参照、组装时间上下文、提交后通知订阅者 | 计算时区规则或伪造用户消息       |
-| `agent-environment`                   | 校验并渲染确定的时间快照                       | 读取配置、执行命令、持有生命周期 |
-| App Server `ConfigTimeContext`        | profile 策略、系统采样和时区来源               | 改写历史参照或运行等待循环       |
-| `ext/agent`                           | 冻结目标，判断 All/Any/Quorum，返回结果        | 每隔固定时间唤醒模型             |
-| `tool-executor`                       | 进程生命周期、输出缓冲、完成通知               | 理解日志的自然语言含义           |
-| `shell-command` / App Server 工具装配 | 转发带身份和期限的命令等待                     | 第二份进程状态、绕过执行授权     |
-| `automation`                          | 持久计划、恢复和到期执行                       | 把当前 Future 保存进数据库       |
+| 位置                                  | 职责                                           | 不承担的工作                                   |
+| ------------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
+| `async-utils` 的可选 `wait` feature   | 异步条件、单调截止时间、取消和通知             | 业务条件、模型调用、持久计划                   |
+| `ext/sleep`                           | Timed waits, UTC reads and next-check status   | External service polling or durable scheduling |
+| `core` 的 Thread owner                | 保存输入参照、组装时间上下文、提交后通知订阅者 | 计算时区规则或伪造用户消息                     |
+| `agent-environment`                   | 校验并渲染确定的时间快照                       | 读取配置、执行命令、持有生命周期               |
+| App Server `ConfigTimeContext`        | profile 策略、系统采样和时区来源               | 改写历史参照或运行等待循环                     |
+| `ext/agent`                           | 冻结目标，判断 All/Any/Quorum，返回结果        | 每隔固定时间唤醒模型                           |
+| `tool-executor`                       | 进程生命周期、输出缓冲、完成通知               | 理解日志的自然语言含义                         |
+| `shell-command` / App Server 工具装配 | 转发带身份和期限的命令等待                     | 第二份进程状态、绕过执行授权                   |
+| `automation`                          | 持久计划、恢复和到期执行                       | 把当前 Future 保存进数据库                     |
 
 crate 用于能力与依赖隔离。纯取消的消费者保持 `async-utils` 默认功能，仅需要等待的消费者启用 `wait`，获得已有依赖中的 `async-io` 计时器和 `event-listener` 通知；没有新建另一个调度服务。
 
@@ -88,18 +88,31 @@ App Server capability version 5 与 history schema 18 标识这组行为，客�
 
 ## 当前工具接口
 
-### 计时等待 `sleep`
+### Timed wait and Persistent effort
 
 ```json
 {"duration_ms": 10000}
 ```
 
-- `duration_ms` 必填，整数，范围 `0..=43200000`，最多 12 小时；`0` 立即完成。
-- 不接受其他参数，也不通过 shell 启动计时进程。
-- 完成返回 `{"reason":"elapsed","elapsed_ms":...}`；耗时由单调时钟计算。
-- 取消停止等待，不发布成功完成项。到期发布扩展身份 `sleep` 的结构化等待项；现有 `content.type = sleep` 表示计时结果，其毫秒值上限同步为 12 小时。
-- `ext/clock` 已退场，模型侧纯计时工具保留 `sleep` 名称。Code Mode 的 `wait` 已用于执行单元，不与计时工具混用；各入口共用等待机制，保持各自的任务条件与结果。已有历史项继续作为历史数据读取。
-- 此调用属于当前执行；不会在进程重启后自动延续计时或安排新 Turn。
+- `sleep` accepts only an integer `duration_ms` from 0 to 43,200,000 (12 hours). Zero returns immediately.
+- The runtime races a monotonic timer against cancellation and committed steering input for the current Turn. It subscribes before checking input newer than the call, so a steer racing tool startup also wakes the wait. Queued requests stay queued.
+- Expiry returns `{"reason":"elapsed","elapsed_ms":10000}` and publishes a completed sleep item. New input returns `reason: "input"` with the measured elapsed time. Cancellation stops execution. Neither early exit publishes a completed delay.
+- The primary coding Turn uses its resolved reasoning configuration for both tool selection and the model request. An unsupported preset falls back to the model's effective level. OpenAI Ultra can override a request with a fixed level.
+- In Persistent mode, `curr_time({})` returns a UTC clock reading for absolute deadlines. The profile time-context setting still controls automatic timestamps. `send_message_to_user_async` delivers an important in-chat message without blocking or ending the Turn. The existing question tools handle requested decisions.
+- A model supporting Persistent effort can call `update_up_next` before sleeping. A successful call records a short status in Turn history. Use `status: null` to clear it. When the result is ready and monitoring remains, share it in chat and include `result_ready: true` with a status and a `history_summary` on the first follow-up.
+- The first successful built-in call with a ready result exposes its summary and Turn ID in the running Thread's catalog entry. The desktop uses the response notification preference and the existing click destination. Loading an existing entry or resuming after confirmation does not repeat the notification. The Turn can continue monitoring and still emits its ordinary completion.
+- A primary Persistent Turn can carry a model-specific time budget. The first deadline uses the Turn start. At or after each refresh interval the next model step gets one fresh window from its current clock sample. Context previews never move the window. Sleeping requires no renewal timer. A managed restart creates a new Turn with its own start.
+- The composer reconstructs a running wait from the committed execution start and duration. A local countdown only displays time. The same Turn resumes on expiry or a steer, with no model polling during the delay.
+
+### Managed server restart
+
+The daemon launcher identifies the generation replaced by a restart or binary switch. On orderly shutdown the host saves the identifiers and journal positions of eligible live Turns. The next host consumes that handoff once. Cold starts discard it. Closing a client leaves the host alive while a Turn owns execution resources.
+
+A running local root coding Turn with recorded input can continue regardless of effort. Core interrupts the old Turn during recovery. The host verifies the saved position, directory and policy revision, then starts a new Turn only while the Thread is still idle. It reuses the frozen selection, tool scope, instructions, skills and approval mode. A private restart note tells the model to verify previous effects and includes the deadline of an interrupted sleep when available. No user input is resubmitted. No timer is reconstructed.
+
+Pending approvals and unresolved ordinary tools keep their existing recovery paths. Cancellation, changed history and unavailable environments prevent an automatic restart continuation. Use automation for durable schedules. This handoff requires a graceful shutdown of the previous host.
+
+The local Codex comparison for restart behavior uses `8eb11e410dab255ba2cb9ab4545b73e4805a3e1a`, in particular `core/src/session/daemon_recovery.rs` and `app-server/src/request_processors/daemon_continuation.rs`.
 
 ### 子任务等待 `wait_agent`
 
@@ -167,16 +180,16 @@ CI 监控需要已安装且已认证的命令或服务适配；选择确定的�
 
 比较基于本机 `../codex`，提交 `a592c38c16cdd7623dacc9168926ebccedfb67d3`。这是该源码版本的行为核对，不代表全部发行版本或线上配置。
 
-| 能力             | 该版本 Codex                                             | 当前 Ash                                               |
-| ---------------- | -------------------------------------------------------- | ------------------------------------------------------ |
-| 模型读时间       | 可暴露 `clock.curr_time`；另有按请求边界及间隔注入的提醒 | 无读时间工具；按 off/date/time 策略提供请求快照        |
-| 用户相对日期参照 | 本对照未审计所有输入时间语义                             | 每条文本输入保存时区与参照，恢复及历史分支保持原值     |
-| 等待本身的 Token | 异步等待期间无需推理                                     | 同样无需推理；主要节省反复检查导致的模型调用           |
-| 计时等待         | `clock.sleep`，异步计时，可被输入活动打断                | `sleep`，共享取消与截止机制；观察 Turn 取消            |
-| Agent 等待       | V2 等待邮箱、输入或超时；与 sleep 共用输入活动订阅       | 按冻结集合判断 All/Any/Quorum；提交事件驱动条件重查    |
-| 命令输出         | 专门管理输出、退出、取消与等待期限                       | read 返回进度；wait 只返回最终状态或期限结果           |
-| 长期调度         | 不能从 sleep 推导持久恢复能力                            | 由已有 automation 单独负责，不把 wait 当持久计划       |
-| 运行时形态       | 所核对的等待实现使用 Tokio 异步机制                      | 共享等待 Future 不要求 Tokio；同步工具宿主仍有停驻线程 |
+| 能力             | 该版本 Codex                                             | 当前 Ash                                                              |
+| ---------------- | -------------------------------------------------------- | --------------------------------------------------------------------- |
+| 模型读时间       | 可暴露 `clock.curr_time`；另有按请求边界及间隔注入的提醒 | Persistent exposes `curr_time` alongside profile-controlled snapshots |
+| 用户相对日期参照 | 本对照未审计所有输入时间语义                             | 每条文本输入保存时区与参照，恢复及历史分支保持原值                    |
+| 等待本身的 Token | 异步等待期间无需推理                                     | 同样无需推理；主要节省反复检查导致的模型调用                          |
+| 计时等待         | `clock.sleep`，异步计时，可被输入活动打断                | `sleep` resumes on expiry or a steer and stops on cancellation        |
+| Agent 等待       | V2 等待邮箱、输入或超时；与 sleep 共用输入活动订阅       | 按冻结集合判断 All/Any/Quorum；提交事件驱动条件重查                   |
+| 命令输出         | 专门管理输出、退出、取消与等待期限                       | read 返回进度；wait 只返回最终状态或期限结果                          |
+| 长期调度         | 不能从 sleep 推导持久恢复能力                            | 由已有 automation 单独负责，不把 wait 当持久计划                      |
+| 运行时形态       | 所核对的等待实现使用 Tokio 异步机制                      | 共享等待 Future 不要求 Tokio；同步工具宿主仍有停驻线程                |
 
 核对入口：Codex 的 `core/src/session/time_reminder.rs`、`core/src/session/turn.rs`、`core/src/current_time.rs`、`core/src/tools/handlers/sleep.rs`、`core/src/tools/handlers/multi_agents_v2/wait.rs` 及 `core/src/unified_exec/process_manager.rs`，均位于 `codex-rs/` 下。
 

@@ -8,7 +8,7 @@ import { ChatLiveResponseStats } from '../chatLiveResponseStats.js';
 import { ChatWorkingLogo } from '../chatWorkingLogo.js';
 import './media/chatProgressContentPart.css';
 
-function activityLabel(activity: IChatWorkingProgress['activity']): string {
+export function activityLabel(activity: IChatWorkingProgress['activity']): string {
 	switch (activity) {
 		case 'working': return localize('chat.progress.working', 'Working');
 		case 'thinking': return localize('chat.progress.thinking', 'Thinking');

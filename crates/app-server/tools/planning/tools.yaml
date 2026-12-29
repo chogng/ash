@@ -15,6 +15,12 @@ tools:
       question ID. Use request_user_input instead when a decision is required.
       Same options and previews as request_user_input. Never use for permissions,
       credentials or approvals.
+  send_message_to_user_async:
+    input_schema: send_message_to_user_async
+    description: |-
+      Send an important update or answer a mid-task question in this conversation, then continue
+      working without waiting for a reply. Use commentary for routine progress. Do not repeat the same
+      message in a final answer. This does not request or grant permission.
   update_plan:
     input_schema: update_plan
     description: |-

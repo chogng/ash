@@ -31,6 +31,31 @@ use ash_protocol::ToolCall;
 use ash_protocol::ToolCallBinding;
 
 impl ThreadController {
+    /// Observe only input newer than the call, including steers racing tool admission.
+    pub(crate) async fn wait_for_turn_input(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        item_id: &ItemId,
+    ) -> Result<(), CoreError> {
+        loop {
+            let changed = self.thread_changed(thread_id)?;
+            let ready = self
+                .with_thread_snapshot(thread_id, |snapshot| {
+                    let sequence = snapshot
+                        .item_sequences
+                        .get(item_id)
+                        .ok_or_else(|| CoreError::NotFound(item_id.to_string()))?;
+                    Ok(has_steer_after(&snapshot, turn_id, *sequence))
+                })
+                .await?;
+            if ready {
+                return Ok(());
+            }
+            changed.await;
+        }
+    }
+
     /// Commits each Skill once per Turn, returning the sequence to publish before streaming.
     pub(crate) async fn record_turn_skill_loads(
         &self,

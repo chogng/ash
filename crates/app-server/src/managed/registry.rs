@@ -1,3 +1,5 @@
+mod restart;
+
 use ash_async_utils::CancellationToken;
 use ash_async_utils::FutureCancellationExt;
 use std::collections::BTreeMap;

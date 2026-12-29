@@ -20,6 +20,7 @@ pub(super) fn session(
             status_changed_at_unix_ms: 10_000,
             activity,
             summary: None,
+            ready_result: None,
         },
         threads: Vec::new(),
     }

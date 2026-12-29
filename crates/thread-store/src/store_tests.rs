@@ -118,6 +118,7 @@ fn session_branches_use_outer_management_even_with_stale_nested_metadata() {
             text: "Running a tool".into(),
         }),
         summary: None,
+        ready_result: None,
     };
     record.thread.manager = Some(SessionManagerInfo::default());
     let expected = record.manager.clone();

@@ -12,10 +12,17 @@ import { isInlineFollowUp, type IChat, type ISession } from '../../../../workben
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 type NotificationKind = 'needsInput' | 'completed' | 'failed';
-type Occurrence = { readonly kind: NotificationKind; readonly id: string; };
+type Occurrence =
+	| { readonly kind: NotificationKind; readonly id: string; }
+	| { readonly kind: 'resultReady'; readonly id: string; readonly summary: string; };
+type NotificationState = { readonly current?: string; readonly ready?: string; };
 
 function getOccurrence(session: ISession, chat: IChat, useSessionStatus: boolean): Occurrence | undefined {
-	const management = chat.management.get() ?? (useSessionStatus ? session.management.get() : undefined);
+	const thread = chat.management.get();
+	if (thread?.status === 'working' && thread.readyResult) {
+		return { kind: 'resultReady', id: JSON.stringify(['resultReady', thread.readyResult.turnId]), summary: thread.readyResult.summary };
+	}
+	const management = thread ?? (useSessionStatus ? session.management.get() : undefined);
 	if (!management) return;
 	let kind: NotificationKind;
 	switch (management.status) {
@@ -31,9 +38,18 @@ function getOccurrence(session: ISession, chat: IChat, useSessionStatus: boolean
 	return { kind, id: JSON.stringify([kind, management.statusChangedAtUnixMs]) };
 }
 
+function notificationBody(occurrence: Occurrence): string {
+	switch (occurrence.kind) {
+		case 'resultReady': return occurrence.summary.trim().replace(/\s+/g, ' ');
+		case 'needsInput': return localize({ bundle: 'ash.sessions', key: 'sessions.notification.needsInput' }, 'Your input is needed.');
+		case 'failed': return localize({ bundle: 'ash.sessions', key: 'sessions.notification.failed' }, 'Session failed.');
+		case 'completed': return localize({ bundle: 'ash.sessions', key: 'sessions.notification.completed' }, 'Session completed.');
+	}
+}
+
 export class SessionsWindowNotifier extends Disposable {
 	static readonly ID = 'workbench.contrib.sessionsWindowNotifier';
-	private previous = new Map<string, string | undefined>();
+	private previous = new Map<string, NotificationState>();
 	private readonly pending = this._register(new DisposableMap<string, DisposableStore>());
 
 	constructor(
@@ -56,7 +72,7 @@ export class SessionsWindowNotifier extends Disposable {
 		}
 		if (this.catalog.state === 'loading') return;
 		const previous = this.previous;
-		const current = new Map<string, string | undefined>();
+		const current = new Map<string, NotificationState>();
 		this.previous = current;
 		for (const session of this.catalog.sessions) {
 			// Automation runs already have their own notification producer and result destination.
@@ -65,10 +81,13 @@ export class SessionsWindowNotifier extends Disposable {
 			for (const chat of chats) {
 				const key = JSON.stringify([session.sessionId, chat.threadId]);
 				const occurrence = getOccurrence(session, chat, chats.length === 1);
-				current.set(key, occurrence?.id);
-				if (previous.get(key) === occurrence?.id) continue;
+				const last = previous.get(key);
+				// A confirmation may temporarily hide the ready result of the same Turn.
+				current.set(key, { current: occurrence?.id, ready: occurrence?.kind === 'resultReady' ? occurrence.id : last?.ready });
+				if (last?.current === occurrence?.id) continue;
 				this.pending.deleteAndDispose(key);
-				if (occurrence && previous.has(key) && this.getMode(occurrence.kind) !== ChatNotificationMode.Off) {
+				if (occurrence?.kind === 'resultReady' && last?.ready === occurrence.id) continue;
+				if (occurrence && last && this.getMode(occurrence.kind) !== ChatNotificationMode.Off) {
 					this.schedule(key, session, chat, occurrence);
 				}
 			}
@@ -78,7 +97,7 @@ export class SessionsWindowNotifier extends Disposable {
 		}
 	}
 
-	private getMode(kind: NotificationKind): ChatNotificationMode {
+	private getMode(kind: Occurrence['kind']): ChatNotificationMode {
 		const setting = kind === 'needsInput' ? ChatConfiguration.NotifyWindowOnConfirmation : ChatConfiguration.NotifyWindowOnResponseReceived;
 		return this.configuration.getValue<ChatNotificationMode>(setting) ?? ChatNotificationMode.WindowNotFocused;
 	}
@@ -91,16 +110,11 @@ export class SessionsWindowNotifier extends Disposable {
 				const mode = this.getMode(occurrence.kind);
 				if (mode === ChatNotificationMode.Off) return;
 				const title = localize({ bundle: 'ash.sessions', key: 'sessions.notification.title' }, 'Session: {0}', chat.title.get()?.trim() || session.title.get());
-				const body = occurrence.kind === 'needsInput'
-					? localize({ bundle: 'ash.sessions', key: 'sessions.notification.needsInput' }, 'Your input is needed.')
-					: occurrence.kind === 'failed'
-						? localize({ bundle: 'ash.sessions', key: 'sessions.notification.failed' }, 'Session failed.')
-						: localize({ bundle: 'ash.sessions', key: 'sessions.notification.completed' }, 'Session completed.');
 				const result = await this.host.showToast({
 					id: generateUuid(),
 					dedupeKey: JSON.stringify([key, occurrence.id]),
 					title: title.replace(/\s+/g, ' ').slice(0, 256),
-					body,
+					body: notificationBody(occurrence),
 					onlyWhenUnfocused: mode === ChatNotificationMode.WindowNotFocused,
 				}, token);
 				if (result.clicked && !token.isCancellationRequested) {

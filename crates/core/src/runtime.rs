@@ -191,6 +191,33 @@ impl<'a> Runtime<'a> {
         })
     }
 
+    /// Admit and dispatch a managed continuation through the ordinary backend and update sink.
+    pub async fn continue_after_restart(
+        &self,
+        thread: &ThreadId,
+        turn: &TurnId,
+        sequence: u64,
+    ) -> Result<(), CoreError> {
+        let before = self.threads.thread_sequence(thread).await?;
+        let Some(start) = self
+            .threads
+            .start_restart_turn(thread, turn, sequence, &self.executor.policy_revision())
+            .await?
+        else {
+            return Ok(());
+        };
+        if start.disposition == crate::StartTurnDisposition::Created {
+            self.publish(thread, before).await?;
+            self.dispatch(
+                thread,
+                &start.turn_id,
+                self.backend.start(thread, &start.turn_id).await,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     async fn publish(&self, thread_id: &ThreadId, after: u64) -> Result<(), CoreError> {
         for update in self.threads.thread_updates_after(thread_id, after).await? {
             self.updates.publish_committed(update).await;

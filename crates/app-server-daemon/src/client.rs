@@ -96,6 +96,7 @@ pub(crate) fn run_lifecycle(
             backend_executable,
             PackageDigest::NotProvided,
             StartupCheck::Initialize,
+            None,
         ),
         LifecycleCommand::EnsureSelected => ensure_selected_unlocked(
             &endpoint,
@@ -105,13 +106,14 @@ pub(crate) fn run_lifecycle(
             StartupCheck::Initialize,
         ),
         LifecycleCommand::Restart => {
-            let _ = stop_unlocked(&endpoint)?;
+            let previous = stop_unlocked(&endpoint)?;
             let mut output = start_unlocked(
                 &endpoint,
                 &options,
                 backend_executable,
                 PackageDigest::NotProvided,
                 StartupCheck::Initialize,
+                previous.instance_id.as_deref(),
             )?;
             output.status = LifecycleStatus::Restarted;
             Ok(output)
@@ -124,9 +126,14 @@ pub(crate) fn run_lifecycle(
             )?;
             let selected = resolve_backend_executable(&installed, PackageDigest::NotProvided)?;
             // Validate the new executable before stopping the current generation.
-            stop_unlocked(&endpoint)?;
-            let mut output =
-                start_new_unlocked(&endpoint, &options, &selected, StartupCheck::Initialize)?;
+            let previous = stop_unlocked(&endpoint)?;
+            let mut output = start_new_unlocked(
+                &endpoint,
+                &options,
+                &selected,
+                StartupCheck::Initialize,
+                previous.instance_id.as_deref(),
+            )?;
             output.status = LifecycleStatus::Restarted;
             Ok(output)
         }
@@ -159,6 +166,7 @@ pub(crate) fn connect_with_digest(
                 backend_executable,
                 package_digest,
                 StartupCheck::for_connection(&options),
+                None,
             )?;
         }
         connect_ready(&options)
@@ -394,6 +402,7 @@ fn start_unlocked(
     backend_executable: &Path,
     package_digest: PackageDigest<'_>,
     startup_check: StartupCheck,
+    restart_from: Option<&str>,
 ) -> Result<LifecycleOutput, LifecycleError> {
     if let Some(control) = request_control(endpoint, ControlCommand::Status)? {
         if control.state == ControlState::Stopping {
@@ -416,7 +425,7 @@ fn start_unlocked(
         package_digest,
     )?;
     let daemon = resolve_backend_executable(&selected, PackageDigest::NotProvided)?;
-    start_new_unlocked(endpoint, options, &daemon, startup_check).map_err(Into::into)
+    start_new_unlocked(endpoint, options, &daemon, startup_check, restart_from).map_err(Into::into)
 }
 
 fn start_new_unlocked(
@@ -424,11 +433,12 @@ fn start_new_unlocked(
     options: &ConnectionOptions,
     daemon: &BackendExecutable,
     startup_check: StartupCheck,
+    restart_from: Option<&str>,
 ) -> Result<LifecycleOutput, String> {
     let _startup = crate::startup_trace::StartupTrace::span("daemon-start");
     remove_stale_process_record(&endpoint.pid)?;
     let spawn = crate::startup_trace::StartupTrace::span("daemon-spawn");
-    let mut spawned = spawn_backend(endpoint, options, daemon)?;
+    let mut spawned = spawn_backend(endpoint, options, daemon, restart_from)?;
     drop(spawn);
     let result = (|| {
         let deadline = Instant::now() + START_TIMEOUT;
@@ -497,7 +507,7 @@ fn ensure_selected_unlocked(
     )?;
     drop(install);
     let selected = resolve_backend_executable(&installed, package_digest)?;
-    let mut replaced = false;
+    let mut replaced = None;
     if let Some(control) = request_control(endpoint, ControlCommand::Status)? {
         if control.state == ControlState::Stopping {
             return Err(LifecycleError::ServerShuttingDown);
@@ -519,10 +529,16 @@ fn ensure_selected_unlocked(
         if record_is_active(&record)? {
             force_terminate(&record)?;
         }
-        replaced = true;
+        replaced = Some(control.instance_id);
     }
-    let mut output = start_new_unlocked(endpoint, options, &selected, startup_check)?;
-    if replaced {
+    let mut output = start_new_unlocked(
+        endpoint,
+        options,
+        &selected,
+        startup_check,
+        replaced.as_deref(),
+    )?;
+    if replaced.is_some() {
         output.status = LifecycleStatus::Restarted;
     }
     Ok(output)

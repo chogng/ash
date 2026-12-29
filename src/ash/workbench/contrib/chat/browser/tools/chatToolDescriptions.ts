@@ -54,6 +54,10 @@ export function chatToolDescription(tool: IToolData): string {
 		case 'get_goal': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.get_goal' }, 'Check the current goal and its progress.');
 		case 'update_goal': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.update_goal' }, 'Mark the current goal as complete or blocked.');
 		case 'update_plan': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.update_plan' }, 'Update the steps and progress of a task plan.');
+		case 'sleep': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.sleep' }, 'Wait until the timer ends or a new message arrives.');
+		case 'curr_time': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.curr_time' }, 'Check the current UTC time.');
+		case 'send_message_to_user_async': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.send_message_to_user_async' }, 'Show an important update and continue working.');
+		case 'update_up_next': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.update_up_next' }, 'Show the next check while waiting.');
 		case 'request_user_input_async': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.request_user_input_async' }, 'Ask an optional question and continue working.');
 		case 'request_user_input': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.request_user_input' }, 'Ask a question and wait for an answer before continuing.');
 		case 'edit_bound_canvas': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_canvas' }, 'Edit objects on the current canvas.');

@@ -41,6 +41,7 @@ const MAX_PID_RECORD_BYTES: u64 = 16 * 1024;
 const PROCESS_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 #[cfg(unix)]
 const PROCESS_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const RESTART_FROM_ENV: &str = "ASH_MANAGED_RESTART_FROM";
 const HOME_ENV: &str = "ASH_HOME";
 const DIR_ROOT_ENV: &str = "ASH_WORKSPACE_ROOT";
 const DIR_GRANT_SOURCE_ENV: &str = "ASH_DIR_GRANT_SOURCE";
@@ -497,6 +498,7 @@ pub(crate) fn spawn_backend(
     endpoint: &EndpointPaths,
     options: &ConnectionOptions,
     backend: &BackendExecutable,
+    restart_from: Option<&str>,
 ) -> Result<SpawnedBackend, String> {
     let backend_executable = &backend.path;
     let metadata = fs::symlink_metadata(backend_executable).map_err(io_error)?;
@@ -521,6 +523,11 @@ pub(crate) fn spawn_backend(
         .env_remove("ASH_REMOTE_HOST")
         .env_remove("ASH_REMOTE_ROOT")
         .env_remove("ASH_REMOTE_RUNTIME");
+    // A cold start must never inherit the parent's restart authorization.
+    match restart_from {
+        Some(id) => command.env(RESTART_FROM_ENV, id),
+        None => command.env_remove(RESTART_FROM_ENV),
+    };
     if let Some(trace) = crate::startup_trace::StartupTrace::current() {
         trace.apply_to(&mut command);
     } else {

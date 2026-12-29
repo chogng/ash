@@ -38,6 +38,14 @@ impl ModelInstructionProfile {
                 body: body.clone(),
             },
             messages: Some(ModelInstructionMessages {
+                persistent_turn_budget: messages.persistent_turn_budget.as_ref().map(|budget| {
+                    ash_protocol::PersistentTurnBudget {
+                        instructions: asset("persistent/budget", &budget.instructions),
+                        deadline_template: asset("persistent/deadline", &budget.deadline_template),
+                        budget_seconds: budget.budget_seconds,
+                        refresh_interval_seconds: budget.refresh_interval_seconds,
+                    }
+                }),
                 compact: messages.compact.as_ref().map(|text| asset("compact", text)),
                 review: messages.review.as_ref().map(|text| asset("review", text)),
                 tools: messages

@@ -63,6 +63,7 @@ export interface ChatInputState {
 	readonly queuedMessages: number;
 	readonly pendingRequests?: readonly QueuedMessage[];
 	readonly steerTurnId?: string;
+	readonly persistent?: import('../../../common/model/chatPersistent.js').PersistentProgress;
 	readonly phase: ChatInputPhase;
 	/** Keeps the draft editable when history or the window's AI preference prevents sending. */
 	readonly inputBlocked?: boolean;

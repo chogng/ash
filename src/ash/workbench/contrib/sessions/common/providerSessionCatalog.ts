@@ -538,6 +538,7 @@ function sameModel(left: ModelRef | null | undefined, right: ModelRef | null | u
 
 function sameManagement(left: SessionManagementInfo | undefined, right: SessionManagementInfo | undefined): boolean {
 	return left?.status === right?.status && left?.statusChangedAtUnixMs === right?.statusChangedAtUnixMs
+		&& left?.readyResult?.turnId === right?.readyResult?.turnId && left?.readyResult?.summary === right?.readyResult?.summary
 		&& left?.activity?.type === right?.activity?.type && left?.activity?.text === right?.activity?.text && left?.summary === right?.summary;
 }
 

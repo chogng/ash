@@ -149,7 +149,11 @@ impl ToolService for ToolRouter {
     }
 
     fn conditional_tool_definitions(&self) -> Vec<ProtocolToolDefinition> {
-        discovery_tool_definitions()
+        // Reconstruct the frozen digest if a window disconnected. These definitions
+        // are never added to the live catalog or made callable by validation.
+        let mut definitions = discovery_tool_definitions();
+        definitions.extend(crate::browser_tool::browser_tool_definitions());
+        definitions
     }
 
     fn finish_call(&self, scope: &ToolCallScope) {

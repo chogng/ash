@@ -127,15 +127,17 @@ impl ActionPolicyService for ToolPolicyRouter {
             self.extension
                 .as_ref()
                 .map_or_else(|| "none".into(), |policy| policy.revision()),
-            if self.host.is_empty() {
-                "none".into()
-            } else {
-                self.host
-                    .keys()
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .join(",")
-            },
+            // Browser ownership changes whenever a window connects or disconnects.
+            // Track the built-in policy version independently of that availability.
+            // The actual owner lookup still requires a live host for every action.
+            self.host
+                .keys()
+                .map(String::as_str)
+                .chain([crate::browser_tool::BROWSER_POLICY_REVISION])
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+                .join(","),
             self.local
                 .as_ref()
                 .map_or_else(|| "none".into(), |policy| policy.revision()),

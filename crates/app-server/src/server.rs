@@ -3541,6 +3541,36 @@ impl AppServer {
             .await
     }
 
+    pub(crate) async fn continue_after_restart(
+        &self,
+        thread: &ash_protocol::ThreadId,
+        turn: &ash_protocol::TurnId,
+        sequence: u64,
+    ) -> Result<(), CoreError> {
+        let snapshot = self.threads.read_thread(thread).await?;
+        let Some(previous) = snapshot.interrupted_restart_turn(turn, sequence) else {
+            return Ok(());
+        };
+        let route = session_execution_router::SessionExecutionRouter::new(&self.threads)
+            .resolve(&snapshot.session_id)
+            .await?;
+        route.validate_turn_host(
+            snapshot.execution_target.as_ref(),
+            self.dir_services.as_deref(),
+        )?;
+        if previous.directory.as_ref()
+            != self
+                .bound_turn_directory(thread)
+                .as_ref()
+                .or(snapshot.execution_target.as_ref())
+        {
+            return Ok(());
+        }
+        self.agent_runtime()
+            .continue_after_restart(thread, turn, sequence)
+            .await
+    }
+
     pub(crate) async fn bind_session_extensions(&self) -> Result<(), CoreError> {
         for session_id in self.session_ids().await? {
             self.bind_session_runtime(&session_id)?;

@@ -116,6 +116,8 @@
     "chat.progress.design": "绘制设计中",
     "chat.progress.whiteboard": "整理白板中",
     "chat.progress.motion": "编排动效中",
+    "chat.persistent.sleeping": "休眠中",
+    "chat.persistent.remaining": "（剩余 {0}）",
     "chat.progress.seconds": "{0} 秒",
     "chat.progress.minutes": "{0} 分 {1} 秒",
     "chat.progress.hours": "{0} 小时 {1} 分 {2} 秒",

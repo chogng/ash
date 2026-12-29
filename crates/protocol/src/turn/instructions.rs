@@ -102,6 +102,16 @@ impl TurnInstructions {
                 return Err(InvalidTurnInstructions("model guidance digest"));
             }
             if let Some(messages) = messages {
+                if messages
+                    .persistent_turn_budget
+                    .as_ref()
+                    .is_some_and(|budget| {
+                        budget.budget_seconds == 0
+                            || !budget.deadline_template.body.contains("{{ deadline }}")
+                    })
+                {
+                    return Err(InvalidTurnInstructions("persistent turn budget"));
+                }
                 for asset in messages.assets() {
                     asset.validate()?;
                     if crate::ContentDigest::sha256(asset.body.as_bytes()).as_str()
@@ -279,10 +289,25 @@ impl ModelInstructionSelection {
     }
 }
 
+/// Advisory reasoning window for a Persistent root Turn. This never changes execution limits.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersistentTurnBudget {
+    pub instructions: InstructionText,
+    pub deadline_template: InstructionText,
+    pub budget_seconds: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub refresh_interval_seconds: Option<u32>,
+}
+
 /// Model-owned guidance frozen at selection by task command, Agent identity and available tools.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelInstructionMessages {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub persistent_turn_budget: Option<PersistentTurnBudget>,
     /// Guidance used only when producing a context checkpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
@@ -307,6 +332,11 @@ impl ModelInstructionMessages {
             .chain(self.subagent.iter())
             .chain(self.compact.iter())
             .chain(self.review.iter())
+            .chain(
+                self.persistent_turn_budget
+                    .iter()
+                    .flat_map(|budget| [&budget.instructions, &budget.deadline_template]),
+            )
     }
 }
 

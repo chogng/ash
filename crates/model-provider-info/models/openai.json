@@ -47,7 +47,15 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": { "profile": "openai" },
+      "model_messages": {
+        "profile": "openai",
+        "persistent_turn_budget": {
+          "instructions": "Use the available reasoning time to complete and verify the requested work. Continue when another step would materially improve the result. Finish when the task is complete. Check the UTC clock after long waits.",
+          "deadline_template": "The task deadline is {{ deadline }}.",
+          "budget_seconds": 86400,
+          "refresh_interval_seconds": 43200
+        }
+      },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,

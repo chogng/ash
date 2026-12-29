@@ -130,7 +130,7 @@ fn dropping_an_unready_child_terminates_and_reaps_it() {
     let endpoint = EndpointPaths::prepare(root.path()).unwrap();
     let backend =
         super::resolve_backend_executable(&executable, super::PackageDigest::NotProvided).unwrap();
-    let child = spawn_backend(&endpoint, &options, &backend).unwrap();
+    let child = spawn_backend(&endpoint, &options, &backend, None).unwrap();
     let pid = child.child.as_ref().unwrap().id();
     assert!(process_start_identity(pid).unwrap().is_some());
     drop(child);
@@ -171,7 +171,7 @@ fn managed_backend_receives_the_selected_product_services_path() {
     let endpoint = EndpointPaths::prepare(root.path()).unwrap();
     let backend =
         super::resolve_backend_executable(&executable, super::PackageDigest::NotProvided).unwrap();
-    let child = spawn_backend(&endpoint, &options, &backend).unwrap();
+    let child = spawn_backend(&endpoint, &options, &backend, None).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     while !output.exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));

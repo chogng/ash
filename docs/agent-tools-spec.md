@@ -2002,9 +2002,47 @@ credentials or approvals.
 
 </details>
 
+#### `send_message_to_user_async`
+
+Share an important update。Persistent mode only. Continue without waiting for a reply。
+
+```text
+{
+  message: string  (minLength=1)
+}
+```
+
+<details>
+<summary>模型说明（strict=true）</summary>
+
+```text
+Send an important update or answer a mid-task question in this conversation, then continue
+working without waiting for a reply. Use commentary for routine progress. Do not repeat the same
+message in a final answer. This does not request or grant permission.
+```
+
+</details>
+
+#### `curr_time`
+
+Read the UTC clock。Check an absolute deadline in Persistent mode。
+
+```text
+{}
+```
+
+<details>
+<summary>模型说明（strict=true）</summary>
+
+```text
+Read the current UTC time for an absolute deadline or a time-sensitive check. Use sleep for a delay.
+```
+
+</details>
+
 #### `sleep`
 
-暂停当前执行。最长 12 小时，取消时结束，重启后不恢复。
+Pause the current Turn。Wait up to 12 hours or until a steer arrives. Cancellation and process exit end the wait。
 
 ```text
 {
@@ -2016,7 +2054,28 @@ credentials or approvals.
 <summary>模型说明（strict=true）</summary>
 
 ```text
-Delay this execution for duration_ms, up to 12 hours, without model polling. Turn cancellation ends the wait. For a running command use shell-session action wait; for child Agents use wait_agent. Those tools return when their condition is met. This delay does not survive process restart; future scheduled runs belong to automation.
+Delay this execution for duration_ms, up to 12 hours, without model polling. New input ends the wait early (reason input); otherwise the reason is elapsed. Stopping the Turn cancels the wait. For a running command use shell-session action wait; for child Agents use wait_agent. Those tools return when their condition is met. A managed restart may continue the task in a new Turn. Recheck the deadline before waiting again. Use automation for scheduled runs.
+```
+
+</details>
+
+#### `update_up_next`
+
+Describe the next check。Persistent effort only. A successful status is shown during the next wait。
+
+```text
+{
+  history_summary?: string  (maxLength=300, minLength=1)
+  result_ready?: boolean
+  status: string | null  (maxLength=90, minLength=1)
+}
+```
+
+<details>
+<summary>模型说明（strict=false）</summary>
+
+```text
+Set the next action shown to the user before a Persistent wait. Use a short sentence in the user's language, or null to clear it. When the requested result is ready and only monitoring remains, set result_ready true once and include history_summary describing the result and next check. This does not start a timer. Call sleep separately after this succeeds.
 ```
 
 </details>

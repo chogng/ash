@@ -417,6 +417,7 @@
     "chat.input.permissionsHelp": "权限菜单\n使用上下方向键、Home 和 End 选择权限模式。按 Enter 或空格确认选择。跳过权限审批需要确认。Escape 关闭菜单并恢复焦点。Tab 关闭菜单并移到下一个控件。",
     "chat.input.permissionsLabel": "权限：{0}",
     "chat.input.contextModel": "模型：{0}/{1}",
+    "chat.persistent.wake": "发送消息以唤醒 Ash",
     "chat.input.followUpPlaceholder": "输入消息…",
     "chat.input.contextUsage": "上下文用量",
     "chat.input.contextUsageLabel": "上下文预算：{0}%，估算输入 {1} / {2} 个 token",

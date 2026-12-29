@@ -869,6 +869,7 @@ fn session() -> Session {
             status_changed_at_unix_ms: 0,
             activity: None,
             summary: None,
+            ready_result: None,
         },
         threads: vec![SessionThread {
             origin: None,

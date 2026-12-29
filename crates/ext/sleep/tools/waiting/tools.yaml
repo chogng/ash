@@ -1,9 +1,20 @@
 tool_set: agent.control
 tools:
+  curr_time:
+    input_schema: curr_time
+    description: >-
+      Read the current UTC time for an absolute deadline or a time-sensitive check. Use sleep for a delay.
   sleep:
     input_schema: sleep
     description: >-
-      Delay this execution for duration_ms, up to 12 hours, without model polling. Turn cancellation ends the wait.
+      Delay this execution for duration_ms, up to 12 hours, without model polling. New input ends the wait early (reason input); otherwise the reason is elapsed. Stopping the Turn cancels the wait.
       For a running command use shell-session action wait; for child Agents use wait_agent. Those tools return when
-      their condition is met. This delay does not survive process restart; future scheduled runs belong to
-      automation.
+      their condition is met. A managed restart may continue the task in a new Turn. Recheck the
+      deadline before waiting again. Use automation for scheduled runs.
+  update_up_next:
+    input_schema: update_up_next
+    description: >-
+      Set the next action shown to the user before a Persistent wait. Use a short sentence in the user's
+      language, or null to clear it. When the requested result is ready and only monitoring remains, set
+      result_ready true once and include history_summary describing the result and next check. This does
+      not start a timer. Call sleep separately after this succeeds.

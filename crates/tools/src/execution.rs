@@ -9,6 +9,18 @@ use std::future::Future;
 use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::Arc;
+
+type InputFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
+
+#[derive(Clone)]
+struct TurnInput(Arc<dyn Fn() -> InputFuture + Send + Sync>);
+
+impl std::fmt::Debug for TurnInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TurnInput")
+    }
+}
 
 /// Controls whether an executor enters the initial model tool set, deferred search, or neither.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,6 +51,7 @@ pub struct ToolExecutionContext {
     sandbox_scope: Option<SandboxScope>,
     directory_authorizations: Vec<ash_file_access::Authorization>,
     network_policy: Option<network_proxy::NetworkPolicyHandle>,
+    input: Option<TurnInput>,
 }
 
 /// Exact runtime boundary selected by policy for one materialized tool invocation.
@@ -69,6 +82,23 @@ impl ToolExecutionContext {
             sandbox_scope: None,
             directory_authorizations: Vec::new(),
             network_policy: None,
+            input: None,
+        }
+    }
+
+    /// Bind a lazy, call-scoped wakeup without granting access to the conversation.
+    pub fn with_turn_input(
+        mut self,
+        wait: impl Fn() -> InputFuture + Send + Sync + 'static,
+    ) -> Self {
+        self.input = Some(TurnInput(Arc::new(wait)));
+        self
+    }
+
+    pub async fn wait_for_turn_input(&self) -> Result<(), String> {
+        match &self.input {
+            Some(input) => (input.0)().await,
+            None => std::future::pending().await,
         }
     }
 

@@ -395,6 +395,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly executeContext: IContextKeyService;
 	private readonly agentPickerHidden: IContextKey<boolean>;
 	private readonly executeInstantiation: IInstantiationService;
+	private readonly queueDefault: IContextKey<string>;
 	private readonly queueContextKeys: { hasText: IContextKey<boolean>; startsTaskCommand: IContextKey<boolean>; running: IContextKey<boolean>; blocked: IContextKey<boolean>; progress: IContextKey<boolean>; };
 	private readonly inlineActionsToolbar: WorkbenchToolBar | undefined;
 	protected readonly inputFooter: HTMLElement | undefined;
@@ -533,9 +534,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		};
 		this.executeInstantiation = this._register(instantiationService.createChild(new ServiceCollection([IContextKeyService, context])));
 		this.executeMenu = this._register(menuService.createMenu(MenuId.ChatExecute, context));
-		const queueDefault = context.createKey(`config.${ChatConfiguration.RequestQueueingDefaultAction}`, configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) ?? 'steer');
+		this.queueDefault = context.createKey(`config.${ChatConfiguration.RequestQueueingDefaultAction}`, this.defaultFollowUpAction());
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(ChatConfiguration.RequestQueueingDefaultAction)) queueDefault.set(configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) ?? 'steer');
+			if (event.affectsConfiguration(ChatConfiguration.RequestQueueingDefaultAction)) this.queueDefault.set(this.defaultFollowUpAction());
 		}));
 
 		const cursorAtTop = ChatContextKeys.inputCursorAtTop.bindTo(context);
@@ -1954,7 +1955,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.skillSelectors = state.skillSelectors;
 		}
 		const previousDraft = this.state.draft;
+		const wasSleeping = this.state.persistent?.kind === 'sleeping';
 		this.state = state;
+		if (wasSleeping !== (state.persistent?.kind === 'sleeping')) {
+			this.queueDefault.set(this.defaultFollowUpAction());
+			this.updatePlaceholder();
+		}
 		if (this.queueHost && state.pendingRequests?.length && !this.inputQueue) {
 			this.inputQueue = this._register(this.executeInstantiation.createInstance(ChatInputQueue, this.queueHost, () => this.executionContext().widget));
 		}
@@ -2280,11 +2286,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	private updatePlaceholder(): void {
 		const inlineVoice = this.inlineActionsToolbar && this.delegate.voiceConversation?.isConnecting !== undefined;
+		const wake = this.state.persistent?.kind === 'sleeping' ? localize('chat.persistent.wake', 'Send a message to wake Ash') : undefined;
 		const followUp = this.hasConversation.get()
 			? this.options.followUpPlaceholder ?? localize('chat.input.followUpPlaceholder', 'Write a message…') : undefined;
 		this.input.setPlaceholder(inlineVoice && this.toolbarState.voiceConnecting ? localize('chat.voice.connectingPlaceholder', 'Connecting…')
 			: inlineVoice && this.toolbarState.voiceConnected ? this.toolbarState.voiceConnectedPlaceholder ?? localize('chat.voice.listeningPlaceholder', 'Listening…')
-				: this.dictationPlaceholder ?? this.placeholderPreview ?? this.onboardingPlaceholder ?? this.draftPlaceholder ?? followUp);
+				: this.dictationPlaceholder ?? wake ?? this.placeholderPreview ?? this.onboardingPlaceholder ?? this.draftPlaceholder ?? followUp);
 	}
 
 	private renderToolbarActions(updateModelPresentation = true): void {
@@ -2741,10 +2748,14 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		return { widget: this.chatWidgets.getAllWidgets().find(widget => widget.input === this) };
 	}
 
+	private defaultFollowUpAction(): string {
+		return this.state.persistent?.kind === 'sleeping' ? 'steer' : this.configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) ?? 'steer';
+	}
+
 	private followUpCommand(): string {
 		if (this.replyOnly || !this.state.canInterrupt || this.toolbarState.inputKind !== 'message') return ChatSubmitAction.ID;
 		const editing = this.executeContext.getValue(ChatContextKeys.editingRequestType.key);
-		const queue = editing === ChatContextKeys.EditingRequestType.Queue || editing !== ChatContextKeys.EditingRequestType.Steer && this.configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) === 'queue';
+		const queue = editing === ChatContextKeys.EditingRequestType.Queue || editing !== ChatContextKeys.EditingRequestType.Steer && this.queueDefault.get() === 'queue';
 		return queue ? ChatQueueMessageAction.ID : ChatSteerWithMessageAction.ID;
 	}
 

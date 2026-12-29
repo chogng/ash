@@ -1,10 +1,12 @@
 //! Model-requested delays; clocks and scheduling stay in the runtime.
+mod up_next;
+
+use async_utils::WaitOutcome;
 use extension_api::ExtensionError;
 use extension_api::ExtensionItemStore;
 use extension_api::ExtensionRegistryBuilder;
 use extension_api::ReadOnlyToolContributor;
 use serde_json::json;
-use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -32,7 +34,63 @@ pub fn install(builder: &mut ExtensionRegistryBuilder, items: Arc<ExtensionItemS
 
 impl ReadOnlyToolContributor for Sleep {
     fn contribute(&self) -> Result<Vec<Arc<dyn ToolExecutor>>, ExtensionError> {
-        Ok(vec![Arc::new(Sleep(Arc::clone(&self.0)))])
+        Ok(vec![
+            Arc::new(Sleep(Arc::clone(&self.0))),
+            Arc::new(CurrentTime),
+            Arc::new(up_next::UpNext),
+        ])
+    }
+}
+
+struct CurrentTime;
+
+impl ToolExecutor for CurrentTime {
+    fn tool_set(&self) -> Option<&'static str> {
+        Some("agent.control")
+    }
+
+    fn category(&self) -> Option<tools::ToolCategory> {
+        Some(tools::ToolCategory::Agent)
+    }
+
+    fn exposure(&self) -> tools::ToolExposure {
+        tools::ToolExposure::DirectModelOnly
+    }
+
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition::function(
+            ToolName::new("curr_time").unwrap(),
+            crate::tool_descriptions::CURR_TIME,
+            ToolInputSchema::parse(json!({
+                "type": "object", "properties": {}, "required": [], "additionalProperties": false
+            }))
+            .unwrap(),
+            ToolOutputSchema::Unspecified,
+            ToolSchemaMode::Strict,
+            ToolLoading::Eager,
+        )
+        .expect("valid current time definition")
+    }
+
+    fn execute(&self, invocation: ToolInvocation) -> ToolExecutionFuture<'_> {
+        Box::pin(async move {
+            let result = match invocation.payload() {
+                ToolPayload::FunctionArguments(serde_json::Value::Object(args))
+                    if args.is_empty() =>
+                {
+                    let now = chrono::Utc::now()
+                        .format("%Y-%m-%d %H:%M:%S UTC")
+                        .to_string();
+                    ToolOutput::success(vec![ToolContent::Text(
+                        json!({"current_time": now}).to_string(),
+                    )])
+                }
+                _ => ToolOutput::error(vec![ToolContent::Text(
+                    "curr_time takes no arguments".into(),
+                )]),
+            };
+            ToolExecutionOutcome::Returned(result)
+        })
     }
 }
 
@@ -91,8 +149,8 @@ impl Sleep {
             .filter(|ms| *ms <= MAX_WAIT_MS)
             .ok_or("duration_ms must be between 0 and 43200000")?;
         let start = Instant::now();
-        async_utils::wait_until(
-            pending::<()>(),
+        let outcome = async_utils::wait_until(
+            invocation.context().wait_for_turn_input(),
             start + Duration::from_millis(ms),
             invocation.context().cancellation(),
         )
@@ -104,6 +162,10 @@ impl Sleep {
             .check()
             .map_err(|signal| signal.reason().to_string())?;
         let elapsed = start.elapsed().as_millis();
+        if let WaitOutcome::Ready(input) = outcome {
+            input?;
+            return Ok(json!({"reason":"input", "elapsed_ms":elapsed}).to_string());
+        }
         self.0
             .publish(
                 session,

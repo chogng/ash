@@ -28,6 +28,7 @@ pub use instructions::InstructionText;
 pub use instructions::InvalidTurnInstructions;
 pub use instructions::ModelInstructionMessages;
 pub use instructions::ModelInstructionSelection;
+pub use instructions::PersistentTurnBudget;
 pub use instructions::TurnInstructions;
 pub use instructions::WorkbenchWindow;
 pub use review_target::ReviewTarget;

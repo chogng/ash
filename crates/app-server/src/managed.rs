@@ -143,6 +143,13 @@ pub(crate) async fn run(
         connections: Arc::clone(&active_connections),
         workers: tokio::task::JoinSet::new(),
     };
+    if let Some(registry) = registry.as_ref() {
+        let registry = Arc::clone(registry);
+        let previous = endpoint.restart_from();
+        connection_workers.workers.spawn(async move {
+            registry.restore_restart(previous.as_deref()).await;
+        });
+    }
     let result = async {
     let mut idle_since = None;
     let mut stopping_since = None;
@@ -312,6 +319,9 @@ pub(crate) async fn run(
         queue.shutdown().await;
     }
     if let Some(registry) = registry {
+        if result.is_ok() && endpoint.is_stopping() {
+            registry.save_restart(endpoint.instance_id()).await;
+        }
         registry.shutdown().await;
     }
     result
@@ -384,7 +394,8 @@ async fn profile_needs_host(
     registry: &Option<Arc<ProfileAppServerRegistry>>,
 ) -> Result<bool, String> {
     match registry {
-        Some(registry) => Ok(registry.automation_needs_host().await?
+        Some(registry) => Ok(registry.turns_need_host()
+            || registry.automation_needs_host().await?
             || registry.queue_needs_host().await?
             || registry.symphony_needs_host()?),
         None => Ok(false),

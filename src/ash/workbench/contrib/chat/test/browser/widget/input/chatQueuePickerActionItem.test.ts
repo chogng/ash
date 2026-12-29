@@ -81,6 +81,32 @@ suite('Chat follow-up picker', () => {
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([...submissions, { kind: 'sideChat', query: 'Side question' }]);
 	});
 
+	test('Enter wakes a sleeping Turn and Alt+Enter queues without overwriting the saved default', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode');
+		await page.evaluate(async () => {
+			const input = window.ashChatInputIntegration;
+			input.showModels();
+			await input.setQueueDefault('queue');
+			input.setRunning(true, { kind: 'sleeping' });
+		});
+		const editor = page.locator('.ash-chat-input-container .stanza-editor-input');
+		await editor.pressSequentially('Later');
+		await expect(page.getByRole('button', { name: 'Steer with Message', exact: true })).toBeVisible();
+		await editor.press('Alt+Enter');
+		await editor.pressSequentially('Check now');
+		await editor.press('Enter');
+		await page.evaluate(() => window.ashChatInputIntegration.setRunning(true, { kind: 'working' }));
+		await editor.pressSequentially('Afterwards');
+		await expect(page.getByRole('button', { name: 'Add to Queue', exact: true })).toBeVisible();
+		await editor.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([
+			{ kind: 'send', text: 'Later', queue: 'queued' },
+			{ kind: 'send', text: 'Check now', queue: 'steering' },
+			{ kind: 'send', text: 'Afterwards', queue: 'queued' },
+		]);
+	});
+
 	test('configuration, Alt, Enter and stop choices reach the composer', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?inlineCode');

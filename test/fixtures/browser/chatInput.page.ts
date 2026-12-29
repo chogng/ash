@@ -233,7 +233,7 @@ declare global {
 		finishSubmission(error?: string): void;
 		replaceDraftOnClear(): void;
 		recoveryState(): { pending: boolean; drafts: NonNullable<Parameters<ChatInputPart['restoreDraft']>[0]>[]; };
-		setRunning(running: boolean): void;
+		setRunning(running: boolean, persistent?: ChatInputState['persistent']): void;
 		setHasConversation(value: boolean): void;
 		setOnboardingPlaceholder(value: string | undefined): void;
 		setLocale(locale: string): void;
@@ -1407,7 +1407,7 @@ window.ashChatInputIntegration = {
 	setOnboardingPlaceholder: value => part.setOnboardingPlaceholder(value),
 	setLocale,
 	setInputLayout: value => services.get(IConfigurationService).updateValue(SessionsConfiguration.chatInputLayout, value),
-	setRunning: running => { state = { ...state, canInterrupt: running, interaction: undefined }; part.render(state); },
+	setRunning: (running, persistent) => { state = { ...state, canInterrupt: running, persistent, interaction: undefined }; part.render(state); },
 	setPendingRequests: (messages, turnId) => {
 		const conversation = { sessionId: 'input-session', threadId: 'input-thread' };
 		state = {

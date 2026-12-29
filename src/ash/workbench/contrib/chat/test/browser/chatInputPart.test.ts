@@ -1,3 +1,5 @@
+import { mock } from 'node:test';
+import { ChatPersistentProgress } from '../../browser/widget/chatPersistentProgress.js';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import { CHAT_QUESTION_ANSWER_SCHEME, getChatQuestionAnswerSessionResource } from '../../browser/widget/chatContentParts/chatQuestionAnswerEditor.js';
 import { registerCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
@@ -262,6 +264,47 @@ test('An explicit empty screenshot capture never opens the manual image editor o
 	assert.equal(part.attachmentModel.size, 0);
 	assert.equal((await part.captureDraft())?.draft.text, 'Keep the screenshot draft');
 	assert.deepEqual(notifications.model.getNotifications(), []);
+});
+
+test('Persistent waits show the wake hint only during sleep and preserve the composer draft', () => {
+	using part = inputPart(sharedNotifications);
+	const ready: ChatInputState = { queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: true, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false };
+	part.render(ready);
+	const input = part.element.querySelector('textarea')!;
+	const placeholder = input.placeholder;
+	part.render({ ...ready, persistent: { kind: 'sleeping' } });
+	assert.equal(input.placeholder, 'Send a message to wake Ash');
+	edit(part, 'Unsent message');
+	part.render({ ...ready, persistent: { kind: 'working' } });
+	assert.equal(input.placeholder, placeholder);
+	assert.equal(input.value, 'Unsent message');
+});
+
+test('Persistent countdown uses a fixed deadline, clamps at zero and stops when hidden', () => {
+	const visible = mock.getter(document, 'hidden', () => false);
+	mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+	try {
+		using view = new ChatPersistentProgress(document);
+		const progress = { generation: 1, turnId: 'turn', activity: 'working' as const, startedAt: 1000, waitingSince: undefined };
+		const sleep = { kind: 'sleeping' as const, wakeAt: 2500, status: '<b>Check build</b>' };
+		view.render(sleep, progress);
+		const timer = view.element.querySelector('[role="timer"]')!;
+		assert.equal(timer.textContent, '(2s remaining)');
+		assert.equal(view.element.querySelector('b'), null);
+		mock.timers.tick(500);
+		assert.equal(timer.textContent, '(1s remaining)');
+		view.render(sleep, undefined);
+		mock.timers.tick(2000);
+		assert.equal(timer.textContent, '(1s remaining)');
+		view.render(sleep, progress);
+		assert.equal(timer.textContent, '(0s remaining)');
+		view.render({ kind: 'working' }, progress);
+		assert.equal(timer.textContent, '2s');
+		assert.equal(view.element.querySelector<HTMLElement>('.ash-chat-up-next')?.hidden, true);
+	} finally {
+		mock.timers.reset();
+		visible.mock.restore();
+	}
 });
 
 test('Chat working logo follows the current input state without replacing the status text or mark', () => {

@@ -6,7 +6,11 @@ fn main() {
         &[Source {
             path: "tools/waiting/tools.yaml",
             tool_set: Some("agent.control"),
-            bindings: &[("sleep", "sleep")],
+            bindings: &[
+                ("curr_time", "curr_time"),
+                ("sleep", "sleep"),
+                ("update_up_next", "update_up_next"),
+            ],
         }],
     );
 }

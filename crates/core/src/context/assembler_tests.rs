@@ -718,6 +718,7 @@ fn snapshot(turn_id: TurnId, items: Vec<ThreadItem>) -> ThreadSnapshot {
             usage: ash_protocol::ModelUsageSummary::default(),
             context_usage: None,
             nonterminal_continuations: 0,
+            ready_result: None,
             execution_restart_required: false,
         }],
         items,

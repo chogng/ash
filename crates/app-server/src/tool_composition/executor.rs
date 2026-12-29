@@ -345,6 +345,17 @@ impl ToolExecutorRuntime {
                 .with_session_id(session_id.clone())
                 .with_thread_id(thread_id.clone())
                 .with_directory_authorizations(dir_authorizations);
+        if let Some(port) = interactions.as_ref() {
+            let port = Arc::clone(port);
+            context = context.with_turn_input(move || {
+                let port = Arc::clone(&port);
+                Box::pin(async move {
+                    port.wait_for_turn_input()
+                        .await
+                        .map_err(|err| err.to_string())
+                })
+            });
+        }
         if managed {
             let interactions = interactions.ok_or_else(|| {
                 self.finish_call(&scope);

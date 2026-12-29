@@ -245,7 +245,7 @@ export class AshChatModel extends ChatWidgetModel {
 	}
 
 	override send(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions): Promise<void> {
-		if (!this.queueRepliesByDefault) return super.send(text, skills, contexts, options);
+		if (!this.queueRepliesByDefault || this.inputState.persistent?.kind === 'sleeping') return super.send(text, skills, contexts, options);
 		return super.send(text, skills, contexts, {
 			...options, queue: options?.queue ?? ChatRequestQueueKind.Queued,
 		});

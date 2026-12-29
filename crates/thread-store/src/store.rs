@@ -132,6 +132,7 @@ fn catalog_session_manager(
             status_changed_at_unix_ms: if stopped { archived_at } else { completed_at },
             activity: None,
             summary: None,
+            ready_result: None,
         };
     }
     for status in [
@@ -156,6 +157,7 @@ fn catalog_session_manager(
             status_changed_at_unix_ms: created_at_unix_ms,
             activity: None,
             summary: None,
+            ready_result: None,
         })
 }
 

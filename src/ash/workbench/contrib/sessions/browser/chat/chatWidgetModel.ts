@@ -39,6 +39,7 @@ import {
 	chatExecutionWorkspace, findAgentNode, getChatSessionArtifacts, type ChatCreationKind,
 	type IActiveSessionThread, type ISession, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId,
 } from '../../../../services/sessions/common/session.js';
+import { persistentProgress } from '../../../chat/common/model/chatPersistent.js';
 import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, inlineFollowUpItemId, type ChatStreamingResponseUpdate, type IChatListItem } from '../../../chat/common/model/chatViewModel.js';
 import { ChatActivityTitles } from './chatActivityTitles.js';
 import type { IChatToolGroup } from '../../../chat/common/model/chatViewModel.js';
@@ -380,6 +381,7 @@ export class ChatWidgetModel extends Disposable {
 			draftIdentity: { id: this.composerIdentity, generation: this.composerGeneration },
 			draftReferenceProviderId: this.selection.kind === 'untitled' ? this.selection.session.providerId : undefined,
 			pendingRequests: this._thread?.status === 'active' && this.queue.length ? this.queue : undefined,
+			persistent: persistentProgress(turn, this.transcriptEntries),
 			steerTurnId: turn?.execution === 'agent' && isSteerableTurn(turn) ? turn.turnId : undefined,
 			queuedMessages: this.queue.filter(message => message.status !== 'rejected').length,
 			phase: this._state,

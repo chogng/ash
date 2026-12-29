@@ -10,6 +10,7 @@ import { GlobalPointerMoveMonitor } from '../../../../../../../base/browser/glob
 import { ActionBar } from '../../../../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../../../../base/browser/ui/button/button.js';
 import { InputBox, searchBoxOptions } from '../../../../../../../base/browser/ui/inputbox/inputbox.js';
+import { appendIcon } from '../../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Menu } from '../../../../../../../base/browser/ui/menu/menu.js';
 import { ScrollableElement } from '../../../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Switch } from '../../../../../../../base/browser/ui/toggle/toggle.js';
@@ -676,6 +677,10 @@ export class ChatModelSliderWidget extends Disposable {
 							...(p.description ? { 'aria-description': p.description } : {}),
 						},
 					});
+					if (p.id === 'persistent') {
+						tick.classList.add('ash-chat-slider-persistent');
+						appendIcon(Lxicon.unlimited, tick);
+					}
 					tick.style.left = offsetAt(position(idx));
 
 					rendered.add(addDisposableListener(tick, 'click', e => {

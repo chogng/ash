@@ -755,6 +755,7 @@ fn canonical_session_contains_root_model_and_thread_lineage_without_history() {
             text: "Choose a path".into(),
         }),
         summary: None,
+        ready_result: None,
     });
     assert_eq!(
         serde_json::to_value(&session.threads[0]).unwrap()["manager"]["status"],
@@ -789,6 +790,7 @@ fn session_manager_info_has_a_stable_status_activity_and_time_shape() {
             text: "Which API should I use?".into(),
         }),
         summary: None,
+        ready_result: None,
     };
 
     assert_eq!(

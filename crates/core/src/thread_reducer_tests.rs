@@ -1376,6 +1376,73 @@ fn reducer_rejects_unsafe_or_rebound_tool_escalation() {
     assert!(reduce_thread_event(Some(thread), &envelope(6, unbound_approval_escalation)).is_err());
 }
 
+#[test]
+fn only_the_first_successful_builtin_ready_result_is_announced() {
+    let mut snapshot = started_sandboxed_tool_snapshot();
+    let turn_id = snapshot.turns[0].turn_id.clone();
+    snapshot.turns[0].reasoning_effort = Some(ash_protocol::ReasoningEffort::Persistent);
+    let mut sequence = snapshot.sequence;
+    for (summary, builtin, is_error, ready, expected) in [
+        ("unrelated", false, false, true, None),
+        ("rejected", true, true, true, None),
+        ("waiting", true, false, false, None),
+        ("available", true, false, true, Some("available")),
+        ("duplicate", true, false, true, Some("available")),
+    ] {
+        let tool_call_id = ToolCallId::new(summary).unwrap();
+        let name = "update_up_next";
+        let source = if builtin {
+            ash_protocol::ToolSourceProvenance::Extension { id: name.into() }
+        } else {
+            ash_protocol::ToolSourceProvenance::Dynamic { name: name.into() }
+        };
+        let call = ThreadItem::ToolCall {
+            turn_id: turn_id.clone(),
+            item_id: ItemId::new(format!("call-{summary}")).unwrap(),
+            tool_call_id: tool_call_id.clone(),
+            name: ToolName::new(name).unwrap(),
+            arguments_json: serde_json::json!({
+                "status": "Check later.", "history_summary": summary, "result_ready": ready
+            })
+            .to_string(),
+            binding: Some(ash_protocol::ToolCallBinding {
+                registry_incarnation: None,
+                registry_generation: 1,
+                definition_digest: "test".into(),
+                source_chain: vec![source],
+                activity: None,
+                caller: ash_protocol::ToolCallCaller::Direct,
+            }),
+        };
+        let result = ThreadItem::ToolResult {
+            turn_id: turn_id.clone(),
+            item_id: ItemId::new(format!("result-{summary}")).unwrap(),
+            tool_call_id,
+            text: "result".into(),
+            content: None,
+            is_error,
+        };
+        for item in [call, result] {
+            sequence += 1;
+            let event = ThreadEvent::ItemCompleted {
+                thread_id: snapshot.thread_id.clone(),
+                turn_id: turn_id.clone(),
+                checkpoint_after_sequence: None,
+                workspace_checkpoint: None,
+                item,
+            };
+            snapshot = reduce_thread_event(Some(snapshot), &envelope(sequence, event)).unwrap();
+        }
+        assert_eq!(
+            snapshot.turns[0]
+                .ready_result
+                .as_ref()
+                .map(|result| result.summary.as_str()),
+            expected
+        );
+    }
+}
+
 fn started_sandboxed_tool_snapshot() -> ThreadSnapshot {
     let events = [
         envelope(

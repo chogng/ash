@@ -2850,6 +2850,135 @@ async fn session_archive_finishes_a_turn_already_marked_cancelling() {
 }
 
 #[tokio::test]
+async fn managed_restart_never_overrides_a_user_interrupt_or_takes_over_other_tools() {
+    let store = Arc::new(InMemoryThreadStore::default());
+    let original = ThreadController::with_store(store.clone());
+    let thread = create_thread(&original, "stop").await;
+    let turn = start_turn(&original, &thread, "stop-turn").await;
+    let before = original.read_thread(&thread).await.unwrap();
+    original
+        .interrupt_turn(
+            &thread,
+            InterruptTurnRequest {
+                command_id: CommandId::new("stop-request").unwrap(),
+                expected_sequence: SequenceExpectation::Any,
+                turn_id: turn.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let recovered = ThreadController::with_store(store);
+    let stopped = recovered.recover_thread(&thread).await.unwrap();
+    assert!(
+        stopped
+            .interrupted_restart_turn(&turn, before.sequence)
+            .is_none()
+    );
+
+    let turn = start_turn(&recovered, &thread, "tool-turn").await;
+    recovered
+        .record_tool_call(
+            &thread,
+            &turn,
+            RecordToolCallRequest {
+                tool_call_id: None,
+                name: ToolName::new("edit").unwrap(),
+                arguments_json: "{}".into(),
+                binding: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        recovered
+            .read_thread(&thread)
+            .await
+            .unwrap()
+            .restart_candidate()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn managed_restart_continues_once_with_the_frozen_turn_and_no_new_user_message() {
+    for waiting in [false, true] {
+        let store = Arc::new(InMemoryThreadStore::default());
+        let original = ThreadController::with_store(store.clone());
+        let thread = create_thread(&original, "restart").await;
+        let mut request = start_request("original");
+        request.reasoning_effort = Some(if waiting {
+            ash_protocol::ReasoningEffort::Persistent
+        } else {
+            ash_protocol::ReasoningEffort::High
+        });
+        let turn = original.start_turn(&thread, request).await.unwrap().turn_id;
+        if waiting {
+            let call = original
+                .record_tool_call(
+                    &thread,
+                    &turn,
+                    RecordToolCallRequest {
+                        tool_call_id: None,
+                        name: ToolName::new("sleep").unwrap(),
+                        arguments_json: r#"{"duration_ms":60000}"#.into(),
+                        binding: None,
+                    },
+                )
+                .await
+                .unwrap();
+            original
+                .record_tool_execution_started(
+                    &thread,
+                    &turn,
+                    RecordToolExecutionStart {
+                        tool_call_id: call.tool_call_id,
+                        action_digest: "sleep".into(),
+                        policy_revision: "test-policy-v1".into(),
+                        authority: ash_protocol::ToolExecutionAuthority::Sandboxed,
+                        expected_review_sequence: None,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let before = original.read_thread(&thread).await.unwrap();
+        assert_eq!(before.restart_candidate().unwrap().turn_id, turn);
+        drop(original);
+        let restored = ThreadController::with_store(store);
+        let after = restored.recover_thread(&thread).await.unwrap();
+        assert_eq!(after.turns[0].status, TurnStatus::Interrupted);
+        assert!(
+            after
+                .interrupted_restart_turn(&turn, before.sequence - 1)
+                .is_none()
+        );
+        assert!(
+            restored
+                .start_restart_turn(&thread, &turn, before.sequence, "changed")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let resume =
+            || restored.start_restart_turn(&thread, &turn, before.sequence, "test-policy-v1");
+        let (one, two) = tokio::join!(resume(), resume());
+        assert_ne!(one.unwrap().is_some(), two.unwrap().is_some());
+        let resumed = restored.read_thread(&thread).await.unwrap();
+        assert_eq!(resumed.items, before.items);
+        assert_eq!(resumed.turns.len(), 2);
+        let next = &resumed.turns[1];
+        assert_ne!(turn, next.turn_id);
+        assert_eq!(next.status, TurnStatus::Running);
+        assert_eq!(next.reasoning_effort, before.turns[0].reasoning_effort);
+        assert_eq!(next.approval_mode, before.turns[0].approval_mode);
+        assert_eq!(next.tool_profile, before.turns[0].tool_profile);
+        let note = next.instructions.as_ref().unwrap().shared().last().unwrap();
+        assert_eq!(note.body.contains("Unix time"), waiting);
+        assert_eq!(resumed.restart_candidate().unwrap().turn_id, next.turn_id);
+    }
+}
+
+#[tokio::test]
 async fn recovery_finishes_cancelling_turns_with_unresolved_tool_calls() {
     for execution_started in [false, true] {
         let store = Arc::new(InMemoryThreadStore::default());

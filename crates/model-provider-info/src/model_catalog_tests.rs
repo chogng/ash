@@ -144,6 +144,34 @@ fn reasoning_preserves_each_models_descriptions_and_order() {
 }
 
 #[test]
+fn persistent_budget_is_model_specific_and_validated_after_profile_resolution() {
+    let models = parse_catalog("openai", include_str!("../models/openai.json")).unwrap();
+    let budgets = models
+        .iter()
+        .filter_map(|spec| {
+            let budget = spec.model_messages.persistent_turn_budget.as_ref()?;
+            Some((
+                spec.model_id.as_str(),
+                budget.budget_seconds,
+                budget.refresh_interval_seconds,
+            ))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(budgets, [("gpt-6.3-astra", 86_400, Some(43_200))]);
+
+    for (field, value) in [
+        ("budget_seconds", json!(0)),
+        ("instructions", json!(" ")),
+        ("deadline_template", json!("Missing timestamp.")),
+    ] {
+        let mut model = row();
+        model["model_messages"]["persistent_turn_budget"][field] = value;
+        let invalid = json!({"models": [model]}).to_string();
+        assert!(parse_catalog("openai", &invalid).is_err(), "{field}");
+    }
+}
+
+#[test]
 fn malformed_registered_models_fail_at_the_json_boundary() {
     for (field, invalid) in [
         ("provider_id", json!("openai")),
@@ -628,6 +656,8 @@ fn model_overrides_preserve_sibling_defaults_and_do_not_escape_the_row() {
             .contains("{{model_instructions}}")
     );
     assert_ne!(expected.instructions_template, "Replacement base");
+    // The first row opts into a budget independently of the shared profile.
+    assert!(expected.persistent_turn_budget.take().is_some());
     expected.instructions_template = "Replacement base".into();
     expected.review = Some("Check the change".into());
     expected

@@ -117,3 +117,22 @@ async fn timer_yields_before_completion_and_rejects_invalid_durations() {
     .validate()
     .unwrap();
 }
+
+#[test]
+fn up_next_validates_result_context_and_allows_clearing_the_status() {
+    let validate = |args| up_next::validate(&ToolPayload::FunctionArguments(args));
+    assert!(validate(json!({"status":null})).is_ok());
+    assert!(validate(json!({"status":"Check the build."})).is_ok());
+    assert!(validate(json!({"status":"Check the build.", "result_ready":true, "history_summary":"The update is ready. CI is still running."})).is_ok());
+    for value in [
+        json!({}),
+        json!({"status":" "}),
+        json!({"status":"a".repeat(91)}),
+        json!({"status":"Check again.", "result_ready":true}),
+        json!({"status":null, "result_ready":true, "history_summary":"Done"}),
+        json!({"status":"Check again.", "history_summary":"a".repeat(301)}),
+        json!({"status":"Check again.", "result_ready":1}),
+    ] {
+        assert!(validate(value).is_err());
+    }
+}

@@ -75,6 +75,10 @@ impl ModelMessages {
             if !self.instructions_template.is_empty() {
                 base.instructions_template = std::mem::take(&mut self.instructions_template);
             }
+            base.persistent_turn_budget = self
+                .persistent_turn_budget
+                .take()
+                .or(base.persistent_turn_budget);
             base.compact = self.compact.take().or(base.compact);
             base.review = self.review.take().or(base.review);
             base.tools.append(&mut self.tools);
@@ -91,7 +95,17 @@ impl ModelMessages {
     }
 
     fn validate(&self) -> Result<(), serde_json::Error> {
+        if self.persistent_turn_budget.as_ref().is_some_and(|budget| {
+            budget.budget_seconds == 0 || !budget.deadline_template.contains("{{ deadline }}")
+        }) {
+            return Err(serde_json::Error::custom("invalid persistent turn budget"));
+        }
         let texts = std::iter::once(&self.instructions_template)
+            .chain(
+                self.persistent_turn_budget
+                    .iter()
+                    .flat_map(|budget| [&budget.instructions, &budget.deadline_template]),
+            )
             .chain(self.compact.iter())
             .chain(self.review.iter())
             .chain(self.tools.values().map(|tool| &tool.description))

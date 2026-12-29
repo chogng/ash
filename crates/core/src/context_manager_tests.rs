@@ -126,6 +126,7 @@ fn snapshot(sequence: u64, turn_id: TurnId) -> ThreadSnapshot {
             usage: ash_protocol::ModelUsageSummary::default(),
             context_usage: None,
             nonterminal_continuations: 0,
+            ready_result: None,
             execution_restart_required: false,
         }],
         items: vec![ThreadItem::UserMessage {

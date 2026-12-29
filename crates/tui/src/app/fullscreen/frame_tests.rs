@@ -2253,6 +2253,7 @@ fn manager_session(
             status_changed_at_unix_ms: current_unix_millis().saturating_sub(5_000),
             activity,
             summary: None,
+            ready_result: None,
         },
         threads: vec![SessionThread {
             origin: None,

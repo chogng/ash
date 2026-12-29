@@ -1075,6 +1075,13 @@ struct CoreToolInteractions {
 }
 
 impl ToolInteractionService for CoreToolInteractions {
+    fn wait_for_turn_input(&self) -> crate::ToolInteractionFuture<'_, ()> {
+        Box::pin(
+            self.threads
+                .wait_for_turn_input(&self.thread_id, &self.turn_id, &self.item_id),
+        )
+    }
+
     fn approve_network_async<'a>(
         &'a self,
         request: &'a ash_action_policy::ActionReviewRequest,
@@ -1214,6 +1221,29 @@ impl ToolInteractionService for CoreToolInteractions {
                     "permission response exceeds the requested scope".into(),
                 )),
             }
+        })
+    }
+
+    fn send_message_to_user_async(&self, message: String) -> crate::ToolInteractionFuture<'_, ()> {
+        Box::pin(async move {
+            if let Some(slot) = &self.slot {
+                slot.wait().await?;
+            }
+            self.cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let sequence = self
+                .threads
+                .record_agent_message(&self.thread_id, &self.turn_id, message)
+                .await?;
+            for update in self
+                .threads
+                .thread_updates_after(&self.thread_id, sequence - 1)
+                .await?
+            {
+                self.updates.publish_committed(update).await;
+            }
+            Ok(())
         })
     }
 

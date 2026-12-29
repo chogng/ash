@@ -36,6 +36,7 @@
     "chat.tool.currentApproval": "返回当前审批",
     "chat.tool.callEvidence": "只读工具证据",
     "chat.tool.callPosition": "第 {0} 个工具，共 {1} 个",
+    "chat.tool.resumedAfterRestart": "后台服务重启后已继续执行。",
     "chat.tool.interrupted": "回复已中断。",
     "chat.tool.arguments": "正在准备参数",
     "chat.tool.queued": "等待执行",

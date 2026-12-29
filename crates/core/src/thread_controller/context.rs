@@ -41,6 +41,7 @@ pub(crate) struct ModelStepInputs {
     pub(crate) read_paths: Vec<PathBuf>,
     pub(crate) first_query: Option<String>,
     pub(crate) tool_results: Vec<ToolActivationResult<'static>>,
+    pub(crate) primary: bool,
     pub(crate) allows_web_search: bool,
     pub(crate) needs_continuation_instruction: bool,
 }
@@ -96,6 +97,7 @@ impl ThreadController {
                     .agent_configuration()
                     .is_none_or(|agent| agent.capability_scope.tools.contains(&search));
             Ok(ModelStepInputs {
+                primary: snapshot.is_primary_turn(turn),
                 allows_web_search,
                 turn: turn.clone(),
                 session_id: snapshot.session_id.clone(),

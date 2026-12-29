@@ -903,6 +903,7 @@ function toThread(thread: ThreadDto, remoteHost?: string | { readonly authority:
 			kind: turn.kind,
 			status: turn.status,
 			execution: turn.instructions?.taskCommand ?? 'agent',
+			...(turn.instructions?.shared?.some(note => note.owner === 'core' && note.id === 'managed-restart') ? { resumedAfterRestart: true } : {}),
 			approvalMode: turn.approvalMode,
 			startedToolCallIds: turn.startedToolCallIds ? [...turn.startedToolCallIds] : turn.startedToolCallIds,
 			pendingInteraction: turn.pendingInteraction ? {

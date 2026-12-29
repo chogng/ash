@@ -73,6 +73,12 @@ pub type ToolInteractionFuture<'a, T> =
 /// wait for the exact response or cancellation. Tool services must never mutate Thread state or
 /// contact product clients directly.
 pub trait ToolInteractionService: Send + Sync {
+    /// Resolves after input is committed for this call's Turn. Hosts without steering
+    /// leave the wait pending until the caller's deadline or cancellation.
+    fn wait_for_turn_input(&self) -> ToolInteractionFuture<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+
     fn request_permissions_async<'a>(
         &'a self,
         _: ash_protocol::PermissionRequest,
@@ -80,6 +86,15 @@ pub trait ToolInteractionService: Send + Sync {
         Box::pin(async move {
             Err(CoreError::Policy(
                 "permission requests are unavailable in this host".into(),
+            ))
+        })
+    }
+
+    /// Commit an in-conversation message without blocking for a response.
+    fn send_message_to_user_async(&self, _: String) -> ToolInteractionFuture<'_, ()> {
+        Box::pin(async {
+            Err(CoreError::Policy(
+                "Async messages are unavailable in this host".into(),
             ))
         })
     }

@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn important_messages_require_nonempty_text_in_the_current_conversation() {
+    assert_eq!(
+        message_text(&json!({"message":"  Ready  "})).unwrap(),
+        "Ready"
+    );
+    for invalid in [
+        json!({}),
+        json!({"message":"  "}),
+        json!({"message":"a","recipient":"other"}),
+    ] {
+        assert!(message_text(&invalid).is_err());
+    }
+}
+
+#[test]
 fn choice_accepts_short_labels_and_rejects_ambiguous_or_unbounded_input() {
     assert!(
         Choice::parse(&json!({"question":"简报采用哪种布局？","options":["列表","摘要"]})).is_ok()

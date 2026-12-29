@@ -13,6 +13,7 @@ import { Lazy } from '../../../../../base/common/lazy.js';
 import { safeIntl } from '../../../../../base/common/date.js';
 import type { ResponseCitation } from '../../../../../platform/agentHost/common/agent.js';
 import { lastChatAgentReply, parseChatFollowupFooter } from './chatFollowup.js';
+import { isWaitControl } from './chatPersistent.js';
 import { isQuestionTool, questionIdContext } from './chatUserInput.js';
 
 const messageTimeFormatter = new Lazy(() => safeIntl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium', timeStyle: 'short' }).value);
@@ -431,6 +432,7 @@ export function chatTranscriptListItems(
 	}
 	const stoppedTurns = new Set(turns.filter(turn => turn.status === 'failed' || turn.status === 'interrupted' || turn.status === 'completed').map(turn => turn.turnId));
 	for (const entry of entries) if (entry.type === 'turnError') stoppedTurns.add(entry.turnId);
+	const persistentTurns = new Set(turns.filter(turn => turn.reasoningEffort === 'persistent').map(turn => turn.turnId));
 	const startedCalls = new Set(turns.flatMap(turn => (turn.startedToolCallIds ?? []).map(callId => key(turn.turnId, callId))));
 	// Parallel calls can be in different states. Only the interaction's exact Item is waiting.
 	const pendingInteractions = new Map(turns.flatMap(turn => {
@@ -462,6 +464,10 @@ export function chatTranscriptListItems(
 			const call = entry.item;
 			const identity = key(entry.turnId, call.toolCallId);
 			const result = toolResults.get(identity);
+			const delivered = call.name === 'send_message_to_user_async' && result && !result.isError
+				&& call.binding?.sourceChain.some(source => source.type === 'product' && source.component === 'ash-app-server');
+			if (delivered) return [];
+			if (persistentTurns.has(entry.turnId) && isWaitControl(call) && !result?.isError && pendingInteractions.get(entry.turnId)?.itemId !== call.itemId) return [];
 			const output = outputs.get(identity) ?? [];
 			const pending = pendingInteractions.get(entry.turnId);
 			return [{
@@ -551,9 +557,17 @@ export function chatTranscriptListItems(
 		return source && entry.type === 'item' && item.content?.some(part => part.type !== 'text')
 			? [{ ...item, attachmentSource: { sessionId: source.sessionId, threadId: source.threadId, itemId: entry.item.itemId, kind: entry.item.type === 'toolResult' ? 'toolResult' as const : 'item' as const } }] : [item];
 	});
-	if (!source?.isAshChat || !turns.some(turn => turn.status === 'interrupted')) return items;
+	if (!turns.some(turn => turn.status === 'interrupted')) return items;
+	// A managed continuation replaces the ordinary interruption and retry affordance.
+	const resumed = new Set<string>();
+	for (let index = 1; index < turns.length; index++) {
+		if (turns[index].resumedAfterRestart) {
+			resumed.add(turns[index - 1].turnId);
+		}
+	}
+	if (!source?.isAshChat && !resumed.size) return items;
 	// A stopped turn can end in a successful tool call, with neither a reply nor an error entry.
-	const interrupted = new Map(turns.filter(turn => turn.status === 'interrupted' && !turn.error).map(turn => [turn.turnId, turn]));
+	const interrupted = new Map(turns.filter(turn => turn.status === 'interrupted' && !turn.error && (source?.isAshChat || resumed.has(turn.turnId))).map(turn => [turn.turnId, turn]));
 	const visible = new Set(items.map(item => item.id));
 	const last = new Map<string, string>();
 	for (const entry of entries) {
@@ -565,8 +579,8 @@ export function chatTranscriptListItems(
 		const id = last.get(turnId);
 		if (id) after.set(id, {
 			id: 'interrupted:' + turnId, type: 'turnInterrupted', transient: false,
-			text: localize('chat.tool.interrupted', 'Response interrupted.'),
-			action: canRecoverLatest && turnId === latestTurnId && (turn.kind === 'coding' || turn.kind === 'review')
+			text: resumed.has(turnId) ? localize('chat.tool.resumedAfterRestart', 'Resumed after server restart.') : localize('chat.tool.interrupted', 'Response interrupted.'),
+			action: !resumed.has(turnId) && canRecoverLatest && turnId === latestTurnId && (turn.kind === 'coding' || turn.kind === 'review')
 				? { type: 'retry', label: localize('chat.turnError.retry', 'Try again'), turnId } : undefined,
 		});
 	}

@@ -1159,6 +1159,7 @@ async fn sqlite_session_cache_migration_retains_outer_branch_management_without_
             text: "Choose a path".into(),
         }),
         summary: None,
+        ready_result: None,
     };
     store.backfill_catalog(&record).await.unwrap();
     let mut cached =

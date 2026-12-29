@@ -56,6 +56,7 @@ pub use registry::RegistryMergePolicy;
 pub use static_model_spec::ModelAgentMessages;
 pub use static_model_spec::ModelMessages;
 pub use static_model_spec::ModelToolMessage;
+pub use static_model_spec::PersistentTurnBudget;
 pub use static_model_spec::StaticModelSpec;
 
 use schemars::{Schema, schema_for};

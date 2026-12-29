@@ -50,6 +50,7 @@ import { readPendingCreationKind, writePendingCreationKind } from '../../../work
 import { getChatCreationContext } from '../../../workbench/contrib/sessions/common/chatCreation.js';
 import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
 import { ChatActivityTitles } from '../../../workbench/contrib/sessions/browser/chat/chatActivityTitles.js';
+import { persistentProgress } from '../../../workbench/contrib/chat/common/model/chatPersistent.js';
 import { chatTranscriptListItems, chatWorkingProgress, readStreamingTopLevelStringField, type ChatArtifactActivity } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
@@ -58,6 +59,38 @@ function snapshot(threadId: string, sequence = 1, waiting = false): ThreadRead {
 	const usage = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
 	return { thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId: 'session', threadId, title: `Sequence ${sequence}`, status: 'active', sequence, usage, turns: waiting ? [{ turnId: `turn-${threadId}`, status: 'waitingForApproval', execution: 'agent', kind: 'coding', approvalMode: 'manual', usage, items: [] }] : [] }, transcript: { sessionId: 'session', threadId, durableSequence: sequence, revision: sequence, entries: [] } };
 }
+
+test('Persistent progress uses committed wait evidence and restores the original deadline', () => {
+	const base = snapshot('A', 1, true).thread.turns[0];
+	const { turnId } = base;
+	const call = (name: string, args: unknown) => ({
+		type: 'toolCall' as const, itemId: name, turnId, toolCallId: name, name, argumentsJson: JSON.stringify(args),
+		binding: { registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [{ type: 'extension' as const, id: name }], caller: { type: 'direct' as const } },
+	});
+	const result = (toolCallId: string, isError = false) => ({
+		type: 'toolResult' as const, itemId: `result-${toolCallId}`, turnId, toolCallId, isError, text: 'result',
+	});
+	const status = call('update_up_next', { status: 'Check the quota.', result_ready: true, history_summary: 'Done. Monitoring.' });
+	const sleep = call('sleep', { duration_ms: 120000 });
+	const items = [status, result(status.name), sleep];
+	const turn = { ...base, status: 'running' as const, reasoningEffort: 'persistent' as const, startedToolCallIds: [sleep.name], items };
+	const entries = items.map(item => ({ type: 'item' as const, entryId: item.itemId, turnId, item, transient: false, timestamp: 5000 }));
+	const progress = persistentProgress(turn, entries);
+	assert.deepEqual(progress, { kind: 'sleeping', wakeAt: 125000, status: 'Check the quota.', summary: 'Done. Monitoring.' });
+	assert.deepEqual(chatTranscriptListItems(entries, turnId, [turn]), []);
+	assert.equal(persistentProgress({ ...turn, status: 'interrupted' }, entries), undefined);
+	const ordinary = { ...turn, reasoningEffort: 'high' as const };
+	assert.equal(persistentProgress(ordinary, entries), undefined);
+	assert.equal(chatTranscriptListItems(entries, turnId, [ordinary]).length, 2);
+	assert.deepEqual(persistentProgress({ ...turn, startedToolCallIds: [] }, entries), { kind: 'working' });
+	assert.deepEqual(persistentProgress({ ...turn, items: [{ ...sleep, binding: undefined }] }, entries), { kind: 'working' });
+	assert.deepEqual(persistentProgress({ ...turn, items: [...items, result(sleep.name)] }, entries), { kind: 'working' });
+	const failure = result(sleep.name, true);
+	const failed = [...entries, { ...entries[0], entryId: failure.itemId, item: failure }];
+	assert.equal(chatTranscriptListItems(failed, turnId, [turn])[0]?.isError, true);
+	const rejected = persistentProgress({ ...turn, items: [status, result(status.name, true), sleep] }, []);
+	assert.deepEqual(rejected, { kind: 'sleeping', wakeAt: undefined, status: undefined, summary: undefined });
+});
 
 test('working progress keeps the submitted clock, restores request time and isolates turns', () => {
 	const turn = { ...snapshot('A', 1, true).thread.turns[0], status: 'running' as const };
@@ -1184,6 +1217,19 @@ for (const remove of [false, true]) test(`bound Chat keeps the artifact when the
 	assert.match(input, /"type":"bound","kind":"slides","bindingId":/);
 	assert.doesNotMatch(input, /edit_bound_canvas|\/artifacts\/slides/);
 	assert.doesNotMatch(input, /ash\.creation\./);
+});
+
+test('An interrupted Turn followed by a managed continuation shows one restart notice without retry', () => {
+	const base = snapshot('A', 2, true).thread.turns[0];
+	const item = { type: 'userMessage' as const, turnId: base.turnId, itemId: 'request', text: 'Check again' };
+	const entries = [{ type: 'item' as const, item, entryId: item.itemId, turnId: base.turnId, transient: false }];
+	const original = { ...base, status: 'interrupted' as const, items: [item] };
+	const next = { ...base, turnId: 'next', status: 'running' as const, resumedAfterRestart: true };
+	for (const isAshChat of [false, true]) {
+		const items = chatTranscriptListItems(entries, next.turnId, [original, next], { sessionId: 'session', threadId: 'A', isAshChat });
+		assert.equal(items[1]?.text, 'Resumed after server restart.');
+		assert.equal(items[1]?.action, undefined);
+	}
 });
 
 test('An interrupted Chat retains the successful tool and offers a guarded retry only for the last turn', async () => {
@@ -3047,6 +3093,32 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		assert.equal(interrupted, 1);
 	});
 }
+
+test('Sleeping Chat steers ordinary replies without changing the preference or an explicit queue', async () => {
+	const f = fixture('Cowork', async threadId => {
+		const value = snapshot(threadId, 1, true);
+		const base = value.thread.turns[0];
+		const turn = {
+			...base, status: 'running' as const, reasoningEffort: 'persistent' as const, startedToolCallIds: ['sleep'],
+			items: [{
+				type: 'toolCall' as const, itemId: 'wait', turnId: base.turnId, toolCallId: 'sleep', name: 'sleep', argumentsJson: '{"duration_ms":20000}',
+				binding: { registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [{ type: 'extension' as const, id: 'sleep' }], caller: { type: 'direct' as const } },
+			}],
+		};
+		return { ...value, thread: { ...value.thread, turns: [turn] }, updates: [] };
+	}, true);
+	using resources = f.resources;
+	await f.model.initialize();
+	assert.ok(f.model instanceof AshChatModel);
+	f.model.queueRepliesByDefault = true;
+	assert.equal(f.model.inputState.persistent?.kind, 'sleeping');
+	await f.model.send('Wake now');
+	assert.equal(f.steers.length, 1);
+	assert.equal(f.queues.length, 0);
+	assert.equal(f.model.queueRepliesByDefault, true);
+	await f.model.send('Later', undefined, undefined, { queue: ChatRequestQueueKind.Queued });
+	assert.equal(f.queues.length, 1);
+});
 
 test('Chat changes the default for future follow-ups without changing an explicit queue choice', async () => {
 	const f = fixture('Cowork', undefined, true);

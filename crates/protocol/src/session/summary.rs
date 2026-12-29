@@ -33,6 +33,14 @@ pub enum SessionManagerActivity {
     Failure { text: String },
 }
 
+/// First successful result announcement during a running Persistent Turn.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionReadyResult {
+    pub turn_id: crate::TurnId,
+    pub summary: String,
+}
+
 /// Read-only management facts derived from the durable Threads in one Session.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -46,4 +54,7 @@ pub struct SessionManagerInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub ready_result: Option<SessionReadyResult>,
 }

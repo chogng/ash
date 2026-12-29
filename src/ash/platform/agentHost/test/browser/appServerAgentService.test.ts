@@ -328,6 +328,8 @@ for (const operation of ['read', 'subscribe', 'sessionSubscribe'] as const) test
 	wire.thread.turns[0].status = 'waitingForApproval';
 	wire.thread.turns[0].pendingInteraction = pending;
 	wire.thread.turns[0].startedToolCallIds = ['tool-call'];
+	const asset = { owner: 'core', id: 'managed-restart', revision: 'v1', body: 'Continue' };
+	wire.thread.turns[0].instructions = { ...asset, id: 'agent', shared: [asset] };
 	using notifications = new Emitter<ServerNotification>();
 	const connection = {
 		onNotification: notifications.event,
@@ -344,6 +346,7 @@ for (const operation of ['read', 'subscribe', 'sessionSubscribe'] as const) test
 	const params = { sessionId: 'session', threadId: 'thread' };
 	const result = operation === 'read' ? await api.read(params) : operation === 'subscribe' ? await api.subscribe({ ...params, afterSequence: 0 }) : (await createAppServerAgentSessionService(connection).subscribe({ sessionId: 'session' })).threadSnapshots[0];
 	const mapped = result.thread.turns[0].pendingInteraction;
+	assert.equal(result.thread.turns[0].resumedAfterRestart, true);
 	assert.deepEqual(result.thread.turns[0].startedToolCallIds, ['tool-call']);
 	wire.thread.turns[0].startedToolCallIds.push('other-call');
 	assert.deepEqual(result.thread.turns[0].startedToolCallIds, ['tool-call']);

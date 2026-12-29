@@ -72,6 +72,7 @@ fn main() {
                     ("update_plan", "update_plan"),
                     ("request_user_input", "request_user_input"),
                     ("request_user_input_async", "request_user_input_async"),
+                    ("send_message_to_user_async", "send_message_to_user_async"),
                 ],
             },
             Source {

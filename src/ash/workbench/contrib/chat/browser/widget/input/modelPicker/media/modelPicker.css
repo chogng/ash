@@ -598,6 +598,15 @@
 	pointer-events: auto;
 }
 
+.ash-chat-slider-persistent {
+	display: grid;
+	place-items: center;
+	width: var(--ash-chat-slider-thumb-width);
+	height: 100%;
+	color: var(--ash-foreground);
+	background: transparent;
+}
+
 .ash-chat-slider-thumb {
 	position: absolute;
 	top: 50%;

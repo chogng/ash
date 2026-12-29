@@ -145,10 +145,15 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 			&& this.contextKeys.getValue<boolean>(ChatContextKeys.transcriptProgressActive.key) !== true;
 	}
 
+	private get queueByDefault(): boolean {
+		const scoped = this.contextKeys.getValue<string>(`config.${ChatConfiguration.RequestQueueingDefaultAction}`);
+		return (scoped ?? this.configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction)) === 'queue';
+	}
+
 	private effectiveKind(): ChatRequestQueueKind {
 		if (this.contextKeys.getValue(ChatContextKeys.inputStartsTaskCommand.key) === true) return ChatRequestQueueKind.Queued;
 		const editing = this.contextKeys.getValue(ChatContextKeys.editingRequestType.key);
-		const queue = editing === ChatContextKeys.EditingRequestType.Queue || editing !== ChatContextKeys.EditingRequestType.Steer && this.configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) === 'queue';
+		const queue = editing === ChatContextKeys.EditingRequestType.Queue || editing !== ChatContextKeys.EditingRequestType.Steer && this.queueByDefault;
 		return queue !== this.alternate ? ChatRequestQueueKind.Queued : ChatRequestQueueKind.Steering;
 	}
 
@@ -189,7 +194,7 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		if (!widget?.visible) return;
 		const editing = this.contextKeys.getValue(ChatContextKeys.editingRequestType.key);
 		const startsTaskCommand = this.contextKeys.getValue(ChatContextKeys.inputStartsTaskCommand.key) === true;
-		const queueDefault = startsTaskCommand || editing === ChatContextKeys.EditingRequestType.Queue || editing !== ChatContextKeys.EditingRequestType.Steer && this.configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) === 'queue';
+		const queueDefault = startsTaskCommand || editing === ChatContextKeys.EditingRequestType.Queue || editing !== ChatContextKeys.EditingRequestType.Steer && this.queueByDefault;
 		const lookup: Context = {
 			getValue: <T extends ContextKeyValue>(key: string) => (key === ChatContextKeys.inChatInput.key ? true : this.contextKeys.getValue(key)) as T | undefined,
 		};

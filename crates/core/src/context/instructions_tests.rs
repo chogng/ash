@@ -10,6 +10,7 @@ fn frozen_model_messages_select_only_active_mode_identity_and_available_tools() 
     };
     let tool = ash_protocol::ToolName::new("spawn_agent").unwrap();
     let messages = ash_protocol::ModelInstructionMessages {
+        persistent_turn_budget: None,
         tools: [
             (tool.clone(), asset("MODEL_TOOL")),
             (

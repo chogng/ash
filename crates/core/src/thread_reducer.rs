@@ -152,6 +152,10 @@ pub(crate) struct ForkImportSnapshot {
 }
 
 impl ThreadSnapshot {
+    pub(crate) fn is_primary_turn(&self, turn: &TurnSnapshot) -> bool {
+        self.parent_thread_id.is_none() && turn.kind == TurnKind::Coding
+    }
+
     pub(crate) fn has_active_turn(&self) -> bool {
         self.turns.iter().rev().any(TurnSnapshot::is_active)
     }
@@ -340,6 +344,8 @@ pub struct TurnSnapshot {
     pub context_usage: Option<ModelContextUsage>,
     /// Derived from committed loop decisions, so resuming cannot reset the continuation limit.
     pub nonterminal_continuations: u32,
+    /// First successfully committed Persistent result. Rebuilt from history on replay.
+    pub(crate) ready_result: Option<ash_protocol::SessionReadyResult>,
     pub(crate) execution_restart_required: bool,
 }
 
@@ -1570,6 +1576,7 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     usage: ModelUsageSummary::default(),
                     context_usage: None,
                     nonterminal_continuations: 0,
+                    ready_result: None,
                     execution_restart_required: envelope.execution_restart_required(),
                 },
             )?;
@@ -1858,8 +1865,12 @@ pub(crate) fn reduce_thread_event_with_prefix(
                         )));
                     }
                 }
-                ThreadItem::ToolResult { tool_call_id, .. } => {
-                    let has_call = snapshot.items.iter().any(|existing| {
+                ThreadItem::ToolResult {
+                    tool_call_id,
+                    is_error,
+                    ..
+                } => {
+                    let call = snapshot.items.iter().rev().find(|existing| {
                         matches!(
                             existing,
                             ThreadItem::ToolCall {
@@ -1878,15 +1889,34 @@ pub(crate) fn reduce_thread_event_with_prefix(
                             } if existing_id == tool_call_id
                         )
                     });
-                    if !has_call {
+                    let Some(call) = call else {
                         return Err(CoreError::Journal(format!(
                             "Tool Result references an unknown Tool Call: {tool_call_id}"
                         )));
-                    }
+                    };
                     if has_result {
                         return Err(CoreError::Journal(format!(
                             "Tool Result already exists: {tool_call_id}"
                         )));
+                    }
+                    if !is_error
+                        && turn_status == TurnStatus::Running
+                        && snapshot.origin == ash_protocol::ThreadOrigin::Root
+                        && let Some(summary) = ready_result_summary(call)
+                    {
+                        let turn = find_turn_mut(&mut snapshot, turn_id)?;
+                        if turn.kind == TurnKind::Coding
+                            && turn.reasoning_effort.is_none_or(|effort| {
+                                effort == ash_protocol::ReasoningEffort::Persistent
+                            })
+                        {
+                            turn.ready_result.get_or_insert_with(|| {
+                                ash_protocol::SessionReadyResult {
+                                    turn_id: turn_id.clone(),
+                                    summary,
+                                }
+                            });
+                        }
                     }
                 }
                 ThreadItem::UserMessage { .. }
@@ -2095,15 +2125,12 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     "tool execution can start only while its Turn is running".into(),
                 ));
             }
-            let has_call = snapshot.items.iter().any(|item| {
-                matches!(
-                    item,
-                    ThreadItem::ToolCall {
-                        turn_id: item_turn_id,
-                        tool_call_id: item_call_id,
-                        ..
-                    } if item_turn_id == turn_id && item_call_id == tool_call_id
-                )
+            let call = snapshot.items.iter().rev().find(|item| {
+                matches!(item, ThreadItem::ToolCall {
+                    turn_id: item_turn_id,
+                    tool_call_id: item_call_id,
+                    ..
+                } if item_turn_id == turn_id && item_call_id == tool_call_id)
             });
             let has_result = snapshot.items.iter().any(|item| {
                 matches!(
@@ -2114,10 +2141,16 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     } if item_call_id == tool_call_id
                 )
             });
-            if !has_call || has_result {
+            let Some(call) = call.filter(|_| !has_result) else {
                 return Err(CoreError::Journal(
                     "tool execution marker must reference an unresolved Tool Call".into(),
                 ));
+            };
+            // Use the committed execution time, not proposal time or UI attachment time.
+            if matches!(call, ThreadItem::ToolCall { name, .. } if name.as_str() == "sleep") {
+                snapshot
+                    .message_times
+                    .insert(call.item_id().clone(), recorded_at_unix_ms(envelope)?);
             }
             if !snapshot.started_tool_calls.insert(tool_call_id.clone()) {
                 return Err(CoreError::Journal(format!(
@@ -3048,6 +3081,7 @@ fn import_history(
             usage: ModelUsageSummary::default(),
             context_usage: None,
             nonterminal_continuations: 0,
+            ready_result: None,
             execution_restart_required: false,
         })
         .collect();
@@ -3162,6 +3196,7 @@ fn append_imported_turn(
         usage: ModelUsageSummary::default(),
         context_usage: None,
         nonterminal_continuations: 0,
+        ready_result: None,
         execution_restart_required: false,
     });
     items.extend(turn.items.iter().cloned());
@@ -3598,6 +3633,32 @@ fn record_turn_duration(
 fn recorded_at_unix_ms(envelope: &StoredEvent) -> Result<u64, CoreError> {
     u64::try_from(envelope.recorded_at.0)
         .map_err(|_| CoreError::Journal("Thread event timestamp exceeds u64".into()))
+}
+
+// The built-in tool is exposed only at the effective Persistent level. Never
+// accept a proposal, a failed result or a same-named external tool as a signal.
+fn ready_result_summary(call: &ThreadItem) -> Option<String> {
+    let ThreadItem::ToolCall {
+        name,
+        arguments_json,
+        binding: Some(binding),
+        ..
+    } = call
+    else {
+        return None;
+    };
+    if name.as_str() != "update_up_next" || !binding.source_chain.iter().any(|source| {
+        matches!(source, ash_protocol::ToolSourceProvenance::Extension { id } if id == "update_up_next")
+    }) {
+        return None;
+    }
+    let args: serde_json::Value = serde_json::from_str(arguments_json).ok()?;
+    let status = args["status"].as_str()?.trim();
+    if args["result_ready"] != true || status.is_empty() {
+        return None;
+    }
+    let text = args["history_summary"].as_str().unwrap_or(status).trim();
+    (!text.is_empty() && text.chars().count() <= 300).then(|| text.to_owned())
 }
 
 fn find_turn_mut<'a>(

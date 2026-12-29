@@ -20,10 +20,10 @@ import type { ISession, SessionManagementInfo } from '../../../../../workbench/s
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionsWindowNotifier } from '../../browser/sessionsWindowNotifier.js';
 
-function session(status: SessionManagementInfo['status'], time: number): ISession {
+function session(status: SessionManagementInfo['status'], time: number, readyResult?: SessionManagementInfo['readyResult']): ISession {
 	return createSession({
 		sessionId: 'ssh/session', title: 'Example session', status: 'active', nextApprovalMode: 'manual',
-		chats: [{ threadId: 'ssh/thread', title: 'Branch', status: 'active', origin: { type: 'root' }, management: { status, statusChangedAtUnixMs: time } }],
+		chats: [{ threadId: 'ssh/thread', title: 'Branch', status: 'active', origin: { type: 'root' }, management: { status, statusChangedAtUnixMs: time, readyResult } }],
 	});
 }
 
@@ -122,4 +122,52 @@ test('Input notifications honor modes, use Chinese copy and cancel when their oc
 		mock.timers.tick(1);
 		assert.equal(value.pending.length, 2);
 	} finally { resetNlsResolver(); mock.timers.reset(); }
+});
+
+test('A ready result opens its live Thread once per Turn, even across approval and catalog updates', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const ready = { turnId: 'first', summary: 'Report ready.\nWatching for changes.' };
+		using value = fixture(session('working', 1));
+		value.update(session('working', 1, ready));
+		value.update(session('working', 1, ready));
+		mock.timers.tick(1);
+		assert.equal(value.pending.length, 1);
+		assert.equal(value.pending[0].options.body, 'Report ready. Watching for changes.');
+		await value.pending[0].result.complete({ supported: true, clicked: true });
+		assert.deepEqual(value.opened, [['ssh/session', 'ssh/thread']]);
+		value.update(session('needsInput', 2));
+		value.update(session('working', 3, ready));
+		mock.timers.tick(1);
+		assert.equal(value.pending.length, 1);
+		value.update(session('completed', 4));
+		mock.timers.tick(1500);
+		assert.equal(value.pending[1].options.body, 'Session completed.');
+		value.update(session('working', 5, { ...ready, turnId: 'second' }));
+		mock.timers.tick(1);
+		assert.equal(value.pending.length, 3);
+		assert.notEqual(value.pending[0].options.dedupeKey, value.pending[2].options.dedupeKey);
+	} finally { mock.timers.reset(); }
+});
+
+test('Ready results respect response notification settings and never replay on initial load', () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		const ready = (turnId: string) => session('working', 1, { turnId, summary: 'Report ready.' });
+		using value = fixture(ready('first'));
+		value.update(ready('first'));
+		mock.timers.tick(1);
+		value.settings.set(ChatConfiguration.NotifyWindowOnResponseReceived, ChatNotificationMode.Off);
+		value.update(ready('second'));
+		mock.timers.tick(1);
+		value.settings.delete(ChatConfiguration.NotifyWindowOnResponseReceived);
+		value.focus();
+		value.update(ready('third'));
+		mock.timers.tick(1);
+		assert.equal(value.pending.length, 0);
+		value.settings.set(ChatConfiguration.NotifyWindowOnResponseReceived, ChatNotificationMode.Always);
+		value.update(ready('fourth'));
+		mock.timers.tick(1);
+		assert.equal(value.pending.length, 1);
+	} finally { mock.timers.reset(); }
 });

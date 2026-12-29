@@ -17,6 +17,7 @@ export class ChatLiveResponseStats extends Disposable {
 	readonly element: HTMLElement;
 	private readonly nextSecond = this._register(new RunOnceScheduler(() => this.update(), 1000));
 	private progress: IChatWorkingProgress | undefined;
+	private wakeAt: number | undefined;
 
 	constructor(document: Document) {
 		super();
@@ -24,7 +25,8 @@ export class ChatLiveResponseStats extends Disposable {
 		this._register(addDisposableListener(document, 'visibilitychange', () => this.update()));
 	}
 
-	setProgress(progress: IChatWorkingProgress | undefined): void {
+	setProgress(progress: IChatWorkingProgress | undefined, wakeAt?: number): void {
+		this.wakeAt = wakeAt;
 		this.progress = progress;
 		this.update();
 	}
@@ -32,6 +34,13 @@ export class ChatLiveResponseStats extends Disposable {
 	private update(): void {
 		this.nextSecond.cancel();
 		if (!this.progress || this.element.ownerDocument.hidden) return;
+		if (this.wakeAt !== undefined) {
+			const remaining = Math.max(0, this.wakeAt - Date.now());
+			const text = localize('chat.persistent.remaining', '({0} remaining)', formatElapsedTime(Math.ceil(remaining / 1000) * 1000));
+			if (this.element.textContent !== text) this.element.textContent = text;
+			if (remaining > 0) this.nextSecond.schedule(remaining % 1000 || 1000);
+			return;
+		}
 		const { startedAt, waitingSince } = this.progress;
 		const elapsed = Math.max(0, (waitingSince ?? Date.now()) - startedAt);
 		const text = formatElapsedTime(elapsed);

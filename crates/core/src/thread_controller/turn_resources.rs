@@ -53,6 +53,8 @@ pub(crate) struct TurnRuntime {
 
 /// Process-local resources retained while an admitted Turn is waiting or running.
 pub(super) struct TurnResources {
+    // Renewals belong to this live Turn, including any approval waits.
+    budget_start_ms: Option<u64>,
     session_id: SessionId,
     runtime: Arc<TurnRuntime>,
     kind: TurnKind,
@@ -90,6 +92,26 @@ impl TurnResources {
 }
 
 impl ThreadController {
+    /// Inspections may preview the next deadline but only a model step advances the window.
+    pub(crate) fn persistent_budget_start(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+        started_ms: u64,
+        now_ms: u64,
+        interval_seconds: Option<u32>,
+        advance: bool,
+    ) -> u64 {
+        let mut resources = self
+            .turn_resources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = resources.get_mut(&(thread_id.clone(), turn_id.clone()));
+        let mut preview = None;
+        let renewal = entry.map_or(&mut preview, |entry| &mut entry.budget_start_ms);
+        budget_window_start(renewal, started_ms, now_ms, interval_seconds, advance)
+    }
+
     /// Connections sharing this controller share one host policy, with fresh watches per Turn.
     pub fn bind_turn_milestones(
         &self,
@@ -188,6 +210,7 @@ impl ThreadController {
                     TurnStart::Recovered => None,
                 };
                 entry.insert(TurnResources {
+                    budget_start_ms: None,
                     close_cells: close_cells(&session_id),
                     session_id,
                     kind,
@@ -360,3 +383,28 @@ impl ThreadController {
         }
     }
 }
+
+/// The first model step after a long sleep starts one new window from that step's clock.
+fn budget_window_start(
+    renewal: &mut Option<u64>,
+    started_ms: u64,
+    now_ms: u64,
+    interval_seconds: Option<u32>,
+    advance: bool,
+) -> u64 {
+    let Some(seconds) = interval_seconds.filter(|interval| *interval > 0) else {
+        return started_ms;
+    };
+    let anchor = renewal.unwrap_or(started_ms);
+    if now_ms.saturating_sub(anchor) < u64::from(seconds) * 1000 {
+        return anchor;
+    }
+    if advance {
+        *renewal = Some(now_ms);
+    }
+    now_ms
+}
+
+#[cfg(test)]
+#[path = "turn_resources_tests.rs"]
+mod tests;

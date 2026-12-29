@@ -933,7 +933,7 @@ pub struct LocalProfileRuntime {
     state: Arc<ash_state::StateRuntime>,
     stores: Arc<LocalProfileStores>,
     extension_state: Arc<ash_state::SqliteExtensionStateStore>,
-    threads: Arc<ThreadController>,
+    pub(crate) threads: Arc<ThreadController>,
     trace_recorder: Arc<ash_rollout_trace::TraceRecorder>,
     history: Arc<ash_state::SqliteThreadStore>,
     config: Arc<ConfigStore>,
@@ -4770,6 +4770,11 @@ impl FrozenModelSource {
             provider: ProviderModelService::new(provider),
             budget,
             billing_scope: billing_scope_for_config(&config),
+            override_effort: config.selected_provider().zip(info.as_ref().ok()).and_then(
+                |(provider, model)| {
+                    ModelProviderRuntime::ultra_override_reasoning_effort(provider, model)
+                },
+            ),
             reasoning_model: info.ok(),
             preferred_effort: ultra_default_effort.or(config.model_reasoning_effort),
         })
@@ -4787,7 +4792,12 @@ fn invocation_reasoning_config(
     model_reasoning_config(
         info,
         ultra_default_effort.or(config.model_reasoning_effort),
-        requested,
+        config
+            .selected_provider()
+            .and_then(|provider| {
+                ModelProviderRuntime::ultra_override_reasoning_effort(provider, info)
+            })
+            .or(requested),
     )
 }
 
@@ -4824,6 +4834,7 @@ struct FrozenModelService {
     billing_scope: ModelBillingScope,
     reasoning_model: Option<ash_protocol::ModelInfo>,
     preferred_effort: Option<ash_protocol::ReasoningEffort>,
+    override_effort: Option<ash_protocol::ReasoningEffort>,
 }
 #[async_trait::async_trait]
 impl ModelService for FrozenModelService {
@@ -4897,10 +4908,13 @@ impl ModelService for FrozenModelService {
         _: ModelSelection<'_>,
         requested: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<Option<ash_protocol::ReasoningConfig>, CoreError> {
-        Ok(self
-            .reasoning_model
-            .as_ref()
-            .and_then(|info| model_reasoning_config(info, self.preferred_effort, requested)))
+        Ok(self.reasoning_model.as_ref().and_then(|info| {
+            model_reasoning_config(
+                info,
+                self.preferred_effort,
+                self.override_effort.or(requested),
+            )
+        }))
     }
     async fn input_token_measurement_capability(
         &self,
