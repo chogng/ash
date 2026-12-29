@@ -1,7 +1,7 @@
-import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { copySession, SessionModel } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
-import { submitTestTurn, testRequestTarget } from '../../../../../test/browser/testSessionRequests.js';
+import { submitTestTurn } from '../../../../../test/browser/testSessionRequests.js';
 import { SymbolKind } from '../../../../../../editor/common/languages.js';
 import { ChangesActionModel, ChangesActionsBar } from '../../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
 import type { IChangesPickerState } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
@@ -129,7 +129,6 @@ services.registerSingleton(IChecksOperationService, () => services.createInstanc
 services.registerSingleton(ISessionGitActionsService, () => services.createInstance(SessionGitActionsService));
 services.registerInstance(ISessionsManagementService, {
 	...testSessionLookup,
-	getSessionForChatResource: testRequestTarget,
 	get sendRequest() { return submitTestTurn(services.get(IChatService)); },
 	get onDidChange() { return changed.event; },
 	get active() {
@@ -228,6 +227,11 @@ let checkpoint: ThreadChangesSummary | undefined;
 const changesReads: string[] = [];
 const sessionId = 'session';
 const threadId = 'thread';
+const session = new SessionModel({
+	sessionId, nextApprovalMode: 'manual', status: 'active', title: 'Test changes',
+	chats: [{ threadId, status: 'active', origin: { type: 'root' } }],
+	workspace: { authorityId: 'local', root: '/workspace' },
+});
 const reviewForks: Parameters<IAgentThreadService['fork']>[0][] = [];
 const codeReviewRequests: StartReviewOptions[] = [];
 let openedReviewThread: { sessionId: string; threadId: string; } | undefined;
@@ -237,6 +241,12 @@ let acceptedReview: StartTurnOptions | undefined;
 services.registerInstance(IAgentThreadService, {
 	fork: async (request: Parameters<IAgentThreadService['fork']>[0]) => {
 		reviewForks.push(request);
+		session.update(copySession(session, {
+			chats: [...session.chats.get(), {
+				threadId: reviewThreadId, status: 'active',
+				origin: { type: 'fork', parentThreadId: request.threadId, parentSequence: 7 },
+			}],
+		}));
 		return { sessionId: request.sessionId, threadId: reviewThreadId };
 	},
 } as IAgentThreadService);
@@ -244,7 +254,7 @@ services.registerInstance(ISessionsService, {
 	onDidChange: changed.event,
 	navigationRevision: 0,
 	openThread: async (sessionId: string, threadId: string) => { openedReviewThread = { sessionId, threadId }; },
-	...testSessionPanes({ code: () => { return { kind: 'session', active: { session: createSession({ sessionId, nextApprovalMode: 'manual', status: 'active', title: 'Test changes', chats: [{ threadId, status: 'active', origin: { type: 'root' } }], workspace: { authorityId: 'local', root: '/workspace' } }), threadId } }; } }),
+	...testSessionPanes({ code: () => ({ kind: 'session', active: { session, threadId } }) }),
 } as unknown as ISessionsService);
 services.registerInstance(IChatService, {
 	readThread: async (_sessionId: string, id: string) => {

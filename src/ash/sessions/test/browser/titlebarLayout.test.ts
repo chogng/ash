@@ -6,6 +6,8 @@ import { QuickAccess } from '../../../../../test/automation/quickaccess.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../test/fixtures/browser/sessions.page.js';
 import { defaultSidebarWidth } from '../../browser/layoutPolicy.js';
+import { checkSessionsErrors, openSessionsPage } from './sessionsBrowserTest.js';
+import { expectMenuSurface } from './sessionsLayoutAssertions.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
@@ -2632,4 +2634,280 @@ suite('Sessions native titlebar layout', () => {
 			expect((await navigation.boundingBox())!.x).toBe(os === 'mac' ? 85 : 8);
 		});
 	}
+});
+
+suite('Sessions title and mode controls', () => {
+	const browserTests = useBrowserTests();
+	checkSessionsErrors(browserTests);
+
+	async function expectTitleHover(title: Locator, menu: Locator, hint: string) {
+		const titleBounds = (await title.boundingBox())!;
+		const menuBounds = (await menu.boundingBox())!;
+		const content = title.page().locator('.ash-sessions-titlebar-session-content');
+		expect(titleBounds.x - (await content.boundingBox())!.x).toBeCloseTo(8);
+		expect(menuBounds.x).toBeCloseTo(titleBounds.x + titleBounds.width);
+		expect(menuBounds.y).toBeCloseTo(titleBounds.y);
+		expect(menuBounds.height).toBe(titleBounds.height);
+		expect(menuBounds.width).toBe(menuBounds.height);
+		await title.hover();
+		await expect(title.page().getByRole('tooltip')).toHaveText(hint);
+		const background = await title.evaluate(node => getComputedStyle(node).backgroundColor);
+		await expect(menu).not.toHaveCSS('background-color', background);
+		await menu.hover();
+		await expect(title).not.toHaveCSS('background-color', background);
+		await expect(menu).toHaveCSS('background-color', background);
+	}
+
+	test('Code New hides the draft title and only the open conversation is selected in Chinese', async function () {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&locale=zh-CN&inheritWorkspace');
+		const newSession = page.locator('[data-action-id="sessions.newSession"] button');
+		const tree = page.locator('.ash-sessions-list:visible').getByRole('tree');
+		const row = tree.getByRole('treeitem', { name: 'Task from Host A', exact: true });
+		const conversation = row.getByRole('button', { name: 'Task from Host A', exact: true });
+		const sessionTitle = page.locator('.ash-sessions-titlebar-widget');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(newSession).toHaveAccessibleName('新建会话');
+		await newSession.click();
+		await expect(newSession).toHaveAttribute('aria-current', 'page');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
+		await expect(sessionTitle).toBeHidden();
+		await row.hover({ position: { x: 2, y: 16 } });
+		const transparent = 'rgba(0, 0, 0, 0)';
+		await expect(row).not.toHaveCSS('background-color', transparent);
+		await expect(conversation).toHaveCSS('background-color', transparent);
+		const rowBounds = (await row.boundingBox())!;
+		const treeBounds = (await tree.boundingBox())!;
+		const trailingInset = await row.evaluate(element => parseFloat(getComputedStyle(element).marginInlineEnd));
+		expect(rowBounds.x + rowBounds.width + trailingInset).toBeCloseTo(treeBounds.x + treeBounds.width);
+		await row.click({ position: { x: 2, y: 16 } });
+		await expect(row).not.toHaveCSS('background-color', transparent);
+		await conversation.click();
+		await expect(conversation).toHaveAttribute('aria-current', 'page');
+		await expect(row).toHaveAttribute('aria-selected', 'true');
+		await expect(newSession).not.toHaveAttribute('aria-current');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add-large');
+		const title = sessionTitle.locator('.ash-sessions-titlebar-conversation-title');
+		const more = sessionTitle.getByRole('button', { name: '更多会话操作（Task from Host A）', exact: true });
+		await expect(title).toHaveText('Task from Host A');
+		await expect(more).toBeVisible();
+		await expectTitleHover(title, more, '双击重命名');
+		await newSession.click();
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-environment-picker')).toContainText('Host A');
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker')).toContainText('inherited-project');
+	});
+
+	test('The conversation title menu shows leading icons only at the top level', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 740, height: 680 });
+		await openSessionsPage(page, 'multiHost&sessionMode=chat');
+		await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host B', exact: true }).click();
+		const more = page.locator('.ash-sessions-titlebar-more:visible');
+		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+		const copy = item('Copy');
+		const copyMenu = page.getByRole('menu', { name: 'Copy', exact: true });
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await more.press('Enter');
+			await expect(item('Move to new window').locator('.ash-menu-leading-slot [data-ash-icon-id="open-in-window"]')).toBeVisible();
+			await expect(item('Share chat').locator('.ash-menu-leading-slot [data-ash-icon-id="share"]')).toBeVisible();
+			await expect(item('Delete').locator('.ash-menu-leading-slot [data-ash-icon-id="trash"]')).toHaveCSS('color', await item('Delete').evaluate(row => getComputedStyle(row).color));
+			await expect(copy.locator('.ash-menu-leading-slot [data-ash-icon-id="copy-large"]')).toBeVisible();
+			await copy.press('ArrowRight');
+			await expect(copyMenu.getByRole('menuitem').first()).toBeFocused();
+			await expect(copyMenu.locator('.ash-menu-leading-slot, .ash-menu-action-icon')).toHaveCount(0);
+			await page.keyboard.press('ArrowLeft');
+			await expect(copy).toBeFocused();
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
+		}
+	});
+
+	test('Sessions titlebar reserves its dimensions and orders component actions', async function () {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'catalog');
+		const titlebar = page.locator("[data-part='titlebar']");
+		await expect(titlebar).toBeVisible();
+		await expect(titlebar.getByRole('button', { name: 'Return to Workbench' })).toHaveCount(0);
+		const chatTitle = titlebar.locator('.ash-sessions-titlebar-conversation-title');
+		const chatActions = titlebar.getByRole('button', { name: 'More chat actions (New Chat)', exact: true });
+		const rename = page.getByRole('menuitem', { name: 'Rename', exact: true });
+		const input = titlebar.getByRole('textbox', { name: 'Session name', exact: true });
+		await expect(chatTitle).toHaveText('New Chat');
+		await expect(chatActions).toHaveAttribute('aria-haspopup', 'menu');
+		await expectTitleHover(chatTitle, chatActions, 'Double-click to rename');
+		await expect(titlebar.getByRole('button', { name: 'More Sessions Actions', exact: true })).toHaveCount(0);
+		await chatActions.press('Enter');
+		await expect(chatActions).toHaveAttribute('aria-expanded', 'true');
+		await expect(rename).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Share chat', exact: true })).toHaveCount(0);
+		const popup = page.locator('.ash-context-view').filter({ has: rename });
+		expect(Math.abs((await popup.boundingBox())!.x - (await chatActions.boundingBox())!.x)).toBeLessThanOrEqual(1);
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Resource protection', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Open in new window', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Set Working Directory…', exact: true })).toHaveCount(0);
+		await expect(input).toBeHidden();
+		await page.keyboard.press('Escape');
+		await expect(chatActions).toBeFocused();
+		await chatActions.press('Enter');
+		await expect(rename.locator('.ash-menu-leading-slot [data-ash-icon-id="edit"]')).toBeVisible();
+		await expect(rename).toHaveAttribute('aria-keyshortcuts', 'R');
+		await page.keyboard.press('r');
+		await expect(input).toBeFocused();
+		await expectInlineInput(input);
+		await expect(chatTitle).toBeHidden();
+		await input.fill('Discarded title');
+		await input.press('Escape');
+		await expect(chatTitle).toHaveText('New Chat');
+		await expect(chatActions).toBeFocused();
+		await expect(chatActions).toHaveAttribute('aria-expanded', 'false');
+		const titlebarActions = titlebar.getByRole('toolbar', { name: 'Title bar left actions', exact: true });
+		await expect(titlebarActions).toBeVisible();
+		const applicationMenuButton = titlebarActions.getByRole('menuitem', { name: 'Application menu', exact: true });
+		await expect(applicationMenuButton).toBeVisible();
+		await applicationMenuButton.click();
+		const appMenu = page.locator('.ash-sessions-window .ash-context-view-menu:not([hidden]) > .ash-menu[aria-label="Application menu"]');
+		await expect(appMenu).toBeVisible();
+		await expect(appMenu).toHaveClass(/ash-menu-indicators-trailing/);
+		await expectMenuSurface(appMenu.locator('xpath=..'));
+		const fileItem = appMenu.getByRole('menuitem', { name: 'File', exact: true });
+		await expect(fileItem).toHaveCSS('border-radius', '8px');
+		await fileItem.click();
+		const fileSubmenu = page.locator('.ash-sessions-window .ash-context-view-menu:not([hidden]) > .ash-menu[aria-label="File"]');
+		await expect(fileSubmenu).toBeVisible();
+		await expect(fileSubmenu).toHaveClass(/ash-menu-indicators-trailing/);
+		await expectMenuSurface(fileSubmenu.locator('xpath=..'));
+		const appMenuBox = (await appMenu.locator('xpath=..').boundingBox())!;
+		const fileSubmenuBox = (await fileSubmenu.locator('xpath=..').boundingBox())!;
+		const fileRowBox = (await fileItem.boundingBox())!;
+		const firstSubmenuRowBox = (await fileSubmenu.locator(':scope > .ash-action-view-item > .ash-button').first().boundingBox())!;
+		expect(fileSubmenuBox.x).toBeGreaterThanOrEqual(appMenuBox.x + appMenuBox.width - 0.5);
+		expect(Math.abs(firstSubmenuRowBox.y - fileRowBox.y)).toBeLessThanOrEqual(1);
+		expect(await fileItem.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await expect(appMenu).toHaveCount(0);
+		const titlebarButtons = titlebarActions.locator('button');
+		const expectedTitlebarActions = ['Application menu', 'Hide sidebar', 'Back', 'Forward'];
+		await expect(titlebarButtons).toHaveCount(expectedTitlebarActions.length);
+		await expect(titlebarActions).toHaveCSS('gap', '2px');
+		for (const button of await titlebarButtons.all()) {
+			await expect(button).toHaveCSS('border-radius', '8px');
+		}
+		const activityNavigation = page.locator('.ash-sessions-activity-content');
+		await expect(titlebar.getByRole('navigation', { name: 'Chat and Code' })).toHaveCount(0);
+		await expect(titlebar.getByRole('button', { name: 'New Chat', exact: true })).toHaveCount(0);
+		await expect(activityNavigation.getByRole('button', { name: 'New Chat', exact: true })).toBeVisible();
+		await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');
+		await expect(page.locator('.ash-sessions-sidebar-tabs')).toHaveCount(0);
+		const titlebarActionNames = await titlebarButtons.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
+		expect(titlebarActionNames).toEqual(expectedTitlebarActions);
+		await expect(titlebar).toHaveCSS('height', '44px');
+		await expect(titlebar).toHaveCSS('border-bottom-width', '0px');
+		await expect(titlebar.locator('.ash-workbench-part-content')).toHaveCSS('padding-left', '8px');
+		const titlebarBounds = await titlebar.boundingBox();
+		const buttonBounds = await titlebarButtons.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().toJSON()));
+		expect(buttonBounds.every((button, index) => button.right < titlebarBounds!.x + titlebarBounds!.width / 2 && (index === 0 || button.left > buttonBounds[index - 1].left))).toBe(true);
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const mode = titlebar.locator('.ash-window-mode-control');
+		let sidebarWidth = (await sidebar.boundingBox())!.width;
+		expect(sidebarWidth).toBe(280);
+		for (const delta of [0, -110, -50, 120]) {
+			if (delta) {
+				const sash = sidebar.locator('xpath=../../..').locator(':scope > .ash-sash').first();
+				const bounds = (await sash.boundingBox())!;
+				const x = bounds.x + bounds.width / 2;
+				const y = bounds.y + 100;
+				await page.mouse.move(x, y);
+				await page.mouse.down();
+				await page.mouse.move(x + delta, y, { steps: 5 });
+				await page.mouse.up();
+			}
+			// The browser sidebar's 270px minimum can leave more than the titlebar's 8px gap.
+			sidebarWidth = Math.max(270, sidebarWidth + delta);
+			await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeCloseTo(sidebarWidth, 1);
+			const modeBounds = (await mode.boundingBox())!;
+			const sidebarBounds = (await sidebar.boundingBox())!;
+			expect(sidebarBounds.x + sidebarBounds.width - modeBounds.x - modeBounds.width).toBeCloseTo(9, 1);
+			if (delta < 0) {
+				expect(sidebarWidth).toBe(270);
+				const lastActionBounds = (await titlebarButtons.last().boundingBox())!;
+				expect(modeBounds.x - lastActionBounds.x - lastActionBounds.width).toBeGreaterThanOrEqual(8);
+			}
+		}
+	});
+
+	for (const locale of ['en', 'zh-CN']) test(`Workspace mode selection slides behind stationary icons (${locale})`, async function () {
+		const { page, info: testInfo } = browserTests;
+		await openSessionsPage(page, `catalog&locale=${locale}`);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		const control = page.locator('.ash-window-mode-control');
+		if (locale === 'en') {
+			await page.locator('[data-part="titlebar"]').screenshot({ path: testInfo.outputPath('titlebar-window-mode-light.png') });
+		}
+		const buttons = control.getByRole('button');
+		const chat = buttons.nth(0);
+		const code = buttons.nth(1);
+		const iconBounds = () => control.locator('.ash-icon').evaluateAll(icons => icons.map(icon => icon.getBoundingClientRect().toJSON()));
+		const initialBounds = await iconBounds();
+		const initialSize = await control.boundingBox();
+		const slider = () => control.evaluate(element => {
+			const style = getComputedStyle(element, '::before');
+			return { translate: style.translate, duration: style.transitionDuration, border: style.borderTopColor, width: Number.parseFloat(style.width) };
+		});
+		expect((await slider()).translate).toBe('0%');
+		const motion = await control.evaluate(element => new Promise<{ translate: number; width: number; }>((resolve, reject) => {
+			const timeout = setTimeout(() => { element.removeEventListener('transitionrun', onRun); reject(new Error('Selection slider did not start moving')); }, 5000);
+			function onRun(event: Event): void {
+				const transition = event as TransitionEvent;
+				if (transition.propertyName !== 'translate' || transition.pseudoElement !== '::before') return;
+				element.removeEventListener('transitionrun', onRun);
+				clearTimeout(timeout);
+				const animation = element.getAnimations({ subtree: true }).find(animation => animation instanceof CSSTransition && animation.transitionProperty === 'translate')!;
+				animation.pause();
+				animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
+				const style = getComputedStyle(element, '::before');
+				const result = { translate: Number.parseFloat(style.translate), width: Number.parseFloat(style.width) };
+				animation.finish();
+				resolve(result);
+			}
+			element.addEventListener('transitionrun', onRun);
+			element.querySelectorAll<HTMLButtonElement>('button')[1]!.click();
+		}));
+		expect(motion.translate).toBeGreaterThan(0);
+		expect(motion.translate).toBeLessThan(100);
+		expect(motion.width).toBeCloseTo((await code.boundingBox())!.width, 1);
+		expect(Math.round(initialSize!.height)).toBe(28);
+		await expect(code).toHaveAttribute('aria-pressed', 'true');
+		expect((await slider()).translate).toBe('100%');
+		expect(await iconBounds()).toEqual(initialBounds);
+		await code.press('ArrowLeft');
+		await expect(chat).toBeFocused();
+		await expect(code).toHaveAttribute('aria-pressed', 'true');
+		await chat.press('Enter');
+		await expect(chat).toHaveAttribute('aria-pressed', 'true');
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await code.click();
+			await expect(code).toHaveAttribute('aria-pressed', 'true');
+			await expect.poll(async () => (await slider()).translate).toBe('100%');
+			expect(Number.parseFloat((await slider()).duration)).toBeLessThan(0.001);
+			await code.press('ArrowLeft');
+			await expect(chat).toHaveCSS('outline-style', 'solid');
+			if (theme.includes('high-contrast')) {
+				expect((await slider()).border).toBe(await chat.evaluate(element => getComputedStyle(element).outlineColor));
+			}
+			await chat.press('Enter');
+			await expect(chat).toHaveAttribute('aria-pressed', 'true');
+			await expect.poll(async () => (await slider()).translate).toBe('0%');
+			expect(Number.parseFloat((await slider()).duration)).toBeLessThan(0.001);
+			expect(await iconBounds()).toEqual(initialBounds);
+			expect(await control.boundingBox()).toEqual(initialSize);
+		}
+		await control.evaluate(element => element.setAttribute('dir', 'rtl'));
+		await code.click();
+		await expect(code).toHaveAttribute('aria-pressed', 'true');
+		await expect.poll(async () => (await slider()).translate).toBe('-100%');
+	});
 });

@@ -56,5 +56,5 @@ Browser tabs and files share the current owner's working set. Chat keeps panel v
 ## Tests
 
 - [Working-set restoration](contrib/layout/test/browser/desktopLayoutController.test.ts) covers project isolation and migration, capture, directory readiness, draft promotion, retained Canvas state and shutdown.
-- [Editor Parts](test/browser/sessions-layout.test.ts) covers group replacement, hidden geometry and docked Details.
+- [Editor Parts](test/browser/desktopWorkbench.test.ts) covers group replacement, hidden geometry and docked Details.
 - [Changes tabs](contrib/changes/test/browser/sessionChangesEditorTabs.test.ts) covers rebinding and stale updates.

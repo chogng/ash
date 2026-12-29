@@ -2,6 +2,9 @@ import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../../../test/fixtures/browser/sessions.page.js';
+import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
+import { expectInlineInput } from '../../../../../../../test/automation/inlineEdit.js';
+import { sessionIdentity, threadIdentity } from '../../../../../workbench/services/sessions/common/session.js';
 
 suite('Sessions list rendering', () => {
 	const browser = useBrowserTests();
@@ -238,5 +241,209 @@ suite('Sessions list rendering', () => {
 		await expect(input).toHaveCount(0);
 		await expect(labels).toHaveText(['Task from Host A', 'Draft B']);
 		expect(await hosts()).toEqual(['Host B', 'Host B']);
+	});
+});
+
+suite('Sessions list actions and previews', () => {
+	const browserTests = useBrowserTests();
+	checkSessionsErrors(browserTests);
+
+	test('Code sidebar hover places time beside the title and shows the execution branch in Chinese', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&sessionHover&locale=zh-CN');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const preview = page.getByRole('tooltip').locator('.ash-sessions-list-preview');
+		const warmedHosts = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls
+			.filter(call => call.method === 'gitBranch').map(call => call.host).sort());
+		await expect.poll(warmedHosts).toEqual(['Host A', 'Host B']);
+		for (const [task, branch] of [['Task from Host A', '目标分支：main'], ['Task from Host B', '分支：feature/topic']]) {
+			const row = sidebar.getByRole('button', { name: task, exact: true });
+			await row.hover();
+			const heading = preview.locator('.ash-sessions-list-preview-heading');
+			await expect(heading.locator('strong')).toHaveText(task);
+			await expect(heading.locator('time')).toBeVisible();
+			await expect(preview.locator('.ash-sessions-list-preview-branch')).toHaveText(branch);
+			await expect.poll(() => heading.evaluate(element => {
+				const title = element.querySelector('strong')!.getBoundingClientRect();
+				const time = element.querySelector('time')!.getBoundingClientRect();
+				return title.top < time.bottom && time.top < title.bottom && time.left >= title.right
+					&& Math.abs(time.right - element.getBoundingClientRect().right) < 1;
+			})).toBe(true);
+			await page.mouse.move(0, 0);
+			await expect(preview).toHaveCount(0);
+			await row.hover();
+			await expect(preview.locator('.ash-sessions-list-preview-branch')).toHaveText(branch);
+			await page.mouse.move(0, 0);
+			await expect(preview).toHaveCount(0);
+		}
+		expect(await warmedHosts()).toEqual(['Host A', 'Host B']);
+	});
+
+	test('Code renames group headings in place and updates nested menu paths', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const task = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
+		const create = page.getByRole('dialog', { name: 'New group' }).getByRole('textbox');
+		await task.press('Shift+F10');
+		await menu('Move to group').press('ArrowRight');
+		await menu('New group…').click();
+		await create.fill('Review');
+		await create.press('Enter');
+		const headers = sidebar.locator('[data-section^="group:"] .ash-sessions-list-section-toggle');
+		const root = headers.first();
+		await root.click({ button: 'right' });
+		const groupMenu = page.getByRole('menu').filter({ has: menu('Rename') });
+		await expect(groupMenu.getByRole('menuitem')).toHaveText(['New subgroup…', 'Rename', 'Delete Group']);
+		await page.screenshot({ path: info.outputPath('group-context-menu.png') });
+		await menu('Rename').click();
+		const input = sidebar.getByRole('textbox', { name: 'Group name' });
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue('Review');
+		await expectInlineInput(input);
+		await expect(root.locator('.ash-sessions-list-section-chevron')).toBeHidden();
+		expect(await input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 6]);
+		await page.screenshot({ path: info.outputPath('group-inline-rename.png') });
+		for (const invalid of ['   ', 'x'.repeat(129)]) {
+			await input.fill(invalid);
+			await input.press('Enter');
+			await expect(input).toBeFocused();
+			await expect(input).toHaveValue(invalid);
+		}
+		await input.fill('  Planning  ');
+		await input.press('Enter');
+		await expect(root).toHaveText('Planning');
+		await expect(root).toBeFocused();
+		await expect(task).toBeVisible();
+		await root.press('Shift+F10');
+		await menu('New subgroup…').click();
+		await create.fill('Research');
+		await create.press('Enter');
+		const child = headers.nth(1);
+		const label = child.locator('.ash-sessions-list-section-label');
+		const before = (await label.boundingBox())!;
+		await child.press('Shift+F10');
+		await menu('Rename').press('Enter');
+		await expect(input).toBeFocused();
+		expect((await input.boundingBox())!.x).toBeCloseTo(before.x, 0);
+		await input.fill('Discard');
+		await input.press('Escape');
+		await expect(child).toBeFocused();
+		await expect(child).toHaveText('Research');
+		await child.press('Shift+F10');
+		await menu('Rename').press('Enter');
+		await input.fill('Unused');
+		await input.blur();
+		await expect(input).toHaveCount(0);
+		await expect(child).toHaveText('Research');
+		await child.press('Shift+F10');
+		await menu('Rename').press('Enter');
+		await input.fill('Design');
+		await input.press('Enter');
+		await expect(headers).toHaveText(['Planning', 'Design']);
+		await task.press('Shift+F10');
+		await menu('Move to group').press('ArrowRight');
+		await expect(page.getByRole('menuitemradio')).toHaveText(['Planning', 'Planning › Design', 'Ungrouped']);
+		await expect(page.getByRole('menuitemradio', { name: 'Planning', exact: true })).toBeChecked();
+	});
+
+	test('Code sidebar and title bar share the Move to group submenu for the targeted session in Chinese', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&locale=zh-CN');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const active = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const other = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		await active.click();
+		const move = page.getByRole('menuitem', { name: '移动到分组', exact: true });
+		await other.press('Shift+F10');
+		await move.press('ArrowRight');
+		await page.getByRole('menuitem', { name: '新建分组…' }).press('Enter');
+		const name = page.getByRole('textbox', { name: '分组名称' });
+		await name.fill('链路');
+		await name.press('Enter');
+		await expect(name).toBeHidden();
+		await expect(active).toHaveAttribute('aria-current', 'page');
+		await page.locator('.ash-sessions-titlebar-more:visible').press('Enter');
+		await move.press('ArrowRight');
+		await expect(page.getByRole('menuitemradio', { name: '未分组' })).toBeChecked();
+		const group = page.getByRole('menuitemradio', { name: '链路' });
+		await group.press('Enter');
+		await active.press('Shift+F10');
+		await move.press('ArrowRight');
+		await expect(group).toBeChecked();
+		await group.press('ArrowLeft');
+		await expect(move).toBeFocused();
+	});
+
+	test('F opens the Code Fork submenu and focuses the first branch option', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&nestedDraft');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).press('Shift+F10');
+		const fork = page.getByRole('menuitem', { name: 'Fork', exact: true });
+		await expect(fork).toHaveAttribute('aria-expanded', 'false');
+		await expect(fork.locator('.ash-menu-keybinding')).toHaveText('F');
+		await page.keyboard.press('f');
+		await expect(page.getByRole('menuitem', { name: 'Branch chat', exact: true })).toBeFocused();
+		await page.keyboard.press('ArrowLeft');
+		await expect(fork).toBeFocused();
+	});
+
+	test('Chat menus distinguish the current chat from another row and O moves the current chat from the title bar', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&sessionMode=chat');
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const current = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		const other = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const windowAction = page.getByRole('menu').getByRole('menuitem').first();
+		await current.click();
+		await other.click({ button: 'right' });
+		await expect(windowAction).toHaveAccessibleName('Open in new window');
+		await expect(page.getByRole('menu').locator('.ash-menu-action-icon')).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Share chat', exact: true })).toHaveCount(0);
+		await expect(current).toHaveAttribute('aria-current', 'page');
+		await page.keyboard.press('Escape');
+		await current.press('Shift+F10');
+		await expect(windowAction).toHaveAccessibleName('Move to new window');
+		await page.keyboard.press('Escape');
+		await page.locator('.ash-sessions-titlebar-more:visible').press('Enter');
+		const move = page.getByRole('menuitem', { name: 'Move to new window', exact: true });
+		await expect(move).toHaveAttribute('aria-keyshortcuts', 'O');
+		await expect(move.locator('.ash-menu-keybinding')).toHaveText('O');
+		await expect(page.getByRole('menuitem', { name: 'Move to group', exact: true })).toBeVisible();
+		const items = page.getByRole('menu').getByRole('menuitem');
+		await expect(items.nth(-3)).toHaveAccessibleName('Share chat');
+		await expect(items.nth(-2)).toHaveAccessibleName('Archive');
+		await expect(items.last()).toHaveAccessibleName('Delete');
+		const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('o')]);
+		const chat = popup.locator('.ash-chat-window-editor:visible .ash-native-chat:visible');
+		await expect(chat).toHaveAttribute('data-thread-id', threadIdentity('Host B', 'same', 'local-agent-host'));
+		await popup.close();
+	});
+
+	test('Open in new window opens the clicked sidebar chat while Your library stays visible', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost&sessionMode=chat&sidebarGroups&projectPicker');
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const row = sidebar.getByRole('button', { name: 'Task from Host B', exact: true });
+		await row.click();
+		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
+		const library = page.locator('.ash-library-home');
+		await expect(library).toBeVisible();
+		await row.press('Shift+F10');
+		const open = page.getByRole('menu').getByRole('menuitem').first();
+		await expect(open).toHaveAccessibleName('Open in new window');
+		await page.screenshot({ path: info.outputPath('chat-menu.png') });
+		const [popup] = await Promise.all([page.waitForEvent('popup'), open.click()]);
+		const chat = popup.locator('.ash-chat-window-editor:visible .ash-native-chat:visible');
+		await expect(chat).toHaveAttribute('data-session-id', sessionIdentity('Host B', 'same', 'local-agent-host'));
+		await expect(chat).toHaveAttribute('data-thread-id', threadIdentity('Host B', 'same', 'local-agent-host'));
+		await expect(library).toBeVisible();
+		await popup.close();
 	});
 });

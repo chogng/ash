@@ -1,6 +1,10 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
+import { expectActivityGlyph } from '../../../../test/browser/sessionsLayoutAssertions.js';
+import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
+import { expectCenteredIcon } from '../../../../../../../test/unit/browser/iconAlignment.js';
 
 suite('changes browser component', () => {
 	const browserTests = useBrowserTests();
@@ -820,5 +824,414 @@ suite('session Code Review', () => {
 		await expect(composer).toHaveValue('Unsaved replacement');
 		await review.getByRole('button', { name: 'Save Draft' }).click();
 		await expect(review.getByRole('button', { name: /line 2.*Unsaved replacement/ })).toBeVisible();
+	});
+});
+
+suite('Session changes actions', () => {
+	const browserTests = useBrowserTests();
+	checkSessionsErrors(browserTests);
+
+	async function openChangesWithFiles(page: Page, options: { actions?: boolean; long?: boolean; } = {}) {
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await openSessionsPage(page, 'multiHost&changesMenu' + (options.long ? '=long' : '') + (options.actions ? '&changesActions' : ''));
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
+		await expect(page.locator('.ash-session-changes-editor')).toBeVisible();
+		const header = page.locator('.ash-editor-group-header:visible');
+		const comparison = page.locator('.ash-session-changes-editor .stanza-multi-diff-editor');
+		await expect(comparison).toBeVisible();
+		const more = header.getByRole('button', { name: 'More Actions', exact: true });
+		const toggleFiles = header.locator('[data-action-id="ash.sessions.changes.toggleCollapseAll"] button');
+		return { header, comparison, more, toggleFiles };
+	}
+
+	test('Changes switches PR actions between hosts even with no file changes', async function () {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await openSessionsPage(page, 'multiHost&changesPR&inboxMergeReady');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const tasks = page.locator('.ash-sessions-list:visible');
+		await tasks.getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
+		const bar = page.locator('.ash-editor-group-header:visible .ash-changes-actions-bar');
+		const create = bar.getByRole('button', { name: 'Create pull request', exact: true });
+		await create.press('Enter');
+		const form = page.getByRole('dialog', { name: 'Create pull request' });
+		await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('feature');
+		const actions = form.getByRole('button', { name: 'Pull request action', exact: true });
+		await expect(actions.locator('.ash-icon-chevron-down-micro')).toHaveCSS('font-size', '8px');
+		await page.keyboard.press('Escape');
+		await expect(create).toBeFocused();
+		const other = tasks.getByRole('button', { name: /^Task from Host B(?:\.|$)/u });
+		await other.click();
+		await expect(other).toHaveAttribute('aria-current', 'page');
+		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
+		await expect(bar).toBeVisible();
+		await bar.getByRole('button', { name: 'Pull request actions for team/repo #7' }).click();
+		const panel = page.getByRole('dialog', { name: 'team/repo #7' });
+		await expect(panel).toBeVisible();
+		await expect(create).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(panel).toBeHidden();
+	});
+
+	test('Changes action bar opens the commit picker from the keyboard and recovers after cancellation', async () => {
+		const { page } = browserTests;
+		const { header, more } = await openChangesWithFiles(page, { actions: true });
+		const bar = header.locator('.ash-changes-actions-bar');
+		const preview = bar.getByRole('button', { name: 'Preview commit…' });
+		await expect(preview).toBeVisible();
+		await expect(more).toBeVisible();
+		await preview.press('Enter');
+		const picker = page.getByPlaceholder('Choose files for the commit');
+		await expect(picker).toBeVisible();
+		await expect(preview).toBeDisabled();
+		await expect(bar).toHaveAttribute('aria-busy', 'true');
+		await picker.press('Escape');
+		await expect(preview).toBeEnabled();
+		await expect(bar).toHaveAttribute('aria-busy', 'false');
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: 'Preview commit…' })).toHaveCount(0);
+	});
+
+	for (const scale of [1.2, 1.25, 1.5, 1.75]) suite(`Agent Window icons at ${scale * 100}%`, () => {
+		browserTests.use({ deviceScaleFactor: scale });
+
+		test('the toolbar and the labeled sidebar keep their painted glyphs centered', async () => {
+			const { page } = browserTests;
+			const { toggleFiles, more } = await openChangesWithFiles(page);
+			await expect(toggleFiles).toHaveCSS('width', '28px');
+			const add = page.getByRole('button', { name: 'New Session', exact: true }).locator('.ash-icon-label-icon');
+			await expect(add).toHaveCSS('width', '24px');
+			await expectActivityGlyph(toggleFiles.locator('.ash-icon-collapse-files'), 20);
+			await expectCenteredIcon(add);
+			await expectCenteredIcon(more);
+			for (const offset of [0, 1, 2, 3]) await expectCenteredIcon(toggleFiles, offset);
+			await toggleFiles.press('Enter');
+			await expectActivityGlyph(toggleFiles.locator('.ash-icon-expand-files'), 20);
+			await expectCenteredIcon(toggleFiles);
+		});
+	});
+
+	test('Changes keeps its file list and scroll position across a side panel toggle', async () => {
+		const { page } = browserTests;
+		const { comparison, toggleFiles } = await openChangesWithFiles(page, { long: true });
+		await toggleFiles.click();
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
+		const viewport = await comparison.elementHandle();
+		await comparison.evaluate(element => { element.scrollTop = 144; });
+		const scrollTop = () => comparison.evaluate(element => element.scrollTop);
+		await expect.poll(scrollTop).toBe(144);
+		const toggle = page.getByRole('button', { name: 'Toggle Side Panel', exact: true });
+		await toggle.click();
+		await expect(comparison).toBeHidden();
+		await toggle.click();
+		await expect(comparison).toBeVisible();
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
+		expect(await comparison.evaluate((element, previous) => element === previous, viewport)).toBe(true);
+		await expect.poll(scrollTop).toBe(144);
+	});
+
+	test('Changes toolbar follows file folding and keeps keyboard focus on the next action', async () => {
+		const { page } = browserTests;
+		const { comparison, toggleFiles } = await openChangesWithFiles(page);
+		const headers = comparison.locator('.stanza-multi-diff-editor-header-toggle');
+		const collapsed = comparison.locator('.stanza-multi-diff-editor-section.collapsed');
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+		await expect(toggleFiles.locator('.ash-icon-collapse-files')).toHaveCSS('font-size', '20px');
+		const bounds = await toggleFiles.boundingBox();
+		await toggleFiles.press('Enter');
+		await expect(collapsed).toHaveCount(4);
+		await expect(toggleFiles).toBeFocused();
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
+		await expect(toggleFiles.locator('.ash-icon-expand-files')).toHaveCSS('font-size', '20px');
+		expect(await toggleFiles.boundingBox()).toEqual(bounds);
+		await toggleFiles.hover();
+		await expect(page.getByRole('tooltip')).toHaveText('Expand All Files');
+		await headers.first().click();
+		await expect(collapsed).toHaveCount(3);
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+		await toggleFiles.click();
+		await expect(collapsed).toHaveCount(4);
+		await toggleFiles.press('Space');
+		await expect(collapsed).toHaveCount(0);
+		await expect(toggleFiles).toBeFocused();
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+	});
+
+	test('Changes More Actions keeps the file position submenu during diagonal travel across other commands', async () => {
+		const { page } = browserTests;
+		const { more } = await openChangesWithFiles(page);
+		await more.click();
+		const menu = page.getByRole('menu').filter({ hasText: 'File List Position' });
+		const trigger = menu.getByRole('menuitem', { name: 'File List Position' });
+		await trigger.hover();
+		const destination = page.locator('[data-action-id^="ash.sessions.changes.fileListPosition."] button').last();
+		await expect(destination).toBeVisible();
+		const row = (await trigger.boundingBox())!;
+		const item = (await destination.boundingBox())!;
+		const startX = row.x + row.width / 2;
+		const startY = row.y + row.height / 2;
+		const endX = item.x < row.x ? item.x + item.width - 6 : item.x + 6;
+		const endY = item.y + item.height / 2;
+		await page.clock.install();
+		await page.clock.pauseAt(new Date());
+		for (const step of [0.3, 0.55, 0.8]) {
+			await page.mouse.move(startX + (endX - startX) * step, startY + (endY - startY) * step);
+			await page.clock.runFor(40);
+			await expect(menu.locator('.focused')).toContainText('File List Position');
+			await expect(menu).toBeFocused();
+		}
+		await page.mouse.move(endX, endY);
+		await page.clock.runFor(300);
+		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		await expect(destination).toBeFocused();
+	});
+
+	test('Changes More Actions switches submenus without moving focus through intermediate rows', async () => {
+		const { page } = browserTests;
+		const { more } = await openChangesWithFiles(page);
+		await more.click();
+		const menu = page.getByRole('menu').filter({ hasText: 'File List Position' });
+		const trigger = menu.locator('.ash-submenu-trigger').filter({ hasText: 'File List Position' });
+		const idleBackground = await trigger.evaluate(button => getComputedStyle(button).backgroundColor);
+		await menu.getByText('File List Position', { exact: true }).hover();
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Right', exact: true })).toBeVisible();
+		await expect(trigger).not.toHaveCSS('background-color', idleBackground);
+		const divider = (await menu.locator('.ash-action-view-item-separator').first().boundingBox())!;
+		await page.mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2);
+		await expect(trigger).toHaveCSS('background-color', idleBackground);
+		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		const siblings = await menu.locator('.ash-submenu-trigger').filter({ hasNotText: 'File List Position' }).all();
+		expect(siblings.length).toBeGreaterThan(0);
+		for (const target of [...siblings, trigger]) {
+			await menu.getByText('Find in Changes', { exact: true }).hover();
+			await expect(menu.locator('.focused')).toContainText('Find in Changes');
+			await target.hover();
+			await expect(target).toHaveAttribute('aria-expanded', 'true');
+			await expect(menu.locator('.focused > [aria-expanded="true"]')).toHaveCount(1);
+			await expect(page.getByRole('menu')).toHaveCount(2);
+			await expect(menu).toBeFocused();
+		}
+		await page.keyboard.press('ArrowDown');
+		await expect(menu.locator('.focused')).toContainText('Find in Changes');
+		await expect(page.getByRole('menu')).toHaveCount(1);
+	});
+
+	test('Changes More Actions exposes file navigation, comparison settings and reload', async function () {
+		const { page } = browserTests;
+		const { header, comparison, more, toggleFiles } = await openChangesWithFiles(page);
+		await more.click();
+		const menu = page.getByRole('menu');
+		const fileActions = comparison.locator('.stanza-multi-diff-editor-file-actions').first().getByRole('button');
+		await expect(fileActions).toHaveCount(3);
+		for (const button of await fileActions.all()) {
+			await expect(button).toHaveCSS('width', '24px');
+			await expect(button).toHaveCSS('height', '24px');
+		}
+		const centerX = (button: Locator) => button.evaluate(element => {
+			const rect = element.getBoundingClientRect();
+			return rect.x + rect.width / 2;
+		});
+		expect(await centerX(fileActions.last())).toBe(await centerX(more));
+		await expect(menu.getByText(/^(Collapse|Expand) All Files$/)).toHaveCount(0);
+		const showFileList = menu.getByRole('menuitemcheckbox', { name: 'Show File List', exact: true });
+		const shortcut = showFileList.locator('.ash-menu-keybinding');
+		const check = showFileList.locator('.ash-menu-trailing-check > .ash-icon');
+		await expect(showFileList).not.toBeChecked();
+		await expect(check).toBeHidden();
+		await expect(shortcut).toHaveText(process.platform === 'darwin' ? '⇧⌘Y' : 'Ctrl+Shift+Y');
+		for (const label of ['Go to File', 'File List Position', 'Find in Changes', 'Diff View', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
+			await expect(menu.getByText(label, { exact: true })).toBeVisible();
+		}
+		const contentRight = await menu.getByRole('separator').first().evaluate(element => element.getBoundingClientRect().right);
+		const positionTrigger = menu.getByRole('menuitem', { name: 'File List Position', exact: true });
+		const hint = positionTrigger.locator('.ash-menu-hint');
+		await expect(hint).toHaveText('Right');
+		await expect(positionTrigger).toHaveAccessibleDescription('Right');
+		const valueBounds = (await hint.boundingBox())!;
+		const arrow = (await positionTrigger.locator('.ash-submenu-indicator').boundingBox())!;
+		expect(arrow.width).toBe(16);
+		expect(arrow.x + arrow.width).toBeCloseTo(contentRight + 4, 0);
+		expect(arrow.x - valueBounds.x - valueBounds.width).toBeCloseTo(8, 0);
+		await expect(menu.getByRole('menuitem', { name: 'More Settings' }).locator('.ash-menu-hint')).toHaveCount(0);
+		const expectAlignedShortcuts = async () => {
+			const edges = await menu.locator('.ash-menu-keybinding').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().right));
+			expect(edges).toHaveLength(3);
+			for (const edge of edges) expect(edge).toBeCloseTo(contentRight, 0);
+		};
+		await expectAlignedShortcuts();
+		const wrap = page.getByRole('menuitemcheckbox', { name: 'Word Wrap', exact: true });
+		await expect(wrap).not.toBeChecked();
+		await wrap.click();
+		await expect(comparison).toHaveClass(/word-wrapped/);
+		await more.click();
+		await expect(wrap).toBeChecked();
+		const wrapCheck = (await wrap.locator('.ash-menu-trailing-check').boundingBox())!;
+		expect(wrapCheck.width).toBe(20);
+		expect(wrapCheck.x + wrapCheck.width).toBeCloseTo(contentRight + 4, 0);
+		await menu.getByText('More Settings', { exact: true }).hover();
+		for (const label of ['Group Files by Folder', 'Separate Test, Build, and Generated Files', 'Highlight Changed Words']) {
+			await expect(menu.getByText(label, { exact: true })).toBeVisible();
+		}
+		await menu.getByText('Separate Test, Build, and Generated Files', { exact: true }).click();
+		const choose = async (label: string) => {
+			await more.click();
+			await menu.getByText(label, { exact: true }).click();
+		};
+		const diffView = menu.getByText('Diff View', { exact: true });
+		const sideBySide = page.getByRole('menuitemcheckbox', { name: 'Side by Side', exact: true });
+		await more.click();
+		await diffView.hover();
+		await sideBySide.click();
+		await expect(comparison.locator('.stanza-diff-editor, .ash-diff-review-preview').first()).not.toHaveClass(/\binline(?:-view)?\b/);
+		await more.click();
+		await diffView.hover();
+		await expect(sideBySide).toBeChecked();
+		const whitespace = page.getByRole('menuitemcheckbox', { name: 'Hide Whitespace Changes', exact: true });
+		const wasHidden = await whitespace.isChecked();
+		await whitespace.click();
+		await more.click();
+		await expect(whitespace).toBeChecked({ checked: !wasHidden });
+		await menu.getByText('More Settings', { exact: true }).hover();
+		const highlight = page.getByRole('menuitemcheckbox', { name: 'Highlight Changed Words', exact: true });
+		await expect(highlight).toBeChecked();
+		await highlight.click();
+		await more.click();
+		await menu.getByText('More Settings', { exact: true }).hover();
+		await expect(highlight).not.toBeChecked();
+		await menu.getByText('Group Files by Folder', { exact: true }).click();
+		const toggleSelector = '[data-action-id="ash.sessions.changes.showFileList"] button';
+		const toggleList = header.locator(toggleSelector);
+		await choose('Show File List');
+		const list = page.locator('.ash-session-changes-editor .ash-multi-diff-file-list');
+		await expect(list).toBeVisible();
+		await expect(toggleList).toHaveAttribute('aria-pressed', 'true');
+		await expect.poll(async () => (await list.boundingBox())!.x > (await comparison.boundingBox())!.x).toBe(true);
+		await expect(page.locator('[data-part="titlebar"]').locator(toggleSelector)).toHaveCount(0);
+		await expect(toggleList).toBeVisible();
+		await expect(toggleList).toHaveAccessibleName('Toggle File List');
+		await comparison.hover();
+		await toggleList.hover();
+		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/Toggle File List.*Shift.*Y/i);
+		await more.click();
+		await expect(showFileList).toBeChecked();
+		await expect(check).toBeVisible();
+		const checkBounds = (await check.boundingBox())!;
+		const labelBounds = (await showFileList.locator('.ash-button-label').boundingBox())!;
+		const keys = (await shortcut.locator('kbd').boundingBox())!;
+		expect(checkBounds.x - labelBounds.x - labelBounds.width).toBeGreaterThanOrEqual(24);
+		expect(keys.x - checkBounds.x - checkBounds.width).toBeCloseTo(8, 0);
+		await expectAlignedShortcuts();
+		await page.keyboard.press('Escape');
+		const listBounds = (await toggleList.boundingBox())!;
+		const filesBounds = (await toggleFiles.boundingBox())!;
+		const moreBounds = (await more.boundingBox())!;
+		const gap = filesBounds.x - listBounds.x - listBounds.width;
+		expect(gap).toBeGreaterThanOrEqual(0);
+		expect(gap).toBeLessThan(16);
+		expect(filesBounds).toEqual({ ...listBounds, x: moreBounds.x - listBounds.width - gap });
+		expect(filesBounds.y + filesBounds.height / 2).toBe(moreBounds.y + moreBounds.height / 2);
+		await toggleList.click();
+		await expect(list).toBeHidden();
+		await toggleList.click();
+		await expect(list).toBeVisible();
+		await expect(list.locator('.ash-tree')).toHaveAttribute('data-file-list-mode', 'tree');
+		for (const category of ['Tests', 'Build', 'Generated']) await expect(list.getByText(category, { exact: true })).toBeAttached();
+		const positionList = async (position: 'Left' | 'Right' | 'Top' | 'Bottom' | 'Floating') => {
+			await more.click();
+			await positionTrigger.hover();
+			const positions = menu.filter({ has: page.getByRole('menuitemcheckbox', { name: 'Left', exact: true }) });
+			await expect(positions.getByRole('menuitemcheckbox', { checked: true })).toHaveAccessibleName(await hint.innerText());
+			await expect(positions.getByText('Automatic', { exact: true })).toHaveCount(0);
+			await positions.getByRole('menuitemcheckbox', { name: position, exact: true }).click();
+			await expect(toggleList).toHaveCount(1);
+			const host = position === 'Left' ? '.ash-editor-header-primary' : '.ash-editor-title-actions';
+			await expect(header.locator(host).locator(toggleSelector)).toBeVisible();
+			expect(await centerX(more) - await centerX(toggleFiles)).toBe(moreBounds.x - filesBounds.x);
+		};
+		await page.setViewportSize({ width: 1152, height: 900 });
+		const changesEditor = page.locator('.ash-session-changes-editor:visible');
+		await expect.poll(async () => (await changesEditor.boundingBox())!.width).toBeLessThan(480);
+		for (const side of ['Left', 'Right'] as const) {
+			await positionList(side);
+			const filesBox = (await list.boundingBox())!;
+			const diffBox = (await comparison.boundingBox())!;
+			expect(filesBox.y).toBe(diffBox.y);
+			expect(filesBox.x < diffBox.x).toBe(side === 'Left');
+			expect(diffBox.width).toBeGreaterThan(0);
+			expect(filesBox.width + diffBox.width).toBeLessThanOrEqual((await changesEditor.boundingBox())!.width);
+			if (side === 'Left') {
+				const scope = header.locator('[data-action-id="chatEditing.versionsPicker"]');
+				await expect(toggleList).toHaveAttribute('aria-pressed', 'true');
+				const left = (await toggleList.boundingBox())!;
+				expect(left.x + left.width).toBeLessThanOrEqual((await scope.boundingBox())!.x);
+				await toggleList.click();
+				await expect(list).toBeHidden();
+				await expect(toggleList).toHaveAttribute('aria-pressed', 'false');
+				expect((await toggleList.boundingBox())!.x).toBe(left.x);
+				await toggleList.click();
+				await expect(list).toBeVisible();
+			}
+		}
+		await positionList('Bottom');
+		await expect.poll(async () => (await list.boundingBox())!.y > (await comparison.boundingBox())!.y).toBe(true);
+		await positionList('Floating');
+		const floating = changesEditor.locator('.ash-floating-details');
+		await expect(floating.locator('.ash-multi-diff-file-list')).toBeVisible();
+		const handle = floating.getByRole('button', { name: 'Changes', exact: true });
+		await expect(handle.locator('[data-ash-icon-id="diff-changes"]')).toBeVisible();
+		const content = floating.locator('.ash-floating-file-list');
+		await expect(content).toHaveCSS('border-bottom-left-radius', '12px');
+		await expect(content).toHaveCSS('border-bottom-right-radius', '12px');
+		await expect(content).toHaveCSS('overflow', 'clip');
+		const start = (await floating.boundingBox())!;
+		const bounds = (await changesEditor.boundingBox())!;
+		expect(start.x).toBeGreaterThanOrEqual(bounds.x);
+		expect(start.y).toBeGreaterThanOrEqual(bounds.y);
+		expect(start.x + start.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+		expect(start.y + start.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+		await handle.press('ArrowLeft');
+		expect((await floating.boundingBox())!.x).toBe(start.x - 10);
+		const fullDiff = await comparison.boundingBox();
+		await toggleList.click();
+		await expect(floating).toHaveCount(0);
+		expect(await comparison.boundingBox()).toEqual(fullDiff);
+		await toggleList.click();
+		await expect(floating).toBeVisible();
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await positionList('Top');
+		await expect(floating).toHaveCount(0);
+		await expect.poll(async () => (await list.boundingBox())!.y < (await comparison.boundingBox())!.y).toBe(true);
+		await toggleFiles.click();
+		const first = comparison.locator('.stanza-multi-diff-editor-section').first();
+		await expect(first).toHaveClass(/collapsed/);
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
+		await toggleFiles.click();
+		await expect(first).not.toHaveClass(/collapsed/);
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+		await choose('Find in Changes');
+		const find = page.getByRole('combobox', { name: 'Find in Changes', exact: true });
+		await find.fill('old value test');
+		await expect(page.getByRole('option').filter({ hasText: 'old value test/app.test.ts' })).toBeVisible();
+		await find.press('Enter');
+		await expect(find).toBeHidden();
+		await choose('Go to File');
+		const files = page.getByRole('combobox', { name: 'Go to File', exact: true });
+		await files.fill('build/task');
+		await files.press('Enter');
+		await expect(files).toBeHidden();
+		await choose('Reload');
+		await expect(comparison).toBeVisible();
+		await expect(comparison).toHaveClass(/word-wrapped/);
+		await comparison.press('ControlOrMeta+Shift+y');
+		await expect(list).toBeHidden();
+		await comparison.press('ControlOrMeta+p');
+		await expect(files).toBeVisible();
+		await files.press('Escape');
+		await comparison.press('ControlOrMeta+f');
+		await expect(find).toBeVisible();
+		await find.press('Escape');
 	});
 });

@@ -623,7 +623,7 @@ identities keep follow-up messages on the originating host.
 
 ## Tests and modification impact
 
-- `test/browser/sessions-layout.test.ts` protects fixed topology, required
+- `test/browser/desktopWorkbench.test.ts` protects fixed topology, required
   Parts, docked Details geometry, and independent editor/detail visibility.
 - `contrib/layout/test/browser/desktopLayoutController.test.ts` covers editor restoration ordering, draft materialization and shutdown.
 - `contrib/changes/test/browser/sessionChangesEditor.test.ts` verifies that hidden Changes editors ignore late results and reload content when shown.
@@ -643,8 +643,10 @@ identities keep follow-up messages on the originating host.
   focus, and click behavior for unchanged Sessions.
 - `test/browser/sessionsAccountMenu.test.ts` verifies account menu actions and
   focus state. [Settings tests](test/browser/sessionsPreferences.test.ts) cover
-  category contents and search. [Window layout tests](test/browser/sessionsLayout.test.ts)
-  check titles, navigation and control appearance in the running window.
+  category contents and search. [Settings controls](contrib/preferences/test/browser/sessionsSettings.test.ts),
+  [sidebar navigation](test/browser/sidebarPart.test.ts) and [title bar controls](test/browser/titlebarLayout.test.ts)
+  have dedicated browser tests. [Window layout tests](test/browser/sessionsLayout.test.ts)
+  check how the parts fit together across Chat and Code.
   [Toggle tests](../base/test/browser/toggle.test.ts) cover shared input and motion behavior.
   The Sessions window smoke test opens Settings and exercises its controls.
 - `services/sessions/test/browser/sessionsManagementService.test.ts` protects

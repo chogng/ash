@@ -85,4 +85,4 @@ For upstream naming comparisons, inspect `workbench/contrib/notebook/browser/con
 
 ## Regression entry points
 
-Use `src/ash/sessions/test/browser/canvasEditorWidget.test.ts` for lifecycle, commands, undo, packages and website export. Check `artifactProperties.test.ts` and `artifactEditorToolbar.test.ts` for shared behavior. Run focused `sessionsLayout.test.ts` cases for narrow or detached panes and `test/integration/browser/sessionsArtifacts.integration.spec.ts` for real editor navigation. Check `test/architecture/layer-boundaries.test.ts` after moving dependencies.
+Use `src/ash/sessions/test/browser/canvasEditorWidget.test.ts` for lifecycle, commands, undo, packages and website export. Check `artifactProperties.test.ts` and `artifactEditorToolbar.test.ts` for shared behavior. Run `src/ash/sessions/contrib/slides/test/browser/slidesView.test.ts` for narrow or detached Slides editors, `sessionsLayout.test.ts` for shared Details across editor tabs and `test/integration/browser/sessionsArtifacts.integration.spec.ts` for real editor navigation. Check `test/architecture/layer-boundaries.test.ts` after moving dependencies.

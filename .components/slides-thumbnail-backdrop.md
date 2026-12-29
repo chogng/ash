@@ -72,4 +72,4 @@ The [drag preview](slides-indicator.md#drag-preview) floats above the backdrop a
 
 Keep the backdrop on the sidebar pseudo-element so it stays still as rows scroll. Scope the height anchor to each sidebar. Only the list and scrollbar should capture pointer input within the sidebar.
 
-Run the thumbnail sidebar and hover cases in `src/ash/sessions/test/browser/sessionsLayout.test.ts`. Check the 751–752 px transition, keyboard focus, menu targeting, zoomed page contrast and panning below the last row. Compare a short deck with a scrolling deck in light and dark themes, then verify the solid fallback with reduced transparency.
+Run the thumbnail sidebar and hover cases in `src/ash/sessions/contrib/slides/test/browser/slidesView.test.ts`. Check the 751–752 px transition, keyboard focus, menu targeting, zoomed page contrast and panning below the last row. Compare a short deck with a scrolling deck in light and dark themes, then verify the solid fallback with reduced transparency.

@@ -1,9 +1,11 @@
 import { expectFloatingToolbarLayout } from '../../../../../../../test/automation/floatingToolbar.js';
 import { expect } from '@playwright/test';
-import { suite, test, teardown } from 'mocha';
+import { suite, test, teardown, setup } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { expectInlineInput } from '../../../../../../../test/automation/inlineEdit.js';
 import { Editor } from '../../../../../../../test/automation/editor.js';
+import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
+import { URI } from '../../../../../base/common/uri.js';
 
 suite('Projects toolbar', () => {
 	const browser = useBrowserTests();
@@ -1864,6 +1866,389 @@ suite('Projects loading states', () => {
 				await refresh.evaluate(gate => gate.release());
 				await refresh.dispose();
 			}
+		});
+	}
+});
+
+suite('Project creation and editing', () => {
+	const browserTests = useBrowserTests();
+	checkSessionsErrors(browserTests);
+
+	for (const locale of ['en', 'zh-CN']) test(`Projects list keeps toolbar controls compact without changing shared button defaults (${locale})`, async function () {
+		const { page, info: testInfo } = browserTests;
+		const chinese = locale === 'zh-CN';
+		await openSessionsPage(page, `search${chinese ? '&locale=zh-CN' : ''}`);
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		const toolbar = page.getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
+		const create = toolbar.getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
+		const filter = toolbar.getByRole('button', { name: chinese ? '项目排序' : 'Sort projects', exact: true });
+		await create.evaluate(element => {
+			const reference = element.cloneNode(true) as HTMLButtonElement;
+			reference.id = 'outside-sessions-button';
+			document.body.append(reference);
+		});
+		const outside = page.locator('#outside-sessions-button');
+		try {
+			await expect(outside).toHaveCSS('min-height', '28px');
+			await expect(outside).toHaveCSS('border-radius', '4px');
+			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				for (const button of [filter, create]) {
+					await expect(button).toBeVisible();
+					expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+				}
+				await filter.hover();
+				await expect(filter).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await create.focus();
+				await page.keyboard.press('Tab');
+				await page.keyboard.press('Shift+Tab');
+				await expect(create).toBeFocused();
+				await expect(create).toHaveCSS('outline-style', 'solid');
+			}
+			await page.setViewportSize({ width: 640, height: 720 });
+			await expect(create).toBeInViewport();
+			await expect(page.locator('.ash-projects-view')).toBeVisible();
+			await create.press('Enter');
+			await expect(page.locator('.ash-projects-dialog')).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(create).toBeFocused();
+			await page.screenshot({ path: testInfo.outputPath(`sessions-buttons-${locale}.png`) });
+		} finally {
+			await outside.evaluate(element => element.remove());
+		}
+	});
+
+	for (const locale of ['en', 'zh-CN']) test(`Code creates a project from local source folders (${locale})`, async function () {
+		const { page, info: testInfo } = browserTests;
+		const chinese = locale === 'zh-CN';
+		await openSessionsPage(page, `projectCreation&codeProjectCreation&codeProjectPrimary&locale=${locale}`);
+		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+		await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();
+		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+		const trigger = list.getByRole('button', { name: chinese ? '分组和排序' : 'Group and sort', exact: true });
+		const create = page.getByRole('menuitem', { name: chinese ? '创建项目' : 'Create project', exact: true });
+		const dialog = page.getByRole('dialog', { name: chinese ? '创建项目' : 'Create a project', exact: true });
+		const nameLabel = chinese ? '你正在做什么？' : 'What are you working on?';
+		const name = dialog.getByRole('textbox', { name: nameLabel, exact: true });
+		const appearanceLabel = chinese ? '更改项目外观' : 'Change project appearance';
+		const appearance = dialog.getByRole('button', { name: appearanceLabel });
+		const nameIcon = appearance.locator('[data-ash-icon-id="folder"]');
+		const add = dialog.getByRole('button', { name: chinese ? '添加文件夹' : 'Add folder', exact: true });
+		const addIcon = add.locator('[data-ash-icon-id="new-folder"]');
+		const addLabel = add.locator('.ash-button-label');
+		const source = dialog.getByRole('group', { name: chinese ? '源文件夹' : 'Source folders', exact: true });
+		const folderPanel = source.locator('.ash-code-project-folder-panel');
+		const submit = dialog.getByRole('button', { name: chinese ? '创建' : 'Create', exact: true });
+		await trigger.press('Enter');
+		await create.press('Enter');
+		await expect(name).toBeFocused();
+		await expect(name).toHaveAttribute('placeholder', 'New project');
+		await expect(dialog.getByRole('textbox')).toHaveCount(2);
+		await expect(add).toBeVisible();
+		await expect(submit).toBeEnabled();
+		const nameBounds = (await name.boundingBox())!;
+		const sourceBounds = (await source.boundingBox())!;
+		const dialogBounds = (await dialog.boundingBox())!;
+		const submitBounds = (await submit.boundingBox())!;
+		expect(sourceBounds.y).toBeGreaterThan(nameBounds.y + nameBounds.height);
+		const nameIconBounds = (await nameIcon.boundingBox())!;
+		const nameTextX = nameBounds.x + await name.evaluate(input => parseFloat(getComputedStyle(input).paddingInlineStart));
+		expect((await addIcon.boundingBox())!.x).toBeCloseTo(nameIconBounds.x);
+		expect((await addLabel.boundingBox())!.x).toBeCloseTo(nameTextX);
+		const emptyPanel = (await folderPanel.boundingBox())!;
+		const emptyAdd = (await add.boundingBox())!;
+		const panelInset = emptyAdd.x - emptyPanel.x;
+		expect(emptyPanel.width - emptyAdd.width - panelInset).toBeCloseTo(panelInset);
+		expect(emptyAdd.y - emptyPanel.y).toBeCloseTo(panelInset);
+		expect(emptyPanel.y + emptyPanel.height - emptyAdd.y - emptyAdd.height).toBeCloseTo(panelInset);
+		const bottomInset = await dialog.evaluate(element => {
+			const style = getComputedStyle(element);
+			return parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth);
+		});
+		expect(dialogBounds.y + dialogBounds.height - submitBounds.y - submitBounds.height).toBeCloseTo(bottomInset);
+		await dialog.screenshot({ path: testInfo.outputPath(`code-project-${locale}.png`) });
+		await name.press('Escape');
+		await expect(dialog).toHaveCount(0);
+		await expect(trigger).toBeFocused();
+		await trigger.press('Enter');
+		await create.press('Enter');
+		await add.press('Enter');
+		await expect(add).toBeFocused();
+		const folders = source.getByRole('listitem');
+		const names = folders.locator('.ash-code-project-folder-name');
+		const firstPath = URI.file('/workspace/first').fsPath;
+		await expect(names).toHaveText(['first']);
+		await expect(folders.first()).toHaveCSS('border-bottom-width', '0px');
+		await names.first().hover();
+		await expect(dialog.getByRole('tooltip')).toHaveText(firstPath);
+		await expect(dialog.locator('.ash-context-view-hover')).toHaveCSS('height', '24px');
+		await add.hover();
+		await expect(dialog.getByRole('tooltip').filter({ hasText: firstPath })).toHaveCount(0);
+		await expect(name).toHaveAttribute('placeholder', 'first');
+		await expect(submit).toBeEnabled();
+		await add.press('Enter');
+		await expect(names).toHaveText(['first', 'second']);
+		const folderList = source.getByRole('list');
+		await expect(folders.first()).toHaveCSS('border-bottom-width', '1px');
+		await expect(folders.first()).toHaveCSS('border-bottom-color', await folderList.evaluate(list => getComputedStyle(list).borderBottomColor));
+		await expect(folders.last()).toHaveCSS('border-bottom-width', '0px');
+		await expect(name).toHaveAttribute('placeholder', 'first');
+		const folderIcon = folders.first().locator('[data-ash-icon-id="folder"]');
+		await expect(folderIcon).toBeVisible();
+		const folderIconBounds = (await folderIcon.boundingBox())!;
+		const folderNameBounds = (await names.first().boundingBox())!;
+		const addIconBounds = (await addIcon.boundingBox())!;
+		expect(folderIconBounds.x).toBeCloseTo(nameIconBounds.x);
+		expect(folderNameBounds.x).toBeCloseTo(nameTextX);
+		expect(addIconBounds.x).toBeCloseTo(nameIconBounds.x);
+		expect((await addLabel.boundingBox())!.x).toBeCloseTo(nameTextX);
+		const removeFirst = source.getByRole('button', { name: chinese ? `移除 ${firstPath}` : `Remove ${firstPath}` });
+		const populatedPanel = (await folderPanel.boundingBox())!;
+		const populatedAdd = (await add.boundingBox())!;
+		const firstFolderBounds = (await folders.first().boundingBox())!;
+		const lastFolderBounds = (await folders.last().boundingBox())!;
+		const lastFolderIcon = (await folders.last().locator('[data-ash-icon-id="folder"]').boundingBox())!;
+		const removeBounds = (await removeFirst.boundingBox())!;
+		expect(populatedAdd.height).toBeCloseTo(lastFolderBounds.height);
+		expect(addIconBounds.y - lastFolderIcon.y).toBeCloseTo(lastFolderIcon.y - folderIconBounds.y);
+		expect(populatedAdd.x - populatedPanel.x).toBeCloseTo(panelInset);
+		expect(populatedPanel.y + populatedPanel.height - populatedAdd.y - populatedAdd.height).toBeCloseTo(panelInset);
+		expect(firstFolderBounds.y - populatedPanel.y).toBeCloseTo(panelInset);
+		expect(removeBounds.y + removeBounds.height / 2).toBeCloseTo(folderIconBounds.y + folderIconBounds.height / 2);
+		expect(populatedPanel.x + populatedPanel.width - removeBounds.x - removeBounds.width).toBeCloseTo(panelInset);
+		await dialog.screenshot({ path: testInfo.outputPath(`code-project-folders-${locale}.png`) });
+		for (const folder of ['folder-3', 'folder-4', 'folder-5', 'folder-6']) {
+			await add.press('Enter');
+			await expect(names.last()).toHaveText(folder);
+		}
+		await expect(add).toBeInViewport();
+		expect(await folderList.evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
+		for (const folder of ['folder-6', 'folder-5', 'folder-4', 'folder-3']) {
+			const path = URI.file(`/workspace/${folder}`).fsPath;
+			await source.getByRole('button', { name: chinese ? `移除 ${path}` : `Remove ${path}` }).click();
+		}
+		await expect(names).toHaveText(['first', 'second']);
+		await removeFirst.press('Enter');
+		await expect(add).toBeFocused();
+		await expect(names).toHaveText(['second']);
+		await expect(folders.first()).toHaveCSS('border-bottom-width', '0px');
+		await expect(name).toHaveAttribute('placeholder', 'second');
+		const expectedName = chinese ? 'New Code project' : 'second';
+		if (chinese) await name.fill(expectedName);
+		await appearance.press('Enter');
+		const picker = page.getByRole('dialog', { name: appearanceLabel, exact: true });
+		const search = picker.getByRole('combobox', { name: chinese ? '搜索图标' : 'Search icons' });
+		await expect(search.locator('..')).toHaveClass(/ash-input-box-filter/);
+		await expect(search).toBeFocused();
+		await search.fill('clockface');
+		await search.press('Enter');
+		const blue = picker.getByRole('button', { name: chinese ? '蓝色' : 'Blue', exact: true });
+		await blue.press('Enter');
+		await expect(blue).toHaveAttribute('aria-pressed', 'true');
+		await expect(appearance.locator('[data-ash-icon-id="clockface"]')).toBeVisible();
+		const previewColor = await appearance.evaluate(element => getComputedStyle(element).color);
+		await search.fill('');
+		await picker.screenshot({ path: testInfo.outputPath(`icon-search-${locale}.png`) });
+		await page.screenshot({ path: testInfo.outputPath(`project-appearance-${locale}.png`) });
+		await blue.press('Escape');
+		await expect(picker).toHaveCount(0);
+		await expect(appearance).toBeFocused();
+		await submit.click();
+		await expect(dialog.getByRole('alert')).toHaveText('Synthetic save failure');
+		await expect(name).toBeFocused();
+		await expect(name).toHaveValue(chinese ? expectedName : '');
+		await expect(names).toHaveText(['second']);
+		await submit.click();
+		await expect(dialog).toHaveCount(0);
+		const draft = page.locator('.ash-sessions-chat-slot.active');
+		const workspace = draft.locator('.ash-sessions-workspace-picker');
+		await expect(draft.locator('.ash-chat-input-editor').getByRole('textbox')).toBeFocused();
+		await expect(workspace).toHaveText(expectedName);
+		await expect(workspace).toHaveAttribute('aria-label', /[\\/]workspace[\\/]second$/u);
+		const created = list.getByRole('button', { name: expectedName, exact: true });
+		await expect(created).toHaveCount(0);
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		const card = page.locator('.ash-project-card').filter({ has: page.getByRole('button', { name: expectedName, exact: true }) });
+		await card.hover();
+		await card.getByRole('button', { name: chinese ? '置顶项目' : 'Pin project', exact: true }).click();
+		await expect(created.locator('[data-ash-icon-id="clockface"]')).toHaveCSS('color', previewColor);
+	});
+
+	test('Code retries the remaining project appearance change after a partial save', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'projectCreation&codeProjectEdit&pinnedProject=code-project&locale=en');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+		const project = list.getByRole('button', { name: 'Code project', exact: true });
+		await project.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Edit', exact: true });
+		const appearance = dialog.getByRole('button', { name: 'Change project appearance' });
+		await appearance.click();
+		const picker = page.getByRole('dialog', { name: 'Change project appearance', exact: true });
+		await picker.getByRole('combobox', { name: 'Search icons' }).fill('clockface');
+		await picker.getByRole('option', { name: 'clockface', exact: true }).click();
+		await picker.getByRole('button', { name: 'Blue', exact: true }).click();
+		await picker.getByRole('button', { name: 'Done', exact: true }).click();
+		const previewColor = await appearance.evaluate(element => getComputedStyle(element).color);
+		const savedIcon = project.locator('[data-ash-icon-id="clockface"]');
+		const submit = dialog.getByRole('button', { name: 'Save changes', exact: true });
+		await submit.click();
+		await expect(dialog.getByRole('alert')).toHaveText('Synthetic color save failure');
+		await expect(savedIcon).toBeVisible();
+		await expect(savedIcon).not.toHaveCSS('color', previewColor);
+		await expect(appearance).toHaveCSS('color', previewColor);
+		await submit.click();
+		await expect(dialog).toHaveCount(0);
+		await expect(savedIcon).toHaveCSS('color', previewColor);
+	});
+
+	test('Code project edit switches the primary folder for the next conversation (zh-CN)', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'projectCreation&codeProjectPrimary&pinnedProject=code-project&locale=zh-CN');
+		await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();
+		const project = page.locator('.ash-sessions-list[data-mode="code"]:visible').getByRole('button', { name: 'Code project', exact: true });
+		const dialog = page.getByRole('dialog', { name: '编辑', exact: true });
+		const first = dialog.getByRole('listitem').filter({ hasText: 'first' });
+		const second = dialog.getByRole('listitem').filter({ hasText: 'second' });
+		const edit = async () => {
+			await project.click({ button: 'right' });
+			await page.getByRole('menuitem', { name: '编辑', exact: true }).click();
+		};
+		await edit();
+		await expect(first.getByText('主要', { exact: true })).toBeVisible();
+		const action = second.getByRole('button', { name: `将 ${URI.file('/workspace/second').fsPath} 设为主要` });
+		await expect(action).toHaveCSS('opacity', '0');
+		await second.hover();
+		await expect(action).toHaveCSS('opacity', '1');
+		await action.press('Enter');
+		await expect(second.getByText('主要', { exact: true })).toBeVisible();
+		await expect(second).toBeFocused();
+		await dialog.getByRole('button', { name: '保存更改', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		await edit();
+		await expect(second.getByText('主要', { exact: true })).toBeVisible();
+		await dialog.getByRole('button', { name: '取消', exact: true }).click();
+		await project.hover();
+		await page.locator('.ash-sessions-list[data-mode="code"]:visible [data-project-id="code-project"]')
+			.getByRole('button', { name: '在此项目中新建会话', exact: true }).click();
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker'))
+			.toHaveAttribute('aria-label', /[\\/]workspace[\\/]second$/u);
+	});
+
+	for (const locale of ['en', 'zh-CN']) {
+		test(`Code project description focus follows the rounded field (${locale})`, async () => {
+			const { page } = browserTests;
+			await openSessionsPage(page, `catalog&search&locale=${locale}`);
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+			await page.locator('.ash-projects-view .ash-catalog-header').getByRole('button', { name: locale === 'zh-CN' ? '新建项目' : 'New project', exact: true }).click();
+			const field = page.locator('.ash-project-details-form .ash-input-box-multiline');
+			const description = field.getByRole('textbox');
+			const name = page.locator('.ash-project-name');
+			await name.locator('input').focus();
+			await expect(name).toHaveCSS('box-shadow', /0px 0px 6px 1px/u);
+			const focusShadow = await name.evaluate(element => getComputedStyle(element).boxShadow);
+			await description.focus();
+			await expect(description).toBeFocused();
+			await expect(field).toHaveCSS('box-shadow', focusShadow);
+			await expect(field).toHaveCSS('border-radius', '8px');
+			await expect(description).toHaveCSS('outline-style', 'none');
+			await expect(description).toHaveCSS('resize', 'none');
+			const initialHeight = (await field.boundingBox())!.height;
+			await description.fill('Line\n'.repeat(30));
+			expect((await field.boundingBox())!.height).toBe(initialHeight);
+			expect(await description.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+			await description.fill('Line one\nLine two');
+			await expect(description).toHaveValue('Line one\nLine two');
+		});
+
+		suite(`Chat project creation (${locale})`, () => {
+			const chinese = locale === 'zh-CN';
+			const createName = chinese ? '创建项目' : 'Create project';
+			const dialogName = chinese ? '创建项目' : 'Create a project';
+			const projectName = chinese ? '你正在做什么？' : 'What are you working on?';
+
+			setup(async () => {
+				const { page } = browserTests;
+				await openSessionsPage(page, `catalog&search&locale=${locale}`);
+			});
+
+			test('keeps the Chat project dialog in Chat and returns focus to the list menu', async () => {
+				const { page } = browserTests;
+				const navigation = page.locator('.ash-sessions-navigation');
+				const section = page.locator('.ash-sessions-list[data-mode="chat"]:visible [data-section="recent"]');
+				const trigger = section.getByRole('button', { name: chinese ? '分组和排序' : 'Group and sort', exact: true });
+				const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
+				await expect(navigation.getByRole('button', { name: createName, exact: true })).toHaveCount(0);
+				await section.hover();
+				await trigger.click();
+				await page.getByRole('menuitem', { name: createName, exact: true }).press('Enter');
+				await expect(dialog.getByRole('textbox', { name: projectName, exact: true })).toBeFocused();
+				await page.keyboard.press('Escape');
+				await expect(dialog).toHaveCount(0);
+				await expect(section).toBeVisible();
+				await expect(trigger).toBeFocused();
+			});
+
+			test('confirms discarding a changed form and returns focus to its trigger', async () => {
+				const { page } = browserTests;
+				await page.locator('.ash-sessions-navigation').getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true }).click();
+				const create = page.locator('[data-part="editor"] .ash-projects-view .ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true }).getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
+				const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
+				const name = dialog.getByRole('textbox', { name: projectName, exact: true });
+				await create.click();
+				await expect(name).toBeFocused();
+				await expect(dialog).not.toHaveAttribute('aria-modal', 'true');
+				const backdrop = () => dialog.evaluate(element => getComputedStyle(element, '::backdrop').backgroundColor);
+				const formBackdrop = await backdrop();
+				expect(formBackdrop).not.toBe('rgba(0, 0, 0, 0)');
+				const backdropWithAnotherDialog = await dialog.evaluate(element => {
+					const modal = element.ownerDocument.createElement('dialog');
+					element.after(modal);
+					modal.showModal();
+					try {
+						return getComputedStyle(element, '::backdrop').backgroundColor;
+					} finally {
+						modal.close();
+						modal.remove();
+					}
+				});
+				expect(backdropWithAnotherDialog).toBe(formBackdrop);
+				await name.fill('Reverted draft');
+				await name.clear();
+				await page.mouse.click(8, 100);
+				await expect(dialog).toHaveCount(0);
+				await expect(create).toBeFocused();
+
+				await create.press('Enter');
+				await name.fill('Project draft');
+				await page.mouse.click(8, 100);
+				const confirmation = page.getByRole('dialog', { name: chinese ? '放弃未保存的更改？' : 'Discard unsaved changes?', exact: true });
+				const keep = confirmation.getByRole('button', { name: chinese ? '继续编辑' : 'Keep editing', exact: true });
+				const discard = confirmation.getByRole('button', { name: chinese ? '放弃更改' : 'Discard', exact: true });
+				await expect(keep).toHaveClass(/\bash-button-secondary\b/);
+				await expect(keep).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await expect(discard).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await expect(discard).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+				await expect(discard).toHaveClass(/\bash-button-danger\b/);
+				await expect(confirmation).toHaveAttribute('aria-modal', 'true');
+				expect(await backdrop()).toBe('rgba(0, 0, 0, 0)');
+				await expect(keep).toBeFocused();
+				await page.keyboard.press('Tab');
+				await expect(discard).toBeFocused();
+				await page.keyboard.press('Tab');
+				await expect(keep).toBeFocused();
+				await page.keyboard.press('Escape');
+				await expect(confirmation).toHaveCount(0);
+				await expect(name).toBeFocused();
+				await expect(name).toHaveValue('Project draft');
+				expect(await backdrop()).toBe(formBackdrop);
+				await dialog.getByRole('button', { name: chinese ? '取消' : 'Cancel', exact: true }).click();
+				await discard.click();
+				await expect(dialog).toHaveCount(0);
+				await expect(create).toBeFocused();
+			});
 		});
 	}
 });

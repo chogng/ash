@@ -70,7 +70,7 @@ Use the [Agent Window drawing guidelines](../svg-icon-font/references/agent-wind
 
 ## 在 Ash 里验收
 
-- 逐项核对类型键、字形 ID、插图选择器、URL 片段和路径 ID。运行 [浏览器测试](../../../src/ash/sessions/test/browser/sessionsLayout.test.ts) 中的 `Artifacts ownership uses`，确认加载共享可变字体且 `opsz` 为 40。看构建后的实际截图，确认每张卡都有独立的图标和笔迹。仅检查 `mask-image` 的计算值无法发现空白片段。
+- Check the type keys, glyph IDs, illustration selectors, URL fragments and path IDs. Run the [library browser test](../../../src/ash/sessions/contrib/library/test/browser/libraryEditor.test.ts) matching `Your library switches between localized` to verify that the shared variable font loads with `opsz` set to 40. Inspect the rendered screenshot for distinct icons and strokes on every card. A computed `mask-image` value alone can miss an empty fragment.
 - 在浅色和深色主题下按实际尺寸看整组。第一眼若看到底纹，先检查图标大小和中心留白。字体图标的 `--ash-icon-font-size` 优先于 `--ash-lxiconFontSize`。高对比度主题与系统强制颜色下应隐藏底纹。
 - 在实际窗口移开指针，直接测量 `.ash-new-artifact-illustration` 的宽高与相邻色块的间距。外层按钮的宽度包含边框和内边距，通用按钮样式可能把色块挤成方形。空间不足时优先换行，检查最后一张仍保持横向比例、标签完整且页面无横向溢出。
 - 检查悬停、减少动态效果和键盘焦点，确认图标和底纹都不截获点击或进入可访问名称。有定稿时逐个对比中心 40 × 40 区域，注意折角、开口、实心点和视觉重心。
