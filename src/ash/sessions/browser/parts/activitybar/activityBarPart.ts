@@ -365,6 +365,7 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 		const context = this._register(this.contextKeys.createScoped(container));
 		ActivityBarItemContext.bindTo(context).set(this.action.id);
 		const button = this.button!.element;
+		button.classList.add('ash-sessions-navigation-item');
 		if (this.action.id === CUSTOMIZE_SIDEBAR_COMMAND_ID) button.setAttribute('aria-haspopup', 'dialog');
 		const hint = h(container.ownerDocument, 'span', { className: 'ash-sessions-activity-shortcut', attributes: { 'aria-hidden': 'true' } });
 		button.append(hint);

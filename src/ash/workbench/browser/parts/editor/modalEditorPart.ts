@@ -152,6 +152,11 @@ export class ModalEditorPart extends Disposable {
 		return Array.from(this.stack, ([, entry]) => entry).reverse();
 	}
 
+	public get canMoveToEditorArea(): boolean {
+		// A preview must return to its retained page before the modal can transfer.
+		return this.stack.size === 1 && this.activeInput?.getModalEditorOptions?.()?.canMoveToEditorArea !== false;
+	}
+
 	public get retainOnOpen(): boolean {
 		return this.currentEntry?.openOptions.modal?.retainOnOpen === true;
 	}

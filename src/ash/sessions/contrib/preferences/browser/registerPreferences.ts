@@ -10,21 +10,25 @@ import { ILifecycleService } from '../../../../workbench/services/lifecycle/comm
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { PreferencesService } from '../../../../workbench/services/preferences/browser/preferencesService.js';
+import { IPreferencesService } from '../../../../workbench/services/preferences/common/preferences.js';
 import { ISessionsPreferences, SessionsPreferences } from './sessionsPreferences.js';
 import { registerWorktreeStorageSuggestion } from '../../../../workbench/contrib/sessions/browser/views/sessionStorageCleanupNotice.js';
 import { WorktreeCleanupAction } from '../../sessions/browser/worktreeCleanupAction.js';
 import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
-export function registerPreferences(services: InstantiationService, lifetime: DisposableStore, container: HTMLElement, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openIdeExtensions: IWorkbenchOptions['openIdeExtensions']): SessionsPreferences {
+export function registerPreferences(services: InstantiationService, lifetime: DisposableStore, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openIdeExtensions: IWorkbenchOptions['openIdeExtensions']): void {
 	const commandService = services.get(ICommandService);
 	lifetime.add(registerExtensionManagementActions());
-	const preferences = lifetime.add(services.createInstance(SessionsPreferences, container, async () => {
+	const workbenchPreferences = lifetime.add(services.createInstance(PreferencesService));
+	const preferences = lifetime.add(services.createInstance(SessionsPreferences, workbenchPreferences, async () => {
 		if (services.get(IContextKeyService).getValue(AgentWindowModeContext.key) === 'code') await commandService.executeCommand('sessions.open.code');
 		// Code may start with only its tab strip. An explicit Preferences handoff needs visible editor content.
 		layout.showPart('editor');
 	}, adjustContentWidth));
 	services.registerInstance(ISessionsPreferences, preferences);
+	services.registerInstance(IPreferencesService, preferences);
 	const lifecycle = services.get(ILifecycleService);
 	if (lifecycle.registerWindowReuseBlocker) {
 		lifetime.add(lifecycle.registerWindowReuseBlocker(() => preferences.hasUnsavedChanges));
@@ -69,5 +73,4 @@ export function registerPreferences(services: InstantiationService, lifetime: Di
 	lifetime.add(CommandsRegistry.register(OPEN_EXTENSIONS_COMMAND_ID, (_accessor, value: unknown) => {
 		return openExtensions(validateExtensionsOpenOptions(typeof value === 'string' ? { query: value.trim() } : value ?? {}));
 	}));
-	return preferences;
 }

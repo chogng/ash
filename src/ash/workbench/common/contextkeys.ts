@@ -138,6 +138,7 @@ export const EditorsVisibleContext = new RawContextKey<boolean>('editorIsOpen', 
 
 /** Whether the modal editor host is visible. */
 export const EditorPartModalVisibleContext = new RawContextKey<boolean>('editorPartModalVisible', false);
+export const EditorPartModalCanMoveToEditorAreaContext = new RawContextKey<boolean>('editorPartModalCanMoveToEditorArea', true);
 
 /** Identifier of the view that currently owns keyboard focus. */
 export const FocusedViewContext = new RawContextKey<string>('focusedView', '');

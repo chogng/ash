@@ -49,10 +49,9 @@ class WindowContributions implements IWindowContributions {
 		services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, services.get(IChatListCatalog)));
 	}
 
-	registerShell(services: InstantiationService, lifetime: DisposableStore, container: HTMLElement, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openExtensions: IWorkbenchOptions['openIdeExtensions']) {
-		const preferences = registerPreferences(services, lifetime, container, layout, adjustContentWidth, openExtensions);
+	registerShell(services: InstantiationService, lifetime: DisposableStore, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openExtensions: IWorkbenchOptions['openIdeExtensions']): void {
+		registerPreferences(services, lifetime, layout, adjustContentWidth, openExtensions);
 		lifetime.add(services.createInstance(SubscriptionLogout));
-		return preferences;
 	}
 
 	registerSidebar(services: InstantiationService, lifetime: DisposableStore, showContextMenu: (event: MouseEvent | KeyboardEvent) => void): void {

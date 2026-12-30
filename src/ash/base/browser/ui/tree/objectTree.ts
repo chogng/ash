@@ -384,7 +384,6 @@ export class ObjectTree<TNode> extends Disposable {
 
 function mapDragAndDrop<T>(dnd: TreeDragAndDrop<T>): TreeDragAndDrop<ObjectTreeNode<T>> {
 	return {
-		liveDragPreview: dnd.liveDragPreview,
 		getDragURI: (node) => dnd.getDragURI(node.element),
 		onDragStart: dnd.onDragStart ? (data, event) => dnd.onDragStart!(mapTreeDragData(data, (node) => node.element), event) : undefined,
 		onDragOver: (data, target, index, sector, event) => dnd.onDragOver(mapTreeDragData(data, (node) => node.element), target?.element, index, sector, event),
@@ -582,7 +581,6 @@ export class CompressibleObjectTree<T> extends Disposable {
 
 function mapCompressedDragAndDrop<T>(dnd: TreeDragAndDrop<T>): TreeDragAndDrop<ObjectTreeNode<CompressedTreeNode<T>>> {
 	return {
-		liveDragPreview: dnd.liveDragPreview,
 		getDragURI: (node) => dnd.getDragURI(lastCompressedElement(node.element.elements)),
 		onDragStart: dnd.onDragStart ? (data, event) => dnd.onDragStart!(mapTreeDragData(data, (node) => lastCompressedElement(node.element.elements)), event) : undefined,
 		onDragOver: (data, target, index, sector, event) => dnd.onDragOver(mapTreeDragData(data, (node) => lastCompressedElement(node.element.elements)), target ? lastCompressedElement(target.element.elements) : undefined, index, sector, event),

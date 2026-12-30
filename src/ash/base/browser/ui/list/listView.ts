@@ -9,7 +9,7 @@ import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../sch
 import { observeResize } from '../../observer.js';
 import { setAriaAttribute, setRole } from '../aria/aria.js';
 import { applyDragImage, DropFeedback, setDraggable, setDragging, DragPreview, type DropTarget, DragAndDropDataKind, type DragAndDropData, type DragAndDropDataKind as DragDataKind } from '../dnd/dnd.js';
-import { PointerDragFeedback, trackPointerReorder } from '../dnd/pointerDnd.js';
+import { PointerDragAndDrop, PointerDragFeedback, trackPointerReorder } from '../dnd/pointerDnd.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import { RangeMap } from './rangeMap.js';
 import { RowCache, type IRow } from './rowCache.js';
@@ -30,11 +30,7 @@ interface ListInsertion {
 	readonly cell?: HTMLElement;
 }
 
-interface PointerDrop {
-	readonly label?: string;
-	readonly index: number;
-	readonly position: ListDragOverEffectPosition;
-	readonly cell?: HTMLElement;
+interface PointerDrop extends ListInsertion {
 	drop(): void;
 }
 
@@ -47,13 +43,6 @@ interface ListViewReorder extends ListReorder {
 interface ListRangeReorder extends ListRowReorder<number> {
 	getRangeEnd(index: number): number;
 	onHover(index: number | undefined, event?: MouseEvent): void;
-}
-
-interface ListRowDrag {
-	readonly sourceId: string;
-	start: number;
-	end: number;
-	overSource: boolean;
 }
 
 export interface ListViewOptions<T> {
@@ -931,7 +920,7 @@ export class ListView<T> extends Disposable {
 		else this.domNode.scrollTop += delta;
 	}
 
-	getRowIndex(event: globalThis.Event): number | undefined {
+	getRowIndex(event: Pick<globalThis.Event, 'target'>): number | undefined {
 		if (!isNode(event.target) || event.target.nodeType !== 1) return undefined;
 		if (this.dynamic) return this.indexOfTarget(event.target as Element);
 		const row = (event.target as Element).closest<HTMLElement>('.ash-list-row');
@@ -1073,7 +1062,6 @@ interface MutableDragAndDropData<T> extends DragAndDropData<T> {
 interface ActiveListDragSession {
 	readonly source: object;
 	readonly feedback: DisposableStore;
-	readonly preview?: DragPreview;
 	readonly data: DragAndDropData<unknown>;
 }
 
@@ -1083,7 +1071,6 @@ class ListViewDragAndDrop<T> extends Disposable {
 	private currentData: MutableDragAndDropData<T> | undefined;
 	private canDrop = false;
 	private readonly receiver = this._register(new DropFeedback());
-	private rowDrag?: ListRowDrag;
 	private readonly reorder = this._register(new MutableDisposable<IDisposable>());
 	private isSource = false;
 	private readonly dragLeave = this._register(new MutableDisposable<IDisposable>());
@@ -1092,7 +1079,10 @@ class ListViewDragAndDrop<T> extends Disposable {
 
 	constructor(private readonly view: ListView<T>, private readonly dnd: ListDragAndDrop<T> | undefined, reorder: ListViewOptions<T>['reorder'], private readonly getDragElements: (item: T, index: number) => readonly T[]) {
 		super();
-		if (reorder) this._register(addDisposableListener(view.element, 'pointerdown', event => this.press(reorder, event)));
+		if (reorder) {
+			if ('getRangeEnd' in reorder) this.registerRowDrag(reorder);
+			else this._register(addDisposableListener(view.element, 'pointerdown', event => this.press(reorder, event)));
+		}
 		if (!dnd) return;
 		this._register(addDisposableListener(view.element, 'dragstart', (event: DragEvent) => this.onDragStart(event)));
 		this._register(addDisposableListener(view.element, 'dragover', (event: DragEvent) => this.onDragOver(event)));
@@ -1110,17 +1100,113 @@ class ListViewDragAndDrop<T> extends Disposable {
 	isDraggable(item: T): boolean { return this.dnd?.getDragURI(item) !== undefined; }
 
 	onWillSplice(): void {
-		// Expanding a drop target changes indexes. Only an ID-based drag can survive it.
-		if (!this.rowDrag) this.cancelReorder();
+		// Only the custom preview uses flat indexes. Row drags follow their source by ID.
+		this.reorder.clear();
 	}
 
-	private cancelReorder(): void { this.reorder.clear(); }
+	private registerRowDrag(dnd: ListRangeReorder): void {
+		const controller = dnd.pointerDragAndDrop ?? this._register(new PointerDragAndDrop());
+		const viewport = this.view.domNode;
+		this._register(controller.registerSource(this.view.element, down => {
+			if (down.pointerType === 'touch') return;
+			const index = this.view.getRowIndex(down);
+			if (index === undefined) return;
+			const handle = dnd.getDragHandle(index);
+			if (!handle || !isNode(down.target) || !handle.contains(down.target)) return;
+			const id = this.view.row(index)!.dataset.listId!;
+			const options = dnd.getDragOptions?.(index);
+			return {
+				handle: viewport, deferCapture: true, data: options?.data,
+				onDragStart: (lifetime, refresh) => this.liftRows(controller, dnd, id, down, options?.axis ?? 'vertical', lifetime, refresh),
+			};
+		}));
+	}
 
-	private press(dnd: ListViewReorder | ListRangeReorder, down: PointerEvent): void {
+	private liftRows(controller: PointerDragAndDrop, dnd: ListRangeReorder, id: string, down: PointerEvent, axis: 'vertical' | 'both', lifetime: DisposableStore, refresh: () => void): DragPreview | undefined {
+		const view = this.view;
+		const viewport = view.domNode;
+		let start = view.indexOfId(id);
+		if (start < 0 || !view.row(start)) return;
+		const vertical = axis === 'vertical';
+		let end = dnd.getRangeEnd(start);
+		const lifted = () => view.rowsInRange(start, vertical ? end : start + 1);
+		const preview = DragPreview.forRows(viewport, lifted(), down, axis);
+		let mounted = view.row(start);
+		setDragging(mounted, true);
+		if (vertical) viewport.classList.add('ash-list-reordering');
+		let displaced: readonly HTMLElement[] = [];
+		let slot: number | undefined;
+		const shift = (next: number | undefined) => {
+			if (!vertical || slot === next) return;
+			for (const row of displaced) row.style.removeProperty('translate');
+			slot = next;
+			displaced = [];
+			if (next === undefined) return;
+			const height = view.getElementTop(end) - view.getElementTop(start);
+			displaced = next < start ? view.rowsInRange(next, start) : view.rowsInRange(end, next);
+			for (const row of displaced) row.style.translate = '0 ' + (next < start ? height : -height) + 'px';
+		};
+		let drop: (() => void) | undefined;
+		const leave = () => {
+			drop = undefined;
+			dnd.onHover(undefined);
+			this.stopAutoScroll();
+			shift(undefined);
+		};
+		lifetime.add(toDisposable(() => {
+			leave();
+			setDragging(mounted, false);
+			if (vertical) viewport.classList.remove('ash-list-reordering');
+		}));
+		lifetime.add(view.onDidRenderRows(() => {
+			start = view.indexOfId(id);
+			if (start < 0) return lifetime.dispose();
+			end = dnd.getRangeEnd(start);
+			setDragging(mounted, false);
+			mounted = view.row(start);
+			setDragging(mounted, true);
+			preview.setRows(lifted());
+			shift(undefined);
+			refresh();
+		}));
+		lifetime.add(view.onDidScroll(refresh));
+		lifetime.add(controller.registerTarget(viewport, {
+			onDragOver: event => {
+				// Shifted branches use their logical positions. Free-moving rows use the painted hit target.
+				let index = vertical ? view.indexAt(event.clientY - view.element.getBoundingClientRect().top) : view.getRowIndex(event);
+				if (index === undefined || index < 0) {
+					leave();
+					return false;
+				}
+				// The insertion gap above a heading belongs to the preceding row.
+				if (!vertical && index > 0 && event.clientY < view.row(index)!.getBoundingClientRect().top) index--;
+				const overSource = index >= start && index < end;
+				const sector = this.targetSector(event, index, vertical ? dnd : undefined);
+				const target = !overSource && sector ? dnd.resolveDrop(start, index, sector) : undefined;
+				if (overSource || target) this.updateAutoScroll(event);
+				else this.stopAutoScroll();
+				drop = target?.drop;
+				dnd.onHover(target?.autoExpand ? index : undefined, event.browserEvent);
+				const edge = target?.feedbackIndex ?? index;
+				shift(!target || target.position === 'over' ? undefined : target.position === 'before' ? edge : edge + 1);
+				return target ? this.dropRange([edge], target) : overSource;
+			},
+			onDragLeave: leave,
+			onDrop: () => {
+				// A synchronous move may recycle every mounted row.
+				const commit = drop;
+				lifetime.dispose();
+				commit?.();
+			},
+		}));
+		return preview;
+	}
+
+	private press(dnd: ListViewReorder, down: PointerEvent): void {
 		if (down.button !== 0 || !down.isPrimary || down.pointerType === 'touch' || down.defaultPrevented) return;
 		const row = this.view.getRowIndex(down);
 		if (row === undefined) return;
-		const index = 'getCellInsertion' in dnd && dnd.getCellInsertion ? dnd.getCellInsertion(row, down)?.index : row;
+		const index = dnd.getCellInsertion ? dnd.getCellInsertion(row, down)?.index : row;
 		if (index === undefined) return;
 		const handle = dnd.getDragHandle(index);
 		if (!handle || !isNode(down.target) || !handle.contains(down.target)) return;
@@ -1128,93 +1214,42 @@ class ListViewDragAndDrop<T> extends Disposable {
 			this.startReorder(dnd, index, handle, down, first, lifetime));
 	}
 
-	private updateRange(feedback: PointerDragFeedback, range: ListRowDrag, slot: number | undefined): void {
-		const { start, end } = range;
-		const height = this.view.getElementTop(end) - this.view.getElementTop(start);
-		const neighbors = slot === undefined ? [] : slot < start
-			? this.view.rowsInRange(slot, start) : this.view.rowsInRange(end, slot);
-		feedback.setRange(this.view.rowsInRange(start, end), neighbors, slot !== undefined && slot < start ? height : -height);
-	}
-
-	private pointerDrop(dnd: ListViewReorder | ListRangeReorder, source: number, copy: boolean, event: MouseEvent): PointerDrop | undefined {
+	private pointerDrop(dnd: ListViewReorder, source: number, copy: boolean, event: MouseEvent): PointerDrop | undefined {
 		const bounds = this.view.domNode.getBoundingClientRect();
 		if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
-			if (this.rowDrag) this.rowDrag.overSource = false;
-			if ('getRangeEnd' in dnd) dnd.onHover(undefined);
 			this.stopAutoScroll();
 			return;
 		}
-		// Scroll even while the pointer is still over a tall source branch.
 		this.updateAutoScroll(event);
 		const index = this.view.indexAt(event.clientY - this.view.element.getBoundingClientRect().top);
 		if (index < 0) return;
-		if ('getCellInsertion' in dnd && dnd.getCellInsertion) {
+		if (dnd.getCellInsertion) {
 			const cell = dnd.getCellInsertion(index, event);
 			if (cell) return { ...cell, drop: () => dnd.onReorder(source, cell.index, cell.position, copy) };
 			return;
 		}
-		const sector = this.targetSector(event, index, 'getRangeEnd' in dnd ? dnd.getDragHandle(index) : undefined);
-		if ('getRangeEnd' in dnd) {
-			const range = this.rowDrag!;
-			range.overSource = index >= range.start && index < range.end;
-			const target = sector && !range.overSource ? dnd.resolveDrop(range.start, index, sector) : undefined;
-			dnd.onHover(target?.autoExpand ? index : undefined, event);
-			if (target) return { index, ...target };
-			return;
-		}
+		const sector = this.targetSector(event, index);
 		if (!sector) return;
 		const before = sector === ListDragTargetSector.Top || sector === ListDragTargetSector.CenterTop;
 		const position = before ? ListDragOverEffectPosition.Before : ListDragOverEffectPosition.After;
 		return { index, position, drop: () => dnd.onReorder(source, index, position, copy) };
 	}
 
-	private startReorder(dnd: ListViewReorder | ListRangeReorder, source: number, handle: HTMLElement, down: PointerEvent, first: PointerEvent, lifetime: DisposableStore) {
-		const viewport = this.view.domNode;
-		let image: HTMLElement | { rows: HTMLElement[]; } | undefined;
-		if ('getRangeEnd' in dnd) {
-			const sourceId = this.view.row(source)?.dataset.listId;
-			if (sourceId === undefined) return;
-			const end = dnd.getRangeEnd(source);
-			const rows = this.view.rowsInRange(source, end);
-			if (!rows.length) return;
-			image = { rows };
-			this.rowDrag = { sourceId, start: source, end, overSource: true };
-			lifetime.add(toDisposable(() => dnd.onHover(undefined)));
-		} else {
-			image = dnd.createDragPreview(handle);
-			if (!image) return;
-		}
-		const range = this.rowDrag;
-		const copy = !range && down.altKey;
-		const visuals = lifetime.add(new PointerDragFeedback(viewport, down, image, copy));
+	private startReorder(dnd: ListViewReorder, source: number, handle: HTMLElement, down: PointerEvent, first: PointerEvent, lifetime: DisposableStore) {
+		const image = dnd.createDragPreview(handle);
+		if (!image) return;
+		const copy = down.altKey;
+		const visuals = lifetime.add(new PointerDragFeedback(this.view.domNode, down, image, copy));
 		let pointer = first;
-		let slot: number | undefined;
 		const refresh = (rendered = false) => {
 			if (lifetime.isDisposed) return;
-			if (rendered) {
-				if (range && 'getRangeEnd' in dnd) {
-					range.start = this.view.indexOfId(range.sourceId);
-					if (range.start < 0) return this.cancelReorder();
-					range.end = dnd.getRangeEnd(range.start);
-				} else {
-					visuals.setHandle(dnd.getDragHandle(source));
-				}
-			}
+			if (rendered) visuals.setHandle(dnd.getDragHandle(source));
 			const target = this.pointerDrop(dnd, source, copy, pointer);
-			if (range) {
-				const next = !target || target.position === 'over' ? undefined
-					: target.position === 'before' ? target.index : target.index + 1;
-				if (rendered || next !== slot) this.updateRange(visuals, range, next);
-				slot = next;
-			}
-			visuals.show(pointer, target && this.dropRange([target.index], target, target.cell), !!range?.overSource);
+			visuals.show(pointer, target && this.dropRange([target.index], target, target.cell));
 		};
 		lifetime.add(this.view.onDidRenderRows(() => refresh(true)));
 		lifetime.add(this.view.onDidScroll(() => refresh()));
-		lifetime.add(toDisposable(() => {
-			this.rowDrag = undefined;
-			this.resetDropTarget();
-		}));
+		lifetime.add(toDisposable(() => this.resetDropTarget()));
 		refresh(true);
 		return {
 			move: (event: PointerEvent) => {
@@ -1237,22 +1272,15 @@ class ListViewDragAndDrop<T> extends Disposable {
 		const elements = this.getDragElements(item, index);
 		const data = new MutableElementDragAndDropData(DragAndDropDataKind.Internal, elements);
 		this.currentData = data;
-		let preview: DragPreview | undefined;
 		activeListDragSession?.feedback.dispose();
 		this.isSource = true;
 		if (event.dataTransfer) {
 			event.dataTransfer.effectAllowed = 'copyMove';
 			event.dataTransfer.setData(Mimes.uriList, uri);
-			if (this.dnd.liveDragPreview) {
-				preview = DragPreview.forRows(this.view.domNode, [row], event, 'both', elements.length);
-				preview.startNative(event.dataTransfer, this.view.element);
-			} else {
-				applyDragImage(event, row, elements.length, this.view.domNode);
-			}
+			applyDragImage(event, row, elements.length, this.view.domNode);
 			data.update(event.dataTransfer);
 		}
 		const feedback = new DisposableStore();
-		if (preview) feedback.add(preview);
 		// The pressed row can scroll out of the list and be reused before release.
 		const id = row.dataset.listId!;
 		let mounted: HTMLElement | undefined = row;
@@ -1263,10 +1291,9 @@ class ListViewDragAndDrop<T> extends Disposable {
 			setDragging(mounted, false);
 			mounted = next;
 			setDragging(mounted, true);
-			preview?.setRows(mounted ? [mounted] : []);
 		}));
 		feedback.add(toDisposable(() => setDragging(mounted, false)));
-		activeListDragSession = { source: this, data, preview, feedback };
+		activeListDragSession = { source: this, data, feedback };
 		// A drop outside the list can detach the original row before dragend bubbles.
 		feedback.add(addDisposableListener(row.ownerDocument, 'drop', event => {
 			if (isNode(event.target) && this.view.element.contains(event.target)) return;
@@ -1291,7 +1318,7 @@ class ListViewDragAndDrop<T> extends Disposable {
 		const reaction: ListDragOverReaction = typeof result === 'boolean' ? { accept: result } : result;
 		this.canDrop = reaction.accept;
 		const range = reaction.accept ? this.dropRange(reaction.feedback ?? [index ?? -1], reaction) : undefined;
-		this.receiver.showNative(event, range, activeListDragSession?.preview);
+		this.receiver.showNative(event, range);
 		if (!reaction.accept) return this.stopAutoScroll();
 		event.preventDefault();
 		this.updateAutoScroll(event);
@@ -1359,16 +1386,16 @@ class ListViewDragAndDrop<T> extends Disposable {
 		return this.currentData;
 	}
 
-	private targetSector(event: MouseEvent, index: number | undefined, handle?: HTMLElement): DragTargetSector | undefined {
+	private targetSector(event: Pick<MouseEvent, 'clientY'>, index: number | undefined, range?: ListRangeReorder): DragTargetSector | undefined {
 		if (index === undefined) return undefined;
 		const row = this.view.row(index);
 		if (!row) return undefined;
 		const rect = row.getBoundingClientRect();
 		if (!(rect.height > 0) || !Number.isFinite(event.clientY)) return ListDragTargetSector.CenterTop;
-		const top = this.rowDrag && row.offsetParent === this.view.element
+		const top = range && row.offsetParent === this.view.element
 			? this.view.element.getBoundingClientRect().top + row.offsetTop : rect.top;
 		// Extra content below a handle grows the drop area, not the insertion edges.
-		const edge = Math.min(rect.height, handle?.getBoundingClientRect().height || rect.height) / 4;
+		const edge = Math.min(rect.height, range?.getDragHandle(index)?.getBoundingClientRect().height || rect.height) / 4;
 		const offset = event.clientY - top;
 		if (offset < edge) return ListDragTargetSector.Top;
 		if (offset < rect.height / 2) return ListDragTargetSector.CenterTop;
@@ -1376,7 +1403,7 @@ class ListViewDragAndDrop<T> extends Disposable {
 		return ListDragTargetSector.Bottom;
 	}
 
-	private dropRange(indexes: readonly number[], reaction: Pick<ListDragOverReaction, 'position' | 'label' | 'effect'>, cell?: HTMLElement): DropTarget {
+	private dropRange(indexes: readonly number[], reaction: Partial<Pick<DropTarget, 'position' | 'label' | 'effect'>>, cell?: HTMLElement): DropTarget {
 		const { label, effect } = reaction;
 		let position = reaction.position ?? ListDragOverEffectPosition.Over;
 		// A wrapping cell's trailing edge cannot move to the start of the next row.
@@ -1400,7 +1427,7 @@ class ListViewDragAndDrop<T> extends Disposable {
 		this.stopAutoScroll();
 	}
 
-	private updateAutoScroll(event: MouseEvent): void {
+	private updateAutoScroll(event: Pick<MouseEvent, 'clientY'>): void {
 		this.dragPointerY = event.clientY;
 		if (!Number.isFinite(this.dragPointerY) || this.autoScroll.value) return;
 		this.scheduleAutoScroll();

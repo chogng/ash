@@ -211,6 +211,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	get activeInput(): IResourceEditorInput | undefined { return this._activePart.activeInput; }
 	get activePane(): IEditorPane | undefined { return this._activePart.activePane; }
 	get isModalEditorVisible(): boolean { return this._activePart.isModalEditorVisible; }
+	get canMoveModalEditorToEditorArea(): boolean { return this._activePart.canMoveModalEditorToEditorArea; }
 	get modalEditors(): readonly IResourceEditorInput[] { return this._activePart.modalEditors; }
 	get editorsMru(): readonly EditorIdentifier[] {
 		return uniqueEditors([this._activePart, ...this.parts.filter(part => part !== this._activePart)].flatMap(part => part.editorsMru));

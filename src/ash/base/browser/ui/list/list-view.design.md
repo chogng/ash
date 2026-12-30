@@ -46,11 +46,11 @@ Enable `userSelection` to preserve native text selections and `focusNeighbors` t
 
 ## Drag and drop
 
-Use `dnd` for native transfers between lists or applications. For pointer reordering inside one list, pass `getDragHandle`, `createDragPreview` and `onReorder` to `ListViewOptions.reorder`. The preview stays mounted outside the scrolling rows. DnD waits for the drag threshold, captures the pointer, moves the preview and restores the cursor on release or cancellation. ListView handles edge scrolling.
+Use `dnd` for native transfers between lists or applications. For a custom preview within one list, pass `getDragHandle`, `createDragPreview` and `onReorder` to `ListViewOptions.reorder`. ListView handles edge scrolling.
 
-Both options can coexist. Supply a handle through `reorder` for a movable range and return no native drag URI for that row. ListView supplies the mounted rows, tracks the source ID across updates and excludes the source range from hit testing. ObjectTree maps nodes to row ranges and handles hover expansion.
+Tree row reordering uses `PointerDragAndDrop`. The viewport takes pointer capture after the drag threshold so clicks still reach the pressed control. ListView tracks the source by ID across renders and excludes the branch from hit testing. The default vertical drag lifts the mounted rows in the branch. Return `axis: 'both'` from `getDragOptions` to lift only the pressed row at the grab point. Supply `pointerDragAndDrop` and return `data` from `getDragOptions` to share the gesture with other receivers. The same preview follows the pointer between receivers. Release or cancellation removes it and restores the source rows synchronously.
 
-The default preview is a thumbnail of the pressed row with the pointer at the grab point. The browser carries the thumbnail across windows. Set `liveDragPreview` for in-window drags that need dynamic destination hints. This lifts the same thumbnail and keeps the source space empty. A pointer reorder can lift a whole row range. Only tabs use a caption capsule. Sources that transfer plain text write it in `onDragStart` independently of the preview.
+Native transfers and pointer reordering can coexist on different rows. Return no native drag URI for a pointer handle. The browser carries native thumbnails across windows. Sources that transfer plain text write it in `onDragStart` independently of the preview.
 
 The receiver supplies the position, an optional action label and the operation for release. DnD shows the action label inside the live thumbnail until the pointer leaves the receiver. DropFeedback paints the resolved elements and insertion edge. DnD sets the cursor on the capture surface for pointer gestures and uses the browser drop effect for native transfers.
 

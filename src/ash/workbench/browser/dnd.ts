@@ -192,7 +192,7 @@ export class ViewDragAndDropController extends Disposable {
 }
 
 /** A cancelled native drag can end over any registered window, including its non-client frame. */
-export function getNewWindowBoundsAtDragEnd(event: DragEvent, source: Window): { left: number; top: number; } | undefined {
+export function getNewWindowBoundsAtDragEnd(event: MouseEvent, source: Window): { left: number; top: number; } | undefined {
 	const { screenX: x, screenY: y } = event;
 	if (!Number.isFinite(x) || !Number.isFinite(y) || (!x && !y)) return;
 	const contains = (window: Window) => !window.closed && x >= window.screenX && y >= window.screenY

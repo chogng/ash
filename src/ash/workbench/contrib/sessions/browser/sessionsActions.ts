@@ -17,7 +17,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../common/contextkeys.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { ISessionsService } from './sessionsService.js';
-import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
+import { EditorPartModalVisibleContext, IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { groupSessionsForPicker, pickSessionDestination, type ISessionPickItem } from './sessionsPicker.js';
 import { runSessionsListMove } from './views/sessionsListChatMove.js';
@@ -166,7 +166,7 @@ export function registerSessionsActions(): void {
 					primary: KeyMod.CtrlCmd | KeyCode.KeyR,
 					mac: { primary: KeyMod.WinCtrl | KeyMod.Alt | KeyCode.KeyR },
 					weight: KeybindingWeight.SessionsContrib,
-					when: ContextKeyExpr.and(ContextKeyExpr.not(TerminalContextKeys.focus.key), ContextKeyExpr.not(inQuickInputContext.key)),
+					when: ContextKeyExpr.and(ContextKeyExpr.not(EditorPartModalVisibleContext.key), ContextKeyExpr.not(TerminalContextKeys.focus.key), ContextKeyExpr.not(inQuickInputContext.key)),
 				},
 				f1: true,
 				title: localize2({ bundle: 'ash.sessions', key: 'command.ShowSessionsChatHistoryAction' }, 'Show Session History'),

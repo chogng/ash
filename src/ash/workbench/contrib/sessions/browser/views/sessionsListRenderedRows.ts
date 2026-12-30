@@ -3,7 +3,6 @@ import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/brow
 import { ObjectTreeElementCollapseState, type ITreeNode, type ITreeRenderer } from '../../../../../base/browser/ui/tree/tree.js';
 import type { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import type { SessionListElement } from './sessionsListCommon.js';
-import type { SessionsListDragAndDrop } from './sessionsListDragAndDrop.js';
 import { SessionsTreeDelegate, type SessionTemplate } from './sessionsListRenderers.js';
 import { updateSessionIndent } from './sessionsListIndentGuides.js';
 
@@ -36,7 +35,6 @@ export class SessionsListRenderedRows {
 	readonly delegate: SessionsTreeDelegate;
 	readonly renderers: readonly SessionRenderer[];
 	private readonly mounted = new Map<string, RenderedRow>();
-	private readonly draggable = new WeakMap<SessionListElement, boolean>();
 
 	constructor(renderers: readonly SessionRenderer[], release: (element: SessionListElement, template: SessionTemplate) => void, isCollapsed: (id: string) => boolean | undefined) {
 		this.delegate = new SessionsTreeDelegate(isCollapsed);
@@ -72,25 +70,23 @@ export class SessionsListRenderedRows {
 		return this.get(element.id)?.button?.getAttribute('aria-label') ?? element.data.title;
 	}
 
-	updateChildren(tree: WorkbenchObjectTree<SessionListElement>, branches: readonly ObjectTreeElement<SessionListElement>[], dragAndDrop: SessionsListDragAndDrop): void {
+	updateChildren(tree: WorkbenchObjectTree<SessionListElement>, branches: readonly ObjectTreeElement<SessionListElement>[]): void {
 		this.delegate.firstId = branches[0]?.element.id;
 		const sameStructure = (children: readonly ObjectTreeElement<SessionListElement>[], nodes: readonly ObjectTreeNode<SessionListElement>[]): boolean => {
-			let same = children.length === nodes.length;
+			if (children.length !== nodes.length) return false;
 			for (const [index, branch] of children.entries()) {
 				const { element } = branch;
 				const node = nodes[index];
 				const old = node?.element;
-				const draggable = dragAndDrop.getDragURI(element) !== undefined;
-				this.draggable.set(element, draggable);
 				if (!old || old.id !== element.id || old.kind !== element.kind || old.projectId !== element.projectId
 					|| old.rowOrderId !== element.rowOrderId || old.sectionOrderId !== element.sectionOrderId
 					|| old.sessionCollapseId !== element.sessionCollapseId || old.groupDropTarget !== element.groupDropTarget
 					|| !!old.data.header?.expandedDescription !== !!element.data.header?.expandedDescription
-					|| this.draggable.get(old) !== draggable || node.collapsible !== branch.collapsible
-					|| node.collapsible && node.collapsed !== (branch.collapsed === ObjectTreeElementCollapseState.Collapsed)) same = false;
-				if (!sameStructure(branch.children ?? [], node?.children ?? [])) same = false;
+					|| node.collapsible !== branch.collapsible
+					|| node.collapsible && node.collapsed !== (branch.collapsed === ObjectTreeElementCollapseState.Collapsed)) return false;
+				if (!sameStructure(branch.children ?? [], node.children)) return false;
 			}
-			return same;
+			return true;
 		};
 		if (!sameStructure(branches, tree.model.rootNodes)) {
 			tree.setChildren(branches);

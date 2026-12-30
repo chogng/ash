@@ -1,7 +1,7 @@
 import './dnd.css';
 import { equals } from '../../../common/arrays.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
-import { addDisposableListener, getWindow, h, isNode } from '../../dom.js';
+import { getWindow, h } from '../../dom.js';
 import { scheduleAtNextAnimationFrame } from '../../scheduler.js';
 
 export interface DragImageOptions {
@@ -45,29 +45,24 @@ export function applyDragImage(event: DragEvent, source: HTMLElement, count?: nu
 	const parent = source.parentElement ?? source.ownerDocument.body;
 	const image = createThumbnail(source.ownerDocument, [source], count, viewport ? parent : undefined);
 	const bounds = source.getBoundingClientRect();
-	setNativeDragImage(event.dataTransfer, viewport ?? parent, image, event.clientX - bounds.left, event.clientY - bounds.top);
-}
-
-function setNativeDragImage(transfer: DataTransfer, container: HTMLElement, image: HTMLElement, x: number, y: number): void {
-	// Chromium needs a rendered element at snapshot time, even for a transparent image.
+	const container = viewport ?? parent;
 	container.append(image);
 	scheduleAtNextAnimationFrame(getWindow(container), () => image.remove());
-	transfer.setDragImage(image, x, y);
+	event.dataTransfer.setDragImage(image, event.clientX - bounds.left, event.clientY - bounds.top);
 }
 
 /** A live thumbnail or tab capsule. Destination hints belong to the current preview. */
 export class DragPreview extends Disposable {
 	private rows: readonly HTMLElement[] = [];
 	private hint?: HTMLElement;
-	readonly ownerDocument: Document;
+	get ownerDocument(): Document { return this.image.ownerDocument; }
 
 	private constructor(
 		private readonly image: HTMLElement,
-		host: HTMLElement,
+		private readonly host: HTMLElement,
 		private readonly grab?: { readonly x: number; readonly y: number; readonly fixedLeft?: number; },
 	) {
 		super();
-		this.ownerDocument = host.ownerDocument;
 		image.popover = 'manual';
 		host.append(image);
 		image.showPopover?.();
@@ -84,10 +79,10 @@ export class DragPreview extends Disposable {
 			{ x: origin.clientX - bounds.left, y: origin.clientY - bounds.top });
 	}
 
-	static forRows(viewport: HTMLElement, rows: readonly HTMLElement[], origin: MouseEvent, axis: 'vertical' | 'both', count?: number): DragPreview {
+	static forRows(viewport: HTMLElement, rows: readonly HTMLElement[], origin: MouseEvent, axis: 'vertical' | 'both'): DragPreview {
 		const first = rows[0]!;
 		const bounds = first.getBoundingClientRect();
-		const image = createThumbnail(viewport.ownerDocument, rows, count, first.parentElement!);
+		const image = createThumbnail(viewport.ownerDocument, rows, 1, first.parentElement!);
 		const preview = new DragPreview(image, viewport, {
 			x: origin.clientX - bounds.left, y: origin.clientY - bounds.top,
 			fixedLeft: axis === 'vertical' ? bounds.left : undefined,
@@ -105,25 +100,15 @@ export class DragPreview extends Disposable {
 		for (const row of rows) row.classList.add('ash-list-reorder-source');
 	}
 
-	/** Native images freeze at dragstart. Leave the payload and cursor with the browser. */
-	startNative(transfer: DataTransfer, container: HTMLElement): void {
-		const document = container.ownerDocument;
-		const blank = document.createElement('canvas');
-		blank.width = blank.height = 1;
-		blank.className = 'ash-dnd-native-placeholder';
-		setNativeDragImage(transfer, document.body, blank, 0, 0);
-		this._register(addDisposableListener(document, 'dragover', e => {
-			if (!container.contains(e.target as Node)) this.show(e);
-		}, true));
-		this._register(addDisposableListener(document, 'dragleave', e => {
-			if (!e.relatedTarget) this.image.hidden = true;
-		}, true));
-	}
+	hide(): void { this.image.remove(); }
 
-	show(point: Pick<MouseEvent, 'clientX' | 'clientY'>, label?: string): void {
+	show(point: Pick<MouseEvent, 'clientX' | 'clientY'>, label?: string, document = this.host.ownerDocument): void {
 		if (this.isDisposed) return;
 		const { image, grab } = this;
-		image.hidden = false;
+		if (!image.isConnected || image.ownerDocument !== document) {
+			(document === this.host.ownerDocument ? this.host : document.body).append(image);
+			image.showPopover?.();
+		}
 		if (label) {
 			if (!this.hint) {
 				this.hint = h(this.ownerDocument, 'span', { className: 'ash-drag-target-label' });
@@ -194,9 +179,8 @@ export class DropFeedback extends Disposable {
 		return this.current?.elements.includes(element) ?? false;
 	}
 
-	showNative(event: DragEvent, target: DropTarget | undefined, preview?: DragPreview): void {
+	showNative(event: DragEvent, target: DropTarget | undefined): void {
 		setDropEffect(event, target ? target.effect ?? 'move' : 'none');
-		if (preview && isNode(event.target) && preview.ownerDocument === event.target.ownerDocument) preview.show(event, target?.label);
 		this.show(target);
 	}
 

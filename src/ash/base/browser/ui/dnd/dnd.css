@@ -102,8 +102,7 @@
 	inset-inline-end: 0;
 }
 
-.ash-drag-image,
-.ash-dnd-native-placeholder {
+.ash-drag-image {
 	position: fixed;
 	inset: 0 auto auto 0;
 	width: max-content;

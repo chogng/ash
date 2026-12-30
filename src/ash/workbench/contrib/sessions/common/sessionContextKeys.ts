@@ -13,7 +13,6 @@ export function getAgentWindowMode(context: Context | undefined): AgentWindowMod
 	return context?.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : AgentWindowModeContext.defaultValue;
 }
 
-export const SessionsSettingsVisibleContext = new RawContextKey<boolean>('sessionsSettingsVisible', false);
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);
 /** The active product editor entry supports a conversation beside it. */
 export const SessionsEditorPageHasConversationContext = new RawContextKey<boolean>('sessions.editorPageHasConversation', false);

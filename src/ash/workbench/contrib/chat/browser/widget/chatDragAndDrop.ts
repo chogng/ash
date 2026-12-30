@@ -12,7 +12,7 @@ import { isDefined } from '../../../../../base/common/types.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CodeDataTransfers, extractChatReferenceDropData, extractEditorsDropData, getPathForFile, LocalSelectionTransfer } from '../../../../../platform/dnd/browser/dnd.js';
+import { CodeDataTransfers, extractEditorsDropData, getPathForFile, LocalSelectionTransfer } from '../../../../../platform/dnd/browser/dnd.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { extractSelection, withSelection } from '../../../../../platform/opener/common/opener.js';
 import { DraggedEditorIdentifier, editorTabPointerDrag } from '../../../../browser/parts/editor/editorTabDragAndDrop.js';
@@ -24,6 +24,8 @@ import { createChatReferenceVariableEntry, markLocalAttachment } from '../../com
 import { getChatTransferFiles, IChatAttachmentResolveService, type ChatFileSource } from '../attachments/chatAttachmentResolveService.js';
 import type { IChatInputPart } from './input/chatInputPart.js';
 import type { ChatInputState } from './input/chatInput.js';
+import type { PointerDragEvent } from '../../../../../base/browser/ui/dnd/pointerDnd.js';
+import { getDraggedChatResource, sessionPointerDrag } from '../../../sessions/browser/dnd.js';
 import { resolveChatReferenceDrop } from './chatReferenceDrop.js';
 
 /** Receives source resources; preparation, captured content and undo belong to the original composer. */
@@ -50,6 +52,14 @@ export class ChatDragAndDrop extends Disposable {
 		overlayContainer.append(overlay);
 		resources.add(toDisposable(() => overlay.remove()));
 		if (!canDropFilesOnly) {
+			resources.add(sessionPointerDrag.registerTarget(target, {
+				onDragOver: event => {
+					overlay.hidden = !this.getChatReference(event);
+					return !overlay.hidden && { elements: [], position: 'over', effect: 'copy' };
+				},
+				onDragLeave: () => { overlay.hidden = true; },
+				onDrop: event => this.attachChatReference(event),
+			}));
 			resources.add(editorTabPointerDrag.registerTarget(target, {
 				onDragOver: () => {
 					overlay.hidden = !this.localEditors()?.length;
@@ -64,9 +74,7 @@ export class ChatDragAndDrop extends Disposable {
 		}
 		resources.add(addDisposableListener(target, 'dragover', event => {
 			const canDrop = canDropFilesOnly ? canDropFilesOnly() && containsDragType(event, DataTransfers.FILES)
-				: containsDragType(event, CodeDataTransfers.CHAT_REFERENCE)
-					? this.getChatReference(event) !== undefined
-					: this.hasResourceTransfer(event);
+				: !!this.getChatReference(event) || this.hasResourceTransfer(event);
 			if (!canDrop) {
 				overlay.hidden = true;
 				return;
@@ -92,13 +100,8 @@ export class ChatDragAndDrop extends Disposable {
 				}
 				return;
 			}
-			if (containsDragType(event, CodeDataTransfers.CHAT_REFERENCE)) {
-				const conversation = this.getChatReference(event);
-				if (!conversation) return;
+			if (this.attachChatReference(event)) {
 				stopEvent(event);
-				void this.accept(async () => [
-					createChatReferenceVariableEntry(conversation.sessionId, conversation.threadId, conversation.title)
-				], true);
 				return;
 			}
 			if (!this.hasResourceTransfer(event)) return;
@@ -124,9 +127,18 @@ export class ChatDragAndDrop extends Disposable {
 			|| (!this.inSessions && containsDragType(event, Mimes.uriList));
 	}
 
-	private getChatReference(event: DragEvent) {
-		const data = extractChatReferenceDropData(event);
-		return data && resolveChatReferenceDrop(data.resource, this.getConversation(), this.navigation);
+	private getChatReference(event: DragEvent | PointerDragEvent) {
+		const resource = getDraggedChatResource(event);
+		return resource && resolveChatReferenceDrop(resource, this.getConversation(), this.navigation);
+	}
+
+	private attachChatReference(event: DragEvent | PointerDragEvent): boolean {
+		const conversation = this.getChatReference(event);
+		if (!conversation) return false;
+		void this.accept(async () => [
+			createChatReferenceVariableEntry(conversation.sessionId, conversation.threadId, conversation.title)
+		], true);
+		return true;
 	}
 
 	private async accept(prepare: (signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>, isChatReference = false): Promise<void> {

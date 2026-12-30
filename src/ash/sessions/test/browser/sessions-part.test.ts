@@ -840,6 +840,31 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		catalog = [copySession(session, { chats: [copyChat(session.chats.get()[0]!, { updatedAt: new Date(timestamp) })] })];
 		onDidChange.fire();
 	};
+	// An inactive window or a hidden session pane must not consume a new reply.
+	const document = dom.window.document;
+	let focused = false;
+	Object.defineProperties(document, {
+		hidden: { configurable: true, value: false },
+		hasFocus: { configurable: true, value: () => focused },
+	});
+	try {
+		publishActivity(10);
+		viewService.activateSelection(unavailable, { source: 'restore' });
+		assert.equal(viewService.getLastViewedAt(entry), undefined);
+		focused = true;
+		dom.window.dispatchEvent(new dom.window.Event('focus'));
+		assert.equal(viewService.getLastViewedAt(entry), 10);
+		part.setVisible(false);
+		publishActivity(20);
+		assert.equal(viewService.getLastViewedAt(entry), 10);
+		part.setVisible(true);
+		assert.equal(viewService.getLastViewedAt(entry), 20);
+		publishActivity(30);
+		assert.equal(viewService.getLastViewedAt(entry), 30);
+	} finally {
+		Reflect.deleteProperty(document, 'hidden');
+		Reflect.deleteProperty(document, 'hasFocus');
+	}
 	await content.openInNewWindow(unavailable);
 	const popup = openedPopups[2]!;
 	assert.ok(popup.window.document.querySelector('.ash-chat-auxiliary-content'));
@@ -848,7 +873,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(popup.window.document.title, session.title.get());
 	assert.ok(popup.window.document.querySelector('.ash-chat-auxiliary-titlebar [aria-label="Return to main window"]'));
 	publishActivity(100);
-	assert.equal(viewService.getLastViewedAt(entry), undefined);
+	assert.equal(viewService.getLastViewedAt(entry), 30);
 
 	popup.focused = true;
 	popup.window.dispatchEvent(new popup.window.Event('focus'));

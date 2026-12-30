@@ -997,6 +997,19 @@
 	color: var(--ash-accent-foreground);
 }
 
+.ash-sessions-window .ash-button.ash-sessions-navigation-item {
+	--ash-icon-label-icon-slot-size: var(--ash-toolbar-actionSize);
+	display: flex;
+	min-width: 0;
+	min-height: var(--ash-sessions-sidebar-row-height);
+	justify-content: flex-start;
+	padding: 0 var(--ash-sessions-sidebar-item-inset);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-large);
+	font-size: var(--ash-fontSize-body1);
+}
+
 /* Floating toolbars can opt a labelled action into the secondary palette. */
 .ash-sessions-window
 	.ash-floating-toolbar
@@ -1008,7 +1021,7 @@
 			.ash-action-bar *,
 			.ash-toolbar *,
 			.ash-menu *,
-			.ash-sessions-settings-navigation-item,
+			.ash-sessions-navigation-item,
 			.ash-sessions-activity-item
 		)
 	) {

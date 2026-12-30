@@ -1,7 +1,7 @@
 import type { ISandboxGlobals } from '../../../base/parts/sandbox/electron-browser/sandboxTypes.js';
 import { URI } from '../../../base/common/uri.js';
 import type { ITextEditorSelection, ITextResourceEditorInput } from '../../editor/common/editor.js';
-import { containsDragType, DataTransfers } from '../../../base/browser/dnd.js';
+import { DataTransfers } from '../../../base/browser/dnd.js';
 import { distinct } from '../../../base/common/arrays.js';
 import { parse } from '../../../base/common/marshalling.js';
 import { extractSelection } from '../../opener/common/opener.js';
@@ -19,7 +19,6 @@ export const CodeDataTransfers = {
 	MARKERS: 'application/vnd.code.diagnostics',
 	NOTEBOOK_CELL_OUTPUT: 'notebook-cell-output',
 	SCM_HISTORY_ITEM: 'scm-history-item',
-	CHAT_REFERENCE: 'application/vnd.code.chat-reference',
 } as const;
 
 /** Workbench formats can overlap. Keep the editor selection when CodeFiles also lists its path. */
@@ -55,16 +54,6 @@ export function extractEditorsDropData(event: DragEvent): ITextResourceEditorInp
 		}
 	}
 	return distinct(editors, editor => editor.resource.toString());
-}
-
-/** A session drag lends an identity to this renderer without exposing its transcript. */
-export class DraggedChatReferenceIdentifier {
-	constructor(readonly resource: URI) { }
-}
-
-export function extractChatReferenceDropData(event: DragEvent): DraggedChatReferenceIdentifier | undefined {
-	if (!containsDragType(event, CodeDataTransfers.CHAT_REFERENCE)) return undefined;
-	return LocalSelectionTransfer.getInstance<DraggedChatReferenceIdentifier>().getData(DraggedChatReferenceIdentifier.prototype)?.[0];
 }
 
 /** Returns the desktop path associated with a browser File, when available. */

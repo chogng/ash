@@ -737,9 +737,10 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.equal(detailReads, 0);
 });
 
-test('session shortcuts are scoped to the Agent Window and leave terminal navigation alone', () => {
+test('session shortcuts leave modal editors and terminal navigation alone in the Agent Window', () => {
 	using context = new ContextKeyService();
 	const window = context.createKey<boolean>('isSessionsWindow', false);
+	const modal = context.createKey<boolean>('editorPartModalVisible', false);
 	const terminal = context.createKey<boolean>('terminalFocus', false);
 	const rules = KeybindingsRegistry.getKeybindings();
 	for (const command of ['sessionsViewPane.navigatePreviousSession', 'sessionsViewPane.navigateNextSession']) {
@@ -755,6 +756,9 @@ test('session shortcuts are scoped to the Agent Window and leave terminal naviga
 		assert.equal(context.contextMatchesRules(rule.when), false, command);
 		window.set(true);
 		assert.equal(context.contextMatchesRules(rule.when), true, command);
+		modal.set(true);
+		assert.equal(context.contextMatchesRules(rule.when), false, command);
+		modal.reset();
 		terminal.set(true);
 		assert.equal(context.contextMatchesRules(rule.when), false, command);
 		window.reset();
@@ -2004,6 +2008,19 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, { ...projectPreferences, isPinned: id => id === 'work' }, menuContexts);
 	const sectionNames = (list: SessionsList) => Array.from(list.domNode.querySelectorAll('[data-section^="group:"] > h3'), heading => heading.textContent);
 	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll('[data-parent-section="group:quality"][data-row-order-id]'), row => row.getAttribute('data-row-order-id'));
+	const drag = (source: HTMLElement, target: HTMLElement, y = 52) => {
+		const button = source.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
+		const row = target.closest<HTMLElement>('.ash-tree-row')!;
+		row.getBoundingClientRect = () => new dom.window.DOMRect(0, 40, 240, 32);
+		dom.window.document.elementFromPoint = () => target;
+		const pointer = (type: string, clientY: number) => button.dispatchEvent(new dom.window.PointerEvent(type, {
+			pointerId: 1, isPrimary: true, pointerType: 'mouse', buttons: type === 'pointerup' ? 0 : 1,
+			bubbles: true, cancelable: true, clientX: 20, clientY,
+		}));
+		pointer('pointerdown', 10);
+		pointer('pointermove', y);
+		return () => pointer('pointerup', y);
+	};
 	const moveUp = async (button: HTMLButtonElement) => {
 		const tree = button.closest('[role="tree"]')!;
 		const id = button.closest<HTMLElement>('.ash-tree-row')!.dataset.treeId;
@@ -2053,17 +2070,13 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		const firstRow = list.domNode.querySelector<HTMLElement>('[data-item="session:two"]')!;
 		const secondRow = list.domNode.querySelector<HTMLElement>('[data-item="session:one"]')!;
 		const targetRow = secondRow.closest<HTMLElement>('.ash-tree-row')!;
-		targetRow.getBoundingClientRect = () => new dom.window.DOMRect(0, 40, 240, 32);
-		const drag = (type: string, clientY: number) => secondRow.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientY }));
-		firstRow.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
-		drag('dragover', 52);
+		const before = drag(firstRow, secondRow);
 		assert.ok(targetRow.classList.contains('ash-dnd-drop-before'));
-		drag('drop', 52);
+		before();
 		assert.deepEqual(rows(list), ['two', 'one']);
-		firstRow.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
-		drag('dragover', 60);
+		const after = drag(firstRow, secondRow, 60);
 		assert.ok(targetRow.nextElementSibling?.classList.contains('ash-dnd-drop-before'));
-		drag('drop', 60);
+		after();
 		assert.equal(list.domNode.querySelector('.ash-dnd-dragging, .ash-dnd-drop-before'), null);
 		assert.deepEqual(rows(list), ['one', 'two']);
 		await moveUp(list.domNode.querySelector<HTMLButtonElement>('[data-item="session:two"] button')!);
@@ -2096,9 +2109,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	const source = restored.domNode.querySelector<HTMLElement>('[data-item="session:two"]')!;
 	assert.equal(source.dataset.parentSection, 'group:quality');
 	const destination = restored.domNode.querySelector<HTMLElement>('[data-section="group:release"] > h3 button')!;
-	source.dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
-	destination.dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
-	destination.dispatchEvent(new dom.window.Event('drop', { bubbles: true, cancelable: true }));
+	drag(source, destination)();
 	await Promise.resolve();
 	assert.deepEqual(rows(restored), ['one']);
 	const moved = restored.domNode.querySelectorAll<HTMLElement>('[data-item="session:two"]');
@@ -2132,9 +2143,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	listModel.setGrouping('chat', 'projects');
 	assert.deepEqual(headings(), ['pinned', 'project:work', 'group:release', 'group:quality', 'recent']);
 	assert.equal(member().dataset.parentSection, 'group:quality');
-	member().dispatchEvent(new dom.window.Event('dragstart', { bubbles: true }));
-	project().dispatchEvent(new dom.window.Event('dragover', { bubbles: true, cancelable: true }));
-	project().dispatchEvent(new dom.window.Event('drop', { bubbles: true, cancelable: true }));
+	drag(member(), project())();
 	await Promise.resolve();
 	assert.equal(member().dataset.parentProjectId, 'work');
 	assert.equal(mixed.domNode.querySelectorAll('[data-item="session:one"]').length, 1);

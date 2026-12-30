@@ -148,15 +148,19 @@ for (const underlying of ['source', 'sibling'] as const) test(`Closing a pinned 
 });
 
 test('Releasing outside all registered windows clears the last target and keeps the source', () => {
-	const { resources, document, events, pointer } = setup();
+	const { resources, document, events, pointer, controller } = setup();
 	using lifetime = resources;
+	resources.add(controller.onDidDropOutside(({ source, browserEvent }) => {
+		assert.equal(source.document, document);
+		events.push('outside:' + browserEvent.screenX);
+	}));
 	pointer('pointerdown', 20);
 	pointer('pointermove', 60);
 	assert.ok(document.querySelector('.ash-drag-image'));
 	pointer('pointermove', -5, { screenX: -5 });
 	assert.equal(document.querySelector('.ash-drag-image'), null);
 	pointer('pointerup', -5, { screenX: -5 });
-	assert.deepEqual(events, ['start', 'move', 'leave', 'end']);
+	assert.deepEqual(events, ['start', 'move', 'leave', 'outside:-5', 'end']);
 });
 
 for (const reason of ['pointercancel', 'lostpointercapture', 'blur', 'buttons', 'dispose', 'controller', 'detach', 'Escape'] as const) {

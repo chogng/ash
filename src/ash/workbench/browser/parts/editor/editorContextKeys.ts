@@ -3,7 +3,7 @@ import { Disposable, MutableDisposable, type IDisposable, toDisposable } from '.
 import type { IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { isTextResourceLanguageInput, resolveTextResourceLanguageId, type TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
-import { ActiveEditorAvailableEditorIdsContext, ActiveEditorCanRevertContext, ActiveEditorContext, ActiveEditorDirtyContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, ActiveEditorReadonlyContext, EditorGroupEditorsCountContext, EditorPartModalVisibleContext, StaticResourceContextKey } from '../../../common/contextkeys.js';
+import { ActiveEditorAvailableEditorIdsContext, ActiveEditorCanRevertContext, ActiveEditorContext, ActiveEditorDirtyContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, ActiveEditorReadonlyContext, EditorGroupEditorsCountContext, EditorPartModalCanMoveToEditorAreaContext, EditorPartModalVisibleContext, StaticResourceContextKey } from '../../../common/contextkeys.js';
 import type { EditorGroupChangeEvent, EditorGroupState, EditorIdentifier, IEditorStateSource } from '../../../services/editor/common/editorState.js';
 import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 
@@ -14,6 +14,7 @@ import { isDiffEditorInput } from '../../../common/editor/diffEditorInput.js';
 export interface EditorContextKeySource extends IEditorStateSource {
 	readonly activeInput: IResourceEditorInput | undefined;
 	readonly activePane: IEditorPane | undefined;
+	readonly canMoveModalEditorToEditorArea: boolean;
 }
 
 export interface EditorGroupContextKeySource {
@@ -74,6 +75,7 @@ export class EditorContextKeyController extends Disposable {
 				index: state.isModalEditorVisible ? -1 : activeEditor?.index ?? -1,
 				groupEditorCount: group?.editors.length ?? 0,
 				isModal: state.isModalEditorVisible,
+				canMoveModal: !state.isModalEditorVisible || this.source.canMoveModalEditorToEditorArea,
 			});
 		});
 	}
@@ -135,6 +137,7 @@ export class EditorGroupContextKeyController extends Disposable {
 			index: activeEditor?.index ?? -1,
 			groupEditorCount: state.editors.length,
 			isModal: false,
+			canMoveModal: true,
 		});
 	}
 }
@@ -152,6 +155,7 @@ function createEditorContextKeyBindings(contextKeyService: IContextKeyService) {
 		activeEditorAvailableEditorIds: ActiveEditorAvailableEditorIdsContext.bindTo(contextKeyService),
 		editorGroupEditorsCount: EditorGroupEditorsCountContext.bindTo(contextKeyService),
 		editorPartModalVisible: EditorPartModalVisibleContext.bindTo(contextKeyService),
+		editorPartModalCanMoveToEditorArea: EditorPartModalCanMoveToEditorAreaContext.bindTo(contextKeyService),
 		resource: new StaticResourceContextKey(contextKeyService),
 	};
 	return {
@@ -172,6 +176,7 @@ interface EditorContextKeyProjection {
 	readonly index: number;
 	readonly groupEditorCount: number;
 	readonly isModal: boolean;
+	readonly canMoveModal: boolean;
 }
 
 function applyEditorContextKeys(
@@ -195,6 +200,7 @@ function applyEditorContextKeys(
 		keys.activeEditorAvailableEditorIds.set(projection.input ? editorRegistry.getEditorPanesForInput(projection.input).map(editor => editor.id).join(',') : '');
 		keys.editorGroupEditorsCount.set(projection.groupEditorCount);
 		keys.editorPartModalVisible.set(projection.isModal);
+		keys.editorPartModalCanMoveToEditorArea.set(projection.canMoveModal);
 		keys.resource.set(resource, resourceInput ? resourceLanguageId(resourceInput, languageResolver) : undefined);
 	});
 }

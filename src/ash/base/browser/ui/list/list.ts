@@ -1,3 +1,4 @@
+import type { PointerDragAndDrop } from '../dnd/pointerDnd.js';
 import { DropPosition as ListDragOverEffectPosition, type DragAndDropData } from '../dnd/dnd.js';
 import type { VirtualRange } from '../../../common/virtualizer.js';
 
@@ -89,9 +90,14 @@ export interface ListReorder<T = number> {
 
 /** Reorder rows by their handle while other rows can still use native transfers. */
 export interface ListRowReorder<T> {
+	/** Share the gesture with other pointer receivers, such as a composer. */
+	readonly pointerDragAndDrop?: PointerDragAndDrop;
+	getDragOptions?(element: T): { readonly axis: 'vertical' | 'both'; readonly data?: unknown; };
 	getDragHandle(element: T): HTMLElement | undefined;
 	resolveDrop(source: T, target: T, sector: ListDragTargetSector): {
 		readonly position: ListDragOverEffectPosition;
+		/** An insertion after a branch can belong to its last visible descendant. */
+		readonly feedbackIndex?: number;
 		readonly autoExpand?: boolean;
 		readonly label?: string;
 		drop(): void;
@@ -102,7 +108,6 @@ export type ListDragData<T> = DragAndDropData<T>;
 
 export interface ListDragOverReaction {
 	readonly accept: boolean;
-	readonly label?: string;
 	readonly effect?: 'copy' | 'move';
 	readonly position?: ListDragOverEffectPosition;
 	readonly feedback?: readonly number[];
@@ -110,8 +115,6 @@ export interface ListDragOverReaction {
 
 /** HTML drag-and-drop policy owned by a flat List consumer. */
 export interface ListDragAndDrop<T> {
-	/** Keep the thumbnail in this window so receivers can update its drop hint. */
-	readonly liveDragPreview?: boolean;
 	getDragURI(element: T): string | undefined;
 	onDragStart?: (data: ListDragData<T>, browserEvent: DragEvent) => void;
 	onDragOver: (data: ListDragData<T>, target: T | undefined, targetIndex: number | undefined, targetSector: ListDragTargetSector | undefined, browserEvent: DragEvent) => boolean | ListDragOverReaction;

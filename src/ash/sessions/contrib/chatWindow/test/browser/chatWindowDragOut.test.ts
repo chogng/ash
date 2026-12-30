@@ -13,6 +13,10 @@ test('drag out respects the window frame, accepted drops, cancellation and the A
 		screenX: -220, screenY: 135, altKey: false, dataTransfer: { dropEffect: 'none' }, ...options,
 	}) as DragEvent;
 	assert.deepEqual(openChatWindowAtDragEnd(event(), source, true), { left: -320, top: 115 });
+	const pointer = { screenX: -220, screenY: 135, altKey: false } as PointerEvent;
+	assert.deepEqual(openChatWindowAtDragEnd(pointer, source, true), { left: -320, top: 115 });
+	assert.equal(openChatWindowAtDragEnd(pointer, source, false), undefined);
+	assert.equal(openChatWindowAtDragEnd(event({ dataTransfer: null }), source, true), undefined);
 	assert.equal(openChatWindowAtDragEnd(event({ screenX: 120 }), source, true), undefined);
 	assert.equal(openChatWindowAtDragEnd(event({ defaultPrevented: true }), source, true), undefined);
 	assert.equal(openChatWindowAtDragEnd(event({ dataTransfer: { dropEffect: 'copy' } as DataTransfer }), source, true), undefined);
@@ -26,7 +30,10 @@ test('a chat transfer carries the exact local thread only for the duration of th
 	const dataTransfer = { types, setData: (type: string) => types.push(type) } as unknown as DataTransfer;
 	const event = { dataTransfer } as DragEvent;
 	const target = { sessionId: 'source/session', threadId: 'thread?#' };
-	using transfer = fillChatReferenceDragData(dataTransfer, LocalChatSessionUri.forSession(target.sessionId, target.threadId));
+	const resource = LocalChatSessionUri.forSession(target.sessionId, target.threadId);
+	assert.deepEqual(getDraggedSessionChat({ data: resource }), target);
+	assert.equal(getDraggedSessionChat({ data: resource.toString() }), undefined);
+	using transfer = fillChatReferenceDragData(dataTransfer, resource);
 	assert.deepEqual(getDraggedSessionChat(event), target);
 	transfer.dispose();
 	assert.equal(getDraggedSessionChat(event), undefined);

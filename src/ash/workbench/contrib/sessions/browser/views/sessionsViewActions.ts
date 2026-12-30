@@ -18,7 +18,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsSidebarCustomizationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, getAgentWindowMode } from '../../common/sessionContextKeys.js';
+import { SessionsEditorToolContext, SessionsSidebarCustomizationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, getAgentWindowMode } from '../../common/sessionContextKeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -26,7 +26,7 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { pointerNavigation } from '../../../../services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../sessionsService.js';
-import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
+import { EditorPartModalVisibleContext, IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { projectFolders, IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { getSessionGroupSectionId, ISessionGroupsService, type SessionGroupDestination } from '../sessionGroupsService.js';
@@ -55,7 +55,7 @@ const scheduledAvailable = ContextKeyExpr.and(ContextKeyExpr.or(AgentWindowModeC
 const sessionNavigationWhen = ContextKeyExpr.and(
 	IsSessionsWindowContext.isEqualTo(true),
 	ContextKeyExpr.not(SessionsEditorToolContext.key),
-	ContextKeyExpr.not(SessionsSettingsVisibleContext.key),
+	ContextKeyExpr.not(EditorPartModalVisibleContext.key),
 	ContextKeyExpr.not(SessionsSidebarCustomizationContext.key),
 	ContextKeyExpr.not(TerminalContextKeys.focus.key),
 	ContextKeyExpr.not(inQuickInputContext.key),

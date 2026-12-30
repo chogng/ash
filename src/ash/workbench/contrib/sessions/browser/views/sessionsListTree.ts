@@ -7,6 +7,8 @@ import type { IConfigurationService } from '../../../../../platform/configuratio
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ISessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
+import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
+import { sessionPointerDrag } from '../dnd.js';
 import { getSessionGroupIdOfSection, getSessionGroupSectionId, type ISessionGroupsService, type ISessionGroupPlacement, type SessionGroupTree } from '../sessionGroupsService.js';
 import type { ISessionsListModelService, ISessionsListTreeNode, SessionsListMode } from '../sessionsListModelService.js';
 import { sessionOrderActions } from './sessionsListActions.js';
@@ -22,7 +24,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 	private requestedRow: string | undefined;
 	private currentRow: string | undefined;
 	get currentId(): string | undefined { return this.currentRow; }
-	private readonly dragAndDrop: SessionsListDragAndDrop;
 	private groupTree?: SessionGroupTree;
 
 	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly renderedRows: SessionsListRenderedRows, optionsForRows: {
@@ -33,14 +34,13 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		readonly sections: ISessionSectionOrderService;
 		readonly groups: ISessionGroupsService;
 		readonly mode: SessionsListMode;
-	}, dragOptions: Pick<SessionsListDragOptions, 'resolve' | 'organization' | 'reference' | 'onError'>) {
-		const dnd = new SessionsListDragAndDrop(container.ownerDocument, {
+	}, dragOptions: Pick<SessionsListDragOptions, 'organization' | 'onError'>) {
+		const dnd = new SessionsListDragAndDrop({
 			...dragOptions,
-			sessionTarget: (element, event) => {
-				// List paints "after" on the next row. The gap above a heading still belongs to the previous section.
+			resolve: id => this.model.getElement(id),
+			sessionTarget: element => {
 				const rows = this.viewNodes;
-				const inGap = element.section && isHTMLElement(event.target) && event.target.classList.contains('ash-tree-row') && event.offsetY < 0;
-				let node = inGap ? rows[this.indexOfId(element.id) - 1] : this.model.getNode(element.id);
+				let node = this.model.getNode(element.id);
 				while (node?.element.threadDepth !== undefined) node = node.parent;
 				if (!node?.element.rowOrderId) return;
 				let lastIndex = this.indexOfId(node.id);
@@ -87,13 +87,21 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			accessibilityProvider: {
 				getAriaLabel: element => renderedRows.getRowLabel(element),
 			},
-			dnd,
 			reorder: {
+				pointerDragAndDrop: sessionPointerDrag,
 				getDragHandle: element => {
-					const row = element.sectionOrderId && element.groupDropTarget ? renderedRows.get(element.id) : undefined;
-					return row && !row.domNode.classList.contains('renaming') ? row.button : undefined;
+					const row = renderedRows.get(element.id);
+					if (!row?.button || row.button.disabled || row.domNode.classList.contains('renaming')) return;
+					if (dnd.canDrag(element)) return row.button;
 				},
-				resolveDrop: (source, target, sector) => this.groupDrop(source, target, sector, dragOptions.onError),
+				getDragOptions: element => {
+					if (element.data.header?.group) return { axis: 'vertical' };
+					const target = element.data.item?.target;
+					return { axis: 'both', data: target && LocalChatSessionUri.forSession(target.sessionId, target.threadId) };
+				},
+				resolveDrop: (source, target, sector) => source.data.header?.group
+					? this.groupDrop(source, target, sector, dragOptions.onError)
+					: dnd.resolveDrop(source, target, sector),
 			},
 			rowClassName: element => element.section === undefined ? undefined : 'ash-sessions-list-section-row',
 			renderTwistie: (element, state) => {
@@ -110,8 +118,6 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			}));
 			this._register(this.onDidChangeCollapseState(() => this.syncSelection()));
 		}
-		this.dragAndDrop = dnd;
-		this._register(dnd);
 		this.element.classList.add('ash-sessions-list-tree');
 		this.element.tabIndex = -1;
 		// The shared tree owns the indent outside the conversation button.
@@ -242,7 +248,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 
 	updateChildren(branches: readonly ObjectTreeElement<SessionListElement>[], groupTree: SessionGroupTree | undefined): void {
 		this.groupTree = groupTree;
-		this.renderedRows.updateChildren(this, branches, this.dragAndDrop);
+		this.renderedRows.updateChildren(this, branches);
 	}
 
 	focusNavigableRow(direction: 1 | -1, from?: Element): boolean {

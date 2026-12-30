@@ -37,8 +37,7 @@ import { TestConfigurationService } from '../../../workbench/services/configurat
 import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../nls.js';
 import { Part } from '../../../workbench/browser/part.js';
 import { bindSessionsLayoutContextKeys, IAgentWorkbenchLayoutService } from '../../browser/workbench.js';
-import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
-import { SessionsSettingsVisibleContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { EditorPartModalVisibleContext, IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { TitlebarPart } from '../../browser/parts/titlebarPart.js';
@@ -443,10 +442,10 @@ test('Sessions titlebar initializes localized actions and closes the application
 		assert.equal(openMenus(), 1);
 		assert.deepEqual([...titlebar.domNode.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['应用程序菜单', '隐藏侧栏', 'Back', 'Forward', 'Ash', 'Code']);
 		assert.equal(titlebar.domNode.querySelector('[role="toolbar"]')?.getAttribute('aria-label'), '标题栏左侧操作');
-		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
-		settingsVisible.set(true);
+		const modalVisible = EditorPartModalVisibleContext.bindTo(contextKeys);
+		modalVisible.set(true);
 		assert.ok(titlebar.domNode.querySelector('[data-action-id="ash.applicationMenu"] button'));
-		settingsVisible.reset();
+		modalVisible.reset();
 		assert.equal(openMenus(), 1);
 		titlebar.dispose();
 		assert.equal(openMenus(), 0);

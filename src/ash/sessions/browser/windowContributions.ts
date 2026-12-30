@@ -4,7 +4,6 @@ import type { InstantiationService } from '../../platform/instantiation/common/i
 import type { IEditorPartOptions } from '../../workbench/browser/parts/editor/editorPart.js';
 import type { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
 import type { IBrowserViewWorkbenchService } from '../../workbench/contrib/browserView/common/browserView.js';
-import type { IOpenSettingsOptions } from '../../workbench/services/preferences/common/preferences.js';
 import type { AgentWindowMode } from '../../workbench/services/sessions/common/agentWindowService.js';
 import type { SessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { EditorParts } from './parts/editorParts.js';
@@ -19,18 +18,13 @@ export interface IConversationHost {
 	openAshChat(sessionId: string, threadId: string): Promise<void>;
 }
 
-export interface IWindowPreferences {
-	open(options?: IOpenSettingsOptions): Promise<void>;
-	close(): Promise<boolean>;
-}
-
 export type RestoreToolTabs = (workspaceReady: Promise<void>) => Promise<void>;
 
 /** Synchronous window setup that must precede the regular Workbench contribution phases. */
 export interface IWindowContributions {
 	registerViews(): IDisposable;
 	registerSessionActions(services: InstantiationService): void;
-	registerShell(services: InstantiationService, lifetime: DisposableStore, container: HTMLElement, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openExtensions: IWorkbenchOptions['openIdeExtensions']): IWindowPreferences;
+	registerShell(services: InstantiationService, lifetime: DisposableStore, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openExtensions: IWorkbenchOptions['openIdeExtensions']): void;
 	registerSidebar(services: InstantiationService, lifetime: DisposableStore, showContextMenu: (event: MouseEvent | KeyboardEvent) => void): void;
 	createPanes(services: InstantiationService, lifetime: DisposableStore, createNewSession: () => void): Pick<SessionsGridContentOptions, 'createChatPane' | 'createComparisonControls'>;
 	registerConversation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void;

@@ -105,6 +105,7 @@ export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSour
 	readonly activeInput: IResourceEditorInput | undefined;
 	readonly activePane: IEditorPane | undefined;
 	readonly isModalEditorVisible: boolean;
+	readonly canMoveModalEditorToEditorArea: boolean;
 	/** The active modal editor first, followed by the pages it covers. */
 	readonly modalEditors: readonly IResourceEditorInput[];
 	readonly editorsMru: readonly EditorIdentifier[];
@@ -562,6 +563,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return this.modalEditor.isVisible;
 	}
 
+	get canMoveModalEditorToEditorArea(): boolean {
+		return this.modalEditor.canMoveToEditorArea;
+	}
+
 	get modalEditors(): readonly IResourceEditorInput[] {
 		return this.modalEditor.editors.map(entry => entry.input);
 	}
@@ -894,7 +899,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	public async moveModalEditorTo(target: IEditorGroupView, reveal: () => void): Promise<boolean> {
 		const input = this.modalEditor.activeInput;
 		const pane = this.modalEditor.activePane;
-		if (!input || !pane || pane.showEditorTab === false || this.modalEditor.editors.length > 1 || this.movingModalEditor) return false;
+		if (!input || !pane || !this.canMoveModalEditorToEditorArea || this.movingModalEditor) return false;
 		const veto = input.canMove?.(-1, target.id);
 		if (typeof veto === 'string') throw new Error(veto);
 		this.movingModalEditor = true;

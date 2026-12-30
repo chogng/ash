@@ -74,7 +74,6 @@ import type { SessionsViewSelection } from '../../../../services/sessions/browse
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { SessionListPreviewContent } from '../sessionHoverContent.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
-import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import { IAgentSessionActionsService } from '../../../chat/browser/agentSessions/agentSessionsService.js';
 import { buildSessionsListModel, createSessionListRows } from './sessionsListModel.js';
 import { SessionsListTree } from './sessionsListTree.js';
@@ -264,12 +263,7 @@ export class SessionsList extends DomWidget {
 			trackSelection: mode === 'code' || !!contributed,
 			styles: mode === 'code' || contributed ? sidebarListStyles : undefined,
 		}, { model: listModel, sections: this.sectionOrder, groups, mode }, {
-			resolve: id => this.tree.model.getElement(id),
 			organization: element => this.getOrganization(element),
-			reference: element => {
-				const target = element.data.item?.target;
-				return target && LocalChatSessionUri.forSession(target.sessionId, target.threadId);
-			},
 			onError: error => this.notifications.error(toErrorMessage(error)),
 		}));
 		const list = this.tree.domNode;

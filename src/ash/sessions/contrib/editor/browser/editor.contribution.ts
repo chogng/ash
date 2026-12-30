@@ -15,13 +15,13 @@ import type { IEditorGroupViewOptions } from '../../../../workbench/browser/part
 import { TOGGLE_MAXIMIZE_EDITOR_GROUP } from '../../../../workbench/browser/parts/editor/editorCommands.js';
 import { resolveCommandsContext } from '../../../../workbench/browser/parts/editor/editorCommandsContext.js';
 import { EmptyEditorGroupAddTab } from '../../../../workbench/browser/parts/sessions/emptyEditorGroupAddTab.js';
-import { EditorAreaVisibleContext, EditorPartMaximizedEditorGroupContext, EditorPartModalVisibleContext, EditorPartMultipleEditorGroupsContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { EditorAreaVisibleContext, EditorPartMaximizedEditorGroupContext, EditorPartModalCanMoveToEditorAreaContext, EditorPartModalVisibleContext, EditorPartMultipleEditorGroupsContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { registerWorkbenchContribution2, WorkbenchPhase, type IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { TOGGLE_SESSION_PART_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
-import { SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { SessionsGridContent } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
@@ -89,7 +89,7 @@ export function registerSessionsModalEditorActions(editor: EditorParts, isDocume
 	const disposables = new DisposableStore();
 	const codeWhen = SessionsCodeEditorContext.isEqualTo(true);
 	const modalVisible = EditorPartModalVisibleContext.isEqualTo(true);
-	const modalToEditor = ContextKeyExpr.and(codeWhen, modalVisible, ContextKeyExpr.not(SessionsSettingsVisibleContext.key));
+	const modalToEditor = ContextKeyExpr.and(codeWhen, modalVisible, EditorPartModalCanMoveToEditorAreaContext.isEqualTo(true));
 	disposables.add(registerAction2(class OpenModalEditorInEditorAction extends Action2 {
 		constructor() {
 			super({

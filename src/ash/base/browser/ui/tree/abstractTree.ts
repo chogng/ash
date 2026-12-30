@@ -157,6 +157,8 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 			getHeight: options.getHeight,
 			dnd: options.dnd ? this.asListDragAndDrop(options.dnd) : undefined,
 			reorder: options.reorder && {
+				pointerDragAndDrop: options.reorder.pointerDragAndDrop,
+				getDragOptions: options.reorder.getDragOptions && (index => options.reorder!.getDragOptions!(this.items[index]!.element)),
 				getDragHandle: index => options.reorder!.getDragHandle(this.items[index]!.element),
 				getRangeEnd: index => this.subtreeEnd(index),
 				resolveDrop: (source, target, sector) => options.reorder!.resolveDrop(this.items[source]!.element, this.items[target]!.element, sector),
@@ -653,7 +655,6 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	private asListDragAndDrop(dnd: TreeDragAndDrop<TNode>): ListDragAndDrop<TNode> {
 		const mapData = (data: ListDragData<TNode>) => data;
 		return {
-			liveDragPreview: dnd.liveDragPreview,
 			getDragURI: (element) => dnd.getDragURI(element),
 			onDragStart: dnd.onDragStart ? (data, event) => dnd.onDragStart!(mapData(data), event) : undefined,
 			onDragOver: (data, target, index, sector, event) => {

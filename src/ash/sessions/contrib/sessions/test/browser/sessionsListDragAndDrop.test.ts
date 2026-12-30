@@ -23,7 +23,6 @@ suite('Sessions list drag and drop', () => {
 		await page.mouse.move(a.x + 60, a.y + 12);
 		await page.mouse.down();
 		try {
-			// Chromium sends dragenter first when the pointer crosses a row boundary.
 			await page.mouse.move(b.x + 60, b.y + 10, { steps: 6 });
 			await page.mouse.move(b.x + 60, b.y + 10);
 			await expect(first).toHaveClass(/ash-dnd-dragging/);
@@ -143,6 +142,20 @@ suite('Sessions list drag and drop', () => {
 		await expect(references).toHaveCount(0);
 		expect(await reads()).toEqual(['Host A']);
 
+		const overlay = composer.locator('.ash-chat-drop-overlay');
+		await otherChat.hover();
+		await page.mouse.down();
+		try {
+			await composer.hover();
+			await expect(overlay).toBeVisible();
+			await expect(sidebar.locator('.ash-sessions-list-items')).toHaveAttribute('data-dnd-cursor', 'copy');
+			await page.keyboard.press('Escape');
+			await expect(overlay).toBeHidden();
+			await expect(sidebar.locator('.ash-list-reorder-source, .ash-drag-thumbnail')).toHaveCount(0);
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(references).toHaveCount(0);
 		await otherChat.dragTo(composer);
 		const reference = composer.getByRole('button', { name: `${locale === 'zh-CN' ? '打开' : 'Open'} Follow-up chat`, exact: true });
 		await expect(reference).toBeVisible();
@@ -163,7 +176,7 @@ suite('Sessions list drag and drop', () => {
 		expect(await reads()).toEqual(['Host A']);
 	});
 
-	test('Chat lifts the whole group by pointer, cancels cleanly and accepts native chat drops on empty groups', async () => {
+	test('Chat lifts the whole group by pointer, cancels cleanly and accepts chat drops on empty groups', async () => {
 		const { page, info } = browserTests;
 		await openSessionsPage(page, 'multiHost&sessionMode=chat&locale=en');
 		const sidebar = page.locator('.ash-sessions-list:visible');
@@ -272,6 +285,27 @@ suite('Sessions list drag and drop', () => {
 		}
 		await expect(action).toHaveCount(0);
 		await expect(hint).toHaveCount(1);
+		// An invalid drop must restore the grouped row in the same event that removes its preview.
+		const grouped = tree.getByRole('treeitem', { name: 'Task from Host A', exact: true });
+		await expect(grouped).toHaveJSProperty('draggable', false);
+		const chat = (await grouped.boundingBox())!;
+		await page.mouse.move(chat.x + 40, chat.y + 12);
+		await page.mouse.down();
+		await page.mouse.move(chat.x + chat.width + 100, chat.y + 12, { steps: 5 });
+		await expect(grouped).toHaveCSS('opacity', '0');
+		await expect(preview).toBeVisible();
+		const release = await grouped.evaluateHandle(row => {
+			const state: { opacity?: string; preview?: boolean; } = {};
+			window.addEventListener('pointerup', () => {
+				state.opacity = getComputedStyle(row).opacity;
+				state.preview = !!document.querySelector('.ash-drag-thumbnail');
+			}, { once: true });
+			return state;
+		});
+		await page.mouse.up();
+		expect(await release.jsonValue()).toEqual({ opacity: '1', preview: false });
+		await release.dispose();
+
 		await lift(first.y);
 		await expect(preview).toContainText('Task from Host A');
 		await page.mouse.up();

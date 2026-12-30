@@ -1,5 +1,5 @@
 import type { IEditorGroup } from '../services/editor/common/editorGroupsService.js';
-import type { IEditorOptions } from '../../platform/editor/common/editor.js';
+import type { IEditorOptions, IModalEditorOptions } from '../../platform/editor/common/editor.js';
 import type { ThemeIcon } from '../../base/common/themables.js';
 import type { Event } from '../../base/common/event.js';
 import type { Range } from '../../editor/common/core/range.js';
@@ -137,6 +137,7 @@ export interface IEditorIdentifier {
 /** A resource requested through the Workbench editor service. */
 export interface IResourceEditorInput {
 	readonly closeHandler?: IEditorCloseHandler;
+	getModalEditorOptions?(): IModalEditorOptions | undefined;
 	/** Distinguishes an independent custom editor tab from a text tab for the same resource. */
 	readonly editorId?: string;
 	toUntyped?(): IResourceEditorInput;

@@ -1,5 +1,5 @@
 import { agentEditorContributionIds } from '../../../../.build/builtin/agentEditors.js';
-import { IWindowContributions, type IConversationHost, type IWindowPreferences, type RestoreToolTabs } from './windowContributions.js';
+import { IWindowContributions, type IConversationHost, type RestoreToolTabs } from './windowContributions.js';
 import { ISessionHost, type IPrimarySessionHost } from './sessionHost.js';
 import '../../workbench/services/editor/browser/editorResolverService.js';
 import { IArtifactAutoSaveService } from '../../workbench/services/sessions/common/artifactAutoSaveService.js';
@@ -276,8 +276,6 @@ import { CommandService } from '../../workbench/services/commands/common/command
 import { BrowserKeyboardLayoutService } from '../../workbench/services/keybinding/browser/keyboardLayoutService.js';
 import { WorkbenchKeybindingService } from '../../workbench/services/keybinding/browser/keybindingService.js';
 import { IKeyboardShortcutTroubleshootingService } from '../../workbench/services/keybinding/common/keyboardShortcutTroubleshooting.js';
-import { IPreferencesService } from '../../workbench/services/preferences/common/preferences.js';
-import { PreferencesService } from '../../workbench/services/preferences/browser/preferencesService.js';
 import '../../workbench/services/quickinput/browser/quickInputService.js';
 import { WorkbenchWindow } from '../../workbench/browser/window.js';
 import { IAccountService } from '../../platform/accounts/common/accountService.js';
@@ -424,8 +422,6 @@ export abstract class Workbench extends Disposable {
 		this.layoutService = layout;
 
 		const features = services.get(IWindowContributions);
-		const preferences = features.registerShell(services, this._store, this.domNode, layout,
-			() => this.sessionsPart.content.adjustChatContentWidth(this.domNode), options.openIdeExtensions);
 		const { titlebar, sidebar } = this.createNavigationParts(services, options);
 		const notifications = services.get(INotificationService);
 		const commandService = services.get(ICommandService);
@@ -455,7 +451,9 @@ export abstract class Workbench extends Disposable {
 		};
 		features.registerConversation(services, this._store, providerId, conversationHost);
 		const editor = this.createEditorParts(services, titlebar, languageDiagnosticsService);
-		const browsers = this.registerEditorServices(services, options, editor, preferences, ownerWindow);
+		const browsers = this.registerEditorServices(services, options, editor, ownerWindow);
+		features.registerShell(services, this._store, layout,
+			() => this.sessionsPart.content.adjustChatContentWidth(this.domNode), options.openIdeExtensions);
 		const { auxiliarybar, customViewPart, extensionHostReady } = this.createViewParts(services, options, sidebar, editor);
 		const hostReady = options.beforeRestore?.(services, this._store);
 
@@ -1187,7 +1185,6 @@ export abstract class Workbench extends Disposable {
 		services: InstantiationService,
 		options: IWorkbenchOptions,
 		editor: EditorParts,
-		preferences: IWindowPreferences,
 		ownerWindow: Window,
 	): IBrowserViewWorkbenchService | undefined {
 		const contextKeys = services.get(IContextKeyService);
@@ -1215,14 +1212,6 @@ export abstract class Workbench extends Disposable {
 		const browsers: IBrowserViewWorkbenchService | undefined = services.get(IBrowserViewWorkbenchService);
 		if (options.createIdeHost) this._register(options.createIdeHost(services));
 		if (options.createBrowserHost) this._register(options.createBrowserHost(services));
-		const workbenchPreferences = this._register(services.createInstance(PreferencesService));
-		services.registerInstance(IPreferencesService, {
-			openSettings: options => preferences.open(options),
-			openUserSettings: async options => {
-				if (await preferences.close()) await workbenchPreferences.openUserSettings(options);
-			},
-			openGlobalKeybindingSettings: (textual, options) => workbenchPreferences.openGlobalKeybindingSettings(textual, options),
-		});
 		this._register(new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors));
 		services.registerInstance(IHistoryService, this._register(services.createInstance(HistoryService)));
 		this._register(services.createInstance(TextFileEditorTracker, ownerWindow));

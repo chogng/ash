@@ -47,6 +47,34 @@ suite('Sessions settings', () => {
 		await expect(notifyOnFailure).not.toBeChecked();
 	});
 
+	test('Desktop app and Settings search share the chat drag-out preference', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost&sessionMode=chat');
+		await page.keyboard.press('ControlOrMeta+,');
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
+		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: 'Desktop app', exact: true }).click();
+		const toggle = settings.getByRole('switch', { name: 'Drag chats to new windows', exact: true });
+		await expect(toggle).toBeChecked();
+		await toggle.press('Space');
+		await expect(toggle).not.toBeChecked();
+		await navigation.getByRole('searchbox').fill('@id:workbench.editor.dragToOpenWindow');
+		await expect(toggle).not.toBeChecked();
+		await page.keyboard.press('Escape');
+		await expect(toggle).not.toBeChecked();
+		await page.keyboard.press('Escape');
+		await expect(settings).toHaveCount(0);
+		const row = page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true });
+		await row.hover();
+		await page.mouse.down();
+		await page.mouse.move(-150, 200, { steps: 8 });
+		await page.keyboard.down('Alt');
+		const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 5000 }), page.mouse.up()]);
+		await page.keyboard.up('Alt');
+		await expect(popup.locator('.ash-chat-window-editor:visible .ash-native-chat:visible')).toBeVisible();
+		await popup.close();
+	});
+
 	test('language changes in place keep the Chat draft and update sidebar actions', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'catalog');

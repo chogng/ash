@@ -4664,7 +4664,10 @@ test('a modal preview restores the retained page, title controls, size and focus
 	using changes = editor.onDidChangeEditors(event => {
 		if (event.kind === 'modalEditorChanged' && event.closedEditor) closed.push(event.closedEditor.paneId);
 	});
-	const settings = input('/settings.page');
+	using contextKeys = new ContextKeyService();
+	using editorContexts = new EditorContextKeyController(contextKeys, editor, registry, undefined);
+	const canMove = () => contextKeys.getValue('editorPartModalCanMoveToEditorArea');
+	const settings = { ...input('/settings.page'), getModalEditorOptions: () => ({ canMoveToEditorArea: false }) };
 	const preview = input('/preview.ts');
 	const edit = input('/edit.ts');
 	const options = { modal: { retainOnOpen: true, size: { width: 1024, height: 800 } } };
@@ -4672,6 +4675,7 @@ test('a modal preview restores the retained page, title controls, size and focus
 	await editor.openEditor(settings, options, 'modalGroup');
 	const dialog = document.querySelector('dialog')!;
 	assert.equal(dialog.dataset.editorPaneId, page.id);
+	assert.equal(canMove(), false);
 	assert.equal(dialog.querySelector('.ash-modal-editor-close')?.getAttribute('role'), 'toolbar');
 	page.toolbar.focus();
 	await editor.openEditor(settings, { ...options, preserveFocus: true }, 'modalGroup');
@@ -4680,6 +4684,8 @@ test('a modal preview restores the retained page, title controls, size and focus
 	const first = await editor.openEditor(preview, {}, 'modalGroup') as TestEditorPane;
 	assert.equal(dialog.dataset.editorPaneId, first.id);
 	assert.deepEqual(editor.modalEditors, [preview, settings]);
+	assert.equal(canMove(), false);
+	assert.equal(await editor.moveModalEditorTo(editor.activeGroup, () => assert.fail('A covered page must retain its preview')), false);
 	assert.equal(page.visibilities.at(-1), false);
 	assert.equal(page.disposed, false);
 	assert.equal(page.toolbar.isConnected, false);
@@ -4690,6 +4696,7 @@ test('a modal preview restores the retained page, title controls, size and focus
 	assert.equal(await editor.closeEditor(edit), true);
 	assert.equal(editor.activePane, page);
 	assert.equal(dialog.dataset.editorPaneId, page.id);
+	assert.equal(canMove(), false);
 	assert.equal(page.visibilities.at(-1), true);
 	assert.equal(document.activeElement, page.toolbar);
 	assert.equal(dialog.style.getPropertyValue('--ash-modalEditor-width'), '1024px');
@@ -4704,6 +4711,8 @@ test('a modal preview restores the retained page, title controls, size and focus
 	assert.equal(page.disposed, true);
 	assert.equal(dialog.querySelector('.ash-modal-editor-pane-host'), null);
 	assert.equal(dialog.dataset.editorPaneId, undefined);
+	await editor.openEditor(preview, {}, 'modalGroup');
+	assert.equal(canMove(), true, 'a standalone preview can move to the editor area');
 });
 
 test('closing a modal page with an open preview checks both panes before disposing either', async () => {

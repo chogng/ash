@@ -103,11 +103,11 @@ import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../
 import { IAiSettingsSearchService } from '../../../../workbench/services/aiSettingsSearch/common/aiSettingsSearch.js';
 import { getSettingsSections, registerSettingsSection, SettingsTreeModel, type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeNode, SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
-import { getSettingsEditorOptions, IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
+import { getSettingsEditorOptions, IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type IOpenKeybindingsEditorOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { chatContentWidthHelp, chatContentWidthTitle } from '../../../../workbench/contrib/sessions/browser/chat/chatPresentation.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../../workbench/services/sessions/common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
-import { AgentWindowModeContext, getAgentWindowMode, SessionsSettingsVisibleContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import '../../symphony/browser/symphonySettingsModel.js';
@@ -181,6 +181,7 @@ const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsInput: IResourceEditorInput = {
 	resource: URI.from({ scheme: 'ash-sessions-settings', path: '/page' }),
 	capabilities: EditorInputCapabilities.Singleton,
+	getModalEditorOptions: () => ({ canMoveToEditorArea: false }),
 	get label() { return settingsTitle(); },
 	showBreadcrumbs: false,
 	readOnly: true,
@@ -299,22 +300,24 @@ for (const [section, title] of sessionSettingsActions) {
 			});
 		}
 		override run(accessor: ServicesAccessor): Promise<void> {
-			return accessor.get(ISessionsPreferences).open({ section });
+			return accessor.get(IPreferencesService).openSettings({ section });
 		}
 	});
 }
 
 /** Routes Agent Window preferences and coordinates close requests with the mounted pane. */
-export class SessionsPreferences extends Disposable {
+export class SessionsPreferences extends Disposable implements IPreferencesService {
 	private page: SettingsPage | undefined;
 	private readonly gitInstructions = this._register(new MutableDisposable<GitInstructionsSettings>());
 	private readonly editorRequests = new TaskQueue();
 	private confirming: Promise<boolean> | undefined;
 
 	constructor(
-		private readonly container: HTMLElement,
+		private readonly workbenchPreferences: Pick<IPreferencesService, 'openUserSettings' | 'openGlobalKeybindingSettings'>,
 		private readonly showEditor: () => void | Promise<void>,
 		private readonly adjustChatContentWidth: () => void,
+		@IEditorPart private readonly editorPart: IEditorPart,
+		@IEditorService private readonly editors: IEditorService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
@@ -323,63 +326,41 @@ export class SessionsPreferences extends Disposable {
 	) {
 		super();
 		this._register(toDisposable(() => this.editorRequests.clearPending()));
-		this._register(AccessibleViewRegistry.register({
-			type: AccessibleViewType.Help,
-			priority: 100,
-			name: 'sessionsSettingsHelp',
-			when: ContextKeyExpr.has('sessionsSettingsFocused'),
-			getProvider: () => {
-				const focused = this.container.ownerDocument.activeElement as HTMLElement;
-				return new AccessibleContentProvider(
-					AccessibleViewProviderId.SessionsSettings,
-					{ type: AccessibleViewType.Help },
-					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Click outside Settings, press Escape or choose Close to return to the workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override. Failed saves keep the previous results.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
-						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Startup window chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
-						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
-						+ localize('sessions.profile.avatarMenuHelp', 'In Profile, press Enter on Change avatar to upload a photo, choose an avatar or restore the default.') + ' '
-						+ localize('sessions.settings.theme.help', 'In Appearance, Theme switches between System, Light, and Dark.') + ' '
-						+ chatContentWidthHelp() + ' '
-						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
-						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
-					() => focused.focus(),
-					AccessibilityVerbositySettingId.SessionsSettings,
-				);
-			},
-		}));
 	}
 
-	public async open(options: IOpenSettingsOptions = {}): Promise<void> {
+	public async openSettings(options: IOpenSettingsOptions = {}): Promise<void> {
 		const validated = validateSettingsEditorOptions(options);
 		if (validated.sectionQuery !== undefined && validated.section !== MODELS_SETTINGS_SECTION) {
 			throw new RangeError(localize({ bundle: 'ash.settings', key: 'open.unsupportedSectionSearch' }, 'This Settings section does not provide its own search.'));
 		}
-		if (validated.openToSide || validated.groupId !== undefined || validated.folderUri || validated.target === ConfigurationTarget.WORKSPACE || validated.target === ConfigurationTarget.WORKSPACE_FOLDER || new SettingsSearchQuery(validated.query ?? '').languageFilter) {
-			// Sessions owns product preferences; resource and language editing belongs to the shared Workbench pane.
-			const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
-			const jsonEditor = validated.jsonEditor ?? false;
-			if (!await this.close()) { return; }
-			const inGroup = validated.openToSide || validated.groupId !== undefined;
-			// Revealing Code selects its document group. Settle that layout before opening and focusing the requested pane.
-			if (inGroup) await this.showEditor();
-			await preferences.openUserSettings({ ...validated, jsonEditor });
-			if (jsonEditor && !inGroup) await this.showEditor();
-			return;
+		// Agent Window defaults to its graphical editor even when the IDE defaults to JSON.
+		if (validated.jsonEditor || validated.openToSide || validated.groupId !== undefined || validated.folderUri
+			|| validated.target === ConfigurationTarget.WORKSPACE || validated.target === ConfigurationTarget.WORKSPACE_FOLDER
+			|| new SettingsSearchQuery(validated.query ?? '').languageFilter) {
+			return this.openUserSettings({ ...validated, jsonEditor: validated.jsonEditor ?? false });
 		}
-		// Agent settings always open the UI unless JSON is explicitly requested.
-		if (validated.jsonEditor) {
-			if (!await this.close()) { return; }
-			const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
-			await preferences.openUserSettings({ ...validated, jsonEditor: true });
-			await this.showEditor();
-			return;
-		}
-		const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
-		const windowId = this.instantiationService.invokeFunction(accessor => getWindowId(getWindow(accessor.get(IEditorPart).domNode)));
-		// Apply concurrent requests in order to one retained editor and its draft bindings.
-		return this.editorRequests.schedule(() => editors.openEditor(settingsInput, {
+		const windowId = getWindowId(getWindow(this.editorPart.domNode));
+		return this.editorRequests.schedule(() => this.editors.openEditor(settingsInput, {
 			...getSettingsEditorOptions(validated),
 			modal: { windowId, retainOnOpen: true, size: { width: 1024, height: 800 } },
 		}, 'modalGroup'));
+	}
+
+	public async openUserSettings(options: IOpenSettingsOptions = {}): Promise<void> {
+		const validated = validateSettingsEditorOptions(options);
+		// Keep dismissal and the Workbench open in one request so a later Settings open cannot overtake it.
+		return this.editorRequests.schedule(async () => {
+			if (!await this.closePage()) return;
+			const inGroup = validated.openToSide || validated.groupId !== undefined;
+			// Revealing Code selects its document group. Settle that layout before opening the requested pane.
+			if (inGroup) await this.showEditor();
+			await this.workbenchPreferences.openUserSettings(validated);
+			if (validated.jsonEditor && !inGroup) await this.showEditor();
+		});
+	}
+
+	public openGlobalKeybindingSettings(textual: boolean, options?: IOpenKeybindingsEditorOptions): Promise<void> {
+		return this.workbenchPreferences.openGlobalKeybindingSettings(textual, options);
 	}
 
 	mountEditor(container: HTMLElement, toolbar: HTMLElement, options: IOpenSettingsOptions, signal: AbortSignal): SettingsPage {
@@ -390,7 +371,7 @@ export class SessionsPreferences extends Disposable {
 			const detach = () => {
 				if (this.page === page) this.page = undefined;
 			};
-			// A handoff can request another close while the dismissed pane is still fading out.
+			// Detach on dismissal even when the outgoing pane is still fading out.
 			resources.add(addDisposableListener(signal, 'abort', detach));
 			resources.add(toDisposable(detach));
 			return page;
@@ -413,11 +394,11 @@ export class SessionsPreferences extends Disposable {
 	}
 
 	public close(): Promise<boolean> {
-		return this.editorRequests.schedule(() => {
-			if (!this.page) return true;
-			const editor = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorPart));
-			return editor.closeEditor(settingsInput);
-		});
+		return this.editorRequests.schedule(() => this.closePage());
+	}
+
+	private closePage(): boolean | Promise<boolean> {
+		return !this.page || this.editorPart.closeEditor(settingsInput);
 	}
 
 	private createPage(container: HTMLElement, editorToolbar: HTMLElement, resources: DisposableStore, options: IOpenSettingsOptions): SettingsPage {
@@ -471,9 +452,6 @@ export class SessionsPreferences extends Disposable {
 		content.append(sidebar, page);
 		container.append(content);
 		resources.add(toDisposable(() => content.remove()));
-		const settingsVisible = SessionsSettingsVisibleContext.bindTo(this.contextKeys);
-		settingsVisible.set(true);
-		resources.add(toDisposable(() => settingsVisible.reset()));
 		const navigationScrollable = resources.add(new ScrollableElement(navigation, {
 			direction: 'vertical',
 			vertical: 'auto',
@@ -525,24 +503,22 @@ export class SessionsPreferences extends Disposable {
 		contentServices.registerInstance(IContextMenuService, contextMenus);
 		// Resolve window services before a handoff releases the settings page's scope.
 		const notifications = this.instantiationService.invokeFunction(accessor => accessor.get(INotificationService));
+		const reportOpenError = (error: unknown): void => {
+			if (!this.isDisposed) notifications.error(localize('sessions.settings.openFailed', 'Could not open preferences: {0}', String(error)));
+		};
 		const handoff = async (operation: () => void | Promise<void>, showEditor = true): Promise<void> => {
-			if (!await closeSettings()) { return; }
+			if (!await closeSettings()) return;
 			try {
 				await operation();
 				if (showEditor && !this.isDisposed) await this.showEditor();
 			} catch (error) {
-				if (!this.isDisposed) notifications.error(localize('sessions.settings.openFailed', 'Could not open preferences: {0}', String(error)));
+				reportOpenError(error);
 			}
 		};
-		const openUserSettings = (key?: string): Promise<void> => {
-			const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
-			return handoff(() => preferences.openUserSettings({ jsonEditor: true, ...(key ? { revealSetting: { key, edit: true } } : {}) }));
-		};
-
 		const settingOptions: SettingWidgetOptions = {
 			actionsOnContextMenuOnly: true,
 			compactSelectIndicator: true,
-			onOpenSettings: key => openUserSettings(key),
+			onOpenSettings: key => this.openUserSettings({ jsonEditor: true, ...(key ? { revealSetting: { key, edit: true } } : {}) }).catch(reportOpenError),
 			onStatus: (message, isError) => {
 				status.textContent = message;
 				status.classList.toggle('is-error', isError);
@@ -555,13 +531,10 @@ export class SessionsPreferences extends Disposable {
 		const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
 		contentServices.registerInstance(IGitInstructionsSettings, gitInstructions);
 		contentServices.registerSingleton(ISettingsAccounts, () => contentServices.createInstance(AccountSettings));
-		const openSettingsResource = (resource: URI): Promise<void> => {
-			const editors = this.instantiationService.invokeFunction(accessor => accessor.get(IEditorService));
-			return handoff(async () => {
-				await this.showEditor();
-				await editors.openEditor({ resource });
-			}, false);
-		};
+		const openSettingsResource = (resource: URI): Promise<void> => handoff(async () => {
+			await this.showEditor();
+			await this.editors.openEditor({ resource });
+		}, false);
 		const contributions = groupByMap(getSettingsSections('sessions', contentServices), section =>
 			section.id === 'chat.codeReview' ? 'code-review'
 				: section.categoryId === 'editor-suggestions' ? 'code'
@@ -671,7 +644,7 @@ export class SessionsPreferences extends Disposable {
 					presentation: 'secondary',
 					onClick: () => navigate(category.id),
 				}));
-				button.element.classList.add('ash-sessions-settings-navigation-item');
+				button.element.classList.add('ash-sessions-navigation-item', 'ash-sessions-settings-navigation-item');
 				button.element.dataset.settingsCategoryId = category.id;
 				button.element.setAttribute('aria-controls', page.id);
 				buttons.set(category.id, button);
@@ -847,8 +820,7 @@ export class SessionsPreferences extends Disposable {
 		}));
 		resources.add(searchInput.onDidChange(() => {
 			if (new SettingsSearchQuery(searchInput.value).languageFilter) {
-				const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
-				void handoff(() => preferences.openUserSettings({ query: searchInput.value, jsonEditor: false }), false);
+				void this.openUserSettings({ query: searchInput.value, jsonEditor: false }).catch(reportOpenError);
 				return;
 			}
 			render();
@@ -863,6 +835,29 @@ export class SessionsPreferences extends Disposable {
 			heading.setAttribute('aria-description', hint);
 			searchInput.inputElement.setAttribute('aria-description', hint);
 		}
+		resources.add(AccessibleViewRegistry.register({
+			type: AccessibleViewType.Help,
+			priority: 100,
+			name: 'sessionsSettingsHelp',
+			when: ContextKeyExpr.has('sessionsSettingsFocused'),
+			getProvider: () => {
+				const focused = ownerDocument.activeElement as HTMLElement;
+				return new AccessibleContentProvider(
+					AccessibleViewProviderId.SessionsSettings,
+					{ type: AccessibleViewType.Help },
+					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Click outside Settings, press Escape or choose Close to return to the workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override. Failed saves keep the previous results.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
+						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Startup window chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
+						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
+						+ localize('sessions.profile.avatarMenuHelp', 'In Profile, press Enter on Change avatar to upload a photo, choose an avatar or restore the default.') + ' '
+						+ localize('sessions.settings.theme.help', 'In Appearance, Theme switches between System, Light, and Dark.') + ' '
+						+ chatContentWidthHelp() + ' '
+						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
+						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
+					() => focused.focus(),
+					AccessibilityVerbositySettingId.SessionsSettings,
+				);
+			},
+		}));
 		resources.add(AccessibleViewRegistry.register({
 			type: AccessibleViewType.View, priority: 100, name: 'sessionsSettingsView',
 			when: ContextKeyExpr.has('sessionsSettingsFocused'),
@@ -1199,7 +1194,7 @@ registerSettingsSection({
 			copy.append(label);
 			const manage = resources.add(new Button(element, {
 				...defaultButtonStyles, label: '', presentation: 'secondary',
-				onClick: () => instantiation.invokeFunction(accessor => accessor.get(ISessionsPreferences).open({ section: id })),
+				onClick: () => instantiation.invokeFunction(accessor => accessor.get(IPreferencesService).openSettings({ section: id })),
 			}));
 			return (): SettingsCompositionItem => {
 				label.textContent = title.value;

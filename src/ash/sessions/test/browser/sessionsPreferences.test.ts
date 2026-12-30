@@ -6,6 +6,7 @@ import { isWindows } from '../../../base/common/platform.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
+import { IPreferencesService } from '../../../workbench/services/preferences/common/preferences.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import '../../../workbench/contrib/browserView/browser/browserView.contribution.js';
 import '../../contrib/automations/browser/automations.contribution.js';
@@ -780,16 +781,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(ILanguagePackService, languagePacks);
 	using locale = createTestLocaleService(configuration, languagePacks);
 	services.registerInstance(ILocaleService, locale);
-	const { IPreferencesService } = await import('../../../workbench/services/preferences/common/preferences.js');
 	const preferenceOpens: unknown[] = [];
-	services.registerInstance(IPreferencesService, {
-		openSettings: options => preferences.open(options),
+	let pendingHandoff: DeferredPromise<void> | undefined;
+	const workbenchPreferences: Pick<IPreferencesService, 'openUserSettings' | 'openGlobalKeybindingSettings'> = {
 		openUserSettings: async options => {
 			if (options?.groupId !== undefined || options?.openToSide) assert.equal(editorRevealing, false, 'document layout settles before the group opens');
+			assert.equal(editor.isModalEditorVisible, false, 'a Workbench handoff releases the Agent Window modal first');
 			preferenceOpens.push({ user: options });
+			await pendingHandoff?.p;
 		},
 		openGlobalKeybindingSettings: async () => { assert.fail('Settings cannot open the global shortcut editor'); },
-	});
+	};
 	const deleted: string[] = [];
 	using deleteCommand = commandRegistry.register('agentSession.delete', async (_accessor, id) => {
 		deleted.push(String(id));
@@ -885,18 +887,19 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(ISessionProviderScopeService, { getScope: () => activeScope, onDidChange: scopeChanged.event, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService);
 	let editorReveals = 0;
 	let editorRevealing = false;
-	using preferences = services.createInstance(SessionsPreferences, window.document.body, async () => {
+	const { EditorPart, IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
+	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
+	using editorServices = createTestEditorServices(configuration, services);
+	using editor = editorServices.createInstance(EditorPart, window.document.body, {});
+	services.registerInstance(IEditorPart, editor);
+	using preferences = services.createInstance(SessionsPreferences, workbenchPreferences, async () => {
 		editorRevealing = true;
 		await Promise.resolve();
 		editorRevealing = false;
 		editorReveals++;
 	}, () => assert.fail('Unexpected width adjustment'));
 	services.registerInstance(ISessionsPreferences, preferences);
-	const { EditorPart, IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
-	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
-	using editorServices = createTestEditorServices(configuration, services);
-	using editor = editorServices.createInstance(EditorPart, window.document.body, {});
-	services.registerInstance(IEditorPart, editor);
+	services.registerInstance(IPreferencesService, preferences);
 	const settingsToolbar = () => window.document.querySelector<HTMLElement>('.ash-modal-editor-header .ash-sessions-settings-toolbar')!;
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
 	const traceRequests: unknown[] = [];
@@ -931,11 +934,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 				};
 			},
 		});
-		await preferences.open({ section: 'general' });
+		await preferences.openSettings({ section: 'general' });
 		assert.equal(window.document.activeElement?.textContent, 'Desktop app');
 		assert.equal(dailyUsageReads, 0, 'opening a section must skip Profile');
 		assert.equal(created, 0, 'navigation lists unvisited sections without creating them');
-		await preferences.open({ query: '@id:test.draft' });
+		await preferences.openSettings({ query: '@id:test.draft' });
 		assert.equal(window.document.activeElement, settingsPage()!.querySelector('.ash-sessions-settings-search input'));
 		const draft = settingsPage()!.querySelector<HTMLInputElement>('[data-settings-tree-item-id="test.draft"]')!;
 		draft.value = 'Unsent';
@@ -946,12 +949,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(reads, beforePreview, 'a covered page retains its controls until the catalog resumes');
 		editor.activePane!.setVisible(true);
 		assert.equal(reads, beforePreview + 1);
-		await preferences.open({ section: 'general' });
-		await preferences.open({ section: 'design' });
+		await preferences.openSettings({ section: 'general' });
+		await preferences.openSettings({ section: 'design' });
 		assert.equal(settingsPage()!.querySelector('[data-settings-tree-item-id="test.draft"]'), draft);
 		assert.equal(draft.value, 'Unsent');
 		draft.focus();
-		await preferences.open({ focusSearch: false });
+		await preferences.openSettings({ focusSearch: false });
 		assert.equal(window.document.activeElement, draft);
 		assert.equal(created, 1);
 		assert.equal(disposed, 0);
@@ -968,20 +971,20 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		});
 		observer.observe(window.document.body, { childList: true, subtree: true });
 		using listener = toDisposable(() => observer.disconnect());
-		await preferences.open({ revealSetting: { key: 'workbench.locale' } });
+		await preferences.openSettings({ revealSetting: { key: 'workbench.locale' } });
 		assert.equal(settingsPage()!.querySelector<HTMLInputElement>('input[type="search"]')?.value, '@id:workbench.locale');
 		assert.deepEqual(roots, ['sessions.category.general'], 'the initial query must not mount an unfiltered tree');
 		await closeSettings();
 	}
-	await Promise.all([preferences.open(), preferences.open({ section: 'general' })]);
+	await Promise.all([preferences.openSettings(), preferences.openSettings({ section: 'general' })]);
 	assert.equal(editor.activePane?.id, 'sessions.editor.settings');
 	assert.equal(editor.isModalEditorVisible, true);
 	assert.equal(editor.activeGroup.inputs.length, 0);
 	assert.equal(window.document.querySelectorAll('dialog[open] .ash-sessions-settings').length, 1);
 	assert.deepEqual(unexpectedErrors, [], 'opening Preferences must render the settings page');
-	await preferences.open({ query: 'subscription' });
+	await preferences.openSettings({ query: 'subscription' });
 	assert.equal(window.document.querySelector('.ash-sessions-customize'), null);
-	await preferences.open({ section: 'general' });
+	await preferences.openSettings({ section: 'general' });
 	const languageControl = window.document.querySelector<HTMLElement>('[data-configuration-key="workbench.locale"] [role="combobox"]');
 	assert.ok(languageControl);
 	assert.equal(languageControl.getAttribute('aria-label'), 'Interface language');
@@ -1011,9 +1014,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	}
 	assert.equal(window.document.querySelector('[data-settings-item-id="workbench.settings.editor"]'), null, 'the default editor preference belongs to IDE settings');
 	assert.equal(window.document.querySelector('[data-settings-item-id="chat.disableAIFeatures"]'), null, 'AI disablement belongs to IDE settings');
-	await preferences.open({ query: '@id:chat.disableAIFeatures' });
+	await preferences.openSettings({ query: '@id:chat.disableAIFeatures' });
 	assert.equal(window.document.querySelector('[data-settings-item-id="chat.disableAIFeatures"]'), null, 'Sessions search excludes the IDE-only AI preference');
-	await preferences.open({ query: '' });
+	await preferences.openSettings({ query: '' });
 	await configuration.updateValue('accessibility.verbosity.designCanvas', false);
 	const categoryButton = (id: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-category-id="${id}"]`)!;
 	const profileGroup = categoryButton('profile').parentElement!;
@@ -1021,7 +1024,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual([...profileGroup.children], [categoryButton('profile')]);
 	assert.equal(profileGroup.nextElementSibling, categoryButton('appearance').closest('[role="group"]'));
 	assert.equal(profileGroup.parentElement?.lastElementChild, categoryButton('general').parentElement);
-	await preferences.open({ query: '@id:profile.usage' });
+	await preferences.openSettings({ query: '@id:profile.usage' });
 	assert.ok(settingsPage()?.querySelector('.ash-profile-usage'));
 	categoryButton('profile').click();
 	assert.equal(categoryButton('profile').getAttribute('aria-current'), 'page');
@@ -1103,11 +1106,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(categoryButton('storage'), null);
 	assert.equal(categoryButton('desktop-app'), null);
 	assert.equal(categoryButton('tab'), null);
-	await preferences.open({ section: 'browser' });
+	await preferences.openSettings({ section: 'browser' });
 	assert.ok(window.document.querySelector('[data-settings-item-id="workbench.browser.openLinks"]'));
 	assert.ok(window.document.querySelector('[data-settings-item-id="workbench.browser.askBeforeDownload"]'));
 	for (const id of ['appearance', 'design', 'dictation', 'general']) {
-		await preferences.open({ section: id });
+		await preferences.openSettings({ section: id });
 		assert.equal(categoryButton(id).getAttribute('aria-current'), 'page', `reopening navigates to ${id}`);
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
 	}
@@ -1138,7 +1141,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsToolbar().childElementCount, 0);
 	assert.equal(window.document.activeElement, manageShortcuts());
 	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Desktop app');
-	await preferences.open({ section: 'appearance' });
+	await preferences.openSettings({ section: 'appearance' });
 	assert.deepEqual(groupKeys('appearance.group.layout'), []);
 	assert.deepEqual(groupKeys('appearance.group.colors'), ['workbench.colorTheme', 'sessions.backgroundColor', 'workbench.colorCustomizations']);
 	assert.deepEqual(groupKeys('appearance.group.chat'), ['chat.maxContentWidth', 'sessions.chat.inputLayout']);
@@ -1200,7 +1203,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await configuration.updateValue(key, undefined);
 		assert.equal(picker.textContent, initialLabel);
 	}
-	await preferences.open({ section: 'dictation' });
+	await preferences.openSettings({ section: 'dictation' });
 	assert.equal(categoryButton('dictation').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('dictation').textContent, 'Voice');
 	assert.ok(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'));
@@ -1210,7 +1213,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await configuration.updateValue('dictation.experimental.llmCleanup', true);
 	assert.ok(window.document.querySelector('[data-settings-item-id="dictation.experimental.llmCleanupModel"]'));
 	await configuration.updateValue('dictation.experimental.llmCleanup', false);
-	await preferences.open({ section: 'unavailable' });
+	await preferences.openSettings({ section: 'unavailable' });
 	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
 	const unifiedPage = settingsPage();
 	await commands.executeCommand('sessions.manage.symphony');
@@ -1225,10 +1228,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(indicator?.getAttribute('data-ash-icon-id'), 'chevron-down-compact', name);
 	}
 	assert.match(unifiedPage?.textContent ?? '', /This host does not support the built-in Symphony scheduler/u);
-	await preferences.open({ query: '@id:sessions.symphony.independentReview' });
+	await preferences.openSettings({ query: '@id:sessions.symphony.independentReview' });
 	assert.ok(issueToggle('independentReview'));
 	assert.ok(!issueToggle('autoSync'));
-	await preferences.open({ section: 'agents' });
+	await preferences.openSettings({ section: 'agents' });
 	await commands.executeCommand('sessions.manage.symphony');
 	assert.ok(issueToggle('autoSync'));
 	await commands.executeCommand('sessions.manage.code');
@@ -1238,7 +1241,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual(groupKeys('code.group.layout'), ['sessions.showSessionActivityBar', 'sessions.sessionActivityBar.fixedColumn', 'sessions.layoutScope']);
 	const layoutScope = () => settingsPage()!.querySelector<HTMLElement>('[data-settings-item-id="sessions.layoutScope"] [role="combobox"]')!;
 	assert.equal(layoutScope().textContent, 'Tabs and panel per thread');
-	await preferences.open({ query: '@id:sessions.layoutScope' });
+	await preferences.openSettings({ query: '@id:sessions.layoutScope' });
 	assert.equal(settingsPage()!.querySelectorAll('[data-settings-item-id="sessions.layoutScope"]').length, 1);
 	layoutScope().click();
 	const scopeChoices = window.document.getElementById(layoutScope().getAttribute('aria-controls')!)!;
@@ -1247,7 +1250,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	shared.click();
 	await new Promise(resolve => setImmediate(resolve));
 	assert.equal(configuration.getValue('sessions.layoutScope'), 'chat-shared');
-	await preferences.open({ section: 'agents' });
+	await preferences.openSettings({ section: 'agents' });
 	await commands.executeCommand('sessions.manage.code');
 	assert.equal(layoutScope().textContent, 'Tabs per thread, shared panel');
 	await configuration.updateValue('sessions.layoutScope', undefined);
@@ -1276,10 +1279,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(hookReads > readsBeforeRefresh);
 	assert.equal(window.document.activeElement, refreshHooks);
 	assert.equal(scopeTabs[1].getAttribute('aria-selected'), 'true');
-	await preferences.open({ query: '@id:sessions.hooks.pretooluse' });
+	await preferences.openSettings({ query: '@id:sessions.hooks.pretooluse' });
 	assert.equal(settingsToolbar().childElementCount, 0);
 	assert.equal(unifiedPage?.querySelector('[data-settings-tree-group-id="sessions.hooks.pretooluse.group"]') !== null, true);
-	await preferences.open({ section: 'general' });
+	await preferences.openSettings({ section: 'general' });
 	const sessionsWindow = IsSessionsWindowContext.bindTo(contextKeys);
 	sessionsWindow.set(true);
 	await commands.executeCommand('aiCustomization.openManagementEditor');
@@ -1287,7 +1290,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsPage(), unifiedPage);
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
 	assert.equal(settingsToolbar().querySelector('[aria-selected="true"]'), scopeTabs[1]);
-	await preferences.open({ section: 'git' });
+	await preferences.openSettings({ section: 'git' });
 	assert.equal(settingsToolbar().childElementCount, 0);
 	assert.equal(categoryButton('git').closest('[role="group"]')?.getAttribute('aria-label'), 'Coding');
 	const instructionField = (label: string) => {
@@ -1319,7 +1322,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), savedPullRequest);
 	await preferences.close();
 	assert.equal(settingsPage(), null);
-	await preferences.open({ section: 'git' });
+	await preferences.openSettings({ section: 'git' });
 	const commitInstructions = instructionField('Commit instructions');
 	const pullRequestInstructions = instructionField('Pull request instructions');
 	const validationMessage = (field: HTMLTextAreaElement) => {
@@ -1345,7 +1348,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(commitInstructions.hasAttribute('aria-invalid'), false);
 	assert.equal(pullRequestInstructions.hasAttribute('aria-invalid'), false);
 	assert.deepEqual(modelWrites, [{ commitMessageInstructions: savedCommit }, { commitMessageInstructions: commitDraft }]);
-	await preferences.open({ section: 'general' });
+	await preferences.openSettings({ section: 'general' });
 	const settingsSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input')!;
 	settingsSearch.value = 'compact';
 	settingsSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
@@ -1354,7 +1357,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsSearch.value, '');
 	assert.equal(window.document.activeElement, settingsSearch);
 	assert.ok(settingsPage(), 'clearing a search keeps the page open');
-	await preferences.open({ section: 'general' });
+	await preferences.openSettings({ section: 'general' });
 	const openCopyMenu = (category = 'Design', copyLabel = 'Copy Setting as JSON') => {
 		const settings = settingsPage()!;
 		[...settings.querySelectorAll<HTMLButtonElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === category)!.click();
@@ -1410,12 +1413,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	activeScope = remoteScope;
 	scopeChanged.fire();
 	await new Promise<void>(resolve => setImmediate(resolve));
-	await preferences.open({ query: '@id:chat.tools.catalog.remote_search' });
+	await preferences.openSettings({ query: '@id:chat.tools.catalog.remote_search' });
 	assert.match(tool('remote_search')?.textContent ?? '', /On demand/u);
 	assert.equal(tool('read_file'), null);
 	activeScope = settingsScope;
 	scopeChanged.fire();
-	await preferences.open({ section: 'chat-usage' });
+	await preferences.openSettings({ section: 'chat-usage' });
 	assert.equal(categoryButton('chat-usage').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('chat-usage').textContent, 'Subscriptions');
 	assert.equal(window.document.querySelector('[data-settings-category-id="account"]'), null);
@@ -1428,10 +1431,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(usage('kimi').hidden, false);
 	assert.match(usage('kimi').textContent ?? '', /Not reported/u);
 	assert.doesNotMatch(usage('openai').textContent ?? '', /40% remaining/u);
-	await preferences.open({ query: '@id:models.subscriptions.openai' });
+	await preferences.openSettings({ query: '@id:models.subscriptions.openai' });
 	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 1);
 	assert.equal(window.document.querySelector('[data-settings-tree-item-id="models.subscriptions.openai"]'), subscription);
-	await preferences.open({ section: 'account' });
+	await preferences.openSettings({ section: 'account' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(categoryButton('connections').getAttribute('aria-current'), 'page', 'old Account links open Connections');
 	const connectionButton = (provider: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-tree-item-id="sessions.account.${provider}"] button`)!;
@@ -1443,7 +1446,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const connectedState = accountState;
 	const disconnectDone = new DeferredPromise<void>();
 	finishLogout = () => disconnectDone.p;
-	await preferences.open({ section: 'chat-usage' });
+	await preferences.openSettings({ section: 'chat-usage' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const modelSubscriptionButton = (provider: string) => window.document.querySelector<HTMLButtonElement>(`[data-settings-tree-item-id="models.subscriptions.${provider}"] button`)!;
 	const chatGPTAction = modelSubscriptionButton('openai');
@@ -1474,7 +1477,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual(loginStarts, [{ type: 'openAiChatGptBrowser' }]);
 	assert.equal(chatGPTAction.textContent, 'Sign out', 'completion before the browser handoff response restores the connected action');
 	assert.equal(chatGPTAction.disabled, false);
-	await preferences.open({ section: 'connections' });
+	await preferences.openSettings({ section: 'connections' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	beginLogin = async () => ({ type: 'deviceCode', loginId: 'cancel-login', verificationUrl: 'https://example.invalid/auth', userCode: 'TEST' });
 	const githubAction = connectionButton('github');
@@ -1517,7 +1520,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 1);
 	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]'), null);
 	readDesktopQuota = async () => { throw new Error('AccountOperationFailed'); };
-	await preferences.open({ section: 'chat-usage' });
+	await preferences.openSettings({ section: 'chat-usage' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const kimiSubscription = () => settingsPage()!.querySelector('[data-settings-tree-item-id="models.subscriptions.kimi"]')!;
 	assert.equal(kimiSubscription().querySelector('.ash-settings-action-row .ash-configuration-setting-title')?.textContent, 'Kimi');
@@ -1551,7 +1554,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	accountState = initialAccounts;
 	accountsChanged.fire(accountState);
 	await new Promise<void>(resolve => setImmediate(resolve));
-	await preferences.open({ section: 'design' });
+	await preferences.openSettings({ section: 'design' });
 	const pageBeforeModelCommand = settingsPage();
 	await commands.executeCommand('workbench.action.chat.manage', '@provider:openai');
 	assert.equal(settingsPage(), pageBeforeModelCommand);
@@ -1625,7 +1628,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(connection('models.catalog.openai/gpt-test'));
 	assert.equal(connection('models.providers.kimi'), null);
 	assert.equal(catalogPanel.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 0);
-	await preferences.open({ section: 'chat-usage' });
+	await preferences.openSettings({ section: 'chat-usage' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(connection('models.subscriptions.kimi-desktop'), null);
 	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
@@ -1694,10 +1697,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
 	assert.equal(quotaReads.filter(provider => provider === 'kimi-subscription').length, fallbackQuotaReads);
-	await preferences.open({ section: 'models' });
+	await preferences.openSettings({ section: 'models' });
 	assert.equal(catalogPanel.querySelector('input[type="password"]'), null);
 	assert.equal(settingsToolbar().querySelector('button[aria-haspopup="dialog"]'), null);
-	await preferences.open({ section: 'api-keys' });
+	await preferences.openSettings({ section: 'api-keys' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const keyRow = connection('api-keys.key.openai')!;
 	const testSaved = keyRow.querySelector<HTMLButtonElement>('button[aria-label="Test connection to OpenAI API"]')!;
@@ -1827,7 +1830,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(customCard.querySelector('[aria-label="Provider name"], [aria-label="Base URL"], [aria-label="API format"]'), null);
 	assert.doesNotMatch(customCard.textContent ?? '', /Delete provider/u);
 	assert.match(customCard.textContent ?? '', /Add model/u);
-	await preferences.open({ section: 'api-keys' });
+	await preferences.openSettings({ section: 'api-keys' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const providerRow = () => connection(`api-keys.key.${created.id}`)!;
 	assert.equal(connection('api-keys.key.openai')!.querySelector('[aria-label^="Edit provider"]'), null);
@@ -1847,7 +1850,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	removeProvider();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(customProviders.has(created.id), true);
-	await preferences.open({ section: 'models' });
+	await preferences.openSettings({ section: 'models' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(connection(`models.providers.${created.id}`), null);
 	assert.equal(connection('models.providers.openai'), null);
@@ -1876,18 +1879,18 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(connection('models.subscriptions.openai'), null);
 	assert.ok(settingsPage()!.querySelector('[aria-label="Show New GPT in model picker"]'));
 	readRefreshedCatalog = async () => modelCatalog;
-	await preferences.open({ query: '@id:models.catalog.anthropic/claude-test' });
+	await preferences.openSettings({ query: '@id:models.catalog.anthropic/claude-test' });
 	assert.equal(settingsToolbar().childElementCount, 0);
 	assert.ok(settingsPage()!.querySelector('[aria-label="Show Claude Test in model picker"]'));
 	assert.equal(catalogPanel.getAttribute('role'), null);
-	await preferences.open({ query: '@id:models.subscriptions.kimi' });
+	await preferences.openSettings({ query: '@id:models.subscriptions.kimi' });
 	assert.ok(connection('models.subscriptions.kimi'));
 	assert.equal(connection('models.subscriptions.kimi-desktop'), null);
-	await preferences.open({ section: 'models' });
+	await preferences.openSettings({ section: 'models' });
 	assert.equal(modelActions().querySelector('button[aria-label="Refresh model list"]'), refreshCatalog);
-	await assert.rejects(preferences.open({ section: 'general', sectionQuery: '' }), /does not provide its own search/u);
+	await assert.rejects(preferences.openSettings({ section: 'general', sectionQuery: '' }), /does not provide its own search/u);
 	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page');
-	await preferences.open({ section: 'design' });
+	await preferences.openSettings({ section: 'design' });
 	assert.equal(settingsToolbar().childElementCount, 0);
 	assert.equal(settingsPage()!.querySelector('.ash-chat-models-catalog'), null);
 	assert.equal(window.document.querySelector('[data-settings-item-id^="sessions.account."]'), null);
@@ -1908,12 +1911,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await pointerSaved;
 	assert.equal(configuration.getValue('sessions.design.usePointerCursor'), false);
 	assert.ok(window.document.querySelector('[data-configuration-key="accessibility.verbosity.designCanvas"]'));
-	await preferences.open({ section: 'dictation' });
+	await preferences.openSettings({ section: 'dictation' });
 	assert.ok(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'));
 	await configuration.updateValue('dictation.backend', 'cloud');
 	assert.ok(window.document.querySelector('[data-configuration-key="dictation.cloudProvider"]'));
 	assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'), null);
-	await preferences.open({ section: 'design' });
+	await preferences.openSettings({ section: 'design' });
 	const modelSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]')!;
 
 	await commands.executeCommand('workbench.action.openSettings', 'accessibility.verbosity.designCanvas');
@@ -1944,7 +1947,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	modelSearch.value = '';
 	modelSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
 	assert.equal(window.document.querySelectorAll('input[type="search"]').length, 1);
-	await preferences.open({ section: 'agents' });
+	await preferences.openSettings({ section: 'agents' });
 	const agentsButton = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === 'Agents');
 	assert.ok(agentsButton);
 	agentsButton.click();
@@ -2027,7 +2030,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise(resolve => setImmediate(resolve));
 	assert.match(installed().textContent!, /rust-analyzer.*Plugin/u);
 	workspace.updateWorkspace({ id: 'sessions-preferences', folders: [] });
-	await preferences.open({ section: 'agents' });
+	await preferences.openSettings({ section: 'agents' });
 	await Promise.resolve();
 	assert.equal(window.document.querySelector('[data-settings-item-id="chat.lightweightModel"]'), null);
 	const titleSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadTitle"] button[aria-haspopup="menu"]');
@@ -2035,7 +2038,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(titleSelector.textContent?.trim(), 'Automatic');
 	const recapSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadRecap"] button[aria-haspopup="menu"]');
 	assert.equal(recapSelector?.textContent?.trim(), 'Automatic');
-	await preferences.open({ section: 'code-review' });
+	await preferences.openSettings({ section: 'code-review' });
 	await Promise.resolve();
 	const reviewIcon = () => window.document.querySelector('[data-settings-category-id="code-review"] [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
 	assert.equal(reviewIcon(), 'comment-session');
@@ -2048,7 +2051,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise(resolve => setImmediate(resolve));
 	assert.deepEqual(modelWrites.filter(update => 'codeReviewModel' in update), [{ codeReviewModel: null }]);
 	assert.equal(reviewSelector.textContent?.trim(), 'Follow Current Model');
-	await preferences.open({ section: 'agents' });
+	await preferences.openSettings({ section: 'agents' });
 	await new Promise(resolve => setImmediate(resolve));
 	const advisorSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.advisor"] button[aria-haspopup="menu"]');
 	assert.ok(advisorSelector);
@@ -2058,7 +2061,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	off.click();
 	await Promise.resolve();
 	assert.deepEqual(advisorWrites, [{ model: advisorModel, enabled: false, maxCalls: 5, maxOutputTokens: 4096, reasoningEffort: 'high' }]);
-	await preferences.open({ section: 'design' });
+	await preferences.openSettings({ section: 'design' });
 	const closingMenu = openCopyMenu();
 	await closeSettings();
 	assert.equal(closingMenu.menu.isConnected, false);
@@ -2081,7 +2084,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		await preferences.open({ section: 'models' });
+		await preferences.openSettings({ section: 'models' });
 		assert.ok(modelActions().querySelector('button[aria-label="刷新模型列表"]'));
 		assert.equal(settingsToolbar().querySelector('[role="tablist"]'), null);
 		await new Promise<void>(resolve => setImmediate(resolve));
@@ -2094,7 +2097,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		modelActions().querySelector<HTMLButtonElement>('button[aria-label="刷新模型列表"]')!.click();
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(connection('models.providers.status'), null);
-		await preferences.open({ section: 'api-keys' });
+		await preferences.openSettings({ section: 'api-keys' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(addProvider().textContent, '新增供应商');
 		await chooseProvider(['Anthropic API', 'Kimi', '智谱 BigModel', 'Z.AI', '自定义'], '智谱 BigModel');
@@ -2102,7 +2105,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton('api-keys').textContent, 'API 密钥');
 		assert.equal(connection('api-keys.key.openai')?.querySelector('input[type="password"]')?.getAttribute('aria-label'), 'OpenAI API 的 API 密钥');
 		assert.equal(connection(`api-keys.key.${created.id}`)?.querySelector<HTMLInputElement>('input[type="password"]')?.value, '••••••••');
-		await preferences.open({ query: 'accessibility.verbosity.designCanvas' });
+		await preferences.openSettings({ query: 'accessibility.verbosity.designCanvas' });
 		const reopenedSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]')!;
 		assert.equal(reopenedSearch.value, 'accessibility.verbosity.designCanvas');
 		assert.equal(window.document.activeElement, reopenedSearch);
@@ -2116,7 +2119,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.deepEqual(copied, ['"accessibility.verbosity.designCanvas": false', '"accessibility.verbosity.designCanvas": false']);
 		assert.equal(reopenedMenu.menu.isConnected, false);
 		assert.equal(window.document.activeElement, reopenedMenu.control);
-		await preferences.open({ section: 'general' });
+		await preferences.openSettings({ section: 'general' });
 		assert.equal(window.document.querySelector('[data-configuration-key="workbench.locale"] [role="combobox"]')?.getAttribute('aria-label'), '界面语言');
 		await commands.executeCommand('sessions.manage.chat-tools');
 		await new Promise<void>(resolve => setImmediate(resolve));
@@ -2124,7 +2127,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.match(tool('read_file')?.textContent ?? '', /读取文件.*内置工具.*直接提供/u);
 		assert.equal(tool('read_file')?.querySelector('.ash-tools-description')?.textContent, '读取文件内容并标出行号。');
 		assert.match(tool('read_file')?.querySelector('.ash-tools-metadata')?.textContent ?? '', /Read authorized files/u);
-		await preferences.open({ section: 'code-intelligence' });
+		await preferences.openSettings({ section: 'code-intelligence' });
 		assert.equal(categoryButton('code').getAttribute('aria-current'), 'page');
 		assert.equal(categoryButton('code').textContent, 'Code');
 		assert.equal(settingsPage()!.querySelector('[data-settings-item-id="sessions.showSessionActivityBar"] .ash-configuration-setting-title')?.textContent, '会话活动栏');
@@ -2134,14 +2137,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await Promise.resolve();
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-tree-item-id="languageServers.enabled"] [role="switch"][aria-label="启用语言服务器"]')?.checked, true);
 		assert.equal(window.document.querySelector<HTMLInputElement>('[data-settings-tree-item-id="languageServers.worktreesEnabled"] [role="switch"][aria-label="为 Worktree 启用语言服务器"]')?.checked, true);
-		await preferences.open({ section: 'dictation' });
+		await preferences.openSettings({ section: 'dictation' });
 		assert.equal(categoryButton('dictation').textContent, '语音');
 		assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation"]'), null);
 		assert.equal(window.document.querySelector('[data-settings-tree-group-id="voice-mode"]'), null);
 		assert.equal(window.document.querySelector('[data-settings-item-id="dictation.voiceMode.status"]'), null);
 		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.model"] [role="combobox"]')?.getAttribute('aria-label'), '语音模型');
 		assert.ok(window.document.querySelector('[data-configuration-key="dictation.backend"]'));
-		await preferences.open({ section: 'dictation' });
+		await preferences.openSettings({ section: 'dictation' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		const microphone = window.document.querySelector<HTMLButtonElement>('[data-settings-item-id="dictation.inputDevice"] [role="combobox"]')!;
 		assert.equal(microphone.getAttribute('aria-label'), '麦克风');
@@ -2154,7 +2157,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(configuration.getValue('dictation.inputDevice'), 'iphone');
 		assert.equal(window.document.querySelector('[data-settings-item-id="dictation.language"]'), null);
 		assert.equal(window.document.querySelector('[data-settings-item-id="accessibility.verbosity.dictationModels"]'), null);
-		await preferences.open({ section: 'computer-use' });
+		await preferences.openSettings({ section: 'computer-use' });
 		assert.equal(categoryButton('computer-use').textContent, '电脑操控');
 		assert.equal(categoryButton('computer-use').getAttribute('aria-current'), 'page');
 		assert.equal(categoryButton('screenshot'), null);
@@ -2167,11 +2170,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			await new Promise<void>(resolve => setImmediate(resolve));
 			assert.equal(application('Writer').checked, true);
 			assert.equal(application('Sheet').checked, false);
-			await preferences.open({ query: '@id:computer-use.documents.Writer.Application' });
+			await preferences.openSettings({ query: '@id:computer-use.documents.Writer.Application' });
 			assert.equal(application('Writer').checked, true);
 			assert.equal(application('Sheet'), null);
-			await preferences.open({ section: 'design' });
-			await preferences.open({ section: 'computer-use' });
+			await preferences.openSettings({ section: 'design' });
+			await preferences.openSettings({ section: 'computer-use' });
 			await new Promise<void>(resolve => setImmediate(resolve));
 			assert.equal(application('Writer').checked, true);
 			application('Writer').click();
@@ -2189,10 +2192,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		capture().click();
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(configuration.getValue(captureKey), false);
-		await preferences.open({ query: `@id:${captureKey}` });
+		await preferences.openSettings({ query: `@id:${captureKey}` });
 		assert.equal(capture().checked, false);
 		assert.equal(settingsPage()?.querySelectorAll(`[data-configuration-key="${captureKey}"]`).length, 1);
-		await preferences.open({ section: 'design' });
+		await preferences.openSettings({ section: 'design' });
 		const translatedDesign = [...window.document.querySelectorAll<HTMLElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === '设计');
 		assert.ok(translatedDesign);
 		translatedDesign.click();
@@ -2201,7 +2204,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(restoredSwitch.getAttribute('aria-label'), '在画布中使用指针光标');
 		assert.equal(restoredSwitch.checked, false);
 		await assert.rejects(configuration.updateValue('sessions.design.usePointerCursor', 'false'), /必须是布尔值/u);
-		await preferences.open({ section: 'general' });
+		await preferences.openSettings({ section: 'general' });
 		const startupWindow = '[data-configuration-key="window.startupWindow"][role="toolbar"]';
 		const projectFilesItemId = 'sessions.projects.localFilesLocation';
 		const projectFilesItem = `[data-settings-tree-item-id="${projectFilesItemId}"]`;
@@ -2342,7 +2345,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(worktreePreferences.keepCount, 9);
 		assert.equal(worktreePanel.querySelector('.ash-sessions-management-list'), null);
 		assert.doesNotMatch(worktreePanel.textContent ?? '', /archived-checkout/u);
-		await preferences.open({ section: 'storage' });
+		await preferences.openSettings({ section: 'storage' });
 		management.querySelector<HTMLButtonElement>('button[aria-label="管理已归档内容"]')!.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(categoryButton('archived-chats').textContent, '已归档');
@@ -2350,13 +2353,13 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(window.document.activeElement?.textContent, '已归档');
 		assert.ok(settingsToolbar().querySelector('button[aria-label="更多操作"]'));
 		assert.equal(settingsPage()?.querySelector('[aria-label="取消归档 Archived Chat fixture"]')?.textContent, '取消归档');
-		await preferences.open({ query: '@id:window.startupWindow' });
+		await preferences.openSettings({ query: '@id:window.startupWindow' });
 		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动窗口');
-		await preferences.open({ query: '@id:sessions.artifacts.storageLocation' });
+		await preferences.openSettings({ query: '@id:sessions.artifacts.storageLocation' });
 		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="sessions.artifacts.storageLocation"] .ash-configuration-setting-title')?.textContent, 'Artifact 存储位置');
-		await preferences.open({ query: `@id:${projectFilesItemId}` });
+		await preferences.openSettings({ query: `@id:${projectFilesItemId}` });
 		assert.equal(settingsPage()?.querySelector(projectFilesItem)?.querySelector('.ash-configuration-setting-title')?.textContent, '项目文件副本');
-		await preferences.open({ section: 'general' });
+		await preferences.openSettings({ section: 'general' });
 		categoryButton('archived-chats').focus();
 		categoryButton('archived-chats').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('general'));
@@ -2365,7 +2368,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton('profile').textContent, '个人资料');
 		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('appearance'));
-		await preferences.open({ section: 'memory' });
+		await preferences.openSettings({ section: 'memory' });
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const memory = window.document.querySelector('.ash-sessions-settings-page .ash-memories')!;
@@ -2388,15 +2391,15 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(manage.getAttribute('aria-expanded'), 'true');
 		const manager = window.document.getElementById(manage.getAttribute('aria-controls')!)!;
 		assert.match(manager.textContent ?? '', /主题.*选择记忆范围/u);
-		await preferences.open({ section: 'connections' });
+		await preferences.openSettings({ section: 'connections' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.match(window.document.querySelector('[data-settings-tree-group-id="sessions.account.connections"]')?.textContent ?? '', /服务账号/u);
 		assert.equal(connectionButton('chatgpt-subscription'), null);
-		await preferences.open({ section: 'models' });
+		await preferences.openSettings({ section: 'models' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(settingsToolbar().querySelector('[role="tablist"]'), null);
 		assert.ok(modelActions().textContent?.includes('测试模型'));
-		await preferences.open({ section: 'chat-usage' });
+		await preferences.openSettings({ section: 'chat-usage' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(categoryButton('chat-usage').textContent, '订阅');
 		assert.match(usage('openai').textContent ?? '', /剩余 63%.*已用 37%/u);
@@ -2413,7 +2416,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	} finally {
 		resetNlsResolver();
 	}
-	await preferences.open({ section: 'api-keys' });
+	await preferences.openSettings({ section: 'api-keys' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	confirmProviderDeletion = true;
 	removeProvider();
@@ -2433,14 +2436,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(connection('api-keys.key.kimi'));
 	await closeSettings();
 
-	await preferences.open({ section: 'general' });
+	await preferences.openSettings({ section: 'general' });
 	await closeSettings();
-	await preferences.open({ section: 'storage' });
+	await preferences.openSettings({ section: 'storage' });
 	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
 	assert.equal(settingsToolbar().querySelector('h1')?.textContent, 'Storage');
 	await closeSettings();
 	const revealsBeforeRestore = editorReveals;
-	await preferences.open({ section: 'memory' });
+	await preferences.openSettings({ section: 'memory' });
 	assert.ok(settingsPage()?.querySelector('.ash-sessions-settings-page .ash-memories'));
 	assert.equal(window.document.querySelectorAll('.ash-memories').length, 1);
 	assert.equal(editorReveals, revealsBeforeRestore, 'memory management preserves the current document layout');
@@ -2467,20 +2470,20 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(defaultsDialog.isConnected, false);
 	assert.equal(window.document.activeElement, manageDefaults);
 	await closeSettings();
-	await preferences.open({ section: 'execution-trace' });
+	await preferences.openSettings({ section: 'execution-trace' });
 	await new Promise(resolve => setImmediate(resolve));
 	const traceRow = () => settingsPage()!.querySelector<HTMLButtonElement>('[data-settings-tree-item-id="chatDebug.session.trace-1"] button')!;
 	assert.equal(traceRow().getAttribute('aria-label'), 'Show Agent Debug Logs for Review changes');
 	assert.equal(settingsPage()!.querySelector('details.ash-settings-section-disclosure'), null);
-	await preferences.open({ section: 'general' });
-	await preferences.open({ query: '@id:chatDebug.session.trace-1' });
+	await preferences.openSettings({ section: 'general' });
+	await preferences.openSettings({ query: '@id:chatDebug.session.trace-1' });
 	assert.ok(traceRow());
-	await preferences.open({ section: 'execution-trace' });
+	await preferences.openSettings({ section: 'execution-trace' });
 	traceRow().click();
 	await new Promise(resolve => setImmediate(resolve));
 	assert.deepEqual(traceRequests, [{ sessionId: 'trace-1' }]);
 	assert.equal(editorReveals, revealsBeforeRestore);
-	await preferences.open({ section: 'archived-chats' });
+	await preferences.openSettings({ section: 'archived-chats' });
 	const archivePanel = () => window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="archived-chats.section.settings"]')!;
 	const archivedChatNode = '[data-settings-tree-item-id="archivedChats.local.archived-chat"]';
 	const [sessionsArchiveTab, projectsArchiveTab] = archivePanel().querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Archived content"] [role="tab"]');
@@ -2489,10 +2492,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(collectionPanel.getAttribute('aria-labelledby'), sessionsArchiveTab.id);
 	const tabPanel = archivePanel();
 	assert.ok(archivePanel().querySelector(archivedChatNode));
-	await preferences.open({ query: '@id:archivedChats.local.archived-chat' });
+	await preferences.openSettings({ query: '@id:archivedChats.local.archived-chat' });
 	assert.equal(window.document.querySelectorAll('.ash-sessions-settings-content-tree [data-settings-tree-item-id]').length, 1);
 	assert.ok(window.document.querySelector(archivedChatNode));
-	await preferences.open({ section: 'archived-chats' });
+	await preferences.openSettings({ section: 'archived-chats' });
 	assert.match(archivePanel().textContent ?? '', /Archived Chat fixture/u);
 	assert.doesNotMatch(archivePanel().textContent ?? '', /Archived Code fixture|Standalone Code fixture/u);
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -2566,13 +2569,13 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual(bulkRemoteOffsets, [0, 0, 1, 0]);
 	assert.equal(tabPanel.querySelector('[role="status"]')?.textContent, 'No archived sessions');
 	await closeSettings();
-	await preferences.open({ jsonEditor: true });
+	await preferences.openSettings({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens, [{ user: { jsonEditor: true } }]);
-	await preferences.open({ section: 'general' });
+	await preferences.openSettings({ section: 'general' });
 	assert.equal(window.document.querySelector('[data-settings-item-id="terminal.integrated.defaultLocation"]'), null);
 	await closeSettings();
 
-	await preferences.open({ section: 'environment' });
+	await preferences.openSettings({ section: 'environment' });
 	const environmentPage = settingsPage()!;
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.match(environmentPage.textContent ?? '', /Agent tools/u);
@@ -2586,7 +2589,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual(editorOpens, []);
 	assert.equal(editorReveals, 1);
 
-	await preferences.open({ section: 'appearance' });
+	await preferences.openSettings({ section: 'appearance' });
 	const editSettingMenu = openCopyMenu();
 	const editSetting = [...editSettingMenu.menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent === 'Edit in settings.json');
 	assert.ok(editSetting, 'ordinary settings expose the shared JSON entry');
@@ -2595,23 +2598,23 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual(preferenceOpens.at(-1), { user: { jsonEditor: true, revealSetting: { key: 'accessibility.verbosity.designCanvas', edit: true } } });
 	await configuration.updateValue('workbench.settings.editor', 'json');
 	const callsBeforeDefaultUI = preferenceOpens.length;
-	await preferences.open();
+	await preferences.openSettings();
 	assert.ok(settingsPage(), 'Sessions defaults to UI even when IDE settings default to JSON');
 	assert.equal(categoryButton('profile').getAttribute('aria-current'), 'page');
 	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Profile');
 	assert.equal(preferenceOpens.length, callsBeforeDefaultUI);
-	await preferences.open({ query: '@id:workbench.settings.editor' });
+	await preferences.openSettings({ query: '@id:workbench.settings.editor' });
 	assert.equal(window.document.querySelector('[data-settings-item-id="workbench.settings.editor"]'), null, 'Sessions search excludes the IDE-only preference');
 	await closeSettings();
 	assert.equal(configuration.getValue('workbench.settings.editor'), 'json');
-	await preferences.open({ jsonEditor: true });
+	await preferences.openSettings({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { jsonEditor: true } });
 	assert.equal(editorReveals, 3);
-	await preferences.open({ jsonEditor: false });
+	await preferences.openSettings({ jsonEditor: false });
 	assert.ok(settingsPage(), 'explicit UI remains available with a JSON default');
 	await closeSettings();
 	beginLogin = async () => ({ type: 'browser', loginId: 'closed-login', authorizationUrl: 'https://example.invalid/auth' });
-	const pendingAccountOpen = preferences.open({ section: 'connections' });
+	const pendingAccountOpen = preferences.openSettings({ section: 'connections' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -2620,7 +2623,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(cancelledLogins.includes('closed-login'), 'closing Settings cancels its pending login');
 	const lateStart = new DeferredPromise<AccountLoginChallenge>();
 	beginLogin = () => lateStart.p;
-	const lateAccountOpen = preferences.open({ section: 'connections' });
+	const lateAccountOpen = preferences.openSettings({ section: 'connections' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	await closeSettings();
@@ -2628,18 +2631,27 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await lateStart.complete({ type: 'browser', loginId: 'late-login', authorizationUrl: 'https://example.invalid/auth' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.ok(cancelledLogins.includes('late-login'), 'a late start response cannot leave a login owned by a closed settings page');
-	await preferences.open({ target: 5, query: '@lang:plaintext @id:editor.fontSize' });
+	await preferences.openSettings({ target: 5, query: '@lang:plaintext @id:editor.fontSize' });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { target: 5, query: '@lang:plaintext @id:editor.fontSize', jsonEditor: false } });
 	assert.equal(settingsPage(), null, 'scoped settings use the shared Workbench pane');
 	assert.equal(editorReveals, 3);
 	await configuration.updateValue('workbench.settings.editor', 'ui');
-	await preferences.open({ groupId: 7, query: '@id:editor.fontSize', jsonEditor: false });
+	await preferences.openSettings({ groupId: 7, query: '@id:editor.fontSize', jsonEditor: false });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { groupId: 7, query: '@id:editor.fontSize', jsonEditor: false } });
 	assert.equal(editorReveals, 4, 'explicit group requests reveal the document host');
-	await preferences.open({ openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false });
+	await preferences.openSettings({ openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false } });
 	assert.equal(editorReveals, 5);
-	await preferences.open({ section: 'general' });
+	await preferences.openSettings({ section: 'appearance' });
+	pendingHandoff = new DeferredPromise<void>();
+	const handoff = services.get(IPreferencesService).openUserSettings({ jsonEditor: true });
+	const reopen = services.get(IPreferencesService).openSettings({ section: 'general' });
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(preferenceOpens.at(-1), { user: { jsonEditor: true } });
+	assert.equal(settingsPage(), null, 'a later open waits until the Workbench handoff finishes');
+	await pendingHandoff.complete();
+	await Promise.all([handoff, reopen]);
+	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
 	settingsPage()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(window.document.querySelector('dialog[open]'), null);

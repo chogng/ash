@@ -1053,8 +1053,8 @@ test('List DnD snapshots the pressed row independently of transfer text and remo
 	} finally { dom.window.close(); }
 });
 
-test('List DnD mounts a transparent native image and keeps one lifted row across recycling and external drops', async () => {
-	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+test('List DnD follows a native source across recycling and releases it on an external drop', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		const { document } = dom.window;
 		const kinds: string[] = [];
@@ -1063,73 +1063,24 @@ test('List DnD mounts a transparent native image and keeps one lifted row across
 			renderItem: item => h(document, 'button', undefined, item),
 			dnd: {
 				getDragURI: item => `ash://${item}`,
-				liveDragPreview: true,
 				onDragOver: data => { kinds.push(data.kind); return false; },
 				drop: () => assert.fail(),
 			},
 		});
 		list.items = ['Draft', 'Notes'];
 		const transfer = testDataTransfer();
-		const images: Element[] = [];
-		transfer.setDragImage = element => images.push(element);
 		list.row(0)!.dispatchEvent(dragEvent(dom, 'dragstart', 10, transfer));
-		assert.equal(images.length, 1);
-		const blank = images[0]!;
-		assert.ok(blank instanceof dom.window.HTMLCanvasElement && blank.isConnected);
-		assert.deepEqual([blank.width, blank.height], [1, 1]);
 		assert.deepEqual(transfer.types, ['text/uri-list']);
-		await new Promise<void>(resolve => scheduleAtNextAnimationFrame(document.defaultView!, resolve));
-		assert.equal(blank.isConnected, false);
-		const preview = document.querySelector<HTMLElement>('.ash-drag-thumbnail')!;
-		assert.equal(preview.inert, true);
-		assert.equal(preview.getAttribute('aria-hidden'), 'true');
-		assert.equal(preview.querySelector('[id], .ash-dnd-dragging, .ash-list-reorder-source'), null);
-		assert.equal(preview.querySelector('button')?.textContent, 'Draft');
-		const source = '.ash-list-reorder-source.ash-dnd-dragging';
+		const source = '.ash-dnd-dragging';
 		assert.equal(list.element.querySelector(source), list.row(0));
 		list.items = ['Notes'];
 		assert.equal(list.element.querySelector(source), null);
 		list.items = ['Notes', 'Draft'];
 		assert.equal(list.element.querySelector(source), list.row(1));
-		document.body.dispatchEvent(dragEvent(dom, 'dragover', 35, transfer));
-		assert.equal(preview.style.transform, 'translate(0px, 25px)');
 		document.body.dispatchEvent(dragEvent(dom, 'drop', 35, transfer));
-		assert.equal(document.querySelector('.ash-drag-thumbnail, .ash-dnd-dragging, .ash-list-reorder-source'), null);
+		assert.equal(document.querySelector(source), null);
 		list.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, testDataTransfer(['Files'])));
 		assert.deepEqual(kinds, [DragAndDropDataKind.Native]);
-	} finally { dom.window.close(); }
-});
-
-test('List DnD lets another list describe the action without adding preview text to the transfer', () => {
-	const dom = new JSDOM('<!doctype html><body></body>');
-	try {
-		using source = createDndList(dom, {
-			liveDragPreview: true,
-			onDragOver: () => false,
-			drop: () => assert.fail(),
-		});
-		using target = createDndList(dom, {
-			onDragOver: () => ({ accept: true, label: 'Move to Design', effect: 'move' }),
-			drop: () => assert.fail(),
-		});
-		source.items = ['Draft'];
-		target.items = ['Design'];
-		const transfer = testDataTransfer();
-		const preview = () => dom.window.document.querySelector('.ash-drag-thumbnail');
-		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragstart', 0, transfer));
-		assert.equal(transfer.types.includes('text/plain'), false);
-		target.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, transfer));
-		const image = preview();
-		assert.equal(image?.querySelector('.ash-drag-target-label')?.textContent, 'Move to Design');
-		assert.equal(image?.querySelector('.ash-list-row')?.textContent, 'Draft');
-		assert.equal(dom.window.document.querySelectorAll('.ash-drag-image').length, 1);
-		assert.equal(transfer.dropEffect, 'move');
-		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragover', 0, transfer));
-		assert.equal(preview(), image);
-		assert.equal(image?.textContent, 'Draft');
-		assert.equal(transfer.dropEffect, 'none');
-		source.row(0)!.dispatchEvent(dragEvent(dom, 'dragend', 0, transfer));
-		assert.equal(preview(), null);
 	} finally { dom.window.close(); }
 });
 

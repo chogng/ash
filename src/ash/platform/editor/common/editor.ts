@@ -29,6 +29,11 @@ export interface IEditorOptions {
 	readonly modal?: IModalEditorPartOptions;
 }
 
+/** Modal behavior that belongs to an editor input across opening requests. */
+export interface IModalEditorOptions {
+	readonly canMoveToEditorArea?: boolean;
+}
+
 export interface IModalEditorPartOptions {
 	/** Preserve the invoking window across asynchronous work. Defaults to the active window. */
 	readonly windowId?: number;

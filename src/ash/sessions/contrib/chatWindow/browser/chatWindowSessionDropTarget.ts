@@ -3,7 +3,8 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { IChatWindow } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
-import { getDraggedSessionChat } from '../../../../workbench/contrib/sessions/browser/dnd.js';
+import type { PointerDragEvent } from '../../../../base/browser/ui/dnd/pointerDnd.js';
+import { getDraggedSessionChat, sessionPointerDrag } from '../../../../workbench/contrib/sessions/browser/dnd.js';
 import { resolveSessionThreadSelection } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
 import { readSessionChatResource } from '../../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -19,7 +20,7 @@ export class ChatWindowSessionDropTarget extends Disposable {
 		@INotificationService notifications: INotificationService,
 	) {
 		super();
-		const resolve = (event: DragEvent) => {
+		const resolve = (event: DragEvent | PointerDragEvent) => {
 			if (isHTMLElement(event.target) && event.target.closest('.ash-chat-input-part')) return;
 			const target = getDraggedSessionChat(event);
 			if (!target) return;
@@ -29,7 +30,22 @@ export class ChatWindowSessionDropTarget extends Disposable {
 			return resolveSessionThreadSelection(sessions, target);
 		};
 		const clear = () => container.classList.remove('chat-window-drop-target');
+		const open = (selection: NonNullable<ReturnType<typeof resolve>>) => {
+			void services.invokeFunction(openChatInWindow, selection, { window }).catch(error => notifications.error(String(error)));
+		};
 		this._register(toDisposable(clear));
+		this._register(sessionPointerDrag.registerTarget(container, {
+			onDragOver: event => {
+				const accepted = !!resolve(event);
+				container.classList.toggle('chat-window-drop-target', accepted);
+				return accepted;
+			},
+			onDragLeave: clear,
+			onDrop: event => {
+				const selection = resolve(event);
+				if (selection) open(selection);
+			},
+		}));
 		this._register(addDisposableListener(container, 'dragover', event => {
 			if (!resolve(event)) return clear();
 			stopEvent(event);
@@ -44,7 +60,7 @@ export class ChatWindowSessionDropTarget extends Disposable {
 			const selection = resolve(event);
 			if (!selection) return;
 			stopEvent(event);
-			void services.invokeFunction(openChatInWindow, selection, { window }).catch(error => notifications.error(String(error)));
+			open(selection);
 		}, true));
 	}
 }

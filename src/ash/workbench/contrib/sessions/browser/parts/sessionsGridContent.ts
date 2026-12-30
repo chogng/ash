@@ -12,7 +12,7 @@ import { localize2 } from '../../../../../nls.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import type { ChatContextAttachment, ChatDraftMedia } from '../../../../services/chat/common/chatContextService.js';
 import './media/sessionsGridContent.css';
-import { addDisposableListener, Dimension, h, type IDimension } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, Dimension, getWindow, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
@@ -28,7 +28,7 @@ import { ISessionPaneFactory, SessionView, type ISessionPane, type ISessionsConv
 import { SessionGridLayout } from '../../../../browser/parts/sessions/sessionGridLayout.js';
 import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../../browser/parts/sessions/sessionGridState.js';
 import { Direction, type IView } from '../../../../../base/browser/ui/grid/grid.js';
-import { Disposable, DisposableMap, type IDisposable, setDisposableOwner, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { combinedDisposable, Disposable, DisposableMap, type IDisposable, setDisposableOwner, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { WELCOME_COMPLETE_KEY } from '../../../../services/sessions/common/welcome.js';
@@ -174,6 +174,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		}
 		this.content = h(host.contentArea.ownerDocument, 'section');
 		this.content.className = 'ash-sessions-chat-view';
+		this._register(this.trackViewed(this.content.ownerDocument, () => this.markActiveViewViewed()));
 		this._register(registerSessionSwipeNavigation(this.content, configuration, commands));
 		host.contentArea.append(this.content);
 		this.empty = this._register(
@@ -375,17 +376,28 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		view.setSplit(false);
 		this.reconcileGrid();
 		const document = window.window.document;
-		const markViewed = () => this.markDetachedViewViewed(view, document);
-		resources.add(addDisposableListener(window.window, 'focus', markViewed));
-		resources.add(addDisposableListener(document, 'visibilitychange', markViewed));
-		resources.add(this.sessionService.onDidChange(markViewed));
+		resources.add(this.trackViewed(document, () => this.markDetachedViewViewed(view, document)));
 	}
 
 	private markDetachedViewViewed(view: AgentSessionView, document: Document): void {
-		const mount = this.detachedViews.get(view)?.mount;
-		if (!mount || document.hidden || !document.hasFocus() || !mount.isActive()) return;
-		const selection = view.currentSelection;
-		if (selection.kind === 'session') {
+		if (this.detachedViews.get(view)?.mount.isActive()) this.markViewed(view.currentSelection, document);
+	}
+
+	private trackViewed(document: Document, markViewed: () => void): IDisposable {
+		return combinedDisposable(
+			addDisposableListener(getWindow(document), 'focus', markViewed),
+			addDisposableListener(document, 'visibilitychange', markViewed),
+			this.sessionService.onDidChange(markViewed),
+		);
+	}
+
+	private markActiveViewViewed(): void {
+		if (this.visible) this.markViewed(this.activeGridPane?.selection.get(), this.content.ownerDocument);
+	}
+
+	private markViewed(selection: SessionsViewSelection | undefined, document: Document): void {
+		if (document.hidden || !document.hasFocus()) return;
+		if (selection?.kind === 'session') {
 			const { session, threadId } = selection.active;
 			this.options.markVisibleThreadViewed({ sessionId: session.sessionId, threadId });
 		}
@@ -533,6 +545,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	updatePanes(panes: readonly ISessionGridPane[], activePane: ISessionGridPane | undefined): void {
 		if (activePane?.chatSource !== undefined) {
 			this.renderSource(activePane, panes);
+			this.markActiveViewViewed();
 			return;
 		}
 		this.renderSource(undefined);
@@ -654,6 +667,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			this.detachedViews.get(view)?.mount.close();
 			view.dispose();
 		}
+		this.markActiveViewViewed();
 		if (transferFocus && this.activeAgentView && !this.detachedViews.has(this.activeAgentView)) {
 			this.activeAgentView.focus();
 		}
@@ -704,6 +718,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	setContentVisible(visible: boolean): void {
 		this.visible = visible;
 		this.updateContentVisibility();
+		this.markActiveViewViewed();
 	}
 
 	private updateContentVisibility(): void {
