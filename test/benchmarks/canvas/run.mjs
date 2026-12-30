@@ -1,0 +1,39 @@
+// Run from the workspace root. Everything except the normal WASM build stays in memory.
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { cpus } from 'node:os';
+import { chromium } from '@playwright/test';
+import { build } from 'esbuild';
+
+execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
+	'from build.browser_wasm import CANVAS, prepare; prepare(CANVAS)'], { stdio: 'inherit' });
+const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
+const bundle = await build({
+	entryPoints: ['test/benchmarks/canvas/page.mjs'],
+	bundle: true, format: 'esm', platform: 'browser', write: false,
+});
+const browser = await chromium.launch();
+try {
+	const page = await browser.newPage();
+	const assets = new Map([
+		['/', ['text/html', '<!doctype html><title>Canvas comparison</title>']],
+		['/page.js', ['text/javascript', bundle.outputFiles[0].text]],
+		['/ash_canvas_bg.wasm', ['application/wasm', wasm]],
+	]);
+	await page.route('**/*', route => {
+		const asset = assets.get(new URL(route.request().url()).pathname);
+		return asset ? route.fulfill({ contentType: asset[0], body: asset[1] }) : route.abort();
+	});
+	await page.goto('http://localhost/');
+	const smoke = process.argv.includes('--smoke');
+	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length });
+	for (const size of smoke ? [100] : [1000, 10000]) {
+		const rows = await page.evaluate(async ({ size, rounds }) => {
+			const { compare } = await import('/page.js');
+			return compare(size, rounds);
+		}, { size, rounds: smoke ? 1 : 9 });
+		console.table(rows);
+	}
+} finally {
+	await browser.close();
+}

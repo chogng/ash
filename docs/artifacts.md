@@ -4,6 +4,8 @@
 versions and the consequences of deleting a chat. The [artifact contribution](../src/ash/sessions/contrib/artifact/README.md)
 owns the editors and tool bindings. A workspace determines where a task runs.
 The profile determines which library and catalog it can access.
+The [Ash Canvas engine](canvas-engine.md) compares Rust transactions with
+the current editor while working copies retain storage and recovery.
 
 ## Publication and discovery
 

@@ -115,6 +115,10 @@ class ArkdownBuildTests(unittest.TestCase):
         self.assertFalse(self.stamp.exists())
 
 
+class CanvasBuildTests(ArkdownBuildTests):
+    module = wasm.CANVAS
+
+
 class DiffBuildTests(ArkdownBuildTests):
     module = wasm.DIFF
 
