@@ -6,6 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const cssModule = /\.css(?:\?inline)?$/;
 
 export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
+	// Incremental test output relocates source modules. Generated WASM stays at the repository root.
+	const binding = /^(?:\.\.\/)+(\.build\/canvas\/web\/ash_canvas(?:_runtime)?\.js)$/.exec(specifier);
+	if (binding) return { shortCircuit: true, url: new URL('../../' + binding[1], import.meta.url).href };
 	if (specifier.startsWith('ash:editor/')) {
 		specifier = pathToFileURL(resolvePath(process.env.ASH_UNIT_TEST_OUTPUT_DIRECTORY ?? resolvePath(import.meta.dirname, '../../.build/desktop/test'), 'src/ash', specifier.slice('ash:editor/'.length))).href;
 	}
@@ -19,6 +22,18 @@ export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 };
 
 export const load: LoadHookSync = (url, context, nextLoad) => {
+	if (url.endsWith('/.build/canvas/web/ash_canvas_runtime.js')) {
+		// Node's fetch does not support the file URL used by the generated browser initializer.
+		return {
+			format: 'module', shortCircuit: true,
+			source: `import { readFileSync } from 'node:fs';
+				import { initSync } from './ash_canvas.js';
+				export * from './ash_canvas.js';
+				export default async function initialize() {
+					return initSync({ module: readFileSync(new URL('./ash_canvas_bg.wasm', import.meta.url)) });
+				}`,
+		};
+	}
 	if (!cssModule.test(url)) {
 		return nextLoad(url, context);
 	}

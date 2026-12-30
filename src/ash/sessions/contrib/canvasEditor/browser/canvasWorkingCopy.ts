@@ -28,6 +28,7 @@ import { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasPoint } from '../common/canvasGeometry.js';
 import { createCanvasAssetVersion, CanvasMediaPreview, type CanvasImageSource, renderCanvasPng, renderCanvasSnapshot, videoPoster } from './rendering/canvasMedia.js';
 import { IAssetService, type AssetVersion } from '../../../../platform/assets/common/assetService.js';
+import type { CanvasWrite } from '../common/engine/canvasRuntime.js';
 import { CanvasModel } from '../common/model/canvasModel.js';
 import { parseCanvasDesignTokens } from '../common/model/canvasDesignTokens.js';
 import { designSystemScheme, IDesignSystemService, systemSourceName, tokenFileLimit } from './designSystemService.js';
@@ -128,6 +129,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 	}
 	private readonly autoSaveTimer = this._register(new MutableDisposable<IDisposable>());
+	private pinnedSave?: { readonly document: CanvasDocument; readonly content: string; };
 	private autoSavePromise: Promise<boolean> | undefined;
 	private autoSaveRunning = false;
 	private restoring = false;
@@ -317,8 +319,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 		}
 		// The persisted baseline and its media remain available to Revert after backup recovery.
-		this.installMedia(media);
-		this.model.replace(document);
+		this.model.replace(document, () => this.installMedia(media));
 	}
 
 	public installMedia(media: ReadonlyMap<string, Uint8Array>): void {
@@ -592,23 +593,23 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const root = isPackage ? selected : dirname(selected);
 		const media = await this.readDocumentMedia(document, root);
 		if (this.isDisposed) { return; }
-		this.file = isPackage || basename(selected) === 'manifest.json' ? { resource: root, revision: read.revision } : undefined;
-		this.media = media;
-		this.setExternalChange(false);
-		this.labelChange.fire();
-		this.model.replace(document);
-		this.savedContent = this.automaticallySaves && !this.file ? '' : this.model.serialized;
+		this.model.replace(document, () => {
+			this.file = isPackage || basename(selected) === 'manifest.json' ? { resource: root, revision: read.revision } : undefined;
+			this.media = media;
+			this.savedContent = this.automaticallySaves && !this.file ? '' : this.model.serialized;
+			this.setExternalChange(false);
+			this.labelChange.fire();
+		});
 		this.changeEmitter.fire({ message: localize('sessions.design.opened', 'Opened {0}', basename(isPackage ? selected : read.resource)) });
 	}
 
 	/** Saved manifests share immutable, hash-verified media in the artifact package. */
-	public async restoreVersion(content: string, expected: CanvasDocument): Promise<void> {
+	public async restoreVersion(content: string, expected: string): Promise<void> {
 		const document = parseCanvasDocument(content);
-		if (!this.artifact || document.mode !== this.mode || document.documentId !== this.artifact.id || document.artifactId !== expected.artifactId) throw versionConflict();
+		if (!this.artifact || document.mode !== this.mode || document.documentId !== this.artifact.id || this.model.version !== expected || document.artifactId !== this.model.value.artifactId) throw versionConflict();
 		const media = await this.readDocumentMedia(document, this.artifact.resource);
-		if (this.isDisposed || this.isBusy || this.hasExternalChange || this.model.value !== expected) throw versionConflict();
-		for (const [hash, bytes] of media) this.media.set(hash, bytes);
-		this.model.replace(document);
+		if (this.isDisposed || this.isBusy || this.hasExternalChange || this.model.version !== expected) throw versionConflict();
+		this.model.replace(document, () => this.installMedia(media));
 		if (!await this.flushAutoSave()) throw new Error(this.saveStatus);
 	}
 
@@ -649,7 +650,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 	}
 
-	private async persistDocument(target?: URI, automatic = false, copyOnly = false): Promise<boolean> {
+	private async persistDocument(target?: URI, automatic = false, copyOnly = false, pinned?: CanvasWorkingCopy['pinnedSave']): Promise<boolean> {
 		if (this.isFileOperationRunning) { return false; }
 		this.isFileOperationRunning = true;
 		this.changeEmitter.fire({ autoSave: automatic });
@@ -662,8 +663,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 			const isCopy = copyOnly || !!this.file && !extUri.isEqual(this.file.resource, resource);
 			if (isCopy) await this.loadAllPages();
-			const snapshot = isCopy ? documentFromShapes(this.model.value.shapes, { ...this.model.value, documentId: generateUuid() }, this.model.value.assets) : this.model.value;
-			const content = isCopy ? serializeCanvasDocument(snapshot) : this.model.serialized;
+			const snapshot = isCopy ? documentFromShapes(this.model.value.shapes, { ...this.model.value, documentId: generateUuid() }, this.model.value.assets) : pinned?.document ?? this.model.value;
+			const content = isCopy ? serializeCanvasDocument(snapshot) : pinned?.content ?? this.model.serialized;
 			await this.files.createDirectory(resource);
 			await this.files.createDirectory(resource.joinPathSegment('assets'));
 			for (const asset of snapshot.assets) {
@@ -725,6 +726,19 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}, 250);
 	}
 
+	/** Pin the accepted tool root before listeners can submit another user edit. */
+	public async commitToolEdit(write: CanvasWrite, media: ReadonlyMap<string, Uint8Array>): Promise<string> {
+		let content: string | undefined;
+		this.model.commitEdit(write, undefined, () => {
+			this.installMedia(media);
+			content = this.model.serialized;
+			this.pinnedSave = { document: this.model.value, content };
+		});
+		if (content === undefined) return this.model.serialized;
+		if (!await this.flushAutoSave()) throw new Error(this.saveStatus);
+		return content;
+	}
+
 	/** Drain edits made during an asynchronous write before allowing shutdown or document replacement. */
 	public async flushAutoSave(): Promise<boolean> {
 		this.autoSaveTimer.clear();
@@ -739,10 +753,12 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (!this.automaticallySaves || this.isDisposed) { return !this.isDirty; }
 		const operation = async (): Promise<boolean> => {
 			while (this.fileOperation) { await this.fileOperation.p; }
-			while (!this.isDisposed && this.automaticallySaves && (this.isDirty || this.autoSaveError)) {
+			while (!this.isDisposed && this.automaticallySaves && (this.pinnedSave || this.isDirty || this.autoSaveError)) {
 				this.autoSaveRunning = true;
 				const resource = this.file?.resource ?? this.artifact?.resource ?? URI.joinPath(this.draftHome, `${this.model.value.documentId}.ash-design`);
-				await this.persistDocument(resource, true);
+				const pinned = this.pinnedSave;
+				this.pinnedSave = undefined;
+				await this.persistDocument(resource, true, false, pinned);
 				this.autoSaveRunning = false;
 				if (this.autoSaveError) { return false; }
 			}

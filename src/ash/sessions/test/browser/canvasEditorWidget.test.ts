@@ -7129,6 +7129,52 @@ test('The editor and bound tool save the same rotated-frame edit and artifact re
 	assert.equal((await read()).revision, original.revision);
 });
 
+test('A tool saves its accepted batch even when an editor immediately publishes another change', async () => {
+	using fixture = new AutoSaveFixture();
+	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
+	const shape = { id: generateUuid(), kind: 'rectangle' as const, x: 10, y: 10, width: 30, height: 30, rotation: 0, fill: '#112233' };
+	const document = canvases.createArtifactDocument('design', [shape]);
+	assert.ok(await document.flushAutoSave());
+	const { model } = document;
+	const original = model.serialized;
+	const writes: string[] = [];
+	fixture.beforeWrite = async resource => {
+		if (resource.toString() === document.savedResource!.toString()) writes.push((await fixture.files.readFile(resource)).content);
+	};
+	let accepted: string | undefined;
+	using listener = model.onDidChange(() => {
+		if (accepted !== undefined) return;
+		accepted = model.serialized;
+		model.setTitle('Later edit');
+	});
+	await fixture.child.invokeFunction(accessor => artifactDraftProvider('design').withContent(accessor, {
+		resource: document.resource, createdThisTurn: false, signal: new AbortController().signal,
+		recordBefore: async before => assert.equal(before, original),
+		recordSaved: async after => assert.equal(after, accepted),
+	}, async target => {
+		const result = await target!.commit({
+			type: 'editBoundCanvas', revision: 'checked', edits: [
+				{ type: 'update', id: shape.id, fields: { x: 20 } }, { type: 'update', id: shape.id, fields: { y: 30 } },
+			]
+		});
+		assert.equal(result.content, accepted);
+		return { kind: 'design', saved: true, revision: 'checked' };
+	}));
+	assert.deepEqual(writes, [original, accepted]);
+	assert.equal((await fixture.files.readFile(document.savedResource!)).content, model.serialized);
+	assert.equal(model.value.title, 'Later edit');
+	model.undo();
+	assert.equal(model.serialized, accepted);
+	model.undo();
+	assert.equal(model.serialized, original);
+	assert.equal(model.canUndo, false);
+	model.redo();
+	assert.equal(model.serialized, accepted);
+});
+
 test('A bound canvas edit cannot commit across a user edit and undo during archival', async () => {
 	using fixture = new AutoSaveFixture();
 	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
@@ -7202,6 +7248,12 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 		const history = fixture.history(document.resource);
 		const versions = await history.list();
 		assert.deepEqual(versions.map(version => version.origin), ['chat', 'chat', 'before']);
+		const stale = canvasVersions(document).capture();
+		document.model.setTitle('Temporary title');
+		document.model.undo();
+		assert.equal(document.model.serialized, stale.content);
+		assert.throws(() => stale.check(), /artifact changed/);
+		await assert.rejects(stale.restore(await versions[1].read()), /artifact changed/);
 		await history.restore(canvasVersions(document).capture(), await versions[1].read());
 		assert.equal(document.model.value.documentId, identity.documentId);
 		assert.equal(document.model.value.shapes[0]?.x, 0);

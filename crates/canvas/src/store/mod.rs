@@ -1,0 +1,252 @@
+//! Transaction owner for a complete working copy. The host may attach an immutable
+//! projection to each root. It never has to replay edits to inspect undo history.
+
+mod file;
+mod properties;
+#[cfg(test)]
+mod tests;
+mod tools;
+
+use std::collections::BTreeSet;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+use crate::Error;
+use file::Root;
+
+pub use file::encode_projection;
+pub use properties::{replace_text_runs, translate_motion};
+pub use tools::ToolError;
+pub use tools::plan_tools;
+
+fn invalid() -> Error {
+    Error::InvalidDocument
+}
+
+fn epoch() -> usize {
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+struct State<T> {
+    root: Root,
+    projection: T,
+}
+
+pub struct Prepared<T> {
+    base: String,
+    next: State<T>,
+}
+
+pub struct Store<T> {
+    current: State<T>,
+    undo: Vec<State<T>>,
+    redo: Vec<State<T>>,
+    epoch: usize,
+    revision: u64,
+    group: Option<String>,
+}
+
+impl<T> Store<T> {
+    pub fn open(input: &str, projection: T) -> Result<Self, Error> {
+        Ok(Self {
+            current: State {
+                root: Root::new(input, None)?,
+                projection,
+            },
+            undo: Vec::new(),
+            redo: Vec::new(),
+            epoch: epoch(),
+            revision: 0,
+            group: None,
+        })
+    }
+
+    pub fn version(&self) -> String {
+        format!(
+            "{}:{}:{}",
+            self.current.root.id(),
+            self.epoch,
+            self.revision
+        )
+    }
+
+    fn check(&self, base: &str) -> Result<(), Error> {
+        if self.version() != base {
+            return Err(Error::StaleVersion);
+        }
+        Ok(())
+    }
+
+    /// Resolve authorized additions against this exact root, before asynchronous archival.
+    pub fn plan_tools(
+        &self,
+        base: &str,
+        kind: &str,
+        edits: &str,
+        images: &str,
+        resources: Option<&str>,
+    ) -> Result<String, Error> {
+        self.check(base)?;
+        let mut file = self.current.root.manifest();
+        if let Some(input) = resources {
+            file["resources"] = serde_json::from_str(input).map_err(|_| invalid())?;
+            Root::resolve_libraries(&mut file, true)?;
+        }
+        Ok(tools::plan(kind, file, edits, images)?)
+    }
+
+    pub fn serialized(&self) -> String {
+        self.current.root.encode()
+    }
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn replace(&mut self, base: &str, input: &str, projection: T) -> Result<(), Error> {
+        self.check(base)?;
+        *self = Self::open(input, projection)?;
+        Ok(())
+    }
+
+    /// A prepared root cannot be committed to another document or reused after an intervening edit.
+    pub fn prepare(&self, base: &str, input: &str, projection: T) -> Result<Prepared<T>, Error> {
+        self.check(base)?;
+        let old = &self.current.root;
+        let root = Root::new(input, Some(old))?;
+        if root.id() != old.id() || root.artifact() != old.artifact() {
+            return Err(invalid());
+        }
+        Ok(Prepared {
+            base: base.into(),
+            next: State { root, projection },
+        })
+    }
+
+    pub fn prepare_layers(
+        &self,
+        base: &str,
+        input: &str,
+        projection: T,
+    ) -> Result<Prepared<T>, Error> {
+        self.check(base)?;
+        let root = self.current.root.with_layers(input)?;
+        Ok(Prepared {
+            base: base.into(),
+            next: State { root, projection },
+        })
+    }
+
+    pub fn commit(&mut self, edit: Prepared<T>, group: Option<String>) -> Result<bool, Error> {
+        self.check(&edit.base)?;
+        if self.current.root == edit.next.root {
+            return Ok(false);
+        }
+        let previous = std::mem::replace(&mut self.current, edit.next);
+        if group.is_none() || self.group != group {
+            self.undo.push(previous);
+        }
+        self.group = group;
+        self.redo.clear();
+        self.revision += 1;
+        Ok(true)
+    }
+
+    pub fn undo(&mut self, base: &str) -> Result<bool, Error> {
+        self.check(base)?;
+        self.group = None;
+        let Some(previous) = self.undo.pop() else {
+            return Ok(false);
+        };
+        self.redo
+            .push(std::mem::replace(&mut self.current, previous));
+        self.revision += 1;
+        Ok(true)
+    }
+
+    pub fn redo(&mut self, base: &str) -> Result<bool, Error> {
+        self.check(base)?;
+        self.group = None;
+        let Some(next) = self.redo.pop() else {
+            return Ok(false);
+        };
+        self.undo.push(std::mem::replace(&mut self.current, next));
+        self.revision += 1;
+        Ok(true)
+    }
+
+    fn states(&self) -> impl Iterator<Item = &State<T>> {
+        std::iter::once(&self.current)
+            .chain(&self.undo)
+            .chain(&self.redo)
+    }
+
+    pub fn projection(&self, index: usize) -> Option<&T> {
+        let state = match index {
+            0 => &self.current,
+            i if i <= self.undo.len() => self.undo.get(i - 1)?,
+            i => self.redo.get(i - 1 - self.undo.len())?,
+        };
+        Some(&state.projection)
+    }
+
+    pub fn pending_pages(&self, history: bool) -> Vec<u32> {
+        self.states()
+            .take(if history { usize::MAX } else { 1 })
+            .flat_map(|s| s.root.pages())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    /// Stage font reflow, page hydration or Save As for all affected roots before publishing any.
+    pub fn rewrite(
+        &mut self,
+        base: &str,
+        identity: Option<String>,
+        changes: Vec<(usize, String, T)>,
+    ) -> Result<bool, Error> {
+        self.check(base)?;
+        let mut staged = Vec::with_capacity(changes.len());
+        let mut updates = changes.into_iter().peekable();
+        for (index, state) in self.states().enumerate() {
+            if updates.peek().is_some_and(|item| item.0 == index) {
+                let (_, input, projection) = updates.next().unwrap();
+                let root = Root::new(&input, Some(&state.root))?;
+                if root.id() != identity.as_deref().unwrap_or(state.root.id())
+                    || root.artifact() != state.root.artifact()
+                {
+                    return Err(invalid());
+                }
+                staged.push((root != state.root).then_some(State { root, projection }));
+            } else if identity.is_some() {
+                return Err(invalid());
+            } else {
+                staged.push(None);
+            }
+        }
+        if updates.next().is_some() {
+            return Err(invalid());
+        }
+        let changed = staged[0].is_some() || identity.is_some();
+        let states = std::iter::once(&mut self.current)
+            .chain(&mut self.undo)
+            .chain(&mut self.redo);
+        for (slot, replacement) in states.zip(staged) {
+            if let Some(next) = replacement {
+                *slot = next;
+            }
+        }
+        if identity.is_some() {
+            self.epoch = epoch();
+            self.revision = 0;
+            self.group = None;
+        } else if changed {
+            self.revision += 1;
+        }
+        Ok(changed)
+    }
+}

@@ -13,7 +13,7 @@ doctest = false
 rstar.workspace = true
 ryu-js.workspace = true
 serde = { workspace = true, features = ["rc"] }
-serde_json = { workspace = true, features = ["float_roundtrip", "raw_value"] }
+serde_json = { workspace = true, features = ["float_roundtrip", "preserve_order", "raw_value"] }
 thiserror.workspace = true
 uuid.workspace = true
 

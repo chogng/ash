@@ -1,31 +1,58 @@
-import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
+import { LRUCachedFunction } from '../../../../../base/common/cache.js';
+import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
+import { canvasEdits } from '../commands/canvasEdits.js';
+import { canvasInput, canvasRuntime, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
 import type { ICanvasDocument } from '../engine/canvasDocumentEngine.js';
-import { getCanvasShapeEntries, type ShapeEntry } from './canvasShapes.js';
+import { getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
-import { CanvasWorkspaceId } from '../canvasKinds.js';
+import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { Disposable } from '../../../../../base/common/lifecycle.js';
-import { documentFromShapes, getChangedCanvasOverrides, serializeCanvasDocument, snapshotCanvasValue, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
+import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { documentFromShapes, getChangedCanvasOverrides, snapshotCanvasValue, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 import { resolveCanvasComponents } from './components.js';
 import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
 import { resolveCanvasLayout } from './layout.js';
 import { resolveSceneCharts } from './canvasSceneChart.js';
 
-/** Owns committed edits. A pointer gesture commits once, so undo restores the whole gesture. */
+/** A stable tree only needs new records for changed nodes. Rust retains the ownership edges. */
+function changedLayers(before: readonly CanvasShape[], after: readonly CanvasShape[], result: object[]): boolean {
+	if (before.length !== after.length) return false;
+	for (let i = 0; i < before.length; i++) {
+		const previous = before[i], shape = after[i];
+		if (previous === shape) continue;
+		if (previous.id !== shape.id || previous.kind !== shape.kind) return false;
+		if (shape.kind === 'frame' || shape.kind === 'group') {
+			result.push({ ...shape, children: null });
+			if (!('children' in previous) || !changedLayers(previous.children, shape.children, result)) return false;
+		} else {
+			result.push(shape);
+		}
+	}
+	return true;
+}
+
+/** Read projection and command adapter for the working copy's single Rust writer. */
 export class CanvasModel extends Disposable implements ICanvasDocument {
+	private readonly writer: CanvasStore;
+	private get store(): CanvasStore {
+		if (this.isDisposed) throw new Error('disposed');
+		return this.writer;
+	}
+	private readonly groups = new WeakMap<object, string>();
 	private document: CanvasDocument;
+	private content?: string;
+
 	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer) {
 		super();
 		this.document = documentFromShapes([], { documentId: generateUuid(), artifactId: generateUuid(), mode, createdAt: Date.now() });
+		const { CanvasStore } = canvasRuntime();
+		this.writer = new CanvasStore(canvasInput(this.document), this.document);
+		this._register(toDisposable(() => this.writer.free()));
 	}
-	private modelEpoch = generateUuid();
-	private editRevision = 0;
-	private undoGroup: object | undefined;
-	private readonly undoStack: CanvasDocument[] = [];
-	private readonly redoStack: CanvasDocument[] = [];
+
 	private readonly changeEmitter = this._register(new Emitter<'edit' | 'replace'>());
 	/** Replacement resets per-view selection; edits retain surviving object IDs. */
 	public readonly onDidChange = this.changeEmitter.event;
@@ -56,52 +83,52 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 		return parent;
 	}
 
-	// Compare persisted content so derived network nodes do not create edits.
-	private readonly contents = new LRUCachedFunction(serializeCanvasDocument);
-	public get serialized(): string { return this.contents.get(this.document); }
+	public get serialized(): string { return this.content ??= this.store.serialized; }
 	public get value(): CanvasDocument { return this.document; }
-	public get version(): string { return `${this.document.documentId}:${this.modelEpoch}:${this.editRevision}`; }
-	public get canUndo(): boolean { return this.undoStack.length > 0; }
-	public get canRedo(): boolean { return this.redoStack.length > 0; }
+	public get version(): string { return this.store.version; }
+	public get canUndo(): boolean { return !this.isDisposed && this.store.canUndo; }
+	public get canRedo(): boolean { return !this.isDisposed && this.store.canRedo; }
 
-	private rewriteHistory(change: (document: CanvasDocument) => CanvasDocument): CanvasDocument {
-		const next = change(this.document);
-		for (const stack of [this.undoStack, this.redoStack]) {
-			for (let index = 0; index < stack.length; index++) stack[index] = change(stack[index]);
+	private publish(kind: 'edit' | 'replace', beforeNotify?: () => void): void {
+		this.document = this.store.projection(0);
+		this.content = undefined;
+		beforeNotify?.();
+		this.changeEmitter.fire(kind);
+	}
+
+	/** Resolve host-dependent changes outside the WASM borrow and publish all roots atomically. */
+	private rewriteHistory(change: (document: CanvasDocument) => CanvasDocument, identity?: string): void {
+		const base = this.version;
+		const slots: number[] = [], inputs: string[] = [], views: CanvasDocument[] = [];
+		for (let i = 0; ; i++) {
+			const before: CanvasDocument | undefined = this.store.projection(i);
+			if (!before) break;
+			const next = change(before);
+			if (next === before) continue;
+			slots.push(i);
+			inputs.push(canvasInput(next));
+			views.push(next);
 		}
-		return next;
+		if (this.store.rewrite(base, identity, Uint32Array.from(slots), inputs, views)) this.publish('edit');
 	}
 
-	/** Save As changes identity across history so undo cannot return to the source document. */
 	public changeIdentity(documentId: string): void {
-		this.document = this.rewriteHistory(document => snapshotCanvasValue({ ...document, documentId }));
-		this.modelEpoch = generateUuid();
-		this.editRevision = 0;
-		this.changeEmitter.fire('edit');
+		this.rewriteHistory(document => snapshotCanvasValue({ ...document, documentId }), documentId);
 	}
 
-	public replace(document: CanvasDocument): void {
-		this.undoGroup = undefined;
+	public replace(document: CanvasDocument, beforeNotify?: () => void): void {
+		const base = this.version;
 		// Files retain materialized instances for orphan recovery. A surviving main
 		// still owns inherited fields when loading an externally edited document.
 		const resources = document.resources ?? emptyCanvasResources;
 		const source = resolveCanvasResources(document.shapes, resources);
-		this.document = documentFromShapes(this.resolveComponents(source, resources), document, document.assets);
-		this.modelEpoch = generateUuid();
-		this.editRevision = 0;
-		this.undoStack.length = 0;
-		this.redoStack.length = 0;
-		this.changeEmitter.fire('replace');
+		const next = documentFromShapes(this.resolveComponents(source, resources), document, document.assets);
+		this.store.replace(base, canvasInput(next), next);
+		this.publish('replace', beforeNotify);
 	}
 
 	public pendingPages(includeHistory = false): number[] {
-		const pages = new Set<number>();
-		for (const document of includeHistory ? [this.document, ...this.undoStack, ...this.redoStack] : [this.document]) {
-			for (const shape of document.shapes) {
-				if (shape.kind === 'frame' && shape.sourcePage !== undefined) pages.add(shape.sourcePage);
-			}
-		}
-		return [...pages].sort((a, b) => a - b);
+		return Array.from(this.store.pendingPages(includeHistory));
 	}
 
 	/** Loading a page must neither create an undo step nor undo a move or deletion made while reading. */
@@ -119,34 +146,16 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 			});
 			return changed ? Object.freeze({ ...document, shapes: Object.freeze(shapes), assets: Object.freeze([...document.assets, ...imported.assets]) }) : document;
 		};
-		for (let index = 0; index < this.undoStack.length; index++) this.undoStack[index] = resolve(this.undoStack[index]);
-		for (let index = 0; index < this.redoStack.length; index++) this.redoStack[index] = resolve(this.redoStack[index]);
-		const next = resolve(this.document);
-		if (next === this.document) return;
-		this.document = next;
-		this.editRevision++;
-		this.changeEmitter.fire('edit');
+		this.rewriteHistory(resolve);
 	}
 
 	/** Font availability changes derived geometry in every history entry, never adds an edit. */
 	public refreshTextLayout(): void {
-		const next = this.rewriteHistory(document => documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets));
-		// An unrelated font load (for example, an accessibility dialog) must not
-		// invalidate active property controls or mark an unchanged design dirty.
-		if (this.serialized !== this.contents.get(next)) this.setCurrent(next);
+		this.rewriteHistory(document => documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets));
 	}
 
-	public undo(base = this.version): void { this.restore(base, this.undoStack, this.redoStack); }
-	public redo(base = this.version): void { this.restore(base, this.redoStack, this.undoStack); }
-
-	private restore(base: string, from: CanvasDocument[], to: CanvasDocument[]): void {
-		if (base !== this.version) throw new Error('staleVersion');
-		this.undoGroup = undefined;
-		const next = from.pop();
-		if (!next) return;
-		to.push(this.document);
-		this.setCurrent(next);
-	}
+	public undo(base = this.version): void { if (this.store.undo(base)) this.publish('edit'); }
+	public redo(base = this.version): void { if (this.store.redo(base)) this.publish('edit'); }
 
 	/** Rebuild only the path to the changed object, then commit through the normal history boundary. */
 	public replaceShape(shape: CanvasShape, assets?: readonly CanvasAsset[], undoGroup?: object): void {
@@ -193,6 +202,27 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 	}
 
 	public applyEdit(shapes: readonly CanvasShape[], assets: readonly CanvasAsset[] = this.document.assets, resources: CanvasResources | undefined = this.document.resources, undoGroup?: object): void {
+		using edit = this.prepareEdit(this.version, shapes, assets, resources);
+		this.commitEdit(edit, undoGroup);
+	}
+
+	public prepareToolEdit(base: string, kind: CanvasKind, edits: readonly ArtifactCanvasEdit[], images: ReadonlyMap<string, CanvasAsset>, resources = this.document.resources) {
+		const source = { writer: this.store, base, resources: resources === this.document.resources ? undefined : resources };
+		const next = canvasEdits(kind, source, edits, images);
+		// Reopening a tool candidate allocates new arrays. Preserve the identity used by
+		// recordEdits to distinguish an inherited override list from an explicit reset.
+		const shapes = mapCanvasShapes(next.shapes, shape => {
+			const old = this.getShapeEntry(shape.id)?.shape;
+			if (!old || old.kind !== shape.kind) return shape;
+			if (shape.kind !== 'frame' && shape.kind !== 'group' && structuralEquals(old, shape)) return old;
+			return old.overrides && structuralEquals(old.overrides, shape.overrides) ? { ...shape, overrides: old.overrides } : shape;
+		});
+		const assets = structuralEquals(this.document.assets, next.assets) ? this.document.assets : next.assets;
+		return this.prepareEdit(base, shapes, assets, resources);
+	}
+
+	private prepareEdit(base: string, shapes: readonly CanvasShape[], assets: readonly CanvasAsset[], resources: CanvasResources | undefined): CanvasWrite {
+		if (this.version !== base) throw new Error('staleVersion');
 		const charts = resolveSceneCharts(shapes, shape => {
 			const old = this.getShapeEntry(shape.id)?.shape;
 			return old?.kind === 'text' && old.text !== shape.text;
@@ -207,7 +237,12 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 			...(coverFrameId && resolved.some(shape => shape.kind === 'frame' && shape.id === coverFrameId) ? { coverFrameId } : {}),
 			...(resources ? { resources } : {}),
 		}, assets);
-		this.commit(next, undoGroup);
+		const layers: object[] = [];
+		if (next.assets === this.document.assets && next.resources === this.document.resources && next.coverFrameId === coverFrameId
+			&& changedLayers(this.document.shapes, next.shapes, layers)) {
+			return this.store.prepareLayers(base, canvasInput(layers), next);
+		}
+		return this.store.prepare(base, canvasInput(next), next);
 	}
 
 	public setSlideCover(id: string): void {
@@ -228,21 +263,19 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 		this.commit(snapshotCanvasValue({ ...this.document, title }));
 	}
 
-	private commit(next: CanvasDocument, undoGroup?: object): void {
-		// Tool reads reconstruct fields in codec order. Reordering alone must keep the original bytes and redo branch.
-		const before = this.serialized, after = this.contents.get(next);
-		if (before === after || (before.length === after.length && structuralEquals(this.document, next))) {
-			return;
-		}
-		if (!undoGroup || undoGroup !== this.undoGroup) { this.undoStack.push(this.document); }
-		this.undoGroup = undoGroup;
-		this.redoStack.length = 0;
-		this.setCurrent(next);
+	private commit(next: CanvasDocument): void {
+		using edit = this.store.prepare(this.version, canvasInput(next), next);
+		this.commitEdit(edit);
 	}
 
-	private setCurrent(next: CanvasDocument): void {
-		this.document = next;
-		this.editRevision++;
-		this.changeEmitter.fire('edit');
+	public commitEdit(edit: CanvasWrite, undoGroup?: object, beforeNotify?: () => void): boolean {
+		let group: string | undefined;
+		if (undoGroup) {
+			group = this.groups.get(undoGroup) ?? generateUuid();
+			this.groups.set(undoGroup, group);
+		}
+		if (!this.store.commit(edit, group)) return false;
+		this.publish('edit', beforeNotify);
+		return true;
 	}
 }

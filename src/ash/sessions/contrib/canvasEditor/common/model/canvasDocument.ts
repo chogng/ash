@@ -1,3 +1,4 @@
+import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor, canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
@@ -150,11 +151,8 @@ export interface CanvasMotion {
 /** Moving artwork shifts its entire path unless the edit also supplies new keyframes. */
 export function translateCanvasMotion(motion: CanvasMotion, from: Pick<CanvasFrame, 'x' | 'y' | 'rotation'>, to: Pick<CanvasFrame, 'x' | 'y' | 'rotation'>): CanvasMotion {
 	if (to.x === from.x && to.y === from.y && to.rotation === from.rotation) return motion;
-	return {
-		...motion, keyframes: motion.keyframes.map(frame => ({
-			...frame, x: frame.x + to.x - from.x, y: frame.y + to.y - from.y, rotation: frame.rotation + to.rotation - from.rotation,
-		}))
-	};
+	return JSON.parse(canvasRuntime().translateMotion(canvasInput(motion),
+		new Float64Array([from.x, from.y, from.rotation]), new Float64Array([to.x, to.y, to.rotation])));
 }
 
 /** A shared percentage is displayed by ordinary, editable scene layers. The link survives a cut. */
@@ -743,15 +741,7 @@ function parseMotion(value: unknown): CanvasMotion {
 }
 
 export function serializeCanvasDocument(document: CanvasDocument): string {
-	const objects: Record<string, unknown> = {};
-	function writeObject(shape: CanvasShape): void {
-		if (shape.kind === 'group' || shape.kind === 'frame') {
-			objects[shape.id] = { ...shape, children: shape.children.map(child => child.id) };
-			shape.children.forEach(writeObject);
-		} else if (shape.kind === 'path' && shape.network) { const { nodes: _nodes, closed: _closed, ...networkPath } = shape; objects[shape.id] = networkPath; } else { objects[shape.id] = shape; }
-	}
-	document.shapes.forEach(writeObject);
-	return JSON.stringify({ schemaVersion: 2, documentId: document.documentId, title: document.title, createdAt: document.createdAt, ...(document.resources ? { resources: { ...document.resources, libraries: document.resources.libraries.map(library => ({ ...library, document: JSON.parse(serializeCanvasDocument(library.document)) })) } } : {}), artifactOrder: [document.artifactId], artifacts: { [document.artifactId]: { kind: 'composition', ...(document.coverFrameId ? { coverFrameId: document.coverFrameId } : {}), ...(document.commentPins?.length ? { commentPins: document.commentPins } : {}), ...(document.background === undefined ? {} : { background: document.background }), ...(document.mode === CanvasWorkspaceId.Design ? {} : { mode: document.mode }), roots: document.shapes.map(shape => shape.id), objects } }, assets: Object.fromEntries(document.assets.map(asset => [asset.id, asset])) }, null, '\t') + '\n';
+	return canvasRuntime().encodeCanvas(canvasInput(document));
 }
 
 function parseComponent(value: unknown): CanvasComponent {

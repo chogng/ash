@@ -16,7 +16,7 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { type CanvasShape, serializeCanvasDocument } from '../common/model/canvasDocument.js';
+import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { CanvasEditorMode, CanvasWorkspaceId } from '../common/canvasKinds.js';
 import { CanvasFrameNavigator } from './canvasFrameNavigator.js';
 import { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
@@ -237,11 +237,11 @@ export function canvasVersions(document: CanvasWorkingCopy): ArtifactVersionTarg
 		resource: document.resource,
 		lines: content => JSON.stringify(JSON.parse(content), undefined, 2).split('\n'),
 		capture() {
-			const expected = document.model.value;
+			const expected = document.model.version;
 			return {
-				content: serializeCanvasDocument(expected),
+				content: document.model.serialized,
 				check() {
-					if (document.isDisposed || document.hasExternalChange || document.isBusy || document.model.value !== expected) throw versionConflict();
+					if (document.isDisposed || document.hasExternalChange || document.isBusy || document.model.version !== expected) throw versionConflict();
 				},
 				async save() {
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);

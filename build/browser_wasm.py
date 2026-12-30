@@ -28,10 +28,10 @@ class BrowserModule:
 
     @property
     def outputs(self) -> tuple[str, ...]:
-        return tuple(
-            f"{self.stem}{suffix}"
-            for suffix in (".js", "_bg.wasm", ".d.ts", "_bg.wasm.d.ts")
-        )
+        suffixes = (".js", "_bg.wasm", ".d.ts", "_bg.wasm.d.ts")
+        if self.name == "canvas":
+            suffixes += ("_runtime.js", "_runtime.d.ts")
+        return tuple(f"{self.stem}{suffix}" for suffix in suffixes)
 
 
 ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
@@ -42,6 +42,20 @@ SYNTAX_VIEWPORT = BrowserModule("syntax-viewport", "release")
 TEXT = BrowserModule("text", "release")
 FOLDING = BrowserModule("folding", "release")
 SHEET_CALC = BrowserModule("sheet-calc", "release")
+
+
+def canvas_runtime(directory: Path) -> None:
+    """Export a synchronous, DOM-independent entry for editor and tool transactions."""
+    declarations = (directory / "ash_canvas.d.ts").read_text()
+    api, marker, _ = declarations.partition("export type InitInput =")
+    if not marker or "export class CanvasStore " not in api:
+        raise RuntimeError("Unexpected canvas binding declarations")
+    (directory / "ash_canvas_runtime.d.ts").write_text(
+        api + "export default function initialize(): Promise<unknown>;\n"
+    )
+    (directory / "ash_canvas_runtime.js").write_text(
+        "export { default } from './ash_canvas.js';\nexport * from './ash_canvas.js';\n"
+    )
 
 
 def input_digest(root: Path, module: BrowserModule) -> str:
@@ -155,6 +169,8 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
                 cwd=root,
                 check=True,
             )
+            if module == CANVAS:
+                canvas_runtime(Path(temporary))
             output.mkdir(exist_ok=True)
             for path in Path(temporary).iterdir():
                 path.replace(output / path.name)

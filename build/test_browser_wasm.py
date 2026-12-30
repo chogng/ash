@@ -118,6 +118,24 @@ class ArkdownBuildTests(unittest.TestCase):
 class CanvasBuildTests(ArkdownBuildTests):
     module = wasm.CANVAS
 
+    def test_canvas_runtime_exports_the_editor_api_without_dom_loader_types(
+        self,
+    ) -> None:
+        declarations = self.output / "ash_canvas.d.ts"
+        api = "export class CanvasStore {}\nexport function encodeCanvas(data: string): string;\n"
+        declarations.write_text(api + "export type InitInput = Request | URL;\n")
+        wasm.canvas_runtime(self.output)
+        runtime = (self.output / "ash_canvas_runtime.d.ts").read_text()
+        self.assertTrue(runtime.startswith(api))
+        self.assertIn("function initialize()", runtime)
+        self.assertNotIn("Request", runtime)
+        self.assertIn(
+            "export { default }", (self.output / "ash_canvas_runtime.js").read_text()
+        )
+        declarations.write_text(api)
+        with self.assertRaisesRegex(RuntimeError, "Unexpected canvas"):
+            wasm.canvas_runtime(self.output)
+
 
 class DiffBuildTests(ArkdownBuildTests):
     module = wasm.DIFF

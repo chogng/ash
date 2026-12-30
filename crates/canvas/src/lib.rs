@@ -4,6 +4,7 @@ mod codec;
 mod edit;
 mod model;
 pub mod scene;
+pub mod store;
 
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,8 @@ pub use model::ShapeKind;
 
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum Error {
+    #[error(transparent)]
+    Tool(#[from] store::ToolError),
     #[error("invalidId")]
     InvalidId,
     #[error("invalidDocument")]

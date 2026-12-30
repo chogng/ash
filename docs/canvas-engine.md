@@ -1,15 +1,13 @@
 # Ash Canvas engine
 
-**Implementation status.** Stages 0 through 2 compare against the Ash
-`484189ea18` baseline. The [Rust crate](../crates/canvas/README.md) includes
-the v2 subset, native and WASM transactions, a shared fixture and a read-only
-scene for each pane.
-[The document port](../src/ash/sessions/contrib/canvasEditor/common/engine/canvasDocumentEngine.ts)
-separates the working copy's versioned snapshot and history from the test
-adapters. The live editor and bound tools still write through `CanvasModel`.
-The ownership diagram, richer features, storage coordination and
-rollout below describe the target. See the [Canvist study](research/canvist.md)
-for the original experiments.
+**Implementation status.** Stage 3 routes edits in Design, Whiteboard, Slides
+and Motion through one [Rust store](../crates/canvas/src/store/mod.rs) per
+working copy. [CanvasModel](../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts)
+adapts commands and exposes the immutable projection. The earlier Rust
+subset is a comparison fixture. The [stage 2 switch](#stage-2-comparison)
+only selects the per-pane view. The ownership diagram and rollout gates
+below also describe future work, including cross-window ownership.
+See the [Canvist study](research/canvist.md) for the original experiments.
 
 ## Decision
 
@@ -248,11 +246,10 @@ It did not exercise DOM input, App Server, disk I/O or Rust.
 | Fresh frame and child constructed with `id, kind, x, y, width, height, rotation, fill` | Equal values, different bytes | Adds an undo entry                    |
 | Same document after one encode and parse                                               | Equal values and bytes        | No undo entry                         |
 
-The [writer](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts#L735-L744)
-preserves object insertion order. The tool reparses the manifest and the
-[reader](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts#L452-L471)
-rebuilds geometry before adding `kind`. The current model compares serialized
-strings. This can turn a field reorder into an edit and change a tool digest.
+The original writer preserved object insertion order. The tool reparsed the
+manifest and the [reader](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts)
+rebuilt geometry before adding `kind`. Comparing serialized strings turned a
+field reorder into an edit and changed the tool digest.
 Stage 0 captured both cases. The editor now prepares simple primitives in
 reader order and retains the prior root on a field-order-only change.
 The comparison suite checks the redo branch and bytes. The
@@ -268,7 +265,7 @@ In the Agent Window developer console, set
 The viewport reports `data-canvas-engine="rust"` while the comparison is
 active. Reloading the window restores the default. This document-local flag
 leaves the trusted Desktop entry URL intact.
-Initialization or projection failure leaves the existing editor in control.
+A scene projection failure leaves the existing SVG view in control.
 The switch does not change the file format, undo owner or tool permissions.
 
 [The pane adapter](../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasScene.ts)
@@ -370,9 +367,9 @@ continues to handle both creation and edits.
 
 ### File compatibility
 
-Use [the current codec](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts)
-as the compatibility oracle. Accept its legacy `version: 1` inputs and write
-`schemaVersion: 2`. Preserve document, artifact, node and version IDs, root
+[The reader](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts)
+accepts legacy `version: 1` inputs. The [Rust writer](../crates/canvas/src/store/file.rs)
+emits `schemaVersion: 2`. Preserve document, artifact, node and version IDs, root
 and child order, embedded libraries, overrides, media hashes, materialized
 instances for orphan recovery and persisted layout fields. World entries,
 indexes, views, caches and undo stacks stay out of the manifest. Reject
@@ -418,20 +415,43 @@ writes across windows.
 - Use [the protocol registry](../crates/app-server-protocol/src/protocol/registry.rs),
   `just generate-protocol` and the [existing client](../src/ash/platform/agentHost/browser/appServerProtocolClient.ts)
   for claim, release and invalidation. Keep Main a transparent transport.
-  No new RPC is needed for the initial comparison. Until storage can enforce
-  claims for all participating writers, limit Rust write trials to isolated
-  resources. Keep ordinary shared files on the existing path. Browser hosts
-  without the desktop coordinator need equivalent storage-level exclusion
-  across tabs before enabling shared writes.
+  Stage 3 retains the existing conditional file writes and external-change
+  checks. The local store cannot guarantee exclusive ownership across
+  renderers. Browser hosts need equivalent storage-level exclusion across
+  tabs before supporting shared live writes.
 
 ## CanvasEditor migration
 
 Keep the [pane registration](../src/ash/sessions/contrib/canvasEditor/browser/canvasEditor.contribution.ts),
 managed `ash-artifacts:/<kind>/<uuid>` resources, standalone mode URIs,
-legacy `sites` identity, commands and contribution lifetimes. Select an engine
-once in `CanvasWorkingCopyService.acquire` or the standalone creation path.
-All references, including tools and secondary panes, inherit that choice.
+legacy `sites` identity, commands and contribution lifetimes. References
+acquired by tools and secondary panes share the same working copy and store.
 A comparison instance has no persistence, notification or user history effects.
+
+### Stage 3 write path
+
+1. The editor prepares a typed candidate. Bound tool batches enter the
+   [Rust interpreter](../crates/canvas/src/store/tools.rs) against a checked
+   base and host-approved images and libraries. Creation runs the same
+   interpreter on an empty composition. Both paths use Rust for whole-text
+   replacements and motion track translation.
+2. The host still performs rich file validation, chart resolution, instance
+   overrides, layout, font measurement, resource resolution, interaction
+   cleanup and connector routing. These operations construct an immutable
+   candidate. Only the store can accept it. For stable topology the adapter
+   sends changed records in preorder. A null children field tells Rust to
+   retain the existing child order. Structural, asset and metadata edits
+   submit the complete projection.
+3. Rust stages a private root, checks identity, ownership and media references,
+   then checks the version again on single-use commit. Undo, redo, Save As,
+   deferred imports and font reflow all operate on the same history. The host
+   receives the accepted projection before notifying listeners.
+4. The [working copy](../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts)
+   pins accepted tool bytes before observers can edit again. The existing save
+   queue drains that snapshot before any later changes. Save, backup, export
+   and restoration use the same v2 encoder. The host owns file revisions,
+   media verification, grants and version archives. A captured restore checks
+   the live revision even when undo has returned to identical content.
 
 ### Changes by owner
 
@@ -479,9 +499,9 @@ The following checks cover direct callers outside the common editor.
 
 ### Rollback and validation
 
-Before opening, route unsupported documents or unavailable WASM to the
-legacy adapter during rollout. After the first Rust edit, keep the writer
-fixed. An unexpected unsupported operation fails without mutation. On a
+The renderer initializes the binding once. Initialization failure rejects
+canvas opens and leaves other editors available. A failed operation before
+commit retains the last good root. Keep the writer fixed for the session. On a
 blocking defect, stop new submissions, cancel previews, drain saves and
 capture a verified v2 backup with media. Reopen from a clean file or restore
 the backup as dirty in the previous engine. A reopen loses in-memory undo
@@ -489,7 +509,7 @@ history. If recovery cannot be verified, preserve the original session and
 disable cutover for new opens. After retirement, rollback uses a compatible
 prior build and the same backup path.
 
-The [stage 0 through 2 results](../crates/canvas/README.md#verification) cover
+The [stage 0 through 3 checks](../crates/canvas/README.md#verification) cover
 the basic document and view boundaries. The full rollout still requires these gates.
 
 - **Rust and binding tests.** Run `just verify ash-canvas`, `just dependencies`,

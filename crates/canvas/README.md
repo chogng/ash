@@ -1,12 +1,27 @@
 # Ash Canvas
 
-`ash-canvas` is the native and WebAssembly implementation of the
-[first CanvasEditor transaction scenario](../../docs/canvas-engine.md#first-scenario).
-The production writer remains `CanvasModel`. The transaction harness creates
-independent documents. A live editor can also compare Rust views against
-its working copy using the [stage 2 switch](../../docs/canvas-engine.md#stage-2-comparison).
+`ash-canvas` supplies the shared native and WASM transactions for
+[Ash CanvasEditor](../../docs/canvas-engine.md#stage-3-write-path).
 
-## Supported boundary
+## Working copy
+
+- [Store](src/store/mod.rs) owns the live ordered root, version, undo groups
+  and redo stack. A [WASM handle](src/wasm/store.rs) attaches the browser's
+  immutable read projection to each root. Each prepared write is valid for
+  one base in one session. Rejected and unchanged writes retain history.
+- [The interpreter](src/store/tools.rs) stages typed tool operations in order
+  using host-authorized assets and libraries. The editor and tools share
+  [motion and text changes](src/store/properties.rs), host feature resolution
+  and the same Rust prepare and commit methods. The host also handles imports,
+  legacy reads, file access and media verification.
+- [The v2 encoder](src/store/file.rs) stores layers in preorder and streams
+  them into the manifest. A sparse write retains ownership and shares unchanged
+  layer records. A structural edit rebuilds the table. Maintenance rewrites
+  validate the affected current and historical roots before modifying any.
+- [The scene switch](../../docs/canvas-engine.md#stage-2-comparison) only
+  changes the view. All panes of one working copy share a single history.
+
+## First scenario comparison fixture
 
 [`Document`](src/lib.rs) opens a v2 manifest with one composition, empty assets,
 and free-layout rectangles, ellipses and nested frames. The codec accepts the
@@ -30,7 +45,7 @@ operations return errors. Do not save a partial projection over a rich document.
   linear space per snapshot. No operation belongs on the pointer-move path.
 - [The WASM binding](src/wasm.rs) exposes an owned document handle. The
   [browser adapter](../../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasDocument.ts)
-  shares the module initialization promise and frees each handle on disposal.
+  shares the initialized module and frees each handle on disposal.
   Generated declarations and WebAssembly live under `.build/canvas/web`.
 
 ## Read-only scene
@@ -40,7 +55,7 @@ slot for each child. Each pane owns an R-tree, subtree ranges and a separate
 [drag snapshot](src/scene/drag.rs). A hit first queries conservative world
 bounds, then applies local clips, locks, component selection and
 [contour tests](src/scene/path.rs) in reverse paint order. Scene projections
-can include rich objects outside the writable document subset.
+can include rich objects outside the first scenario subset.
 
 `geometry` and `patch` return records of seven doubles in preorder. Each record
 holds the slot, world x, y, width, height, rotation in degrees and inherited
@@ -60,7 +75,7 @@ pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasDocumen
 node test/benchmarks/canvas/run.mjs
 ```
 
-The [shared fixture](tests/fixtures/rotated-frame.json) comes from the
+The [shared fixture](tests/fixtures/rotated-frame.json) captures the original
 TypeScript v2 reader and writer. Native tests check the exact saved bytes.
 The [comparison tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasDocumentEngine.test.ts)
 replay the same edit through editor commands and the tool interpreter as
@@ -76,8 +91,10 @@ node identity and active-slide scope.
 [The benchmark](../../test/benchmarks/canvas/run.mjs) serves the real WASM
 module to headless Chromium. It uses the same rotated frame in four workspace
 contexts, with synthetic rectangles and no feature-specific data. Each run
-warms each engine once and records nine alternating samples. The numbers
-below are ranges of per-kind medians in milliseconds on an Apple M5,
+warms each engine once and records nine alternating samples. The current
+benchmark compares `workingCopy` (the full host and Rust store) with `subset`
+(the isolated first scenario). The historical figures below predate stage 3
+and are ranges of per-kind medians in milliseconds on an Apple M5,
 Chromium 149.0.7827.55, release WASM (413,962 bytes). Open excludes initial
 module load. Gesture and tool times include committing and reading the
 serialized result. Each pair is checked for exact equality after undo and
@@ -90,8 +107,7 @@ replay. Rendering, IPC, asset I/O and disk writes are excluded.
 |     10,000 | TypeScript | 16.7–18.0 | 13.5–14.1 | 27.5–28.6 |
 |     10,000 | WASM       | 19.2–19.5 |   7.9–8.0 |   7.9–8.0 |
 
-Large-document open was slower in WASM. Profile decoding and ownership
-indexing before considering a production switch. Use `--smoke` for a quick
+Large-document open was slower in the original WASM comparison. Use `--smoke` for a quick
 loader and equality check with 100 rectangles.
 
 The stage 2 probe runs separately after each size. It compares an incremental

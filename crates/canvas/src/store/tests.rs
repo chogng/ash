@@ -1,0 +1,228 @@
+use serde_json::Value;
+use serde_json::json;
+
+use super::Store;
+use super::plan_tools;
+use crate::Error;
+
+const FIXTURE: &str = include_str!("../../tests/fixtures/rotated-frame.json");
+const DOC: &str = "11223344-1234-4888-9555-123456789014";
+const ART: &str = "11223344-1234-4888-9555-123456789015";
+const FRAME: &str = "11223344-1234-4888-9555-123456789013";
+const ITEM: &str = "11223344-1234-4888-9555-123456789012";
+
+fn projection(y: i32) -> Value {
+    json!({"schemaVersion":2,"documentId":DOC,"artifactId":ART,"createdAt":100,
+        "mode":"design","assets":[],
+        "shapes":[{"id":FRAME,"x":0,"y":0,"width":240,"height":180,"rotation":90,"fill":"#ffffff","kind":"frame","clip":true,
+        "children":[{"id":ITEM,"x":20,"y":y,"width":12,"height":12,"rotation":0,"fill":"#000000","kind":"rectangle"}]}]})
+}
+
+fn edit(store: &mut Store<i32>, y: i32, group: Option<&str>) -> bool {
+    let prepared = store
+        .prepare(&store.version(), &projection(y).to_string(), y)
+        .unwrap();
+    store.commit(prepared, group.map(String::from)).unwrap()
+}
+
+#[test]
+fn one_commit_boundary_groups_gestures_and_rejects_late_and_foreign_writes() {
+    let initial = projection(30).to_string();
+    let mut editor = Store::open(&initial, 30).unwrap();
+    assert_eq!(editor.serialized(), FIXTURE);
+    let other = Store::open(&initial, 30).unwrap();
+    let base = editor.version();
+    let foreign = other
+        .prepare(&other.version(), &projection(12).to_string(), 12)
+        .unwrap();
+    assert_eq!(editor.commit(foreign, None), Err(Error::StaleVersion));
+    let stale = editor
+        .prepare(&base, &projection(10).to_string(), 10)
+        .unwrap();
+    assert!(edit(&mut editor, 25, Some("drag")));
+    assert!(edit(&mut editor, 18, Some("drag")));
+    let planned = plan_tools(
+        "design",
+        FIXTURE,
+        &json!([{"type":"update","id":ITEM,"fields":{"x":null,"y":18}}]).to_string(),
+        "{}",
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&editor.serialized()).unwrap()["artifacts"][ART]["objects"]
+            [ITEM]["y"]
+            .as_f64(),
+        serde_json::from_str::<Value>(&planned).unwrap()["artifacts"][ART]["objects"][ITEM]["y"]
+            .as_f64()
+    );
+    assert!(edit(&mut editor, 12, None));
+    editor.undo(&editor.version()).unwrap();
+    assert_eq!(editor.projection(0), Some(&18));
+    editor.undo(&editor.version()).unwrap();
+    assert_eq!(editor.serialized(), FIXTURE);
+    assert!(!editor.can_undo());
+    assert_eq!(editor.commit(stale, None), Err(Error::StaleVersion));
+    let restored = editor.version();
+    assert!(!edit(&mut editor, 30, None));
+    assert_eq!(editor.version(), restored);
+    editor.redo(&restored).unwrap();
+    assert_eq!(editor.projection(0), Some(&18));
+    editor.replace(&editor.version(), &initial, 30).unwrap();
+    assert!(!editor.can_undo() && !editor.can_redo());
+    assert_ne!(editor.version(), base);
+}
+
+#[test]
+fn invalid_ownership_and_incomplete_maintenance_leave_every_root_untouched() {
+    let mut store = Store::open(&projection(30).to_string(), 30).unwrap();
+    edit(&mut store, 18, None);
+    let base = store.version();
+    let mut duplicate = projection(12);
+    let child = duplicate["shapes"][0]["children"][0].clone();
+    duplicate["shapes"].as_array_mut().unwrap().push(child);
+    assert!(matches!(
+        store.prepare(&base, &duplicate.to_string(), 12),
+        Err(Error::InvalidOwnership)
+    ));
+    let new_id = "11223344-1234-4888-9555-123456789011";
+    let renamed = |y| {
+        let mut doc = projection(y);
+        doc["documentId"] = json!(new_id);
+        doc.to_string()
+    };
+    assert_eq!(
+        store.rewrite(&base, Some(new_id.into()), vec![(0, renamed(18), 18)]),
+        Err(Error::InvalidDocument)
+    );
+    assert_eq!(store.version(), base);
+    store
+        .rewrite(
+            &base,
+            Some(new_id.into()),
+            vec![(0, renamed(18), 18), (1, renamed(30), 30)],
+        )
+        .unwrap();
+    assert_eq!(store.undo(&base), Err(Error::StaleVersion));
+    store.undo(&store.version()).unwrap();
+    assert_eq!(store.serialized(), FIXTURE.replace(DOC, new_id));
+}
+
+#[test]
+fn a_failed_late_operation_does_not_publish_earlier_tool_updates() {
+    let store = Store::open(&projection(30).to_string(), 30).unwrap();
+    let batch = json!([
+        {"type":"update","id":ITEM,"fields":{"width":75}},
+        {"type":"remove","id":FRAME},
+        {"type":"motion","id":ITEM,"duration":400}
+    ]);
+    let failure = plan_tools("slides", &store.serialized(), &batch.to_string(), "{}").unwrap_err();
+    assert_eq!(failure.index, 2);
+    assert!(!store.can_undo());
+    assert_eq!(store.serialized(), FIXTURE);
+}
+
+#[test]
+fn full_codec_keeps_rich_fields_but_omits_derived_network_geometry() {
+    let mut doc = projection(30);
+    doc["resources"] = json!({"libraries":[{"id":DOC,"enabled":true,"document":projection(18)}]});
+    let item = &mut doc["shapes"][0]["children"][0];
+    item["kind"] = json!("path");
+    item["closed"] = json!(true);
+    item["nodes"] = json!([]);
+    item["network"] = json!({"vertices":[],"edges":[]});
+    item["opacity"] = json!(1e-7);
+    let store = Store::open(&doc.to_string(), ()).unwrap();
+    let serialized = store.serialized();
+    assert!(serialized.contains("1e-7"));
+    let saved: Value = serde_json::from_str(&serialized).unwrap();
+    let persisted = &saved["artifacts"][ART]["objects"][ITEM];
+    assert!(persisted.get("nodes").is_none() && persisted.get("closed").is_none());
+    assert_eq!(
+        persisted["network"],
+        doc["shapes"][0]["children"][0]["network"]
+    );
+    let library = &saved["resources"]["libraries"][0]["document"];
+    assert_eq!(library["artifacts"][ART]["objects"][ITEM]["y"], 18);
+}
+
+#[test]
+fn live_tool_planning_checks_the_base_and_keeps_timeline_changes_private() {
+    let mut editor = Store::open(&projection(30).to_string(), 30).unwrap();
+    let old = editor.version();
+    edit(&mut editor, 20, None);
+    let base = editor.version();
+    let scene = json!({"type":"scene","id":FRAME,"duration":1200,"caption":"Intro","position":1});
+    let batch = json!([scene,{"type":"scene","id":FRAME,"duration":600}]).to_string();
+    assert_eq!(
+        editor.plan_tools(&old, "motion", &batch, "{}", None),
+        Err(Error::StaleVersion)
+    );
+    let planned = editor
+        .plan_tools(&base, "motion", &batch, "{}", None)
+        .unwrap();
+    let next: Value = serde_json::from_str(&planned).unwrap();
+    let objects = &next["artifacts"][ART]["objects"];
+    assert_eq!(objects[ITEM]["y"], 20);
+    assert_eq!(
+        objects[FRAME]["scene"],
+        json!({"duration":600,"sourceDuration":1200,"caption":"Intro"})
+    );
+    let bad =
+        json!([scene,{"type":"slideExit","id":ITEM,"action":"add","effect":"fade"}]).to_string();
+    assert!(matches!(
+        editor.plan_tools(&base, "motion", &bad, "{}", None),
+        Err(Error::Tool(super::ToolError {
+            index: 1,
+            reason: "slideExitAdd"
+        }))
+    ));
+    assert_eq!(editor.version(), base);
+    assert!(!editor.serialized().contains("scene"));
+    editor.undo(&base).unwrap();
+    assert_eq!(editor.serialized(), FIXTURE);
+}
+
+#[test]
+fn replacing_whole_text_inherits_style_without_extending_a_link() {
+    let run =
+        json!({"start":0,"end":2,"style":{"textLink":"https://example.com","fontWeight":700}});
+    let next = super::replace_text_runs("Hi", "Hi!", std::slice::from_ref(&run)).unwrap();
+    assert_eq!(
+        next,
+        vec![run, json!({"start":2,"end":3,"style":{"fontWeight":700}})]
+    );
+    let next = super::replace_text_runs("Hi!", "Hey!", &next).unwrap();
+    assert_eq!(next[0]["end"], 3);
+    assert_eq!(next[1]["start"], 3);
+    assert_eq!(next[1]["end"], 4);
+}
+
+#[test]
+fn layer_updates_match_full_writes_and_cannot_change_ownership() {
+    let mut store = Store::open(&projection(30).to_string(), 30).unwrap();
+    let base = store.version();
+    let mut frame = projection(30)["shapes"][0].clone();
+    let replacement = projection(18)["shapes"][0]["children"][0].clone();
+    for bad in [
+        json!([frame]),
+        json!([replacement, replacement]),
+        json!([{"id":ITEM,"kind":"frame"}]),
+    ] {
+        assert!(matches!(
+            store.prepare_layers(&base, &bad.to_string(), 18),
+            Err(Error::InvalidOwnership)
+        ));
+    }
+    frame.as_object_mut().unwrap().shift_remove("children");
+    let valid = json!([frame, replacement]).to_string();
+    let prepared = store.prepare_layers(&base, &valid, 18).unwrap();
+    store.commit(prepared, None).unwrap();
+    assert_eq!(
+        store.serialized(),
+        Store::open(&projection(18).to_string(), 18)
+            .unwrap()
+            .serialized()
+    );
+    store.undo(&store.version()).unwrap();
+    assert_eq!(store.serialized(), FIXTURE);
+}

@@ -1,3 +1,5 @@
+mod store;
+
 use wasm_bindgen::prelude::*;
 
 use crate::Document;

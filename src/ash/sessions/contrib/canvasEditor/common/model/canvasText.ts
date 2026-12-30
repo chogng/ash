@@ -1,3 +1,4 @@
+import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor } from './canvasPaint.js';
@@ -213,8 +214,8 @@ export function canvasTextReplacement(previous: string, text: string): { start: 
 }
 /** External full-string edits (properties and variables) preserve styles outside the changed span. */
 export function updateCanvasText(shape: CanvasTextShape, text: string): CanvasTextShape {
-	const replacement = canvasTextReplacement(shape.text, text);
-	return replaceCanvasText(shape, replacement.start, replacement.end, replacement.text);
+	const textRuns: CanvasTextRun[] = shape.textRuns?.length ? JSON.parse(canvasRuntime().replaceTextRuns(shape.text, text, canvasInput(shape.textRuns))) : [];
+	return { ...shape, text, textRuns };
 }
 
 /** Ungrouping bakes the group's uniform scale into all authored text distances. */

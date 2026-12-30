@@ -44,11 +44,11 @@ export async function compare(size, rounds) {
 	const results = [];
 	for (const kind of canvasKinds) {
 		const initial = input(kind, size);
-		const engines = { legacy: value => new ExistingDocument(kind, value), wasm: openWasmCanvasDocument };
-		const samples = { legacy: [], wasm: [] };
+		const engines = { workingCopy: value => new ExistingDocument(kind, value), subset: openWasmCanvasDocument };
+		const samples = { workingCopy: [], subset: [] };
 		for (let round = 0; round <= rounds; round++) {
 			let expected;
-			for (const engine of round % 2 ? ['legacy', 'wasm'] : ['wasm', 'legacy']) {
+			for (const engine of round % 2 ? ['workingCopy', 'subset'] : ['subset', 'workingCopy']) {
 				const { moved, ...times } = await measure(engines[engine], initial);
 				if (expected !== undefined && moved !== expected) throw new Error('Canvas engines diverged in ' + kind);
 				expected = moved;

@@ -1,0 +1,161 @@
+//! Keep the host's frozen projection with each Rust root. An undo restores the
+//! same view objects even for materialized paths and intermediate import states.
+
+use wasm_bindgen::prelude::*;
+
+use crate::Error;
+use crate::store;
+use crate::store::Prepared;
+use crate::store::Store;
+
+#[wasm_bindgen]
+pub struct CanvasStore(Store<JsValue>);
+
+#[wasm_bindgen]
+pub struct CanvasWrite(Option<Prepared<JsValue>>);
+
+#[wasm_bindgen]
+impl CanvasStore {
+    #[wasm_bindgen(constructor)]
+    pub fn new(input: &str, projection: JsValue) -> Result<Self, JsError> {
+        Ok(Self(Store::open(input, projection)?))
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn version(&self) -> String {
+        self.0.version()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn serialized(&self) -> String {
+        self.0.serialized()
+    }
+
+    #[wasm_bindgen(getter, js_name = canUndo)]
+    pub fn can_undo(&self) -> bool {
+        self.0.can_undo()
+    }
+
+    #[wasm_bindgen(getter, js_name = canRedo)]
+    pub fn can_redo(&self) -> bool {
+        self.0.can_redo()
+    }
+
+    pub fn projection(&self, index: usize) -> JsValue {
+        self.0
+            .projection(index)
+            .cloned()
+            .unwrap_or(JsValue::UNDEFINED)
+    }
+
+    #[wasm_bindgen(js_name = planTools)]
+    pub fn plan_tools(
+        &self,
+        base: &str,
+        kind: &str,
+        edits: &str,
+        images: &str,
+        resources: Option<String>,
+    ) -> Result<String, JsError> {
+        Ok(self
+            .0
+            .plan_tools(base, kind, edits, images, resources.as_deref())?)
+    }
+
+    pub fn prepare(
+        &self,
+        base: &str,
+        input: &str,
+        projection: JsValue,
+    ) -> Result<CanvasWrite, JsError> {
+        Ok(CanvasWrite(Some(self.0.prepare(base, input, projection)?)))
+    }
+
+    #[wasm_bindgen(js_name = prepareLayers)]
+    pub fn prepare_layers(
+        &self,
+        base: &str,
+        input: &str,
+        projection: JsValue,
+    ) -> Result<CanvasWrite, JsError> {
+        Ok(CanvasWrite(Some(
+            self.0.prepare_layers(base, input, projection)?,
+        )))
+    }
+
+    pub fn commit(
+        &mut self,
+        edit: &mut CanvasWrite,
+        group: Option<String>,
+    ) -> Result<bool, JsError> {
+        Ok(self
+            .0
+            .commit(edit.0.take().ok_or(Error::StaleVersion)?, group)?)
+    }
+
+    pub fn replace(&mut self, base: &str, input: &str, projection: JsValue) -> Result<(), JsError> {
+        Ok(self.0.replace(base, input, projection)?)
+    }
+
+    pub fn undo(&mut self, base: &str) -> Result<bool, JsError> {
+        Ok(self.0.undo(base)?)
+    }
+    pub fn redo(&mut self, base: &str) -> Result<bool, JsError> {
+        Ok(self.0.redo(base)?)
+    }
+
+    #[wasm_bindgen(js_name = pendingPages)]
+    pub fn pending_pages(&self, history: bool) -> Vec<u32> {
+        self.0.pending_pages(history)
+    }
+
+    pub fn rewrite(
+        &mut self,
+        base: &str,
+        identity: Option<String>,
+        slots: &[u32],
+        inputs: Vec<String>,
+        views: Vec<JsValue>,
+    ) -> Result<bool, JsError> {
+        if slots.len() != inputs.len() || inputs.len() != views.len() {
+            return Err(Error::InvalidBatch.into());
+        }
+        let changes = slots
+            .iter()
+            .zip(inputs)
+            .zip(views)
+            .map(|((&index, input), view)| (index as usize, input, view))
+            .collect();
+        Ok(self.0.rewrite(base, identity, changes)?)
+    }
+}
+
+#[wasm_bindgen(js_name = encodeCanvas)]
+pub fn encode_canvas(input: &str) -> Result<String, JsError> {
+    Ok(store::encode_projection(input)?)
+}
+
+#[wasm_bindgen(js_name = planCanvasTools)]
+pub fn plan_canvas_tools(
+    kind: &str,
+    input: &str,
+    edits: &str,
+    images: &str,
+) -> Result<String, JsError> {
+    Ok(store::plan_tools(kind, input, edits, images)?)
+}
+
+#[wasm_bindgen(js_name = replaceTextRuns)]
+pub fn replace_text_runs(previous: &str, text: &str, input: &str) -> Result<String, JsError> {
+    let runs: Vec<serde_json::Value> = serde_json::from_str(input)?;
+    Ok(serde_json::to_string(&store::replace_text_runs(
+        previous, text, &runs,
+    )?)?)
+}
+
+#[wasm_bindgen(js_name = translateMotion)]
+pub fn translate_motion(input: &str, from: &[f64], to: &[f64]) -> Result<String, JsError> {
+    let mut motion = serde_json::from_str(input)?;
+    store::translate_motion(&mut motion, from.try_into()?, to.try_into()?)?;
+    Ok(motion.to_string())
+}

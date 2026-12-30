@@ -10,14 +10,14 @@ import { type CanvasAsset, documentFromShapes, serializeCanvasDocument } from '.
 import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
-import { canvasKinds, type CanvasKind } from '../common/canvasKinds.js';
+import { canvasKinds, canvasModes, type CanvasKind } from '../common/canvasKinds.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { createCanvasShareSource } from './canvasShare.js';
 import { shareCommand } from '../../share/browser/shareActions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 
-async function prepareEdits(assetContext: IArtifactAssetContextService | undefined, kind: CanvasKind, content: string, edits: readonly ArtifactCanvasEdit[], caller?: ArtifactCaller) {
+async function resolveImages(assetContext: IArtifactAssetContextService | undefined, kind: CanvasKind, edits: readonly ArtifactCanvasEdit[], caller?: ArtifactCaller) {
 	const images = new Map<string, CanvasAsset>();
 	const media = new Map<string, Uint8Array>();
 	const ids = new Set(edits.flatMap(edit => edit.type === 'add' && edit.shape.kind === 'libraryImage' ? [edit.shape.asset] : []));
@@ -31,7 +31,7 @@ async function prepareEdits(assetContext: IArtifactAssetContextService | undefin
 			images.set(image.id, { id: image.id, name: image.title, versions: [version] });
 		}
 	}
-	return { next: canvasEdits(kind, content, edits, images), media };
+	return { images, media };
 }
 
 function designView(content: string, resources?: CanvasResources) {
@@ -57,10 +57,11 @@ for (const kind of canvasKinds) {
 			const libraries = caller && context?.resolve(caller);
 			const resources = libraries?.length ? withDesignSystems(undefined, libraries) : undefined;
 			const empty = documentFromShapes([]);
-			const prepared = content.type === 'canvas' ? await prepareEdits(assetContext, kind, serializeCanvasDocument({ ...empty, resources }), content.edits, caller) : undefined;
-			const shapes = prepared?.next.shapes ?? [];
+			const prepared = content.type === 'canvas' ? await resolveImages(assetContext, kind, content.edits, caller) : undefined;
+			const initial = content.type === 'canvas' ? canvasEdits(kind, serializeCanvasDocument({ ...empty, mode: canvasModes[kind], resources }), content.edits, prepared?.images) : undefined;
+			const shapes = initial?.shapes ?? [];
 			if (!shapes.length && content.type !== 'blank') throw new Error('Expected a nonempty canvas.');
-			const document = canvases.createArtifactDocument(kind, shapes, title, { assets: prepared?.next.assets, media: prepared?.media, resources });
+			const document = canvases.createArtifactDocument(kind, shapes, title, { assets: initial?.assets, media: prepared?.media, resources });
 			const discard = () => canvases.deleteArtifactDocument(document);
 			try {
 				if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
@@ -95,16 +96,17 @@ for (const kind of canvasKinds) {
 					const additions = caller && requested.size ? designContext?.approvedFor(caller).filter(system =>
 						requested.has(system.id) && !current.resources?.libraries.some(item => item.id === system.id)) : undefined;
 					const resources = additions?.length ? withDesignSystems(current.resources, additions) : current.resources;
-					const input = resources === current.resources ? content : serializeCanvasDocument({ ...current, resources });
-					const { next, media } = await prepareEdits(assetContext, kind, input, edit.edits, caller);
+					const { images, media } = await resolveImages(assetContext, kind, edit.edits, caller);
+					signal.throwIfAborted();
+					checkVersion();
+					using write = document.model.prepareToolEdit(version, kind, edit.edits, images, resources);
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
+					signal.throwIfAborted();
+					checkVersion();
 					await recordBefore(content);
 					signal.throwIfAborted();
 					checkVersion();
-					if (media.size) document.installMedia(media);
-					document.model.applyEdit(next.shapes, next.assets, resources);
-					const saved = document.model.serialized;
-					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
+					const saved = await document.commitToolEdit(write, media);
 					await recordSaved(saved);
 					return { content: saved };
 				},

@@ -8,7 +8,6 @@ use serde_json::ser::PrettyFormatter;
 use serde_json::value::RawValue;
 
 use crate::model::Composition;
-use crate::model::Manifest;
 use crate::model::Mode;
 
 // Optional manifest fields may be absent. Explicit null is only valid in tool patches.
@@ -60,7 +59,7 @@ impl Serialize for OrderedObjects<'_> {
     }
 }
 
-pub(crate) fn encode(manifest: &Manifest) -> String {
+pub(crate) fn encode(manifest: &impl Serialize) -> String {
     let mut output = Vec::new();
     let formatter = PrettyFormatter::with_indent(b"\t");
     manifest
