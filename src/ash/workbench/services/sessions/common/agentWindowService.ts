@@ -128,6 +128,8 @@ export interface IAgentWindowService extends IDisposable {
 	/** Closes one tab in the current conversation through its owning editor group. */
 	closeConversationEditor(input: IResourceEditorInput): Promise<void>;
 	readonly newSessionCommand?: string;
+	/** Only a tab strip opened alongside Chat has a conversation owner. */
+	readonly activeArtifactOwner?: IConversationWorkingSet['thread'] | { readonly untitledSessionId: string; };
 	setConversationVisible(visible: boolean, options?: { readonly preserveFocus?: boolean; }): Promise<void>;
 	/** Initialize retained content after its editor is created and when history revisits the entry. Restoration preserves any covering Custom View and its focus. */
 	openEntry(entry: IAgentWindowEntry, initialize?: () => IAgentWindowEntry, options?: IAgentWindowEntryOpenOptions): Promise<void>;

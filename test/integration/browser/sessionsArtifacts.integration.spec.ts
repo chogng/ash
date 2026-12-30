@@ -340,7 +340,7 @@ test('Library opens image, spreadsheet and document tabs in place', { tag: '@art
 	await library.click();
 	await catalog.locator('.ash-artifacts-card.docs').click();
 	await expect(group.locator('[data-toolbar-kind="docs"]')).toBeVisible();
-	await expect(page.locator('[data-part="sessions"]')).toBeVisible();
+	await expect(page.locator('[data-part="sessions"]')).toBeHidden();
 	await expect(tabs).toHaveText(['Trip.png', 'Sheets example', 'studio-launch.docx']);
 	await expect(catalog).toBeHidden();
 	await expect(page.locator('.ash-desktop-editor .ash-editor-group:visible')).toHaveCount(1);
@@ -1480,7 +1480,7 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await expect(more).toBeFocused();
 });
 
-async function startArtifactChat(page: Page, name = 'Chat'): Promise<void> {
+async function startArtifactChat(page: Page, name = 'Show chat'): Promise<void> {
 	const conversation = page.locator('[data-part="sessions"]');
 	const chat = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name, exact: true });
 	await expect(chat).toBeVisible();
@@ -1489,6 +1489,72 @@ async function startArtifactChat(page: Page, name = 'Chat'): Promise<void> {
 	await expect(conversation).toBeVisible();
 	await expect(chat).toBeHidden();
 }
+
+test('Library tabs stay independent of bound chats and new sheets autosave separately', async ({ page }) => {
+	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const sidebar = page.locator('[data-part="sidebar"]');
+	const session = (name: string) => sidebar.getByRole('button', { name: 'Task from Host ' + name, exact: true });
+	const library = sidebar.getByRole('button', { name: 'Your library', exact: true });
+	const cards = page.locator('.ash-library-home .ash-artifacts-card.sheet');
+	const strip = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted');
+	const tabs = strip.getByRole('tab');
+	const chat = page.locator('[data-part="sessions"]');
+	await session('A').click();
+	await library.click();
+	await expect(cards).toHaveCount(1);
+	await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
+	await cards.click();
+	await expect(chat).toBeHidden();
+	await expect(tabs).toHaveText(['Sheets example']);
+	await strip.getByRole('button', { name: 'Add Tab', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Sheets', exact: true }).click();
+	await expect(tabs).toHaveCount(2);
+	await expect(chat).toBeHidden();
+	const cell = page.locator('.ash-sheets-editor:visible').getByRole('textbox', { name: 'Cell A1', exact: true });
+	await cell.click();
+	await page.keyboard.type('Independent');
+	await page.keyboard.press('Enter');
+	await library.click();
+	await expect(cards).toHaveCount(2);
+	await cards.filter({ hasText: 'Sheets example' }).click();
+	await expect(chat).toBeHidden();
+	await startArtifactChat(page);
+	await expect(tabs).toHaveText(['Sheets example']);
+	await strip.getByRole('button', { name: 'Add Tab', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Docs', exact: true }).click();
+	await expect(tabs).toHaveCount(2);
+	await expect(page.locator('.ash-docs-workspace:visible')).toBeVisible();
+	await expect(chat).toBeVisible();
+	await tabs.first().click();
+	await expect(cell).toBeVisible();
+	await session('B').click();
+	await expect(page.locator('.ash-sheets-editor:visible')).toHaveCount(0);
+	await session('A').click();
+	await expect(tabs).toHaveCount(2);
+	await expect(tabs.first()).toHaveText('Sheets example');
+	await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+	await expect(chat).toBeVisible();
+	await library.click();
+	await cards.filter({ hasText: 'Independent' }).click();
+	await expect(tabs).toHaveCount(2);
+	await expect(chat).toBeHidden();
+	await startArtifactChat(page);
+	await expect(tabs).toHaveCount(1);
+	await expect(tabs.first()).not.toHaveText('Sheets example');
+	await session('A').click();
+	await expect(tabs).toHaveCount(2);
+	await expect(tabs.first()).toHaveText('Sheets example');
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await session('A').click();
+	await expect(tabs).toHaveText(['Sheets example']);
+	await library.click();
+	await expect(cards).toHaveCount(2);
+	await cards.filter({ hasText: 'Independent' }).click();
+	await expect(tabs).toHaveCount(2);
+	await expect(chat).toBeHidden();
+});
 
 test('Artifact tabs retain the canvas, switch title actions and close independently', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.setViewportSize({ width: 1840, height: 900 });
@@ -1539,9 +1605,12 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await page.screenshot({ path: testInfo.outputPath('artifact-tabs-collapsed.png') });
 	await toggle.click();
 	await expect(maximize).toBeVisible();
-	await expect(tabs).toHaveCount(2);
-	await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+	await expect(tabs).toHaveCount(1);
+	await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
 	await expect(title.locator('[data-toolbar-kind="sheet"]')).toBeVisible();
+	await open('sheet');
+	await expect(conversation).toBeHidden();
+	await expect(tabs).toHaveCount(2);
 	await tabs.first().click();
 	await expect(title.locator('[data-toolbar-kind="slides"]')).toBeVisible();
 	await expect(pages).toHaveCount(3);
@@ -6308,6 +6377,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	const commands = new QuickAccess(page);
 	await expect(conversation).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.design');
+	await startArtifactChat(page);
 	const showProperties = header.getByRole('button', { name: 'Show Canvas Properties', pressed: false });
 	const hideProperties = header.getByRole('button', { name: 'Hide Canvas Properties', pressed: true });
 	await expect(showProperties.locator('[data-ash-icon-id="settings"]')).toBeVisible();
@@ -6385,8 +6455,7 @@ test('Artifact details share the conversation and dock their views in the editor
 		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}-large"]`);
 		await expect(tabIcon).toBeVisible();
 		await expect(tabIcon).toHaveCSS('color', color);
-		// The named DOCX fixture is a file. Managed artifacts start their own Chat on demand.
-		if (kind !== 'docs') await startArtifactChat(page);
+		await startArtifactChat(page);
 		await expect(conversation).toBeVisible();
 		await expect(page.locator('.ash-library-home')).toBeHidden();
 		await expect(editor).toBeVisible();
@@ -6460,6 +6529,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
 	await expect(conversation).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.design');
+	await startArtifactChat(page);
 	await expect(editor.locator('[data-artifact-mode="design"]:visible')).toBeVisible();
 	await expect(header.getByRole('button', { name: 'Comment options' })).toBeVisible();
 	await expect(hideProperties).toBeVisible();
@@ -6472,7 +6542,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 	await commands.runCommand('workbench.action.document.new');
 	await expect(editor.locator('.stanza-arkdown-prose:visible')).toBeVisible();
-	await expect(conversation).toBeVisible();
+	await startArtifactChat(page);
 	await expect(properties).toBeHidden();
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 	await expect.poll(() => row.evaluate(element => getComputedStyle(element, '::after').borderBottomStyle)).toBe('solid');
@@ -6490,7 +6560,7 @@ async function openCanvasLink(page: Page, id: string) {
 	await linkText.click({ modifiers: ['ControlOrMeta'], position: { x: 12, y: 8 } });
 }
 
-test('Switching shared artifact tabs keeps the current chat and leaves Library hidden', { tag: '@artifact-examples' }, async ({ page }) => {
+test('Chat links share the current conversation and keep standalone asset tabs separate', { tag: '@artifact-examples' }, async ({ page }) => {
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const home = navigation.getByRole('button', { name: 'Your library', exact: true });
 	const catalog = page.locator('.ash-library-home');
@@ -6501,6 +6571,7 @@ test('Switching shared artifact tabs keeps the current chat and leaves Library h
 	const slides = group.locator('[data-toolbar-kind="slides"]:visible');
 	await home.click();
 	const id = (await catalog.locator('.ash-artifacts-card.slides').getAttribute('data-artifact-workspace'))!.split(':')[1];
+	const sheetId = (await catalog.locator('.ash-artifacts-card.sheet').getAttribute('data-artifact-workspace'))!.split(':')[1];
 	await catalog.getByRole('tab', { name: 'Assets' }).click();
 	const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
 	await catalog.locator('input[type=file]').setInputFiles(['Lake.png', 'Trip.png'].map(name => ({
@@ -6511,51 +6582,47 @@ test('Switching shared artifact tabs keeps the current chat and leaves Library h
 	await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
 	await openCanvasLink(page, id);
 	await expect(slides).toBeVisible();
-	await expect(tabs).toHaveText(['Trip.png', 'Studio launch']);
+	await expect(tabs).toHaveText(['Studio launch']);
 	const composer = chat.locator('.stanza-editor:visible').filter({ hasText: id });
 	await expect(composer).toContainText(id);
 	const bounds = await chat.boundingBox();
-	await tabs.first().click();
-	await expect(preview).toBeVisible();
+	const link = 'ash://artifact/open/sheet/' + sheetId + '?workspace=sessions';
+	expect(await page.evaluate(value => window.ashSessionsIntegration.openArtifactLink(value), link)).toBe(true);
+	await expect(tabs).toHaveText(['Studio launch', 'Sheets example']);
+	const sheet = group.locator('[data-toolbar-kind="sheet"]:visible');
+	await expect(sheet).toBeVisible();
 	await expect(composer).toContainText(id);
 	expect(await chat.boundingBox()).toEqual(bounds);
 	await expect(catalog).toBeHidden();
-	await preview.locator('.ash-image-viewer').press('ArrowRight');
-	await expect(preview.getByRole('img', { name: 'Lake.png' })).toBeVisible();
-	await expect(composer).toContainText(id);
-	await preview.locator('.ash-image-viewer').press('Escape');
-	await expect(tabs).toHaveText(['Trip.png', 'Studio launch']);
-	await expect(composer).toContainText(id);
-	await tabs.first().click();
-	await expect(preview).toBeVisible();
 
 	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
 	await expect(chat).toBeHidden();
-	await tabs.last().click();
+	await tabs.first().click();
 	await expect(slides).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Restore split view' })).toBeVisible();
 	await expect(chat).toBeHidden();
 	await page.getByRole('button', { name: 'Restore split view' }).click();
 	await expect(composer).toContainText(id);
-	await tabs.first().click();
-	await expect(preview).toBeVisible();
+	await tabs.last().click();
+	await expect(sheet).toBeVisible();
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-	await expect(preview).toBeVisible();
+	await expect(sheet).toBeVisible();
 	await expect(chat).toBeVisible();
 	await expect(catalog).toBeHidden();
-	await tabs.last().click();
+	await tabs.first().click();
 	await expect(slides).toBeVisible();
 	await expect(chat).toBeVisible();
 
 	await home.click();
 	await catalog.getByRole('tab', { name: 'Assets' }).click();
-	const search = catalog.getByRole('searchbox');
-	await search.fill('Trip');
 	await catalog.getByRole('button', { name: 'Preview Trip.png' }).click();
 	await expect(preview).toBeVisible();
-	await tabs.last().click();
-	await expect(slides).toBeVisible();
+	await expect(tabs).toHaveText(['Trip.png']);
+	await preview.locator('.ash-image-viewer').press('ArrowRight');
+	await expect(preview.getByRole('img', { name: 'Lake.png' })).toBeVisible();
+	await preview.locator('.ash-image-viewer').press('Escape');
+	await expect(tabs).toHaveText(['Trip.png']);
 	await expect(catalog).toBeHidden();
 	await expect(chat).toBeHidden();
 });

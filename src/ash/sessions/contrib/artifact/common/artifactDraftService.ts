@@ -43,7 +43,7 @@ export interface ArtifactDraftProvider {
 	/** Keep any temporary working copy alive until the operation finishes. */
 	withContent(accessor: ServicesAccessor, context: ArtifactEditContext, run: (content: ArtifactContent | undefined) => Promise<ArtifactHostResult>): Promise<ArtifactHostResult>;
 	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string, caller?: ArtifactCaller): Promise<{ resource: URI; discard(): Promise<void>; }>;
-	open(commands: ICommandService, resource: URI, title: string): Promise<unknown>;
+	open(commands: ICommandService, resource: URI, title: string, source?: 'chat'): Promise<unknown>;
 	share(accessor: ServicesAccessor, resource: URI, title: string, isCurrent: () => boolean): Promise<void>;
 }
 

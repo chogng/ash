@@ -13,8 +13,8 @@ import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { artifactDetailEntry, artifactPropertiesContainerId } from '../common/artifactWorkspace.js';
+import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { artifactPropertiesContainerId } from '../common/artifactWorkspace.js';
 import './artifactProperties.css';
 import { type DisposableStore, toDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { autorunWithStore, observableFromEvent, observableSignalFromEvent } from '../../../../base/common/observable.js';
@@ -28,8 +28,7 @@ import { artifactFloatingToolbarOptions } from './artifactToolbarActions.js';
 export const toggleArtifactDetails = 'sessions.artifacts.toggleDetails';
 export const artifactDetailsWhen = ContextKeyExpr.and(
 	AgentWindowModeContext.isEqualTo('chat'),
-	ContextKeyExpr.has(artifactDetailEntry.activityContext),
-	ContextKeyExpr.has(SessionsEntryDetailsContext.key),
+	ContextKeyExpr.or(...chatCreationKinds.map(kind => SessionsEntryDetailsContext.isEqualTo(artifactPropertiesContainerId(kind)))),
 );
 
 export interface ArtifactPropertiesOptions {

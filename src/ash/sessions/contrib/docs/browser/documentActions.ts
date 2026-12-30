@@ -18,7 +18,7 @@ import { createDocsInput } from './docsEditorInput.js';
 import { createDocsPackage } from './docsWriter.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { isDocsResource } from '../common/docs.js';
-import { artifactChatEntry, sessionEntryForBinding } from '../../artifact/browser/artifactSessionEntry.js';
+import { artifactChatEntry } from '../../artifact/browser/artifactSessionEntry.js';
 import { readArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 
 export const docsTitlePrefix = 'sessions.artifacts.documentTitle.';
@@ -60,7 +60,7 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 	const storage = accessor.get(IStorageService);
 	const agentWindow = accessor.get(IAgentWindowService);
 	const instantiation = accessor.get(IInstantiationService);
-	return async (resource: URI, options: { source?: 'restore' | 'link'; label?: string; initialText?: string; bytes?: Uint8Array; } = {}) => {
+	return async (resource: URI, options: { source?: 'restore' | 'link'; fromChat?: boolean; label?: string; initialText?: string; bytes?: Uint8Array; } = {}) => {
 		const draft = resource.scheme === Schemas.untitled && /\.docx$/iu.test(resource.path);
 		if (!draft && !isDocsResource(resource) && !/\.md$/iu.test(resource.path)) {
 			throw new Error(localize({ bundle: 'ash.docs', key: 'unsupportedImport' }, 'This document contains content that Docs cannot import.'));
@@ -76,7 +76,7 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 			resource = target;
 		}
 		const source = { resource, label: options.label, initialText: options.initialText };
-		const entry = instantiation.invokeFunction(docsEntry, source);
+		const entry = instantiation.invokeFunction(docsEntry, source, options.fromChat);
 		await agentWindow.openEntry(entry, undefined, { source: options.source });
 		if (draftSource) {
 			await storage.flush();
@@ -106,13 +106,12 @@ export function docsChatTarget(accessor: ServicesAccessor, resource: URI) {
 	return documentId ? { kind: 'docs' as const, resource, documentId } : undefined;
 }
 
-export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInput): IAgentWindowEntry {
+export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInput, fromChat = false): IAgentWindowEntry {
 	const storage = accessor.get(IStorageService);
-	const { binding, editorInput } = resolveDocsInput(storage, source);
+	const { editorInput } = resolveDocsInput(storage, source);
 	const remember = (resource: URI) => rememberArtifact(storage, activeDocsKey, resource);
-	const target = !binding && docsChatTarget(accessor, source.resource);
-	const chat = target ? artifactChatEntry(accessor, target)
-		: sessionEntryForBinding(accessor, binding);
+	const target = docsChatTarget(accessor, source.resource);
+	const chat = artifactChatEntry(accessor, target ?? { resource: source.resource }, fromChat);
 	return {
 		...artifactDetailEntry, ...chat, id: 'docs',
 		detailsContainerId: artifactPropertiesContainerId('docs'),

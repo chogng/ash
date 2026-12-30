@@ -19,7 +19,7 @@ import { Event } from '../../../../base/common/event.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { artifactChatEntry, boundArtifactSessionEntry, draftArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
+import { artifactChatEntry, draftArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 
 const restoreCanvasCommand = 'sessions.restore.artifactsCanvas';
 
@@ -30,16 +30,16 @@ export function openCanvasDraft(accessor: ServicesAccessor, document: CanvasWork
 	}, undefined, { preserveFocus: true });
 }
 
-export function openCanvasDocument(accessor: ServicesAccessor, source: CanvasWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions): Promise<void> {
+export function openCanvasDocument(accessor: ServicesAccessor, source: CanvasWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions, fromChat = false): Promise<void> {
 	const document = typeof source === 'string' ? accessor.get(ICanvasWorkingCopyService).getDocument(source) : source;
-	return accessor.get(IAgentWindowService).openEntry(canvasEntry(accessor, document), undefined, options);
+	return accessor.get(IAgentWindowService).openEntry(canvasEntry(accessor, document, fromChat), undefined, options);
 }
 
 function standaloneTitle(document: CanvasWorkingCopy) {
 	return observableFromEvent(document, Event.any(document.onDidChangeLabel, document.onDidChangeContent), () => document.name);
 }
 
-function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy | CanvasArtifact): IAgentWindowEntry {
+function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy | CanvasArtifact, fromChat = false): IAgentWindowEntry {
 	const storage = accessor.get(IStorageService);
 	const { resource, kind, name } = document;
 	const id = 'id' in document ? document.id : document.artifactKind ? document.model.value.documentId : undefined;
@@ -49,9 +49,7 @@ function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy | C
 		? standaloneTitle(document)
 		: accessor.get(ICanvasWorkingCopyService).artifacts.map(entries => entries.get(entryId)?.name ?? name);
 	return {
-		...artifactDetailEntry, ...(id
-			? artifactChatEntry(accessor, { kind, resource, documentId: id })
-			: boundArtifactSessionEntry(accessor, resource)),
+		...artifactDetailEntry, ...artifactChatEntry(accessor, id ? { kind, resource, documentId: id } : { resource }, fromChat),
 		id: `artifacts.workspace.${entryId}`,
 		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
 		detailsContainerId: artifactPropertiesContainerId(kind),
@@ -103,7 +101,7 @@ export function registerCanvasEditorCommands(): void {
 		const document = reference?.object ?? (slide ? canvases.managedDocuments.find(copy => copy.model.value.documentId === id) : undefined);
 		if (!document) return false;
 		if (slide !== undefined && (document.kind !== 'slides' || typeof slide !== 'string' || !document.model.value.shapes.some(shape => shape.kind === 'frame' && shape.id === slide))) return false;
-		await instantiation.invokeFunction(openCanvasDocument, document, entryOpenOptions(source));
+		await instantiation.invokeFunction(openCanvasDocument, document, entryOpenOptions(source), source === 'chat');
 		if (typeof slide === 'string') {
 			const editor = editors.activeEditor.get();
 			if (editor?.workingCopy === document) editor.revealPage(slide);

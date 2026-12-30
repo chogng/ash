@@ -668,6 +668,30 @@ suite('AgentWindowService lifecycle and focus', () => {
 		}
 	});
 
+	test('a standalone editor ignores the previous desktop thread until Show chat restores its own thread', async () => {
+		const chatSelection = observableValue('chatSelection', { kind: 'thread' as const, sessionId: 'session', threadId: 'previous' });
+		using fixture = new EntryFixture(undefined, undefined, { chatSelection });
+		const requests: unknown[] = [];
+		using desktop = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
+		using command = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, (_accessor, request) => {
+			requests.push(request);
+			return { ...chatEntry, chatSource: ASH_CHAT_SOURCE };
+		});
+		const resource = URI.file('/local.docx');
+		await fixture.service.openEntry({
+			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'optional', editorInput: { resource },
+			openDocumentConversation: async () => { chatSelection.set({ ...chatSelection.get(), threadId: 'bound' }, undefined); },
+		});
+		assert.equal(fixture.service.activeArtifactOwner, undefined);
+		assert.deepEqual(requests, []);
+		assert.equal(fixture.visible.get('sessions'), false);
+		await fixture.service.setConversationVisible(true);
+		assert.deepEqual(requests, [CHAT_WORKSPACE_ENTRY_REQUEST]);
+		assert.deepEqual(fixture.service.activeArtifactOwner, { kind: 'session', sessionId: 'session', threadId: 'bound' });
+		assert.equal(fixture.visible.get('sessions'), true);
+		assert.equal(fixture.chatSource.at(-1), ASH_CHAT_SOURCE);
+	});
+
 	test('a standalone artifact starts Chat on demand while links from Chat keep the originating conversation', async () => {
 		using fixture = new EntryFixture();
 		using command = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, () => chatEntry);
@@ -1593,6 +1617,7 @@ class EntryFixture extends Disposable {
 			mainPart: {
 				activeGroup: pageGroup,
 				retainPage: () => { },
+				setArtifactTabs: () => { },
 				isPage: (input: IResourceEditorInput) => pageGroup.inputs.includes(input),
 				isDocument: (input: IResourceEditorInput) => !pageGroup.inputs.includes(input),
 				get hasContent() { return groups.some(group => group.id !== pageGroup.id && (fixture.groupVisibility.get(group.id) ?? true) && group.inputs.length > 0); },
@@ -1634,7 +1659,7 @@ class EntryFixture extends Disposable {
 			get activeEditor() { return fixture.activeInput; }, visibleEditors: [],
 			focusActiveEditor: focusEditor,
 		} as unknown as IEditorService);
-		this.services.registerInstance(ISessionsService, { setChatSource: (content: string | undefined) => { this.chatSource.push(content); }, onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }), ...sessions } as unknown as ISessionsService);
+		this.services.registerInstance(ISessionsService, { chatSelection: constObservable(undefined), setChatSource: (content: string | undefined) => { this.chatSource.push(content); }, onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }), ...sessions } as unknown as ISessionsService);
 		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, onDidReplaceSession: Event.None, getSessionReplacement: () => undefined, getReplacedDraft: () => undefined, state: 'loading' } as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 		this.services.registerInstance(INotificationService, { error: (message: string) => { this.errors.push(message); } } as unknown as INotificationService);

@@ -265,10 +265,16 @@ test('Chat creation binds a real DOCX draft and opens that same document', async
 	assert.ok(resource.path.endsWith('/document.docx'));
 	assert.equal(persisted.size, 0);
 	await saveArtifactSessionBinding(storage, { kind: 'docs', resource, sessionId: 'session', threadId: 'thread' });
-	await services.invokeFunction(accessor => CommandsRegistry.getCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID)!(accessor, resource.toString(), 'Draft'));
+	await services.invokeFunction(accessor => CommandsRegistry.getCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID)!(accessor, resource.toString(), 'Draft', 'chat'));
 	assert.equal(entries[0].editorInput?.resource.toString(), resource.toString());
 	assert.equal(entries[0].editorInput?.editorId, DOCS_EDITOR_ID);
 	assert.equal(entries[0].editorInput?.label, 'Draft');
+	await services.invokeFunction(accessor => CommandsRegistry.getCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID)!(accessor, resource.toString(), 'Library title'));
+	assert.equal(entries[1].sessionsVisibility, 'optional');
+	assert.equal(entries[1].prepareSession, undefined);
+	assert.deepEqual(selected, []);
+	await entries[1].openDocumentConversation!(resource, new AbortController().signal);
+	assert.deepEqual(selected, [['session', 'thread']]);
 	assert.equal(await entries[0].prepareSession?.(), ASH_CHAT_SELECTED_CONTEXT);
 	const other = URI.parse('ash-artifacts:/sheet/second');
 	await saveArtifactSessionBinding(storage, { resource: other, kind: 'sheet', sessionId: 'session', threadId: 'thread' });

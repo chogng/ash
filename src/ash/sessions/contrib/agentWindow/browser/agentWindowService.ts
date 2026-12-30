@@ -1,5 +1,6 @@
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { discardUntitledArtifact, isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
+import { getThreadArtifactBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { discardUntitledArtifact, isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
@@ -41,7 +42,7 @@ import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor 
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import { registerFilesEditorActions } from '../../files/browser/filesEditorActions.js';
 import { retargetSessionChangesEditors } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
-import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { referenceForSelection, referenceKey, type SessionsViewReference } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { registerEditorTabActions } from '../../editor/browser/addTabActions.js';
 import { registerChangesEditorTitleActions } from '../../changes/browser/changesActions.js';
 import { registerSessionsModalEditorActions } from '../../editor/browser/editor.contribution.js';
@@ -49,8 +50,7 @@ import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/bro
 import { isSessionTerminal, registerSessionsTerminalTitleActions } from '../../terminal/browser/sessionsTerminalContribution.js';
 import { ISessionsConversationService } from '../../../../workbench/services/sessions/common/sessionsConversation.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
-import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
+import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 
 export const documentEntry: IAgentWindowEntry = {
 	id: 'code', activityContext: CodeConversationPageContext.key, content: 'documents',
@@ -65,11 +65,13 @@ interface EntryVisibility {
 interface ApplyEntryOptions extends IAgentWindowEntryOpenOptions {
 	readonly fromTab?: boolean;
 	readonly besideChat?: boolean;
+	readonly revealArtifactChat?: boolean;
 }
 
 type ActiveEntry = IAgentWindowEntry & {
 	/** Committed working-set identity for this conversation. */
 	readonly conversation?: IConversationWorkingSet;
+	readonly artifactOwner?: SessionsViewReference;
 	readonly chatActivityContext?: string;
 	readonly sessionActivityContext?: string;
 	readonly sidebarOwner?: IAgentWindowEntry;
@@ -84,6 +86,11 @@ function editorDock(entry: ActiveEntry): DockedView | undefined {
 function isChatConversationEntry(entry: IAgentWindowEntry | undefined): boolean {
 	return entry?.content === 'conversation' && entry.agentWindowMode !== 'code'
 		&& (entry.id === 'chat' || entry.chatSource !== undefined);
+}
+
+function isArtifactConversation(entry: IAgentWindowEntry | undefined): boolean {
+	// Extension chat sources have their own selection outside the native session catalog.
+	return isChatConversationEntry(entry) && (!entry?.chatSource || entry.chatSource === ASH_CHAT_SOURCE);
 }
 
 function captureCoveringFocus(container: HTMLElement): () => boolean {
@@ -112,7 +119,6 @@ function captureCoveringFocus(container: HTMLElement): () => boolean {
 
 const activeEntryKey = 'sessions.layout.activeEntry';
 const activeEntryModeKey = 'sessions.layout.activeEntryMode';
-const artifactEditorsKey = 'sessions.artifacts.editors';
 const restoreTabKey = 'sessions.artifacts.besidePage';
 
 /** Selects and restores product content in one Agents window. */
@@ -126,7 +132,22 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	private readonly sidebarsByWindowMode = new Map<AgentWindowMode, string>();
 	private entrySidebarId: string | undefined;
 	private appliedCustomViewSidebarId: string | undefined;
-	private artifactsRestored = false;
+	private artifactTabs?: { readonly owner: string | undefined; readonly resources: Set<string>; };
+	private readonly selectedArtifactOwner = derived<SessionsViewReference | undefined>(reader => {
+		if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
+			const selected = this.sessions.chatSelection.read(reader);
+			return selected?.kind === 'thread' ? { kind: 'session', sessionId: selected.sessionId, threadId: selected.threadId }
+				: selected && { kind: 'untitled', untitledSessionId: selected.id };
+		}
+		const selection = this.sessions.codeHost.selection.read(reader);
+		return selection && referenceForSelection(selection);
+	});
+
+	public get activeArtifactOwner(): SessionsViewReference | undefined {
+		const entry = this.activeEntry.get();
+		return entry?.editorTool === 'artifacts' ? entry.artifactOwner : undefined;
+	}
+
 	private readonly editorEntries = new Map<string, ActiveEntry>();
 	public readonly conversationBrowserContext = derived(reader => {
 		const entry = this.activeEntry.read(reader);
@@ -335,6 +356,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			isDocumentEntry: () => this.isDocumentContent,
 			onRestored: signal => this.reconcileDocumentTools(editorParts, signal),
 			onEmptyDraftReleased: id => this.sessions.discardUnusedDraft(id),
+			onArtifactOwnerChanged: (from, to) => {
+				if (this.artifactTabs?.owner === from) this.artifactTabs = { owner: to, resources: this.artifactTabs.resources };
+			},
 		});
 		const savedVisibility = storage.get(visibilityKey, StorageScope.PROFILE);
 		const previousVisibility = [
@@ -469,11 +493,8 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			}
 		};
 		this._register((editor as EditorParts).onDidRevealActiveEditor(() => revealActiveEditor(true)));
-		this._register(onDidResolveUntitledArtifact(event => {
-			if (event.storage === this.storage && event.saved) this.saveArtifactEditors(editorParts);
-		}));
 		this._register(editor.onDidChangeEditors(event => {
-			if (event.kind === 'groupChanged' && this.artifactsRestored
+			if (event.kind === 'groupChanged' && this.artifactTabs && !this.isChangingContent
 				&& (event.event.kind === 'editorClosed' || event.event.kind === 'editorMoved') && isArtifactEditorInput(event.event.editor.input)) {
 				this.saveArtifactEditors(editorParts);
 			}
@@ -489,9 +510,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				if (editorParts.mainWindowGroups.some(group => group.id === event.groupId) && (this.editorEntries.has(extUri.getComparisonKey(input.resource)) || isArtifactEditorInput(input)) && (event.event.reason === 'close' || movedArtifact)
 					&& !editor.groups.find(group => group.id === event.groupId)?.inputs.some(candidate => extUri.isEqual(candidate.resource, input.resource))) {
 					this.editorEntries.delete(extUri.getComparisonKey(input.resource));
+					this.artifactTabs?.resources.delete(extUri.getComparisonKey(input.resource));
 					const entry = this.activeEntry.get();
 					if (entry?.editorTool === 'artifacts' && !this.isChangingContent && !this.lifecycle.willShutdown
-						&& (!editorParts.mainPart.activeGroup.inputs.some(candidate => editorParts.mainPart.isPage(candidate) || this.editorEntries.has(extUri.getComparisonKey(candidate.resource))) || (entry.sessionActivityContext && !this.hasArtifactTabs(editorParts)))) {
+						&& !this.hasArtifactTabs(editorParts)) {
 						const destination = !movedArtifact && entry.sessionActivityContext ? this.chatEntryCommand : 'sessions.show.artifacts';
 						void this.commands.executeCommand(destination, movedArtifact ? pointerNavigation : undefined);
 					}
@@ -619,10 +641,25 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		this._register(autorun(reader => {
 			if (this.customViews.activeCustomView.read(reader)?.editorInput) return;
 			const entry = this.activeEntry.read(reader);
+			if (entry?.editorTool === 'artifacts' && entry.artifactOwner) {
+				const selected = this.selectedArtifactOwner.read(reader);
+				if (referenceKey(selected) !== referenceKey(entry.artifactOwner)) {
+					// A sidebar selection can change after the Chat command has already run.
+					void this.navigationQueue.then(async () => {
+						if (this.isDisposed || this.activeEntry.get() !== entry || this.customViews.activeCustomView.get()) return;
+						if (referenceKey(this.selectedArtifactOwner.get()) !== referenceKey(entry.artifactOwner)) {
+							await this.commands.executeCommand(this.chatEntryCommand);
+						}
+					}).catch(error => { if (!this.isDisposed) this.notifications.error(String(error)); });
+				}
+				return;
+			}
 			const selection = entry?.browserContext?.read(reader);
 			const context = selection?.id;
 			const key = entry && context ? JSON.stringify([entry.id, context]) : entry?.id;
-			if (entry?.chatSource && (key !== entry.conversation?.id
+			const changedOwner = entry && isArtifactConversation(entry) && !entry.browserContext
+				&& referenceKey(entry.artifactOwner) !== referenceKey(this.selectedArtifactOwner.read(reader));
+			if (changedOwner || entry?.chatSource && (key !== entry.conversation?.id
 				|| (entry.content === 'conversation' && selection && selection.detailsContainerId !== entry.detailsContainerId))) {
 				// A standalone sidebar file owns the foreground until its chat is revealed.
 				if (this.activeSidebarFileEditor && !this.layout.isPartAvailable('sessions')) return;
@@ -758,8 +795,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			if (this.isDisposed || isCurrent?.() === false) { return; }
 			const previousEntry = this.activeEntry.get();
 			// Following an unbound link inside Chat keeps the originating conversation without associating it.
-			const besideChat = entry.editorTool === 'artifacts' && (options?.besideChat === true
-				|| options?.source === 'link' && !!entry.openDocumentConversation && isChatConversationEntry(previousEntry));
+			let besideChat = entry.editorTool === 'artifacts' && (options?.besideChat === true
+				|| options?.source === 'link' && !!entry.openDocumentConversation
+				&& (isArtifactConversation(previousEntry) || (previousEntry?.editorTool === 'artifacts' && !!previousEntry.artifactOwner)));
 			const inheritsWindowMode = entry.agentWindowMode === 'current';
 			const retainedMode = previousEntry?.agentWindowMode ?? this.initialMode
 				?? (options?.source === 'restore' ? this.storage.get(AGENT_WINDOW_MODE_STORAGE_KEY, StorageScope.WORKSPACE)
@@ -771,16 +809,21 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			this.saveVisibility();
 			this.isChangingContent = true;
 			try {
+				const chatHost = isArtifactConversation(entry) && !entry.sidebarOwner && !keepingSidebarFile && !initialize ? entry : undefined;
+				const chatOwner = chatHost && this.selectedArtifactOwner.get();
+				if (chatOwner) {
+					const tab = await this.selectedArtifactEntry(referenceKey(chatOwner));
+					if (this.isDisposed || isCurrent?.() === false) return;
+					if (tab) {
+						entry = tab;
+						besideChat = true;
+					}
+				}
 				if (entry.content === 'editor' && entry.editorInput) {
 					editorParts.mainPart.retainPage(entry.editorInput);
 					editorParts.setDocumentGroupsVisible(false);
 				} else if (entry.content !== 'editor') {
 					editorParts.setDocumentGroupsVisible(true);
-				}
-				if (entry.editorTool === 'artifacts' && !this.artifactsRestored) {
-					await this.restoreArtifactEditors(editorParts, entry);
-					if (this.isDisposed) return;
-					this.artifactsRestored = true;
 				}
 				const targetGroup = editorParts.mainPart.activeGroup;
 				if (entry.editorInput && !options?.fromTab) {
@@ -795,25 +838,43 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				if (besideChat) {
 					entry = {
 						...entry, sessionsVisibility: 'visible', prepareSession: undefined, openDocumentConversation: undefined,
-						chatSource: undefined, conversationKind: undefined, focus: 'editor'
+						chatSource: chatHost?.chatSource, conversationKind: chatHost?.conversationKind,
+						sidebarContainerId: chatHost?.sidebarContainerId ?? entry.sidebarContainerId,
+						focus: chatHost ? 'conversation' : 'editor'
 					};
 				}
-				const sessionActivityContext = entry.prepareSession ? await entry.prepareSession() : undefined;
+				let sessionActivityContext: string | false | undefined;
+				if (options?.revealArtifactChat && entry.editorInput && entry.openDocumentConversation) {
+					await this.openDocumentConversation(entry.openDocumentConversation, entry.editorInput.resource);
+					entry = { ...entry, sessionsVisibility: 'visible', openDocumentConversation: undefined, focus: 'conversation' };
+					sessionActivityContext = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND) ? ASH_CHAT_SELECTED_CONTEXT : CHAT_SELECTED_CONTEXT;
+				} else if (besideChat) {
+					sessionActivityContext = chatHost?.activityContext ?? previousEntry?.sessionActivityContext;
+				} else {
+					sessionActivityContext = await entry.prepareSession?.();
+				}
 				if (sessionActivityContext === false) {
 					entry = { ...entry, sessionsVisibility: 'optional', focus: 'editor' };
 				}
 				if (this.isDisposed || (!options?.fromTab && isCurrent?.() === false)) return;
 				// Keep the editor's entry independent of the Chat source selected when it was opened.
 				let chatActivityContext = entry.chatActivityContext;
-				if (entry.content === 'editor' && entry.sessionsVisibility && entry.agentWindowMode !== 'code' && (!inheritsWindowMode || retainedMode !== 'code')) {
+				const standalone = entry.editorTool === 'artifacts' && entry.sessionsVisibility === 'optional';
+				if (entry.content === 'editor' && entry.sessionsVisibility && !standalone && entry.agentWindowMode !== 'code' && (!inheritsWindowMode || retainedMode !== 'code')) {
 					const chat = entry.chatSource || entry.conversationKind ? entry : previousEntry?.chatSource ? previousEntry
 						: await this.commands.executeCommand<IAgentWindowEntry>(this.chatEntryCommand, CHAT_WORKSPACE_ENTRY_REQUEST);
 					if (this.isDisposed) return;
 					entry = { ...entry, agentWindowMode: 'chat', sidebarContainerId: entry.sidebarContainerId ?? chat.sidebarContainerId, chatSource: chat.chatSource };
-					if (chat.chatSource) chatActivityContext = entry.prepareSession ? undefined : previousEntry?.chatActivityContext ?? chat.activityContext;
+					if (chat.chatSource) chatActivityContext = sessionActivityContext ? undefined : previousEntry?.chatActivityContext ?? chat.activityContext;
 					else await this.conversation.setConversationKind(chat.conversationKind ?? 'chat');
 				}
 				if (this.isDisposed) { return; }
+				const artifactOwner = chatOwner ?? (isArtifactConversation(entry) || (entry.editorTool === 'artifacts' && entry.sessionsVisibility === 'visible')
+					? this.selectedArtifactOwner.get() : undefined);
+				if (entry.editorTool === 'artifacts' && entry.editorInput) {
+					await this.restoreArtifactEditors(editorParts, editorEntry, referenceKey(artifactOwner));
+					if (this.isDisposed) return;
+				}
 				if (editorEntry.editorInput) { this.editorEntries.set(extUri.getComparisonKey(editorEntry.editorInput.resource), editorEntry); }
 				const mode = entry.agentWindowMode === 'current' ? (retainedMode === 'code' ? 'code' : 'chat')
 					: entry.agentWindowMode ?? (entry.content === 'documents' ? 'code' : 'chat');
@@ -849,7 +910,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				}
 				// Publish the mode, page and activity keys together so menus only refresh once.
 				this.contextKeys.bufferChangeEvents(() => {
-					this.activeEntry.set({ ...entry, conversation: { id: conversationKey, draftId: draftKey, thread: context?.thread }, chatActivityContext, sessionActivityContext: sessionActivityContext || undefined, agentWindowMode: mode }, undefined);
+					this.activeEntry.set({ ...entry, artifactOwner, conversation: { id: conversationKey, draftId: draftKey, thread: context?.thread }, chatActivityContext, sessionActivityContext: sessionActivityContext || undefined, agentWindowMode: mode }, undefined);
 				});
 				const productEditor = entry.content === 'editor';
 				const documents = entry.content === 'documents';
@@ -914,7 +975,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					await this.workingSets.checkpointEntry();
 				}
 				if (this.isDisposed) { return; }
-				this.rememberEntry(editorEntry, mode, besideChat, initialize);
+				this.rememberEntry(editorEntry, mode, besideChat || (entry.editorTool === 'artifacts' && !!artifactOwner), initialize);
 				// Reveal the first composition before handing focus to any of its Parts.
 				this.layout.mainContainer.classList.remove('restoring-entry');
 				if (options?.preserveFocus || keepingSidebarFile || this.customViews.activeCustomView.get()) { return; }
@@ -933,7 +994,16 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	}
 
 	private rememberEntry(entry: IAgentWindowEntry, mode: AgentWindowMode, besideChat: boolean, initialize?: () => IAgentWindowEntry): void {
-		if (entry.editorInput) entry.onDidActivateEditor?.(entry.editorInput);
+		const owner = this.activeArtifactOwner;
+		const input = entry.editorInput;
+		if (input) {
+			entry.onDidActivateEditor?.(input);
+			if (owner?.kind === 'session') {
+				const binding = getThreadArtifactBindings(this.storage, owner.sessionId, owner.threadId)
+					.find(item => extUri.isEqual(item.resource, input.resource));
+				if (binding) selectArtifactBinding(this.storage, binding);
+			}
+		}
 		const hostCommand = besideChat ? this.chatEntryCommand : entry.editorInput?.resource.scheme === libraryAssetScheme ? entry.restoreCommand : undefined;
 		this.storage.store(activeEntryKey, hostCommand ?? entry.restoreCommand, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		this.storage.store(restoreTabKey, hostCommand, StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -941,10 +1011,21 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		if (this.customViews.activeCustomView.get()) return;
 		const destination = entry.agentWindowMode === 'current' ? { ...entry, agentWindowMode: mode } : entry;
 		const selection = this.sessions.codeHost.selection.get();
-		const navigationId = entry.editorInput
-			? JSON.stringify([entry.id, mode, extUri.getComparisonKey(entry.editorInput.resource), hostCommand]) : entry.id;
+		const navigationId = input
+			? JSON.stringify([entry.id, mode, extUri.getComparisonKey(input.resource), hostCommand, referenceKey(owner)]) : entry.id;
 		this.sessions.recordEntryNavigation(navigationId, async () => {
-			if (destination.content !== 'editor' && !destination.chatSource && selection) this.sessions.activateSelection(selection, { source: 'history' });
+			if (owner && referenceKey(owner) !== referenceKey(this.selectedArtifactOwner.get())) {
+				if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
+					await this.sessions.restoreChatSelection(owner.kind === 'session'
+						? { kind: 'thread', sessionId: owner.sessionId, threadId: owner.threadId }
+						: { kind: 'draft', id: owner.untitledSessionId });
+				} else if (selection) {
+					this.sessions.activateSelection(selection, { source: 'history' });
+				}
+				if (referenceKey(owner) !== referenceKey(this.selectedArtifactOwner.get())) return;
+			} else if (destination.content !== 'editor' && !destination.chatSource && selection) {
+				this.sessions.activateSelection(selection, { source: 'history' });
+			}
 			await this.applyEntry(destination, initialize, {
 				besideChat,
 				focus: destination.content === 'documents' ? 'conversation' : undefined,
@@ -975,12 +1056,16 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		if (!entry) return parts.replaceEditorResource(source, input, replacement);
 		const replacementKey = extUri.getComparisonKey(replacement.resource);
 		const previous = this.editorEntries.get(replacementKey);
+		const tabs = this.artifactTabs?.resources;
+		const addTab = tabs && tabs.has(inputKey) && !tabs.has(replacementKey);
+		if (addTab) tabs.add(replacementKey);
 		// The editor group publishes activation before the old tab closes.
 		parts.mainPart.retainPage(replacement);
 		this.editorEntries.set(replacementKey, { ...entry, editorInput: replacement });
 		try {
 			await parts.replaceEditorResource(source, input, replacement);
 		} catch (error) {
+			if (addTab) tabs.delete(replacementKey);
 			if (previous) this.editorEntries.set(replacementKey, previous);
 			else this.editorEntries.delete(replacementKey);
 			throw error;
@@ -1003,8 +1088,21 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		});
 	}
 
+	private async openDocumentConversation(open: NonNullable<IAgentWindowEntry['openDocumentConversation']>, resource: URI): Promise<void> {
+		const controller = new AbortController();
+		using cancel = this._register(toDisposable(() => controller.abort()));
+		try { await open(resource, controller.signal); }
+		finally { this._store.delete(cancel); }
+	}
+
 	public setConversationVisible(visible: boolean, options?: { readonly preserveFocus?: boolean; }): Promise<void> {
 		const entry = this.activeEntry.get();
+		const input = entry?.editorInput;
+		if (visible && entry?.editorTool === 'artifacts' && input && entry.sessionsVisibility === 'optional' && entry.openDocumentConversation) {
+			return this.applyEntry(entry, undefined, { ...options, revealArtifactChat: true }, () =>
+				this.activeEntry.get() === entry && !this.customViews.activeCustomView.get()
+				&& extUri.isEqual(this.editors.activeEditor?.resource, input.resource));
+		}
 		return this.runOperation(async () => {
 			if (entry !== this.activeEntry.get()) return;
 			if (!entry?.sessionsVisibility && !this.isDocumentContent && !this.chatConversation.get() && !this.hasConversationEditors) {
@@ -1012,11 +1110,8 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			}
 			const currentDocument = () => entry?.content === 'editor' ? this.editors.activeEditor : this.activeSidebarFileEditor;
 			const file = visible && !this.layout.isPartAvailable('sessions') ? currentDocument() : undefined;
-			if (file && entry?.openDocumentConversation) {
-				const controller = new AbortController();
-				using cancel = this._register(toDisposable(() => controller.abort()));
-				try { await entry.openDocumentConversation(file.resource, controller.signal); }
-				finally { this._store.delete(cancel); }
+			if (file && entry?.openDocumentConversation && entry.sessionsVisibility !== 'visible') {
+				await this.openDocumentConversation(entry.openDocumentConversation, file.resource);
 				if (this.isDisposed || this.customViews.activeCustomView.get() || currentDocument() !== file) return;
 				if (entry.content === 'editor') {
 					this.activeEntry.set({ ...entry, sessionsVisibility: 'visible', openDocumentConversation: undefined }, undefined);
@@ -1035,58 +1130,92 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	}
 
 	private hasArtifactTabs(parts: EditorParts): boolean {
-		return parts.mainWindowGroups.some(group => group.inputs.some(input => isArtifactEditorInput(input)
-			|| this.editorEntries.get(extUri.getComparisonKey(input.resource))?.editorTool === 'artifacts'));
+		return parts.mainWindowGroups.some(group => group.inputs.some(input => this.artifactTabs?.resources.has(extUri.getComparisonKey(input.resource))));
 	}
 
 	private saveArtifactEditors(parts: EditorParts): void {
-		if (!this.artifactsRestored || this.isDisposed || this.lifecycle.willShutdown) return;
-		const owner = parts.mainWindowGroups.find(group => group.inputs.some(isArtifactEditorInput));
+		const tabs = this.artifactTabs;
+		if (!tabs || this.isDisposed || this.lifecycle.willShutdown || this.isChangingContent) return;
+		const owner = parts.mainWindowGroups.find(group => group.inputs.some(input => tabs.resources.has(extUri.getComparisonKey(input.resource))));
 		if (!owner) {
-			this.storage.remove(artifactEditorsKey, StorageScope.WORKSPACE);
+			this.workingSets.saveArtifactWorkingSet(tabs.owner, undefined);
 			return;
 		}
 		const state = parts.mainPart.saveWorkingSet('artifacts', parts.mainWindowGroups.filter(group => group !== owner).map(group => group.id));
 		const groups = state.groups.map(group => {
-			const editors = group.editors.filter(tab => {
-				const input = EditorInputSerializers.deserialize(tab.input);
-				return isArtifactEditorInput(input) && !isUntitledArtifact(this.storage, input.resource);
+			const inputs = owner.inputs;
+			const editors = group.editors.filter((_, index) => {
+				const input = inputs[index];
+				return input && isArtifactEditorInput(input) && tabs.resources.has(extUri.getComparisonKey(input.resource));
 			});
 			return { ...group, editors, activeEditorIndex: editors.length ? Math.max(0, editors.indexOf(group.editors[group.activeEditorIndex])) : -1 };
 		});
-		this.storage.store(artifactEditorsKey, groups.some(group => group.editors.length) ? JSON.stringify({ ...state, groups }) : undefined, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.workingSets.saveArtifactWorkingSet(tabs.owner, groups.some(group => group.editors.length) ? { ...state, groups } : undefined);
 	}
 
-	/** Defer opening retained artifacts until Chat first needs them. Only the selected tab prepares a conversation. */
-	private async restoreArtifactEditors(parts: EditorParts, selected: IAgentWindowEntry): Promise<void> {
-		const saved = this.storage.get(artifactEditorsKey, StorageScope.WORKSPACE);
-		if (!saved) return;
-		let state: EditorWorkingSet;
-		try {
-			state = parseEditorWorkingSet(JSON.parse(saved), parts.mainPart.activeGroup.id);
-		} catch {
-			this.storage.remove(artifactEditorsKey, StorageScope.WORKSPACE);
-			return;
-		}
-		if (state.groups.length !== 1) return;
-		const group = parts.mainPart.activeGroup;
-		for (const tab of state.groups[0]!.editors) {
-			if (this.isDisposed) return;
+	private async selectedArtifactEntry(owner: string | undefined): Promise<IAgentWindowEntry | undefined> {
+		const state = this.workingSets.getArtifactWorkingSet(owner);
+		const group = state?.groups[state.activeGroupIndex];
+		if (!group) return undefined;
+		const selected = group.editors[group.activeEditorIndex];
+		for (const tab of [selected, ...group.editors.filter(tab => tab !== selected)]) {
 			try {
 				const input = EditorInputSerializers.deserialize(tab.input);
-				const entry = selected.editorInput && extUri.isEqual(input.resource, selected.editorInput.resource)
-					? selected : await restoreArtifactEntry(this.instantiation, input);
+				const entry = this.editorEntries.get(extUri.getComparisonKey(input.resource)) ?? await restoreArtifactEntry(this.instantiation, input);
+				if (entry?.editorInput) return entry;
+			} catch {
+				// Removed files must not prevent a conversation or its other tabs from opening.
+			}
+		}
+		return undefined;
+	}
+
+	private async restoreArtifactEditors(parts: EditorParts, selected: IAgentWindowEntry, owner: string | undefined): Promise<void> {
+		const input = selected.editorInput!;
+		const key = extUri.getComparisonKey(input.resource);
+		if (this.artifactTabs && this.artifactTabs.owner === owner) {
+			this.artifactTabs.resources.add(key);
+			parts.mainPart.setArtifactTabs(this.artifactTabs.resources);
+			return;
+		}
+		const resources = new Set<string>();
+		const group = parts.mainPart.activeGroup;
+		const saved = this.workingSets.getArtifactWorkingSet(owner);
+		const editors = saved?.groups[saved.activeGroupIndex]?.editors ?? [];
+		for (const tab of editors) {
+			if (this.isDisposed) return;
+			try {
+				const restored = EditorInputSerializers.deserialize(tab.input);
+				const id = extUri.getComparisonKey(restored.resource);
+				const live = this.editorEntries.get(id);
+				const entry = id === key ? selected : live ?? await restoreArtifactEntry(this.instantiation, restored);
 				if (!entry?.editorInput || this.isDisposed) continue;
-				const options = { pinned: true, inactive: true, preserveFocus: true, restoring: true, ignoreError: true };
-				await group.openEditor(entry.editorInput, options);
-				group.restoreEditorViewState(entry.editorInput, tab.viewState);
-				if (tab.sticky) group.stickEditor(entry.editorInput);
-				this.editorEntries.set(extUri.getComparisonKey(input.resource), entry);
+				const editor = entry.editorInput;
+				if (id !== key && !live) {
+					const options = { pinned: true, inactive: true, preserveFocus: true, restoring: true, ignoreError: true };
+					await group.openEditor(editor, options);
+				}
+				group.restoreEditorViewState(editor, tab.viewState);
+				if (tab.sticky) group.stickEditor(editor);
+				else if (group.isSticky(editor)) group.unstickEditor(editor);
+				this.editorEntries.set(id, entry);
+				resources.add(id);
 			} catch (error) {
-				// An unavailable document must not prevent opening its neighbors.
 				if (!this.isDisposed) this.notifications.error(String(error));
 			}
 		}
+		resources.add(key);
+		// A shared resource may have a different tab position in each working set.
+		let index = 0;
+		for (const id of resources) {
+			const inputs = group.inputs;
+			const position = inputs.findIndex(item => extUri.getComparisonKey(item.resource) === id);
+			if (position < 0) continue;
+			if (position < index) await group.moveEditorTo(inputs[position], group, index);
+			else index = position + 1;
+		}
+		this.artifactTabs = { owner, resources };
+		parts.mainPart.setArtifactTabs(resources);
 	}
 
 	private saveVisibility(): void {
@@ -1180,23 +1309,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const restoreBeside = this.storage.get(restoreTabKey, StorageScope.WORKSPACE) === command;
 		await this.commands.executeCommand(command, 'restore');
 		const host = this.activeEntry.get();
-		const besideChat = isChatConversationEntry(host);
-		if (!restoreBeside || this.isDisposed) return;
-		const savedTabs = this.storage.get(artifactEditorsKey, StorageScope.WORKSPACE);
-		if (!savedTabs) return;
-		try {
-			const state = parseEditorWorkingSet(JSON.parse(savedTabs), (this.editor as EditorParts).mainPart.activeGroup.id);
-			const group = state.groups[state.activeGroupIndex];
-			const selected = group?.editors[group.activeEditorIndex];
-			if (!selected) return;
-			const input = EditorInputSerializers.deserialize(selected.input);
-			if (!besideChat && input.resource.scheme !== libraryAssetScheme) return;
-			const entry = await restoreArtifactEntry(this.instantiation, input);
-			if (entry && !this.isDisposed && this.activeEntry.get() === host) {
-				await this.applyEntry(entry, undefined, { source: 'restore', besideChat });
-			}
-		} catch {
-			// A removed selection leaves Chat open. Other tabs can still be restored.
+		if (!restoreBeside || this.isDisposed || host?.editorTool === 'artifacts' || isChatConversationEntry(host)) return;
+		const entry = await this.selectedArtifactEntry(undefined);
+		if (entry?.editorInput?.resource.scheme === libraryAssetScheme && !this.isDisposed && this.activeEntry.get() === host) {
+			await this.applyEntry(entry, undefined, { source: 'restore' });
 		}
 	}
 }

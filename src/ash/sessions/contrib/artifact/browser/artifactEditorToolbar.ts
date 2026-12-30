@@ -47,7 +47,7 @@ CommandsRegistry.register(startChat, accessor => {
 	if (accessor.get(IContextKeyService).contextMatchesRules(canStartChat)) return accessor.get(IAgentWindowService).setConversationVisible(true);
 });
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-	command: { id: startChat, title: localize2('sessions.artifacts.startChat', 'Chat'), icon: Lxicon.chat },
+	command: { id: startChat, title: localize2('sessions.artifacts.startChat', 'Show chat'), icon: Lxicon.chat },
 	group: 'navigation', order: 110, when: canStartChat,
 });
 const sharing = new RawContextKey<boolean>('sessions.artifacts.sharing', false);

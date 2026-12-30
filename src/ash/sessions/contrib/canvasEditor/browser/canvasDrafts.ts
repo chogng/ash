@@ -107,7 +107,7 @@ for (const kind of canvasKinds) {
 				},
 			});
 		},
-		open: (commands, resource) => commands.executeCommand(openArtifactCommands.canvas, basename(resource)),
+		open: (commands, resource, _title, source) => commands.executeCommand(openArtifactCommands.canvas, basename(resource), source),
 		async share(accessor, resource, _title, isCurrent) {
 			const commands = accessor.get(ICommandService);
 			using reference = await accessor.get(ICanvasWorkingCopyService).acquire(resource);

@@ -1,3 +1,4 @@
+import { browserEnvironment } from '../../../editor/test/browser/testEditorDom.js';
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { testSessionPanes } from './testSessionPanes.js';
 import { SessionModel, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
@@ -42,6 +43,7 @@ import { registerNewChatActions } from '../../../workbench/contrib/chat/browser/
 import { registerChatActions } from '../../../workbench/contrib/chat/browser/actions/chatActions.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
+import { IChatWindowService } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { chatCreationKinds, type ISession } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -186,8 +188,14 @@ test('Sessions owns its New Session command and routes explicit provider choices
 	onDidChange.dispose();
 });
 
+function registerMainWindow(services: InstantiationService, focus?: () => void): void {
+	services.registerInstance(ILayoutService, { activeContainer: browserEnvironment.window.document.body, focus } as unknown as ILayoutService);
+	services.registerInstance(IChatWindowService, { getWindow: () => undefined } as unknown as IChatWindowService);
+}
+
 test('navigation New uses the active entry owner before the default Chat entry', async () => {
 	using services = new InstantiationService();
+	registerMainWindow(services);
 	const calls: string[] = [];
 	let entryCommand: string | undefined = 'test.entry.newChat';
 	services.registerInstance(IContextKeyService, { getValue: () => 'chat' } as unknown as IContextKeyService);
@@ -211,6 +219,8 @@ test('same-kind artifacts are selected independently by session, thread and reso
 	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IEditorService, { activeEditor: { resource: first } } as IEditorService);
+	let activeArtifactOwner: typeof owner | undefined;
+	services.registerInstance(IAgentWindowService, { get activeArtifactOwner() { return activeArtifactOwner; } } as IAgentWindowService);
 	services.registerInstance(ISessionsService, { ...testSessionPanes({}), chatSelection: constObservable({ kind: 'thread', ...owner }) } as unknown as ISessionsService);
 	services.registerInstance(IArtifactDraftService, { create: async () => ({}), resource: () => second } as unknown as IArtifactDraftService);
 	using chat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
@@ -224,8 +234,13 @@ test('same-kind artifacts are selected independently by session, thread and reso
 	assert.deepEqual(active().resource, first);
 	const firstId = active().bindingId;
 	assert.ok(firstId);
+	// The previously selected chat is still present while Library owns the tab strip.
 	await services.invokeFunction(addArtifactToChat, 'sheet');
 	assert.deepEqual(opened, [second.toString()]);
+	assert.deepEqual(readArtifactSessionBindings(storage).map(item => item.resource), [first]);
+	activeArtifactOwner = owner;
+	await services.invokeFunction(addArtifactToChat, 'sheet');
+	assert.deepEqual(opened, [second.toString(), second.toString()]);
 	assert.deepEqual(active().resource, second);
 	const secondId = active().bindingId;
 	assert.notEqual(firstId, secondId);
@@ -336,7 +351,7 @@ test('Code navigation New creates a Session and opens its workspace without the 
 	} as unknown as ISessionsService);
 	using providers = new SessionsProvidersService();
 	services.registerInstance(ISessionsProvidersService, providers);
-	services.registerInstance(ILayoutService, { focus: () => calls.push('focus') } as unknown as ILayoutService);
+	registerMainWindow(services, () => calls.push('focus'));
 	using code = CommandsRegistry.register('sessions.open.code', () => { calls.push('code'); });
 	using commands = new CommandService(services);
 	services.registerInstance(ICommandService, commands);
@@ -381,7 +396,7 @@ test('shared Chat commands coexist with Sessions actions and delegate to the win
 	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IAgentWindowService, { newSessionCommand: undefined } as unknown as IAgentWindowService);
-	services.registerInstance(ILayoutService, { focus: () => focus.push('composer') } as unknown as ILayoutService);
+	registerMainWindow(services, () => focus.push('composer'));
 	using code = CommandsRegistry.register('sessions.open.code', () => { focus.push('code'); });
 	using commands = new CommandService(services);
 	services.registerInstance(ICommandService, commands);

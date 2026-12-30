@@ -8,7 +8,7 @@ Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/a
 
 The seven creation shortcuts select a type in a new chat. Removing the type keeps the message and attachments. Questions and clarifications leave the document uncreated. The model submits a title and initial content with `create_artifact`. An explicitly requested blank document can have empty content. Saving binds the artifact to the conversation. The active conversation opens its editor, while background conversations retain an artifact card. Generated DOCX cards return to the source chat, which can open the file in Ash Docs.
 
-A managed artifact can also exist before a conversation. Opening an unbound document shows the editor alone. **Chat** creates or resumes a draft for that document. The first accepted turn binds the document to its thread. Failed submissions leave it unbound. Reopening a bound artifact restores the associated conversation.
+Library opens an artifact in the standalone editor, even when the artifact has a bound thread. **Show chat** restores the bound conversation or starts a draft for the document. The first accepted turn binds a managed document to its thread. Failed submissions leave it unbound.
 
 The Library hides the editor tab strip and supports filtering by artifact type. Its catalog comes from generated files, document editors, canvas documents, workbooks and data dashboards without persisting a second index.
 
@@ -36,7 +36,7 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 作品按资源 URI 打开。Docs、Sheets 和 Data 分别注册 EditorPane，共用作品编辑器工具栏和版本对比弹窗。需要平移、缩放和对象定位的编辑器使用 `canvasEditor`。
 
-作品目录和 Projects 共用产品页面组。七类作品使用 [`EditorParts`](../../browser/parts/editorParts.ts) 中独立的 Artifacts 编辑组。每份作品按资源 URI 打开一个标签，重复打开会选中已有标签。从第一份作品开始，编辑组就和 Code 一样将标准标签栏挂到窗口顶栏。已绑定聊天的作品通过标签栏加号在同一线程中新建作品，允许重复选择同一类型。每个线程保留全部作品的资源 URI，单独记录当前作品。同一线程内切换标签只更新编辑目标，跨线程切换时恢复对应聊天。
+The [editor working sets](../../EDITOR_WORKING_SETS.md) keep standalone tabs separate from each conversation. Opening a resource twice selects its existing tab within that working set. **Add Tab** creates a new resource, including when the same type is already open. Standalone documents appear in Library on first save and inherit no conversation. A thread keeps its own active editing target.
 
 | Artifact                   | Editor pane                                             | Body                                                                                                                                                                                                                     |
 | -------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -56,7 +56,7 @@ The contribution registers a properties pane or a shared preset. Its metadata sp
 
 `EditorPart` 管布局和切换，编辑器及其模型管内容、交互、保存和导出。`CanvasEditorView` 是画布类作品的正文组件。会话 Canvases 是另一条打开路径，由 [`CanvasEditor`](../../../workbench/contrib/canvases/electron-browser/canvasEditor.ts) 通过 Electron `WebContentsView` 呈现交互网页。
 
-[Artifact Chat](browser/artifactSessionEntry.ts) restores a bound session before showing its composer. Opening an unbound managed document from the Library leaves Chat hidden. An explicit Chat or Ask Ash action selects or creates the draft for that document. [Appending a selection](browser/artifactConversationActions.ts) checks that the source and the conversation still match after the pane opens. Switching tabs alone does not retarget a draft.
+[Artifact Chat](browser/artifactSessionEntry.ts) resolves a document binding when the user selects Show chat or Ask Ash. [Appending a selection](browser/artifactConversationActions.ts) checks that the source and the conversation still match after the pane opens. Switching tabs alone does not retarget a draft.
 
 A bound turn gets the read tool and one editing tool for its session and thread. Docs edits text fragments, Sheets edits cell ranges and lines, Data edits queries and dashboard controls, and canvas tools address objects by ID. Each model checks the revision and validates the batch before saving through its working copy.
 

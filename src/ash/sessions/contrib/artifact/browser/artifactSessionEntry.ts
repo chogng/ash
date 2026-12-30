@@ -3,13 +3,13 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { extUri } from '../../../../base/common/resources.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import type { URI } from '../../../../base/common/uri.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { getActiveArtifactBinding, readArtifactSessionBindings, selectArtifactBinding, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
-import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
+import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
@@ -29,7 +29,7 @@ export interface ArtifactChatTarget {
 }
 
 /** An explicit Chat action follows the document. Ordinary tab changes keep the window's current chat. */
-export async function selectArtifactChat(accessor: ServicesAccessor, target: ArtifactChatTarget): Promise<() => boolean> {
+export async function selectArtifactChat(accessor: ServicesAccessor, target: ArtifactChatTarget | { readonly resource: URI; }, signal?: AbortSignal): Promise<() => boolean> {
 	const view = accessor.get(ISessionsService);
 	const storage = accessor.get(IStorageService);
 	const entry = boundArtifactSessionEntry(accessor, target.resource);
@@ -41,8 +41,16 @@ export async function selectArtifactChat(accessor: ServicesAccessor, target: Art
 			return !!active && extUri.isEqual(active.resource, target.resource);
 		};
 	}
-	const management = accessor.get(ISessionsManagementService);
 	const compact = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);
+	if (!('documentId' in target)) {
+		// Ordinary files use the Chat source's document association.
+		if (compact && signal) {
+			const chat = await accessor.get(ICommandService).executeCommand<IAgentWindowEntry>(SHOW_ASH_CHAT_COMMAND, CHAT_WORKSPACE_ENTRY_REQUEST);
+			await chat.openDocumentConversation?.(target.resource, signal);
+		}
+		return () => !signal?.aborted;
+	}
+	const management = accessor.get(ISessionsManagementService);
 	const selection = () => compact ? view.compactPane.selection.get() : view.codeHost.selection.get();
 	const owner = management.untitledSessions.find(draft => draft.creationKind === target.kind && draft.creationDocumentId === target.documentId);
 	let id = owner?.untitledSessionId;
@@ -84,21 +92,22 @@ export function draftArtifactSessionEntry(accessor: ServicesAccessor): Partial<I
 }
 
 /** Opening a standalone artifact does not select a draft until Chat is explicitly requested. */
-export function artifactChatEntry(accessor: ServicesAccessor, target: ArtifactChatTarget): Partial<IAgentWindowEntry> {
-	const bound = boundArtifactSessionEntry(accessor, target.resource);
-	if (bound.prepareSession) return bound;
+export function artifactChatEntry(accessor: ServicesAccessor, target: ArtifactChatTarget | { readonly resource: URI; }, fromChat = false): Partial<IAgentWindowEntry> {
 	const services = accessor.get(IInstantiationService);
+	const bound = fromChat ? boundArtifactSessionEntry(accessor, target.resource) : undefined;
+	const chat = fromChat && !bound?.prepareSession ? draftArtifactSessionEntry(accessor) : bound;
 	return {
-		sessionsVisibility: 'optional',
+		...chat,
+		sessionsVisibility: chat?.prepareSession ? 'visible' : 'optional',
 		openDocumentConversation: async (resource, signal) => {
 			if (signal.aborted || !extUri.isEqual(resource, target.resource)) throw new CancellationError();
-			const selected = await services.invokeFunction(selectArtifactChat, target);
+			const selected = await services.invokeFunction(selectArtifactChat, target, signal);
 			if (signal.aborted || !selected()) throw new CancellationError();
 		},
 	};
 }
 
-/** Reopening an editor must resolve its association before the conversation pane mounts. */
+/** Resolve the current binding only when the user requests its conversation. */
 export function boundArtifactSessionEntry(accessor: ServicesAccessor, resource: URI): Partial<IAgentWindowEntry> {
 	const storage = accessor.get(IStorageService);
 	const binding = readArtifactSessionBindings(storage).find(binding => extUri.isEqual(binding.resource, resource));

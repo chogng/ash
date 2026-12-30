@@ -26,7 +26,9 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
+import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
+import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { parseEditorWorkingSet, type EditorWorkingSet, type EditorWorkingSetEntry } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { type SessionsViewSelection, type SessionsViewReference, referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { SessionsConfiguration, type SessionsLayoutScope } from '../../../../workbench/services/sessions/common/configuration.js';
@@ -36,10 +38,11 @@ import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { ChatConversationPageContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { projectContextId, projectThreadsId } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { AGENT_WINDOW_ENTRY_VISIBILITY_KEY, IAgentWindowService, type IPageWorkingSet } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, isProjectWorkingSet, projectWorkingSetKey, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY, artifactWorkingSetKey, isArtifactWorkingSet, conversationWorkingSetKey, isConversationWorkingSet, isProjectWorkingSet, projectWorkingSetKey, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { hasSessionWorkspaceProjection } from '../../../../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
 import { DOCS_EDITOR_ID } from '../../docs/common/docs.js';
 
+const legacyArtifactEditorsKey = 'sessions.artifacts.editors';
 const conversationEditorsKey = 'sessions.layout.conversationEditors';
 const emptyWindowKey = 'window:documents';
 const layoutStateKey = 'sessions.singlePane.layoutState';
@@ -54,6 +57,7 @@ export interface ISessionPartVisibility {
 
 class WorkingSetLayout extends Disposable {
 	editorWorkingSet?: EditorWorkingSet;
+	untitledArtifacts?: ReadonlyMap<EditorWorkingSetEntry, URI>;
 	partVisibility?: ISessionPartVisibility;
 	private views?: Map<string, ISettableObservable<string | undefined>>;
 
@@ -205,10 +209,32 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		return this.retainedEditors.has(input);
 	}
 
+	public getArtifactWorkingSet(owner: string | undefined): EditorWorkingSet | undefined {
+		return this.workingSets.get(artifactWorkingSetKey(owner))?.editorWorkingSet;
+	}
+
+	public saveArtifactWorkingSet(owner: string | undefined, state: EditorWorkingSet | undefined): void {
+		const key = artifactWorkingSetKey(owner);
+		if (state) {
+			const layout = this.layoutFor(key);
+			layout.editorWorkingSet = { ...state, id: key };
+			const untitled = new Map<EditorWorkingSetEntry, URI>();
+			for (const group of state.groups) for (const tab of group.editors) {
+				const resource = EditorInputSerializers.deserialize(tab.input).resource;
+				if (isUntitledArtifact(this.storage, resource)) untitled.set(tab, resource);
+			}
+			layout.untitledArtifacts = untitled.size ? untitled : undefined;
+		} else {
+			if (!this.workingSets.has(key)) return;
+			this.workingSets.deleteAndDispose(key);
+		}
+		this.storeLayouts();
+	}
+
 	public hasDraftEditors(draftId: string): boolean {
 		const key = `untitled:${draftId}`;
 		return (this.activeWorkingSet === key && this.editor.documentGroups.some(group => !this.editor.isGroupEmpty(group.id)))
-			|| !!this.workingSets.get(key)?.editorWorkingSet?.groups.some(group => group.editors.length > 0);
+			|| !!this.getArtifactWorkingSet(key) || !!this.workingSets.get(key)?.editorWorkingSet?.groups.some(group => group.editors.length > 0);
 	}
 
 	private loadState(): void {
@@ -225,7 +251,11 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				// The editor owns validation and deserialization of its persisted working sets.
 				if (entry.editorWorkingSet) {
 					const saved = entry.editorWorkingSet as unknown as EditorWorkingSet;
-					this.layoutFor(entry.sessionResource).editorWorkingSet = isConversationWorkingSet(entry.sessionResource) ? saved : removeLegacyPageEditors(saved);
+					if (isArtifactWorkingSet(entry.sessionResource)) {
+						this.loadArtifactWorkingSet(entry.sessionResource, saved);
+					} else {
+						this.layoutFor(entry.sessionResource).editorWorkingSet = isConversationWorkingSet(entry.sessionResource) ? saved : removeLegacyPageEditors(saved);
+					}
 				}
 
 				if (entry.partVisibility !== undefined) {
@@ -260,6 +290,24 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			for (const [key, saved] of migrated) this.layoutFor(key).editorWorkingSet = saved;
 		}
 		this.migrateProjectLayouts();
+		const artifacts = this.storage.get(legacyArtifactEditorsKey, StorageScope.WORKSPACE);
+		if (artifacts !== undefined) {
+			// The old window-wide strip has no conversation owner.
+			if (!this.getArtifactWorkingSet(undefined)) {
+				this.loadArtifactWorkingSet(artifactWorkingSetKey(), artifacts);
+				this.storeLayouts();
+			}
+			this.storage.remove(legacyArtifactEditorsKey, StorageScope.WORKSPACE);
+		}
+	}
+
+	private loadArtifactWorkingSet(key: string, raw: EditorWorkingSet | string): void {
+		try {
+			const state = parseEditorWorkingSet(typeof raw === 'string' ? JSON.parse(raw) : raw, Math.max(0, ...this.editor.groups.map(group => group.id)));
+			if (state.groups.length === 1) this.layoutFor(key).editorWorkingSet = { ...state, id: key };
+		} catch {
+			// A damaged tab strip must not block unrelated layouts at startup.
+		}
 	}
 
 	/** Import the former page, composite and Threads preferences before the window reads entry visibility. */
@@ -318,6 +366,10 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			if (partId === 'auxiliarybar' && this.capturePageVisibility()) this.storeLayouts();
 		}));
 		this._register(this.storage.onWillSaveState(() => this.saveState()));
+		this._register(onDidResolveUntitledArtifact(event => {
+			// Autosave can finish after another working set has taken the foreground.
+			if (event.storage === this.storage && event.saved) this.storeLayouts();
+		}));
 		this._register(this.lifecycle.onWillShutdown(event => event.join(this.whenSettled().then(() => this.saveState()), 'session editor layout')));
 		// The service scope outlives editor Parts; stop capturing state before those Parts are released.
 		this._register(this.lifecycle.onDidShutdown(() => this.dispose()));
@@ -333,6 +385,9 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			const from = `untitled:${draft}`;
 			const to = codeWorkingSetKey({ kind: 'session', sessionId: session.sessionId, threadId: chat.threadId }, this.layoutScope);
 			this.transferWorkingSet(from, to);
+			const thread = referenceKey({ kind: 'session', sessionId: session.sessionId, threadId: chat.threadId })!;
+			this.transferWorkingSet(artifactWorkingSetKey(from), artifactWorkingSetKey(thread));
+			host.onArtifactOwnerChanged?.(from, thread);
 			if (this.activeWorkingSet === from) {
 				this.activeWorkingSet = to;
 				if (this.activeVisibilityKey === from) this.activeVisibilityKey = to;
@@ -620,9 +675,22 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 
 	private storeLayouts(): void {
 		const entries = [];
-		for (const [sessionResource, { editorWorkingSet, partVisibility, viewState: views }] of this.workingSets) {
+		for (const [sessionResource, { editorWorkingSet, untitledArtifacts, partVisibility, viewState: views }] of this.workingSets) {
 			if (sessionResource === emptyWindowKey || (!editorWorkingSet && !partVisibility && !views)) continue;
-			entries.push({ sessionResource, editorWorkingSet, partVisibility, views });
+			if (editorWorkingSet && untitledArtifacts) {
+				// Pristine tabs participate in live switches but have no file to restore after a restart.
+				const groups = editorWorkingSet.groups.map(group => {
+					const editors = group.editors.filter(tab => {
+						const resource = untitledArtifacts.get(tab);
+						return !resource || !isUntitledArtifact(this.storage, resource);
+					});
+					const index = editors.indexOf(group.editors[group.activeEditorIndex]);
+					return { ...group, editors, activeEditorIndex: editors.length ? Math.max(0, index) : -1 };
+				});
+				if (groups.some(group => group.editors.length)) entries.push({ sessionResource, editorWorkingSet: { ...editorWorkingSet, groups } });
+			} else {
+				entries.push({ sessionResource, editorWorkingSet, partVisibility, views });
+			}
 		}
 		this.storage.store(layoutStateKey, JSON.stringify(entries), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
@@ -645,7 +713,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		}
 		for (const draft of this.management.untitledSessions) live.add(`untitled:${draft.untitledSessionId}`);
 		// Chat and Project lifetimes are independent of the Code session catalog.
-		this.removeExpiredLayouts(key => !isConversationWorkingSet(key) && !isProjectWorkingSet(key) && key !== emptyWindowKey && !live.has(key));
+		this.removeExpiredLayouts(key => !isConversationWorkingSet(key) && !isArtifactWorkingSet(key) && !isProjectWorkingSet(key) && key !== emptyWindowKey && !live.has(key));
 	}
 
 	private removeExpiredLayouts(expired: (key: string) => boolean): boolean {

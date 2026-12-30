@@ -1,3 +1,4 @@
+import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { createDraftSession, copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { DesktopLayoutController } from '../../browser/desktopLayoutController.js';
 import { DOCS_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
@@ -5,7 +6,7 @@ import type { IPageWorkingSet } from '../../../../../workbench/services/sessions
 import type { DockedView } from '../../../../common/views.js';
 import type { SessionsPartVisibilityChangeEvent } from '../../../../browser/workbench.js';
 import { projectContextId, projectThreadsId } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
-import { LEGACY_CODE_BROWSER_STATE_KEY, projectWorkingSetKey } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY, artifactWorkingSetKey, projectWorkingSetKey } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -171,6 +172,54 @@ suite('DesktopLayoutController', () => {
 		assert.equal(restored.workingSets.getViewState(key, projectThreadsId).get(), 'board');
 		assert.equal(restored.workingSets.getViewState(projectWorkingSetKey('code', 'b'), projectThreadsId).get(), 'board');
 		assert.equal(restored.workingSets.getViewState(projectWorkingSetKey('chat', id), projectThreadsId).get(), undefined);
+	});
+
+	test('a background artifact autosave persists the original working set without changing the foreground selection', async () => {
+		using fixture = await createFixture();
+		const { storage, workingSets } = fixture;
+		const file = URI.parse('file:///draft.docx');
+		registerUntitledArtifact(storage, file, () => true);
+		workingSets.saveArtifactWorkingSet(undefined, workingSet('draft', 'draft.docx'));
+		const thread = 'session:["a","a-thread"]';
+		workingSets.saveArtifactWorkingSet(thread, workingSet('thread', 'thread.docx'));
+		const snapshot = () => JSON.parse(storage.get('sessions.singlePane.layoutState', StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet?: EditorWorkingSet; }[];
+		const saved = (owner?: string) => snapshot().find(entry => entry.sessionResource === artifactWorkingSetKey(owner))?.editorWorkingSet;
+		assert.ok(workingSets.getArtifactWorkingSet(undefined));
+		assert.equal(saved(), undefined);
+		const foreground = saved(thread);
+		resolveUntitledArtifact(storage, file, true);
+		assert.deepEqual(saved(), workingSets.getArtifactWorkingSet(undefined));
+		assert.deepEqual(saved(thread), foreground);
+	});
+
+	test('artifact working sets migrate once and stay separate across draft promotion and reload', async () => {
+		using fixture = new LayoutFixture();
+		const { storage, workingSets } = fixture;
+		const legacy = workingSet('artifacts', 'local.docx');
+		storage.store('sessions.artifacts.editors', JSON.stringify(legacy), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		await initializeFixture(fixture);
+		assert.equal(storage.get('sessions.artifacts.editors', StorageScope.WORKSPACE), undefined);
+		assert.deepEqual(workingSets.getArtifactWorkingSet(undefined)?.groups, legacy.groups);
+		const draft = fixture.sessions.openNewSession('Draft');
+		const key = 'untitled:' + draft.untitledSessionId;
+		const peer = 'session:["b","other-thread"]';
+		const promoted = 'session:["b","b-thread"]';
+		workingSets.saveArtifactWorkingSet(key, workingSet('draft', 'draft.docx'));
+		workingSets.saveArtifactWorkingSet(peer, workingSet('peer', 'other.docx'));
+		assert.equal(workingSets.hasDraftEditors(draft.untitledSessionId), true);
+		fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
+		await workingSets.whenSettled();
+		assert.equal(workingSets.getArtifactWorkingSet(key), undefined);
+		assert.equal(workingSets.getArtifactWorkingSet(promoted)?.id, artifactWorkingSetKey(promoted));
+		await storage.flush();
+		using restored = new LayoutFixture(JSON.parse(storage.get('sessions.singlePane.layoutState', StorageScope.WORKSPACE)!));
+		await initializeFixture(restored);
+		for (const owner of [undefined, peer, promoted]) {
+			assert.deepEqual(restored.workingSets.getArtifactWorkingSet(owner), workingSets.getArtifactWorkingSet(owner));
+		}
+		restored.workingSets.saveArtifactWorkingSet(peer, undefined);
+		assert.equal(restored.workingSets.getArtifactWorkingSet(peer), undefined);
+		assert.ok(restored.workingSets.getArtifactWorkingSet(promoted));
 	});
 
 	test('Chat groups wait for a pending Code restore and restore once per owner', async () => {

@@ -328,10 +328,11 @@ registerWorkbenchServiceContribution({
 		bindChatSheet = async bound => {
 			const { saveArtifactSessionBinding, removeArtifactSessionBindings } = await import('../../../src/ash/workbench/contrib/sessions/common/artifactSessionBinding.js');
 			const storage = context.container.get(IStorageService);
-			if (!bound) return removeArtifactSessionBindings(storage, 'layout');
+			const target = multiHost ? sessionIdentity('Host A', 'same', 'local-agent-host') : undefined;
+			if (!bound) return removeArtifactSessionBindings(storage, target ?? 'layout');
 			const drafts = context.container.get(IArtifactDraftService);
 			const draft = [...drafts.forKind('sheet').drafts.get().values()].find(value => value.kind === 'sheet')!;
-			await saveArtifactSessionBinding(storage, { sessionId: 'layout', threadId: 'thread', resource: drafts.resource(draft), kind: 'sheet' });
+			await saveArtifactSessionBinding(storage, { sessionId: target ?? 'layout', threadId: target ?? 'thread', resource: drafts.resource(draft), kind: 'sheet' });
 		};
 		setArtifactSheetCell = (row, column, value) => {
 			const drafts = context.container.get(IArtifactDraftService).forKind('sheet').drafts.get();

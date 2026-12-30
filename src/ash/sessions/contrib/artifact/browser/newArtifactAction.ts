@@ -1,3 +1,4 @@
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { discardUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -34,7 +35,7 @@ export async function runChatArtifactAction(accessor: ServicesAccessor, action: 
 	if (!binding?.creation) throw artifactUnavailable();
 	const provider = artifactDraftProvider(binding.kind);
 	const { resource, creation } = binding;
-	if (action === 'open') return provider.open(accessor.get(ICommandService), resource, creation.title);
+	if (action === 'open') return provider.open(accessor.get(ICommandService), resource, creation.title, 'chat');
 	return provider.share(accessor, resource, creation.title, () => {
 		const current = lookup();
 		return current?.bindingId === binding.bindingId && current.kind === binding.kind && extUri.isEqual(current.resource, resource);
@@ -69,26 +70,31 @@ export async function createChatArtifact(accessor: ServicesAccessor, request: Cr
 	const chatContext = CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND) ? ASH_CHAT_SELECTED_CONTEXT : CHAT_SELECTED_CONTEXT;
 	if (!signal.aborted && active?.sessionId === sessionId && active.threadId === threadId && contexts.getValue(chatContext) === true) {
 		// A failed reveal cannot invalidate a persisted artifact or cause a duplicate on retry.
-		await provider.open(commands, draft.resource, title).catch(onUnexpectedError);
+		await provider.open(commands, draft.resource, title, 'chat').catch(onUnexpectedError);
 	}
 	return binding;
 }
 
 /** The tab menu adds a distinct resource even when the same type is already open. */
 export async function addArtifactToChat(accessor: ServicesAccessor, kind: ChatCreationKind): Promise<void> {
-	const resource = accessor.get(IEditorService).activeEditor?.resource;
-	const active = selectedArtifactChat(accessor.get(ISessionsService));
-	if (!resource || !active) return createArtifactSession(accessor, kind);
-	const binding = getActiveArtifactBinding(accessor.get(IStorageService), active.sessionId, active.threadId);
-	if (!binding || !extUri.isEqual(binding.resource, resource)) return createArtifactSession(accessor, kind);
+	const editors = accessor.get(IEditorService);
+	const editor = editors.activeEditor;
+	if (!editor) return;
+	const window = accessor.get(IAgentWindowService);
+	const active = window.activeArtifactOwner;
 	const commands = accessor.get(ICommandService);
 	const storage = accessor.get(IStorageService);
 	const title = localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(kind));
 	const provider = artifactDraftProvider(kind);
 	const draft = await provider.create(accessor, { type: 'blank' });
 	try {
-		await saveArtifactSessionBinding(storage, { resource: draft.resource, kind, sessionId: active.sessionId, threadId: active.threadId, owner: 'chat' });
-		await provider.open(commands, draft.resource, title);
+		const current = () => editors.activeEditor === editor && window.activeArtifactOwner === active;
+		if (current() && active && 'sessionId' in active) {
+			await saveArtifactSessionBinding(storage, { resource: draft.resource, kind, sessionId: active.sessionId, threadId: active.threadId, owner: 'chat' });
+		}
+		if (!current() || await provider.open(commands, draft.resource, title, active ? 'chat' : undefined) === false) {
+			discardUntitledArtifact(storage, draft.resource);
+		}
 	} catch (error) {
 		discardUntitledArtifact(storage, draft.resource);
 		throw error;

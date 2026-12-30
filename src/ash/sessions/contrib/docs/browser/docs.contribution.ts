@@ -1,4 +1,5 @@
 import './docsDrafts.js';
+import { isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { DocsPropertiesViewPane } from './docsPropertiesView.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -123,15 +124,21 @@ registerAction2(class ConnectLocalDocx extends Action2 {
 			});
 			await saveArtifactSessionBinding(storage, { resource, kind: 'docs', sessionId: session.sessionId, threadId });
 		}
-		if (context.contextMatchesRules(chatWorkspace)) await open(existing?.resource ?? resource, { label: title });
+		if (context.contextMatchesRules(chatWorkspace)) await open(existing?.resource ?? resource, { label: title, fromChat: true });
 	}
 });
 
 CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, (accessor, content) => createDocsDraftFile(accessor, 'document.docx', typeof content === 'string' ? content : ''));
 
-CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label) => {
-	const bound = readArtifactSessionBindings(accessor.get(IStorageService)).find(binding => binding.kind === 'docs' && binding.resource.toString() === value);
-	if (bound) return createDocsOpener(accessor)(bound.resource, { label: typeof label === 'string' ? label : bound.creation?.title ?? (isLocalDocx(bound.resource) ? basename(bound.resource) : localize('sessions.artifacts.untitledDocument', 'Untitled document')) });
+CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label, source) => {
+	const storage = accessor.get(IStorageService);
+	if (typeof value !== 'string') throw new TypeError('Expected a document resource.');
+	const resource = URI.parse(value);
+	const bound = readArtifactSessionBindings(storage).find(binding => binding.kind === 'docs' && binding.resource.toString() === value);
+	if (bound) return createDocsOpener(accessor)(bound.resource, { fromChat: source === 'chat', label: typeof label === 'string' ? label : bound.creation?.title ?? (isLocalDocx(bound.resource) ? basename(bound.resource) : localize('sessions.artifacts.untitledDocument', 'Untitled document')) });
+	if (isDocsResource(resource) && isUntitledArtifact(storage, resource)) {
+		return createDocsOpener(accessor)(resource, { fromChat: source === 'chat', label: typeof label === 'string' ? label : undefined });
+	}
 	const draft = accessor.get(IDocsService).drafts.find(resource => resource.toString() === value);
 	if (draft) return createDocsOpener(accessor)(draft, { label: basename(draft) });
 	// Other card targets must still belong to a retained document editor.

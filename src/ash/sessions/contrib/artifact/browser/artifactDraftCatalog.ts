@@ -50,7 +50,7 @@ export function registerStoredDraft<K extends DraftKind>(kind: K, codec: DraftCo
 			const draft = await store.create(kind, initialContent(content, title), title);
 			return { resource: store.resource(draft), discard: () => store.delete(draft) };
 		},
-		open: (commands, resource) => commands.executeCommand(openArtifactCommands[kind], resource.toString()),
+		open: (commands, resource, _title, source) => commands.executeCommand(openArtifactCommands[kind], resource.toString(), source),
 		async share(accessor, resource, _title, isCurrent) {
 			const services = accessor.get(IInstantiationService);
 			const draft = await resolveDraft(accessor.get(IArtifactDraftService), kind, resource.toString());
@@ -104,7 +104,7 @@ export function registerArtifactDraftEditor<K extends DraftKind>(
 		const draft = await resolveDraft(accessor.get(IArtifactDraftService), kind, value);
 		if (!draft) return false;
 		const editors = typeof location === 'string' && accessor.get(IEditorService);
-		await openDraft(accessor, draft, entryOpenOptions(source));
+		await openDraft(accessor, draft, entryOpenOptions(source), source === 'chat');
 		if (!editors) return true;
 		const pane = editors.activeEditorPane;
 		const widget = pane instanceof ArtifactDraftEditor && pane.editorWidget;
@@ -149,14 +149,14 @@ export function registerArtifactDraftEditor<K extends DraftKind>(
 	}, kind);
 }
 
-function openDraft(accessor: ServicesAccessor, source: ArtifactDraft, options?: IAgentWindowEntryOpenOptions): Promise<void> {
-	return accessor.get(IAgentWindowService).openEntry(draftEntry(accessor, source), undefined, options);
+function openDraft(accessor: ServicesAccessor, source: ArtifactDraft, options?: IAgentWindowEntryOpenOptions, fromChat = false): Promise<void> {
+	return accessor.get(IAgentWindowService).openEntry(draftEntry(accessor, source, fromChat), undefined, options);
 }
 
-function draftEntry(accessor: ServicesAccessor, source: ArtifactDraft): IAgentWindowEntry {
+function draftEntry(accessor: ServicesAccessor, source: ArtifactDraft, fromChat = false): IAgentWindowEntry {
 	const resource = accessor.get(IArtifactDraftService).resource(source);
 	const storage = accessor.get(IStorageService);
-	const sessionEntry = artifactChatEntry(accessor, { resource, kind: source.kind, documentId: source.id });
+	const sessionEntry = artifactChatEntry(accessor, { resource, kind: source.kind, documentId: source.id }, fromChat);
 	const codec = draftCodec(source.kind);
 	return {
 		...artifactDetailEntry, ...sessionEntry, id: codec.entryId, restoreCommand: codec.restoreCommand,

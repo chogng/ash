@@ -58,7 +58,7 @@ registerArtifactDraftProvider('docs', {
 			},
 		});
 	},
-	open: (commands, resource, title) => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title),
+	open: (commands, resource, title, source) => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title, source),
 	async share(accessor, resource, title, isCurrent) {
 		if (!managedArtifactId('docs', resource, accessor.get(IUserDataProfileService).currentProfile.location)) throw artifactUnavailable();
 		const source = docsCardShareSource(accessor.get(IInstantiationService), resource, title, isCurrent);

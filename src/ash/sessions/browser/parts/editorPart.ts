@@ -1,3 +1,4 @@
+import { extUri } from '../../../base/common/resources.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
@@ -20,6 +21,7 @@ import { planEditorTransfer } from '../agentWindowEditorLayout.js';
 /** The initial group and user-created splits have the same capabilities. */
 export class MainEditorPart extends WorkbenchEditorPart {
 	private inactiveDocuments = new WeakSet<IResourceEditorInput>();
+	private artifactTabs?: ReadonlySet<string>;
 	private readonly pages = new WeakSet<IResourceEditorInput>();
 	private readonly lastDocument = new WeakMap<IEditorGroupView, IResourceEditorInput>();
 	private readonly toolKeys = new WeakMap<IEditorGroupView, IContextKey<DesktopEditorTool>>();
@@ -77,6 +79,18 @@ export class MainEditorPart extends WorkbenchEditorPart {
 
 	public retainPage(input: IResourceEditorInput): void { this.pages.add(input); }
 	public isPage(input: IResourceEditorInput): boolean { return this.pages.has(input) || isArtifactEditorInput(input); }
+	private isVisiblePage(input: IResourceEditorInput): boolean {
+		return this.isPage(input) && (!this.artifactTabs || !isArtifactEditorInput(input) || this.artifactTabs.has(extUri.getComparisonKey(input.resource)));
+	}
+
+	/** Keep live panes, including unsaved tabs, behind the selected artifact working set. */
+	public setArtifactTabs(tabs: ReadonlySet<string>): void {
+		this.artifactTabs = tabs;
+		if (this.covered && this.activeGroup instanceof EditorGroupView) {
+			this.activeGroup.setEditorFilter(input => this.isVisiblePage(input));
+		}
+	}
+
 	public isDocument(input: IResourceEditorInput): boolean { return !this.isPage(input) && !this.inactiveDocuments.has(input); }
 	public get hasProductPage(): boolean { return !!this.covered; }
 	public get hasContent(): boolean { return this.groups.some(group => this.isGroupVisible(group.id)); }
@@ -125,7 +139,7 @@ export class MainEditorPart extends WorkbenchEditorPart {
 		this.domNode.classList.toggle('has-product-page', visible);
 		for (const group of this.groups) {
 			if (group instanceof EditorGroupView && (!visible || group === this.activeGroup)) {
-				group.setEditorFilter(input => visible ? this.isPage(input) : this.isDocument(input), visible ? undefined : this.lastDocument.get(group));
+				group.setEditorFilter(input => visible ? this.isVisiblePage(input) : this.isDocument(input), visible ? undefined : this.lastDocument.get(group));
 			}
 			this.setGroupVisible(group.id, visible ? group === this.activeGroup : !!covered?.visible.has(group));
 		}
