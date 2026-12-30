@@ -99,12 +99,13 @@ suite('SessionPortsService', () => {
 		store.add(service.registerProvider(testProvider(new Map([[resource, ports]]))));
 		const session = observableValue<ISession | undefined>('session', { resource } as ISession);
 		const host: ISessionHost = {
+			_serviceBrand: undefined,
 			id: 'editor', kind: 'editor', session, content: constObservable({ kind: 'empty' }),
 			selection: constObservable(undefined), chat: constObservable(undefined), chatResource: constObservable(undefined),
 		};
 		store.add(hosts.registerHost(host));
 		assert.equal(service.current.get(), undefined);
-		const grid = store.add(hosts.registerHost({ ...host, id: 'grid', kind: 'grid' }));
+		const grid = store.add(hosts.registerHost({ ...host, id: 'grid', kind: 'mainWindow' }));
 		assert.equal(service.current.get(), ports);
 		session.set(undefined, undefined);
 		assert.equal(service.current.get(), undefined);

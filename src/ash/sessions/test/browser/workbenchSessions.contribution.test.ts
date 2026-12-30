@@ -1,3 +1,7 @@
+import { IAgentsChatPartService } from '../../../workbench/contrib/sessions/browser/agentsView/agentsChatPart.js';
+import { getEditorWindowSessionsSingletons } from '../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessionsServices.js';
+import { registerTestEditorWindowNavigation } from '../../../workbench/contrib/sessions/test/browser/testEditorWindowNavigation.js';
+import { ISessionHost, ISessionHostService } from '../../../workbench/services/sessions/browser/sessionHost.js';
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
@@ -41,6 +45,7 @@ import { IAppServerApi, IServerEventApi } from '../../../platform/agentHost/comm
 import { Emitter, Event } from '../../../base/common/event.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { DeferredPromise } from '../../../base/common/async.js';
+import { URI } from '../../../base/common/uri.js';
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../workbench/common/contributions.js';
 import type { MultiDiffEditorInput } from '../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
@@ -74,7 +79,6 @@ for (const [name, value] of Object.entries({
 }
 await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
 await import('../../../workbench/contrib/sessions/providers/agentHost/browser/editorWindowAgentHost.contribution.js');
-await import('../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js');
 registerChatChangesActions();
 await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 const { SESSIONS_FILES_CONTAINER_ID } = await import('../../contrib/files/browser/files.contribution.js');
@@ -154,9 +158,9 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 		model: { async readModel() { return null; } },
 	} as unknown as IWorkbenchHost;
 	const registrations = getSingletonServiceDescriptors().filter(([id]) =>
-		[ISessionsManagementService, ISessionsProvidersService, ISessionsRecentWorkspacesService, IChatSessionNavigationService,
+		[ISessionsProvidersService, ISessionsRecentWorkspacesService,
 			IDevContainerAgentHostService, ISessionProviderScopeService, ISessionPrimaryProviderServices, IChatService].some(service => service === id));
-	using services = new InstantiationService(new ServiceCollection(...registrations));
+	using services = new InstantiationService(new ServiceCollection(...registrations, ...getEditorWindowSessionsSingletons()));
 	using storage = new BrowserStorageService({
 		ownerWindow: browserEnvironment.window as unknown as Window,
 		workspaceId: 'workbench-sessions-registration',
@@ -180,12 +184,18 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 	services.registerInstance(ILanguageModelsService, {} as ILanguageModelsService);
 	services.registerInstance(IPromptsService, {} as IPromptsService);
 	services.registerInstance(ILanguageModelToolsService, {} as ILanguageModelToolsService);
-	services.registerInstance(IEditorService, {} as IEditorService);
+	const editor = { resource: URI.file('/second/active.ts') };
+	services.registerInstance(IEditorService, { activeEditor: editor } as unknown as IEditorService);
 	services.registerInstance(IViewsService, { openView: async () => { throw new Error('Draft capture must not reveal Chat'); }, focusView: async () => false, getViewWithId: () => undefined } as unknown as IViewsService);
 	services.registerInstance(IMultiDiffSourceResolverService, new MultiDiffSourceResolverService());
 	const sessions = services.get(ISessionsManagementService);
 	const navigation = services.get(IChatSessionNavigationService);
 	assert.ok(services.get(IChatService) instanceof SessionsChatService);
+	const chatPart = services.get(IAgentsChatPartService);
+	assert.equal(chatPart.mainWindowHost, services.get(ISessionHost));
+	assert.equal(chatPart.activeChat.get(), undefined);
+	await chatPart.closeAllChats();
+	assert.deepEqual(services.get(ISessionHostService).hosts.get(), []);
 	assert.deepEqual(navigation.getConversations(), []);
 	assert.equal(navigation.getActiveConversation(), undefined);
 	assert.equal(await navigation.captureActiveDraft(), undefined);
@@ -203,6 +213,15 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 	const request = { text: '$', offset: 1, directories: [] };
 	await completions.complete(request, new AbortController().signal);
 	assert.deepEqual(completionRequests, [request]);
+	const folders = ['first', 'second'].map((name, index) => ({ name, index, id: name, uri: URI.file('/' + name) }));
+	workspace.updateWorkspace({ id: 'multi', folders });
+	const draft = sessions.createNewSession();
+	const first = { type: 'local', root: folders[0]!.uri.fsPath } as const;
+	assert.deepEqual(sessions.createNewSession(undefined, first).composer?.workspace, first);
+	editor.resource = URI.file('/first/active.ts');
+	assert.deepEqual(sessions.createNewSession().composer?.workspace, first);
+	assert.deepEqual(draft.composer?.workspace, { type: 'local', root: folders[1]!.uri.fsPath });
+	assert.equal(providers.getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.currentWorkspace().type, 'multiple');
 	let subscriptionsDisposedAtRemoval: number | undefined;
 	using removed = providers.onDidChangeProviders(event => {
 		if (event.removed.length) subscriptionsDisposedAtRemoval = subscriptionsDisposed;
@@ -224,9 +243,7 @@ test('Open in Agents uses the visible untitled chat instead of an older active s
 	services.registerInstance(IChatService, {} as IChatService);
 	services.registerInstance(ISessionsManagementService, selection as unknown as ISessionsManagementService);
 	services.registerInstance(IViewsService, { openView: async () => undefined, focusView: async () => false, getViewWithId: () => undefined } as unknown as IViewsService);
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)?.[1];
-	assert.ok(descriptor);
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(descriptor));
+	registerTestEditorWindowNavigation(services);
 	const navigation = services.get(IChatSessionNavigationService);
 	assert.deepEqual(navigation.getActiveConversation(), { sessionId: 'older-session', threadId: 'older-thread' });
 	selection.activeUntitledSession = { untitledSessionId: 'new-chat' };
@@ -240,8 +257,7 @@ test('provider-qualified navigation never opens an equal host-local ID on the am
 	let opened = 0;
 	services.registerInstance(ISessionsManagementService, { openThread: async () => { opened++; } } as unknown as ISessionsManagementService);
 	services.registerInstance(IViewsService, {} as IViewsService);
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(descriptor));
+	registerTestEditorWindowNavigation(services);
 	const navigation = services.get(IChatSessionNavigationService);
 	await assert.rejects(navigation.openConversation('same-session', 'same-thread', 'ssh-agent-host:other'), /another Agent host/);
 	assert.equal(opened, 0);
@@ -591,8 +607,7 @@ test('conversation navigation focuses the opened result without focusing a later
 		openThread: async (sessionId: string, threadId: string) => { await complete; if (selectResult) active = { session: { sessionId }, threadId }; },
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IViewsService, { focusView: async () => { focused++; return true; } } as unknown as IViewsService);
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(descriptor));
+	registerTestEditorWindowNavigation(services);
 	const navigation = services.get(IChatSessionNavigationService);
 	await navigation.openConversation('result', 'result-thread');
 	assert.equal(focused, 1);
@@ -609,22 +624,27 @@ test('conversation navigation focuses the opened result without focusing a later
 
 test('A reusable-workflow new Chat reveals the Code conversation through its navigation owner', async () => {
 	using services = new InstantiationService();
-	let created = 0;
+	const providers: (string | undefined)[] = [];
 	const selected: unknown[] = [];
 	const focused: string[] = [];
-	services.registerInstance(ISessionsManagementService, { createNewSession: () => { created++; return { sessionId: `draft-${created}` }; }, setUntitledSessionAgent: (id: string, agent: unknown) => { selected.push([id, agent]); } } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, {
+		createNewSession: (_title: unknown, _workspace: unknown, providerId?: string) => {
+			providers.push(providerId);
+			return { sessionId: `draft-${providers.length}` };
+		},
+		setUntitledSessionAgent: (id: string, agent: unknown) => { selected.push([id, agent]); },
+	} as unknown as ISessionsManagementService);
 	services.registerInstance(IViewsService, { focusView: async (id: string) => { focused.push(id); return true; } } as unknown as IViewsService);
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	services.registerInstance(IChatService, {} as IChatService);
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(descriptor));
+	registerTestEditorWindowNavigation(services);
 	const navigation = services.get(IChatSessionNavigationService);
 	await navigation.createNewConversation();
 	assert.deepEqual(focused, []);
 	await navigation.createNewConversation({ focus: true });
-	assert.equal(created, 2);
 	assert.deepEqual(focused, ['ash.chat.view']);
 	const agent = { name: 'reviewer', description: 'Review changes.', sourceId: 'directory:project' };
-	await navigation.createNewConversation({ focus: true, agent });
+	await navigation.createNewConversation({ focus: true, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, agent });
+	assert.deepEqual(providers, [undefined, undefined, LOCAL_AGENT_HOST_PROVIDER_ID]);
 	assert.deepEqual(selected, [['draft-3', agent]]);
 });

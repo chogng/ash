@@ -36,10 +36,12 @@ const tracker = new DisposableTracker();
 const tracking = installDisposableTracker(tracker);
 const resources = new DisposableStore();
 let disposed = false;
-function dispose(): void {
+function dispose(event?: globalThis.Event): void {
 	if (disposed) return;
 	disposed = true;
 	resources.dispose();
+	// Manual teardown also ends the document lifetime of the shared icon pixel ratio monitor.
+	if (!event) window.dispatchEvent(new PageTransitionEvent('pagehide'));
 	tracking[Symbol.dispose]();
 	tracker.assertNoLeaks();
 }

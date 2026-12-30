@@ -102,7 +102,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	private closedSessionTab: { readonly id: string; readonly index: number; readonly threadId?: string; } | undefined;
 	private readonly empty: HTMLDivElement;
 	private renderedPanes: readonly IChatViewPaneEntry<TModel>[] = [];
-	private sidebarPane: ChatWidget<TModel> | undefined;
+	protected sidebarPane: ChatWidget<TModel> | undefined;
 	private readonly editorTransfer = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>();
 	private readonly sessionEditors = new Map<ChatWidget<TModel>, { readonly input: ChatEditorInput; visible: boolean; readonly lease: IDisposable; }>();
 	private onNewSession!: () => void;
@@ -475,11 +475,13 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			this.updateSessionsControlVisibility();
 			this.updateTitleArea();
 			if (!this.isDisposed && !this.lifecycleService.willShutdown) {
+				this.syncSessions();
 				void this.viewsService.openViewContainer(CHAT_VIEW_CONTAINER_ID).catch(onUnexpectedError);
 			}
 		});
 		this.editorMount = lease;
 		this.editorMountParent = parent;
+		this.syncSessions();
 		this.updateSessionsControlVisibility();
 		this.viewsService.closeViewContainer(CHAT_VIEW_CONTAINER_ID);
 		if (isHTMLElement(focused) && parent.contains(focused)) {
@@ -668,7 +670,8 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			?? sidebarEntries.find(entry => entry.pane === this.sidebarPane) ?? sidebarEntries[0]);
 		const activePane = activeEntry?.pane;
 		this.sidebarPane = activePane;
-		const orderedNodes = [...sidebarEntries.map(entry => entry.detached?.placeholder ?? entry.pane.element), this.empty];
+		const grouped = this.renderEditorGroups(sidebarEntries, activeEntry);
+		const orderedNodes = grouped ? [] : [...sidebarEntries.map(entry => entry.detached?.placeholder ?? entry.pane.element), this.empty];
 		for (let index = 0; index < orderedNodes.length; index += 1) {
 			const node = orderedNodes[index]!;
 			// Retained editors stay attached while the product's session metadata refreshes.
@@ -682,13 +685,13 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			if (mount) mount.input.updateSession(entry.id, entry.label);
 			const visible = mount?.visible ?? entry.embedded?.visible
 				?? (entry.detached ? entry.detached.visible !== false : entry.pane === activePane && (!this.editorMount || this.editorVisible));
-			entry.pane.setVisible(visible);
+			if (!grouped || mount || entry.embedded || entry.detached) entry.pane.setVisible(visible);
 			if (entry.embedded) {
 				entry.pane.element.setAttribute('role', 'region');
 				entry.pane.setTabId(entry.embedded.titleId);
 			}
 			if (entry.detached) {
-				entry.detached.placeholder.hidden = entry.pane !== activePane;
+				entry.detached.placeholder.hidden = !grouped && entry.pane !== activePane;
 			}
 		}
 		for (const [pane, mount] of this.sessionEditors) {
@@ -699,18 +702,28 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		}
 		this.empty.hidden = sidebarEntries.length > 0;
 		this.titleControl.update(activeEntry?.label, activeEntry ? activeEntry.detached?.placeholder.id ?? activeEntry.pane.element.id : undefined);
-		this.updateSessionTabs(sidebarEntries);
+		this.updateSessionTabs(grouped ? [] : sidebarEntries, grouped);
 		if (restoreFocus && activePane?.element.contains(focusedElement)) {
 			focusedElement.focus();
 		}
+	}
+
+	/** A product can hand its local conversations to a separate editor grid. */
+	protected renderEditorGroups(_entries: readonly IChatViewPaneEntry<TModel>[], _active: IChatViewPaneEntry<TModel> | undefined): boolean {
+		return false;
 	}
 
 	private isSidebarEntry(entry: IChatViewPaneEntry<TModel>): boolean {
 		return !entry.embedded && !this.sessionEditors.has(entry.pane);
 	}
 
-	private updateSessionTabs(entries: readonly IChatViewPaneEntry<TModel>[]): void {
-		const tabs = this.sessionsPresentation === AgentSessionsPresentation.Tabs;
+	/** A detached tab is a placeholder. Only an explicit close may target it. */
+	protected localTabs(includeDetached?: ChatWidget<TModel>): readonly IChatViewPaneEntry<TModel>[] {
+		return this.renderedPanes.filter(entry => this.isSidebarEntry(entry) && (!entry.detached || entry.pane === includeDetached));
+	}
+
+	private updateSessionTabs(entries: readonly IChatViewPaneEntry<TModel>[], grouped: boolean): void {
+		const tabs = !grouped && this.sessionsPresentation === AgentSessionsPresentation.Tabs;
 		this.body.classList.toggle('has-session-tabs', tabs);
 		this.titleControl.setTabs(entries.map(entry => ({
 			id: entry.pane.element.id,
@@ -720,7 +733,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			tabId: `${entry.pane.element.id}-tab`,
 			panelId: entry.detached?.placeholder.id ?? entry.pane.element.id,
 			closeActionTooltip: localize('chat.sessions.closeTab', 'Close session tab'),
-		})), this.sidebarPane?.element.id, tabs ? this.tabsOptions : undefined, id => this.getTabActions(id));
+		})), grouped ? undefined : this.sidebarPane?.element.id, tabs ? this.tabsOptions : undefined, id => this.getTabActions(id));
 		for (const entry of entries) {
 			entry.pane.element.setAttribute('role', tabs ? 'tabpanel' : 'region');
 			entry.pane.setTabId(entry.detached?.titleId
@@ -742,14 +755,16 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		}
 	}
 
-	private getTabActions(id: string): readonly IAction[] {
+	protected getTabActions(id: string, groupOrder?: readonly string[]): readonly IAction[] {
 		const entry = this.renderedPanes.find(entry => entry.id === id);
 		if (!entry) return [];
-		const ids = this.renderedPanes.filter(entry => this.isSidebarEntry(entry)).map(entry => entry.id);
-		const others = ids.filter(candidate => candidate !== id);
-		const right = ids.slice(ids.indexOf(id) + 1);
-		const close = async (targets: readonly string[]): Promise<void> => {
-			for (const target of targets) await this.closePane(target, false);
+		const local = this.localTabs(entry.pane);
+		const ordered = groupOrder ? groupOrder.flatMap(id => local.filter(tab => tab.id === id)) : local;
+		const tabs = ordered.filter(tab => !tab.detached);
+		const others = tabs.filter(candidate => candidate !== entry);
+		const right = ordered.slice(ordered.indexOf(entry) + 1);
+		const close = async (targets: readonly IChatViewPaneEntry<TModel>[]): Promise<void> => {
+			for (const target of targets) await this.closeChatTab(target, false);
 		};
 		return Separator.join([...(entry.getActions?.() ?? [])], [
 			{
@@ -760,7 +775,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		], [
 			{
 				id: 'chat.closeTab', label: localize({ bundle: 'ash', key: 'workbench.closeEditor' }, 'Close'),
-				tooltip: '', enabled: true, run: () => this.closePane(id),
+				tooltip: '', enabled: true, run: () => this.closeChatTab(entry),
 			},
 			...(this.closedSessionTab ? [{
 				id: 'chat.reopenClosedTab',
@@ -777,7 +792,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			},
 			{
 				id: 'chat.closeAllTabs', label: localize({ bundle: 'ash', key: 'workbench.closeAllEditors' }, 'Close All'),
-				tooltip: '', enabled: true, run: () => close(ids),
+				tooltip: '', enabled: tabs.length > 0, run: () => close(tabs),
 			},
 		], [
 			{
@@ -789,39 +804,51 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		]);
 	}
 
+	public async closeChatTab(tab: IChatViewPaneEntry<TModel>, record = true): Promise<void> {
+		if (!this.isDisposed && this.localTabs(tab.pane).some(entry => entry.id === tab.id && entry.pane === tab.pane)) {
+			await this.closePane(tab.id, record);
+		}
+	}
+
 	private async closePane(id: string, record = true): Promise<void> {
-		const pane = this.renderedPanes.find(entry => entry.id === id)?.pane;
-		if (!pane || this.closingPanes.has(id)) {
+		const entry = this.renderedPanes.find(entry => entry.id === id);
+		if (!entry || !this.isSidebarEntry(entry) || this.closingPanes.has(id)) {
 			return;
 		}
+		const { pane, detached } = entry;
+		const mount = this.editorMount;
 		this.closingPanes.add(id);
 		try {
 			await pane.captureDraft();
-			if (this.isDisposed || this.renderedPanes.find(entry => entry.id === id)?.pane !== pane) {
+			const tabs = this.localTabs(detached && pane);
+			const tabIndex = tabs.findIndex(tab => tab.id === id && tab.pane === pane && tab.detached === detached);
+			if (this.isDisposed || mount !== this.editorMount || tabIndex < 0) {
 				return;
 			}
-			if (!this.editorMount && this.openedPaneIds.length === 1) {
+			if (!mount && tabs.length === 1) {
 				// Keep the last conversation available when the retained Chat view is reopened.
 				this.viewsService.closeViewContainer(CHAT_VIEW_CONTAINER_ID);
 				return;
 			}
-			const index = this.openedPaneIds.indexOf(id);
-			if (record && index >= 0) this.closedSessionTab = { id, index, threadId: pane.threadId };
-			this.openedPaneIds = this.openedPaneIds.filter(candidate => candidate !== id);
-			if (this.activePane === pane) {
-				const next = this.openedPaneIds[Math.min(index, this.openedPaneIds.length - 1)];
-				if (next) {
-					this.activatePane(next);
-				}
-				else {
-					this.onNewSession();
-				}
-			}
-			this.syncSessions();
-			this.saveViewState();
+			const restoreFocus = pane.element.contains(pane.element.ownerDocument.activeElement);
+			this.didCloseChatTab(entry, (tabs[tabIndex + 1] ?? tabs[tabIndex - 1])?.id, record);
+			if (restoreFocus) this.sidebarPane?.focus();
 		} finally {
 			this.closingPanes.delete(id);
 		}
+	}
+
+	protected didCloseChatTab({ id, pane }: IChatViewPaneEntry<TModel>, next: string | undefined, record = true): void {
+		const index = this.openedPaneIds.indexOf(id);
+		if (index < 0) return;
+		if (record) this.closedSessionTab = { id, index, threadId: pane.threadId };
+		this.openedPaneIds.splice(index, 1);
+		if (this.activePane === pane) {
+			if (next) this.activatePane(next);
+			else this.onNewSession();
+		}
+		this.syncSessions();
+		this.saveViewState();
 	}
 
 }

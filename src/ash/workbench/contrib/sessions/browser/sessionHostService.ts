@@ -3,7 +3,7 @@ import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IReader } from '../../../../base/common/observable.js';
 import type { ISessionHost, ISessionHostService } from '../../../services/sessions/browser/sessionHost.js';
 
-/** Each workbench window has its own registry. Nested editors take precedence over the grid. */
+/** Nested editors take precedence over their window for focused commands. */
 export class SessionHostService implements ISessionHostService {
 	declare readonly _serviceBrand: undefined;
 	private readonly elements = new Map<ISessionHost, HTMLElement | undefined>();
@@ -21,7 +21,7 @@ export class SessionHostService implements ISessionHostService {
 	getHostOfWindow(windowId: number, reader?: IReader): ISessionHost | undefined {
 		const hosts = this.hosts.read(reader);
 		const dedicated = hosts.find(host => host.kind === 'chatWindow' && host.windowId === windowId);
-		return dedicated ?? (getWindowById(windowId) ? hosts.find(host => host.kind === 'grid') : undefined);
+		return dedicated ?? (getWindowById(windowId) ? hosts.find(host => host.kind === 'mainWindow') : undefined);
 	}
 
 	getFocusedHost(): ISessionHost | undefined {
@@ -33,6 +33,6 @@ export class SessionHostService implements ISessionHostService {
 				container = element;
 			}
 		}
-		return focused ?? this.hosts.get().find(host => host.kind === 'grid');
+		return focused ?? this.hosts.get().find(host => host.kind === 'mainWindow');
 	}
 }

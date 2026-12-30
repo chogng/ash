@@ -2,9 +2,20 @@ import './media/chatHostPart.css';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.js';
 import { MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { Part } from '../../part.js';
+import type { PaneCompositePart } from '../paneCompositePart.js';
+
+/** The grid and view registry need the frame before the Chat view is created. */
+export const IAgentsChatPartFrame = createServiceIdentifier<IAgentsChatPartFrame>('agentsChatPartFrame');
+
+export interface IAgentsChatPartFrame {
+	readonly _serviceBrand: undefined;
+	readonly part: ChatHostPart;
+	readonly content: PaneCompositePart;
+}
 
 /** Owns the Chat grid cell. The caller retains ownership of the mounted content. */
 export class ChatHostPart extends Part {

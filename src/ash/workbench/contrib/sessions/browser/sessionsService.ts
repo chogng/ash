@@ -1,6 +1,6 @@
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { type ISessionHost, SessionGridHost } from '../../../services/sessions/browser/sessionHost.js';
+import { type ISessionHost, MainWindowSessionHost } from '../../../services/sessions/browser/sessionHost.js';
 import { type ISessionGridPane, SessionGridPane, SessionGridPaneKind } from '../../../services/sessions/browser/sessionGridPane.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { canceled, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
@@ -252,7 +252,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 	}
 
-	readonly codeHost = new SessionGridHost(this.slots.activePane);
+	readonly codeHost = new MainWindowSessionHost(this.slots.activePane);
 	readonly codePanes = this.slots.panes;
 	private createChatPane(): ChatVersionPane {
 		return new ChatVersionPane(id => this.sessionService.getDraftSession(id));
@@ -266,7 +266,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		return presentation?.source ?? this.slots.activePane.read(reader);
 	});
-	readonly gridHost = new SessionGridHost(this.activePane);
+	readonly gridHost = new MainWindowSessionHost(this.activePane);
 	readonly panes = derived(reader => {
 		const active = this.activePane.read(reader);
 		if (active instanceof ChatVersionPane) return this.chatPanes.read(reader);

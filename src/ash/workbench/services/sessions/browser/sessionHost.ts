@@ -1,7 +1,6 @@
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { derived, observableValue, type IObservable, type IReader, type ITransaction } from '../../../../base/common/observable.js';
-import type { ISessionGridPane } from './sessionGridPane.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { IChat, ISession } from '../common/session.js';
@@ -16,8 +15,12 @@ export interface ISessionBinding {
 	readonly chatResource: IObservable<URI | undefined>;
 }
 
+/** The main host keeps its identity across changes to the selected conversation. */
+export const ISessionHost = createServiceIdentifier<ISessionHost>('sessionHost');
+
 export interface ISessionHost extends ISessionBinding {
-	readonly kind: 'grid' | 'editor' | 'chatWindow';
+	readonly _serviceBrand: undefined;
+	readonly kind: 'mainWindow' | 'editor' | 'chatWindow';
 	/** A dedicated chat window owns its host for the lifetime of this window ID. */
 	readonly windowId?: number;
 }
@@ -65,10 +68,12 @@ export class SessionBinding implements ISessionBinding {
 }
 
 export class SessionEditorHost extends SessionBinding implements ISessionHost {
+	declare readonly _serviceBrand: undefined;
 	readonly kind = 'editor';
 }
 
 export class SessionChatWindowHost extends SessionBinding implements ISessionHost {
+	declare readonly _serviceBrand: undefined;
 	readonly kind = 'chatWindow';
 
 	constructor(readonly windowId: number, draft: (id: string) => ISession | undefined) {
@@ -76,17 +81,18 @@ export class SessionChatWindowHost extends SessionBinding implements ISessionHos
 	}
 }
 
-/** Commands bound to the window follow the selected pane without rebinding their host. */
-export class SessionGridHost implements ISessionHost {
+/** The Agent Window selects a grid pane and the editor window selects a Chat tab. */
+export class MainWindowSessionHost implements ISessionHost {
+	declare readonly _serviceBrand: undefined;
 	readonly id = generateUuid();
 	readonly content = contentOf(this);
-	readonly kind = 'grid';
+	readonly kind = 'mainWindow';
 	readonly selection;
 	readonly session;
 	readonly chat;
 	readonly chatResource;
 
-	constructor(activePane: IObservable<ISessionGridPane | undefined>) {
+	constructor(activePane: IObservable<ISessionBinding | undefined>) {
 		this.selection = derived(reader => activePane.read(reader)?.selection.read(reader));
 		this.session = derived(reader => activePane.read(reader)?.session.read(reader));
 		this.chat = derived(reader => activePane.read(reader)?.chat.read(reader));
@@ -100,7 +106,7 @@ export interface ISessionHostService {
 	readonly _serviceBrand: undefined;
 	readonly hosts: IObservable<readonly ISessionHost[]>;
 	registerHost(host: ISessionHost, element?: HTMLElement): IDisposable;
-	/** Floating editor windows share the main grid. Unknown windows have no host. */
+	/** Floating editor windows share the main window's host. Unknown windows have no host. */
 	getHostOfWindow(windowId: number, reader?: IReader): ISessionHost | undefined;
 	getFocusedHost(): ISessionHost | undefined;
 }

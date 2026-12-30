@@ -1,6 +1,6 @@
 import { sendSideChatRequest } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionHostService } from '../../../../../workbench/contrib/sessions/browser/sessionHostService.js';
-import { SessionChatWindowHost, SessionEditorHost, SessionGridHost } from '../../../../../workbench/services/sessions/browser/sessionHost.js';
+import { SessionChatWindowHost, SessionEditorHost, MainWindowSessionHost } from '../../../../../workbench/services/sessions/browser/sessionHost.js';
 import { SessionModelSelection } from '../../../../../workbench/contrib/sessions/browser/chat/sessionModelSelection.js';
 import { ChatModelSource } from '../../../../../workbench/services/sessions/common/session.js';
 import { getWindowId, registerWindow } from '../../../../../base/browser/window.js';
@@ -612,7 +612,7 @@ test('a dedicated window host overrides the grid only while registered', () => {
 	const dom = new JSDOM();
 	try {
 		const hosts = new SessionHostService();
-		const grid = new SessionGridHost(constObservable(undefined));
+		const grid = new MainWindowSessionHost(constObservable(undefined));
 		using main = hosts.registerHost(grid);
 		const window = dom.window as unknown as Window;
 		using registration = registerWindow(window);

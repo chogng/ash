@@ -1,9 +1,86 @@
+import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { expect, test } from '../../../automation/test.js';
+
+test('Chat keeps independent nested editor groups and drafts after reload', { tag: ['@electron-ui', '@browser-ui'] }, async ({ workbench, reloadWorkbench }) => {
+	let page = workbench.page;
+	await workbench.quickaccess.runCommand('workbench.action.chat.newChat');
+	const chat = page.locator('[data-part="chat"]');
+	const original = chat.locator('.ash-chat:visible .stanza-editor-input');
+	await original.focus();
+	await page.keyboard.insertText('Left composer');
+	const retained = await original.elementHandle();
+	await workbench.quickaccess.runCommand('workbench.action.agentsView.splitChatRight');
+	const editors = chat.locator('.ash-agents-chat-part .ash-editor-group');
+	await expect(editors).toHaveCount(2);
+	await expect(editors.first().locator('.stanza-editor-line-text:visible')).toHaveText('Left composer');
+	expect(await editors.first().locator('.ash-chat:visible .stanza-editor-input').evaluate((element, prior) => element === prior, retained)).toBe(true);
+	await retained?.dispose();
+	await expect(editors.nth(1).locator('.stanza-editor-input:visible')).toBeFocused();
+	await page.keyboard.insertText('Top right composer');
+	await workbench.quickaccess.runCommand('workbench.action.agentsView.splitChatDown');
+	await expect(editors).toHaveCount(3);
+	await expect(editors.nth(2).locator('.stanza-editor-input:visible')).toBeFocused();
+	await page.keyboard.insertText('Bottom right composer');
+	const openTabs = await editors.getByRole('tab').count();
+	await expect(workbench.editors.groups).toHaveCount(1);
+	({ workbench } = await reloadWorkbench());
+	page = workbench.page;
+	const restored = page.locator('[data-part="chat"] .ash-agents-chat-part .ash-editor-group');
+	await expect(restored).toHaveCount(3);
+	await expect(restored.getByRole('tab')).toHaveCount(openTabs);
+	await expect(restored.locator('.ash-chat:visible .stanza-editor-line-text')).toHaveText(['Left composer', 'Top right composer', 'Bottom right composer']);
+	const [left, top, bottom] = await restored.evaluateAll(groups => groups.map(group => group.getBoundingClientRect().toJSON()));
+	expect(left.right).toBeLessThanOrEqual(top.left + 1);
+	expect(top.bottom).toBeLessThanOrEqual(bottom.top + 1);
+	expect(Math.abs(bottom.left - top.left)).toBeLessThan(2);
+	await restored.nth(2).locator('.ash-chat:visible .stanza-editor-input').press('ControlOrMeta+w');
+	await expect(restored).toHaveCount(2);
+	await expect(restored.locator('.ash-chat:visible .stanza-editor-line-text')).toHaveText(['Left composer', 'Top right composer']);
+	await restored.first().getByRole('button', { name: 'Split Chat Right', exact: true }).click();
+	await expect(restored).toHaveCount(3);
+	await expect(restored.nth(1).locator('.ash-chat:visible .stanza-editor-input')).toBeFocused();
+	await expect(restored.last().locator('.ash-chat:visible .stanza-editor-line-text')).toHaveText('Top right composer');
+	await expect(workbench.editors.groups).toHaveCount(1);
+});
 
 for (const locale of ['en', 'zh-CN'] as const) test.describe(`Chat tab transfers (${locale})`, () => {
 	test.use({ openWorkspace: false, electronUserSettings: { 'workbench.locale': locale } });
 
-	test('individual Chat tabs move between the side bar and editor with their original drafts', { tag: ['@electron-ui', '@browser-ui'] }, async ({ workbench, application }, testInfo) => {
+	test('Close follows focus between the Chat area and the editor', { tag: ['@electron-ui'] }, async ({ workbench }) => {
+		const page = workbench.page;
+		await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
+		await workbench.quickaccess.runCommand('workbench.action.files.newUntitledFile');
+		const files = workbench.editors.groupAt(0);
+		await expect(files.tabs).toHaveCount(1);
+		await workbench.quickaccess.runCommand('workbench.action.agentsView.newSession');
+		const area = page.locator('[data-part="chat"]');
+		const input = area.locator('.ash-chat:visible .stanza-editor-input');
+		await input.focus();
+		await page.keyboard.insertText('Retained Chat draft');
+		const tabs = area.locator('.ash-chat-view-tabs .ash-tab');
+		const initialCount = await tabs.count();
+		await workbench.quickaccess.runCommand('workbench.action.agentsView.newSession');
+		await expect(tabs).toHaveCount(initialCount + 1);
+		await workbench.quickaccess.runCommand('workbench.action.agentsView.focusChatPart');
+		await expect(input).toBeFocused();
+		await page.keyboard.press('ControlOrMeta+W');
+		await expect(tabs).toHaveCount(initialCount);
+		await expect(input).toBeFocused();
+		await expect(area.locator('.ash-chat:visible .stanza-editor-line-text')).toHaveText('Retained Chat draft');
+		await expect(files.tabs).toHaveCount(1);
+		await files.editor.input.focus();
+		await expect(files.editor.input).toBeFocused();
+		await page.keyboard.press('ControlOrMeta+W');
+		await expect(files.tabs).toHaveCount(0);
+		await expect(tabs).toHaveCount(initialCount);
+	});
+
+	test('individual Chat tabs move between the side bar and editor with their original drafts', { tag: ['@electron-ui', '@browser-ui'] }, async ({ workbench, application, target, reloadWorkbench }, testInfo) => {
+		if (target.kind === 'browser' && locale !== 'en') {
+			const current = await readUserSettings(workbench.page);
+			await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(current.content), 'workbench.locale': locale }), current.revision);
+			({ workbench } = await reloadWorkbench());
+		}
 		const page = workbench.page;
 		await workbench.quickaccess.runCommand('workbench.action.chat.newChat');
 		const sidebar = page.locator('[data-part="chat"]');

@@ -481,10 +481,14 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		await this.owner(sessionId).interrupt(backendSession(session, this.defaultProviderId), parseSessionIdentity(threadId, this.defaultProviderId).backendSessionId);
 	}
 
+	protected getComposerWorkspace(provider: ISessionsProvider): SessionWorkspaceSelection {
+		return provider.currentWorkspace();
+	}
+
 	createNewSession(title?: string, workspace?: SessionWorkspaceSelection, providerId?: string, activate = true, forkSource?: ISessionComposerState['forkSource'], options?: Parameters<ISessionsManagementService['createNewSession']>[5]): ISession {
 		const provider = this.creationProvider(workspace, providerId);
 		if (!workspace) {
-			const current = provider.currentWorkspace();
+			const current = forkSource ? provider.currentWorkspace() : this.getComposerWorkspace(provider);
 			workspace = this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && !forkSource
 				&& (current.type === 'current' || current.type === 'local')
 				? { type: 'current' } : (activate && !forkSource ? this.recentWorkspaces?.getSelected(provider.id, current) : undefined) ?? current;

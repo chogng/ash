@@ -28,6 +28,7 @@ export class ChatWindowEditorInput extends EditorInput {
 		readonly focus: () => void,
 		readonly layout: ((dimension: IDimension) => void) | undefined,
 		readonly didReturn: (() => void) | undefined,
+		private readonly acceptsGroup?: (groupId: number) => boolean,
 	) { super(); }
 
 	get resource(): URI { return this.chatResource; }
@@ -40,7 +41,9 @@ export class ChatWindowEditorInput extends EditorInput {
 		this.labelChange.fire();
 	}
 
-	canMove(): string { return localize({ bundle: 'ash.workbench', key: 'chatWindow.chatMove' }, 'Use Return to Main Window to move this chat.'); }
+	canMove(_sourceGroup: number, targetGroup: number): true | string {
+		return this.acceptsGroup?.(targetGroup) || localize({ bundle: 'ash.workbench', key: 'chatWindow.chatMove' }, 'Use Return to Main Window to move this chat.');
+	}
 }
 
 class ChatWindowEditor extends EditorPane {

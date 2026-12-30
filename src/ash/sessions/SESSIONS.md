@@ -203,7 +203,7 @@ The Session owns the ordered `chats` and `mainChat` observables. The main chat
 matches the Session ID or falls back to the first root. It can be absent while
 loading. Use `getChat(threadId)` to resolve an explicit target.
 
-Commands in the main window use `gridHost`, which follows `activePane`.
+Commands in the Agent Window use `gridHost`, which follows `activePane`.
 Window entries select a Chat source through `ISessionsService.setChatSource`.
 Native Chat uses `compactPane`. Contributed sources use their own pane so
 commands cannot target a hidden Code session. Returning to Code restores
@@ -217,10 +217,16 @@ no target. A draft has its own provisional session and chat.
 
 Host content distinguishes `empty`, `loading`, `newSession` and `chat`.
 The [window registry](../workbench/contrib/sessions/browser/sessionHostService.ts)
-tracks the grid and mounted chat surfaces. Each dedicated chat window registers
+tracks the main window and mounted chat surfaces. The
+[Chat area service](../workbench/contrib/sessions/browser/agentsView/agentsChatPart.ts)
+registers the [editor window host](../workbench/contrib/sessions/browser/agentsView/editorWindowMainSessionHost.ts)
+while the Chat view is mounted. In a [split Chat area](../workbench/contrib/sessions/browser/agentsView/agentsChatPartEditors.ts),
+the host follows the selected tab of the active Chat group. Moving focus to a
+file editor leaves that selection intact. A placeholder for a detached chat
+has no command target in the main window. Each dedicated chat window registers
 a host that follows its active tab until the window closes. Commands targeting
 a window use `getHostOfWindow` independently of focus. Floating editor windows
-share the main grid. Focused commands prefer the innermost editor in the focused
+share the main window's host. Focused commands prefer the innermost editor in the focused
 document. A grid command checks its target against that editor. The
 [backend host](browser/sessionHost.ts) starts the execution services separately.
 

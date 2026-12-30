@@ -1,8 +1,12 @@
+import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { autorun, observableSignalFromEvent } from '../../../../base/common/observable.js';
 import { isRecord } from '../../../../base/common/types.js';
 import type { URI } from '../../../../base/common/uri.js';
-import type { IChatWindowContent, IChatWindowDraft, IChatWindowProvider } from '../../chatWindow/browser/chatWindow.js';
+import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import type { IChatWindow, IChatWindowContent, IChatWindowDraft, IChatWindowProvider } from '../../chatWindow/browser/chatWindow.js';
 import type { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { getMainChat, isInlineFollowUp, sessionResource } from '../../../services/sessions/common/session.js';
+import { type ISessionHostService, SessionChatWindowHost } from '../../../services/sessions/browser/sessionHost.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
 import { resolveSessionThreadSelection } from './sessionActionsService.js';
 
@@ -10,12 +14,32 @@ import { resolveSessionThreadSelection } from './sessionActionsService.js';
 export class SessionsChatWindowProvider<TView> implements IChatWindowProvider {
 	constructor(
 		private readonly sessions: ISessionsManagementService,
+		private readonly hosts: ISessionHostService,
 		private readonly views: ReadonlyMap<string, TView>,
 		private readonly getSelection: (view: TView) => SessionsViewSelection,
 		private readonly createContent: (view: TView) => IChatWindowContent,
 		readonly prepareChat: IChatWindowProvider['prepareChat'],
 		readonly getChats?: IChatWindowProvider['getChats'],
 	) { }
+
+	bindWindow(window: IChatWindow, container: HTMLElement, _context: IContextKeyService): DisposableStore {
+		const resources = new DisposableStore();
+		this.registerWindowHost(window, container, resources);
+		return resources;
+	}
+
+	protected registerWindowHost(window: IChatWindow, container: HTMLElement, resources: DisposableStore): SessionChatWindowHost {
+		const host = new SessionChatWindowHost(window.windowId, id => this.sessions.getDraftSession(id));
+		const catalog = observableSignalFromEvent(this, this.sessions.onDidChange);
+		resources.add(autorun(reader => {
+			const chat = window.chat.read(reader);
+			const target = chat && readSessionChatResource(chat);
+			if (target) catalog.read(reader);
+			host.show(target && resolveSessionChat(this.sessions, target));
+		}));
+		resources.add(this.hosts.registerHost(host, container));
+		return host;
+	}
 
 	private findView(chat: URI): TView | undefined {
 		const key = chat.toString();

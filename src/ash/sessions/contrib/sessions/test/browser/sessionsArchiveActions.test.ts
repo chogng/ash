@@ -1,3 +1,4 @@
+import { registerTestEditorWindowNavigation } from '../../../../../workbench/contrib/sessions/test/browser/testEditorWindowNavigation.js';
 import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -47,7 +48,7 @@ import { TestConfigurationService as WorkbenchConfigurationService } from '../..
 import { initializeTestLocalization } from '../../../../../workbench/services/localization/test/common/localizationTestUtils.js';
 import '../../../../../workbench/contrib/chat/browser/chat.shared.contribution.js';
 import '../../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
-import '../../../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js';
+import '../../../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js';
 import '../../../../../workbench/contrib/chat/browser/chat.contribution.js';
 import { TestSessionsManagementService as SessionsManagementService } from '../../../../services/sessions/test/browser/testSessionsManagementService.js';
 import type { IActiveSessionThread, ISession } from '../../../../../workbench/services/sessions/common/session.js';
@@ -218,11 +219,10 @@ async function historyFixture(wording: 'archive' | 'done', archived = true) {
 
 test('the existing New Chat action creates a draft without adding a peer to the selected Session', async () => {
 	using current = await historyFixture('archive', false);
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	using services = current.services.createChild();
 	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	services.registerInstance(IChatService, {} as IChatService);
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(descriptor));
+	registerTestEditorWindowNavigation(services);
 	using commands = new CommandService(services);
 	const before = current.sessions.sessions.map(session => ({ id: session.sessionId, threads: session.chats.get().map(chat => chat.threadId) }));
 	assert.equal(await commands.executeCommand(NEW_CHAT_COMMAND_ID), true);

@@ -224,7 +224,7 @@ import { IContentSearchService, IContentSearchConfigurationService } from '../..
 import { BrowserContentSearchService, FileContentSearchService } from '../../platform/search/browser/searchService.js';
 import type { Part } from './part.js';
 import { AuxiliaryBarPart } from './parts/auxiliarybar/auxiliaryBarPart.js';
-import { ChatHostPart } from './parts/chat/chatHostPart.js';
+import { IAgentsChatPartFrame } from './parts/chat/chatHostPart.js';
 import { EditorContextKeyController } from './parts/editor/editorContextKeys.js';
 import { EditorOpenSupersededError, EditorPart, IEditorPart, type IEditorPartOptions } from './parts/editor/editorPart.js';
 import { BreadcrumbsFilePicker, BreadcrumbsSymbolPicker } from './parts/editor/breadcrumbsPicker.js';
@@ -1498,28 +1498,9 @@ export class Workbench extends Disposable {
 			[ViewContainerLocation.AuxiliaryBar, auxiliarybar],
 		]);
 		if (chatAvailable) {
-			const content = this._register(services.createInstance(PaneCompositePart, workbenchRoot, {
-				openComposite: (id: string, preserveFocus?: boolean) => services.invokeFunction(accessor => accessor.get(IViewsService).openViewContainer(id, !preserveFocus)),
-				viewDescriptorService: viewDescriptors,
-				localizationService,
-				id: 'chat-content',
-				location: ViewContainerLocation.Chat,
-				ariaLabel: 'Chat',
-				ariaLabelKey: { bundle: 'ash.views', key: 'chat' },
-				viewsAriaLabel: 'Chat',
-				viewsAriaLabelKey: { bundle: 'ash.views', key: 'chat' },
-				compositeBarVisible: false,
-				titleActions: { contextMenuProvider: contextMenus, menuId: MenuId.ChatHostTitle },
-			}));
-			// Dispose the host first so it can detach its borrowed content.
-			const chat = this._register(services.createInstance(ChatHostPart, workbenchRoot));
-			content.domNode.removeAttribute('aria-label');
-			chat.setContent(content, () => {
-				const active = content.activeCompositeId;
-				if (active) content.getComposite(active)?.focus();
-			});
-			parts.set('chat', chat);
-			paneParts.set(ViewContainerLocation.Chat, content);
+			const chat = services.get(IAgentsChatPartFrame);
+			parts.set('chat', chat.part);
+			paneParts.set(ViewContainerLocation.Chat, chat.content);
 		}
 		const layout = layoutService;
 		layout.createParts(parts);

@@ -5,6 +5,7 @@ import { RawContextKey } from '../../../../platform/contextkey/common/contextkey
 export const menuDeleteKey = isMacintosh ? 'Backspace' : 'Delete';
 
 export const Menus = {
+	AgentsChatGroup: new MenuId('AgentsChatGroup'),
 	AgentsChangesToolbar: new MenuId('AgentsChangesToolbar'),
 	ChangesOperationsDropdown: new MenuId('SessionsChangesOperationsDropdown'),
 	EmptyChangesActions: new MenuId('SessionsEmptyChangesActions'),

@@ -1,67 +1,30 @@
-import '../../../../services/sessions/common/configuration.js';
-import '../../../../services/sessions/common/editorConfiguration.js';
-import '../../common/theme.js';
-import '../chatView/chatViewSessionsList.contribution.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { SavedSSHConversationHost } from '../agentHost/savedSSHConversationHost.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { OpenSessionLink } from '../../../../../platform/agentHost/common/openSessionLink.js';
 import { SessionConversationLinks } from '../agentHost/sessionConversationLinks.js';
 import { isInlineFollowUp, parseSessionIdentity, sessionIdentity } from '../../../../services/sessions/common/session.js';
-import { IAgentSessionActionsService } from '../../../chat/browser/agentSessions/agentSessionsService.js';
-import { SessionActionsService } from '../sessionActionsService.js';
-import { ChatViewPane } from '../../../chat/browser/widgetHosts/viewPane/chatViewPane.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
-import { ChatEditor } from '../../../chat/browser/widgetHosts/editor/chatEditor.js';
-import { ChatEditorInput, ChatEditorInputSerializer } from '../../../chat/browser/widgetHosts/editor/chatEditorInput.js';
-import { EditorPaneMatch } from '../../../../browser/parts/editor/editorPane.js';
-import { registerEditorPane } from '../../../../browser/editor.js';
+import { IEditorWindowSessionsPresenterService } from '../editorWindow/editorWindowSessionsPresenter.js';
+import { ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID, SSH_AGENT_HOST_PROVIDER_PREFIX } from '../../common/agentHostSessionsProvider.js';
 import { localize } from '../../../../../nls.js';
-import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { InstantiationType, registerSingleton } from '../../../../../platform/instantiation/common/extensions.js';
-import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import type { IOpenAgentsWindowOptions } from '../../../../../platform/native/common/nativeHost.js';
-import { ViewContainerLocation, type WorkbenchViewRegistry, ViewsRegistry } from '../../../../common/views.js';
-import { CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID } from '../../../chat/common/chat.js';
 import type { ChatContextAttachment, ChatDraftMedia } from '../../../../services/chat/common/chatContextService.js';
-import { IChatSessionNavigationService, type IChatSessionNavigationService as IChatSessionNavigationServiceContract, type IPreparedChatConversation } from '../../../../services/chat/common/chatSessionNavigationService.js';
-import { IViewsService } from '../../../../services/views/common/viewsService.js';
+import type { IChatSessionNavigationService, IPreparedChatConversation } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
-import { SessionChatViewPane } from '../chatView/sessionChatViewPane.js';
-import { registerChatSessionsActions } from '../../../chat/browser/chatSessions/chatSessions.contribution.js';
-import { ChatContextKeys } from '../../../chat/common/actions/chatContextKeys.js';
-import { registerAction2 } from '../../../../../platform/actions/common/actions.js';
-import { ForkConversationAction } from '../../../chat/browser/actions/chatForkActions.js';
-import '../artifactAutoSave.contribution.js';
-import '../../../chatWindow/browser/chatWindow.contribution.js';
-import '../sessionsActions.contribution.js';
 import { IChatService, type ChatAgent } from '../../../../services/chat/common/chatService.js';
 import type { ToolResultPresentation } from '../../../../../platform/agentHost/common/agent.js';
-import { onUnexpectedError } from '../../../../../base/common/errors.js';
-import { IChatWindowService } from '../../../chatWindow/browser/chatWindow.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
-import { isNative } from '../../../../../base/common/platform.js';
 
-if (isNative) {
-	registerWorkbenchContribution('workbench.contrib.restoreChatWindows', WorkbenchPhase.AfterRestored, accessor => {
-		const views = accessor.get(IViewsService);
-		const windows = accessor.get(IChatWindowService);
-		if (windows.hasWindowsToRestore) {
-			void views.openView<SessionChatViewPane>(CHAT_VIEW_ID).then(view => view?.restoreChatWindows()).catch(onUnexpectedError);
-		}
-		return Disposable.None;
-	});
-}
-
-class ChatSessionNavigationService extends Disposable implements IChatSessionNavigationServiceContract {
+/** Routes editor window commands through the selected conversation and its provider. */
+export class EditorWindowSessionsNavigationHost extends Disposable implements IChatSessionNavigationService {
 	declare readonly _serviceBrand: undefined;
 	private readonly links: SessionConversationLinks;
 	private readonly linkLifetime = new AbortController();
 
 	constructor(
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
-		@IViewsService private readonly views: IViewsService,
+		@ISessionHostService private readonly hosts: ISessionHostService,
+		@IEditorWindowSessionsPresenterService private readonly presenter: IEditorWindowSessionsPresenterService,
 		@IChatService private readonly chat: IChatService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
@@ -86,7 +49,7 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 				return this.instantiation.createInstance(SavedSSHConversationHost).connect(providerId, assertCurrent, this.linkLifetime.signal);
 			},
 		});
-		await this.focusConversation(sessionId, threadId);
+		await this.presenter.focusChat(sessionId, threadId);
 	}
 
 	async openToolResult(sourceSessionId: string, target: ToolResultPresentation, signal: AbortSignal): Promise<void> {
@@ -104,31 +67,27 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 
 	async createNewConversation(options?: { readonly focus?: boolean; readonly providerId?: string; readonly agent?: ChatAgent; }): Promise<boolean> {
 		if (options?.providerId !== undefined && options.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This session belongs to another Agent host.'));
-		const draft = this.sessions.createNewSession();
-		if (options?.agent) this.sessions.setUntitledSessionAgent(draft.sessionId, options.agent);
-		return options?.focus ? this.views.focusView(CHAT_VIEW_ID) : true;
+		return this.presenter.openComposer({ ...options, focus: options?.focus ?? false });
 	}
 
 	get revision(): number { return this.sessions.navigationRevision; }
 
 	captureActiveDraft(): Promise<{ readonly draft: NonNullable<IOpenAgentsWindowOptions['draft']>; clear(): void; } | undefined> {
-		const view = this.views.getViewWithId(CHAT_VIEW_ID);
-		if (!view) return Promise.resolve(undefined);
-		if (!(view instanceof ChatViewPane)) throw new Error('Chat view is unavailable for Agents Window handoff');
-		return view.captureActiveDraft();
+		return this.presenter.captureActiveDraft();
 	}
 
 	async appendToActiveDraft(text: string, media?: ChatDraftMedia, context?: ChatContextAttachment): Promise<void> {
-		const view = await this.views.openView(CHAT_VIEW_ID);
-		if (!(view instanceof ChatViewPane)) throw new Error('Chat view is unavailable for a configuration draft');
-		view.appendToDraft(text, media);
-		if (context) view.addContext(context);
-		view.focus();
+		await this.presenter.appendToActiveDraft(text, media, context);
 	}
 
 	getActiveConversation(): { readonly sessionId: string; readonly threadId: string; } | undefined {
-		if (this.sessions.activeUntitledSession) return undefined;
-		const active = this.sessions.active;
+		const host = this.hosts.getFocusedHost();
+		if (host) {
+			const content = host.content.get();
+			return content.kind === 'chat' ? { sessionId: content.session.sessionId, threadId: content.chat.threadId } : undefined;
+		}
+		// Commands can run before the Chat view has mounted.
+		const active = this.sessions.activeUntitledSession ? undefined : this.sessions.active;
 		return active ? { sessionId: active.session.sessionId, threadId: active.threadId } : undefined;
 	}
 
@@ -160,55 +119,10 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 		if (providerId !== undefined && providerId !== parseSessionIdentity(sessionId, LOCAL_AGENT_HOST_PROVIDER_ID).providerId) {
 			throw new Error(localize({ bundle: 'ash.workbench', key: 'agentHosts.conversationUnavailable' }, 'This session belongs to another Agent host.'));
 		}
-		await this.sessions.openThread(sessionId, threadId);
-		await this.focusConversation(sessionId, threadId);
+		await this.presenter.openChat(sessionId, threadId);
 	}
 
-	private async focusConversation(sessionId: string, threadId: string): Promise<void> {
-		const active = this.getActiveConversation();
-		if (active?.sessionId === sessionId && active.threadId === threadId) await this.views.focusView(CHAT_VIEW_ID);
-	}
 	async startVoiceConversation(): Promise<void> {
-		const view = await this.views.openView(CHAT_VIEW_ID);
-		if (!(view instanceof ChatViewPane)) throw new Error(localize('agentsVoice.viewUnavailable', 'Chat view is unavailable for voice'));
-		await view.startVoiceConversation();
+		await this.presenter.startVoiceConversation();
 	}
 }
-
-/** Registers the Session-backed Chat view in the regular Workbench. */
-export function registerChatViews(registry: WorkbenchViewRegistry = ViewsRegistry): void {
-	registry.registerStaticViewContainer({
-		id: CHAT_VIEW_CONTAINER_ID,
-		title: 'Chat',
-		localizationKey: { bundle: 'ash.views', key: 'chat' },
-		location: ViewContainerLocation.Chat,
-		icon: Lxicon.chat,
-		order: 1,
-		isDefault: true,
-		rejectAddedViews: true,
-	});
-	registry.registerStaticViews(CHAT_VIEW_CONTAINER_ID, [{
-		id: CHAT_VIEW_ID,
-		title: 'Chat',
-		localizationKey: { bundle: 'ash.views', key: 'chat' },
-		order: 1,
-		canToggleVisibility: false,
-		when: ChatContextKeys.enabled.isEqualTo(true),
-		ctorDescriptor: new SyncDescriptor(SessionChatViewPane),
-	}]);
-}
-
-registerSingleton(IChatSessionNavigationService, ChatSessionNavigationService, InstantiationType.Delayed);
-registerAction2(ForkConversationAction);
-registerChatSessionsActions();
-registerChatViews();
-
-EditorInputSerializers.registerStatic(new ChatEditorInputSerializer());
-registerEditorPane({
-	id: ChatEditorInput.EditorID,
-	name: localize({ bundle: 'ash.views', key: 'chat' }, 'Chat'),
-	canOpen: input => input instanceof ChatEditorInput ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(ChatEditor),
-});
-
-registerSingleton(IAgentSessionActionsService, new SyncDescriptor(SessionActionsService, [undefined], true));

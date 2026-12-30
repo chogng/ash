@@ -81,7 +81,7 @@ Find 入口优先选择当前聚焦且具有 Find controller 的可见 Chat，�
 
 `actions/chatPluginActions.ts` 的 `workbench.action.chat.managePlugins` 使用既有 Extensions 打开契约和 `@plugins` 查询，在同一窗口聚焦已安装插件的搜索框。筛选、目录、详情、权限和启用状态继续归 Extensions 及原插件管理服务；重复打开会清除旧查询，Chat 草稿仍由原输入保存。该入口使用 Ash 已确认的插件生态，安装来源和 marketplace 配置尚未接入上游 Chat plugin 契约。
 
-`attachments/chatAttachmentWidgetRegistry.ts` 只拥有窗口内的控件工厂登记。`chatReferenceAttachmentWidget.contribution.ts` 为 `chatReference` 注册 `ChatReferenceAttachmentWidget`。Code 和 Sessions 在恢复输入前共用这一入口。会话选择器排除发起输入所在的 Thread，附加选定对话的快照及标准 Session／Thread URI。草稿恢复和粘贴使用同一个 `chatReference` 快照格式。内联承载层借用工厂创建的 DOM，负责原有模型坐标和文字替换投影，并随引用移除或输入释放销毁控件；工厂不持有草稿或快照。会话控件通过原 `ChatSessionNavigationService` 打开已捕获的 Session／Thread 标识，不重新读取附件内容。Tab 可到达打开和移除按钮，Alt+Enter 在引用处打开会话，按钮上的 Delete／Backspace 和中键触发原模型删除；撤销恢复同一快照。按钮激活不会提交草稿，释放后迟到的打开失败不会复活控件或报告旧错误。其他来源保留各自已有操作。
+`attachments/chatAttachmentWidgetRegistry.ts` 只拥有窗口内的控件工厂登记。`chatReferenceAttachmentWidget.contribution.ts` 为 `chatReference` 注册 `ChatReferenceAttachmentWidget`。Code 和 Sessions 在恢复输入前共用这一入口。会话选择器排除发起输入所在的 Thread，附加选定对话的快照及标准 Session／Thread URI。草稿恢复和粘贴使用同一个 `chatReference` 快照格式。内联承载层借用工厂创建的 DOM，负责原有模型坐标和文字替换投影，并随引用移除或输入释放销毁控件；工厂不持有草稿或快照。会话控件通过原 `IChatSessionNavigationService` 打开已捕获的 Session／Thread 标识，不重新读取附件内容。Tab 可到达打开和移除按钮，Alt+Enter 在引用处打开会话，按钮上的 Delete／Backspace 和中键触发原模型删除；撤销恢复同一快照。按钮激活不会提交草稿，释放后迟到的打开失败不会复活控件或报告旧错误。其他来源保留各自已有操作。
 
 现有文件、目录、带来源的图片、指令与符号控件支持从来源按钮拖拽，资源传输由 `workbench/browser/dnd.ts` 写入原 URI；符号与代码选区保留来源范围。目录不声明为本机文件下载，剪贴板图片不导出其捕获的图片字节。右键或按钮上的 Shift+F10／菜单键打开独立资源上下文，复用文件贡献中的在侧边打开、资源管理器定位与路径复制操作；目录不提供文件侧开。菜单参数始终是该附件的 URI，不能借用活动编辑器或 Explorer 选中项；文件操作剥离选区后定位，编辑器接收拖拽时将选区交回原组的打开选项。Escape 返回调用按钮，控件释放会取消自己的菜单。来源操作不改动捕获内容、草稿引用或撤销历史；终端、浏览器元素及 SCM 内部标识仍使用自己的来源操作。
 

@@ -250,7 +250,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	private readonly dragOverlays = this._register(new DisposableStore());
 	private splitPreview: EditorSplitPreviewProvider | undefined;
 
-	override get minimumWidth(): number { return Math.max(120, this.editorGrid.minimumWidth); }
+	// Group removal can trigger a synchronous workbench layout while a working set replaces the grid.
+	override get minimumWidth(): number { return Math.max(120, this.gridSlot.value?.minimumWidth ?? 0); }
 	override get minimumHeight(): number { return EDITOR_GROUP_MINIMUM_HEIGHT; }
 
 	constructor(

@@ -1,5 +1,5 @@
 import './media/chatWindow.css';
-import { autorun, observableSignalFromEvent } from '../../../../base/common/observable.js';
+import { autorun } from '../../../../base/common/observable.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -17,7 +17,7 @@ import type { AgentSessionView, SessionsGridContent } from '../../../../workbenc
 import { ISessionDraftsService } from '../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { getSessionChatWindowChoices, readSessionChatResource, resolveSessionChat, SessionsChatWindowProvider as RetainedChatWindowProvider } from '../../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionHostService, SessionChatWindowHost } from '../../../../workbench/services/sessions/browser/sessionHost.js';
+import { ISessionHostService } from '../../../../workbench/services/sessions/browser/sessionHost.js';
 import { ChatWindowHasChatContext, ChatWindowHasUnsentComposerContext } from '../common/chatWindows.js';
 import { ChatWindowSessionDropTarget } from './chatWindowSessionDropTarget.js';
 
@@ -37,10 +37,10 @@ export class SessionsChatWindowProvider extends RetainedChatWindowProvider<Agent
 	constructor(
 		@ISessionsGridContent private readonly grid: SessionsGridContent,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
-		@ISessionHostService private readonly hosts: ISessionHostService,
+		@ISessionHostService hosts: ISessionHostService,
 		@IInstantiationService private readonly services: IInstantiationService,
 	) {
-		super(management, grid.chatWindowViews, view => view.currentSelection, view => grid.getChatWindowContent(view), undefined,
+		super(management, hosts, grid.chatWindowViews, view => view.currentSelection, view => grid.getChatWindowContent(view), undefined,
 			// Compact Chat drafts require the input scope of their original page.
 			() => getSessionChatWindowChoices(management, true, services.get(ISessionDraftsService).drafts.get()
 				.map(item => item.draft).filter(draft => draft.mode !== 'chat')));
@@ -66,27 +66,21 @@ export class SessionsChatWindowProvider extends RetainedChatWindowProvider<Agent
 		return editors.documentGroups.flatMap(group => group.inputs.filter(input => editors.mainPart.isDocument(input)).map(input => ({ group, input })));
 	}
 
-	bindWindow(window: IChatWindow, container: HTMLElement, context: IContextKeyService) {
+	override bindWindow(window: IChatWindow, container: HTMLElement, context: IContextKeyService) {
 		container.classList.add('ash-sessions-window');
 		const resources = new DisposableStore();
 		SessionBrowserTabsAvailableContext.bindTo(context).set(!!this.services.getOptional(IBrowserViewWorkbenchService));
 		const hasChat = ChatWindowHasChatContext.bindTo(context);
 		const unsent = ChatWindowHasUnsentComposerContext.bindTo(context);
-		const host = new SessionChatWindowHost(window.windowId, id => this.management.getDraftSession(id));
-		const catalog = observableSignalFromEvent(this, this.management.onDidChange);
+		const host = this.registerWindowHost(window, container, resources);
 		resources.add(autorun(reader => {
-			const chat = window.chat.read(reader);
-			const target = chat && readSessionChatResource(chat);
-			if (target) catalog.read(reader);
-			const selection = target && resolveSessionChat(this.management, target);
-			host.show(selection);
+			const selection = host.selection.read(reader);
 			context.bufferChangeEvents(() => {
 				hasChat.set(!!selection);
 				unsent.set(selection?.kind === 'untitled');
 			});
 		}));
 		resources.add(this.services.createInstance(ChatWindowSessionDropTarget, window, container, host));
-		resources.add(this.hosts.registerHost(host, container));
 		return resources;
 	}
 }

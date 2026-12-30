@@ -19,9 +19,7 @@ import { CHAT_VIEW_ID, OPEN_CHAT_COMMAND_ID } from '../../common/chat.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { registerChatSessionsActions } from '../../browser/chatSessions/chatSessions.contribution.js';
 
-initializeTestLocalization('zh-CN');
-try { registerChatSessionsActions(); }
-finally { initializeTestLocalization('en'); }
+registerChatSessionsActions();
 
 test('The Chat title actions use the Chinese product catalog', () => {
 	const getTitle = (menu: MenuId, id: string) => {
@@ -29,9 +27,12 @@ test('The Chat title actions use the Chinese product catalog', () => {
 		const title = item && 'command' in item ? item.command.title : undefined;
 		return typeof title === 'string' ? title : title?.value;
 	};
-	assert.equal(getTitle(MenuId.TitleBar, 'workbench.action.toggleChat'), '切换聊天');
-	assert.equal(getTitle(MenuId.ChatHostTitle, 'workbench.action.closeChat'), '隐藏聊天');
-	assert.equal(getTitle(MenuId.ChatHostTitle, 'workbench.action.toggleExpandedChat'), '展开聊天');
+	initializeTestLocalization('zh-CN');
+	try {
+		assert.equal(getTitle(MenuId.TitleBar, 'workbench.action.toggleChat'), '切换聊天');
+		assert.equal(getTitle(MenuId.ChatHostTitle, 'workbench.action.closeChat'), '隐藏聊天');
+		assert.equal(getTitle(MenuId.ChatHostTitle, 'workbench.action.toggleExpandedChat'), '展开聊天');
+	} finally { initializeTestLocalization('en'); }
 });
 
 test('The IDE title bar shares one right side bar button between Chat and the secondary side bar', () => {

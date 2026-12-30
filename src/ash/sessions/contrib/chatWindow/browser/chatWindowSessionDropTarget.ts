@@ -15,7 +15,7 @@ export class ChatWindowSessionDropTarget extends Disposable {
 	constructor(
 		window: IChatWindow,
 		container: HTMLElement,
-		host: ISessionHost,
+		host: Pick<ISessionHost, 'selection'>,
 		@IInstantiationService services: IInstantiationService,
 		@ISessionsManagementService sessions: ISessionsManagementService,
 		@INotificationService notifications: INotificationService,

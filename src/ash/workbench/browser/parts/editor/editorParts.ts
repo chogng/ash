@@ -45,6 +45,7 @@ export interface IEditorPartsService extends IEditorPart {
 	readonly activeWindowId: number | undefined;
 	readonly onDidCreateAuxiliaryEditorPart: Event<IEditorPart>;
 	createEditorPart(container: HTMLElement, options: IEditorPartOptions): IEditorPart;
+	registerEditorPart(part: IEditorPart, accepts: (input: IResourceEditorInput) => boolean, reveal: () => void): IDisposable;
 	registerWindowEditorPart(part: IEditorPart, getDefaultPart: () => IEditorPart): IDisposable;
 	getWindowEditorReturnGroup(input: IResourceEditorInput): IEditorGroupView;
 	revealReturnedEditors(group: IEditorGroupView): void;

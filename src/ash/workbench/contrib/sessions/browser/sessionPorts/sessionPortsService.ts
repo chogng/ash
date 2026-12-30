@@ -68,7 +68,7 @@ export class SessionPortsService extends Disposable implements ISessionPortsServ
 export class MainWindowSessionPortsService extends SessionPortsService {
 	constructor(@ISessionHostService sessionHostService: ISessionHostService) {
 		super(derived(reader => sessionHostService.hosts.read(reader)
-			.find(host => host.kind === 'grid')?.session.read(reader)?.resource));
+			.find(host => host.kind === 'mainWindow')?.session.read(reader)?.resource));
 	}
 }
 

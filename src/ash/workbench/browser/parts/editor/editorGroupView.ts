@@ -145,6 +145,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	private readonly watermark: EditorGroupWatermark | undefined;
 	private readonly emptyState = this._register(new MutableDisposable<IEditorGroupEmptyState>());
 	private readonly createEmptyState: IEditorGroupViewOptions['createEmptyState'];
+	private readonly getTabActions: IEditorGroupViewOptions['getTabActions'];
 	private readonly panes: EditorPanes;
 	private readonly registry: IEditorPaneRegistry;
 	private readonly resolverContext: EditorResolverContext<IEditorPaneDescriptor>;
@@ -324,6 +325,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.contentDomNode.className = 'ash-editor-group-content';
 		this.panes = this._register(this.instantiationService.createInstance(EditorPanes, this.contentDomNode, this.titleControl.editorToolbarHost));
 		this.createEmptyState = options.titleActions && options.createEmptyState;
+		this.getTabActions = options.getTabActions;
 		if (!this.createEmptyState && options.keybindingService) {
 			this.watermark = this._register(instantiationService.createInstance(EditorGroupWatermark, this.contentDomNode));
 		}
@@ -408,7 +410,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		actions.contextMenuProvider.showContextMenu({
 			useNativeWindow: menu?.useNativeWindow,
 			getAnchor: () => anchor,
-			getActions: () => getFlatContextMenuActions(actions.menuService.getMenuActions(menu?.menuId ?? MenuId.EditorTitleContext, { arg: context }, menuContext)),
+			getActions: () => this.getTabActions?.(input) ?? getFlatContextMenuActions(actions.menuService.getMenuActions(menu?.menuId ?? MenuId.EditorTitleContext, { arg: context }, menuContext)),
 			getActionsContext: () => context,
 			onHide: didCancel => {
 				menuContext?.dispose();

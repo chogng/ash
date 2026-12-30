@@ -33,7 +33,7 @@ export class Editors {
 	readonly groups: Locator;
 
 	constructor(page: Page) {
-		this.element = page.locator('.ash-workbench-editor');
+		this.element = page.locator('.ash-workbench-editor[data-part="editor"]');
 		this.groups = this.element.locator('.ash-editor-group');
 	}
 

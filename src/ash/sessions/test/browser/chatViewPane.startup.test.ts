@@ -6,6 +6,7 @@ import { ISessionProviderScopeService } from '../../../workbench/contrib/session
 import { IChatService, type ModelCatalogEntry, type SlashCommandDefinition, type ThreadRead, type ThreadSubscription, type ThreadTranscriptUpdateEnvelope, type ThreadUpdateEnvelope } from '../../../workbench/services/chat/common/chatService.js';
 import { IAgentSessionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { ChatHistoryModel } from '../../../workbench/contrib/sessions/browser/chatView/chatHistoryModel.js';
+import { registerTestEditorWindowChatPart } from '../../../workbench/contrib/sessions/test/browser/testEditorWindowNavigation.js';
 import { IFileService } from '../../../platform/files/common/files.js';
 import { IEditorGroupsService } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { emptyEditorGroupsService } from '../../../workbench/test/common/testWorkbenchContextKeys.js';
@@ -78,7 +79,8 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 
-const { SessionChatViewPane } = await import('../../../workbench/contrib/sessions/browser/chatView/sessionChatViewPane.js');
+const { SessionChatViewPane } = await import('../../../workbench/contrib/sessions/browser/agentsView/sessionChatViewPane.js');
+await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.contribution.js');
 const { BrowserContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
 const { BrowserLayoutService } = await import('../../../platform/layout/browser/layoutService.js');
@@ -145,6 +147,7 @@ test('opens a local Chat conversation before the backend session request settles
 	viewServices.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 	viewServices.registerInstance(IChatService, chat);
 	viewServices.registerInstance(ISessionsManagementService, sessionService);
+	registerTestEditorWindowChatPart(viewServices);
 	viewServices.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	if (!viewServices.has(IDocsService)) viewServices.registerInstance(IDocsService, createTestDocsService());
 	viewServices.registerInstance(IWorkbenchLayoutService, layoutService);

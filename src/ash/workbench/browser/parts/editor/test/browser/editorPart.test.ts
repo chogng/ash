@@ -3799,7 +3799,10 @@ test('EditorPart saves and restores groups, tabs, previews, active state, and pa
 	const saved = editor.saveWorkingSet('main');
 	const originalPanes = [...panes];
 
+	const minimumWidths: number[] = [];
+	using constraints = editor.onDidRemoveGroup(() => minimumWidths.push(editor.minimumWidth));
 	await editor.applyWorkingSet('empty', { preserveFocus: true });
+	assert.ok(minimumWidths.length > 0 && minimumWidths.every(width => width > 0));
 	assert.equal(editor.groups.length, 1);
 	assert.deepEqual(editor.groups[0]?.inputs, []);
 	assert.equal(editor.domNode.querySelectorAll('.ash-editor-pane-host').length, 0);

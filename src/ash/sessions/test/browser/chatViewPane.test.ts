@@ -1,6 +1,11 @@
+import { IAgentsChatPartService } from '../../../workbench/contrib/sessions/browser/agentsView/agentsChatPart.js';
+import { IEditorWindowSessionsPresenterService } from '../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessionsPresenter.js';
+import { IEditorPartsService } from '../../../workbench/browser/parts/editor/editorParts.js';
+import { registerTestEditorWindowChatPart, registerTestEditorWindowNavigation } from '../../../workbench/contrib/sessions/test/browser/testEditorWindowNavigation.js';
 import { testSessionPanes } from './testSessionPanes.js';
 import { registerClearSlashCommand } from '../../contrib/chat/browser/clearSlashCommand.contribution.js';
 import { registerWindow } from '../../../base/browser/window.js';
+import { ISessionHostService } from '../../../workbench/services/sessions/browser/sessionHost.js';
 import { sessionResource, type ISession } from '../../../workbench/services/sessions/common/session.js';
 import { copySession, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { SEND_IN_BACKGROUND_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
@@ -267,7 +272,7 @@ function createInputServices(
 	return services;
 }
 type SessionChatViewPaneTestArguments = ConstructorParameters<typeof SessionChatViewPane> extends [
-	...infer Head, IChatWindowService, IContextKeyService, IEditorGroupsService, IOpenerService | undefined, IEditorService | undefined, ISessionProviderScopeService, ISessionsListModelService, IViewsService, IWorkspaceContextService,
+	...infer Head, IChatWindowService, IContextKeyService, IEditorGroupsService, IOpenerService | undefined, IEditorService | undefined, ISessionProviderScopeService, ISessionsListModelService, IViewsService, IWorkspaceContextService, ISessionHostService, IAgentsChatPartService,
 ]
 	? [...Head, IAuxiliaryWindowService, IContextKeyService, IEditorGroupsService, opener?: IOpenerService, editor?: IEditorService]
 	: never;
@@ -280,6 +285,7 @@ function registerTestChatHistory(services: InstantiationService): void {
 }
 
 function registerTestChatWindowService(services: InstantiationService, root: HTMLElement, windows: IAuxiliaryWindowService): void {
+	registerTestEditorWindowChatPart(services);
 	services.registerInstance(IAuxiliaryWindowService, windows);
 	registerTestChatWindowParts(inputResources, services, root, windows);
 	services.registerSingleton(IChatWindowService, () => services.createInstance(ChatWindowService, undefined));
@@ -316,7 +322,9 @@ function createSessionChatViewPane(...args: SessionChatViewPaneTestArguments): I
 }
 
 function registerTestChatViewHost(lifetime: DisposableStore, services: InstantiationService, layout: IWorkbenchLayoutService, restoreFocus: () => void = () => { }) {
+	let mounted: InstanceType<typeof SessionChatViewPane> | undefined;
 	services.registerInstance(IViewsService, {
+		focusView: async () => { layout.showPart('chat'); mounted?.focus(); return !!mounted; },
 		openViewContainer: async () => { layout.showPart('chat'); return null; },
 		closeViewContainer: () => {
 			const hadFocus = layout.hasFocus('chat');
@@ -325,6 +333,7 @@ function registerTestChatViewHost(lifetime: DisposableStore, services: Instantia
 		},
 	} as unknown as IViewsService);
 	return (view: InstanceType<typeof SessionChatViewPane>): InstanceType<typeof SessionChatViewPane> => {
+		mounted = view;
 		lifetime.add(layout.onDidChangePartVisibility(({ partId, visible }) => {
 			if (!view.isDisposed && partId === 'chat') view.setVisible(visible);
 		}));
@@ -385,14 +394,14 @@ for (const [name, value] of Object.entries({
 	});
 }
 await import(
-	'../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js'
+	'../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js'
 );
 await import('../../../workbench/contrib/chat/browser/chat.contribution.js');
 const { BrowserContextViewService } = await import(
 	'../../../platform/contextview/browser/contextViewService.js'
 );
 const { SessionChatViewPane } = await import(
-	'../../../workbench/contrib/sessions/browser/chatView/sessionChatViewPane.js'
+	'../../../workbench/contrib/sessions/browser/agentsView/sessionChatViewPane.js'
 );
 const { ChatViewPane } = await import('../../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js');
 const { ChatListWidget } = await import(
@@ -412,14 +421,16 @@ const { NewChatView } = await import('../../../workbench/contrib/sessions/browse
 const { ISessionsChatViewStateService, SessionsChatViewStateService } = await import('../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js');
 const { ReplyChatInputFactory } = await import('../../../workbench/contrib/sessions/browser/chat/replyChatInput.js');
 
-function createSessionAshChatModel(services: InstantiationService, chat: IChatService, selection: ConstructorParameters<typeof AshChatModel>[0], sessions: ISessionsManagementService): AshChatModel {
+function createSessionAshChatModel(parent: InstantiationService, chat: IChatService, selection: ConstructorParameters<typeof AshChatModel>[0], sessions: ISessionsManagementService, presentation: ConstructorParameters<typeof AshChatModel>[1] = 'session'): AshChatModel {
 	if (selection.kind === 'session' && sessions instanceof SessionsManagementService) sessions.provider.catalog.publishCreated(selection.active.session);
-	if (!services.has(IChatService)) services.registerInstance(IChatService, chat);
+	// The editor fixture's parent can contain the regular window's singleton descriptors.
+	const services = inputResources.add(parent.createChild());
+	services.registerInstance(IChatService, chat);
+	services.registerInstance(ISessionsManagementService, sessions);
 	if (!services.has(IArtifactCatalogService)) services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-	if (!services.has(ISessionsManagementService)) services.registerInstance(ISessionsManagementService, sessions);
 	if (!services.has(IContextKeyService)) services.registerInstance(IContextKeyService, undefined);
-	return services.createInstance(AshChatModel, selection, 'session');
+	return services.createInstance(AshChatModel, selection, presentation);
 }
 const { readNewChatDraftState, writeNewChatDraftState } = await import('../../../workbench/contrib/sessions/common/newChatDraftState.js');
 const { createCodeEditorServices } = await import('../../../editor/test/browser/testCodeEditor.js');
@@ -825,9 +836,8 @@ test('Chat title and history switching retain conversations and drafts', async (
 	services.registerInstance(IQuickInputService, quickInput);
 	services.registerInstance(IDialogService, testDialogService());
 	services.registerInstance(IContextKeyService, contextKeys);
-	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
+	registerTestEditorWindowNavigation(services);
 	using commands = new CommandService(services);
 	const menuService = new MenuService(commands, contextKeys);
 	const layout = testLayoutService();
@@ -2416,9 +2426,8 @@ test('the New Chat slash command opens an untitled session', async () => {
 		},
 		getViewWithId: () => undefined,
 	} as unknown as IViewsService);
-	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
+	registerTestEditorWindowNavigation(services);
 	using commands = new CommandService(services);
 	const menuService = new MenuService(commands, contextKeys);
 	const layout = testLayoutService();
@@ -2677,9 +2686,8 @@ test('Chat history selects an active Thread through Quick Pick', async () => {
 	});
 	let focusedView: string | undefined;
 	services.registerInstance(ISessionsManagementService, sessions);
-	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
+	registerTestEditorWindowNavigation(services);
 	registerTestChatHistory(services);
 	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
@@ -2762,9 +2770,8 @@ for (const [locale, wording] of [['en', 'archive'], ['en', 'done'], ['zh-CN', 'a
 			let menu: IContextMenuDelegate | undefined;
 			const calls: { id: string; target: unknown; }[] = [];
 			services.registerInstance(ISessionsManagementService, sessions);
-			const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 			services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
-			services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
+			registerTestEditorWindowNavigation(services);
 			registerTestChatHistory(services);
 			services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 			services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
@@ -3925,7 +3932,7 @@ test('Chat and Code keep independent defaults and model choices for the same dra
 	assert.deepEqual([code.selectedReasoningEffort, cowork.selectedReasoningEffort], [undefined, 'high']);
 	await cowork.selectModel(coworkModel.model);
 	const compactDraft = sessions.createNewSession('', { type: 'current' }, undefined, false, undefined, { mode: 'chat' }).composer!;
-	using compact = services.createInstance(AshChatModel, { kind: 'untitled', session: compactDraft }, 'compact');
+	using compact = createSessionAshChatModel(services, chat, { kind: 'untitled', session: compactDraft }, sessions, 'compact');
 	await compact.initialize();
 	await compact.selectModel(codeModel.model);
 	assert.equal(compact.selectedReasoningEffort, 'high');
@@ -6598,15 +6605,203 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 		getViewWithId: () => pane,
 		openView: async () => { throw new Error('Attaching to an existing Chat must not reveal the sidebar'); },
 	} as unknown as IViewsService);
+	commandServices.registerInstance(IAgentsChatPartService, viewServices.get(IAgentsChatPartService));
+	commandServices.registerInstance(IEditorWindowSessionsPresenterService, viewServices.get(IEditorWindowSessionsPresenterService));
+	commandServices.registerInstance(ICommandService, commands);
 	commandServices.registerInstance(IViewsService, { openView: async () => pane, getViewWithId: () => pane } as unknown as IViewsService);
 	dom.window.document.body.append(pane.element);
 	if (!initialization) await sessions.initialize();
 	await nextTask();
-	const chatPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat')!;
+	const chatPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host .ash-chat')!;
 	const input = chatPane.querySelector<HTMLTextAreaElement>('.ash-chat-textarea-input')!;
 	assert.ok(input);
-	return { resources, dom, fake, pane, sessions, chatPane, input, configuration, commands, inputServices, storage, layout, commandServices, contextMenus, auxiliaryWindows, chatWindows: viewServices.get(IChatWindowService) };
+	return { resources, dom, fake, pane, sessions, chatPane, input, configuration, commands, inputServices, storage, layout, commandServices, contextMenus, auxiliaryWindows, chatWindows: viewServices.get(IChatWindowService), hosts: viewServices.get(ISessionHostService), get editorParts() { return viewServices.get(IEditorPartsService); } };
 }
+
+test('Chat groups split independently of files and restore nested groups with the original drafts', async () => {
+	using storage = createTestStorage();
+	const f = await createNavigationInputPane('{}', undefined, {}, storage);
+	using lifetime = f.resources;
+	const service = f.commandServices.get(IAgentsChatPartService);
+	const main = f.editorParts.mainPart;
+	const first = f.chatPane;
+	typeChatText(f.dom.window, f.input, 'First conversation');
+	await f.pane.captureActiveDraft();
+	await f.commands.executeCommand('workbench.action.agentsView.splitChatRight');
+	const part = service.editorPart!;
+	assert.notEqual(part, main);
+	assert.equal(part.count, 2);
+	assert.equal(main.count, 1);
+	assert.equal(main.activeInput, undefined);
+	assert.equal(part.groups[0]!.domNode.contains(first), true);
+	assert.equal(first.hidden, false);
+	const second = f.sessions.activeUntitledSession!;
+	const input = part.activeGroup.domNode.querySelector<HTMLTextAreaElement>('.ash-chat-textarea-input')!;
+	typeChatText(f.dom.window, input, 'Second conversation');
+	await f.pane.captureActiveDraft();
+	await f.commands.executeCommand('workbench.action.agentsView.splitChatDown');
+	assert.equal(part.count, 3);
+	assert.equal(part.groups.every(group => group.inputs.length === 1), true);
+	assert.equal(main.count, 1);
+	const third = f.sessions.activeUntitledSession!;
+	first.querySelector<HTMLTextAreaElement>('textarea')!.focus();
+	assert.equal(service.activeChat.get()?.chat.threadId, 'thread-1');
+	f.sessions.selectUntitledSession(third.untitledSessionId);
+	await nextTask();
+	const saved = JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!);
+	assert.equal(saved.groups.groups.length, 3);
+	assert.ok(saved.groups.layout.root.data.some((node: { type: string; }) => node.type === 'branch'));
+	f.resources.dispose();
+	const restored = await createNavigationInputPane('{}', undefined, {}, storage);
+	using restoredLifetime = restored.resources;
+	const restoredPart = restored.commandServices.get(IAgentsChatPartService).editorPart!;
+	await waitFor(() => restoredPart.groups.filter(group => group.activeInput).length === 3);
+	assert.equal(restored.editorParts.mainPart.count, 1);
+	assert.equal(restored.sessions.activeUntitledSession?.untitledSessionId, third.untitledSessionId);
+	assert.equal(restoredPart.activeInput?.resource.toString(), sessionResource('draft', third.untitledSessionId).toString());
+	assert.equal(restoredPart.groups[1]!.activeInput?.resource.toString(), sessionResource('draft', second.untitledSessionId).toString());
+	assert.equal(restoredPart.groups[1]!.domNode.querySelector<HTMLTextAreaElement>('textarea')?.value, 'Second conversation');
+	await restoredPart.activeGroup.closeEditor(restoredPart.activeInput!);
+	await nextTask();
+	assert.equal(restoredPart.count, 2);
+	assert.equal(restoredPart.groups.flatMap(group => group.inputs).length, 2);
+	await restoredPart.activeGroup.closeEditor(restoredPart.activeInput!);
+	await nextTask();
+	assert.equal(restored.pane.chatEditorPart, undefined);
+	assert.equal(restored.editorParts.parts.length, 1);
+	assert.equal(restored.pane.element.querySelectorAll('.ash-chat-pane-host .ash-chat').length, 1);
+});
+
+test('Chat restores the regular tab row when a saved split references a missing conversation', async () => {
+	using storage = createTestStorage();
+	const f = await createNavigationInputPane('{}', undefined, {}, storage);
+	using lifetime = f.resources;
+	await f.commands.executeCommand('workbench.action.agentsView.splitChatRight');
+	const draftId = f.sessions.activeUntitledSession!.untitledSessionId;
+	const saved = JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!);
+	f.resources.dispose();
+	saved.groups.groups[0].editors[0].input.value = 'session:missing';
+	storage.store('chat.viewState', JSON.stringify(saved), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	const restored = await createNavigationInputPane('{}', undefined, {}, storage);
+	using restoredLifetime = restored.resources;
+	await waitFor(() => !restored.pane.chatEditorPart);
+	assert.equal(restored.sessions.activeUntitledSession?.untitledSessionId, draftId);
+	assert.equal(restored.pane.chatTabs.length, 2);
+	assert.equal(restored.editorParts.parts.length, 1);
+	assert.equal(JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!).groups, undefined);
+});
+
+test('Chat group commands target the clicked group and preserve the widget across group moves', async () => {
+	const f = await createNavigationInputPane();
+	using lifetime = f.resources;
+	await f.commands.executeCommand('workbench.action.agentsView.splitChatRight');
+	const part = f.pane.chatEditorPart!;
+	const [left, right] = part.groups;
+	const welcome = f.pane.createEmbeddedChat(f.dom.window.document.body, 'welcome');
+	welcome.dispose();
+	await nextTask();
+	assert.equal(f.pane.chatTabs.length, 2);
+	assert.deepEqual(part.groups.map(group => group.inputs.length), [1, 1]);
+	const original = right!.activeInput!;
+	const widget = right!.domNode.querySelector('.ash-chat')!;
+	await f.commands.executeCommand('workbench.action.agentsView.splitChatDown', { groupId: left!.id });
+	const below = part.activeGroup;
+	assert.equal(part.count, 3);
+	assert.equal(right!.activeInput, original);
+	assert.ok(part.groups.indexOf(below) < part.groups.indexOf(right!));
+	await right!.moveEditorTo(original, below, 0);
+	await nextTask();
+	assert.equal(part.count, 2);
+	assert.equal(below.activeInput, original);
+	assert.ok(below.domNode.contains(widget));
+	assert.equal(below.inputs.length, 2);
+	await f.commands.executeCommand('workbench.action.agentsView.closeChat');
+	await nextTask();
+	assert.equal(part.count, 2);
+	assert.equal(part.activeGroup, below);
+	assert.equal(below.inputs.length, 1);
+	assert.equal(f.editorParts.mainPart.activeInput, undefined);
+});
+
+test('Chat area commands close only their own tabs and retain the last draft on hide', async () => {
+	const { resources, dom, layout, commandServices, commands, sessions, chatWindows, pane } = await createNavigationInputPane();
+	using lifetime = resources;
+	layout.hasFocus = () => false;
+	const part = commandServices.get(IAgentsChatPartService);
+	const original = sessionResource('thread', 'session-1', 'thread-1');
+	assert.equal(part.activeChat.get()?.chat.threadId, 'thread-1');
+	assert.equal(part.isShowing(original), true);
+	assert.equal(part.isShowing(part.activeChat.get()!.chat.resource), true);
+	await commands.executeCommand('workbench.action.agentsView.newSession');
+	const draft = sessions.activeUntitledSession!;
+	assert.equal(part.activeChat.get(), undefined);
+	assert.equal(part.hasComposer(), true);
+	const popup = await chatWindows.open(original);
+	assert.ok(popup);
+	assert.equal(part.isShowing(original), false);
+	await commands.executeCommand('workbench.action.agentsView.newSession');
+	await commands.executeCommand('workbench.action.agentsView.closeChat', sessionResource('draft', draft.untitledSessionId));
+	assert.equal(part.isShowing(sessionResource('draft', draft.untitledSessionId)), false);
+	assert.equal(part.hasComposer(), true);
+	const input = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
+	typeChatText(dom.window, input, 'Keep the draft in the Chat area');
+	await commands.executeCommand('workbench.action.agentsView.closeAllChats');
+	assert.equal(layout.isPartVisible('chat'), false);
+	assert.equal(chatWindows.windows.get().length, 1);
+	await part.show();
+	assert.equal(layout.isPartVisible('chat'), true);
+	assert.equal(input.value, 'Keep the draft in the Chat area');
+	popup.close();
+	assert.equal(part.isShowing(original), true);
+	const active = part.activeChat.get()!;
+	await commands.executeCommand('workbench.action.agentsView.closeChat', active.session, active.chat);
+	assert.equal(part.isShowing(original), false);
+	assert.equal(part.hasComposer(), true);
+	pane.dispose();
+	assert.equal(part.hasComposer(), false);
+	assert.equal(part.activeChat.get(), undefined);
+});
+
+test('editor window commands follow the selected Chat tab independently of a detached chat', async () => {
+	const { resources, dom, pane, sessions, hosts, chatWindows, commandServices, input } = await createNavigationInputPane();
+	using lifetime = resources;
+	using registration = registerWindow(dom.window as unknown as Window, 804);
+	commandServices.registerInstance(ISessionsManagementService, sessions);
+	commandServices.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	registerTestEditorWindowNavigation(commandServices, hosts);
+	const navigation = commandServices.get(IChatSessionNavigationService);
+	const main = hosts.getHostOfWindow(804)!;
+	assert.equal(main.kind, 'mainWindow');
+	assert.equal(main.chat.get()?.threadId, 'thread-1');
+	sessions.selectThread('session-1', 'thread-2');
+	assert.equal(main.chat.get()?.threadId, 'thread-2');
+	assert.deepEqual(navigation.getActiveConversation(), { sessionId: 'session-1', threadId: 'thread-2' });
+	const draft = sessions.createNewSession();
+	assert.equal(main.content.get().kind, 'newSession');
+	assert.equal(main.session.get()?.sessionId, draft.sessionId);
+	assert.equal(navigation.getActiveConversation(), undefined);
+
+	const popup = await chatWindows.open(sessionResource('thread', 'session-1', 'thread-2'));
+	assert.ok(popup);
+	const detached = hosts.getHostOfWindow(popup.windowId)!;
+	assert.equal(detached.kind, 'chatWindow');
+	assert.equal(detached.chat.get()?.threadId, 'thread-2');
+	assert.equal(hosts.getHostOfWindow(804), main);
+	assert.equal(main.session.get()?.sessionId, draft.sessionId);
+	input.focus();
+	assert.equal(hosts.getFocusedHost()?.kind, 'editor');
+	assert.deepEqual(navigation.getActiveConversation(), { sessionId: 'session-1', threadId: 'thread-2' });
+	input.blur();
+	sessions.selectThread('session-1', 'thread-2');
+	assert.equal(main.content.get().kind, 'empty');
+	assert.equal(navigation.getActiveConversation(), undefined);
+	popup.close();
+	assert.equal(hosts.getHostOfWindow(popup.windowId), undefined);
+	assert.equal(main.chat.get()?.threadId, 'thread-2');
+	pane.dispose();
+	assert.equal(hosts.hosts.get().length, 0);
+	assert.equal(main.content.get().kind, 'empty');
+});
 
 test('a detached draft that cannot open is released without archiving its source', async () => {
 	const { resources, chatWindows, sessions, fake } = await createNavigationInputPane();
@@ -7391,8 +7586,8 @@ for (const locale of ['en', 'zh-CN']) {
 			assert.equal(f.sessions.activeUntitledSession?.untitledSessionId, draft.untitledSessionId);
 			const actions = menu.getActions().filter(action => !(action instanceof Separator));
 			assert.deepEqual(actions.map(action => action.label), locale === 'en'
-				? ['Rename', 'Fork', 'Pin', 'Open in new window', 'Move Chat to Editor Area', 'Close', 'Close Others', 'Close to the Right', 'Close All', 'Chat Settings']
-				: ['重命名', '分叉', '置顶', '在新窗口中打开', '将聊天移至编辑器区域', '关闭', '关闭其他', '关闭右侧', '全部关闭', '聊天设置']);
+				? ['Rename', 'Fork', 'Pin', 'Open in new window', 'Split Right', 'Split Down', 'Move Chat to Editor Area', 'Close', 'Close Others', 'Close to the Right', 'Close All', 'Chat Settings']
+				: ['重命名', '分叉', '置顶', '在新窗口中打开', '向右拆分', '向下拆分', '将聊天移至编辑器区域', '关闭', '关闭其他', '关闭右侧', '全部关闭', '聊天设置']);
 			assert.equal(actions.find(action => action.id === ForkConversationActionId)?.enabled, true);
 			const calls: { id: string; args: readonly unknown[]; }[] = [];
 			f.commands.executeCommand = async <T>(id: string, ...args: readonly unknown[]): Promise<T> => {
@@ -8541,9 +8736,8 @@ test('IDE item organization retains the background composer and never submits it
 	f.commandServices.registerSingleton(ISessionSectionOrderService, () => f.commandServices.createInstance(SessionSectionOrderService));
 	f.commandServices.registerSingleton(ISessionGroupsService, () => f.commandServices.createInstance(SessionGroupsService));
 	f.commandServices.registerSingleton(IAgentSessionActionsService, () => f.commandServices.createInstance(actionsDescriptor));
-	const navDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	f.commandServices.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
-	f.commandServices.registerSingleton(IChatSessionNavigationService, () => f.commandServices.createInstance(navDescriptor));
+	registerTestEditorWindowNavigation(f.commandServices, f.hosts);
 	await f.commands.executeCommand('sessions.list.togglePin', { untitledSessionId: draft.untitledSessionId });
 	await nextTask();
 	assert.equal(f.sessions.active?.session.sessionId, 'session-1');

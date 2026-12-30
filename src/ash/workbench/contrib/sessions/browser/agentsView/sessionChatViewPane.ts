@@ -1,5 +1,10 @@
 import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
-import { AgentSessionsControl, type IAgentSessionsControlOptions } from '../../../chat/browser/agentSessions/agentSessionsControl.js';
+import { ChatViewSessionsListProvider } from './chatViewSessionsList.js';
+import { IAgentsChatPartService } from './agentsChatPart.js';
+import { AgentsChatPartEditors } from './agentsChatPartEditors.js';
+import { SPLIT_CHAT_DOWN, SPLIT_CHAT_RIGHT } from './agentsChatPartActions.js';
+import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../services/editor/common/editorWorkingSet.js';
+import { type ISessionBinding, ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../sessionOpenTelemetryService.js';
 import { ISessionsListModelService } from '../sessionsListModelService.js';
@@ -7,10 +12,10 @@ import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../common/agentHostSessionsProvider.js';
 import type { ChatChangesStatistics } from '../../../chat/browser/widget/input/chatInput.js';
 import { ChatViewPane, type IChatViewPaneEntry } from '../../../chat/browser/widgetHosts/viewPane/chatViewPane.js';
-import { DisposableMap, DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { DisposableMap, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
-import { constObservable } from '../../../../../base/common/observable.js';
+import { constObservable, observableValue } from '../../../../../base/common/observable.js';
 import type { IQuickChatSession, IChatWidgetViewOptions } from '../../../chat/browser/chat.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../chatWindow/browser/chatWindow.js';
@@ -29,12 +34,13 @@ import { IWorkbenchLayoutService } from '../../../../services/layout/browser/lay
 import { IChatService } from '../../../../services/chat/common/chatService.js';
 import { getMainChat, type IActiveSessionThread, type IChat, type ISession, type ISessionComposerState, type ThreadId } from '../../../../services/sessions/common/session.js';
 import { ChatWidget, resolveMarkdownWorkspaceResource } from '../../../chat/browser/widget/chatWidget.js';
-import { h } from '../../../../../base/browser/dom.js';
+import { Dimension, h } from '../../../../../base/browser/dom.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { extUri } from '../../../../../base/common/resources.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { createSessionItemActions, createSessionWorkspaceActions } from '../views/sessionsListActions.js';
@@ -47,7 +53,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { ForkConversationActionId } from '../../../chat/browser/actions/chatForkActions.js';
-import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
+import { GroupDirection, IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { CHAT_VIEW_CONTAINER_ID } from '../../../chat/common/chat.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
@@ -59,7 +65,7 @@ let chatPaneInstanceId = 0;
 const chatHistoryVirtualizeFrom = constObservable(CHAT_HISTORY_VIRTUALIZE_FROM);
 
 /**
- * Retains opened conversations behind a shared tab row or list switcher.
+ * Retains opened conversations across the tab row, session list and split Chat groups.
  *
  * Each opened untitled or durable Session owns one retained ChatWidget. Thread
  * selection remains internal to durable panes, while untitled sessions
@@ -80,6 +86,10 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 	private readonly embeddedChats = new Map<ChatWidget<ChatWidgetModel>, { readonly session: IQuickChatSession; readonly titleId: string; visible: boolean; }>();
 	private readonly embeddedOptions = new Map<string, IChatWidgetViewOptions>();
 	private readonly sessionsReady: Promise<void>;
+	private readonly groupedEditors = this._register(new MutableDisposable<AgentsChatPartEditors>());
+	private readonly saveGroups = this._register(new RunOnceScheduler(() => this.saveViewState(), 50));
+	private restoredGroups: EditorWorkingSet | undefined;
+	readonly selectedChatBinding = observableValue<ISessionBinding | undefined>(this, undefined);
 
 	constructor(
 		container: HTMLElement,
@@ -107,11 +117,14 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
 		@IViewsService viewsService: IViewsService,
 		@IWorkspaceContextService workspace: IWorkspaceContextService,
+		@ISessionHostService private readonly hosts: ISessionHostService,
+		@IAgentsChatPartService chatPart: IAgentsChatPartService,
 	) {
 		super(container, options, commandService, layoutService, instantiationService, configuration, notifications, lifecycleService, contextKeyService, editorGroups, viewsService, editorService);
 		this.chatService = chatService;
 		this.sessionService = sessionService;
 		this.contextMenuService = contextMenuService;
+		this._register(chatPart.attach(this));
 		const refreshAgentChoices = this._register(new RunOnceScheduler(() => {
 			for (const pane of this.panes.values()) void pane.model.refreshAgentChoices();
 		}, 100));
@@ -122,7 +135,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			}
 		}));
 		this._register(this.chatWindows.registerProvider(new SessionsChatWindowProvider(
-			this.sessionService, this.panes, pane => pane.model.selectedSession, pane => this.getChatWindowContent(pane),
+			this.sessionService, this.hosts, this.panes, pane => pane.model.selectedSession, pane => this.getChatWindowContent(pane),
 			async resource => {
 				await this.sessionsReady;
 				if (this.viewDisposed) return;
@@ -146,28 +159,10 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			},
 			() => getSessionChatWindowChoices(this.sessionService, false),
 		)));
-		const getActions: IAgentSessionsControlOptions['getActions'] = item => {
-			const target = item.target;
-			const selection = 'untitledSessionId' in target
-				? sessionService.untitledSessions.find(draft => draft.untitledSessionId === target.untitledSessionId)
-				: getSessionById(sessionService, target.sessionId);
-			if (!selection) return [];
-			let captured: SessionsViewSelection;
-			if ('untitledSessionId' in selection) {
-				captured = { kind: 'untitled', session: selection };
-			} else {
-				const threadId = ('threadId' in target ? target.threadId : undefined) ?? selection.mainChat.get()?.threadId ?? selection.chats.get()[0]?.threadId;
-				if (!threadId) return [];
-				captured = { kind: 'session', active: { session: selection, threadId } };
-			}
-			const workspaceActions = captured.kind === 'session'
-				? createSessionWorkspaceActions(captured.active.session.sessionId, captured.active.threadId, sessionService, commandService)
-				: [];
-			return [...workspaceActions, ...createSessionItemActions(captured, commandService, this.listModel, notifications, {
-				openInNewWindow: () => this.openInNewWindow(captured),
-			})];
-		};
-		this.initializeSessionsControl(() => { this.sessionService.createNewSession(); }, parent => instantiationService.createInstance(AgentSessionsControl, parent, { getActions }), preserveFocus => {
+		this.initializeSessionsControl(() => { this.sessionService.createNewSession(); }, parent => {
+			const provider = instantiationService.createInstance(ChatViewSessionsListProvider);
+			return provider.create(parent, selection => this.openInNewWindow(selection));
+		}, preserveFocus => {
 			const focusChat = !this.sessionsSideBySide || !preserveFocus;
 			this.hideSessionsAfterSelection();
 			if (focusChat) this.focus();
@@ -190,6 +185,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		}));
 		this._register(toDisposable(() => {
 			this.viewDisposed = true;
+			this.selectedChatBinding.set(undefined, undefined);
 			for (const mount of this.embeddedChats.values()) { mount.session.dispose(); }
 			for (const { mount } of this.detachedPanes.values()) mount.close();
 			for (const pane of this.panes.values()) pane.dispose();
@@ -210,6 +206,11 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			if (sessionService.navigationRevision !== restoringRevision) this.failedSelectionRevision = undefined;
 			this.discardInitialUntitledSessionWhenDurableChatExists();
 			this.ensureConversationForVisibleChat();
+			if (this.restoredGroups) {
+				this.createEditorGroups(this.restoredGroups);
+				this.restoredGroups = undefined;
+				this.syncSessions();
+			}
 			this.saveViewState();
 		}).catch(error => {
 			if (this.viewDisposed) return;
@@ -269,6 +270,14 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 					throw new TypeError(localize('chat.selection.invalid', 'Invalid stored Chat selection.'));
 				}
 				this.openedPaneIds = [...opened];
+				if (isRecord(value.groups)) {
+					try {
+						this.restoredGroups = parseEditorWorkingSet(value.groups as unknown as EditorWorkingSet, 0);
+					} catch {
+						// Invalid group geometry must not prevent recovery of the tabs and their drafts.
+						this.restoredGroups = undefined;
+					}
+				}
 				if (isRecord(value.threads)) {
 					for (const [id, thread] of Object.entries(value.threads)) this.restoredThreadIds.set(id, thread as ThreadId);
 				}
@@ -298,7 +307,8 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			const pane = this.panes.get(id);
 			return !pane || !this.embeddedChats.has(pane);
 		});
-		this.storage.store('chat.viewState', JSON.stringify({ version: 2, drafts: this.sessionService.untitledSessions, opened, threads, active, sessionsSidebarWidth: this.sessionsSidebarWidth }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		const groups = this.groupedEditors.value?.save();
+		this.storage.store('chat.viewState', JSON.stringify({ version: 2, drafts: this.sessionService.untitledSessions, opened, threads, active, groups, sessionsSidebarWidth: this.sessionsSidebarWidth }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	override focusInput(): void {
@@ -390,7 +400,9 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			submitHandler: (query, contexts, signal, taskCommand) => disposed || !options.submitHandler ? Promise.resolve(false) : options.submitHandler(query, contexts, signal, taskCommand),
 		});
 		const id = untitledSessionPaneId(draft);
-		this.syncSessions(id);
+		// Build the widget before mounting it. An intermediate sidebar tab would open
+		// another editor for Quick Chat or the Welcome page during grid restore.
+		this.updateSessions(id);
 		const pane = this.panes.get(id)!;
 		this.embeddedOptions.delete(draft.untitledSessionId);
 		const resources = new DisposableStore();
@@ -417,6 +429,9 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				if (disposed) return;
 				disposed = true;
 				this.embeddedChats.delete(pane);
+				// Only reveal() promotes the borrowed widget to a Chat tab. In particular,
+				// closing Welcome during shutdown must not add its draft to the active group.
+				this.openedPaneIds = this.openedPaneIds.filter(id => this.panes.get(id) !== pane);
 				pane.input.render(pane.model.inputState);
 				this.paneHost.append(pane.element);
 				retired.fire();
@@ -472,6 +487,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				},
 			},
 			);
+			resources.add(this.hosts.registerHost(model.host, pane.element));
 			resources.add(services.createInstance(SessionArtifacts, pane, model));
 			this.paneScopes.set(pane, resources);
 			return pane;
@@ -485,6 +501,85 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			}
 			throw error;
 		}
+	}
+
+	protected override syncSessions(openPaneId?: string): void {
+		super.syncSessions(openPaneId);
+		const pane = this.sidebarPane;
+		this.selectedChatBinding.set(pane && !this.editorMount && !this.detachedPanes.has(pane) ? pane.model.host : undefined, undefined);
+	}
+
+	private createEditorGroups(restored?: EditorWorkingSet): AgentsChatPartEditors {
+		const editors = this.instantiationService.createInstance(AgentsChatPartEditors, this.paneHost, {
+			select: (id: string) => this.activatePane(id),
+			closed: (tab, next, record) => this.didCloseChatTab(tab, next, record),
+			actions: (id, order) => this.getTabActions(id, order),
+			changed: () => this.saveGroups.schedule(),
+			collapse: (order: readonly string[]) => {
+				const focused = editors.part.domNode.contains(this.element.ownerDocument.activeElement);
+				this.openedPaneIds = [...order, ...this.openedPaneIds.filter(id => !order.includes(id))];
+				this.groupedEditors.clear();
+				this.syncSessions();
+				this.saveViewState();
+				if (focused) this.focusChatTab();
+			},
+		}, restored);
+		this.groupedEditors.value = editors;
+		return editors;
+	}
+
+	protected override renderEditorGroups(entries: readonly IChatViewPaneEntry<ChatWidgetModel>[], active: IChatViewPaneEntry<ChatWidgetModel> | undefined): boolean {
+		const editors = this.groupedEditors.value;
+		if (!editors) return false;
+		editors.update(entries, active);
+		return true;
+	}
+
+	async splitChat(direction: GroupDirection, resource?: URI): Promise<void> {
+		await this.sessionsReady;
+		if (this.viewDisposed || this.editorMount) return;
+		const requested = resource && this.findChatTab(resource);
+		if (resource && !requested) return;
+		if (!this.chatTabs.length) return;
+		const group = requested && this.groupedEditors.value?.groupFor(requested);
+		const create = !requested || (group?.inputs.length ?? this.chatTabs.length) === 1;
+		if (create && group) this.chatEditorPart?.activateGroup(group.id);
+		const previous = this.findChatTab();
+		if (create) this.sessionService.createNewSession();
+		const target = create ? this.findChatTab() : requested;
+		if (!target) return;
+		if (direction === GroupDirection.RIGHT && this.layoutService.isPartVisible('chat')) {
+			const size = this.layoutService.getPartSize('chat');
+			const width = 2 * this.getOptimalWidth();
+			if (size.width < width) this.layoutService.setPartSize('chat', new Dimension(width, size.height));
+		}
+		const editors = this.groupedEditors.value ?? this.createEditorGroups();
+		this.syncSessions();
+		await editors.split(target, direction, previous);
+		this.saveViewState();
+	}
+
+	get chatEditorPart() { return this.groupedEditors.value?.part; }
+
+	override async closeChatTab(tab: IChatViewPaneEntry<ChatWidgetModel>, record = true): Promise<void> {
+		const editors = this.groupedEditors.value;
+		if (editors && this.localTabs(tab.pane).length > 1) await editors.close(tab, record);
+		else await super.closeChatTab(tab, record);
+	}
+
+	get chatTabs(): readonly IChatViewPaneEntry<ChatWidgetModel>[] {
+		return this.editorMount ? [] : this.localTabs();
+	}
+
+	findChatTab(resource?: URI): IChatViewPaneEntry<ChatWidgetModel> | undefined {
+		// Session headers use the Chat resource. Tab transfers use the window resource.
+		return this.chatTabs.find(({ pane }) => resource
+			? extUri.isEqual(pane.model.host.chatResource.get(), resource) || extUri.isEqual(getSessionChatResource(pane.model.selectedSession), resource)
+			: pane === this.sidebarPane);
+	}
+
+	focusChatTab(): void {
+		this.findChatTab()?.pane.focus();
 	}
 
 	protected override updateSessions(openPaneId?: string): {
@@ -593,6 +688,14 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				},
 			},
 			...actions.filter(action => action !== rename),
+			{
+				id: SPLIT_CHAT_RIGHT, label: localize('workbench.splitEditorRight', 'Split Right'),
+				enabled: !this.editorMount, tooltip: '', run: () => this.splitChat(GroupDirection.RIGHT, getSessionChatResource(selection)),
+			},
+			{
+				id: SPLIT_CHAT_DOWN, label: localize('workbench.splitEditorDown', 'Split Down'),
+				enabled: !this.editorMount, tooltip: '', run: () => this.splitChat(GroupDirection.DOWN, getSessionChatResource(selection)),
+			},
 			...(selection.kind === 'session'
 				? createSessionWorkspaceActions(selection.active.session.sessionId, selection.active.threadId, this.sessionService, this.commandService)
 				: []),
@@ -663,6 +766,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 					this.panes.delete(materializedPaneId);
 					this.detachedPanes.get(existing)?.mount.close();
 					existing.dispose();
+					this.paneScopes.deleteAndDispose(existing);
 				} else {
 					this.panes.delete(paneId);
 					this.embeddedChats.get(pane)?.session.dispose();

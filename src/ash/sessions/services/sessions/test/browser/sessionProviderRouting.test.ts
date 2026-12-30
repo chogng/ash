@@ -1,3 +1,4 @@
+import { registerTestEditorWindowNavigation } from '../../../../../workbench/contrib/sessions/test/browser/testEditorWindowNavigation.js';
 import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession, copySession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDialogService, type IConfirmationDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -10,8 +11,7 @@ import { IChatSessionNavigationService } from '../../../../../workbench/services
 import { IViewsService } from '../../../../../workbench/services/views/common/viewsService.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
-import '../../../../../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.js';
+import '../../../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js';
 import { IAgentConnection, IAgentHostInputCompletionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { createTestLanguageModelToolsService } from '../../../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { ILanguageModelToolsService } from '../../../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
@@ -240,8 +240,7 @@ test('the editor link opener selects the remote conversation and sends its follo
 	services.registerInstance(IChatService, chat);
 	services.registerInstance(IAppServerApi, context.primaryHost.appServer);
 	services.registerInstance(IViewsService, { focusView: async () => { focused++; return true; } } as unknown as IViewsService);
-	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(descriptor));
+	registerTestEditorWindowNavigation(services);
 	let open: ((uri: URI) => Promise<boolean>) | undefined;
 	services.registerInstance(IOpenerService, {
 		registerOpener: (opener: { open(uri: URI): Promise<boolean>; }) => {

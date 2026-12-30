@@ -9,7 +9,7 @@ The sessions layer sits above `ash/workbench` in the Ash source code hierarchy. 
 ## Shared Sessions code
 
 The browser and desktop editor windows load Chat from
-[`workbenchChat.contribution.ts`](../workbench/contrib/sessions/browser/editorWindow/workbenchChat.contribution.ts).
+[`editorWindowSessions.contribution.ts`](../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.ts).
 Both editor entry points and their profile stay independent of `ash/sessions`.
 
 Shared code stays below the window entry points. The Workbench never imports `ash/sessions`.
