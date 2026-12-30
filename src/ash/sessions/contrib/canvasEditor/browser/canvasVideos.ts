@@ -4,9 +4,9 @@ import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import type { CanvasEditorContributionContext } from './canvasEditorBrowser.js';
-import { attachCanvasVideo } from './rendering/canvasRaster.js';
-import { CanvasTool } from '../common/config/canvasEditorConfiguration.js';
+import type { ICanvasEditor } from './canvasEditorBrowser.js';
+import { attachCanvasVideo } from './rendering/canvasMedia.js';
+import { CanvasTool } from '../common/canvasKinds.js';
 import type { CanvasShape, CanvasVideoSource } from '../common/model/canvasDocument.js';
 import { getCanvasShapeEntries } from '../common/model/hitTest.js';
 
@@ -16,7 +16,7 @@ export class CanvasVideos extends Disposable {
 	private readonly buttons: SVGGElement;
 	private readonly sources = new Map<string, { name: string; video: CanvasVideoSource; }>();
 
-	constructor(private readonly context: CanvasEditorContributionContext) {
+	constructor(private readonly context: ICanvasEditor) {
 		super();
 		const { ownerDocument, overlayDomNode, workingCopy } = context;
 		this.buttons = svg(ownerDocument, 'g');
@@ -41,18 +41,18 @@ export class CanvasVideos extends Disposable {
 	public play(id: string | undefined, preview?: HTMLElement): void {
 		const source = id && this.sources.get(id);
 		if (!source || this.player.value) { return; }
-		const { ownerDocument, editorDomNode, workingCopy } = this.context;
+		const { ownerDocument, domNode, workingCopy } = this.context;
 		const store = this.player.value = new DisposableStore();
 		const video = ownerDocument.createElement('video');
 		video.controls = true;
 		video.setAttribute('aria-label', source.name);
 		store.add(attachCanvasVideo(video, workingCopy.readMedia(source.video), source.video.mediaType));
-		const dialog = store.add(new Dialog(preview ?? editorDomNode, source.name, [], createWorkbenchDialogOptions({
+		const dialog = store.add(new Dialog(preview ?? domNode, source.name, [], createWorkbenchDialogOptions({
 			extraClasses: ['ash-canvas-video'], layout: 'form', disableDefaultAction: true, closeOnBackdropClick: true,
 			renderBody: body => body.append(video),
 		}, undefined)));
 		void dialog.show().finally(() => {
-			if (this.player.value === store) { this.close(); if (preview) preview.focus(); else this.context.focusCanvas(); }
+			if (this.player.value === store) { this.close(); if (preview) preview.focus(); else this.context.focus(); }
 		});
 		// Native controls remain available when automatic playback is blocked.
 		void video.play().catch(() => undefined);
@@ -67,7 +67,7 @@ export class CanvasVideos extends Disposable {
 				if (version.video) { this.sources.set(version.id, { name: asset.name, video: version.video }); }
 			}
 		}
-		if (!this.sources.size || this.context.getTool() !== CanvasTool.Select || workingCopy.isBusy) { return; }
+		if (!this.sources.size || this.context.currentTool !== CanvasTool.Select || workingCopy.isBusy) { return; }
 		const hidden = new Set<string>();
 		for (const { world, ancestors } of getCanvasShapeEntries(shapes)) {
 			if (world.visible === false || world.opacity === 0) { hidden.add(world.id); }

@@ -1,6 +1,6 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
-import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { connectorGeometry, connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';

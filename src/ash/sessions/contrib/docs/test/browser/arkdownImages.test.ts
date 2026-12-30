@@ -89,6 +89,34 @@ suite('Arkdown images', () => {
 		assert.deepEqual(await browser.page.evaluate(() => window.arkdownFixture.errors), []);
 	});
 
+	test('image links keep layout, publish safely and leave surrounding text links alone', async () => {
+		await mount();
+		const raw = writeArkdownImage({ source: await png(), description: 'Photo' }, { width: 160, alignment: 'center' });
+		await browser.page.evaluate(value => window.arkdownFixture.external(value), raw);
+		await image().click();
+		const url = 'https://example.org/path(a)?x=1&y=2';
+		await browser.page.evaluate(url => window.arkdownFixture.selectedImageLink!.setLink(url), url);
+		assert.equal(await source(), '[' + raw + '](<' + url + '>)');
+		const shared = await browser.page.evaluate(async () => {
+			const page = new DOMParser().parseFromString(await window.arkdownFixture.sharedDocument(), 'text/html');
+			const image = page.querySelector('a img') as HTMLImageElement;
+			return [image.parentElement?.getAttribute('href'), image.alt, image.style.width, image.parentElement?.getAttribute('rel')];
+		});
+		assert.deepEqual(shared, [url, 'Photo', '160px', 'noopener noreferrer']);
+		await image().click();
+		await browser.page.evaluate(() => window.arkdownFixture.selectedImageLink!.setLink(undefined));
+		assert.equal(await source(), raw);
+		const mixed = '[Before ' + raw + ' after](https://example.org/)';
+		await browser.page.evaluate(value => {
+			const pending = window.arkdownFixture.selectedImageLink!;
+			window.arkdownFixture.external(value);
+			pending.setLink('https://example.org/stale');
+		}, mixed);
+		assert.equal(await source(), mixed);
+		await image().click();
+		assert.equal(await browser.page.evaluate(() => !!window.arkdownFixture.selectedImageLink), false);
+	});
+
 	test('repeated image projection replacement releases document listeners', async () => {
 		await mount(); await browser.page.evaluate(value => window.arkdownFixture.insertImage(value), await png());
 		const session = await browser.page.context().newCDPSession(browser.page);

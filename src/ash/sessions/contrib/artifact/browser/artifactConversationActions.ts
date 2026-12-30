@@ -22,7 +22,7 @@ import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
 import { selectArtifactChat, type ArtifactChatTarget } from './artifactSessionEntry.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 
-export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, document?: ArtifactChatTarget & { readonly selection?: ChatContextAttachment; }): Promise<void> {
+export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, document?: ArtifactChatTarget, selection?: ChatContextAttachment): Promise<void> {
 	const config = accessor.get(IConfigurationService);
 	const chats = accessor.get(IChatSessionNavigationService);
 	const canAppend = () => isSourceCurrent() && !config.getValue<boolean>(ChatAIDisabledSettingId);
@@ -31,11 +31,12 @@ export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text
 	const selected = document && await selectArtifactChat(accessor, document);
 	if (selected && (!selected() || !canAppend())) return;
 	const target = chats.getActiveConversation();
+	const revision = chats.revision;
 	await window.setConversationVisible(true);
-	if (!canAppend() || selected && !selected()) return;
+	if (!canAppend() || selected && !selected() || !target && revision !== chats.revision) return;
 	const current = chats.getActiveConversation();
 	if (target?.sessionId !== current?.sessionId || target?.threadId !== current?.threadId) return;
-	await chats.appendToActiveDraft(text, undefined, document?.selection);
+	await chats.appendToActiveDraft(text, undefined, selection);
 }
 
 export function registerConversationCommands(services: InstantiationService, lifetime: DisposableStore, host: IConversationHost): void {

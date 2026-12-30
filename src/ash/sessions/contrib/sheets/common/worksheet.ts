@@ -1,127 +1,22 @@
+import { isCellFormat, isCellColors, validBorders, isColor, type CellColors, type CellBorders, validNumberFormat, validNumberSettings, type CellNumberFormat } from './sheetFormats.js';
+import { isUUID } from '../../../../base/common/uuid.js';
+import { cellName, fitsSheet, insertRangeLine, parseAddress, deleteMergedLines, deleteRangeLines, intersects, validMerges, validSheetRange, type SheetRange } from './sheetRanges.js';
+import { readableCellLink, type SheetLineChange } from './sheetLinks.js';
 import { isCommentThread, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { deleteDropdownLines, validDropdowns, type SheetDropdown } from './sheetDropdowns.js';
-import { validNumberFormat, validNumberSettings, type CellNumberFormat } from './numberFormats.js';
 import { validChart, type SheetChart } from './sheetCharts.js';
 import { validConditionalFormat, type ConditionalFormat } from './conditionalFormats.js';
-import { deleteMergedLines, deleteRangeLines, intersects, validMerges, validSheetRange, type SheetRange } from './sheetRanges.js';
-import { getColumnName, isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
-import { formulaReference, isNumeric, type CellAddress } from './sheetCells.js';
-export { getColumnName, isSheetRows, maxSheetCells, type CellAddress };
+import { isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
+import { formulaReference, isNumeric, type CellAddress, setTableCells } from './sheetCells.js';
+import { localize } from '../../../../nls.js';
+import type { ArtifactSheetEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 
 export const columnWidth = { min: 48, default: 104, max: 800 };
 export const rowHeight = { min: 18, default: 28, max: 800 };
 
-export function cellName({ row, column }: CellAddress): string {
-	return getColumnName(column) + (row + 1);
-}
-
-export function parseAddress(value: string): CellAddress | undefined {
-	const match = /^([A-Z]{1,4})([1-9]\d{0,5})$/u.exec(value.trim().toUpperCase());
-	if (!match) return undefined;
-	let col = 0;
-	for (const letter of match[1]) col = col * 26 + letter.charCodeAt(0) - 64;
-	return { row: Number(match[2]) - 1, column: col - 1 };
-}
-
-/** Flags are stored only for cells that differ from the default style. */
-export const enum CellFormat {
-	Automatic = 0,
-	Bold = 1,
-	Italic = 2,
-	Underline = 4,
-	Left = 8,
-	Center = 16,
-	Right = 32,
-	Percent = 64,
-	Top = 128,
-	Middle = 256,
-	Bottom = 512,
-	Wrap = 1024,
-	Clip = 2048,
-	Alignment = Left | Center | Right,
-	VerticalAlignment = Top | Middle | Bottom,
-	Wrapping = Wrap | Clip,
-	FontSize = 0x7f << 12,
-	Strikethrough = 1 << 19,
-	BorderTop = 1 << 20,
-	BorderRight = 1 << 21,
-	BorderBottom = 1 << 22,
-	BorderLeft = 1 << 23,
-	Borders = BorderTop | BorderRight | BorderBottom | BorderLeft,
-	All = Bold | Italic | Underline | Alignment | Percent | VerticalAlignment | Wrapping | FontSize | Strikethrough | Borders,
-}
-
-export const defaultFontSize = 10;
-export const cellFontSizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
-
-/** Zero keeps the default size implicit in existing workbooks. Sizes are in points. */
-export function fontSizeFormat(points: number): number {
-	return points === defaultFontSize ? 0 : points << 12;
-}
-
-export function cellFontSize(flags: number): number {
-	return ((flags & CellFormat.FontSize) >>> 12) || defaultFontSize;
-}
-
-function isCellFormat(flags: unknown): boolean {
-	return typeof flags === 'number' && Number.isInteger(flags) && flags > 0 && flags <= CellFormat.All
-		&& (flags & CellFormat.Wrapping) !== CellFormat.Wrapping && cellFontSizes.includes(cellFontSize(flags));
-}
-
-/** Explicit document colors are stored as #rrggbb or #rrggbbaa. Omitted channels inherit the sheet defaults. */
-export interface CellColors {
-	readonly text?: string;
-	readonly fill?: string;
-}
-
-export function isColor(hex: unknown): hex is string {
-	return typeof hex === 'string' && /^#[\da-f]{6}(?:[\da-f]{2})?$/iu.test(hex);
-}
-
-function isCellColors(value: unknown): value is CellColors {
-	return isRecord(value) && (value.text !== undefined || value.fill !== undefined)
-		&& Object.entries(value).every(([channel, hex]) => (channel === 'text' || channel === 'fill') && isColor(hex));
-}
-
-export const borderFlags = { top: CellFormat.BorderTop, right: CellFormat.BorderRight, bottom: CellFormat.BorderBottom, left: CellFormat.BorderLeft };
-export type BorderSide = keyof typeof borderFlags;
-export const borderSides = Object.keys(borderFlags) as BorderSide[];
-export const borderLines = ['thin', 'medium', 'thick', 'dashed', 'dotted', 'double'] as const;
-export type BorderLine = typeof borderLines[number];
-export interface BorderStroke {
-	readonly line: BorderLine;
-	readonly color?: string;
-}
-export type CellBorders = Partial<Record<BorderSide, BorderStroke>>;
-
-function validBorders(value: unknown, flags: unknown): boolean {
-	return typeof flags === 'number' && isRecord(value) && Object.keys(value).length > 0
-		&& Object.entries(value).every(([side, stroke]) => Object.hasOwn(borderFlags, side) && !!(flags & borderFlags[side as BorderSide])
-			&& isRecord(stroke) && borderLines.some(line => line === stroke.line)
-			&& (stroke.color === undefined || isColor(stroke.color)));
-}
-
-export function parseSheetRange(input: string): SheetRange | undefined {
-	const parts = input.split(':');
-	const start = parseAddress(parts[0]);
-	const end = parts.length === 1 ? start : parseAddress(parts[1]);
-	if (parts.length > 2 || !start || !end) return undefined;
-	const top = Math.min(start.row, end.row), bottom = Math.max(start.row, end.row);
-	const left = Math.min(start.column, end.column), right = Math.max(start.column, end.column);
-	return (bottom + 1) * (right + 1) <= maxSheetCells ? { top, bottom, left, right } : undefined;
-}
-
-export function rangeLabel({ top, left, bottom, right }: SheetRange): string {
-	const from = cellName({ row: top, column: left });
-	return top === bottom && left === right ? from : from + ':' + cellName({ row: bottom, column: right });
-}
-
-export function fitsSheet(sheet: Worksheet, row: number, column: number): boolean {
-	return Math.max(row + 1, sheet.rows.length) * Math.max(column + 1, sheet.rows[0].length) <= maxSheetCells;
-}
-
 export interface NamedRange {
+	id?: string;
 	readonly name: string;
 	readonly range: SheetRange;
 }
@@ -133,8 +28,13 @@ export function validRangeName(name: string): boolean {
 export function validNamedRanges(value: unknown): value is NamedRange[] {
 	if (!Array.isArray(value)) return false;
 	const seen = new Set<string>();
+	const ids = new Set<string>();
 	for (const entry of value) {
 		if (!isRecord(entry) || typeof entry.name !== 'string' || !validRangeName(entry.name) || !validSheetRange(entry.range, maxSheetCells)) return false;
+		if (entry.id !== undefined) {
+			if (typeof entry.id !== 'string' || !isUUID(entry.id) || ids.has(entry.id)) return false;
+			ids.add(entry.id);
+		}
 		const key = entry.name.toUpperCase();
 		if (seen.has(key)) return false;
 		seen.add(key);
@@ -149,6 +49,8 @@ export interface DynamicSheet {
 }
 
 export interface Worksheet {
+	/** Allocated on first reference so plain worksheets keep their original storage format. */
+	id?: string;
 	dynamic?: DynamicSheet;
 	name: string;
 	tabColor?: string;
@@ -183,19 +85,14 @@ export function cellProtected(sheet: Worksheet, { row, column }: CellAddress): b
 	return isProtected(sheet, { top: row, bottom: row, left: column, right: column });
 }
 
-export function canDeleteLines(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number): boolean {
+export function deletionProblem(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number): 'invalid' | 'protected' | undefined {
+	const length = axis === 'row' ? sheet.rows.length : sheet.rows[0].length;
+	if (!Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(count) || count <= 0
+		|| count >= length || index + count > length) return 'invalid';
 	const end = index + count - 1;
-	return !isProtected(sheet, axis === 'row'
+	return isProtected(sheet, axis === 'row'
 		? { top: index, bottom: end, left: 0, right: maxSheetCells - 1 }
-		: { top: 0, bottom: maxSheetCells - 1, left: index, right: end });
-}
-
-export function validCellLink(value: unknown): value is string {
-	if (typeof value !== 'string') return false;
-	try {
-		const url = new URL(value);
-		return url.protocol === 'https:' || url.protocol === 'http:' || url.protocol === 'mailto:' && !!url.pathname;
-	} catch { return false; }
+		: { top: 0, bottom: maxSheetCells - 1, left: index, right: end }) ? 'protected' : undefined;
 }
 
 export interface Workbook {
@@ -229,9 +126,14 @@ export function isWorkbook(value: unknown): value is Workbook {
 		|| !Number.isInteger(value.activeSheet) || !value.sheets[value.activeSheet] || value.sheets[value.activeSheet].hidden) return false;
 	if (!validNumberSettings(value.locale, value.timeZone)) return false;
 	const names = new Set<string>();
+	const ids = new Set<string>();
 	return value.sheets.every((sheet: unknown) => {
 		if (!isRecord(sheet) || typeof sheet.name !== 'string' || !sheet.name.trim() || names.has(sheet.name.toLowerCase())
 			|| !isSheetRows(sheet.rows) || !isRecord(sheet.formats) || Array.isArray(sheet.formats)) return false;
+		if (sheet.id !== undefined) {
+			if (typeof sheet.id !== 'string' || !isUUID(sheet.id) || ids.has(sheet.id)) return false;
+			ids.add(sheet.id);
+		}
 		names.add(sheet.name.toLowerCase());
 		const formats = sheet.formats;
 		return (sheet.merges === undefined || (sheet.rows.length * sheet.rows[0].length <= maxSheetCells && validMerges(sheet.merges, sheet.rows.length, sheet.rows[0].length)))
@@ -245,7 +147,7 @@ export function isWorkbook(value: unknown): value is Workbook {
 			&& (sheet.links === undefined || isRecord(sheet.links) && !Array.isArray(sheet.links)
 				&& Object.entries(sheet.links).every(([key, link]) => {
 					const at = parseAddress(key);
-					return at && cellName(at) === key && (at.row + 1) * (at.column + 1) <= maxSheetCells && validCellLink(link);
+					return at && cellName(at) === key && (at.row + 1) * (at.column + 1) <= maxSheetCells && readableCellLink(link);
 				}))
 			&& (sheet.frozen === undefined || isRecord(sheet.frozen) && [sheet.frozen.rows, sheet.frozen.columns].every(n =>
 				typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < maxSheetCells))
@@ -279,14 +181,6 @@ export function asWorkbook(content: WorkbookContent): Workbook {
 	return Array.isArray(content) ? { activeSheet: 0, sheets: [createWorksheet(content)] } : content;
 }
 
-/** Both ends move before a range. Inside it only the far edge moves. */
-function insertRangeLine(range: SheetRange, axis: keyof CellAddress, index: number): SheetRange {
-	const start = axis === 'row' ? 'top' : 'left';
-	const end = axis === 'row' ? 'bottom' : 'right';
-	if (index > range[end]) return range;
-	return { ...range, [start]: range[start] + (index <= range[start] ? 1 : 0), [end]: range[end] + 1 };
-}
-
 export function canInsertLine(sheet: Worksheet, axis: keyof CellAddress, index: number, active?: CellAddress): boolean {
 	if (sheet.protected || !Number.isInteger(index) || index < 0) return false;
 	const height = sheet.rows.length, width = sheet.rows[0].length;
@@ -304,7 +198,7 @@ export function canInsertLine(sheet: Worksheet, axis: keyof CellAddress, index: 
 		&& (sheet.dropdowns ?? []).every(fits) && (sheet.conditionalFormats ?? []).every(fits);
 }
 
-export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: number, adjustReferences: boolean): void {
+export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: number): void {
 	// Empty grid cells are virtual until an edit reaches them.
 	if (axis === 'row') {
 		const width = sheet.rows[0].length;
@@ -316,7 +210,6 @@ export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: num
 			row.splice(index, 0, '');
 		}
 	}
-	if (!adjustReferences) return;
 	const expand = (range: SheetRange) => insertRangeLine(range, axis, index);
 	if (sheet.merges) sheet.merges = sheet.merges.map(expand);
 	if (sheet.protectedRanges) sheet.protectedRanges = sheet.protectedRanges.map(expand);
@@ -328,10 +221,9 @@ export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: num
 }
 
 /** Structural edits from the grid and the bound tool use the same coordinates. */
-export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number, adjustReferences: boolean): void {
+export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number): void {
 	if (axis === 'row') sheet.rows.splice(index, count);
 	else for (const row of sheet.rows) row.splice(index, count);
-	if (!adjustReferences) return;
 	if (sheet.merges) sheet.merges = deleteMergedLines(sheet.merges, axis, index, count);
 	if (sheet.dropdowns) {
 		sheet.dropdowns = deleteDropdownLines(sheet.dropdowns, axis, index, count);
@@ -407,4 +299,42 @@ function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: n
 			});
 		}
 	}
+}
+
+export function worksheetEdits(source: Worksheet, edits: readonly ArtifactSheetEdit[], changes?: SheetLineChange[]): Worksheet {
+	const sheet = structuredClone(source);
+	const rows = sheet.rows;
+	for (const edit of edits) {
+		switch (edit.type) {
+			case 'cells': {
+				const row = edit.row - 1;
+				const column = edit.column - 1;
+				if (!Number.isSafeInteger(row) || row < 0 || !Number.isSafeInteger(column) || column < 0 || !isSheetRows(edit.rows)) throw invalidWorksheetEdit();
+				const bottom = row + edit.rows.length - 1, right = column + edit.rows[0].length - 1;
+				if (!fitsSheet(sheet, bottom, right)) throw invalidWorksheetEdit();
+				if (isProtected(sheet, { top: row, left: column, bottom, right })) throw protectedCells();
+				setTableCells(rows, row, column, edit.rows);
+				break;
+			}
+			case 'deleteRows':
+			case 'deleteColumns': {
+				const axis = edit.type === 'deleteRows' ? 'row' : 'column';
+				const index = (edit.type === 'deleteRows' ? edit.row : edit.column) - 1;
+				const problem = deletionProblem(sheet, axis, index, edit.count);
+				if (problem) throw problem === 'invalid' ? invalidWorksheetEdit() : protectedCells();
+				deleteLines(sheet, axis, index, edit.count);
+				changes?.push({ axis, index, removed: edit.count });
+				break;
+			}
+		}
+	}
+	return sheet;
+}
+
+function protectedCells(): Error {
+	return new Error(localize({ bundle: 'ash.artifacts', key: 'protectedCells' }, 'Unprotect the selected cells before editing them.'));
+}
+
+export function invalidWorksheetEdit(): Error {
+	return new Error(localize('sessions.artifacts.invalidWorksheetEdit', 'Use a valid rectangular cell range and leave at least one row and column.'));
 }

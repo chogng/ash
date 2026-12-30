@@ -1,3 +1,6 @@
+import { structuralEquals } from '../../../../../base/common/equals.js';
+import { isCanvasColor } from './canvasPaint.js';
+import { canvasLinkAction } from './canvasPageLinks.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
@@ -56,12 +59,8 @@ const choices: Partial<Record<keyof CanvasTextProperties, readonly string[]>> = 
 function invalid(): never { throw new TypeError(localize('sessions.design.invalidText', 'Invalid design text')); }
 function boundary(text: string, index: number): boolean { return !(index > 0 && index < text.length && /[\uD800-\uDBFF]/u.test(text[index - 1]) && /[\uDC00-\uDFFF]/u.test(text[index])); }
 
-export function isCanvasTextLink(value: unknown): value is string {
-	if (typeof value !== 'string' || value.length > 2048 || !/^https?:\/\//iu.test(value) || /[\u0000-\u001f]/u.test(value)) return false;
-	try {
-		const url = new URL(value);
-		return !url.username && !url.password;
-	} catch { return false; }
+function isCanvasTextLink(value: unknown): value is string {
+	return typeof value === 'string' && !!canvasLinkAction(value);
 }
 
 /** Used at file, clipboard and typed-property input boundaries. No arbitrary CSS is accepted. */
@@ -71,7 +70,7 @@ export function parseCanvasTextStyle(value: unknown): CanvasTextStyle {
 		if (item === undefined) { continue; }
 		if (choices[key as keyof CanvasTextProperties]) { if (!choices[key as keyof CanvasTextProperties]!.includes(item as string)) { invalid(); } }
 		else if (key === 'fontFamily') { if (typeof item !== 'string' || !item.trim() || item.length > 256 || /[\u0000-\u001f]/u.test(item)) { invalid(); } }
-		else if (key === 'fill') { if (typeof item !== 'string' || !/^#[\da-f]{6}(?:[\da-f]{2})?$/iu.test(item)) { invalid(); } }
+		else if (key === 'fill') { if (!isCanvasColor(item)) { invalid(); } }
 		else if (key === 'textLink') { if (!isCanvasTextLink(item)) { invalid(); } }
 		else if (key === 'fontFeatures' || key === 'fontVariations') {
 			if (!isRecord(item) || Object.keys(item).length > 64 || Object.entries(item).some(([tag, number]) => !/^[a-z\d]{4}$/iu.test(tag) || typeof number !== 'number' || !Number.isFinite(number) || (key === 'fontFeatures' && (!Number.isInteger(number) || number < 0)))) { invalid(); }
@@ -118,7 +117,7 @@ function mergeRuns(runs: readonly CanvasTextRun[]): CanvasTextRun[] {
 		const run = { ...input, style: Object.fromEntries(Object.entries(input.style).filter(([, value]) => value !== undefined)) };
 		if (run.end <= run.start || (!run.styleId && !Object.keys(run.style).length)) { continue; }
 		const previous = result.at(-1);
-		if (previous?.end === run.start && previous.styleId === run.styleId && canvasTextStyleKeys.every(key => JSON.stringify(previous.style[key]) === JSON.stringify(run.style[key])) && canvasTextStyleKeys.every(key => !!previous.overrides?.includes(key) === !!run.overrides?.includes(key))) { result[result.length - 1] = { ...previous, end: run.end }; }
+		if (previous?.end === run.start && previous.styleId === run.styleId && canvasTextStyleKeys.every(key => structuralEquals(previous.style[key], run.style[key])) && canvasTextStyleKeys.every(key => !!previous.overrides?.includes(key) === !!run.overrides?.includes(key))) { result[result.length - 1] = { ...previous, end: run.end }; }
 		else { result.push(run); }
 	}
 	return result;
@@ -162,7 +161,7 @@ export function styleCanvasTextLayer(shape: CanvasTextShape, style: CanvasTextSt
 	};
 }
 /** Switching px/% keeps the rendered distance, including differently sized rich runs. */
-export function convertCanvasTextUnits(current: CanvasTextStyle, patch: CanvasTextStyle): CanvasTextStyle {
+function convertCanvasTextUnits(current: CanvasTextStyle, patch: CanvasTextStyle): CanvasTextStyle {
 	const result = { ...patch };
 	for (const key of ['lineHeight', 'letterSpacing'] as const) {
 		const unit = `${key}Unit` as const;
@@ -227,5 +226,5 @@ export function scaleCanvasText(shape: CanvasTextShape, scale: number): CanvasTe
 		...(style.paragraphSpacing === undefined ? {} : { paragraphSpacing: style.paragraphSpacing * scale }),
 		...(style.paragraphIndent === undefined ? {} : { paragraphIndent: style.paragraphIndent * scale }),
 	});
-	return { ...shape, ...scaled(shape), fontSize: shape.fontSize * scale, ...(shape.textRuns ? { textRuns: shape.textRuns.map(run => { const style = scaled(run.style); return { ...run, style, ...(run.styleId ? { overrides: [...new Set([...(run.overrides ?? []), ...canvasTextStyleKeys.filter(key => JSON.stringify(style[key]) !== JSON.stringify(run.style[key]))])] } : {}) }; }) } : {}) };
+	return { ...shape, ...scaled(shape), fontSize: shape.fontSize * scale, ...(shape.textRuns ? { textRuns: shape.textRuns.map(run => { const style = scaled(run.style); return { ...run, style, ...(run.styleId ? { overrides: [...new Set([...(run.overrides ?? []), ...canvasTextStyleKeys.filter(key => !structuralEquals(style[key], run.style[key]))])] } : {}) }; }) } : {}) };
 }

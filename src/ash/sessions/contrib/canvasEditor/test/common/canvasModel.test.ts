@@ -1,13 +1,63 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { canvasPreviewScene, documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { canvasPreviewScene, documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { flattenCanvasShapes, mapCanvasShapes } from '../../common/model/canvasShapes.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { isCanvasConnector, connectorGeometry, connectorRoute } from '../../common/model/canvasConnectors.js';
+import { CanvasSelection } from '../../common/canvasSelection.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
-import { ArtifactWorkspaceId } from '../../../artifact/common/artifactWorkspace.js';
+import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
+
+test('One geometry index follows the committed tree while views keep independent selections', () => {
+	using model = new CanvasModel();
+	const first = new CanvasSelection(model), second = new CanvasSelection(model);
+	const child: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 5, y: 10, width: 10, height: 20, rotation: 0, fill: '#000000' };
+	const frame: CanvasShape = { ...child, kind: 'frame', id: generateUuid(), x: 100, y: 200, width: 200, height: 200, clip: true, children: [child] };
+	model.replace(documentFromShapes([frame]));
+	first.set([child.id]);
+	second.set([frame.id, child.id]);
+	const original = model.shapeEntries;
+	assert.equal(model.getShapeEntry(child.id), original[1]);
+	assert.equal(first.singleShape, original[1].shape);
+	assert.equal(original[1].world.x, 105);
+	assert.equal(second.singleShape, undefined);
+	assert.deepEqual(second.shapes, [original[0].shape]);
+	assert.equal(model.shapeEntries, original);
+	model.applyEdit([{ ...frame, x: 300 }]);
+	assert.notEqual(model.shapeEntries, original);
+	assert.equal(model.getShapeEntry(child.id)?.world.x, 305);
+	model.undo();
+	assert.equal(model.getShapeEntry(child.id)?.world.x, 105);
+	model.redo();
+	assert.equal(model.getShapeEntry(child.id)?.world.x, 305);
+	model.applyEdit([]);
+	assert.equal(first.singleShape, undefined);
+	assert.equal(first.retain(), true);
+	assert.equal(first.ids.size, 0);
+	assert.equal(second.ids.size, 2);
+});
+
+test('Batch edits skip locked subtrees and retain unchanged branches', () => {
+	using model = new CanvasModel();
+	const child: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 5, y: 10, width: 10, height: 20, rotation: 0, fill: '#000000' };
+	const frame: CanvasShape = { ...child, kind: 'frame', id: generateUuid(), locked: true, clip: true, children: [child] };
+	const other = { ...child, id: generateUuid() };
+	const shapes = [frame, other];
+	assert.equal(mapCanvasShapes(shapes, shape => shape), shapes);
+	const next = mapCanvasShapes(shapes, shape => shape.id === other.id ? { ...shape, x: 50 } : shape);
+	assert.equal(next[0], frame);
+	assert.equal(other.x, 5);
+	model.replace(documentFromShapes(shapes));
+	new DocumentCommands(model).updateShapes([{ ...child, x: 25 }, next[1]]);
+	assert.equal(model.getShapeEntry(child.id)?.shape.x, 5);
+	assert.equal(model.getShapeEntry(other.id)?.shape.x, 50);
+	model.undo();
+	assert.equal(model.getShapeEntry(other.id)?.shape.x, 5);
+	assert.equal(model.canUndo, false);
+});
 
 test('Canvas rejects files saved in the retired prototype workspace', () => {
 	const document = documentFromShapes([]);
@@ -17,7 +67,7 @@ test('Canvas rejects files saved in the retired prototype workspace', () => {
 });
 
 test('Canvas comment positions survive ordinary edits, serialization and undo', () => {
-	using model = new CanvasModel(ArtifactWorkspaceId.Design);
+	using model = new CanvasModel(CanvasWorkspaceId.Design);
 	const pin = { id: generateUuid(), point: { x: 42, y: -30 }, thread: { messages: [{ id: generateUuid(), createdAt: 123, body: 'More room' }] } };
 	model.setCommentPins([pin]);
 	new DocumentCommands(model).addShape('ellipse', { x: 0, y: 0 });
@@ -34,7 +84,7 @@ test('Canvas comment positions survive ordinary edits, serialization and undo', 
 });
 
 test('Slides places frames at a gap atomically, preserving non-frame layers and the original cover', () => {
-	using model = new CanvasModel(ArtifactWorkspaceId.Slides);
+	using model = new CanvasModel(CanvasWorkspaceId.Slides);
 	const commands = new DocumentCommands(model);
 	const first = commands.addFrame({ x: 320, y: 240 });
 	const child = commands.addShape('rectangle', { x: 320, y: 240 });
@@ -69,7 +119,7 @@ test('Slides places frames at a gap atomically, preserving non-frame layers and 
 });
 
 test('Slides persists a single cover by frame ID through editing, reordering and deletion history', () => {
-	using model = new CanvasModel(ArtifactWorkspaceId.Slides);
+	using model = new CanvasModel(CanvasWorkspaceId.Slides);
 	const commands = new DocumentCommands(model);
 	const first = commands.addFrame({ x: 320, y: 240 });
 	const second = commands.addFrame({ x: 1000, y: 240 });
@@ -105,12 +155,12 @@ test('Slides persists a single cover by frame ID through editing, reordering and
 	artifact.coverFrameId = child;
 	assert.throws(() => parseCanvasDocument(JSON.stringify(file)));
 	artifact.coverFrameId = first;
-	artifact.mode = ArtifactWorkspaceId.Design;
+	artifact.mode = CanvasWorkspaceId.Design;
 	assert.throws(() => parseCanvasDocument(JSON.stringify(file)));
 });
 
 test('Slides protects locked objects across reloads and replaces a layer in one history step', () => {
-	using model = new CanvasModel(ArtifactWorkspaceId.Slides);
+	using model = new CanvasModel(CanvasWorkspaceId.Slides);
 	const commands = new DocumentCommands(model);
 	const page = commands.addFrame({ x: 320, y: 240 });
 	const id = commands.addShape('text', { x: 200, y: 180 }, 'Hello');
@@ -141,7 +191,7 @@ test('Slides protects locked objects across reloads and replaces a layer in one 
 });
 
 test('Slides shape comments follow their object through save, reload and undo without copying to duplicates', () => {
-	using model = new CanvasModel(ArtifactWorkspaceId.Slides);
+	using model = new CanvasModel(CanvasWorkspaceId.Slides);
 	const commands = new DocumentCommands(model);
 	const page = commands.addFrame({ x: 320, y: 240 });
 	const id = commands.addShape('rectangle', { x: 200, y: 180 });
@@ -499,6 +549,59 @@ function layoutRectangle(x = 0, y = 0, width = 40, height = 20): CanvasShape {
 function layoutFrame(children: readonly CanvasShape[], autoLayout?: CanvasAutoLayout): Extract<CanvasShape, { kind: 'frame'; }> {
 	return { id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 300, height: 200, rotation: 0, fill: '#ffffff', clip: true, children, ...(autoLayout ? { autoLayout } : {}) };
 }
+
+test('Canvas page links remap duplicated destinations and disappear with deleted frames in the same undo entry', async () => {
+	const { frameHref, relativePageHref, resolveCanvasPage } = await import('../../common/model/canvasPageLinks.js');
+	const { canvasObjectLink } = await import('../../common/model/canvasInteractions.js');
+	using model = new CanvasModel(CanvasWorkspaceId.Slides);
+	const target = layoutFrame([]);
+	const button = layoutRectangle();
+	const label: CanvasShape = {
+		...layoutRectangle(), kind: 'text', text: 'Go next', fontSize: 14, textRuns: [
+			{ start: 0, end: 2, style: { textLink: frameHref(target.id), fontWeight: 700 } },
+			{ start: 3, end: 7, style: { textLink: relativePageHref('next') } },
+		],
+	};
+	const home = layoutFrame([button, label]);
+	model.replace(documentFromShapes([home, target], model.value));
+	const commands = new DocumentCommands(model);
+	commands.setObjectLink(button, frameHref(target.id));
+	const [first, second] = commands.duplicate(new Set([home.id, target.id]));
+	const clone = model.value.shapes.find(shape => shape.id === first)!;
+	assert.ok(clone.kind === 'frame' && clone.children[1].kind === 'text');
+	assert.equal(canvasObjectLink(clone.children[0])?.href, frameHref(second));
+	assert.equal(clone.children[1].textRuns![0].style.textLink, frameHref(second));
+	assert.equal(clone.children[1].textRuns![1].style.textLink, relativePageHref('next'));
+	const before = serializeCanvasDocument(model.value);
+	commands.removeShapes(new Set([target.id]));
+	const original = model.value.shapes[0];
+	assert.ok(original.kind === 'frame' && original.children[1].kind === 'text');
+	assert.equal(original.children[0].interactions?.length ?? 0, 0);
+	assert.deepEqual(original.children[1].textRuns![0].style, { fontWeight: 700 });
+	assert.equal(original.children[1].textRuns![1].style.textLink, relativePageHref('next'));
+	assert.equal(resolveCanvasPage([home, target], home.id, '#slide-previous'), undefined);
+	assert.equal(resolveCanvasPage([home, target], target.id, '#slide-next'), undefined);
+	assert.equal(resolveCanvasPage([home, target], target.id, '#slide-first'), home);
+	assert.equal(resolveCanvasPage([home, target], home.id, '#slide-last'), target);
+	model.undo();
+	assert.equal(serializeCanvasDocument(model.value), before);
+});
+
+test('Canvas page references reject unknown, ambiguous and executable link targets', async () => {
+	const { parseInteractionProperties, defaultInteractionTransition: transition } = await import('../../common/model/canvasInteractions.js');
+	const { parseCanvasTextStyle } = await import('../../common/model/canvasText.js');
+	const parse = (step: object) => parseInteractionProperties({ interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ ...step, transition }] }] });
+	for (const action of [
+		{ action: 'navigate', relative: 'sideways' },
+		{ action: 'navigate', relative: 'first', destination: generateUuid() },
+		{ action: 'navigate', relative: 'last', url: 'https://example.org/' },
+		{ action: 'navigate', destination: '#slide-next' },
+		{ action: 'url', relative: 'previous', url: 'https://example.org/' },
+	]) assert.throws(() => parse(action));
+	for (const href of ['#frame-unknown', '#slide-3', '#slide-next?x', 'javascript:alert(1)', 'ash://artifact/test', 'https://user:pass@example.org']) {
+		assert.throws(() => parseCanvasTextStyle({ textLink: href }));
+	}
+});
 
 const rowLayout: CanvasAutoLayout = { direction: 'horizontal', gap: 10, padding: { top: 5, right: 20, bottom: 15, left: 10 }, align: 'center', justify: 'start', width: 'fixed', height: 'fixed' };
 

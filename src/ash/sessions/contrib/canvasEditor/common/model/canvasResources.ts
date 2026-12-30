@@ -1,15 +1,24 @@
+import { isCanvasColor, parseCanvasPaints, canvasPaints, withCanvasPaintColor, type CanvasPaint } from './canvasPaint.js';
+import { structuralEquals } from '../../../../../base/common/equals.js';
 import { parseCanvasEffects, type CanvasEffects } from './canvasEffects.js';
-import { parseCanvasPaints, canvasPaints, withCanvasPaintColor, type CanvasPaint } from './canvasPaint.js';
 import { canvasTextStyleKeys, parseCanvasTextStyle, updateCanvasText, type CanvasTextStyle } from './canvasText.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
-import type { CanvasDocument, CanvasShape } from './canvasDocument.js';
+import type { CanvasAutoLayout, CanvasDocument, CanvasShape } from './canvasDocument.js';
 
 export type CanvasVariableType = 'color' | 'number' | 'string' | 'boolean';
 export type CanvasVariableValue = string | number | boolean | { readonly alias: string; };
 export interface CanvasVariableCollection { readonly id: string; readonly name: string; readonly modes: readonly { readonly id: string; readonly name: string; }[]; readonly defaultMode: string; }
-export interface CanvasVariable { readonly id: string; readonly name: string; readonly collectionId: string; readonly type: CanvasVariableType; readonly values: Readonly<Record<string, CanvasVariableValue>>; }
+export interface CanvasVariable {
+	readonly id: string;
+	readonly name: string;
+	readonly collectionId: string;
+	readonly type: CanvasVariableType;
+	readonly values: Readonly<Record<string, CanvasVariableValue>>;
+	readonly tokenFamily?: 'spacing' | 'radius' | 'size';
+	readonly usage?: string;
+}
 export const canvasPropertyTypes = {
 	fill: 'color',
 	width: 'number',
@@ -40,9 +49,29 @@ export type CanvasStyleKind = 'fill' | 'text' | 'effect' | 'grid';
 
 export interface CanvasLayoutGuide { readonly size: number; readonly color: string; }
 export interface CanvasStyleValues extends CanvasTextStyle { readonly fills?: readonly CanvasPaint[]; readonly effects?: CanvasEffects; readonly layoutGuide?: CanvasLayoutGuide; }
-export interface CanvasStyle { readonly id: string; readonly name: string; readonly kind: CanvasStyleKind; readonly values: CanvasStyleValues; readonly bindings?: CanvasBindings; }
+export interface CanvasStyle {
+	readonly id: string;
+	readonly name: string;
+	readonly kind: CanvasStyleKind;
+	readonly values: CanvasStyleValues;
+	readonly bindings?: CanvasBindings;
+	readonly usage?: string;
+	/** Effect stacks can vary in length between modes, including no shadows at all. */
+	readonly modeEffects?: { readonly collectionId: string; readonly values: Readonly<Record<string, CanvasEffects>>; };
+}
 /** Accepted library versions are immutable document snapshots, separate from the publisher's working file. */
-export interface CanvasLibrary { readonly id: string; readonly name: string; readonly uri: string; readonly version: string; readonly enabled: boolean; readonly document: CanvasDocument; }
+export interface CanvasLibrary {
+	readonly id: string;
+	readonly name: string;
+	readonly uri: string;
+	readonly version: string;
+	readonly enabled: boolean;
+	readonly document: CanvasDocument;
+	/** Plain text retained alongside a design system's accepted tokens. */
+	readonly guidance?: string;
+}
+export const maxDesignGuidanceLength = 16_384;
+export const maxTokenUsageLength = 1_024;
 export interface CanvasResources {
 	readonly collections: readonly CanvasVariableCollection[];
 	readonly variables: readonly CanvasVariable[];
@@ -52,7 +81,6 @@ export interface CanvasResources {
 }
 export const emptyCanvasResources: CanvasResources = Object.freeze({ collections: Object.freeze([]), variables: Object.freeze([]), styles: Object.freeze([]), libraries: Object.freeze([]) });
 export const canvasStyleFields = { fill: ['fill', 'fills'], text: canvasTextStyleKeys.filter(key => key !== 'fill' && key !== 'textAlign' && key !== 'textDirection' && key !== 'textLink'), effect: ['effects'], grid: ['layoutGuide'] } as const;
-const color = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value);
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const name = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= 256;
 const keys = (value: Record<string, unknown>, allowed: readonly string[]): boolean => Object.keys(value).every(key => allowed.includes(key));
@@ -63,6 +91,7 @@ export function freezeCanvasResources<T>(value: T): T {
 }
 
 export function getCanvasResourceCatalog(resources: CanvasResources = emptyCanvasResources, enabledOnly = false): Pick<CanvasResources, 'collections' | 'variables' | 'styles'> {
+	if (!resources.libraries.length) return { collections: resources.collections, variables: resources.variables, styles: resources.styles };
 	const libraries = resources.libraries.filter(library => !enabledOnly || library.enabled);
 	return {
 		collections: [...resources.collections, ...libraries.flatMap(library => library.document.resources?.collections ?? [])],
@@ -72,7 +101,7 @@ export function getCanvasResourceCatalog(resources: CanvasResources = emptyCanva
 }
 export function getCanvasLibraryShapes(resources: CanvasResources = emptyCanvasResources, enabledOnly = false): readonly CanvasShape[] { return resources.libraries.filter(library => !enabledOnly || library.enabled).flatMap(library => library.document.shapes); }
 
-export function supportsCanvasProperty(shape: CanvasShape, property: CanvasBindableProperty): boolean {
+export function supportsCanvasProperty(shape: { readonly kind: CanvasShape['kind']; readonly autoLayout?: CanvasAutoLayout; }, property: CanvasBindableProperty): boolean {
 	if (['text', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing'].includes(property)) { return shape.kind === 'text'; }
 	if (property === 'strokeWidth') { return shape.kind === 'path'; }
 	if (['gap', 'crossGap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].includes(property)) { return shape.kind === 'frame' && !!shape.autoLayout; }
@@ -97,7 +126,7 @@ export function normalizeCanvasProperty(property: CanvasBindableProperty, value:
 	return value;
 }
 
-export function setCanvasProperty(shape: CanvasShape, property: CanvasBindableProperty, value: string | number | boolean): CanvasShape {
+function setCanvasProperty(shape: CanvasShape, property: CanvasBindableProperty, value: string | number | boolean): CanvasShape {
 	if (!supportsCanvasProperty(shape, property)) { return shape; }
 	value = normalizeCanvasProperty(property, value);
 	if (property === 'fill' && shape.fills && typeof value === 'string') { return withCanvasPaintColor(shape, undefined, undefined, value); }
@@ -110,39 +139,67 @@ export function setCanvasProperty(shape: CanvasShape, property: CanvasBindablePr
 	return { ...shape, [property]: value } as CanvasShape;
 }
 
-/** Mode inheritance follows the layer tree. Aliases select the target collection's active mode. */
-export function resolveCanvasVariable(resources: CanvasResources, id: string, modes: Readonly<Record<string, string>> = {}, active = new Set<string>(), overrides: Readonly<Record<string, string | number | boolean>> = {}): string | number | boolean | undefined {
-	const catalog = getCanvasResourceCatalog(resources);
-	const variable = catalog.variables.find(variable => variable.id === id);
-	if (!variable) { return undefined; } // Deleted published resources keep the last materialized appearance.
-	if (active.has(id)) { fail(); }
-	const collection = catalog.collections.find(collection => collection.id === variable.collectionId)!;
-	if (Object.hasOwn(overrides, id)) { return overrides[id]; }
-	const mode = modes[collection.id];
-	const value = variable.values[collection.modes.some(candidate => candidate.id === mode) ? mode : collection.defaultMode];
-	if (typeof value !== 'object') { return value; }
-	active.add(id);
-	const result = resolveCanvasVariable(resources, value.alias, modes, active, overrides);
-	active.delete(id);
-	return result;
+type ModeSelection = Readonly<Record<string, string>>;
+type ResolvedValue = string | number | boolean;
+
+/** One resolver per render or inspection. A child that changes modes gets a separate set of resolved aliases. */
+export function createCanvasVariableResolver(catalog: Pick<CanvasResources, 'variables' | 'collections'>, overrides: Readonly<Record<string, ResolvedValue>> = {}, active = new Set<string>()) {
+	const defaults: ModeSelection = {};
+	const cache = new WeakMap<ModeSelection, Map<string, ResolvedValue | undefined>>();
+	let variables: Map<string, CanvasVariable> | undefined;
+	let collections: Map<string, CanvasVariableCollection> | undefined;
+	const resolve = (id: string, modes: ModeSelection = defaults): ResolvedValue | undefined => {
+		let values = cache.get(modes);
+		if (!values) cache.set(modes, values = new Map());
+		if (values.has(id)) return values.get(id);
+		variables ??= new Map(catalog.variables.map(variable => [variable.id, variable]));
+		const variable = variables.get(id);
+		if (!variable) return undefined; // Deleted published resources retain their last appearance.
+		if (active.has(id)) fail();
+		if (Object.hasOwn(overrides, id)) return overrides[id];
+		collections ??= new Map(catalog.collections.map(collection => [collection.id, collection]));
+		const collection = collections.get(variable.collectionId)!;
+		const mode = modes[collection.id];
+		const value = variable.values[collection.modes.some(candidate => candidate.id === mode) ? mode : collection.defaultMode];
+		let result: ResolvedValue | undefined;
+		if (typeof value === 'object') {
+			active.add(id);
+			try { result = resolve(value.alias, modes); }
+			finally { active.delete(id); }
+		} else result = value;
+		values.set(id, result);
+		return result;
+	};
+	return resolve;
+}
+
+export function resolveCanvasVariable(resources: CanvasResources, id: string, modes?: ModeSelection, active?: Set<string>, overrides?: Readonly<Record<string, ResolvedValue>>): ResolvedValue | undefined {
+	return createCanvasVariableResolver(getCanvasResourceCatalog(resources), overrides, active)(id, modes);
 }
 export function resolveCanvasResources(shapes: readonly CanvasShape[], resources: CanvasResources = emptyCanvasResources, overrides: Readonly<Record<string, string | number | boolean>> = {}): readonly CanvasShape[] {
 	const catalog = getCanvasResourceCatalog(resources);
+	const resolve = createCanvasVariableResolver(catalog, overrides);
+	const defaults = resources.modes ?? {};
 	const visit = (shape: CanvasShape, inherited: Readonly<Record<string, string>>): CanvasShape => {
-		const modes = { ...inherited, ...shape.variableModes };
+		const modes = shape.variableModes ? { ...inherited, ...shape.variableModes } : inherited;
 		let next = shape;
 		for (const [kind, id] of Object.entries(shape.styleBindings ?? {})) {
 			const style = catalog.styles.find(style => style.id === id && style.kind === kind);
 			if (!style) { continue; }
 			next = { ...next };
 			for (const field of canvasStyleFields[style.kind]) { if (Reflect.has(style.values, field)) { Reflect.set(next, field, Reflect.get(style.values, field)); } else { Reflect.deleteProperty(next, field); } }
+			if (style.modeEffects) {
+				const { collectionId, values } = style.modeEffects;
+				const mode = modes[collectionId] ?? catalog.collections.find(item => item.id === collectionId)?.defaultMode;
+				if (mode && Object.hasOwn(values, mode)) next = { ...next, effects: values[mode] };
+			}
 			for (const [property, variable] of Object.entries(style.bindings ?? {})) {
-				const value = resolveCanvasVariable(resources, variable, modes, undefined, overrides);
+				const value = resolve(variable, modes);
 				if (value !== undefined) { next = setCanvasProperty(next, property as CanvasBindableProperty, value); }
 			}
 		}
 		for (const [property, id] of Object.entries(shape.bindings ?? {})) {
-			const value = resolveCanvasVariable(resources, id, modes, undefined, overrides);
+			const value = resolve(id, modes);
 			if (value !== undefined) { next = setCanvasProperty(next, property as CanvasBindableProperty, value); }
 		}
 		if (next.kind === 'text' && next.textRuns?.some(run => run.styleId)) {
@@ -157,7 +214,7 @@ export function resolveCanvasResources(shapes: readonly CanvasShape[], resources
 					}
 					for (const [key, id] of Object.entries(source.bindings ?? {})) {
 						if (run.overrides?.includes(key as keyof CanvasTextStyle)) { continue; }
-						const value = resolveCanvasVariable(resources, id, modes, undefined, overrides);
+						const value = resolve(id, modes);
 						if (value !== undefined) { Reflect.set(style, key, normalizeCanvasProperty(key as CanvasBindableProperty, value)); }
 					}
 					return { ...run, style };
@@ -174,23 +231,25 @@ export function resolveCanvasResources(shapes: readonly CanvasShape[], resources
 		}
 		return next.kind === 'frame' || next.kind === 'group' ? { ...next, children: next.children.map(child => visit(child, modes)) } : next;
 	};
-	return shapes.map(shape => visit(shape, resources.modes ?? {}));
+	return shapes.map(shape => visit(shape, defaults));
 }
 
-/** Direct property edits detach their binding/style. Resolving a resource never passes through this edit detector. */
-export function recordCanvasResourceEdits(shapes: readonly CanvasShape[], previous: readonly CanvasShape[]): readonly CanvasShape[] {
-	const before = new Map<string, CanvasShape>();
-	const collect = (shape: CanvasShape): void => { before.set(shape.id, shape); if (shape.kind === 'frame' || shape.kind === 'group') { shape.children.forEach(collect); } }; previous.forEach(collect);
-	const visit = (shape: CanvasShape): CanvasShape => {
-		const old = before.get(shape.id);
-		let next = shape;
-		if (old) {
-			if (shape.bindings === old.bindings && shape.bindings) { next = { ...next, bindings: Object.fromEntries(Object.entries(shape.bindings).filter(([key]) => JSON.stringify(getCanvasProperty(shape, key as CanvasBindableProperty)) === JSON.stringify(getCanvasProperty(old, key as CanvasBindableProperty)))) }; }
-			if (shape.styleBindings === old.styleBindings && shape.styleBindings) { next = { ...next, styleBindings: Object.fromEntries(Object.entries(shape.styleBindings).filter(([kind]) => canvasStyleFields[kind as CanvasStyleKind].every(field => JSON.stringify(Reflect.get(shape, field)) === JSON.stringify(Reflect.get(old, field))))) }; }
-		}
-		return next.kind === 'frame' || next.kind === 'group' ? { ...next, children: next.children.map(visit) } : next;
-	};
-	return shapes.map(visit);
+// Explicitly changed bindings belong to the command. Detach inherited bindings only for literal edits.
+export function detachEditedBindings(shape: CanvasShape, old: CanvasShape): CanvasShape {
+	let next = shape;
+	if (shape.bindings && shape.bindings === old.bindings) {
+		const entries = Object.entries(shape.bindings).filter(([key]) => {
+			const property = key as CanvasBindableProperty;
+			return structuralEquals(getCanvasProperty(shape, property), getCanvasProperty(old, property));
+		});
+		if (entries.length !== Object.keys(shape.bindings).length) next = { ...next, bindings: Object.fromEntries(entries) };
+	}
+	if (shape.styleBindings && shape.styleBindings === old.styleBindings) {
+		const entries = Object.entries(shape.styleBindings).filter(([kind]) =>
+			canvasStyleFields[kind as CanvasStyleKind].every(field => structuralEquals(Reflect.get(shape, field), Reflect.get(old, field))));
+		if (entries.length !== Object.keys(shape.styleBindings).length) next = { ...next, styleBindings: Object.fromEntries(entries) };
+	}
+	return next;
 }
 
 /** Validate only at the persistence boundary, then keep typed commands inside the owner. */
@@ -201,7 +260,7 @@ export function parseCanvasResourceProperties(value: Record<string, unknown>): P
 	if (value.fontFamily !== undefined && (value.kind !== 'text' || typeof value.fontFamily !== 'string')) { fail(); }
 	for (const key of ['fontWeight', 'lineHeight', 'letterSpacing']) { if (value[key] !== undefined && (value.kind !== 'text' || !number(value[key]) || (key === 'fontWeight' && value[key] <= 0) || (key === 'lineHeight' && (value[key] as number) < 0) || (key === 'fontWeight' && value[key] > 1000))) { fail(); } }
 	if (value.effects !== undefined) { parseCanvasEffects(value.effects); }
-	if (value.layoutGuide !== undefined && (value.kind !== 'frame' || !isRecord(value.layoutGuide) || !keys(value.layoutGuide, ['size', 'color']) || !number(value.layoutGuide.size) || value.layoutGuide.size <= 0 || !color(value.layoutGuide.color))) { fail(); }
+	if (value.layoutGuide !== undefined && (value.kind !== 'frame' || !isRecord(value.layoutGuide) || !keys(value.layoutGuide, ['size', 'color']) || !number(value.layoutGuide.size) || value.layoutGuide.size <= 0 || !isCanvasColor(value.layoutGuide.color))) { fail(); }
 	if (value.bindings !== undefined && (!isRecord(value.bindings) || Object.entries(value.bindings).some(([property, id]) => !Object.hasOwn(canvasPropertyTypes, property) || typeof id !== 'string' || !isUUID(id) || !supportsCanvasProperty(value as unknown as CanvasShape, property as CanvasBindableProperty)))) { fail(); }
 	if (value.styleBindings !== undefined && (!isRecord(value.styleBindings) || Object.entries(value.styleBindings).some(([kind, id]) => !Object.hasOwn(canvasStyleFields, kind) || typeof id !== 'string' || !isUUID(id) || (kind === 'text' && value.kind !== 'text') || (kind === 'grid' && value.kind !== 'frame')))) { fail(); }
 	if (value.variableModes !== undefined && (!isRecord(value.variableModes) || Object.entries(value.variableModes).some(([id, mode]) => !isUUID(id) || typeof mode !== 'string' || !isUUID(mode)))) { fail(); }
@@ -218,26 +277,37 @@ export function parseCanvasResources(value: unknown, readLibraryDocument: (value
 		return { id: entry.id, name: entry.name, modes, defaultMode: entry.defaultMode };
 	});
 	const variables = value.variables.map((entry: unknown): CanvasVariable => {
-		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'collectionId', 'type', 'values']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || typeof entry.collectionId !== 'string' || !isUUID(entry.collectionId) || !['color', 'number', 'string', 'boolean'].includes(entry.type as string) || !isRecord(entry.values)) { fail(); }
-		for (const [id, val] of Object.entries(entry.values)) { if (!isUUID(id) || !(isRecord(val) ? keys(val, ['alias']) && typeof val.alias === 'string' && isUUID(val.alias) : entry.type === 'color' ? color(val) : entry.type === 'number' ? number(val) : entry.type === 'string' ? typeof val === 'string' : typeof val === 'boolean')) { fail(); } }
+		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'collectionId', 'type', 'values', 'tokenFamily', 'usage']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || typeof entry.collectionId !== 'string' || !isUUID(entry.collectionId) || !['color', 'number', 'string', 'boolean'].includes(entry.type as string) || !isRecord(entry.values)) { fail(); }
+		if (entry.tokenFamily !== undefined && (entry.type !== 'number' || !['spacing', 'radius', 'size'].includes(entry.tokenFamily as string))) fail();
+		if (entry.usage !== undefined && (typeof entry.usage !== 'string' || entry.usage.length > maxTokenUsageLength)) fail();
+		for (const [id, val] of Object.entries(entry.values)) { if (!isUUID(id) || !(isRecord(val) ? keys(val, ['alias']) && typeof val.alias === 'string' && isUUID(val.alias) : entry.type === 'color' ? isCanvasColor(val) : entry.type === 'number' ? number(val) : entry.type === 'string' ? typeof val === 'string' : typeof val === 'boolean')) { fail(); } }
 		return entry as unknown as CanvasVariable;
 	});
 	const styles = value.styles.map((entry: unknown): CanvasStyle => {
-		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'kind', 'values', 'bindings']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || !Object.hasOwn(canvasStyleFields, entry.kind as string) || !isRecord(entry.values) || !keys(entry.values, canvasStyleFields[entry.kind as CanvasStyleKind])) { fail(); }
+		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'kind', 'values', 'bindings', 'usage', 'modeEffects']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || !Object.hasOwn(canvasStyleFields, entry.kind as string) || !isRecord(entry.values) || !keys(entry.values, canvasStyleFields[entry.kind as CanvasStyleKind])) { fail(); }
+		if (entry.usage !== undefined && (typeof entry.usage !== 'string' || entry.usage.length > maxTokenUsageLength)) fail();
+		if (entry.modeEffects !== undefined) {
+			const themed = entry.modeEffects;
+			if (entry.kind !== 'effect' || !isRecord(themed) || !keys(themed, ['collectionId', 'values']) || !isRecord(themed.values)) fail();
+			const collection = collections.find(item => item.id === themed.collectionId);
+			if (!collection || Object.keys(themed.values).length !== collection.modes.length) fail();
+			for (const mode of collection.modes) parseCanvasEffects(themed.values[mode.id]);
+		}
 		const values = entry.values;
 		if (entry.kind === 'text') { parseCanvasTextStyle(values); }
 		parseCanvasResourceProperties({ ...values, kind: entry.kind === 'text' ? 'text' : 'frame', bindings: entry.bindings });
-		if (values.fill !== undefined && !color(values.fill)) { fail(); }
+		if (values.fill !== undefined && !isCanvasColor(values.fill)) { fail(); }
 		if (values.fills !== undefined) { parseCanvasPaints(values.fills); }
 		if (values.fontSize !== undefined && (!number(values.fontSize) || values.fontSize <= 0)) { fail(); }
 		if (entry.bindings && Object.keys(entry.bindings).some(key => !(canvasStyleFields[entry.kind as CanvasStyleKind] as readonly string[]).includes(key))) { fail(); }
 		return entry as unknown as CanvasStyle;
 	});
 	const libraries = value.libraries.map((entry: unknown): CanvasLibrary => {
-		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'uri', 'version', 'enabled', 'document']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || typeof entry.uri !== 'string' || !entry.uri || typeof entry.version !== 'string' || !/^[a-f0-9]{64}$/u.test(entry.version) || typeof entry.enabled !== 'boolean') { fail(); }
+		if (!isRecord(entry) || !keys(entry, ['id', 'name', 'uri', 'version', 'enabled', 'document', 'guidance']) || typeof entry.id !== 'string' || !isUUID(entry.id) || !name(entry.name) || typeof entry.uri !== 'string' || !entry.uri || typeof entry.version !== 'string' || !/^[a-f0-9]{64}$/u.test(entry.version) || typeof entry.enabled !== 'boolean') { fail(); }
+		if (entry.guidance !== undefined && (typeof entry.guidance !== 'string' || entry.guidance.length > maxDesignGuidanceLength)) fail();
 		const document = readLibraryDocument(entry.document);
 		if (document.documentId !== entry.id || document.resources?.libraries.length) { fail(); }
-		return { id: entry.id, name: entry.name, uri: entry.uri, version: entry.version, enabled: entry.enabled, document };
+		return { id: entry.id, name: entry.name, uri: entry.uri, version: entry.version, enabled: entry.enabled, document, ...(entry.guidance !== undefined && { guidance: entry.guidance }) };
 	});
 	if (value.modes !== undefined && (!isRecord(value.modes) || Object.entries(value.modes).some(([id, mode]) => !isUUID(id) || typeof mode !== 'string' || !isUUID(mode)))) { fail(); }
 	const resources: CanvasResources = { collections, variables, styles, libraries, ...(value.modes ? { modes: value.modes as Record<string, string> } : {}) };
@@ -248,22 +318,41 @@ export function validateCanvasResources(resources: CanvasResources): void {
 	const catalog = getCanvasResourceCatalog(resources);
 	const ids = [...catalog.collections, ...catalog.variables, ...catalog.styles, ...resources.libraries].map(value => value.id);
 	if (new Set(ids).size !== ids.length) { fail(); }
-	for (const collection of catalog.collections) {
-		const variables = catalog.variables.filter(variable => variable.collectionId === collection.id);
-		if (new Set(variables.map(variable => variable.name)).size !== variables.length) { fail(); }
-	}
+	const variables = new Map(catalog.variables.map(variable => [variable.id, variable]));
+	const collections = new Map(catalog.collections.map(collection => [collection.id, { collection, names: new Set<string>() }]));
 	for (const variable of catalog.variables) {
-		const collection = catalog.collections.find(collection => collection.id === variable.collectionId);
-		if (!collection || collection.modes.length !== Object.keys(variable.values).length || collection.modes.some(mode => !Object.hasOwn(variable.values, mode.id))) { fail(); }
+		const parent = collections.get(variable.collectionId);
+		if (!parent || parent.names.has(variable.name)) fail();
+		parent.names.add(variable.name);
+		const { modes } = parent.collection;
+		if (modes.length !== Object.keys(variable.values).length || modes.some(mode => !Object.hasOwn(variable.values, mode.id))) fail();
 		for (const value of Object.values(variable.values)) {
-			if (typeof value === 'object') { const target = catalog.variables.find(candidate => candidate.id === value.alias); if (target && target.type !== variable.type) { fail(); } }
+			if (typeof value === 'object') {
+				const target = variables.get(value.alias);
+				if (target && target.type !== variable.type) fail();
+			}
 		}
 	}
 	// Checking all alias edges prevents cycles across collections and mode combinations.
-	const active = new Set<string>(); const visited = new Set<string>();
-	const visit = (id: string): void => { if (active.has(id)) { fail(); } if (visited.has(id)) { return; } active.add(id); const variable = catalog.variables.find(variable => variable.id === id); for (const value of Object.values(variable?.values ?? {})) { if (typeof value === 'object') { visit(value.alias); } } active.delete(id); visited.add(id); };
+	const active = new Set<string>();
+	const visited = new Set<string>();
+	const visit = (id: string): void => {
+		if (active.has(id)) fail();
+		if (visited.has(id)) return;
+		active.add(id);
+		for (const value of Object.values(variables.get(id)?.values ?? {})) {
+			if (typeof value === 'object') visit(value.alias);
+		}
+		active.delete(id);
+		visited.add(id);
+	};
 	catalog.variables.forEach(variable => visit(variable.id));
-	for (const style of catalog.styles) { for (const [key, id] of Object.entries(style.bindings ?? {})) { const variable = catalog.variables.find(variable => variable.id === id); if (variable && variable.type !== canvasPropertyTypes[key as CanvasBindableProperty]) { fail(); } } }
+	for (const style of catalog.styles) {
+		for (const [key, id] of Object.entries(style.bindings ?? {})) {
+			const variable = variables.get(id);
+			if (variable && variable.type !== canvasPropertyTypes[key as CanvasBindableProperty]) fail();
+		}
+	}
 }
 export function validateCanvasShapeResources(shapes: readonly CanvasShape[], resources: CanvasResources = emptyCanvasResources): void {
 	const catalog = getCanvasResourceCatalog(resources);

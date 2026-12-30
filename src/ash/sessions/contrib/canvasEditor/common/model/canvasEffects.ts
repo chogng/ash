@@ -1,7 +1,7 @@
+import { isCanvasColor, canvasBlendModes, canvasPaints, type CanvasBlendMode } from './canvasPaint.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import { canvasBlendModes, canvasPaints, type CanvasBlendMode } from './canvasPaint.js';
 import type { CanvasShape } from './canvasDocument.js';
 
 /** Positions use the unrotated layer's normalized coordinates and may lie outside its bounds. */
@@ -114,12 +114,11 @@ export function canvasEffectPadding(
 export function parseCanvasEffects(
 	value: unknown): CanvasEffects {
 	const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-	const color = (value: unknown): boolean => typeof value === 'string' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value);
 	const fail = (): never => {
 		throw new TypeError(localize('sessions.design.invalidEffects', 'Invalid design effect, shadow, or blur.'));
 	};
 	if (isRecord(value) && Object.keys(value).every(key => ['x', 'y', 'blur', 'color'].includes(key)) &&
-		finite(value.x) && finite(value.y) && finite(value.blur) && value.blur >= 0 && color(value.color)) {
+		finite(value.x) && finite(value.y) && finite(value.blur) && value.blur >= 0 && isCanvasColor(value.color)) {
 		return value as CanvasEffects;
 	}
 	if (!Array.isArray(value) || value.length > 18) {
@@ -138,7 +137,7 @@ export function parseCanvasEffects(
 		if (Object.keys(entry).some(key => !allowed.includes(key))) {
 			return fail();
 		}
-		if (shadow && (!finite(entry.x) || !finite(entry.y) || !color(entry.color) ||
+		if (shadow && (!finite(entry.x) || !finite(entry.y) || !isCanvasColor(entry.color) ||
 			entry.spread !== undefined && !finite(entry.spread) ||
 			entry.showBehind !== undefined && typeof entry.showBehind !== 'boolean' ||
 			entry.blendMode !== undefined && !canvasBlendModes.includes(entry.blendMode as CanvasBlendMode))) {

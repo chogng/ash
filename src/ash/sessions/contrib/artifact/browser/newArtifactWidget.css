@@ -84,25 +84,25 @@
 	pointer-events: none;
 }
 .ash-new-artifact-illustration[data-artifact-kind="docs"]::before {
-	mask-image: url("./media/creation/sketches.svg#docs");
+	mask-image: url("./media/sketches.svg#docs");
 }
 .ash-new-artifact-illustration[data-artifact-kind="slides"]::before {
-	mask-image: url("./media/creation/sketches.svg#slides");
+	mask-image: url("./media/sketches.svg#slides");
 }
 .ash-new-artifact-illustration[data-artifact-kind="design"]::before {
-	mask-image: url("./media/creation/sketches.svg#design");
+	mask-image: url("./media/sketches.svg#design");
 }
 .ash-new-artifact-illustration[data-artifact-kind="sheet"]::before {
-	mask-image: url("./media/creation/sketches.svg#sheet");
+	mask-image: url("./media/sketches.svg#sheet");
 }
 .ash-new-artifact-illustration[data-artifact-kind="whiteboard"]::before {
-	mask-image: url("./media/creation/sketches.svg#whiteboard");
+	mask-image: url("./media/sketches.svg#whiteboard");
 }
 .ash-new-artifact-illustration[data-artifact-kind="data"]::before {
-	mask-image: url("./media/creation/sketches.svg#data");
+	mask-image: url("./media/sketches.svg#data");
 }
 .ash-new-artifact-illustration[data-artifact-kind="motion"]::before {
-	mask-image: url("./media/creation/sketches.svg#motion");
+	mask-image: url("./media/sketches.svg#motion");
 }
 :is(.hc-black, .hc-light) .ash-new-artifact-illustration::before {
 	content: none;

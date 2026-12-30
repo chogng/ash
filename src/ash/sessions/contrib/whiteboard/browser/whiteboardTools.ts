@@ -1,27 +1,25 @@
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
-import type { IAction } from '../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { CustomCanvasTools } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
-import type { CanvasEditorContributionContext, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
-import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import type { ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
+import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
 import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
 import { connectionSelection, createConnector, WhiteboardConnections } from './whiteboardConnections.js';
 import { createWhiteboardShape, shapeContours, shapeNames, whiteboardLabel, type WhiteboardShape } from './whiteboardShapes.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
-import './media/whiteboard.css';
+import './whiteboard.css';
 
 export const pickerId = 'sessions.artifacts.whiteboard.shapes';
 
 export class WhiteboardTools extends Disposable implements ICanvasEditorContribution {
-	static readonly ID = 'whiteboard';
 	private readonly connections: WhiteboardConnections;
 	private readonly videos: CanvasVideos;
 	public readonly exportFormats = new Map([
@@ -30,7 +28,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 	private shape: WhiteboardShape = 'rectangle';
 	private pickerOpen = false;
 
-	constructor(private readonly context: CanvasEditorContributionContext, @IContextViewService private readonly views: IContextViewService,
+	constructor(private readonly context: ICanvasEditor, @IContextViewService private readonly views: IContextViewService,
 		@IContextKeyService contextKeys: IContextKeyService) {
 		super();
 		CustomCanvasTools.bindTo(contextKeys).set(true);
@@ -38,7 +36,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		this.connections = this._register(new WhiteboardConnections(context));
 		this._register(toDisposable(() => this.hidePicker()));
 		this._register(addDisposableListener(context.canvasDomNode, 'dblclick', event => {
-			if ((event.target as Element).closest('[contenteditable]') || context.getTool() !== CanvasTool.Select || context.getInteraction() !== 'edit') { return; }
+			if ((event.target as Element).closest('[contenteditable]') || context.currentTool !== CanvasTool.Select || context.interaction !== 'edit') { return; }
 			const shapes = context.workingCopy.model.value.shapes;
 			const point = context.toDesignPoint(event);
 			const shape = hitTestCanvasShapes(shapes, point);
@@ -47,33 +45,23 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 			if (shape && label) {
 				event.preventDefault();
 				event.stopImmediatePropagation();
-				context.editText(label.id, shape.id);
+				context.text.edit(label.id, shape.id);
 			}
 		}, true));
-		this._register(addDisposableListener(context.editorDomNode, 'keydown', event => {
-			if (event.target !== context.editorDomNode || context.workingCopy.isBusy || context.getInteraction() !== 'edit') { return; }
-			if (event.key === 'Escape' && context.getTool() === CanvasTool.Rectangle) {
+		this._register(addDisposableListener(context.domNode, 'keydown', event => {
+			if (event.target !== context.domNode || context.workingCopy.isBusy || context.interaction !== 'edit') { return; }
+			if (event.key === 'Escape' && context.currentTool === CanvasTool.Rectangle) {
 				context.setTool(CanvasTool.Select);
 				event.preventDefault();
 			}
 			if (context.selection.ids.size !== 1 || !['Enter', 'F2'].includes(event.key)) { return; }
 			const shape = context.workingCopy.model.value.shapes.find(shape => context.selection.ids.has(shape.id));
 			const label = shape && whiteboardLabel(shape);
-			if (shape && label) { event.preventDefault(); context.editText(label.id, shape.id); }
+			if (shape && label) { event.preventDefault(); context.text.edit(label.id, shape.id); }
 		}));
 	}
 
-	public getDocumentActions(): readonly IAction[] {
-		const { workingCopy } = this.context;
-		const video = localize('sessions.design.importVideo', 'Import video');
-		const png = localize('sessions.design.exportPng', 'Export PNG');
-		return [
-			{ id: 'sessions.artifacts.whiteboard.video', label: video, tooltip: video, enabled: !workingCopy.isBusy && this.context.getInteraction() === 'edit', run: () => this.context.importVideo() },
-			{ id: 'sessions.artifacts.whiteboard.exportPng', label: png, tooltip: png, enabled: !workingCopy.isBusy && workingCopy.model.value.shapes.length > 0, run: this.exportFormats.get('png')! },
-		];
-	}
-
-	public importVideo() { return this.context.importVideo(); }
+	public importVideo() { return this.context.importMedia('video'); }
 
 	public createShape(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape {
 		if (!kind && this.shape === 'elbow' && drag) {
@@ -104,7 +92,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 
 	public showPicker(): void {
 		const { ownerDocument } = this.context;
-		const anchor = this.context.getToolAnchor(pickerId);
+		const anchor = this.context.toolbar.actions.getActionAnchor(pickerId);
 		if (!anchor || this.context.workingCopy.isBusy) { return; }
 		if (this.pickerOpen) { this.hidePicker(); return; }
 		const content = h(ownerDocument, 'div', { className: 'ash-whiteboard-shapes', attributes: { role: 'toolbar', 'aria-label': localize('sessions.design.shapeTools', 'Shape tools') } });
@@ -122,7 +110,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 				this.hidePicker();
 				this.shape = id;
 				this.context.setTool(CanvasTool.Rectangle);
-				this.context.focusCanvas();
+				this.context.focus();
 			},
 			onCancel: () => this.hidePicker(),
 		});

@@ -26,9 +26,9 @@ import { type IStorageService, StorageScope, StorageTarget } from '../../../../p
 import { IndexRail, type IndexRailItem } from '../../../../workbench/contrib/indexRail/browser/indexRail.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactAssetsAction } from '../../artifact/browser/artifactAssets.js';
-import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
-import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
-import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
+import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
+import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
+import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { ActiveArtifactWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
@@ -40,7 +40,7 @@ import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
 import { rulerInset, SlideRulers } from './slideRulers.js';
 import './media/slidesView.css';
 
-export const SlidesActive = ActiveArtifactWorkspace.isEqualTo(ArtifactWorkspaceId.Slides);
+export const SlidesActive = ActiveArtifactWorkspace.isEqualTo(CanvasWorkspaceId.Slides);
 export const SlidesViewContext = {
 	GridView: new RawContextKey<boolean>('sessions.artifacts.slides.gridView', false),
 	ShowThumbnails: new RawContextKey<boolean>('sessions.artifacts.slides.showThumbnails', false),
@@ -150,9 +150,10 @@ export class SlidesView extends Disposable {
 		if (!area) return undefined;
 		const frame = this.pages.selectedFrame;
 		const bottom = area.y + area.height;
+		const rulerTop = Math.max(area.y, y - rulerInset);
 		return {
 			left: area.x, right: area.x + area.width, top: area.y,
-			rulerTop: this.rulers.get() ? Math.max(area.y, y - rulerInset) : undefined,
+			avoid: this.rulers.get() ? { top: rulerTop, bottom: rulerTop + rulerInset } : undefined,
 			bottom: frame && !this.notesArea.hidden ? Math.min(bottom, y + frame.height * scale) : bottom,
 		};
 	}
@@ -430,7 +431,7 @@ class SlideThumbnailList extends Disposable {
 	}
 }
 
-export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeyService: IContextKeyService, menus: IContextMenuService): IArtifactWorkspace['editorToolbarOptions'] {
+export function createSlidesEditorToolbarOptions(view: SlidesView, contextKeyService: IContextKeyService, menus: IContextMenuService): ArtifactEditorToolbarOptions {
 	return {
 		contextKeyService,
 		responsiveBehavior: { enabled: true },

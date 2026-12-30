@@ -1,3 +1,4 @@
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { ResourceMap } from '../../../../base/common/map.js';
 import { docsCardShareSource, documentBytes } from './docsShare.js';
@@ -8,7 +9,6 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
-import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { createDocsDraftFile, createDocsOpener, docsTitlePrefix } from './documentActions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -16,8 +16,7 @@ import { h } from '../../../../base/browser/dom.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { readDocxPackage, word } from './docsPackage.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
-import { IDocsService } from '../common/docsService.js';
-import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isDocsResource, isLocalDocx } from '../common/docs.js';
+import { IDocsService, DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings, updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
@@ -29,7 +28,7 @@ import { observableFromEvent } from '../../../../base/common/observable.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { registerArtifactCatalogSource, type ArtifactCard } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import { registerArtifactCatalogSource, type ArtifactCard } from '../../artifact/browser/artifactCatalog.js';
 import './docsPreview.css';
 
 export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArtifactCatalogService, docs: IDocsService): boolean {
@@ -90,7 +89,7 @@ registerArtifactCatalogSource(accessor => {
 	const storage = accessor.get(IStorageService);
 	const services = accessor.get(IInstantiationService);
 	const profile = accessor.get(IUserDataProfileService).currentProfile.location;
-	const home = getArtifactDraftHome(profile);
+	const home = artifactFilesRoot(profile);
 	const draftHome = home.joinPathSegment('docs');
 	// Keep action references stable when an unrelated editor or catalog entry changes.
 	async function rename(this: ArtifactCard, title: string) {
@@ -194,4 +193,4 @@ registerArtifactCatalogSource(accessor => {
 			return result;
 		}),
 	};
-});
+}, 'docs');

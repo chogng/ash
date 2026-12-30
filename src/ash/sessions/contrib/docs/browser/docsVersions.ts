@@ -1,3 +1,4 @@
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { DOCX_MAX_BYTES } from '../common/docs.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -8,9 +9,8 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { DocsWorkingCopy } from './docsWorkingCopy.js';
-import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { ArtifactVersionHistory, versionConflict, type ArtifactVersion, type ArtifactVersionTarget } from '../../artifact/browser/artifactVersionHistory.js';
-import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
+import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 
 export function markdownVersions(copy: Pick<IWorkingCopy, 'resource' | 'hasExternalChange' | 'save'>, model: TextModel, canEdit: () => boolean): ArtifactVersionTarget {
@@ -45,7 +45,7 @@ export class DocsVersions {
 		@IUserDataProfileService profiles: IUserDataProfileService,
 		@IArtifactCatalogService private readonly catalog: IArtifactCatalogService,
 	) {
-		this.home = getArtifactDraftHome(profiles.currentProfile.location);
+		this.home = artifactFilesRoot(profiles.currentProfile.location);
 	}
 
 	async showDocument(title: string, copy: DocsWorkingCopy, canEdit: () => boolean): Promise<void> {
@@ -76,7 +76,7 @@ export class DocsVersions {
 				});
 			}
 		}
-		await this.instantiation.createInstance(ArtifactVersionController).show(title, {
+		await this.instantiation.invokeFunction(showArtifactVersions, title, {
 			resource,
 			capture() {
 				const version = copy.editVersion;

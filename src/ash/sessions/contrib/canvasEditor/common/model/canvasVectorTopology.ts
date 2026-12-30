@@ -1,9 +1,8 @@
+import { type CubicBezier as Cubic, splitCubicBezier, cubicBezierPoint, projectToSegment, type CanvasPoint } from '../canvasGeometry.js';
 import { localize } from '../../../../../nls.js';
-import { cubicBezierPoint, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import { canvasNetworkRegionAt, canvasNetworkRegions, splitCanvasNetworkEdge, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
 
 type Edge = CanvasVectorNetwork['edges'][number];
-type Cubic = readonly [CanvasPoint, CanvasPoint, CanvasPoint, CanvasPoint];
 export interface CanvasVectorIntersection { readonly first: { readonly edge: number; readonly time: number; }; readonly second: { readonly edge: number; readonly time: number; }; }
 export interface CanvasNetworkEdit { readonly network: CanvasVectorNetwork; readonly vertices: ReadonlyMap<number, number>; }
 const distance = (a: CanvasPoint, b: CanvasPoint) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -13,7 +12,7 @@ function equivalentEdges(a: Edge, b: Edge, vertices: CanvasVectorNetwork['vertic
 	if (!forward && !reverse) { return false; }
 	if (distance(a.outgoing, forward ? b.outgoing : b.incoming) < 1e-9 && distance(a.incoming, forward ? b.incoming : b.outgoing) < 1e-9) { return true; }
 	// Collinear cubics may describe the same line with different parameter speeds after subdivision.
-	return [a.outgoing, a.incoming, b.outgoing, b.incoming].every(point => lineDistance(point, vertices[a.start], vertices[a.end]) < 1e-10);
+	return [a.outgoing, a.incoming, b.outgoing, b.incoming].every(point => projectToSegment(point, vertices[a.start], vertices[a.end]).distance < 1e-10);
 }
 
 /** Boundary identity survives edge replacement. Newly subdivided faces inherit the paint beneath them. */
@@ -102,16 +101,10 @@ export function intersectCanvasNetwork(network: CanvasVectorNetwork, intersectio
 	return { network: retainPaint(paintSource, { vertices: compact, edges: deduplicated }, replacements), vertices: new Map(network.vertices.map((_, i) => [i, mapping.get(i)!])) };
 }
 
-function lineDistance(point: CanvasPoint, a: CanvasPoint, b: CanvasPoint): number {
-	const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
-	const t = length ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length)) : 0;
-	return distance(point, { x: a.x + t * dx, y: a.y + t * dy });
-}
 function flattenCurve(curve: Cubic, tolerance: number, depth = 0): CanvasPoint[] {
-	if (depth >= 10 || Math.max(lineDistance(curve[1], curve[0], curve[3]), lineDistance(curve[2], curve[0], curve[3])) <= tolerance) { return [curve[0], curve[3]]; }
-	const mid = (a: CanvasPoint, b: CanvasPoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-	const a = mid(curve[0], curve[1]), b = mid(curve[1], curve[2]), c = mid(curve[2], curve[3]), d = mid(a, b), e = mid(b, c), f = mid(d, e);
-	return [...flattenCurve([curve[0], a, d, f], tolerance, depth + 1).slice(0, -1), ...flattenCurve([f, e, c, curve[3]], tolerance, depth + 1)];
+	if (depth >= 10 || Math.max(projectToSegment(curve[1], curve[0], curve[3]).distance, projectToSegment(curve[2], curve[0], curve[3]).distance) <= tolerance) { return [curve[0], curve[3]]; }
+	const [left, right] = splitCubicBezier(...curve);
+	return [...flattenCurve(left, tolerance, depth + 1).slice(0, -1), ...flattenCurve(right, tolerance, depth + 1)];
 }
 function fitCurve(points: readonly CanvasPoint[], incoming: CanvasPoint, outgoing: CanvasPoint): Cubic {
 	const a = points[0], b = points.at(-1)!;
@@ -165,7 +158,7 @@ export function simplifyCanvasNetwork(network: CanvasVectorNetwork, width: numbe
 			const curve = reuniteCurve([pixels(network.vertices[a]), startHandle, pixels(first.end === vertex ? first.incoming : first.outgoing), pixels(network.vertices[vertex])], [pixels(network.vertices[vertex]), pixels(second.start === vertex ? second.outgoing : second.incoming), endHandle, pixels(network.vertices[b])]) ?? fitCurve(dense, startHandle, endHandle);
 			if (!heal) {
 				const approximation = flattenCurve(curve, precision);
-				const within = (from: readonly CanvasPoint[], to: readonly CanvasPoint[]) => from.every(point => to.slice(1).some((end, i) => lineDistance(point, to[i], end) <= Math.max(0, tolerance - precision * 2)));
+				const within = (from: readonly CanvasPoint[], to: readonly CanvasPoint[]) => from.every(point => to.slice(1).some((end, i) => projectToSegment(point, to[i], end).distance <= Math.max(0, tolerance - precision * 2)));
 				if (!within(dense, approximation) || !within(approximation, dense)) { continue; }
 			}
 			const edge: Edge = { id: first.id, start: a, end: b, outgoing: normalized(curve[1]), incoming: normalized(curve[2]) };

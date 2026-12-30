@@ -3,7 +3,8 @@ import { test } from 'mocha';
 import { SheetBlock } from '../../common/sheetFill.js';
 import { WorkbookJournal } from '../../common/workbookJournal.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { createWorksheet, maxSheetCells } from '../../common/worksheet.js';
+import { createWorksheet } from '../../common/worksheet.js';
+import { maxTableCells as maxSheetCells } from '../../../../common/delimitedText.js';
 
 const rows = () => Array.from({ length: 4096 }, (_, i) => [String(i + 1), '=A' + (i + 1) + '*2']);
 
@@ -21,7 +22,7 @@ test('A checkpoint coalesces intervening edits and a late acknowledgement cannot
 	const retry = book.prepareSave()!;
 	assert.equal(JSON.parse(retry.snapshot!)[0][3][0], 'retry');
 	failed.committed!();
-	book.deleteRow(3);
+	book.deleteLine('row', 3);
 	retry.committed!();
 	assert.ok(book.prepareSave()?.snapshot);
 });

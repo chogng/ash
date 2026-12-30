@@ -36,7 +36,7 @@ export interface ArtifactTitleTarget {
 	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; };
 	readonly showVersions?: () => Promise<void>;
 	readonly popOut?: () => Promise<void>;
-	readonly rename?: () => void;
+	readonly documentActions?: readonly IAction[];
 	readonly delete?: () => Promise<void>;
 }
 
@@ -63,8 +63,8 @@ export class ArtifactTitleActions {
 		);
 	}
 
-	getActions(target: ArtifactTitleTarget): readonly IAction[] {
-		const { identity, getCodeAttachment, popOut, rename, delete: deleteArtifact } = target;
+	getActions(target: ArtifactTitleTarget, rename?: () => void): readonly IAction[] {
+		const { identity, getCodeAttachment, popOut, delete: deleteArtifact } = target;
 		const openActions: IAction[] = [];
 		const editActions: IAction[] = [];
 		if (target.exportActions?.length) {
@@ -96,7 +96,7 @@ export class ArtifactTitleActions {
 		}
 		if (rename) editActions.push(titleAction('rename', rename));
 		const deleteActions = deleteArtifact ? [titleAction('delete', () => this.delete(target.title, deleteArtifact, target.shareResource))] : [];
-		return Separator.join(openActions, editActions, deleteActions);
+		return Separator.join(target.documentActions ?? [], openActions, editActions, deleteActions);
 	}
 
 	async delete(title: string, deleteArtifact: () => Promise<void>, shareResource?: URI): Promise<void> {

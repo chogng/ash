@@ -8,7 +8,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { ArtifactContextMenu } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
 import { motionSizes, type MotionRatio } from '../common/motion.js';
 import { createMotionCover, motionTemplates, type MotionBrief, type MotionSound } from '../common/motionTemplates.js';
 import { MotionRenderer } from './motionRenderer.js';

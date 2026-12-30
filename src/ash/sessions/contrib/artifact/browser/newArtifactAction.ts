@@ -17,7 +17,7 @@ import { ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND
 import { isChatCreationKind, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { getActiveArtifactBinding, getThreadArtifactBindings, removeArtifactSessionBindings, saveArtifactSessionBinding, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { openChatDraftWith } from '../../chat/browser/chatDraftContext.js';
-import { libraryDraftTarget } from './artifactWorkspaceOpener.js';
+import { libraryDraftTarget } from './artifactsWidget.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { selectedArtifactChat } from './artifactSessionEntry.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';

@@ -15,8 +15,8 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { readArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { discardUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import type { ArtifactStarterDraft } from '../../artifact/browser/artifactWorkspaceRegistry.js';
-import { openCanvasDraft } from '../../canvasEditor/browser/canvasOpener.js';
+import type { ArtifactStarterDraft } from '../../artifact/browser/artifactSessionEntry.js';
+import { openCanvasDraft } from '../../canvasEditor/browser/canvasEditorCommands.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { MotionTimeline } from '../common/motion.js';
@@ -83,10 +83,16 @@ export class MotionDraft extends Disposable {
 	get ready(): Promise<void> | undefined { return this.restoring; }
 
 	private async restore(id: string): Promise<void> {
-		const copy = await this.copies.resolveArtifactDocument(id);
-		if (this.isDisposed || !copy || copy.isDisposed || copy.artifactKind !== 'motion') return;
+		using pending = new DisposableStore();
+		const reference = pending.add(await this.copies.acquire(id));
+		if (!reference || this.isDisposed) return;
+		const copy = reference.object;
+		if (copy.isDisposed || copy.artifactKind !== 'motion') return;
 		const bindings = this.services.invokeFunction(accessor => readArtifactSessionBindings(accessor.get(IStorageService)));
-		if (!bindings.some(binding => extUri.isEqual(binding.resource, copy.resource))) this.attach(copy);
+		if (bindings.some(binding => extUri.isEqual(binding.resource, copy.resource))) return;
+		this.attach(copy);
+		pending.delete(reference);
+		this.changes.add(reference);
 	}
 
 	private attach(copy: CanvasWorkingCopy | undefined): void {
@@ -98,7 +104,7 @@ export class MotionDraft extends Disposable {
 			drafts.add(copy);
 			this.changes.add(Event.any(copy.onDidChangeContent, copy.onDidChangeLabel)(() => this.refresh()));
 			this.changes.add(autorun(reader => {
-				if (!this.copies.artifactDocuments.read(reader).has(copy.model.value.documentId)) this.attach(undefined);
+				if (!this.copies.artifacts.read(reader).has(copy.model.value.documentId)) this.attach(undefined);
 			}));
 		}
 		this.refresh();

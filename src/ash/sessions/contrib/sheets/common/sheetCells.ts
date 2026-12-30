@@ -24,8 +24,22 @@ export type InputChanges = readonly CellAddress[] | BlockChanges;
 export const formulaReference = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<![\p{L}\p{M}\p{N}_.])([A-Za-z]{1,4}[1-9]\d{0,5})(?:\s*:\s*([A-Za-z]{1,4}[1-9]\d{0,5}))?(?![\p{L}\p{M}\p{N}_.]|\s*\()/gu;
 
 const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
+export function parseCellNumber(text: string, allowPercent = false): number | undefined {
+	const input = text.trim();
+	const percent = allowPercent && input.endsWith('%');
+	const literal = percent ? input.slice(0, -1) : input;
+	if (!numeric.test(literal)) return undefined;
+	const value = Number(literal);
+	return Number.isFinite(value) ? percent ? value / 100 : value : undefined;
+}
+
 export function isNumeric(text: string): boolean {
-	return numeric.test(text.trim()) && Number.isFinite(Number(text));
+	return parseCellNumber(text) !== undefined;
+}
+
+/** Display values can include a percent sign. Raw worksheet numbers cannot. */
+export function parseDisplayNumber(text: string): number | undefined {
+	return parseCellNumber(text, true);
 }
 
 export function growTable(cells: string[][], height: number, width: number): void {

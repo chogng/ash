@@ -3,9 +3,9 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { basename, dirname, extUri } from '../../../../base/common/resources.js';
-import { ArtifactVersionHistory } from './artifactVersionHistory.js';
-import { getRegisteredDraftHome } from './artifactStorage.js';
-import { artifactUnavailable, revisionConflict, type ArtifactEditContext, draftCodec, IArtifactDraftService, type ArtifactDraft, type ArtifactDraftModels, type DraftKind, type DraftSaveReason } from '../common/artifactDraftService.js';
+import { ArtifactVersionHistory, invalidVersion, versionConflict, type ArtifactVersionTarget } from './artifactVersionHistory.js';
+import { artifactDraftHome } from '../common/artifactStorage.js';
+import { artifactUnavailable, revisionConflict, type ArtifactEditContext, draftCodec, IArtifactDraftService, type ArtifactDraft, type ArtifactDraftModels, type DraftCatalog, type DraftKind, type DraftSaveReason } from '../common/artifactDraftService.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -22,16 +22,52 @@ import { ILifecycleService } from '../../../../workbench/services/lifecycle/comm
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 
+function draftRevisionCheck(catalog: DraftCatalog, draft: ArtifactDraft, conflict: () => Error, signal?: AbortSignal) {
+	const version = draft.version.get();
+	return () => {
+		signal?.throwIfAborted();
+		if (catalog.drafts.get().get(draft.id) !== draft || draft.version.get() !== version) throw conflict();
+	};
+}
+
+/** A restore applies only to the live instance and revision captured when the dialog opened. */
+export function draftVersions<T>(
+	store: IArtifactDraftService, draft: ArtifactDraft & { readonly content: T; restore(value: T): void; },
+	isContent: (value: unknown) => value is T, lines: (value: T) => string[],
+): ArtifactVersionTarget {
+	function parse(content: string): T {
+		const value: unknown = JSON.parse(content);
+		if (!isContent(value)) throw invalidVersion();
+		return value;
+	}
+	return {
+		resource: store.resource(draft),
+		lines: content => lines(parse(content)),
+		capture() {
+			const check = draftRevisionCheck(store.forKind(draft.kind), draft, versionConflict);
+			return {
+				content: JSON.stringify(draft.content), check, save: () => store.save(draft),
+				async restore(content) {
+					const value = parse(content);
+					check();
+					draft.restore(value);
+					await store.save(draft);
+				},
+			};
+		},
+	};
+}
+
+export function versionRows(rows: readonly (readonly string[])[]): string[] {
+	return rows.map(row => row.map(cell => JSON.stringify(cell)).join('  |  '));
+}
+
 export async function resolveDraftForEdit<K extends DraftKind>(store: IArtifactDraftService, kind: K, context: ArtifactEditContext) {
 	const catalog = store.forKind(kind);
 	const draft = await catalog.resolve(context.resource);
 	if (!draft || draft.kind !== kind) throw artifactUnavailable();
 	const book = draft as ArtifactDraftModels[K];
-	const version = book.version.get();
-	const check = () => {
-		context.signal.throwIfAborted();
-		if (catalog.drafts.get().get(book.id) !== book || book.version.get() !== version) throw revisionConflict();
-	};
+	const check = draftRevisionCheck(catalog, book, revisionConflict, context.signal);
 	return {
 		book, check,
 		async save<T>(apply: () => void, snapshot: () => T): Promise<T> {
@@ -109,7 +145,7 @@ class DraftStore extends Disposable {
 		@IStorageService private readonly storage: IStorageService,
 	) {
 		super();
-		this.home = getRegisteredDraftHome(profiles.currentProfile.location, kind);
+		this.home = artifactDraftHome(profiles.currentProfile.location, kind);
 		const hasPendingWrites = () => !!this.saving || this.pending.size > 0;
 		if (lifecycle.registerWindowReuseBlocker) {
 			this._register(lifecycle.registerWindowReuseBlocker(() => this.restoring.get() || hasPendingWrites()));

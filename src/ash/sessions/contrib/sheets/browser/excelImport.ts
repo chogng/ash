@@ -1,11 +1,12 @@
+import { subscribeCancellation } from '../../../../base/common/cancellation.js';
 import { office, readOfficePackage } from '../../../../base/browser/officePackage.js';
 import { localize } from '../../../../nls.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
 import type { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { excelWorksheet, type ExcelCell, type ExcelFormat, type ExcelResult, type ImportedWorksheet } from '../common/excelWorksheet.js';
-import type { CellNumberFormat } from '../common/numberFormats.js';
+import type { CellNumberFormat } from '../common/sheetFormats.js';
 import { validPattern } from '../common/sheetNumbers.js';
-import { parseAddress, parseSheetRange } from '../common/worksheet.js';
+import { parseAddress, parseSheetRange } from '../common/sheetRanges.js';
 import type { XlsImportWorker } from './xlsImportWorker.js';
 
 const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -95,14 +96,9 @@ export async function importXls(bytes: Uint8Array, workers: IWebWorkerService, s
 		label: 'ash-xls-import',
 		createWorker: () => new Worker(new URL('./xlsImportWorkerMain.ts', import.meta.url), { type: 'module', name: 'ash-xls-import' }),
 	}));
-	const abort = () => worker.dispose();
-	signal.addEventListener('abort', abort, { once: true });
-	try {
-		const names = await selectWorksheets(await worker.proxy.$open(bytes).catch(invalid), signal, choose);
-		return await readWorksheets(names, signal, name => worker.proxy.$worksheet(name).catch(invalid));
-	} finally {
-		signal.removeEventListener('abort', abort);
-	}
+	using cancel = subscribeCancellation(signal, () => worker.dispose());
+	const names = await selectWorksheets(await worker.proxy.$open(bytes).catch(invalid), signal, choose);
+	return await readWorksheets(names, signal, name => worker.proxy.$worksheet(name).catch(invalid));
 }
 
 export async function importExcel(bytes: Uint8Array, owner: Document, signal: AbortSignal, choose: ExcelSheetPicker, extension: 'xlsx' | 'xlsm' = 'xlsx') {

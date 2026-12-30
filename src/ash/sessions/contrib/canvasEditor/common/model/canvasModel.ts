@@ -1,11 +1,13 @@
+import { LRUCachedFunction } from '../../../../../base/common/cache.js';
+import { getCanvasShapeEntries, type ShapeEntry } from './hitTest.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
-import { ArtifactWorkspaceId } from '../../../artifact/common/artifactWorkspace.js';
+import { CanvasWorkspaceId } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
-import { documentFromShapes, serializeCanvasDocument, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
-import { recordCanvasOverrides, resolveCanvasComponents } from './components.js';
-import { emptyCanvasResources, getCanvasLibraryShapes, recordCanvasResourceEdits, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
+import { documentFromShapes, getChangedCanvasOverrides, serializeCanvasDocument, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
+import { resolveCanvasComponents } from './components.js';
+import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
 import { resolveCanvasLayout } from './layout.js';
 import { resolveSceneCharts } from './canvasSceneChart.js';
@@ -13,7 +15,7 @@ import { resolveSceneCharts } from './canvasSceneChart.js';
 /** Owns committed edits. A pointer gesture commits once, so undo restores the whole gesture. */
 export class CanvasModel extends Disposable {
 	private document: CanvasDocument;
-	constructor(mode: ArtifactWorkspaceId = ArtifactWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer) {
+	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer) {
 		super();
 		this.document = documentFromShapes([], { documentId: generateUuid(), artifactId: generateUuid(), mode, createdAt: Date.now() });
 	}
@@ -25,6 +27,32 @@ export class CanvasModel extends Disposable {
 	private readonly changeEmitter = this._register(new Emitter<'edit' | 'replace'>());
 	/** Replacement resets per-view selection; edits retain surviving object IDs. */
 	public readonly onDidChange = this.changeEmitter.event;
+
+	// Retain geometry for one committed shape tree. Preview scenes have their own coordinates.
+	private readonly shapeIndex = new LRUCachedFunction((shapes: readonly CanvasShape[]) => {
+		const entries = getCanvasShapeEntries(shapes);
+		return { entries, byId: new Map(entries.map(entry => [entry.shape.id, entry])) };
+	});
+
+	public get shapeEntries(): readonly ShapeEntry[] { return this.shapeIndex.get(this.document.shapes).entries; }
+	public getShapeEntry(id: string): ShapeEntry | undefined { return this.shapeIndex.get(this.document.shapes).byId.get(id); }
+
+	/** Keep document order. Editing a container can include its descendants in one operation. */
+	public getShapeEntries(ids: ReadonlySet<string>, options?: { readonly rootsOnly?: boolean; }): readonly ShapeEntry[] {
+		if (!ids.size) return [];
+		if (ids.size === 1) {
+			const [id] = ids;
+			const entry = this.getShapeEntry(id);
+			return entry ? [entry] : [];
+		}
+		return this.shapeEntries.filter(entry => ids.has(entry.shape.id) && (!options?.rootsOnly || !entry.ancestors.some(id => ids.has(id))));
+	}
+
+	public findAncestor(id: string, matches: (parent: NonNullable<ShapeEntry['parent']>) => boolean): ShapeEntry['parent'] {
+		let parent = this.getShapeEntry(id)?.parent;
+		while (parent && !matches(parent)) parent = this.getShapeEntry(parent.id)?.parent;
+		return parent;
+	}
 
 	public get value(): CanvasDocument { return this.document; }
 	public get version(): string { return `${this.document.documentId}:${this.modelEpoch}:${this.editRevision}`; }
@@ -48,9 +76,7 @@ export class CanvasModel extends Disposable {
 		// still owns inherited fields when loading an externally edited document.
 		const resources = document.resources ?? emptyCanvasResources;
 		const source = resolveCanvasResources(document.shapes, resources);
-		const components = resolveCanvasComponents(source, resolveCanvasResources(getCanvasLibraryShapes(resources), resources), this.measureText);
-		const resolved = resolveCanvasResources(components, resources);
-		this.document = documentFromShapes(resolveCanvasLayout(resolved, resolved, this.measureText), document, document.assets);
+		this.document = documentFromShapes(this.resolveComponents(source, resources), document, document.assets);
 		this.modelEpoch = generateUuid();
 		this.editRevision = 0;
 		this.undoStack.length = 0;
@@ -94,13 +120,59 @@ export class CanvasModel extends Disposable {
 		}
 	}
 
+	/** Rebuild only the path to the changed object, then commit through the normal history boundary. */
+	public replaceShape(shape: CanvasShape, assets?: readonly CanvasAsset[], undoGroup?: object): void {
+		const entry = this.getShapeEntry(shape.id);
+		if (!entry || shape === entry.shape) return;
+		const replace = (siblings: readonly CanvasShape[], value: CanvasShape) => siblings.map(sibling => sibling.id === value.id ? value : sibling);
+		let parent = entry.parent;
+		while (parent) {
+			shape = { ...parent, children: replace(parent.children, shape) };
+			parent = this.getShapeEntry(parent.id)?.parent;
+		}
+		this.applyEdit(replace(this.document.shapes, shape), assets, undefined, undoGroup);
+	}
+
+	public editSiblings(parentId: string | undefined, edit: (shapes: readonly CanvasShape[]) => readonly CanvasShape[]): void {
+		if (parentId === undefined) {
+			this.applyEdit(edit(this.document.shapes));
+			return;
+		}
+		const parent = this.getShapeEntry(parentId)?.shape;
+		if (parent?.kind === 'frame' || parent?.kind === 'group') this.replaceShape({ ...parent, children: edit(parent.children) });
+	}
+
+	/** Capture literal edits before layout. Explicit reset and swap commands set their own overrides. */
+	private recordEdits(shapes: readonly CanvasShape[], inherited = false): readonly CanvasShape[] {
+		return shapes.map(shape => {
+			const old = this.getShapeEntry(shape.id)?.shape;
+			if (old === shape) return shape;
+			const instance = inherited || shape.kind === 'frame' && !!shape.instance;
+			let next = old ? detachEditedBindings(shape, old) : shape;
+			if (instance && old && shape.overrides === old.overrides) {
+				const changed = getChangedCanvasOverrides(next, old);
+				if (changed.length) next = { ...next, overrides: [...new Set([...(shape.overrides ?? []), ...changed])] };
+			}
+			return next.kind === 'frame' || next.kind === 'group' ? { ...next, children: this.recordEdits(next.children, instance) } : next;
+		});
+	}
+
+	private resolveComponents(shapes: readonly CanvasShape[], resources = emptyCanvasResources): readonly CanvasShape[] {
+		const library = resolveCanvasResources(getCanvasLibraryShapes(resources), resources);
+		const instances = resolveCanvasComponents(shapes, library, this.measureText);
+		const resolved = resolveCanvasResources(instances, resources);
+		return resolveCanvasLayout(resolved, resolved, this.measureText);
+	}
+
 	public applyEdit(shapes: readonly CanvasShape[], assets: readonly CanvasAsset[] = this.document.assets, resources: CanvasResources | undefined = this.document.resources, undoGroup?: object): void {
-		const edits = recordCanvasResourceEdits(resolveSceneCharts(shapes, this.document.shapes), this.document.shapes);
-		const source = resolveCanvasResources(recordCanvasOverrides(edits, this.document.shapes), resources);
+		const charts = resolveSceneCharts(shapes, shape => {
+			const old = this.getShapeEntry(shape.id)?.shape;
+			return old?.kind === 'text' && old.text !== shape.text;
+		});
+		const source = resolveCanvasResources(this.recordEdits(charts), resources);
 		const layout = resolveCanvasLayout(source, this.document.shapes, this.measureText);
-		const components = resolveCanvasResources(resolveCanvasComponents(layout, resolveCanvasResources(getCanvasLibraryShapes(resources), resources), this.measureText), resources);
 		// Removing a wire target is derived cleanup, not an explicit instance override.
-		const resolved = reconcileInteractionLinks(resolveCanvasLayout(components, components, this.measureText), this.document.shapes);
+		const resolved = reconcileInteractionLinks(this.resolveComponents(layout, resources), this.document.shapes);
 		const { documentId, artifactId, mode, background, title, createdAt, coverFrameId } = this.document;
 		const next = documentFromShapes(resolved, {
 			documentId, artifactId, mode,
@@ -115,7 +187,7 @@ export class CanvasModel extends Disposable {
 	}
 
 	public setSlideCover(id: string): void {
-		if (this.document.mode !== ArtifactWorkspaceId.Slides || this.document.coverFrameId === id) return;
+		if (this.document.mode !== CanvasWorkspaceId.Slides || this.document.coverFrameId === id) return;
 		if (!this.document.shapes.some(shape => shape.kind === 'frame' && shape.id === id)) return;
 		this.commit(Object.freeze({ ...this.document, coverFrameId: id }));
 	}

@@ -3,11 +3,15 @@ import type { ResourceCommentThread } from '../../../../platform/comments/common
 import { toCsv } from '../../../common/delimitedText.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { automaticLayout, hasDataTarget, withoutSourceItems, type DataContent } from './dataDocument.js';
+import { automaticLayout, hasDataTarget, withoutSourceItems, type DataContent, dataDestinations, validDataLink } from './dataDocument.js';
 import { executeQuery, profile, type DataFilter, type DataProfile, type DataQuery, type DataWidget, type QueryResult } from './dataQuery.js';
-import { type DataSet, type DataSource, type SourceInput } from './dataSources.js';
+import type { DataSet, DataSource, SourceInput } from './dataSources.js';
+
+interface CardLinkChange { readonly id: string; readonly before?: string; readonly after?: string; }
 
 export class DataModel {
+	private readonly linkUndo: CardLinkChange[] = [];
+	private readonly linkRedo: CardLinkChange[] = [];
 	public readonly kind = 'data' as const;
 	private readonly titleValue;
 	private readonly versionValue = observableValue(this, 0);
@@ -75,12 +79,61 @@ export class DataModel {
 		this.restore({ ...this.document, comments });
 	}
 
+	public cardLink(id: string): string | undefined {
+		const links = this.document.links;
+		return links && Object.hasOwn(links, id) ? links[id] : undefined;
+	}
+
+	public setCardLink(id: string, href?: string): void {
+		const before = this.cardLink(id);
+		if (before === href || !this.dashboard.widgets.some(widget => widget.id === id)) return;
+		if (href !== undefined && !validDataLink(href, dataDestinations(this.dashboard.widgets.map(item => item.id), this.datasets.map(item => item.id)))) return;
+		this.linkUndo.push({ id, before, after: href });
+		if (this.linkUndo.length > 40) this.linkUndo.shift();
+		this.linkRedo.length = 0;
+		this.writeLink(id, href);
+	}
+
+	private writeLink(id: string, href?: string): void {
+		const links = { ...this.document.links, [id]: href ?? '' };
+		if (!href) delete links[id];
+		this.document = { ...this.document, links: Object.keys(links).length ? links : undefined };
+		this.changed();
+	}
+
+	public get canUndoLink(): boolean { return !!this.linkUndo.length; }
+	public get canRedoLink(): boolean { return !!this.linkRedo.length; }
+
+	public restoreLink(redo: boolean): void {
+		const change = (redo ? this.linkRedo : this.linkUndo).pop();
+		if (!change) return;
+		(redo ? this.linkUndo : this.linkRedo).push(change);
+		this.selectedWidgetId = change.id;
+		this.writeLink(change.id, redo ? change.after : change.before);
+	}
+
 	public restore(content: DataContent): void {
-		if (content.comments) {
+		// A new layout or a restored document must not replay actions against replaced cards.
+		if (content.dashboard.widgets !== this.dashboard.widgets || content.links !== this.document.links || content.sources !== this.datasets) {
+			this.linkUndo.length = this.linkRedo.length = 0;
+		}
+		if (content.comments || content.links) {
 			const widgets = new Set(content.dashboard.widgets.map(item => item.id));
 			const sources = new Set(content.sources.map(item => item.id));
-			const entries = Object.entries(content.comments).filter(([id]) => hasDataTarget(id, widgets, sources));
-			content = { ...content, comments: entries.length ? Object.fromEntries(entries) : undefined };
+			if (content.comments) {
+				const entries = Object.entries(content.comments).filter(([id]) => hasDataTarget(id, widgets, sources));
+				content = { ...content, comments: entries.length ? Object.fromEntries(entries) : undefined };
+			}
+			if (content.links) {
+				const destinations = dataDestinations(widgets, sources);
+				const entries = Object.entries(content.links).filter(([id, href]) => widgets.has(id) && validDataLink(href, destinations));
+				if (entries.length !== Object.keys(content.links).length) content = { ...content, links: entries.length ? Object.fromEntries(entries) : undefined };
+			}
+		}
+		// Link metadata has no effect on query results, even when undoing or redoing it.
+		if (content.sources !== this.datasets || content.dashboard.controls !== this.dashboard.controls || content.queries !== this.document.queries) {
+			this.profiles.clear();
+			this.results.clear();
 		}
 		this.document = content;
 		if (!this.dashboard.widgets.some(item => item.id === this.selectedWidgetId)) this.selectedWidgetId = undefined;
@@ -143,8 +196,6 @@ export class DataModel {
 	}
 
 	private changed(): void {
-		this.profiles.clear();
-		this.results.clear();
 		this.versionValue.set(this.versionValue.get() + 1, undefined);
 		this.onChange(this);
 	}

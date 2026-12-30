@@ -13,9 +13,9 @@ import { cellKey } from '../../common/sheetDependencies.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import { calculateFunction, calculationSignatures, canCalculate, type Argument, type Scalar } from '../../common/sheetFunctionRuntime.js';
 import { functionGroups } from '../../common/sheetFunctions.js';
-import { readSheetDelta, SheetPackets } from '../../common/sheetPacket.js';
-import type { SheetUpdate } from '../../common/sheetWorkerProtocol.js';
-import { createWorksheet, parseSheetRange, type Worksheet } from '../../common/worksheet.js';
+import { readSheetDelta, SheetPackets, type SheetUpdate } from '../../common/sheetPacket.js';
+import { createWorksheet, type Worksheet } from '../../common/worksheet.js';
+import { parseSheetRange } from '../../common/sheetRanges.js';
 
 async function loadCore() {
 	const url = pathToFileURL('.build/sheet-calc/web/ash_sheet_calc.js');

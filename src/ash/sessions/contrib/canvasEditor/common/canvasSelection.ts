@@ -1,7 +1,10 @@
+import type { CanvasModel } from './model/canvasModel.js';
 import type { CanvasShape } from './model/canvasDocument.js';
 
 /** Selection and the active path node belong to a view, never to the saved document. */
 export class CanvasSelection {
+	constructor(private readonly model: CanvasModel) { }
+
 	private readonly selectedIds = new Set<string>();
 	public contourIndex = 0;
 	public editingVector = false;
@@ -29,7 +32,26 @@ export class CanvasSelection {
 		if (additive && this.nodeIndices.has(index)) { this.nodeIndices.delete(index); } else { this.nodeIndices.add(index); }
 	}
 
+	public get editingHandles(): boolean {
+		return this.editingVector || this.editingWidth || this.editingGradient || this.editingBlur;
+	}
+
 	public get ids(): ReadonlySet<string> { return this.selectedIds; }
+
+	public matches(shapes: readonly CanvasShape[]): boolean {
+		return this.selectedIds.size === shapes.length && shapes.every(shape => this.selectedIds.has(shape.id));
+	}
+
+	public get singleShape(): CanvasShape | undefined {
+		if (this.selectedIds.size !== 1) return undefined;
+		const [id] = this.selectedIds;
+		return this.model.getShapeEntry(id)?.shape;
+	}
+
+	/** Keep document order and exclude children already covered by a selected parent. */
+	public get shapes(): readonly CanvasShape[] {
+		return this.model.getShapeEntries(this.selectedIds, { rootsOnly: true }).map(entry => entry.shape);
+	}
 
 	public set(ids: readonly string[]): void {
 		this.effectId = undefined;
@@ -47,10 +69,9 @@ export class CanvasSelection {
 		else { this.selectedIds.add(id); }
 	}
 
-	public retain(shapes: readonly CanvasShape[]): boolean {
-		const ids = new Set(shapes.map(shape => shape.id));
+	public retain(): boolean {
 		const count = this.selectedIds.size;
-		for (const id of this.selectedIds) { if (!ids.has(id)) { this.selectedIds.delete(id); } }
+		for (const id of this.selectedIds) { if (!this.model.getShapeEntry(id)) { this.selectedIds.delete(id); } }
 		return this.selectedIds.size !== count;
 	}
 }

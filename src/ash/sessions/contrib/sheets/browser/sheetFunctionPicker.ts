@@ -9,7 +9,8 @@ import { IContextViewService } from '../../../../platform/contextview/browser/co
 import { localize } from '../../../../nls.js';
 import { canCalculate } from '../common/sheetFunctionRuntime.js';
 import { formulaHelp } from '../common/sheetFormulaHelp.js';
-import { rangeLabel, type NamedRange } from '../common/worksheet.js';
+import { rangeLabel } from '../common/sheetRanges.js';
+import type { NamedRange } from '../common/worksheet.js';
 import { functionGroups, functionsLabel, suggestFunctions, type SheetFunction } from '../common/sheetFunctions.js';
 
 type Editor = HTMLInputElement | HTMLTextAreaElement;

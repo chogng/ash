@@ -1,38 +1,44 @@
+import { type MenuId, Action2, type IAction2Options, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import type { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ArtifactLinkProperties } from './artifactProperties.js';
 import type { IShareSource } from '../../share/browser/shareService.js';
 import type { ArtifactVersionTarget } from './artifactVersionHistory.js';
-import { ArtifactVersionController } from './artifactVersionController.js';
-import { h, type IDimension } from '../../../../base/browser/dom.js';
-import { MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { showArtifactVersions } from './artifactVersionDialog.js';
+import { h, type IDimension, getActiveElement } from '../../../../base/browser/dom.js';
+import { MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
+import { type ArtifactEditorToolbarOptions, ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from './artifactAssets.js';
 import type { ArtifactComments } from './artifactComments.js';
-import { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
-import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPinService } from './artifactPinService.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { draftCodec, IArtifactDraftService, type ArtifactDraft } from '../common/artifactDraftService.js';
-import './widget/artifactSurface.css';
+import './artifactSurface.css';
+import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 
 const panes = new WeakMap<Element, ArtifactDraftEditor>();
 
 export interface ArtifactDraftWidget extends IDisposable {
+	readonly isDisposed: boolean;
 	readonly comments: ArtifactComments;
 	readonly domNode: HTMLElement;
 	readonly source: ArtifactDraft;
+	readonly scope: IContextKeyService;
 	readonly shareSource: IShareSource;
 	layout?(width: number): void;
+	revealLocation(href: string): boolean;
 	canInsertAssetText(): boolean;
 	insertAssetText(text: string): void;
 	hideMenus(): void;
@@ -44,28 +50,36 @@ export interface ArtifactDraftWidget extends IDisposable {
 
 /** Opens a registered draft through the normal editor lifecycle. */
 export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = ArtifactDraftWidget> extends EditorPane {
-	protected readonly editorToolbarOptions?: IArtifactWorkspace['editorToolbarOptions'];
-	protected abstract readonly kind: ArtifactDraft['kind'];
-	protected abstract createWidget(document: Document, title: string, source: ArtifactDraft): W;
-	protected abstract versions(source: ArtifactDraft): ArtifactVersionTarget;
+	protected readonly editorToolbarOptions?: ArtifactEditorToolbarOptions;
+	public readonly id: string;
+	protected abstract createWidget(document: Document, title: string, source: W['source']): W;
+	protected abstract versions(store: IArtifactDraftService, source: W['source']): ArtifactVersionTarget;
 	private body!: HTMLElement;
 	protected artifactEditorToolbar!: ArtifactEditorToolbar;
 	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly widget = this._register(new MutableDisposable<W>());
 	private readonly titleObserver = this._register(new MutableDisposable());
-	private source: ArtifactDraft | undefined;
+	private source: W['source'] | undefined;
 	public get editorWidget(): W | undefined { return this.widget.value; }
+	public createLinkProperties(container: HTMLElement, menu: MenuId, label: string, widget: W): ArtifactLinkProperties {
+		return this.instantiation.createInstance(ArtifactLinkProperties, container, menu, label, widget.scope, widget);
+	}
+
 	public override getTitleControl(): HTMLElement | undefined { return this.artifactEditorToolbar?.domNode; }
 
 	constructor(
-		public readonly id: string,
+		private readonly kind: W['source']['kind'],
 		@IInstantiationService protected readonly instantiation: IInstantiationService,
-		@IArtifactDraftService protected readonly store: IArtifactDraftService,
+		@IArtifactDraftService private readonly store: IArtifactDraftService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
 		@IEditorPartsService private readonly editorParts: IEditorPartsService,
 		@IThemeService theme: IThemeService,
 		@IStorageService storage: IStorageService,
-	) { super(id, theme, storage); }
+	) {
+		const { editorId } = draftCodec(kind);
+		super(editorId, theme, storage);
+		this.id = editorId;
+	}
 
 	override create(parent: HTMLElement): void {
 		this.body = h(parent.ownerDocument, 'div', { className: 'ash-artifact-draft-pane ash-artifact-surface' });
@@ -77,20 +91,18 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.body);
 		panes.set(this.body, this);
 		panes.set(this.artifactEditorToolbar.domNode, this);
-		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
-		this._register(titleActions.onDidChangeHandoffAvailability(() => {
-			this.artifactEditorToolbar.closeTitleMenu();
-			this.artifactEditorToolbar.refreshTitleActions();
+		this._register(toDisposable(() => {
+			panes.delete(this.body);
+			panes.delete(this.artifactEditorToolbar.domNode);
 		}));
 		this.artifactEditorToolbar.setTitleActions(() => {
 			const source = this.source;
-			if (!source) return [];
-			return titleActions.getActions({
+			if (!source) return undefined;
+			return {
 				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id }, shareResource: this.store.resource(source),
 				exportActions: this.widget.value?.shareSource.exportActions,
 				showVersions: () => this.showVersions(source),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${draftCodec(source.kind).exportFormat.extension}`, content: source.exportText() }),
-				rename: () => this.artifactEditorToolbar.beginRename(),
 				popOut: async () => {
 					const editor = this.group?.editors.find(editor => extUri.isEqual(editor.input.resource, this.store.resource(source)));
 					if (editor) await this.editorParts.openEditorsInNewWindow([editor], 'move');
@@ -100,7 +112,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 					this.pins.setPinned({ type: source.kind, id: source.id }, false);
 					if (this.source === source) await this.group?.closeEditor({ resource: this.store.resource(source), editorId: this.id });
 				},
-			});
+			};
 		}, () => {
 			const source = this.source;
 			return source ? title => this.store.rename(source, title) : undefined;
@@ -111,7 +123,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 		this.clearInput();
 		const source = await this.store.forKind(this.kind).resolve(input.resource);
 		signal.throwIfAborted();
-		if (!source) throw new Error(localize({ bundle: 'ash.artifacts', key: 'draftMissing' }, 'The artifact could not be opened.'));
+		if (!source || source.kind !== this.kind) throw new Error(localize({ bundle: 'ash.artifacts', key: 'draftMissing' }, 'The artifact could not be opened.'));
 		this.source = source;
 		this.body.classList.add(draftCodec(source.kind).paneClass);
 		const document = this.body.ownerDocument;
@@ -134,7 +146,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			source.title.read(reader);
 			const title = this.getDocumentTitle(source);
 			widget.setTitle(title);
-			this.artifactEditorToolbar.setTitle(title, source.kind);
+			this.artifactEditorToolbar.setTitle(title);
 			this.artifactEditorToolbar.refreshTitleActions();
 		});
 	}
@@ -177,11 +189,31 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	}
 	public getAccessibleContent(): string { return this.widget.value?.getAccessibleContent() ?? ''; }
 
-	protected async showVersions(source: ArtifactDraft): Promise<void> {
-		if (this.source === source) await this.instantiation.createInstance(ArtifactVersionController).show(this.getDocumentTitle(source), this.versions(source));
+	protected async showVersions(source: W['source']): Promise<void> {
+		if (this.source === source) await this.instantiation.invokeFunction(showArtifactVersions, this.getDocumentTitle(source), this.versions(this.store, source));
 	}
 
 	private getDocumentTitle(source: ArtifactDraft): string {
 		return source.title.get() ?? localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(source.kind));
 	}
+}
+
+export type RegisterDraftAction<T> = (desc: IAction2Options, run: (editor: T, accessor: ServicesAccessor, target?: unknown) => unknown) => void;
+
+/** Menus pass their originating split. Keybindings resolve the focused pane at invocation time. */
+export function draftActionRegistrar<T extends ArtifactDraftWidget>(type: abstract new (...args: never[]) => T): RegisterDraftAction<T> {
+	return (desc, run) => registerAction2(class extends Action2 {
+		constructor() { super(desc); }
+		override run(accessor: ServicesAccessor, editor?: unknown, target?: unknown) {
+			if (editor === undefined) {
+				const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement | null;
+				const pane = (focused && ArtifactDraftEditor.getFocused(focused)) ?? accessor.get(IEditorService).activeEditorPane;
+				if (pane instanceof ArtifactDraftEditor) editor = pane.editorWidget;
+			}
+			if (!(editor instanceof type) || editor.isDisposed || !editor.scope.contextMatchesRules(desc.precondition)) return undefined;
+			const pane = ArtifactDraftEditor.getFocused(editor.domNode);
+			if (!pane?.isVisible() || pane.editorWidget !== editor) return undefined;
+			return run(editor, accessor, target);
+		}
+	});
 }

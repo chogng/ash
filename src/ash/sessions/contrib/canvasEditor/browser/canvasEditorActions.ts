@@ -1,15 +1,19 @@
+import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
+import { getFocusedCanvasEditor } from './canvasEditorService.js';
+import { Keybinding, logicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
+import { canvasEditable } from './widget/canvasObjectContext.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Action2, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import type { CanvasInteraction } from './canvasEditorBrowser.js';
+import type { CanvasInteraction, ICanvasEditorContribution } from './canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
-import { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
+import { CanvasEditorMode, CanvasTool } from '../common/canvasKinds.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
@@ -17,25 +21,41 @@ import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 
 export const canvasLayerOrderOptions = [
-	['front', localize('sessions.design.bringToFront', 'Bring to front')], ['back', localize('sessions.design.sendToBack', 'Send to back')],
-	['forward', localize('sessions.design.bringForward', 'Bring forward')], ['backward', localize('sessions.design.sendBackward', 'Send backward')],
+	['front', localize('sessions.design.bringToFront', 'Bring to front'), 'bringToFront', 'BracketRight'],
+	['back', localize('sessions.design.sendToBack', 'Send to back'), 'sendToBack', 'BracketLeft'],
+	['forward', localize('sessions.design.bringForward', 'Bring forward'), 'bringForward', 'BracketRight'],
+	['backward', localize('sessions.design.sendBackward', 'Send backward'), 'sendBackward', 'BracketLeft'],
 ] as const;
+
+export const canvasBooleanOperations = [
+	['union', () => localize('sessions.design.vectorUnion', 'Union selection'), 'KeyU'],
+	['subtract', () => localize('sessions.design.vectorSubtract', 'Subtract selection'), 'KeyS'],
+	['intersect', () => localize('sessions.design.vectorIntersect', 'Intersect selection'), 'KeyI'],
+	['exclude', () => localize('sessions.design.vectorExclude', 'Exclude selection'), 'KeyE'],
+] as const;
+export const canvasVectorFlatten = () => localize('sessions.design.vectorFlatten', 'Flatten selection');
+export const canvasVectorOutline = () => localize('sessions.design.vectorOutline', 'Outline stroke');
 
 export const canvasAlignmentOptions = [
 	['horizontal', 'start', localize('sessions.design.alignLeft', 'Align left')], ['horizontal', 'center', localize('sessions.design.alignHorizontalCenter', 'Align horizontal centers')], ['horizontal', 'end', localize('sessions.design.alignRight', 'Align right')],
 	['vertical', 'start', localize('sessions.design.alignTop', 'Align top')], ['vertical', 'center', localize('sessions.design.alignVerticalCenter', 'Align vertical centers')], ['vertical', 'end', localize('sessions.design.alignBottom', 'Align bottom')],
 ] as const;
 
-const canvasToolActions = [
-	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor2],
-	[CanvasTool.Hand, localize2('sessions.design.handTool', 'Move canvas (H)'), Lxicon.hand],
-	[CanvasTool.Rectangle, localize2('sessions.design.rectangle', 'Rectangle'), Lxicon.square],
-	[CanvasTool.Ellipse, localize2('sessions.design.ellipse', 'Ellipse'), Lxicon.circleLarge],
-	[CanvasTool.Pen, localize2('sessions.design.penTool', 'Pen (P)'), Lxicon.pen],
-	[CanvasTool.Text, localize2('sessions.design.textTool', 'Text (T)'), Lxicon.text],
-] as const;
+export function canvasShortcut(key: KeybindingChord, ...secondary: KeybindingChord[]) {
+	return {
+		primary: Keybinding.single(key), secondary: secondary.map(key => Keybinding.single(key)),
+		when: ContextKeyExpr.has('sessionsDesignCanvasActive'), priority: 1100,
+	};
+}
+
+/** Page editors supply their own drawing tools and zoom commands. */
+export function canvasBoardShortcut(key: KeybindingChord, ...secondary: KeybindingChord[]) {
+	const shortcut = canvasShortcut(key, ...secondary);
+	return { ...shortcut, when: ContextKeyExpr.and(shortcut.when, ContextKeyExpr.not('sessionsCanvasPageBased')) };
+}
 
 export interface CanvasModeAction {
+	readonly contribution?: Constructor<ICanvasEditorContribution>;
 	readonly title: ILocalizedString;
 	readonly icon: Icon;
 	readonly help?: () => string;
@@ -54,11 +74,19 @@ const pointers = new MenuId('sessions.design.tool.pointer');
 const shapes = new MenuId('sessions.design.tool.shape');
 export const canvasModeMenu = new MenuId('sessions.design.mode');
 
-export type CanvasTarget = CanvasEditorWidget | { readonly canvasEditor: CanvasEditorWidget; };
+type CanvasTarget = CanvasEditorWidget | { readonly canvasEditor: CanvasEditorWidget; };
 
-export function canvasEditor(target?: CanvasTarget): CanvasEditorWidget | undefined {
-	const editor = target && typeof target === 'object' && ('canvasEditor' in target ? target.canvasEditor : target);
-	return editor && !editor.isDisposed ? editor : undefined;
+function registerToolAction(options: IAction2Options, run: (editor: CanvasEditorWidget) => unknown): void {
+	registerAction2(class extends Action2 {
+		constructor() { super(options); }
+		override run(accessor: ServicesAccessor, target?: CanvasTarget) {
+			const shortcut = target === undefined && !!options.keybinding;
+			const editor = shortcut ? getFocusedCanvasEditor(accessor)
+				: target && typeof target === 'object' && ('canvasEditor' in target ? target.canvasEditor : target);
+			if (!editor || typeof editor.canRun !== 'function' || !editor.canRun(options.precondition) || (shortcut && editor.isGesturing)) return undefined;
+			return run(editor);
+		}
+	});
 }
 
 const modes = new Map<CanvasEditorMode, CanvasModeAction>();
@@ -67,20 +95,15 @@ export function registerCanvasModeAction(mode: CanvasEditorMode, action: CanvasM
 	if (modes.has(mode)) throw new Error(`Duplicate canvas mode: ${mode}`);
 	modes.set(mode, action);
 	const { title, icon } = action;
-	registerAction2(class SwitchCanvasMode extends Action2 {
-		constructor() {
-			const order = Object.values(CanvasEditorMode).indexOf(mode) + 1;
-			super({
-				id: `sessions.design.mode.${mode}`, title, icon, toggled: currentMode.isEqualTo(mode),
-				menu: [{ id: toolbar, group: 'navigation_2', order, when: standard }, { id: canvasModeMenu, group: 'navigation', order }],
-			});
-		}
-		override run(_accessor: ServicesAccessor, target?: CanvasTarget): void { canvasEditor(target)?.setMode(mode); }
-	});
+	const order = Object.values(CanvasEditorMode).indexOf(mode) + 1;
+	registerToolAction({
+		id: 'sessions.design.mode.' + mode, title, icon, toggled: currentMode.isEqualTo(mode),
+		menu: [{ id: toolbar, group: 'navigation_2', order, when: standard }, { id: canvasModeMenu, group: 'navigation', order }],
+	}, editor => editor.setMode(mode));
 }
 
-export function canvasInteraction(mode: CanvasEditorMode): CanvasInteraction {
-	return modes.get(mode)?.interaction ?? 'edit';
+export function getCanvasMode(mode: CanvasEditorMode) {
+	return modes.get(mode);
 }
 
 export function canvasModeHelp(): string {
@@ -95,45 +118,70 @@ MenusRegistry.appendMenuItems([
 	{ id: toolbar, item: { submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 1 } },
 ]);
 
-export const canvasToolCommands = new Map(canvasToolActions.map(([tool, title, icon]) => [tool, {
-	id: `sessions.design.tool.${tool}`, title, icon, toggled: currentTool.isEqualTo(tool), precondition: canSelectTool.isEqualTo(true),
+const toolActions = [
+	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor2, canvasShortcut(logicalKey('v')), localize2('sessions.shortcuts.selectTool', 'Switch to the selection tool')],
+	[CanvasTool.Hand, localize2('sessions.design.handTool', 'Move canvas (H)'), Lxicon.hand, canvasBoardShortcut(logicalKey('h')), localize2('sessions.shortcuts.handTool', 'Switch to the hand tool')],
+	[CanvasTool.Rectangle, localize2('sessions.design.rectangle', 'Rectangle'), Lxicon.square],
+	[CanvasTool.Ellipse, localize2('sessions.design.ellipse', 'Ellipse'), Lxicon.circleLarge],
+	[CanvasTool.Pen, localize2('sessions.design.penTool', 'Pen (P)'), Lxicon.pen, canvasBoardShortcut(logicalKey('p')), localize2('sessions.shortcuts.penTool', 'Switch to the pen tool')],
+	[CanvasTool.Text, localize2('sessions.design.textTool', 'Text (T)'), Lxicon.text, canvasBoardShortcut(logicalKey('t')), localize2('sessions.shortcuts.textTool', 'Switch to the text tool')],
+] as const;
+export const canvasToolCommands = new Map(toolActions.map(([tool, title, icon, keybinding, label]) => [tool, {
+	id: 'sessions.design.tool.' + tool, title, icon, keybinding, metadata: label && { description: title, title: label },
+	toggled: currentTool.isEqualTo(tool), precondition: canSelectTool.isEqualTo(true),
 }] as const));
 
 for (const [tool, command] of canvasToolCommands) {
 	const group = tool === CanvasTool.Select || tool === CanvasTool.Hand ? pointers
 		: tool === CanvasTool.Rectangle || tool === CanvasTool.Ellipse ? shapes : undefined;
-	registerAction2(class SelectCanvasTool extends Action2 {
-		constructor() {
-			super({
-				...command,
-				menu: group ? { id: group, group: 'navigation', order: tool === CanvasTool.Select || tool === CanvasTool.Rectangle ? 0 : 1 }
-					: { id: toolbar, group: 'navigation_1', order: tool === CanvasTool.Pen ? 2 : 3, when: standard },
-			});
-		}
-		override run(_accessor: ServicesAccessor, target?: CanvasTarget): void { canvasEditor(target)?.setTool(tool); }
-	});
+	registerToolAction({
+		...command,
+		menu: group ? { id: group, group: 'navigation', order: tool === CanvasTool.Select || tool === CanvasTool.Rectangle ? 0 : 1 }
+			: { id: toolbar, group: 'navigation_1', order: tool === CanvasTool.Pen ? 2 : 3, when: standard },
+	}, editor => editor.setTool(tool));
 }
 
-registerAction2(class AddCanvasFrame extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.design.addFrame', title: localize2('sessions.design.addFrame', 'Add frame (F)'), icon: Lxicon.square,
-			precondition: canEditCanvas.isEqualTo(true),
-			menu: [{ id: toolbar, group: 'navigation_1', order: 4, when: standard }, { id: canvasModeMenu, group: 'navigation', order: 0 }],
-		});
-	}
-	override run(_accessor: ServicesAccessor, target?: CanvasTarget): void { canvasEditor(target)?.addFrame(); }
-});
+const addFrameTitle = localize2('sessions.design.addFrame', 'Add frame (F)');
+registerToolAction({
+	id: 'sessions.design.addFrame', title: addFrameTitle, metadata: { description: addFrameTitle, title: localize2('sessions.shortcuts.addFrame', 'Add a frame') }, icon: Lxicon.square,
+	precondition: canEditCanvas.isEqualTo(true), keybinding: canvasBoardShortcut(logicalKey('f')),
+	menu: [{ id: toolbar, group: 'navigation_1', order: 4, when: standard }, { id: canvasModeMenu, group: 'navigation', order: 0 }],
+}, editor => editor.addFrame());
 
-registerAction2(class ImportCanvasImage extends Action2 {
-	constructor() {
-		super({
-			id: 'sessions.design.importImage', title: localize2('sessions.design.importImage', 'Import image'), icon: Lxicon.addLarge,
-			precondition: canEditCanvas.isEqualTo(true), menu: { id: toolbar, group: 'navigation_1', order: 5, when: standard },
-		});
-	}
-	override run(_accessor: ServicesAccessor, target?: CanvasTarget) { return canvasEditor(target)?.importImage(); }
-});
+const importImageTitle = localize2('sessions.design.importImage', 'Import image');
+registerToolAction({
+	id: 'sessions.design.importImage', title: importImageTitle, metadata: { description: importImageTitle, title: localize2('sessions.shortcuts.importImage', 'Import an image') }, icon: Lxicon.addLarge,
+	precondition: canvasEditable.isEqualTo(true), keybinding: canvasShortcut(logicalKey('i')),
+	menu: [
+		{ id: toolbar, group: 'navigation_1', order: 5, when: standard },
+		{ id: Menus.CanvasContext, group: 'navigation', order: 10 },
+	],
+}, editor => editor.importImage());
+
+// Drawing a rectangle from the toolbar arms a drag. Its shortcut inserts one at the viewport center.
+for (const [id, title, key, kind] of [
+	['addRectangle', localize2('sessions.shortcuts.addRectangle', 'Add a rectangle'), 'r', 'rectangle'],
+	['addEllipse', localize2('sessions.shortcuts.addEllipse', 'Add an ellipse'), 'e', 'ellipse'],
+] as const) {
+	registerToolAction({
+		id: 'sessions.design.' + id, title, precondition: canEditCanvas.isEqualTo(true), keybinding: canvasBoardShortcut(logicalKey(key)),
+	}, editor => editor.addShape(kind));
+}
+
+registerToolAction({
+	id: 'sessions.design.addToSelection', title: localize2('sessions.shortcuts.addToSelection', 'Add the next layer to the selection'),
+	precondition: canSelectTool.isEqualTo(true), keybinding: canvasShortcut(logicalKey('n')),
+}, editor => editor.selectNextLayer());
+
+for (const [id, title, keybinding, step] of [
+	['zoomIn', localize2('sessions.shortcuts.zoomIn', 'Zoom in'), canvasBoardShortcut(logicalKey('='), logicalKey('+'), logicalKey('+', { shiftKey: true })), 1],
+	['zoomOut', localize2('sessions.shortcuts.zoomOut', 'Zoom out'), canvasBoardShortcut(logicalKey('-'), logicalKey('_'), logicalKey('_', { shiftKey: true })), -1],
+	['resetZoom', localize2('sessions.shortcuts.resetZoom', 'Reset the canvas view'), canvasBoardShortcut(logicalKey('0')), 0],
+] as const) {
+	registerToolAction({
+		id: 'sessions.design.' + id, title, precondition: canSelectTool.isEqualTo(true), keybinding,
+	}, editor => editor.zoomAtCenter(step));
+}
 
 /** The split buttons remember a preference independent of the active tool. */
 export class CanvasEditorActions {
@@ -157,8 +205,9 @@ export class CanvasEditorActions {
 		this.context.bufferChangeEvents(() => {
 			this.tool.set(tool);
 			this.mode.set(mode);
-			this.selectable.set(!busy && canvasInteraction(mode) !== 'none');
-			this.editable.set(!busy && canvasInteraction(mode) === 'edit');
+			const interaction = getCanvasMode(mode)?.interaction ?? 'edit';
+			this.selectable.set(!busy && interaction !== 'none');
+			this.editable.set(!busy && interaction === 'edit');
 		});
 	}
 

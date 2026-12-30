@@ -2,6 +2,7 @@ import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/
 import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
 import '../../../../../browser/media/style.css';
+import '../../../../../browser/parts/media/sidebarPart.css';
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { TerminalLocationConfigValue, TerminalSettingId } from '../../../../../../platform/terminal/common/terminal.js';
@@ -174,7 +175,8 @@ const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(i
 const management = { ...testSessionLookup, sessions, untitledSessions: [], state: 'ready', onDidChange: changes.event, pendingArchives: constObservable(new Set<string>()) } as unknown as ISessionsManagementService;
 const view = { ...testSessionPanes({ code: () => (undefined), visible: () => ([]) }),  onDidChange: changes.event, openNewSession: () => { }, openSession: (sessionId: string) => opened.push(sessionId) } as unknown as ISessionsService;
 const container = document.createElement('main');
-if (fixtureOptions.has('leadingIcons')) container.classList.add('ash-sessions-window');
+// The list inherits its heading size from the Agent Window even when icon services are absent.
+container.classList.add('ash-sessions-window');
 document.body.append(container);
 const listModel = new SessionsListModelService(storage);
 if (fixtureOptions.has('legacyIcon')) storage.store('sessions.list.rowIcon.session:session-1', 'shuffle', StorageScope.PROFILE, StorageTarget.MACHINE);
@@ -278,7 +280,10 @@ services.registerInstance(IViewsService, { openView: async (id: string, focus: b
 services.registerInstance(IChatSessionNavigationService, { openConversation: async (sessionId: string, threadId: string) => { opened.push({ sessionId, threadId }); } } as unknown as IChatSessionNavigationService);
 services.registerInstance(ISessionGroupsService, groups);
 services.registerInstance(IModelEvaluationTools, { execute: async (caller, operation) => ({ caller, operation }) });
-services.registerInstance(IArtifactHost, { execute: async (caller, operation) => ({ kind: caller.artifact.kind, saved: true, revision: 'new-revision', caller, operation }) });
+services.registerInstance(IArtifactHost, {
+	execute: async (caller, operation) => ({ kind: caller.artifact.kind, saved: true, revision: 'new-revision', caller, operation }),
+	designSystems: async (caller, operation) => ({ caller, operation }),
+});
 
 let taskSource = JSON.stringify({ version: '2.0.0', tasks: [{ label: 'Check', command: 'compiler', presentation: { reveal: new URL(location.href).searchParams.has('revealTask') ? 'always' : 'never' } }, { label: 'Interactive', command: '${input:value}' }] });
 services.registerInstance(IFileService, {

@@ -1,6 +1,6 @@
 import type { Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
 import { calculateFunction, calculationSignatures, type Argument } from '../common/sheetFunctionRuntime.js';
-import type { PackedCalculation, SheetMetadata } from '../common/sheetPacket.js';
+import type { SheetMetadata } from '../common/sheetPacket.js';
 
 // Rust owns parsing, evaluation order, caching, dependencies and spill placement.
 // Keep the same allowlist, defaults and bounds as synchronous foreground reads.
@@ -13,7 +13,7 @@ const catalog = {
 	},
 };
 
-export class SheetWasmWorker implements PackedCalculation {
+export class SheetWasmWorker {
 	private sheet?: Worksheet;
 	constructor(private readonly ready: Promise<typeof Worksheet>) { }
 

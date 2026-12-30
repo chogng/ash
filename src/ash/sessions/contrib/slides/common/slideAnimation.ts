@@ -1,5 +1,6 @@
 import { findLastIdx } from '../../../../base/common/arraysFind.js';
-import { defaultCanvasTransitionDuration, flattenCanvasShapes, isCanvasTransitionEffect, type CanvasMotion, type CanvasMotionCue, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { defaultCanvasTransitionDuration, isCanvasTransitionEffect, type CanvasMotion, type CanvasMotionCue, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 
 export type SlideEffect = NonNullable<CanvasMotionCue['effect']>;
 export type SlideStart = 'open' | 'click' | 'with' | 'after';

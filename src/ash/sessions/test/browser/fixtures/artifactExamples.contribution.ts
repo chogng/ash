@@ -1,3 +1,4 @@
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { newData } from '../../../contrib/data/common/dataDocument.js';
 import { createDocsPackage } from '../../../contrib/docs/browser/docsWriter.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -7,7 +8,6 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import { registerWorkbenchServiceContribution } from '../../../../workbench/test/browser/workbenchServiceContributions.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { canvasModes } from '../../../contrib/canvasEditor/common/canvasKinds.js';
-import { getArtifactDraftHome } from '../../../contrib/artifact/browser/artifactStorage.js';
 import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
 import { createSlides, frame, geometry, text } from './artifactExampleShapes.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
@@ -26,7 +26,7 @@ registerWorkbenchServiceContribution({
 
 /** Seed once, including a completion marker so deleted fixtures stay deleted and edits survive reload. */
 export async function prepareArtifactFixtures(files: IFileService, profile: URI): Promise<URI> {
-	const home = getArtifactDraftHome(profile);
+	const home = artifactFilesRoot(profile);
 	const marker = home.joinPathSegment('test-data-v4');
 	const docsFolder = home.joinPathSegment('docs').joinPathSegment(fixtureDraftIds.docs);
 	const docs = docsFolder.joinPathSegment('studio-launch.docx');
@@ -65,7 +65,7 @@ async function writeMissing(files: IFileService, resource: URI, content: string 
 	}
 }
 
-const fixtureCanvasIds = {
+export const fixtureCanvasIds = {
 	slides: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc01', design: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc02',
 	whiteboard: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc03', motion: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc04',
 };

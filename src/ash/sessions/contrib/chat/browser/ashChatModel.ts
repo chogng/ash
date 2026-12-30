@@ -1,10 +1,14 @@
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Range } from '../../../../editor/common/core/range.js';
-import { getArtifactStarter, type ArtifactStarter } from '../../artifact/browser/artifactWorkspaceRegistry.js';
-import { creationDocumentResource } from '../../artifact/browser/artifactStorage.js';
+import { getArtifactStarter, type ArtifactStarter } from '../../artifact/browser/artifactSessionEntry.js';
+import { managedArtifactResource } from '../../artifact/common/artifactStorage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { ArtifactAssetComposer } from './artifactAssetComposer.js';
+import { DesignSystemComposer, designSystemTarget } from './designSystemComposer.js';
+import { IDesignSystemContextService } from '../../canvasEditor/browser/designSystemContext.js';
+import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
+import { artifactUnavailable } from '../../artifact/common/artifactDraftService.js';
 import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
 import { assetDocumentId, IAssetLibraryService } from '../../assets/browser/assetLibraryService.js';
 import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
@@ -74,11 +78,16 @@ export class AshChatModel extends ChatWidgetModel {
 		@ICommandService commands: ICommandService,
 		@IContextKeyService contexts: IContextKeyService | undefined,
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
-		@IInstantiationService private readonly services?: IInstantiationService,
+		@IInstantiationService private readonly ashServices?: IInstantiationService,
 	) {
-		super(chat, { selection }, draftSessions, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, services);
+		super(chat, { selection }, draftSessions, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, ashServices);
+		const services = ashServices;
 		if (services) {
 			this.bindArtifactInput = input => this.bindArtifactComposer(input, services);
+			this.captureDesignSystems = () => {
+				const target = designSystemTarget(this);
+				return target && services.getOptional(IDesignSystemContextService)?.capture(target);
+			};
 			this.prepareArtifactAssets = (sessionId, threadId, kind, text, assetIds, signal, binding) => services.getOptional(IArtifactAssetContextService)?.prepare({
 				sessionId, threadId, kind, bindingId: binding?.bindingId, documentId: binding && assetDocumentId(binding.resource),
 			}, text, signal, assetIds);
@@ -177,6 +186,12 @@ export class AshChatModel extends ChatWidgetModel {
 		await this.starter?.openPreview?.();
 	}
 
+	get createArtifactOptions() {
+		const services = this.ashServices;
+		if (!services || !designSystemTarget(this) || !services.getOptional(IDesignSystemContextService)) return undefined;
+		return (id: string, input: () => ChatInputPart | undefined) => services.createInstance(DesignSystemComposer, id, input, this);
+	}
+
 	private bindArtifactComposer(input: ChatInputPart, services: IInstantiationService): IDisposable {
 		const resources = new DisposableStore();
 		if (services.getOptional(IAssetLibraryService)) resources.add(services.createInstance(ArtifactAssetComposer, input, this));
@@ -245,10 +260,21 @@ export class AshChatModel extends ChatWidgetModel {
 		if (this.starter) return { instruction: this.starter.instruction, resource: this.starter.resource, ready: this.starter.ready };
 		const selection = this.selectedSession;
 		if (selection.kind !== 'untitled') return undefined;
-		const { creationKind, creationDocumentId } = selection.session;
-		if (!creationKind || !creationDocumentId) return undefined;
-		const profile = this.services?.getOptional(IUserDataProfileService)?.currentProfile.location;
-		return { instruction: '', resource: creationDocumentResource(creationKind, creationDocumentId, profile) };
+		const { creationKind, creationDocumentId: id } = selection.session;
+		if (!creationKind || !id) return undefined;
+
+		const canvases = (creationKind === 'design' || creationKind === 'slides') && this.ashServices?.getOptional(ICanvasWorkingCopyService);
+		if (canvases) {
+			const canvas = canvases.artifacts.get().get(id);
+			if (canvas?.kind === creationKind) return { instruction: '', resource: canvas.resource };
+			return {
+				instruction: '', ready: canvases.resolveArtifact(id).then(restored => {
+					if (restored?.kind !== creationKind) throw artifactUnavailable();
+				})
+			};
+		}
+		const profile = this.ashServices?.getOptional(IUserDataProfileService)?.currentProfile.location;
+		return { instruction: '', resource: managedArtifactResource(creationKind, id, profile) };
 	}
 
 	override send(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions): Promise<void> {

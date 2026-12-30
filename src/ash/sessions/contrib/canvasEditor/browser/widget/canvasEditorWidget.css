@@ -58,3 +58,72 @@
 .ash-canvas-review-page:not(.ash-comment-review-area) {
 	display: none;
 }
+
+.ash-sessions-design-stage
+	> .ash-floating-toolbar.ash-canvas-selection-toolbar {
+	position: absolute;
+	margin: 0;
+	z-index: 1;
+}
+
+.ash-canvas-viewport.moving ~ .ash-canvas-selection-toolbar {
+	visibility: hidden;
+}
+
+.ash-canvas-resize-handles {
+	position: absolute;
+	inset: 0 auto auto 0;
+	pointer-events: none;
+	container-type: size;
+
+	/* Anchor both sides to the same midpoint at low zoom so fractional rounding cannot overlap the targets. */
+	[data-canvas-resize] {
+		position: absolute;
+		top: min(8px, 50%);
+		left: min(8px, 50%);
+		width: 16px;
+		height: 16px;
+		translate: var(--ash-canvas-handle-x, -100%)
+			var(--ash-canvas-handle-y, -100%);
+		pointer-events: auto;
+		cursor: nwse-resize;
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset: 2px;
+			background: var(--ash-editor-background);
+			border: 2px solid var(--ash-focusBorder);
+			border-radius: var(--ash-cornerRadius-small);
+		}
+	}
+
+	[data-canvas-resize$="e"] {
+		left: max(100% - 8px, 50%);
+		--ash-canvas-handle-x: 0%;
+	}
+
+	[data-canvas-resize^="s"] {
+		top: max(100% - 8px, 50%);
+		--ash-canvas-handle-y: 0%;
+	}
+
+	@container (height < 24px) {
+		[data-canvas-resize]::before {
+			inset: 3px;
+		}
+
+		[data-canvas-resize$="w"] {
+			margin-left: -4px;
+		}
+
+		[data-canvas-resize$="e"] {
+			margin-left: 4px;
+		}
+	}
+
+	[data-canvas-resize="ne"],
+	[data-canvas-resize="sw"] {
+		cursor: nesw-resize;
+	}
+}

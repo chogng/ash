@@ -1,0 +1,42 @@
+.ash-sessions-design-stage > .ash-design-code-widget {
+	position: absolute;
+	inset: 0;
+}
+
+.ash-design-code-widget {
+	display: none;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	padding: var(--ash-spacing-size160) var(--ash-spacing-size160) 80px;
+	background: var(--ash-editor-background);
+	color: var(--ash-foreground);
+}
+
+.ash-design-code-widget.visible {
+	display: flex;
+}
+
+.ash-design-code-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size120);
+	padding-bottom: var(--ash-spacing-size120);
+	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-description-foreground);
+}
+
+.ash-design-code-widget .ash-design-code-source {
+	flex: 1 1 auto;
+	min-height: 0;
+	font-family: monospace;
+	font-size: var(--ash-fontSize-label1);
+	line-height: 1.5;
+}
+
+.ash-design-code-source > textarea {
+	height: 100%;
+	--ash-multiline-min-height: 0;
+}

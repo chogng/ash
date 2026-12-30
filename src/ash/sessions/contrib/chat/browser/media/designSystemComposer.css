@@ -1,0 +1,13 @@
+.ash-design-system-composer .ash-button {
+	max-inline-size: min(192px, 32cqi);
+}
+
+.ash-design-system-composer .ash-button-content {
+	min-inline-size: 0;
+}
+
+.ash-design-system-composer .ash-button-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

@@ -1,9 +1,9 @@
 import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
-import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
+import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
+import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import { connectorGeometry, connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
@@ -23,8 +23,7 @@ function canConnect(shape: CanvasShape): boolean {
 
 export function connectionSelection(model: CanvasModel, ids: ReadonlySet<string>): [CanvasShape, CanvasShape] | undefined {
 	if (ids.size !== 2) { return undefined; }
-	const entries = getCanvasShapeEntries(model.value.shapes);
-	const [from, to] = [...ids].map(id => entries.find(entry => entry.shape.id === id));
+	const [from, to] = [...ids].map(id => model.getShapeEntry(id));
 	if (!from || !to || !canConnect(from.world) || !canConnect(to.world) || from.ancestors.includes(to.shape.id) || to.ancestors.includes(from.shape.id)) { return undefined; }
 	return [from.world, to.world];
 }
@@ -59,9 +58,9 @@ export class WhiteboardConnections extends Disposable {
 	private scale = 1;
 	private source: CanvasShape | undefined;
 
-	constructor(private readonly context: CanvasEditorContributionContext) {
+	constructor(private readonly context: ICanvasEditor) {
 		super();
-		const { ownerDocument, canvasDomNode, overlayDomNode, editorDomNode, workingCopy } = context;
+		const { ownerDocument, canvasDomNode, overlayDomNode, domNode, workingCopy } = context;
 		this.marks = svg(ownerDocument, 'g', { attributes: { 'aria-hidden': 'true' } });
 		this.preview = svg(ownerDocument, 'g', { className: 'ash-whiteboard-preview' });
 		overlayDomNode.append(this.preview, this.marks);
@@ -78,7 +77,7 @@ export class WhiteboardConnections extends Disposable {
 			if (!this.source || !direction || event.button !== 0 || this.drag || workingCopy.isBusy) { return; }
 			event.preventDefault();
 			event.stopPropagation();
-			context.focusCanvas();
+			context.focus();
 			this.drag = { pointer: event.pointerId, start: context.toDesignPoint(event), direction, source: this.source };
 			canvasDomNode.setPointerCapture?.(event.pointerId);
 		}));
@@ -105,8 +104,8 @@ export class WhiteboardConnections extends Disposable {
 		for (const event of ['pointercancel', 'lostpointercapture'] as const) {
 			this._register(addDisposableListener(canvasDomNode, event, e => { if (this.drag?.pointer === e.pointerId) { this.cancel(); } }));
 		}
-		this._register(addDisposableListener(editorDomNode, 'keydown', event => {
-			if (event.target !== editorDomNode) { return; }
+		this._register(addDisposableListener(domNode, 'keydown', event => {
+			if (event.target !== domNode) { return; }
 			if (this.drag && event.key === 'Escape') { this.cancel(); event.preventDefault(); }
 			else if (this.source && event.altKey && !event.ctrlKey && !event.metaKey && Object.hasOwn(directions, event.key)) {
 				this.extend(this.source, event.key as Direction);
@@ -158,7 +157,7 @@ export class WhiteboardConnections extends Disposable {
 		connectShapes(this.context.workingCopy.model, source, shape, insert);
 		this.context.selectShape(shape.id);
 		this.context.ensureVisible(shape);
-		this.context.focusCanvas();
+		this.context.focus();
 	}
 
 	public cancel(): void {
@@ -170,7 +169,7 @@ export class WhiteboardConnections extends Disposable {
 
 	public update(scale: number): void {
 		const { workingCopy, selection, canvasDomNode } = this.context;
-		const source = selection.ids.size === 1 && this.context.getTool() === CanvasTool.Select && this.context.getInteraction() === 'edit' && !workingCopy.isBusy && !canvasDomNode.classList.contains('moving')
+		const source = selection.ids.size === 1 && this.context.currentTool === CanvasTool.Select && this.context.interaction === 'edit' && !workingCopy.isBusy && !canvasDomNode.classList.contains('moving')
 			? workingCopy.model.value.shapes.find(shape => selection.ids.has(shape.id) && canConnect(shape) && (shape.kind !== 'path' || shape.closed)) : undefined;
 		if (this.source === source && this.scale === scale) { return; }
 		this.cancel();

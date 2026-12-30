@@ -1,17 +1,19 @@
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import { flattenCanvasShapes, type CanvasAsset, type CanvasShape } from '../model/canvasDocument.js';
+import type { CanvasAsset, CanvasShape } from '../model/canvasDocument.js';
+import { flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
+import { withDesignSystems } from '../model/canvasDesignTokens.js';
 import { canvasPropertyTypes, canvasStyleFields, emptyCanvasResources, getCanvasResourceCatalog, normalizeCanvasProperty, resolveCanvasVariable, supportsCanvasProperty, validateCanvasResources, type CanvasBindableProperty, type CanvasLibrary, type CanvasResources, type CanvasStyle, type CanvasStyleKind, type CanvasVariable, type CanvasVariableType, type CanvasVariableValue } from '../model/canvasResources.js';
 
 /** Resource edits, reference updates and library acceptance cross one document history boundary. */
 export class ResourceCommands {
 	constructor(private readonly model: CanvasModel) { }
 	public get value(): CanvasResources { return this.model.value.resources ?? emptyCanvasResources; }
-	private commit(resources: CanvasResources, edit: (shape: CanvasShape) => CanvasShape = shape => shape, assets = this.model.value.assets): void {
+	private commit(resources: CanvasResources, edit?: (shape: CanvasShape) => CanvasShape, assets = this.model.value.assets): void {
 		validateCanvasResources(resources);
-		const visit = (shape: CanvasShape): CanvasShape => { const next = edit(shape); return next.kind === 'frame' || next.kind === 'group' ? { ...next, children: next.children.map(visit) } : next; };
-		this.model.applyEdit(this.model.value.shapes.map(visit), assets, resources);
+		const { shapes } = this.model.value;
+		this.model.applyEdit(edit ? mapCanvasShapes(shapes, edit) : shapes, assets, resources);
 	}
 	public addCollection(name: string): string {
 		const id = generateUuid(); const mode = generateUuid();
@@ -66,7 +68,10 @@ export class ResourceCommands {
 			for (const [property, id] of Object.entries(style.bindings ?? {})) { if (affected.has(id)) { const value = resolveCanvasVariable(this.value, id, this.value.modes); if (value !== undefined) { Reflect.set(values, property, normalizeCanvasProperty(property as CanvasBindableProperty, value)); } } }
 			return { ...style, values, bindings: bindings(style.bindings) };
 		});
-		this.commit({ ...resources, variables, styles }, shape => edit({ ...shape, bindings: bindings(shape.bindings), styleBindings: Object.fromEntries(Object.entries(shape.styleBindings ?? {}).filter(([, id]) => !affectedStyles.has(id))) }));
+		this.commit({ ...resources, variables, styles }, shape => edit({
+			...shape, bindings: bindings(shape.bindings),
+			styleBindings: Object.fromEntries(Object.entries(shape.styleBindings ?? {}).filter(([, id]) => !affectedStyles.has(id))),
+		}));
 	}
 
 	public bind(ids: ReadonlySet<string>, property: CanvasBindableProperty, variableId: string, inheritStyle = false): void {
@@ -97,6 +102,13 @@ export class ResourceCommands {
 		this.commit(this.value, shape => ids.has(shape.id) && (kind !== 'text' || shape.kind === 'text') && (kind !== 'grid' || shape.kind === 'frame') ? { ...shape, styleBindings: id ? { ...shape.styleBindings, [kind]: id } : omit(shape.styleBindings, kind), ...(id ? { bindings: Object.fromEntries(Object.entries(shape.bindings ?? {}).filter(([property]) => !(canvasStyleFields[kind] as readonly string[]).includes(property))) } : {}) } : shape);
 	}
 	public setLibraryEnabled(id: string, enabled: boolean): void { this.commit({ ...this.value, libraries: this.value.libraries.map(library => library.id === id ? { ...library, enabled } : library) }); }
+	public installDesignSystems(systems: readonly CanvasLibrary[], firstFrame?: CanvasShape): void {
+		const current = this.model.value;
+		if (systems.some(system => system.id === current.documentId) || firstFrame && current.shapes.length) {
+			throw new TypeError(localize('sessions.design.libraryConflict', 'This library contains conflicting resource identities.'));
+		}
+		this.model.applyEdit(firstFrame ? [firstFrame] : current.shapes, current.assets, withDesignSystems(current.resources, systems));
+	}
 	public acceptLibrary(library: CanvasLibrary): void {
 		if (library.id === this.model.value.documentId || library.document.resources?.libraries.length) { throw new TypeError(localize('sessions.design.libraryConflict', 'This library contains conflicting resource identities.')); }
 		const libraries = [...this.value.libraries.filter(current => current.id !== library.id), library];

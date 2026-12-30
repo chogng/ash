@@ -15,10 +15,8 @@ import { IUserDataProfileService } from '../../../../../workbench/services/userD
 import { UserDataProfileService } from '../../../../../workbench/services/userDataProfile/browser/userDataProfileService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
-import { ArtifactWorkspaceId } from '../../../artifact/common/artifactWorkspace.js';
-import { CanvasEditorMode } from '../../common/config/canvasEditorConfiguration.js';
+import { CanvasWorkspaceId, CanvasEditorMode } from '../../common/canvasKinds.js';
 import { CanvasWorkingCopy } from '../../browser/canvasWorkingCopy.js';
-import { createCanvasEditorContributionFactory } from '../../browser/canvasEditorExtensions.js';
 import { CanvasEditorWidget } from '../../browser/widget/canvasEditorWidget.js';
 import '../../browser/canvasEditor.contribution.js';
 
@@ -50,8 +48,8 @@ test('A standalone canvas offers SVG export without Code, Motion or interaction 
 		importImage: unexpected, getVersion: unexpected, readVersion: unexpected,
 	});
 
-	using controller = services.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Whiteboard);
-	using editor = services.createInstance(CanvasEditorWidget, document, controller, createCanvasEditorContributionFactory(services));
+	using controller = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Whiteboard);
+	using editor = services.createInstance(CanvasEditorWidget, document, controller);
 	editor.initialize();
 	assert.equal(CommandsRegistry.hasCommand('sessions.design.mode.motion'), false);
 	assert.equal(CommandsRegistry.hasCommand('sessions.design.mode.code'), false);

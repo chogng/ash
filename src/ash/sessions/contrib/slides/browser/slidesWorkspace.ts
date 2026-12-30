@@ -10,16 +10,15 @@ import type { IInstantiationService } from '../../../../platform/instantiation/c
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import type { IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import type { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import { CanvasWorkspace, ArtifactWorkspaceCanEdit } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { presentSlideAnimations } from './slideAnimationPlayback.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
-import { isCanvasTextLink } from '../../canvasEditor/common/model/canvasText.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasLinkHref, resolveCanvasPage } from '../../canvasEditor/common/model/canvasPageLinks.js';
+import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { SlideLayoutPicker } from './slideLayouts.js';
-import { SlideObjectActions } from './slideObjectActions.js';
-import { SlideShapeSelectionOverlay } from './slideShapeSelectionOverlay.js';
+import { copyArtifactLocationLink } from '../../artifact/browser/artifactLinkCommands.js';
 import { SlidesTools } from './slidesTools.js';
 import { SlidesActive, createSlidesEditorToolbarOptions, SlidesView } from './slidesView.js';
 import './media/slidesWorkspace.css';
@@ -35,14 +34,19 @@ export const SlidesEditable = ContextKeyExpr.and(SlidesActive, ArtifactWorkspace
 
 export class SlidesWorkspace extends CanvasWorkspace {
 	protected override readonly openDocumentMenu = Menus.ArtifactEditorToolbar;
-	editorToolbarOptions: IArtifactWorkspace['editorToolbarOptions'];
 	private slidesView!: SlidesView;
 	get view(): SlidesView { return this.slidesView; }
 	get pages(): CanvasFrameNavigator { return this.getOrCreateFrameNavigator(); }
-	get tools(): SlidesTools { return this.editor.getContribution<SlidesTools>(SlidesTools.ID)!; }
+	get tools(): SlidesTools { return this.editor.getContribution(SlidesTools)!; }
 
 	private layoutPicker!: SlideLayoutPicker;
-	objects!: SlideObjectActions;
+
+	public async copyLink(slide = this.pages.selectedId): Promise<void> {
+		if (!slide) return;
+		const identity = { type: 'canvas', id: this.document.model.value.documentId } as const;
+		const copied = await this.instantiation.invokeFunction(copyArtifactLocationLink, identity, { slide });
+		if (copied && !this.editor.isDisposed) this.editor.clipboard.clear();
+	}
 
 	protected override createModeContent(instantiation: IInstantiationService): void {
 		const contextKeys = instantiation.get(IContextKeyService);
@@ -62,19 +66,16 @@ export class SlidesWorkspace extends CanvasWorkspace {
 				status(localize('sessions.artifacts.slides.placed', 'Slide placed at position {0}.', position));
 			},
 		}, (notes, group) => this.updateNotes(notes, group)));
-		this.objects = instantiation.createInstance(SlideObjectActions, this.editor, tools, pages);
 		this.editor.usePageView({
 			pages, importImage: () => tools.insertMedia('image'), scroll: wheel => this.view.scroll(wheel),
+			isEditing: () => tools.enabled && !this.view.isGrid,
+			getSelectionArea: () => this.view.selectionArea,
 			panMargin: this.view.panMargin, getFitPadding: (width, height) => this.view.getFitPadding(width, height),
 			reveal: id => { this.view.setGrid(false); pages.select(id); },
 		});
-		const overlay = this._register(instantiation.createInstance(SlideShapeSelectionOverlay, tools.context, this.editor, this.view));
-		tools.bindPage(pages, entries => {
-			this.objects.updateSelection(entries);
-			overlay.update(entries);
-			this.view.updateRulers(entries);
-		});
-		this._register(pages.onDidChangePresentation(() => tools.context.renderCanvas()));
+
+		tools.bindPage(pages, entries => this.view.updateRulers(entries));
+		this._register(pages.onDidChangePresentation(() => tools.context.renderShapes()));
 		this.layoutPicker = this._register(new SlideLayoutPicker(tools.context, pages, (children, group) => {
 			this.view.setGrid(false);
 			pages.select(this.addFrame(1280, 720, children, group));
@@ -125,7 +126,7 @@ export class SlidesWorkspace extends CanvasWorkspace {
 			],
 			[{
 				id: 'sessions.artifacts.slides.copyLink', label: localize('sessions.artifacts.slides.copyLink', 'Copy link to slide'),
-				tooltip: '', enabled: true, run: () => this.objects.copyLink(id),
+				tooltip: '', enabled: true, run: () => this.copyLink(id),
 			}],
 			[edit('delete', localize('sessions.artifacts.slides.delete', 'Delete slide'), frames.length > 1, () => {
 				const current = pages.frames;
@@ -156,16 +157,28 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		this._register(this.pages.onDidRenderPreview(({ frame, scene, backwards }) => {
 			links.clear();
 			if (frame.kind === 'frame') presentSlideAnimations(this.pages, scene, frame.children, backwards, links);
+			const frames = this.pages.presentationFrames;
 			const items = new Map(flattenCanvasShapes([frame]).map(item => [item.id, item]));
 			for (const element of scene.querySelectorAll<SVGElement | HTMLElement>('[data-shape-id], [data-canvas-text-link]')) {
 				const item = items.get(element.dataset.shapeId!);
-				const url = element.dataset.canvasTextLink ?? item?.interactions?.find(interaction => interaction.trigger === 'click')?.actions.find(step => step.action === 'url')?.url;
+				const step = item?.interactions?.find(interaction => interaction.trigger === 'click')?.actions[0];
+				const href = element.dataset.canvasTextLink ?? (step && canvasLinkHref(step));
 				let run: () => void;
-				if (url && (element.dataset.canvasTextLink ? isCanvasTextLink(url) : /^https?:\/\//iu.test(url))) {
+				if (href) {
+					const page = resolveCanvasPage(frames, frame.id, href);
+					const label = page ? localize('sessions.artifacts.slides.number', 'Slide {0}', frames.indexOf(page) + 1) : href;
+					if (isArtifactWebLink(href)) {
+						run = () => { void opener.open(href, { openExternal: true, allowCommands: false, fromUserGesture: true }); };
+					} else if (page) {
+						run = () => { this.pages.select(page.id); this.pages.focus(); };
+					} else {
+						// An unavailable jump must not turn into a click that advances the presentation.
+						links.add(addDisposableListener(element, 'click', event => stopEvent(event)));
+						continue;
+					}
 					element.setAttribute('role', 'link');
-					if (element.dataset.canvasTextLink) element.setAttribute('title', url);
-					else element.setAttribute('aria-label', url);
-					run = () => { void opener.open(url, { openExternal: true, allowCommands: false, fromUserGesture: true }); };
+					if (element.dataset.canvasTextLink) element.setAttribute('title', label);
+					else element.setAttribute('aria-label', label);
 				} else if (item?.kind === 'image') {
 					const asset = this.document.model.value.assets.find(asset => asset.id === item.assetId);
 					if (!asset?.versions.some(version => version.id === item.assetVersionId && version.video)) continue;

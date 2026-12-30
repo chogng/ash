@@ -1,6 +1,6 @@
 import { functionGroups, type SheetFunction } from './sheetFunctions.js';
-import { parseSheetRange, rangeLabel, type NamedRange } from './worksheet.js';
-import type { SheetRange } from './sheetRanges.js';
+import { parseSheetRange, rangeLabel, type SheetRange } from './sheetRanges.js';
+import type { NamedRange } from './worksheet.js';
 
 const catalog = new Map(functionGroups.flatMap(group => group.items.map(item => [item.name, item] as const)));
 const pairs = new Set(['SUMIFS', 'COUNTIFS', 'AVERAGEIFS', 'MAXIFS', 'MINIFS', 'AVERAGE.WEIGHTED', 'COUNTUNIQUEIFS', 'IFS', 'LET', 'SWITCH']);

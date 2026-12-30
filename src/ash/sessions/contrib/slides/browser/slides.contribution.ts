@@ -1,17 +1,20 @@
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { registerAssetFileOpener } from '../../assets/browser/assetEditor.js';
-import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
-import { registerCanvasDocument } from '../../canvasEditor/browser/canvasCatalog.js';
-import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
-import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
-import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
+import { canvasLinkTargets, openCanvasPage, registerCanvasFrameLinks } from '../../canvasEditor/browser/canvasFrameNavigator.js';
+import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { relativePageHref, relativePages, type RelativePage } from '../../canvasEditor/common/model/canvasPageLinks.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
+import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { CanvasTextToolbar } from '../../canvasEditor/browser/widget/canvasTextToolbar.js';
 import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
 import { SlidesTools } from './slidesTools.js';
 import { SlidesWorkspace } from './slidesWorkspace.js';
-import './slidesActions.js';
-import './slidesViewActions.js';
+import { slidesCopyTitle } from './slidesActions.js';
 
 const slideTextPresets = [
 	{ label: localize('sessions.artifacts.slides.layoutTitle', 'Title'), fontSize: 84, fontWeight: 700 },
@@ -20,7 +23,56 @@ const slideTextPresets = [
 	{ label: localize('sessions.artifacts.slides.textCaption', 'Caption'), fontSize: 16, fontWeight: 400 },
 ];
 
-registerCanvasDocumentOptions('slides', {
+// Preserve the original Slides commands for callers holding a toolbar action.
+for (const name of ['bold', 'italic', 'underline', 'strikethrough', 'bullet', 'number', 'left', 'center', 'right', 'justify', 'link', 'comment']) {
+	const id = name === 'comment' ? 'sessions.artifacts.slides.comment' : 'slides.text.' + name;
+	CommandsRegistry.register(id, (accessor, target) => {
+		if (target instanceof CanvasTextToolbar && target.context.workingCopy.kind === 'slides') {
+			return accessor.get(ICommandService).executeCommand('sessions.design.text.' + name, target);
+		}
+		return undefined;
+	});
+}
+
+const relativeLabels: Record<RelativePage, string> = {
+	next: localize('sessions.artifacts.links.nextSlide', 'Next slide'),
+	previous: localize('sessions.artifacts.links.previousSlide', 'Previous slide'),
+	first: localize('sessions.artifacts.links.firstSlide', 'First slide'),
+	last: localize('sessions.artifacts.links.lastSlide', 'Last slide'),
+};
+
+function firstVisibleText(shapes: readonly CanvasShape[]): string | undefined {
+	for (const shape of shapes) {
+		if (shape.visible === false || shape.opacity === 0) continue;
+		if (shape.kind === 'text' && shape.text.trim()) return shape.text.trim();
+		if (shape.kind === 'frame' || shape.kind === 'group') {
+			const text = firstVisibleText(shape.children);
+			if (text) return text;
+		}
+	}
+	return undefined;
+}
+
+canvasLinkTargets.register({
+	id: 'slides.navigation', label: localize('sessions.artifacts.links.navigation', 'Navigation'), order: 10,
+	when: editor => editor.workingCopy.kind === 'slides' && !!editor.currentPage,
+	provide: editor => relativePages.map(page => {
+		const href = relativePageHref(page);
+		const icon = page === 'next' || page === 'last' ? Lxicon.arrowRight : Lxicon.arrowLeft;
+		return { href, label: relativeLabels[page], icon, open: () => openCanvasPage(editor, href) };
+	}),
+});
+registerCanvasFrameLinks('slides', localize('sessions.artifacts.links.slides', 'Slides'), (frame, index) => {
+	const description = frame.name?.trim() || firstVisibleText(frame.children);
+	return { label: localize('sessions.artifacts.slides.number', 'Slide {0}', index + 1), description: description?.split(/\r?\n/u)[0].slice(0, 100) };
+});
+
+registerCanvasWorkspace(CanvasWorkspaceId.Slides, {
+	workspace: {
+		ctor: SlidesWorkspace,
+		help: localize('sessions.artifacts.slides.help', 'Choose Title, Bullets, Image + caption or Blank for the first slide. Add slide creates a 16:9 slide with six layouts to choose from below the canvas. Select a thumbnail to switch slides. In narrow editors or when Slide thumbnails is off in View, use the arrows to change slides. Hover over the marks between them to preview thumbnails. View also offers a grid, speaker notes, rulers and zoom. Fit the slide <keybinding:sessions.artifacts.slides.fit> centers the page as the window changes. In fit mode, scroll up or down on the canvas to change slides. The canvas context menu offers Move slide earlier and Move slide later. Undo restores the previous order. During a presentation, scroll or use Left and Right to change slides and press Escape to return to editing.'),
+	},
+	objectLinks: 'objects',
 	pageView: {
 		textPresets: slideTextPresets,
 		backgroundLabels: () => ({
@@ -32,30 +84,18 @@ registerCanvasDocumentOptions('slides', {
 	},
 	share: 'presentation',
 	suggestTitle: document => document.shapes.find(shape => shape.kind === 'frame' && shape.name?.trim())?.name,
-	toolsHelp: () => localize('sessions.artifacts.slides.toolsHelp', 'The bottom toolbar inserts shapes, tables and media on the current slide. Press I or choose Import image from the slide menu to fill an image placeholder or insert an image on this slide. Right-click or press Shift+F10 to open the menu for the slide or selection. Choose Text <keybinding:sessions.artifacts.slides.text>, then click to type or drag to draw a text box. Select a text box or a range of text to change style, size, color, lists and alignment, insert a link, add a comment or open text properties from the floating toolbar. Open Assets or choose From library under Insert media. Drag a saved asset onto the slide or activate its card to insert a copy. Drop an image on another image to replace it. Choose a folder and pin it to this presentation to see it first when Assets reopens. Switching folders leaves the pin in place. The presentation chat uses the pinned folder by default. Type @ to choose folders, images or text for a single message. In Shape tools, use the arrow keys and press Enter to insert a shape. Escape closes the menu. The main button inserts another copy of the last shape. Drag a corner of a selected object to resize it. Hold Shift to keep its proportions. Text boxes keep their font size. Tables and other groups always resize proportionally. The floating toolbar changes fill, stacking order and alignment, opens shape comments or shows shape properties. In a comment, Enter posts and Shift+Enter inserts a new line. Select a comment marker to reopen the thread. Objects can be dragged off the slide and back. To draw a shape, use a keyboard shortcut for Rectangle <keybinding:sessions.artifacts.slides.rectangle>, Rounded rectangle <keybinding:sessions.artifacts.slides.roundedRectangle>, Ellipse <keybinding:sessions.artifacts.slides.ellipse>, Line <keybinding:sessions.artifacts.slides.line> or Connector <keybinding:sessions.artifacts.slides.connector>, then click or drag on the slide. Escape returns to selection. Ask Ash adds the selected content or current slide text to the chat draft.'),
+	toolsHelp: () => localize('sessions.artifacts.slides.toolsHelp', 'The bottom toolbar inserts shapes, tables and media on the current slide. Press I or choose Import image from the slide menu to fill an image placeholder or insert an image on this slide. Right-click or press Shift+F10 to open the menu for the slide or selection. Choose Text <keybinding:sessions.artifacts.slides.text>, then click to type or drag to draw a text box. Select a text box or a range of text to change style, size, color, lists and alignment, insert a link, add a comment or open text properties from the floating toolbar. Open Assets or choose From library under Insert media. Drag a saved asset onto the slide or activate its card to insert a copy. Drop an image on another image to replace it. Choose a folder and pin it to this presentation to see it first when Assets reopens. Switching folders leaves the pin in place. The presentation chat uses the pinned folder by default. Type @ to choose folders, images or text for a single message. In Shape tools, use the arrow keys and press Enter to insert a shape. Escape closes the menu. The main button inserts another copy of the last shape. Drag a corner of a selected object to resize it. Hold Shift to keep its proportions. Text boxes keep their font size. Tables and other groups always resize proportionally. The floating toolbar changes fill, stacking order and alignment, opens shape comments or shows shape properties. In a comment, Enter posts and Shift+Enter inserts a new line. Select a comment marker to reopen the thread. Objects can be dragged off the slide and back. To draw a shape, use a keyboard shortcut for Rectangle <keybinding:sessions.artifacts.slides.rectangle>, Rounded rectangle <keybinding:sessions.artifacts.slides.roundedRectangle>, Ellipse <keybinding:sessions.artifacts.slides.ellipse>, Line <keybinding:sessions.artifacts.slides.line> or Connector <keybinding:sessions.artifacts.slides.connector>, then click or drag on the slide. Escape returns to selection. Choose Ask Ash in the toolbar or context menu to add the selected content or current slide text to the presentation chat draft.'),
 	packageRequiredMessage: localize2('sessions.artifacts.slides.openPackage', 'Choose an Ash Slides file package (.ash-design).'),
 	copy: {
-		title: localize2('sessions.artifacts.slides.exportCopy', 'Export editable copy'),
+		title: slidesCopyTitle,
 		filename: 'slides.ash-design',
 		message: name => localize('sessions.design.exported', 'Exported {0}', name),
 	},
 });
 
-registerCanvasEditorContribution(SlidesTools.ID, {
-	create: (context, services) => context.workingCopy.kind === 'slides' ? services.createInstance(SlidesTools, context) : undefined,
-});
+registerCanvasEditorContribution(SlidesTools, { kind: 'slides' });
 
 registerCanvasProperties(SlidesPropertiesViewPane);
-
-registerCanvasWorkspace({
-	id: ArtifactWorkspaceId.Slides,
-	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides),
-	description: localize('sessions.artifacts.slides.description', 'Build a slide deck, arrange pages and present your work.'),
-	icon: creationIcons.slides,
-	help: localize('sessions.artifacts.slides.help', 'Choose Title, Bullets, Image + caption or Blank for the first slide. Add slide creates a 16:9 slide with six layouts to choose from below the canvas. Select a thumbnail to switch slides. In narrow editors or when Slide thumbnails is off in View, use the arrows to change slides. Hover over the marks between them to preview thumbnails. View also offers a grid, speaker notes, rulers and zoom. Fit the slide <keybinding:sessions.artifacts.slides.fit> centers the page as the window changes. In fit mode, scroll up or down on the canvas to change slides. The canvas context menu offers Move slide earlier and Move slide later. Undo restores the previous order. During a presentation, scroll or use Left and Right to change slides and press Escape to return to editing.'),
-}, SlidesWorkspace);
-
-registerCanvasDocument('slides', () => getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides));
 
 registerAssetFileOpener({
 	icon: creationIcons.slides,

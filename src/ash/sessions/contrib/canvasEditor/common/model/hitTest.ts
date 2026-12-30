@@ -1,7 +1,7 @@
 import { canvasEndpointContours, canvasStrokeLayers } from './canvasVectorStroke.js';
 import { canvasVariableStrokeContours } from './canvasVariableWidth.js';
 import { canvasPathFillContours, type CanvasPathContour } from './canvasVector.js';
-import { cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { cubicBezierPoint, polygonWinding, projectToSegment, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasShape } from './canvasDocument.js';
 
 /** Inverse rotation makes hit testing agree with SVG rendering, including ellipse corners. */
@@ -88,9 +88,8 @@ function hitTestPath(shape: Extract<CanvasShape, { kind: 'path'; }>, point: Canv
 		return points;
 	};
 	const inside = (contours: readonly CanvasPoint[][]): boolean => {
-		let winding = 0, crossings = 0;
-		for (const points of contours) { for (let i = 1; i < points.length; i++) { const a = points[i - 1], b = points[i]; if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) { crossings++; winding += b.y > a.y ? 1 : -1; } } }
-		return shape.fillRule === 'evenodd' ? crossings % 2 !== 0 : winding !== 0;
+		const winding = contours.reduce((sum, points) => sum + polygonWinding(points, point), 0);
+		return shape.fillRule === 'evenodd' ? winding % 2 !== 0 : winding !== 0;
 	};
 	if (inside(canvasPathFillContours(shape).map(sample))) { return true; }
 	for (const layer of canvasStrokeLayers(shape)) {
@@ -98,9 +97,7 @@ function hitTestPath(shape: Extract<CanvasShape, { kind: 'path'; }>, point: Canv
 		if (layer.alignment === 'inside' && !filled || layer.alignment === 'outside' && filled) { continue; }
 		for (const points of contours) {
 			for (let i = 1; i < points.length; i++) {
-				const a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
-				const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
-				if (Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy) <= (shape.widthPoints?.length ? 0 : layer.width / 2) + 3) { return true; }
+				if (projectToSegment(point, points[i - 1], points[i]).distance <= (shape.widthPoints?.length ? 0 : layer.width / 2) + 3) { return true; }
 			}
 		}
 	}

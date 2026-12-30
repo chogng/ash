@@ -1,6 +1,6 @@
 import { formatTimeAgo } from '../../../../base/common/date.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
-import type { ArtifactCard } from './artifactWorkspaceRegistry.js';
+import type { ArtifactCard } from './artifactCatalog.js';
 
 export type ArtifactSort = 'modified' | 'created' | 'name';
 export type ArtifactOwner = 'anyone' | 'you' | 'others';

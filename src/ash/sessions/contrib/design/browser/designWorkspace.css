@@ -13,6 +13,80 @@
 	}
 }
 
+.ash-design-start-actions {
+	display: flex;
+	justify-content: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	margin-top: var(--ash-spacing-size240);
+	pointer-events: auto;
+}
+
+.ash-design-systems .ash-canvas-start-choices {
+	display: flex;
+	justify-content: center;
+}
+
+.ash-design-systems .ash-canvas-start-choices > .ash-button {
+	flex: 0 1 208px;
+}
+
+@container (width < 760px) {
+	.ash-design-systems .ash-canvas-start-choices:has(> :nth-child(3)) {
+		/* Leave room for the heading, two labels and the import action. */
+		max-width: clamp(176px, 130cqh - 296px, 432px);
+		margin-inline: auto;
+		flex-wrap: wrap;
+
+		> .ash-button {
+			flex-basis: calc(50% - var(--ash-spacing-size80));
+		}
+	}
+}
+
+.ash-design-systems .ash-canvas-start-preview > svg {
+	width: 88%;
+	height: auto;
+}
+
+@container (height < 460px) {
+	.ash-design-start-actions {
+		margin-top: var(--ash-spacing-size80);
+	}
+
+	.ash-design-start p {
+		margin-bottom: var(--ash-spacing-size120);
+	}
+
+	.ash-design-start .ash-canvas-start-choices {
+		row-gap: var(--ash-spacing-size120);
+	}
+}
+
+.ash-design-start .ash-design-frame-choices {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ash-design-start .ash-canvas-start-content {
+	width: min(560px, 100% - 32px, 200cqh - 360px);
+}
+
+@container (width >= 760px) {
+	.ash-design-start .ash-design-frame-choices {
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+	}
+
+	.ash-design-start .ash-canvas-start-content {
+		width: min(976px, 100% - 48px);
+	}
+}
+
+@container (height < 300px) {
+	.ash-design-start .ash-canvas-start-content {
+		width: min(560px, 100% - 32px);
+	}
+}
+
 .ash-design-start .ash-canvas-start-preview {
 	aspect-ratio: 11 / 8;
 }
@@ -59,21 +133,25 @@
 	height: 6cqw;
 }
 
-.ash-design-frame-paper:is(.phone, .square) {
+.ash-design-frame-paper:is(.phone, .portrait, .square) {
 	justify-content: flex-end;
 }
 
-.ash-design-frame-paper.phone {
+.ash-design-frame-paper:is(.phone, .portrait) {
 	padding: 2.5%;
 }
 
-.ash-design-frame-paper.phone .ash-design-frame-heading {
+.ash-design-frame-paper:is(.phone, .portrait) .ash-design-frame-heading {
 	font-size: 4.8cqw;
 }
 
-.ash-design-frame-paper.phone::after {
+.ash-design-frame-paper:is(.phone, .portrait)::after {
 	width: 100%;
 	height: 4.5cqw;
+}
+
+.ash-design-frame-paper.landscape {
+	height: 63%;
 }
 
 .ash-design-frame-paper.square::after {

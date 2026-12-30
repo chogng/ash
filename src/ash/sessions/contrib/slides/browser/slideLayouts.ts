@@ -4,11 +4,11 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2, onDidChangeLanguage } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasStartPicker } from '../../canvasEditor/browser/canvasStartPicker.js';
 import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasTextProperties } from '../../canvasEditor/common/model/canvasText.js';
 import './media/slideLayouts.css';
@@ -76,7 +76,7 @@ function preview(doc: Document, layout: Layout): SVGSVGElement {
 export class SlideLayoutPicker extends Disposable {
 	readonly addSlide: (layout?: Layout) => void;
 
-	constructor(context: CanvasEditorContributionContext, pages: CanvasFrameNavigator,
+	constructor(context: ICanvasEditor, pages: CanvasFrameNavigator,
 		create: (children: readonly CanvasShape[], group: object) => void) {
 		super();
 		const { ownerDocument: doc, workingCopy } = context;
@@ -91,7 +91,7 @@ export class SlideLayoutPicker extends Disposable {
 		const showLayout = (group: object, layout?: Layout) => {
 			const frame = pages.selectedFrame;
 			if (!frame) { return; }
-			if (context.getTool() !== CanvasTool.Select) { context.setTool(CanvasTool.Select); }
+			if (context.currentTool !== CanvasTool.Select) { context.setTool(CanvasTool.Select); }
 			// Add slide starts with an empty canvas. Choosing Blank explicitly finishes the choice.
 			if (layout?.id === 'blank') {
 				dismiss();
@@ -105,8 +105,8 @@ export class SlideLayoutPicker extends Disposable {
 				}
 			}
 			const first = frame.children.find(shape => shape.kind === 'text');
-			if (first) { context.editText(first.id); }
-			else { context.focusCanvas(); }
+			if (first) { context.text.edit(first.id); }
+			else { context.focus(); }
 		};
 		this.addSlide = layout => {
 			if (workingCopy.isBusy || pages.isPresenting) { return; }
@@ -149,7 +149,7 @@ export class SlideLayoutPicker extends Disposable {
 		const updatePage = () => {
 			dismiss();
 			const hasPage = !!pages.selectedId;
-			context.editorDomNode.classList.toggle('ash-slides-has-page', hasPage);
+			context.domNode.classList.toggle('ash-slides-has-page', hasPage);
 			start.element.hidden = hasPage;
 		};
 		const updateBusy = () => {

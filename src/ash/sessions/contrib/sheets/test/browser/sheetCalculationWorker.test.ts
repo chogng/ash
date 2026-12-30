@@ -7,22 +7,22 @@ import { SheetCalculationWorker } from './sheetJsWorker.js';
 import { PackedSheetPort, SheetResults, SheetWorkerClient, SheetWorkerStartup } from '../../browser/sheetWorkerClient.js';
 import { cellKey } from '../../common/sheetDependencies.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
-import { sheetMagic, type SheetRequest } from '../../common/sheetPacket.js';
-import type { SheetUpdate } from '../../common/sheetWorkerProtocol.js';
-import { createWorksheet, parseSheetRange } from '../../common/worksheet.js';
+import { sheetMagic, type SheetMetadata, type SheetUpdate } from '../../common/sheetPacket.js';
+import { createWorksheet } from '../../common/worksheet.js';
+import { parseSheetRange } from '../../common/sheetRanges.js';
 
 test('Prewarming starts one empty worker, transfers ownership once and disposes an unused spare', () => {
 	let started = 0, closed = 0;
 	using retained = new Emitter<void>();
 	const startup = new SheetWorkerStartup({
 		_serviceBrand: undefined, getWorkerUrl: () => '',
-		createWorkerClient() { throw new Error('Unexpected RPC client'); },
-		createWorkerPort() {
+		createWorkerPort() { throw new Error('Unexpected raw port'); },
+		createWorkerClient<T extends object>() {
 			started++;
-			return {
+			return new WebWorkerClient<T>({
 				onMessage: Event.None, onFailure: Event.None, send: () => assert.fail('Unexpected worksheet data'),
 				dispose() { closed++; }, [Symbol.dispose]() { this.dispose(); },
-			};
+			});
 		},
 	}, { onDidRetainWindow: retained.event });
 	startup.prepare();
@@ -236,53 +236,55 @@ test('Coalesced edits keep intermediate deltas private, skip presentation data a
 
 test('Packed sheet transport transfers one request, keeps metadata on open and retires pending work', async () => {
 	using replies = new Emitter<unknown>();
-	const sent: SheetRequest[] = [];
-	using port = new PackedSheetPort({
+	const sent: { args: [ArrayBuffer, SheetMetadata?]; }[] = [];
+	using port = new PackedSheetPort(new WebWorkerClient({
 		...Disposable.None, onMessage: replies.event, onFailure: Event.None,
 		send(message, transfer) {
-			const data = message as SheetRequest;
-			const packet = data instanceof ArrayBuffer ? data : data.packet;
+			const request = message as { method: string; args: [ArrayBuffer, SheetMetadata?]; };
+			if (request.method === '$start') return;
+			assert.equal(request.method, '$calculate');
+			const [packet] = request.args;
 			assert.strictEqual(transfer?.[0], packet);
-			sent.push(structuredClone(data, { transfer: [packet] }));
+			sent.push(structuredClone(request, { transfer: [packet] }));
 			assert.equal(packet.byteLength, 0);
 		},
-	});
+	}));
 	const names = [{ name: 'Price', range: parseSheetRange('A1')! }];
 	const open: SheetUpdate = { kind: 'open', rows: [['2', '=Price']], names, merges: [], text: [] };
 	const edit: SheetUpdate = { kind: 'edit', height: 1, width: 2, keys: [0], values: ['3'] };
 	const opening = port.proxy.$calculate(open);
-	const first = sent[0];
-	assert.ok(!(first instanceof ArrayBuffer));
-	assert.deepEqual(first.metadata, { names, merges: [] });
+	assert.deepEqual(sent[0].args[1], { names, merges: [] });
 	assert.throws(() => port.proxy.$calculate(edit), /Pending/);
 	const reply = new Uint32Array([sheetMagic, 2, 1, 2]).buffer;
-	replies.fire(reply);
+	replies.fire({ ...sent.at(-1), kind: 'result', result: reply });
 	assert.strictEqual(await opening, reply);
 	const next = port.proxy.$calculate(edit);
-	assert.ok(sent[1] instanceof ArrayBuffer);
-	assert.equal(new DataView(sent[1]).getUint32(4, true), 3);
-	replies.fire(reply);
+	assert.equal(sent[1].args[1], undefined);
+	assert.equal(new DataView(sent[1].args[0]).getUint32(4, true), 3);
+	replies.fire({ ...sent.at(-1), kind: 'result', result: reply });
 	await next;
 	const pending = port.proxy.$calculate(open);
 	port.dispose();
 	await assert.rejects(pending, /disposed/);
-	replies.fire(reply);
+	replies.fire({ ...sent.at(-1), kind: 'result', result: reply });
 	assert.equal(sent.length, 3);
 });
 
 test('Invalid binary replies fail the sheet once, including failures during prewarming', async () => {
 	using replies = new Emitter<unknown>();
 	using failures = new Emitter<unknown>();
-	using port = new PackedSheetPort({ ...Disposable.None, onMessage: replies.event, onFailure: failures.event, send() { } });
+	using port = new PackedSheetPort(new WebWorkerClient({
+		...Disposable.None, onMessage: replies.event, onFailure: failures.event,
+		send(message) { replies.fire({ ...message as object, kind: 'result', result: new ArrayBuffer(16) }); },
+	}));
 	let failed = 0;
 	using listener = port.onDidFail(() => failed++);
 	const opening = port.proxy.$calculate({ kind: 'open', rows: [['1']], names: [], merges: [], text: [] });
-	replies.fire(new ArrayBuffer(16));
 	await assert.rejects(opening, /Invalid sheet/);
 	failures.fire(new Error('late failure'));
 	assert.equal(failed, 1);
 	assert.throws(() => port.ensureAvailable(), /Invalid sheet/);
-	using spare = new PackedSheetPort({ ...Disposable.None, onFailure: failures.event, onMessage: Event.None, send() { } });
+	using spare = new PackedSheetPort(new WebWorkerClient({ ...Disposable.None, onFailure: failures.event, onMessage: Event.None, send() { } }));
 	failures.fire(new Error('startup failed'));
 	assert.throws(() => spare.ensureAvailable(), /startup failed/);
 });

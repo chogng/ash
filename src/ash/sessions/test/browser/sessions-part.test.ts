@@ -1,5 +1,5 @@
 import { createDraftSession, copySession, copyChat, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
-import { IDocsService } from '../../contrib/docs/common/docsService.js';
+import { IDocsService } from '../../contrib/docs/common/docs.js';
 import { ASH_CHAT_SOURCE } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import { ChatViewFactory, IChatViewFactory } from '../../../workbench/contrib/sessions/browser/chatViewFactory.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../workbench/services/sessions/browser/sessionFolderTrustRetryService.js';

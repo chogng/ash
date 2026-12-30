@@ -1,12 +1,13 @@
-import { InteractionCommands } from '../../common/interactions/interactionCommands.js';
+import { InteractionCommands } from '../../common/interactionCommands.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
 import { DocumentCommands } from '../../../canvasEditor/common/commands/documentCommands.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
 import { defaultInteractionTransition, type InteractionFrame, type CanvasInteraction, type InteractionStep } from '../../../canvasEditor/common/model/canvasInteractions.js';
-import { InteractionPlayback, interactionProgress, sampleInteractionTransition, smartAnimate } from '../../common/interactions/interactionPlayback.js';
+import { InteractionPlayback, interactionProgress, sampleInteractionTransition, smartAnimate } from '../../common/interactionPlayback.js';
 
 function screen(name: string, children: readonly CanvasShape[] = []): InteractionFrame { return { id: generateUuid(), kind: 'frame', name, x: 0, y: 0, width: 390, height: 844, rotation: 0, fill: '#ffffff', clip: true, children }; }
 function box(name: string, x = 0): CanvasShape { return { id: generateUuid(), kind: 'rectangle', name, x, y: 20, width: 80, height: 40, rotation: 0, fill: '#000000' }; }
@@ -184,7 +185,7 @@ test('Flow starting points belong to placed instances and survive main edits and
 });
 
 test('Interaction expressions follow precedence, preserve variable identities and reject coercion or executable syntax', async () => {
-	const { parseInteractionExpression: parse, evaluateInteractionExpression: evaluate, formatInteractionExpression: format } = await import('../../common/interactions/interactionExpression.js');
+	const { parseInteractionExpression: parse, evaluateInteractionExpression: evaluate, formatInteractionExpression: format } = await import('../../common/interactionExpression.js');
 	const { variables } = interactionResources();
 	const calc = (text: string) => evaluate(parse(text, variables), id => id === variables[0].id ? 3 : undefined);
 	assert.equal(calc('count + 2 * 4'), 11); assert.equal(calc('(count + 2) * 4'), 20);
@@ -209,7 +210,7 @@ function interactionResources() {
 }
 
 test('Interaction chains evaluate conditions after prior writes and yield animations in order', async () => {
-	const { parseInteractionExpression: parse } = await import('../../common/interactions/interactionExpression.js');
+	const { parseInteractionExpression: parse } = await import('../../common/interactionExpression.js');
 	const resources = interactionResources(), a = screen('Home'), b = screen('Cart'), c = screen('Confirmation');
 	const write: InteractionStep = { action: 'setVariable', variableId: resources.variables[0].id, value: parse('count + 1', resources.variables), transition: defaultInteractionTransition };
 	const conditional: InteractionStep = {
@@ -227,7 +228,7 @@ test('Interaction chains evaluate conditions after prior writes and yield animat
 });
 
 test('Interaction writes and modes update bindings and aliases across navigation, reset only on restart or snapshot restore', async () => {
-	const { parseInteractionExpression: parse } = await import('../../common/interactions/interactionExpression.js');
+	const { parseInteractionExpression: parse } = await import('../../common/interactionExpression.js');
 	const resources = interactionResources(), collection = resources.collections[0], variable = resources.variables[0];
 	const a = screen('Home', [{ ...box('Size'), bindings: { width: resources.variables[1].id } }]), b = screen('Other', a.children.map(child => ({ ...child, id: generateUuid() })));
 	const doc = documentFromShapes([a, b], { documentId: generateUuid(), artifactId: generateUuid(), resources }), saved = serializeCanvasDocument(doc), player = new InteractionPlayback(doc.shapes, a.id, resources), snapshot = player.snapshot();
@@ -241,7 +242,7 @@ test('Interaction writes and modes update bindings and aliases across navigation
 });
 
 test('Interaction conditionals use the first matching branch, nest, and keep missing references or invalid results inert', async () => {
-	const { parseInteractionExpression: parse } = await import('../../common/interactions/interactionExpression.js');
+	const { parseInteractionExpression: parse } = await import('../../common/interactionExpression.js');
 	const resources = interactionResources(), a = screen('Home'), b = screen('Yes'), c = screen('Else');
 	const nested: InteractionStep = { action: 'conditional', transition: defaultInteractionTransition, branches: [{ condition: parse('count > 0', resources.variables), actions: [interaction('navigate', b.id).actions[0]] }, { actions: [interaction('navigate', c.id).actions[0]] }] };
 	const player = new InteractionPlayback([a, b, c], a.id, resources);
@@ -252,7 +253,7 @@ test('Interaction conditionals use the first matching branch, nest, and keep mis
 });
 
 test('Action trees round trip, freeze, remap conditional wires on duplication, and remove only deleted target actions', async () => {
-	const { parseInteractionExpression: parse } = await import('../../common/interactions/interactionExpression.js');
+	const { parseInteractionExpression: parse } = await import('../../common/interactionExpression.js');
 	const resources = interactionResources(), b = screen('Target'), c = screen('Other');
 	const nested: InteractionStep = { action: 'conditional', transition: defaultInteractionTransition, branches: [{ condition: parse('count > 0', resources.variables), actions: [interaction('navigate', b.id).actions[0], interaction('overlay', c.id).actions[0]] }, { actions: [] }] };
 	const a = { ...screen('Home'), interactions: [{ ...interaction('back'), actions: [nested, interaction('url', undefined, { url: 'https://example.com' }).actions[0]] }] };
@@ -283,7 +284,7 @@ test('Interaction persistence migrates single actions and rejects malformed acti
 });
 
 test('Custom springs handle under, critical and over damping, preserve overshoot and derive mass-dependent duration', async () => {
-	const { springProgress, interactionTransitionDuration } = await import('../../common/interactions/interactionPlayback.js');
+	const { springProgress, interactionTransitionDuration } = await import('../../common/interactionPlayback.js');
 	const base = { mass: 1, stiffness: 100, damping: 8, initialVelocity: 0 };
 	assert.equal(springProgress(0, base), 0); assert.ok(springProgress(0.35, base) > 1);
 	for (const damping of [8, 20, 45]) { for (const initialVelocity of [-4, 0, 5]) { const spring = { ...base, damping, initialVelocity }; assert.ok(Number.isFinite(springProgress(0.2, spring))); assert.ok(Math.abs(springProgress(20, spring) - 1) < 0.001); } }
@@ -354,7 +355,7 @@ test('Horizontal scrolling leaves sticky positioning inactive and fixed position
 });
 
 test('Scroll to resolves nested viewports, scaled groups and conditional chains without rewriting authored geometry', async () => {
-	const { interactionScrollTargets } = await import('../../common/interactions/interactionTargets.js');
+	const { interactionScrollTargets } = await import('../../common/interactionScroll.js');
 	const target = { ...box('Target'), x: 20, y: 50 };
 	const group: CanvasShape = { ...box('Group'), kind: 'group', x: 10, y: 300, width: 200, height: 200, contentWidth: 100, contentHeight: 100, children: [target] };
 	const source = box('Button'), page = { ...screen('Page', [source, group, { ...box('Footer'), y: 1000 }]), height: 200, overflowDirection: 'vertical' as const };
@@ -445,7 +446,7 @@ test('Scroll to inherited component targets resolves the placed instance and sav
 });
 
 test('Scroll ranges ignore fixed overflow and clipped nested contents; rotated input follows local axes', async () => {
-	const { interactionScrollRange } = await import('../../common/interactions/interactionScroll.js');
+	const { interactionScrollRange } = await import('../../common/interactionScroll.js');
 	const fixed = { ...box('Fixed'), y: 1000, scrollPosition: 'fixed' as const }, clipped = { ...screen('Clipped', [{ ...box('Hidden overflow'), y: 2000 }]), height: 100 };
 	const page = { ...screen('Page', [fixed, clipped]), height: 200, overflowDirection: 'vertical' as const };
 	assert.deepEqual(interactionScrollRange(page), { x: 0, y: 0 });

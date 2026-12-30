@@ -1,28 +1,60 @@
-import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { cellName } from '../common/sheetRanges.js';
+import type { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { autorun } from '../../../../base/common/observable.js';
+import { localize } from '../../../../nls.js';
+import type { IEditorPane, IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactProperties.js';
+import { sheetLinkProperties } from './sheetActions.js';
 import { ArtifactDraftEditor } from '../../artifact/browser/artifactDraftEditor.js';
-import type { ArtifactDraft } from '../../artifact/common/artifactDraftService.js';
 import { SheetEditorWidget } from './sheetEditorWidget.js';
 import { ISheetWorkerStartup } from './sheetWorkerClient.js';
-import { workbookVersions } from './workbookVersions.js';
-import { sheetEditorId } from './sheetDraft.js';
+import { workbookVersions } from './sheetDraft.js';
 
 export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
-	public static readonly ID = sheetEditorId;
+	protected override readonly versions = workbookVersions;
 	private readonly worker = this.instantiation.get(ISheetWorkerStartup);
-	protected override readonly kind = 'sheet' as const;
 
 	override setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.worker.prepare();
 		return super.setInput(input, signal);
 	}
 
-	protected override createWidget(document: Document, title: string, source: ArtifactDraft): SheetEditorWidget {
-		if (source.kind !== 'sheet') throw new TypeError('Unexpected artifact kind');
+	protected override createWidget(document: Document, title: string, source: SheetEditorWidget['source']): SheetEditorWidget {
 		return this.instantiation.createInstance(SheetEditorWidget, document, title, source, this.artifactEditorToolbar, this.worker, () => this.showVersions(source));
 	}
+}
 
-	protected override versions(source: ArtifactDraft) {
-		if (source.kind !== 'sheet') throw new TypeError('Unexpected artifact kind');
-		return workbookVersions(this.store, source);
+export class SheetPropertiesViewPane extends ArtifactPropertiesViewPane {
+	public static readonly properties = {
+		kind: 'sheet',
+		title: 'Sheets properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.sheets.properties' },
+	} as const;
+
+	public getPropertiesHelp(): string {
+		return localize('sessions.artifacts.sheets.propertiesHelp', 'Properties shows the row and column counts, the active cell and its value. Select a cell to inspect its value and link. Use Go to or Copy link to selection for ranges.');
+	}
+
+	protected override renderProperties(pane: IEditorPane, store: DisposableStore): void {
+		if (!(pane instanceof SheetsEditor)) return;
+		const widget = pane.editorWidget;
+		if (!widget) return;
+		const { source, activeCell } = widget;
+		const rows = this.field(localize('sessions.artifacts.sheets.rows', 'Rows'));
+		const columns = this.field(localize('sessions.artifacts.sheets.columns', 'Columns'));
+		const cell = this.field(localize('sessions.artifacts.sheets.activeCell', 'Active cell'));
+		const value = this.field(localize('sessions.artifacts.sheets.value', 'Value'));
+		const title = localize({ bundle: 'ash.artifacts', key: 'sheetLink' }, 'Link');
+		const container = this.section(title);
+		const links = store.add(pane.createLinkProperties(container, sheetLinkProperties, title, widget));
+		store.add(autorun(reader => {
+			container.hidden = !!widget.viewCell.read(reader);
+			links.update(widget.linkLabel.read(reader));
+			source.version.read(reader);
+			rows.textContent = String(source.rows.length);
+			columns.textContent = String(source.columnCount);
+			const { row, column } = widget.viewCell.read(reader) ?? activeCell.read(reader);
+			cell.textContent = cellName({ row, column });
+			value.textContent = source.merges.covered(row, column) ? '' : source.rows[row]?.[column] ?? '';
+		}));
 	}
 }

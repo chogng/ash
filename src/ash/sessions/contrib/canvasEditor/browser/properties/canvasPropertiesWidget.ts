@@ -1,3 +1,11 @@
+import { ArtifactLinkProperties } from '../../../artifact/browser/artifactProperties.js';
+import { canvasLinkTargets } from '../canvasFrameNavigator.js';
+import { canvasTextSelection, CanvasTextToolbar } from '../widget/canvasTextToolbar.js';
+import { canvasObjectLink } from '../../common/model/canvasInteractions.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
+import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
+import { canvasCanLink } from '../widget/canvasObjectContext.js';
+import { canvasFillTarget, getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
 import { canvasAlignmentOptions, canvasLayerOrderOptions } from '../canvasEditorActions.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { EffectPropertiesWidget } from './effectPropertiesWidget.js';
@@ -7,7 +15,6 @@ import { VectorPropertiesWidget } from './vectorPropertiesWidget.js';
 import { canvasPathEditingContours, moveCanvasPathNode } from '../../common/model/canvasVector.js';
 import { propertyInput, propertyRow } from './canvasPropertyFields.js';
 import { TextPropertiesWidget } from './textPropertiesWidget.js';
-import type { ICanvasTextContribution } from '../canvasEditorBrowser.js';
 import './canvasPropertiesWidget.css';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -15,15 +22,9 @@ import { Color } from '../../../../../base/common/color.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
-import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
-import type { DocumentCommands } from '../../common/commands/documentCommands.js';
-import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
-import { flattenCanvasShapes, type CanvasAutoLayout, type CanvasConstraint, type CanvasGrid, type CanvasGridTrack, type CanvasImageCrop, type CanvasShape } from '../../common/model/canvasDocument.js';
+import type { CanvasPoint } from '../../common/canvasGeometry.js';
+import type { CanvasAutoLayout, CanvasConstraint, CanvasGrid, CanvasGridTrack, CanvasImageCrop, CanvasShape } from '../../common/model/canvasDocument.js';
 import { getCanvasGridCells } from '../../common/model/layout.js';
-import { getCanvasShapeEntries } from '../../common/model/hitTest.js';
-import type { CanvasSelection } from '../../common/canvasSelection.js';
-import { ResourcePropertiesWidget } from './resourcePropertiesWidget.js';
-import { ComponentPropertiesWidget } from './componentPropertiesWidget.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { createCanvasColorPicker } from '../widget/canvasColorPicker.js';
 import { ColorPicker } from '../../../../../base/browser/ui/colorPicker/colorPicker.js';
@@ -35,8 +36,6 @@ export class CanvasPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly headingDomNode: HTMLElement;
 	private readonly vectorProperties?: VectorPropertiesWidget;
-	private componentProperties?: ComponentPropertiesWidget;
-	private resourceProperties?: ResourcePropertiesWidget;
 	private readonly nameInput: HTMLInputElement;
 	private readonly arrangementProperties: HTMLElement;
 	private readonly arrangementButtons: { button: Button; enabled: () => boolean; }[] = [];
@@ -79,17 +78,12 @@ export class CanvasPropertiesWidget extends Disposable {
 	private readonly pathInputs = new Map<string, HTMLInputElement>();
 
 	constructor(
-		ownerDocument: Document,
-		private readonly workingCopy: CanvasWorkingCopy,
-		private readonly commands: DocumentCommands,
-		private readonly selection: CanvasSelection,
-		private readonly refresh: () => void,
+		private readonly editor: CanvasEditorWidget,
 		private readonly exportFormats: ReadonlyMap<string, () => Promise<void>>,
-		text: ICanvasTextContribution,
-		focusCanvas: () => void,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
+		const { ownerDocument, workingCopy, selection, commands } = editor;
 		this.domNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-properties', attributes: { role: 'group' } });
 		const pageView = workingCopy.isPageBased;
 		this.domNode.classList.toggle('ash-canvas-page-properties', pageView);
@@ -104,23 +98,23 @@ export class CanvasPropertiesWidget extends Disposable {
 			const fill = Color.Format.CSS.formatHexA(color, true);
 			if (this.currentPage) this.colorPreview = withCanvasPaintColor(this.currentPage, undefined, undefined, fill);
 			else this.pageColorPreview = fill;
-			this.refresh();
+			editor.renderShapes();
 		}));
 		this._register(this.pageColor.onDidClose(() => {
 			this.pageColorPreview = undefined;
 			if (workingCopy.isPageBased) this.colorPreview = undefined;
-			this.refresh();
+			editor.renderShapes();
 		}));
 		this._register(this.pageColor.onDidCommitColor(color => this.commitColor(color, this.pageColor)));
 		this.page = h(ownerDocument, 'div', { className: 'ash-design-page-properties' }, this.pageColor.domNode);
-		if (!workingCopy.isPageBased) this.vectorProperties = this._register(instantiation.createInstance(VectorPropertiesWidget, workingCopy, commands, selection, ownerDocument, refresh, focusCanvas));
+		if (!workingCopy.isPageBased) this.vectorProperties = this._register(instantiation.createInstance(VectorPropertiesWidget, editor));
 		const layer = this.createSection(localize('sessions.design.layer', 'Layer'));
 		if (pageView) (layer.parentElement as HTMLDetailsElement).open = false;
 		this.nameInput = h(ownerDocument, 'input', { properties: { type: 'text', maxLength: 1024 }, attributes: { 'aria-label': localize('sessions.design.layerName', 'Layer name') } });
 		layer.append(h(ownerDocument, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.layerName', 'Layer name'), this.nameInput));
 		this._register(addDisposableListener(this.nameInput, 'change', () => {
 			const shape = this.selectedShape;
-			if (shape && !this.workingCopy.isBusy) { this.commands.updateShape({ ...shape, name: this.nameInput.value.trim() }); }
+			if (shape && !workingCopy.isBusy) { commands.updateShape({ ...shape, name: this.nameInput.value.trim() }); }
 		}));
 		this.arrangementProperties = this.createSection(localize('sessions.design.arrange', 'Arrange'));
 		(this.arrangementProperties.parentElement as HTMLDetailsElement).open = false;
@@ -133,17 +127,17 @@ export class CanvasPropertiesWidget extends Disposable {
 			}));
 			this.arrangementButtons.push({ button, enabled });
 		};
-		const canReorder = (): boolean => [...this.selection.ids].some(id => !this.commands.components.isInstanceChild(id));
-		arrangeButton(localize('sessions.design.duplicate', 'Duplicate'), () => { const ids = this.commands.duplicate(this.selection.ids); if (ids.length) { this.selection.set(ids); } this.refresh(); }, canReorder);
-		for (const [order, label] of canvasLayerOrderOptions) { arrangeButton(label, () => this.commands.reorder(this.selection.ids, order), canReorder); }
-		for (const [axis, alignment, label] of canvasAlignmentOptions) { arrangeButton(label, () => this.commands.align(this.selection.ids, axis, alignment), () => this.commands.canArrange(this.selection.ids)); }
+		const canReorder = (): boolean => [...selection.ids].some(id => !commands.components.isInstanceChild(id));
+		arrangeButton(localize('sessions.design.duplicate', 'Duplicate'), () => { const ids = commands.duplicate(selection.ids); if (ids.length) { selection.set(ids); } editor.renderShapes(); }, canReorder);
+		for (const [order, label] of canvasLayerOrderOptions) { arrangeButton(label, () => commands.reorder(selection.ids, order), canReorder); }
+		for (const [axis, alignment, label] of canvasAlignmentOptions) { arrangeButton(label, () => commands.align(selection.ids, axis, alignment), () => commands.canArrange(selection.ids)); }
 		for (const [axis, label] of [['horizontal', localize('sessions.design.distributeHorizontal', 'Distribute horizontal spacing')], ['vertical', localize('sessions.design.distributeVertical', 'Distribute vertical spacing')]] as const) {
-			arrangeButton(label, () => this.commands.distribute(this.selection.ids, axis), () => this.commands.canArrange(this.selection.ids, 3));
+			arrangeButton(label, () => commands.distribute(selection.ids, axis), () => commands.canArrange(selection.ids, 3));
 		}
 		if (!workingCopy.isPageBased) arrangeButton(localize('sessions.design.addAutoLayout', 'Add auto layout'), () => {
-			const id = this.commands.addAutoLayout(this.selection.ids);
-			if (id) { this.selection.set([id]); this.refresh(); }
-		}, () => this.commands.canAddAutoLayout(this.selection.ids));
+			const id = commands.addAutoLayout(selection.ids);
+			if (id) { selection.set([id]); editor.renderShapes(); }
+		}, () => commands.canAddAutoLayout(selection.ids));
 		const position = this.createSection(pageView ? localize('sessions.design.layout', 'Layout') : localize('sessions.design.position', 'Position'));
 		this.positionSection = position.parentElement as HTMLDetailsElement;
 		const layout = this.createSection(pageView ? localize('sessions.design.propertySize', 'Size') : localize('sessions.design.layout', 'Layout'));
@@ -168,25 +162,25 @@ export class CanvasPropertiesWidget extends Disposable {
 			this._register(addDisposableListener(input, 'change', () => {
 				const shape = this.selectedShape;
 				if (shape && input.checkValidity() && Number.isFinite(input.valueAsNumber)) {
-					this.commands.updateGeometry(shape, field, input.valueAsNumber);
-				} else { this.refresh(); }
+					commands.updateGeometry(shape, field, input.valueAsNumber);
+				} else { editor.renderShapes(); }
 			}));
 		}
 		this.appearanceProperties = this.createSection(localize('sessions.design.appearance', 'Appearance'));
 		const fill = h(ownerDocument, 'div', { className: 'ash-design-property-wide ash-design-fill' }, h(ownerDocument, 'span', {}, localize('sessions.design.fill', 'Fill')));
 		this.appearanceProperties.append(fill);
 		this.fillDomNode = fill;
-		fill.append(this.createFillControl());
+		fill.append(this.createFillPicker().domNode);
 		this._register(workingCopy.model.onDidChange(() => {
 			if (!this.isCommittingColor) { this.cancel(); }
 		}));
-		this.paints = this._register(new PaintPropertiesWidget(workingCopy, commands, selection, ownerDocument, () => this.refresh(), focusCanvas));
+		this.paints = this._register(new PaintPropertiesWidget(editor));
 		this.appearanceProperties.append(this.paints.domNode);
 		this.effectProperties = this.createSection(localize('sessions.design.effects', 'Effects'));
-		this.effects = this._register(instantiation.createInstance(EffectPropertiesWidget, workingCopy, commands, selection, ownerDocument, () => this.refresh(), focusCanvas));
+		this.effects = this._register(instantiation.createInstance(EffectPropertiesWidget, editor));
 		this.effectProperties.append(this.effects.domNode);
 		const textBody = pageView ? h(ownerDocument, 'section', { className: 'ash-design-property-section' }) : this.createSection(localize('sessions.design.typography', 'Typography'));
-		this.typography = this._register(new TextPropertiesWidget(ownerDocument, workingCopy, commands, text, instantiation));
+		this.typography = this._register(instantiation.createInstance(TextPropertiesWidget, editor));
 		textBody.append(this.typography.domNode);
 		this.textSection = pageView ? textBody : textBody.parentElement!;
 		this.pathProperties = this.createSection(localize('sessions.design.path', 'Bézier path'));
@@ -195,16 +189,16 @@ export class CanvasPropertiesWidget extends Disposable {
 		this._register(addDisposableListener(this.strokeWidthInput, 'change', () => {
 			const shape = this.selectedShape;
 			if (shape?.kind === 'path' && this.strokeWidthInput.checkValidity() && Number.isFinite(this.strokeWidthInput.valueAsNumber)) {
-				this.commands.updateShape({ ...shape, strokeWidth: this.strokeWidthInput.valueAsNumber });
-			} else { this.refresh(); }
+				commands.updateShape({ ...shape, strokeWidth: this.strokeWidthInput.valueAsNumber });
+			} else { editor.renderShapes(); }
 		}));
 		this.nodeInput = h(ownerDocument, 'select', { attributes: { 'aria-label': localize('sessions.design.node', 'Path node') } });
 		this.closedInput = h(ownerDocument, 'input', { properties: { type: 'checkbox' }, attributes: { 'aria-label': localize('sessions.design.closed', 'Closed path') } });
 		this.pathProperties.append(h(ownerDocument, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.node', 'Path node'), this.nodeInput), h(ownerDocument, 'label', { className: 'ash-design-property-toggle ash-design-property-wide' }, this.closedInput, localize('sessions.design.closed', 'Closed path')));
-		this._register(addDisposableListener(this.nodeInput, 'change', () => { this.selection.nodeIndex = Number(this.nodeInput.value); this.selection.editingVector = true; this.refresh(); }));
+		this._register(addDisposableListener(this.nodeInput, 'change', () => { selection.nodeIndex = Number(this.nodeInput.value); selection.editingVector = true; editor.renderShapes(); }));
 		this._register(addDisposableListener(this.closedInput, 'change', () => {
 			const shape = this.selectedShape;
-			if (shape?.kind === 'path') { this.commands.vector.editContour(shape, this.selection.contourIndex, contour => ({ ...contour, closed: this.closedInput.checked })); }
+			if (shape?.kind === 'path') { commands.vector.editContour(shape, selection.contourIndex, contour => ({ ...contour, closed: this.closedInput.checked })); }
 		}));
 		for (const [field, label] of [
 			['x', localize('sessions.design.anchorX', 'Anchor X')], ['y', localize('sessions.design.anchorY', 'Anchor Y')],
@@ -216,12 +210,12 @@ export class CanvasPropertiesWidget extends Disposable {
 			this.pathProperties.append(h(ownerDocument, 'label', {}, label, input));
 			this._register(addDisposableListener(input, 'change', () => {
 				const shape = this.selectedShape;
-				if (shape?.kind !== 'path' || !input.checkValidity() || !Number.isFinite(input.valueAsNumber)) { this.refresh(); return; }
+				if (shape?.kind !== 'path' || !input.checkValidity() || !Number.isFinite(input.valueAsNumber)) { editor.renderShapes(); return; }
 				const axis = field.endsWith('X') || field === 'x' ? 'x' : 'y';
 				const value = input.valueAsNumber / (axis === 'x' ? shape.width : shape.height);
-				this.commands.vector.editContour(shape, this.selection.contourIndex, contour => ({
+				commands.vector.editContour(shape, selection.contourIndex, contour => ({
 					...contour, nodes: contour.nodes.map((node, index) => {
-						if (index !== this.selection.nodeIndex) { return node; }
+						if (index !== selection.nodeIndex) { return node; }
 						const point = field.startsWith('incoming') ? 'incoming' : field.startsWith('outgoing') ? 'outgoing' : 'anchor';
 						return moveCanvasPathNode(node, point, { ...(point === 'anchor' ? node : node[point]), [axis]: value }, shape.width, shape.height);
 					})
@@ -246,14 +240,14 @@ export class CanvasPropertiesWidget extends Disposable {
 			this.imageProperties.append(h(ownerDocument, 'label', {}, label, input));
 			this._register(addDisposableListener(input, 'change', () => {
 				const shape = this.selectedShape;
-				if (shape?.kind !== 'image' || !Number.isFinite(input.valueAsNumber)) { this.refresh(); return; }
+				if (shape?.kind !== 'image' || !Number.isFinite(input.valueAsNumber)) { editor.renderShapes(); return; }
 				input.setCustomValidity('');
 				const crop = { ...shape.crop, [field]: input.valueAsNumber / 100 };
 				if (!input.checkValidity() || crop.x + crop.width > 1 || crop.y + crop.height > 1) {
 					input.setCustomValidity(localize('sessions.design.cropOutside', 'Keep the crop inside the original image.'));
-					input.reportValidity(); this.refresh(); return;
+					input.reportValidity(); editor.renderShapes(); return;
 				}
-				this.commands.updateShape({ ...shape, crop });
+				commands.updateShape({ ...shape, crop });
 			}));
 		}
 		this.frameProperties = h(ownerDocument, 'div', { className: 'ash-design-frame-properties ash-design-property-wide' });
@@ -261,7 +255,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.frameProperties.append(h(ownerDocument, 'label', { className: 'ash-design-property-toggle' }, this.clipInput, localize('sessions.design.clip', 'Clip contents')));
 		this._register(addDisposableListener(this.clipInput, 'change', () => {
 			const shape = this.selectedShape;
-			if (shape?.kind === 'frame') { this.commands.updateShape({ ...shape, clip: this.clipInput.checked }); }
+			if (shape?.kind === 'frame') { commands.updateShape({ ...shape, clip: this.clipInput.checked }); }
 		}));
 		if (!workingCopy.isPageBased) layout.append(this.frameProperties);
 		this.autoLayoutProperties = this.createSection(localize('sessions.design.autoLayout', 'Auto layout'));
@@ -272,7 +266,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		], () => this.selectedShape?.kind === 'frame' ? this.selectedShape.autoLayout?.direction ?? 'none' : 'none', value => {
 			const frame = this.selectedShape;
 			if (frame?.kind !== 'frame') { return; }
-			if (value === 'none') { const { autoLayout: _layout, ...free } = frame; this.commands.updateShape(free); }
+			if (value === 'none') { const { autoLayout: _layout, ...free } = frame; commands.updateShape(free); }
 			else if (frame.autoLayout) { this.updateAutoLayout({ ...frame.autoLayout, direction: value, ...(value === 'grid' ? { wrap: false, grid: frame.autoLayout.grid ?? this.defaultGrid() } : {}) }); }
 			else {
 				this.updateAutoLayout({ direction: value, ...(value === 'grid' ? { grid: this.defaultGrid() } : {}), gap: 12, padding: { top: 12, right: 12, bottom: 12, left: 12 }, align: 'start', justify: 'start', width: 'fixed', height: 'fixed' });
@@ -317,9 +311,9 @@ export class CanvasPropertiesWidget extends Disposable {
 			this.autoLayoutFields.append(h(ownerDocument, 'label', {}, label, input));
 			this._register(addDisposableListener(input, 'change', () => {
 				const frame = this.selectedShape;
-				if (frame?.kind === 'frame' && frame.autoLayout && !this.workingCopy.isBusy && input.checkValidity() && Number.isFinite(input.valueAsNumber)) {
+				if (frame?.kind === 'frame' && frame.autoLayout && !workingCopy.isBusy && input.checkValidity() && Number.isFinite(input.valueAsNumber)) {
 					this.updateAutoLayout(field === 'gap' ? { ...frame.autoLayout, gap: input.valueAsNumber } : { ...frame.autoLayout, padding: { ...frame.autoLayout.padding, [field]: input.valueAsNumber } });
-				} else { this.refresh(); }
+				} else { editor.renderShapes(); }
 			}));
 			this.layoutRefresh.push(() => {
 				const frame = this.selectedShape;
@@ -328,7 +322,7 @@ export class CanvasPropertiesWidget extends Disposable {
 					input.setAttribute('aria-label', text); input.parentElement!.firstChild!.textContent = text;
 				}
 				input.value = String(frame?.kind === 'frame' && frame.autoLayout ? field === 'gap' ? frame.autoLayout.gap : frame.autoLayout.padding[field] : 0);
-				input.disabled = this.workingCopy.isBusy;
+				input.disabled = workingCopy.isBusy;
 			});
 		}
 		this.sizingProperties = this.createSection(localize('sessions.design.childSizing', 'Child sizing'));
@@ -340,7 +334,7 @@ export class CanvasPropertiesWidget extends Disposable {
 				const updated = { ...shape, sizing: { width: 'fixed' as const, height: 'fixed' as const, ...shape.sizing, [axis]: value } };
 				const updates: CanvasShape[] = [updated.kind === 'frame' && updated.autoLayout ? { ...updated, autoLayout: { ...updated.autoLayout, [axis]: 'fixed' } } : updated];
 				if (value === 'fill') { updates.push({ ...parent, autoLayout: { ...parent.autoLayout, [axis]: 'fixed' } }); }
-				this.commands.updateShapes(updates);
+				commands.updateShapes(updates);
 			});
 		}
 		this.gridProperties = this.createSection(localize('sessions.design.gridTracks', 'Grid tracks'));
@@ -356,27 +350,11 @@ export class CanvasPropertiesWidget extends Disposable {
 		] as const) {
 			const select = this.addSelect<CanvasConstraint>(this.constraintsProperties, label, [['start', start], ['center', localize('sessions.design.center', 'Center')], ['end', end], ['stretch', stretch], ['scale', localize('sessions.design.scale', 'Scale')]], () => this.selectedShape?.constraints?.[axis] ?? 'start', value => {
 				const shape = this.selectedShape;
-				if (shape && !(shape.kind === 'group' && (value === 'stretch' || value === 'scale'))) { this.commands.updateShape({ ...shape, constraints: { horizontal: 'start', vertical: 'start', ...shape.constraints, [axis]: value } }); }
+				if (shape && !(shape.kind === 'group' && (value === 'stretch' || value === 'scale'))) { commands.updateShape({ ...shape, constraints: { horizontal: 'start', vertical: 'start', ...shape.constraints, [axis]: value } }); }
 			});
 			this.layoutRefresh.push(() => { for (const option of select.options) { option.disabled = this.selectedShape?.kind === 'group' && (option.value === 'stretch' || option.value === 'scale'); } });
 		}
-	}
-
-	// Optional sections are created on first use and retain their state with this editor.
-	public get components(): HTMLElement {
-		if (!this.componentProperties) {
-			this.componentProperties = this._register(new ComponentPropertiesWidget(this.workingCopy, this.commands.components, this.selection, this.domNode.ownerDocument, this.refresh));
-			this.componentProperties.update();
-		}
-		return this.componentProperties.domNode;
-	}
-
-	public get resources(): HTMLElement {
-		if (!this.resourceProperties) {
-			this.resourceProperties = this._register(this.instantiation.createInstance(ResourcePropertiesWidget, this.workingCopy, this.commands, this.selection, this.domNode.ownerDocument));
-			this.resourceProperties.update();
-		}
-		return this.resourceProperties.domNode;
+		this.bindLinks();
 	}
 
 	public get layoutGuide(): HTMLElement {
@@ -407,11 +385,11 @@ export class CanvasPropertiesWidget extends Disposable {
 	private updateExport(): void {
 		if (!this.exportSection) return;
 		const { button, format } = this.exportSection;
-		button.enabled = !this.workingCopy.isBusy && this.workingCopy.model.value.shapes.length > 0;
+		button.enabled = !this.editor.workingCopy.isBusy && this.editor.workingCopy.model.value.shapes.length > 0;
 		format.disabled = !button.enabled;
 	}
 
-	public get background(): string | undefined { return this.pageColorPreview ?? this.workingCopy.model.value.background; }
+	public get background(): string | undefined { return this.pageColorPreview ?? this.editor.workingCopy.model.value.background; }
 
 	public get preview(): CanvasShape | undefined { return this.vectorProperties?.preview ?? this.colorPreview; }
 
@@ -422,46 +400,91 @@ export class CanvasPropertiesWidget extends Disposable {
 	}
 
 	/** The inspector and contextual toolbar share the same preview, commit and undo behavior. */
-	public createFillControl(presentation: 'field' | 'swatch' = 'field'): HTMLElement {
+	public createFillPicker(presentation: 'field' | 'swatch' = 'field'): ColorPicker {
 		const picker = this._register(createCanvasColorPicker(this.instantiation, this.domNode.ownerDocument, {
 			swatchOnly: presentation === 'swatch',
 			color: localize('sessions.design.fill', 'Fill'),
 			value: localize('sessions.design.fillColor', 'Fill color'),
 			opacity: localize('sessions.design.fillOpacity', 'Fill opacity (%)'),
-			getDocumentColors: () => [...new Set(flattenCanvasShapes(this.workingCopy.model.value.shapes).filter(shape => (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image').flatMap(shape => canvasPaints(shape).flatMap(paint => paint.type === 'solid' ? [paint.color.toLowerCase()] : paint.stops.map(stop => stop.color.toLowerCase()))))].map(fill => Color.Format.CSS.parseHex(fill)!),
+			getDocumentColors: () => [...new Set(this.editor.workingCopy.model.shapeEntries.filter(({ shape }) => (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image').flatMap(({ shape }) => canvasPaints(shape).flatMap(paint => paint.type === 'solid' ? [paint.color.toLowerCase()] : paint.stops.map(stop => stop.color.toLowerCase()))))].map(fill => Color.Format.CSS.parseHex(fill)!),
 		}));
 		this.fillColors.push(picker);
 		this._register(picker.onDidChangeColor(color => {
-			const shape = this.selectedShape; if (!shape) { return; }
-			this.colorPreview = withCanvasPaintColor(shape, this.selection.paintId, this.selection.gradientStopId, Color.Format.CSS.formatHexA(color, true));
-			this.refresh();
+			const selected = this.selectedShape; if (!selected) { return; }
+			const shape = canvasFillTarget(this.editor.workingCopy.kind, selected);
+			this.colorPreview = withCanvasPaintColor(shape, this.editor.selection.paintId, this.editor.selection.gradientStopId, Color.Format.CSS.formatHexA(color, true));
+			this.editor.renderShapes();
 		}));
-		this._register(picker.onDidClose(() => { this.colorPreview = undefined; this.refresh(); }));
+		this._register(picker.onDidClose(() => { this.colorPreview = undefined; this.editor.renderShapes(); }));
 		this._register(picker.onDidCommitColor(color => this.commitColor(color, picker)));
-		return picker.domNode;
+		return picker;
+	}
+
+	public focusImageCrop(): void {
+		const field = this.cropInputs.get('x');
+		if (this.selectedShape?.kind !== 'image' || !field) return;
+		this.imageProperties.closest('details')?.setAttribute('open', '');
+		field.focus();
+		field.select();
+	}
+
+	private fillColor(target: CanvasShape, selected: CanvasShape): string {
+		if (target === selected) return this.paints.color;
+		const paint = canvasPaints(target)[0];
+		return paint?.type === 'solid' ? paint.color : paint?.stops[0]?.color ?? target.fill;
 	}
 
 	private get pageBackground(): string {
-		if (!this.currentPage) return this.workingCopy.model.value.background ?? '#ffffff';
+		if (!this.currentPage) return this.editor.workingCopy.model.value.background ?? '#ffffff';
 		const paint = this.currentPage.fills?.[0];
 		return paint?.type === 'solid' ? paint.color : paint?.stops[0]?.color ?? this.currentPage.fill;
 	}
 
 	private commitColor(color: Color, target: ColorPicker): void {
-		const shape = this.selectedShape;
+		const selected = this.selectedShape;
+		const shape = selected && canvasFillTarget(this.editor.workingCopy.kind, selected);
 		const isPage = target === this.pageColor;
-		if (isPage && this.workingCopy.isPageBased && (!this.currentPage || this.currentPage.locked)) return;
-		if (this.workingCopy.isBusy || (isPage ? this.selection.ids.size > 0 : !shape)) { return; }
+		if (isPage && this.editor.workingCopy.isPageBased && (!this.currentPage || this.currentPage.locked)) return;
+		if (this.editor.workingCopy.isBusy || (isPage ? this.editor.selection.ids.size > 0 : !shape || shape.locked || selected?.locked)) { return; }
 		const fill = Color.Format.CSS.formatHexA(color, true);
 		this.colorPreview = undefined;
 		this.pageColorPreview = undefined;
-		if (fill.toLowerCase() === (isPage ? this.pageBackground : this.paints.color).toLowerCase()) { this.refresh(); return; }
+		if (fill.toLowerCase() === (isPage ? this.pageBackground : this.fillColor(shape!, selected!)).toLowerCase()) { this.editor.renderShapes(); return; }
 		this.isCommittingColor = true;
 		try {
-			if (!isPage) this.commands.updateShape(withCanvasPaintColor(shape!, this.selection.paintId, this.selection.gradientStopId, fill));
-			else if (this.currentPage) this.commands.updateShape(withCanvasPaintColor(this.currentPage, undefined, undefined, fill));
-			else this.commands.setBackground(fill);
+			if (!isPage) this.editor.commands.updateShape(withCanvasPaintColor(shape!, this.editor.selection.paintId, this.editor.selection.gradientStopId, fill));
+			else if (this.currentPage) this.editor.commands.updateShape(withCanvasPaintColor(this.currentPage, undefined, undefined, fill));
+			else this.editor.commands.setBackground(fill);
 		} finally { this.isCommittingColor = false; }
+	}
+
+	private bindLinks(): void {
+		const { editor } = this;
+		const scope = editor.contextKeys;
+		if (!getCanvasDocumentOptions(this.editor.workingCopy.kind)?.objectLinks) return;
+		const title = localize({ bundle: 'ash.artifacts', key: 'sheetLink' }, 'Link');
+		const body = this.createSection(title);
+		const section = body.parentElement!;
+		if (this.editor.workingCopy.isPageBased) this.shapeSections.push(section);
+		section.hidden = true;
+		const row = h(body.ownerDocument, 'div', { className: 'ash-design-property-wide' });
+		body.append(row);
+		const controls = this._register(this.instantiation.createInstance(ArtifactLinkProperties, row, Menus.CanvasObjectLinkProperties, title, scope, editor));
+		let last: { href?: string; version: string; } | undefined;
+		const updateLinks = () => {
+			const text = scope.getValue(canvasTextSelection.key);
+			section.hidden = !this.domNode.classList.contains('visible') || (!text && !scope.getValue(canvasCanLink.key));
+			if (section.hidden) return;
+			const shape = editor.objectContext.current?.[0];
+			const href = text ? editor.getContribution(CanvasTextToolbar)?.linkHref : shape && canvasObjectLink(shape)?.href;
+			const version = editor.workingCopy.model.version;
+			if (last?.version === version && last.href === href) return;
+			last = { version, href };
+			controls.update(href ? canvasLinkTargets.getTargets(editor).label(href) : undefined);
+		};
+		// View changes fire after text and object contributions have updated their selection state.
+		this._register(editor.onDidChangeView(updateLinks));
+		this._register(editor.text.onDidChangeSelection(updateLinks));
 	}
 
 	private createSection(title: string): HTMLElement {
@@ -470,12 +493,13 @@ export class CanvasPropertiesWidget extends Disposable {
 		const summary = h(ownerDocument, 'summary', {}, title, h(ownerDocument, 'span', { className: 'ash-design-property-disclosure', attributes: { 'aria-hidden': 'true' } }));
 		const body = h(ownerDocument, 'div', { className: 'ash-design-property-fields', attributes: { role: 'group', 'aria-label': title } });
 		section.append(summary, body);
-		if (!this.workingCopy.isPageBased) this.shapeSections.push(section);
+		if (!this.editor.workingCopy.isPageBased) this.shapeSections.push(section);
 		return body;
 	}
 
 	private get selectedParent(): Extract<CanvasShape, { kind: 'frame'; }> | undefined {
-		const entry = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === this.selectedShape?.id);
+		const shape = this.selectedShape;
+		const entry = shape && this.editor.workingCopy.model.getShapeEntry(shape.id);
 		return entry?.parent?.kind === 'frame' ? entry.parent : undefined;
 	}
 
@@ -484,7 +508,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		if (frame?.kind !== 'frame') { return; }
 		// Hug owns this dimension; remove competing fill settings in the same edit.
 		const children = frame.children.map(child => child.sizing ? { ...child, sizing: { width: autoLayout.width === 'hug' ? 'fixed' as const : child.sizing.width, height: autoLayout.height === 'hug' ? 'fixed' as const : child.sizing.height } } : child);
-		this.commands.updateShape({ ...frame, autoLayout, children, ...(sizingAxis && frame.sizing ? { sizing: { ...frame.sizing, [sizingAxis]: 'fixed' } } : {}) });
+		this.editor.commands.updateShape({ ...frame, autoLayout, children, ...(sizingAxis && frame.sizing ? { sizing: { ...frame.sizing, [sizingAxis]: 'fixed' } } : {}) });
 	}
 
 	private get selectedLayout(): CanvasAutoLayout | undefined {
@@ -514,7 +538,7 @@ export class CanvasPropertiesWidget extends Disposable {
 			}
 			return { ...child, gridCell: cell };
 		});
-		this.commands.updateShape({ ...frame, children, autoLayout: { ...frame.autoLayout, grid } });
+		this.editor.commands.updateShape({ ...frame, children, autoLayout: { ...frame.autoLayout, grid } });
 	}
 
 	private createGridControls(): void {
@@ -538,7 +562,7 @@ export class CanvasPropertiesWidget extends Disposable {
 			if (frame?.kind !== 'frame' || !grid) { return; }
 			const cells = getCanvasGridCells(frame.children, grid);
 			const children = value === 'manual' ? frame.children.map((child, index) => ({ ...child, gridCell: { ...child.gridCell, column: cells[index].column + 1, row: cells[index].row + 1 } })) : frame.children;
-			this.commands.updateShape({ ...frame, children, autoLayout: { ...frame.autoLayout!, grid: { ...grid, positioning: value, ...(value === 'auto' ? { autoRows: true } : {}) } } });
+			this.editor.commands.updateShape({ ...frame, children, autoLayout: { ...frame.autoLayout!, grid: { ...grid, positioning: value, ...(value === 'auto' ? { autoRows: true } : {}) } } });
 		});
 		for (const [axis, label, trackLabel, sizingLabel, valueLabel] of [
 			['columns', localize('sessions.design.gridColumns', 'Columns'), localize('sessions.design.columnTrack', 'Column track'), localize('sessions.design.columnSizing', 'Column sizing'), localize('sessions.design.columnValue', 'Column pixels / fraction')],
@@ -557,7 +581,7 @@ export class CanvasPropertiesWidget extends Disposable {
 				const tracks = Array.from({ length: Math.max(grid[axis].length, selectedIndex + 1) }, (_, index) => index === selectedIndex ? track : grid[axis][index] ?? { sizing: 'fill', value: 1 } as const);
 				this.updateGrid({ ...grid, [axis]: tracks });
 			};
-			this._register(addDisposableListener(indexSelect, 'change', () => { selectedIndex = indexSelect.selectedIndex; this.refresh(); }));
+			this._register(addDisposableListener(indexSelect, 'change', () => { selectedIndex = indexSelect.selectedIndex; this.editor.renderShapes(); }));
 			this.layoutRefresh.push(() => {
 				const frame = this.selectedShape;
 				const grid = this.selectedLayout?.grid;
@@ -567,7 +591,7 @@ export class CanvasPropertiesWidget extends Disposable {
 				selectedIndex = Math.min(Math.max(0, selectedIndex), count - 1);
 				if (indexSelect.options.length !== count) { indexSelect.replaceChildren(...Array.from({ length: count }, (_, index) => h(ownerDocument, 'option', { properties: { value: String(index) } }, String(index + 1)))); }
 				indexSelect.selectedIndex = selectedIndex;
-				indexSelect.disabled = this.workingCopy.isBusy;
+				indexSelect.disabled = this.editor.workingCopy.isBusy;
 			});
 			this.addSelect(fields, sizingLabel, [['fixed', localize('sessions.design.fixed', 'Fixed')], ['hug', localize('sessions.design.hug', 'Hug contents')], ['fill', localize('sessions.design.fillContainer', 'Fill container')]], () => track().sizing, value => {
 				change(value === 'hug' ? { sizing: 'hug' } : { sizing: value, value: value === 'fill' ? 1 : 100 });
@@ -594,7 +618,7 @@ export class CanvasPropertiesWidget extends Disposable {
 					updated = { ...updated, sizing: { width: 'fixed', height: 'fixed', ...shape.sizing, [axis]: 'fill' } };
 					if (updated.kind === 'frame' && updated.autoLayout) { updated = { ...updated, autoLayout: { ...updated.autoLayout, [axis]: 'fixed' } }; }
 				}
-				this.commands.updateShape(updated);
+				this.editor.commands.updateShape(updated);
 			}, 1, false, true, 1000);
 			this.layoutRefresh.push(() => {
 				const grid = this.selectedParent?.autoLayout?.grid;
@@ -606,7 +630,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		for (const [axis, label] of [['horizontal', localize('sessions.design.cellHorizontalAlignment', 'Horizontal cell alignment')], ['vertical', localize('sessions.design.cellVerticalAlignment', 'Vertical cell alignment')]] as const) {
 			this.addSelect(this.gridCellProperties, label, alignments, () => this.selectedShape?.gridCell?.[axis] ?? 'start', value => {
 				const shape = this.selectedShape;
-				if (shape) { this.commands.updateShape({ ...shape, gridCell: { ...shape.gridCell, [axis]: value } }); }
+				if (shape) { this.editor.commands.updateShape({ ...shape, gridCell: { ...shape.gridCell, [axis]: value } }); }
 			});
 		}
 	}
@@ -626,7 +650,7 @@ export class CanvasPropertiesWidget extends Disposable {
 				const sizeLimits = { ...shape.sizeLimits };
 				if (value === undefined) { delete sizeLimits[field]; } else { sizeLimits[field] = value; }
 				const { sizeLimits: _limits, ...rest } = shape;
-				this.commands.updateShape({ ...rest, ...(Object.keys(sizeLimits).length ? { sizeLimits } : {}), ...(shape.kind === 'text' && field === 'maxHeight' && value !== undefined ? { maxLines: undefined } : {}) });
+				this.editor.commands.updateShape({ ...rest, ...(Object.keys(sizeLimits).length ? { sizeLimits } : {}), ...(shape.kind === 'text' && field === 'maxHeight' && value !== undefined ? { maxLines: undefined } : {}) });
 			}, field.startsWith('min') ? 0 : 0.001, true);
 		}
 	}
@@ -638,15 +662,15 @@ export class CanvasPropertiesWidget extends Disposable {
 		container.append(h(this.domNode.ownerDocument, 'label', {}, label, input));
 		this._register(addDisposableListener(input, 'input', () => { input.setCustomValidity(''); input.removeAttribute('aria-invalid'); }));
 		this._register(addDisposableListener(input, 'change', () => {
-			if (this.workingCopy.isBusy) { return; }
+			if (this.editor.workingCopy.isBusy) { return; }
 			input.setCustomValidity('');
 			const next = optional && input.value === '' ? undefined : input.valueAsNumber;
 			if (!input.checkValidity() || (next !== undefined && (!Number.isFinite(next) || (integer && !Number.isInteger(next))))) { input.setAttribute('aria-invalid', 'true'); input.reportValidity(); return; }
 			const error = change(next);
 			if (error) { input.setCustomValidity(error); input.setAttribute('aria-invalid', 'true'); input.reportValidity(); }
-			else { this.refresh(); }
+			else { this.editor.renderShapes(); }
 		}));
-		this.layoutRefresh.push(() => { const current = value(); input.value = current === undefined ? '' : String(current); input.disabled = this.workingCopy.isBusy; input.setCustomValidity(''); input.removeAttribute('aria-invalid'); });
+		this.layoutRefresh.push(() => { const current = value(); input.value = current === undefined ? '' : String(current); input.disabled = this.editor.workingCopy.isBusy; input.setCustomValidity(''); input.removeAttribute('aria-invalid'); });
 		return input;
 	}
 
@@ -655,24 +679,24 @@ export class CanvasPropertiesWidget extends Disposable {
 		container.append(h(this.domNode.ownerDocument, 'label', {}, label, select));
 		this._register(addDisposableListener(select, 'change', () => {
 			const option = options.find(([value]) => value === select.value);
-			if (option && !this.workingCopy.isBusy) { change(option[0]); }
+			if (option && !this.editor.workingCopy.isBusy) { change(option[0]); }
 		}));
-		this.layoutRefresh.push(() => { select.value = value(); select.disabled = this.workingCopy.isBusy; });
+		this.layoutRefresh.push(() => { select.value = value(); select.disabled = this.editor.workingCopy.isBusy; });
 		return select;
 	}
 
 	private get selectedShape(): CanvasShape | undefined {
-		return this.selection.ids.size === 1 ? flattenCanvasShapes(this.workingCopy.model.value.shapes).find(shape => this.selection.ids.has(shape.id)) : undefined;
+		return this.editor.selection.singleShape;
 	}
 
 	public getActions(): readonly IAction[] {
 		if (!this.vectorProperties) return [];
 		const shape = this.selectedShape;
-		if (shape?.kind !== 'path' || this.commands.components.isInstanceChild(shape.id)) { return this.vectorProperties.getActions().filter(action => action.enabled); }
+		if (shape?.kind !== 'path' || this.editor.commands.components.isInstanceChild(shape.id)) { return this.vectorProperties.getActions().filter(action => action.enabled); }
 		return [
 			...this.vectorProperties.getActions().filter(action => action.enabled),
-			{ id: 'sessions.design.addNode', label: localize('sessions.design.addNode', 'Add node'), tooltip: localize('sessions.design.addNode', 'Add node'), enabled: !this.workingCopy.isBusy, run: () => this.addPathNode() },
-			{ id: 'sessions.design.removeNode', label: localize('sessions.design.removeNode', 'Remove node'), tooltip: localize('sessions.design.removeNode', 'Remove node'), enabled: !this.workingCopy.isBusy && this.selection.nodeIndices.size > 0, run: () => this.removePathNode() },
+			{ id: 'sessions.design.addNode', label: localize('sessions.design.addNode', 'Add node'), tooltip: localize('sessions.design.addNode', 'Add node'), enabled: !this.editor.workingCopy.isBusy, run: () => this.addPathNode() },
+			{ id: 'sessions.design.removeNode', label: localize('sessions.design.removeNode', 'Remove node'), tooltip: localize('sessions.design.removeNode', 'Remove node'), enabled: !this.editor.workingCopy.isBusy && this.editor.selection.nodeIndices.size > 0, run: () => this.removePathNode() },
 		];
 	}
 
@@ -685,28 +709,26 @@ export class CanvasPropertiesWidget extends Disposable {
 
 	public update(shape: CanvasShape | undefined, isVisible: boolean, page?: CanvasShape): void {
 		this.currentPage = page;
-		this.componentProperties?.update();
-		this.resourceProperties?.update();
 		this.vectorProperties?.update(); this.paints.update(); this.effects.update();
-		if (!isVisible || this.workingCopy.isBusy) { this.cancel(); }
+		if (!isVisible || this.editor.workingCopy.isBusy) { this.cancel(); }
 		this.domNode.classList.toggle('visible', isVisible);
-		this.headingDomNode.hidden = this.workingCopy.isPageBased && !!shape;
-		this.page.hidden = this.selection.ids.size > 0 || this.workingCopy.isPageBased && !page;
-		this.pageColor.setColor(Color.Format.CSS.parseHex(this.pageBackground)!, page?.id ?? this.workingCopy.model.value.documentId);
-		this.pageColor.enabled = !this.workingCopy.isBusy && !this.page.hidden && !page?.locked;
+		this.headingDomNode.hidden = this.editor.workingCopy.isPageBased && !!shape;
+		this.page.hidden = this.editor.selection.ids.size > 0 || this.editor.workingCopy.isPageBased && !page;
+		this.pageColor.setColor(Color.Format.CSS.parseHex(this.pageBackground)!, page?.id ?? this.editor.workingCopy.model.value.documentId);
+		this.pageColor.enabled = !this.editor.workingCopy.isBusy && !this.page.hidden && !page?.locked;
 		if (!shape) { for (const picker of this.fillColors) { picker.enabled = false; } }
 		this.nameInput.closest('details')!.hidden = !shape;
 		this.nameInput.value = shape?.name ?? '';
-		this.nameInput.disabled = this.workingCopy.isBusy;
-		this.arrangementProperties.parentElement!.hidden = this.selection.ids.size === 0;
-		for (const { button, enabled } of this.arrangementButtons) { button.enabled = !this.workingCopy.isBusy && enabled(); }
+		this.nameInput.disabled = this.editor.workingCopy.isBusy;
+		this.arrangementProperties.parentElement!.hidden = this.editor.selection.ids.size === 0;
+		for (const { button, enabled } of this.arrangementButtons) { button.enabled = !this.editor.workingCopy.isBusy && enabled(); }
 		this.autoLayoutProperties.parentElement!.hidden = shape?.kind !== 'frame';
 		this.autoLayoutFields.hidden = shape?.kind !== 'frame' || !shape.autoLayout;
 		const parent = this.selectedParent;
-		const inherited = !!shape && this.commands.components.isInstanceChild(shape.id);
-		const paintParent = shape && getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === shape.id)?.parent;
+		const inherited = !!shape && this.editor.commands.components.isInstanceChild(shape.id);
+		const paintParent = shape && this.editor.workingCopy.model.getShapeEntry(shape.id)?.parent;
 		const booleanChild = paintParent?.kind === 'group' && !!paintParent.booleanOperation;
-		this.constraintsProperties.parentElement!.hidden = !shape || !parent || !!parent.autoLayout && shape.layoutPositioning !== 'absolute' || this.commands.components.isInstanceChild(shape.id);
+		this.constraintsProperties.parentElement!.hidden = !shape || !parent || !!parent.autoLayout && shape.layoutPositioning !== 'absolute' || this.editor.commands.components.isInstanceChild(shape.id);
 		this.sizingProperties.parentElement!.hidden = !shape || shape.kind === 'group' || !parent?.autoLayout || shape.layoutPositioning === 'absolute' || inherited;
 		this.gridProperties.parentElement!.hidden = this.selectedLayout?.direction !== 'grid';
 		this.gridCellProperties.parentElement!.hidden = parent?.autoLayout?.direction !== 'grid' || shape?.layoutPositioning === 'absolute' || inherited;
@@ -722,7 +744,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.imageProperties.parentElement!.hidden = shape?.kind !== 'image';
 		this.frameProperties.hidden = shape?.kind !== 'frame';
 		if (!shape) {
-			this.headingDomNode.textContent = this.selection.ids.size > 1 ? localize('sessions.design.selectionCount', '{0} objects selected.', this.selection.ids.size) : localize('sessions.design.page', 'Page');
+			this.headingDomNode.textContent = this.editor.selection.ids.size > 1 ? localize('sessions.design.selectionCount', '{0} objects selected.', this.editor.selection.ids.size) : localize('sessions.design.page', 'Page');
 			return;
 		}
 		const titles: Record<CanvasShape['kind'], string> = {
@@ -737,37 +759,38 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.headingDomNode.textContent = shape.name || titles[shape.kind];
 		for (const field of ['x', 'y', 'width', 'height', 'rotation'] as const) {
 			const input = this.geometryInputs.get(field)!;
-			input.value = this.workingCopy.isPageBased ? String(Number(shape[field].toFixed(3))) : String(shape[field]);
-			input.disabled = this.workingCopy.isBusy || ((field === 'x' || field === 'y') && !!parent?.autoLayout && shape.layoutPositioning !== 'absolute') || (inherited && (field === 'x' || field === 'y' || field === 'rotation' || shape.kind === 'text'));
+			input.value = this.editor.workingCopy.isPageBased ? String(Number(shape[field].toFixed(3))) : String(shape[field]);
+			input.disabled = this.editor.workingCopy.isBusy || ((field === 'x' || field === 'y') && !!parent?.autoLayout && shape.layoutPositioning !== 'absolute') || (inherited && (field === 'x' || field === 'y' || field === 'rotation' || shape.kind === 'text'));
 		}
-		const color = Color.Format.CSS.parseHex(this.paints.color)!;
+		const target = canvasFillTarget(this.editor.workingCopy.kind, shape);
+		const color = Color.Format.CSS.parseHex(this.fillColor(target, shape))!;
 		for (const picker of this.fillColors) {
-			picker.setColor(color, `${shape.id}:${this.paints.paint?.id}:${this.selection.gradientStopId}`);
-			picker.enabled = !booleanChild && !this.workingCopy.isBusy && (shape.kind !== 'group' || !!shape.booleanOperation) && shape.kind !== 'image';
+			picker.setColor(color, `${shape.id}:${this.paints.paint?.id}:${this.editor.selection.gradientStopId}`);
+			picker.enabled = !booleanChild && !this.editor.workingCopy.isBusy && !target.locked && !shape.locked && (target.kind !== 'group' || !!target.booleanOperation) && target.kind !== 'image';
 		}
-		if (shape.kind === 'frame') { this.clipInput.checked = shape.clip; this.clipInput.disabled = this.workingCopy.isBusy || !!shape.instance || inherited; }
+		if (shape.kind === 'frame') { this.clipInput.checked = shape.clip; this.clipInput.disabled = this.editor.workingCopy.isBusy || !!shape.instance || inherited; }
 		if (shape.kind === 'image') {
 			for (const [field, input] of this.cropInputs) {
 				input.value = `${shape.crop[field] * 100}`;
-				input.disabled = this.workingCopy.isBusy;
+				input.disabled = this.editor.workingCopy.isBusy;
 				input.setCustomValidity('');
 			}
 		}
 		this.typography.update(shape.kind === 'text' ? shape : undefined);
 		if (shape.kind === 'path') {
 			this.strokeWidthInput.value = `${shape.strokeWidth}`;
-			this.strokeWidthInput.disabled = this.workingCopy.isBusy;
+			this.strokeWidthInput.disabled = this.editor.workingCopy.isBusy;
 			if (!this.vectorProperties) return;
-			const contour = canvasPathEditingContours(shape)[this.selection.contourIndex];
-			if (this.selection.nodeIndex >= contour.nodes.length) { this.selection.nodeIndex = contour.nodes.length - 1; }
+			const contour = canvasPathEditingContours(shape)[this.editor.selection.contourIndex];
+			if (this.editor.selection.nodeIndex >= contour.nodes.length) { this.editor.selection.nodeIndex = contour.nodes.length - 1; }
 			if (this.nodeInput.options.length !== contour.nodes.length) {
 				this.nodeInput.replaceChildren(...contour.nodes.map((_, index) => h(this.domNode.ownerDocument, 'option', { properties: { value: `${index}` } }, `${index + 1}`)));
 			}
-			this.nodeInput.value = `${this.selection.nodeIndex}`;
+			this.nodeInput.value = `${this.editor.selection.nodeIndex}`;
 			this.closedInput.checked = contour.closed;
-			this.nodeInput.disabled = this.closedInput.disabled = this.workingCopy.isBusy || inherited;
+			this.nodeInput.disabled = this.closedInput.disabled = this.editor.workingCopy.isBusy || inherited;
 			this.closedInput.disabled ||= !!shape.network;
-			const node = contour.nodes[this.selection.nodeIndex];
+			const node = contour.nodes[this.editor.selection.nodeIndex];
 			for (const [field, input] of this.pathInputs) {
 				const axis = field.endsWith('X') || field === 'x' ? 'x' : 'y';
 				let point: CanvasPoint = node;
@@ -776,25 +799,25 @@ export class CanvasPropertiesWidget extends Disposable {
 				const dimension = axis === 'x' ? shape.width : shape.height;
 				input.value = `${point[axis] * dimension}`;
 				input.removeAttribute('max');
-				input.disabled = this.workingCopy.isBusy || inherited || !!shape.network && field !== 'x' && field !== 'y';
+				input.disabled = this.editor.workingCopy.isBusy || inherited || !!shape.network && field !== 'x' && field !== 'y';
 			}
 		}
 	}
 
 	private addPathNode(): void {
 		const shape = this.selectedShape;
-		if (shape?.kind !== 'path' || this.workingCopy.isBusy) { return; }
-		if (shape.network) { const edge = shape.network.edges.findIndex(edge => edge.start === this.selection.nodeIndex || edge.end === this.selection.nodeIndex); if (edge >= 0) { this.selection.nodeIndex = shape.network.vertices.length; this.commands.vector.insertNode(shape, edge, 0); } return; }
-		const contour = canvasPathEditingContours(shape)[this.selection.contourIndex];
-		const index = Math.min(this.selection.nodeIndex, contour.nodes.length - (contour.closed ? 1 : 2));
-		this.selection.nodeIndex = index + 1;
-		this.commands.vector.insertNode(shape, this.selection.contourIndex, index);
+		if (shape?.kind !== 'path' || this.editor.workingCopy.isBusy) { return; }
+		if (shape.network) { const edge = shape.network.edges.findIndex(edge => edge.start === this.editor.selection.nodeIndex || edge.end === this.editor.selection.nodeIndex); if (edge >= 0) { this.editor.selection.nodeIndex = shape.network.vertices.length; this.editor.commands.vector.insertNode(shape, edge, 0); } return; }
+		const contour = canvasPathEditingContours(shape)[this.editor.selection.contourIndex];
+		const index = Math.min(this.editor.selection.nodeIndex, contour.nodes.length - (contour.closed ? 1 : 2));
+		this.editor.selection.nodeIndex = index + 1;
+		this.editor.commands.vector.insertNode(shape, this.editor.selection.contourIndex, index);
 	}
 
 	private removePathNode(): void {
 		const shape = this.selectedShape;
-		if (shape?.kind !== 'path' || !this.selection.nodeIndices.size || this.workingCopy.isBusy) { return; }
-		this.commands.vector.removeNodes(shape, this.selection.contourIndex, this.selection.nodeIndices);
+		if (shape?.kind !== 'path' || !this.editor.selection.nodeIndices.size || this.editor.workingCopy.isBusy) { return; }
+		this.editor.commands.vector.removeNodes(shape, this.editor.selection.contourIndex, this.editor.selection.nodeIndices);
 	}
 
 	protected override disposeCore(): void {

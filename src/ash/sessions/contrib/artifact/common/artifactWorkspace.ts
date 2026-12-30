@@ -1,5 +1,4 @@
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-export { getArtifactWorkspaceTitle } from '../../../../workbench/contrib/sessions/common/artifact/artifactWorkspaceTitle.js';
 import { libraryActivityContext } from '../../library/common/library.js';
 import type { IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 
@@ -22,15 +21,6 @@ export const artifactDetailEntry = {
 	focus: 'editor',
 } as const satisfies Partial<IAgentWindowEntry>;
 
-export enum ArtifactWorkspaceId {
-	Design = 'design',
-	Whiteboard = 'whiteboard',
-	Slides = 'slides',
-	Brand = 'brand',
-}
-
-export type ArtifactPropertiesKind = ChatCreationKind | ArtifactWorkspaceId;
-
-export function artifactPropertiesContainerId(kind: ArtifactPropertiesKind): string {
+export function artifactPropertiesContainerId(kind: ChatCreationKind): string {
 	return `workbench.sessions.auxiliaryBar.${kind}Properties`;
 }

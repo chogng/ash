@@ -222,6 +222,9 @@ function artifactToolActivity(tool: IChatToolInvocation, boundArtifactKind: Chat
 	if (!isAshArtifactTool(tool)) return undefined;
 	const active = tool.streaming || tool.executionStarted || tool.output.length > 0;
 	switch (tool.call.name) {
+		case 'draft_design_system':
+			return active ? 'design' : undefined;
+		case 'list_design_systems':
 		case 'search_artifact_assets':
 		case 'read_bound_artifact':
 		case 'read_bound_data':

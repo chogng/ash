@@ -1,5 +1,5 @@
 import { getKeybindingLabel, getKeybindingLabelParts, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
-import { Keybinding, logicalKey, physicalKey, type KeybindingChord, type KeybindingModifiers, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
+import { Keybinding, logicalKey, type KeybindingChord, type KeybindingModifiers, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Event } from '../../../../base/common/event.js';
 import { EditorExtensionsRegistry } from '../../../../editor/browser/editorExtensions.js';
 import { localize } from '../../../../nls.js';
@@ -17,7 +17,6 @@ import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../workbench/contrib/file
 import { ScreenshotCommandId } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { NewSessionPickersAvailableContext } from '../../../../workbench/contrib/sessions/browser/chat/newChatPickerKeybinding.js';
 import { findKeybindingRemoval, getKeybindingCommandLabelProvider } from '../../../../workbench/services/preferences/browser/keybindingsEditorModel.js';
-import { canvasShortcutKeys, canvasVectorShortcutKeys } from '../../canvasEditor/browser/canvasShortcutKeys.js';
 
 interface ShortcutRule {
 	readonly id: string;
@@ -119,7 +118,9 @@ function shortcutGroup(command: string, rule: ResolvedKeybindingItem): ShortcutG
 	if (command.startsWith('workbench.action.browser.')) return 'browser';
 	if (command.startsWith('workbench.action.debug.') || command.startsWith('editor.debug.')) return 'debug';
 	if (command === GOTO_NEXT_CHANGE || command === GOTO_PREVIOUS_CHANGE) return 'diff';
-	if (keys?.has('sessionsDesignLayersFocused')) return 'designLayers';
+	if (command.startsWith('sessions.design.vector')) return 'artifactCanvasVector';
+	if (command === 'sessions.design.delete' || command === 'sessions.design.addToSelection' ||
+		command === 'sessions.canvas.object.group' || command === 'sessions.canvas.object.ungroup' || keys?.has('sessionsDesignLayersFocused')) return 'designLayers';
 	if (keys?.has('sessionsDesignTextEditing')) return 'artifactCanvasText';
 	if (keys?.has('sessionsDesignCanvasActive')) return 'designCanvas';
 	if (keys?.has(NewSessionPickersAvailableContext.key)) return 'newCode';
@@ -240,44 +241,18 @@ function keys(names: readonly string[], modifiers?: KeybindingModifiers): Keybin
 	return names.map(name => logicalKey(name, modifiers));
 }
 
-function vectorKey(key: string, modifiers: KeybindingModifiers): KeybindingChord {
-	return physicalKey(`Key${key.toUpperCase()}`, modifiers);
-}
-
 /** Feature operations handled by their widgets, outside the command keybinding registry. */
 function widgetShortcuts(): readonly (readonly [ShortcutGroupId, string, string, readonly KeybindingChord[]])[] {
 	return [
 		['conversations', 'cancelDictation', localize('sessions.shortcuts.cancelDictation', 'Cancel active chat dictation'), keys(['Escape'])],
 		['navigation', 'moveToolPane', localize('sessions.shortcuts.moveToolPane', 'Move a focused Code tool pane'), keys(arrows, altShift)],
-		['designCanvas', 'addFrame', localize('sessions.shortcuts.addFrame', 'Add a frame'), keys([canvasShortcutKeys.addFrame])],
-		['designCanvas', 'importImage', localize('sessions.shortcuts.importImage', 'Import an image'), keys([canvasShortcutKeys.importImage])],
-		['designCanvas', 'selectTool', localize('sessions.shortcuts.selectTool', 'Switch to the selection tool'), keys([canvasShortcutKeys.selectTool])],
-		['designCanvas', 'handTool', localize('sessions.shortcuts.handTool', 'Switch to the hand tool'), keys([canvasShortcutKeys.handTool])],
-		['designCanvas', 'addRectangle', localize('sessions.shortcuts.addRectangle', 'Add a rectangle'), keys([canvasShortcutKeys.addRectangle])],
-		['designCanvas', 'addEllipse', localize('sessions.shortcuts.addEllipse', 'Add an ellipse'), keys([canvasShortcutKeys.addEllipse])],
-		['designCanvas', 'textTool', localize('sessions.shortcuts.textTool', 'Switch to the text tool'), keys([canvasShortcutKeys.textTool])],
-		['designCanvas', 'penTool', localize('sessions.shortcuts.penTool', 'Switch to the pen tool'), keys([canvasShortcutKeys.penTool])],
-		['designCanvas', 'zoomIn', localize('sessions.shortcuts.zoomIn', 'Zoom in'), keys([canvasShortcutKeys.zoomIn, canvasShortcutKeys.zoomInAlternate])],
-		['designCanvas', 'zoomOut', localize('sessions.shortcuts.zoomOut', 'Zoom out'), keys([canvasShortcutKeys.zoomOut, canvasShortcutKeys.zoomOutAlternate])],
-		['designCanvas', 'resetZoom', localize('sessions.shortcuts.resetZoom', 'Reset the canvas view'), keys([canvasShortcutKeys.resetZoom])],
 		['designCanvas', 'pan', localize('sessions.shortcuts.pan', 'Pan the canvas with no selection'), keys(arrows)],
-		['designLayers', 'group', localize('sessions.design.group', 'Group'), keys([canvasShortcutKeys.group])],
-		['designLayers', 'ungroup', localize('sessions.design.ungroup', 'Ungroup'), keys([canvasShortcutKeys.ungroup])],
-		['designLayers', 'addToSelection', localize('sessions.shortcuts.addToSelection', 'Add the next layer to the selection'), keys([canvasShortcutKeys.addToSelection])],
 		['designLayers', 'nextLayer', localize('sessions.shortcuts.nextLayer', 'Select the next layer on the canvas'), keys(['Tab'])],
 		['designLayers', 'previousLayer', localize('sessions.shortcuts.previousLayer', 'Select the previous layer on the canvas'), keys(['Tab'], shift)],
-		['designLayers', 'deleteLayers', localize('sessions.shortcuts.deleteLayers', 'Delete selected layers'), keys(['Delete', 'Backspace'])],
 		['designLayers', 'nudge', localize('sessions.shortcuts.nudge', 'Move selected layers by one pixel'), keys(arrows)],
 		['designLayers', 'nudgeFar', localize('sessions.shortcuts.nudgeFar', 'Move selected layers by ten pixels'), keys(arrows, shift)],
 		['designLayers', 'clearSelection', localize('sessions.shortcuts.clearSelection', 'Clear the canvas selection'), keys(['Escape'])],
-		['artifactCanvasVector', 'vectorFlatten', localize('sessions.design.vectorFlatten', 'Flatten selection'), [vectorKey(canvasVectorShortcutKeys.flatten, altShift), vectorKey(canvasVectorShortcutKeys.transform, primary)]],
-		['artifactCanvasVector', 'vectorOutline', localize('sessions.design.vectorOutline', 'Outline stroke'), [vectorKey(canvasVectorShortcutKeys.outline, { ...primary, altKey: true }), vectorKey(canvasVectorShortcutKeys.transform, { ...primary, shiftKey: true })]],
-		['artifactCanvasVector', 'vectorUnion', localize('sessions.design.vectorUnion', 'Union selection'), [vectorKey(canvasVectorShortcutKeys.union, altShift)]],
-		['artifactCanvasVector', 'vectorSubtract', localize('sessions.design.vectorSubtract', 'Subtract selection'), [vectorKey(canvasVectorShortcutKeys.subtract, altShift)]],
-		['artifactCanvasVector', 'vectorIntersect', localize('sessions.design.vectorIntersect', 'Intersect selection'), [vectorKey(canvasVectorShortcutKeys.intersect, altShift)]],
-		['artifactCanvasVector', 'vectorExclude', localize('sessions.design.vectorExclude', 'Exclude selection'), [vectorKey(canvasVectorShortcutKeys.exclude, altShift)]],
 		['artifactCanvasVector', 'editVector', localize('sessions.shortcuts.editVector', 'Toggle editing for the selected path'), keys(['Enter'])],
-		['artifactCanvasVector', 'paintRegions', localize('sessions.shortcuts.paintRegions', 'Toggle painting vector regions'), [physicalKey(canvasVectorShortcutKeys.paintRegions, shift)]],
 		['artifactCanvasVector', 'finishBranch', localize('sessions.shortcuts.finishBranch', 'Finish drawing a pen branch'), keys(['Enter', 'Escape'])],
 		['artifactCanvasVector', 'deletePoints', localize('sessions.shortcuts.deletePoints', 'Delete selected vector nodes, width points, or gradient stops'), keys(['Delete', 'Backspace'])],
 		['artifactCanvasVector', 'vectorHeal', localize('sessions.design.vectorHeal', 'Delete and heal'), keys(['Delete', 'Backspace'], shift)],

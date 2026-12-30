@@ -1301,6 +1301,80 @@ test('Slides binds an existing standalone deck on first send and rolls back a re
 	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', artifact: { type: 'bound', kind: 'slides', bindingId: binding()!.bindingId, origin: 'chat' }, disabled: [] });
 });
 
+test('Design system authoring pins the bundled skill and respects disabled or explicitly selected skills', async () => {
+	const id = { name: 'ash-design-systems', source: 'builtin:skill-source:ash-release' };
+	const digest = 'c'.repeat(64);
+	for (const state of ['enabled', 'disabled', 'explicit'] as const) {
+		const f = creationDraftFixture('design'); using resources = f.resources;
+		const custom = { id: { name: id.name, source: 'user' }, version: { type: 'pinnedDigest' as const, digest: 'b'.repeat(64) } };
+		const guide = { name: id.name, description: 'Design systems', enabled: true, compatible: true };
+		f.prompts.findAgentSkills = async () => [
+			{ ...guide, id: custom.id, sourceKind: 'user', uri: URI.parse('private://skill/user'), contentDigest: custom.version.digest },
+			{ ...guide, id, enabled: state !== 'disabled', sourceKind: 'builtIn', uri: URI.parse('private://skill/builtin'), metadata: { 'composer-visibility': 'hidden' }, contentDigest: digest },
+		];
+		await f.model.initialize();
+		await f.model.send('Extract the project theme', state === 'explicit' ? [custom] : undefined);
+		const actual = f.starts[0].input.filter(item => item.type === 'skill');
+		assert.deepEqual(actual, state === 'disabled' ? [] : [{ type: 'skill', skill: state === 'explicit' ? custom : { id, version: { type: 'pinnedDigest', digest } } }]);
+	}
+});
+
+for (const kind of ['design', 'slides'] as const) {
+	test('Design system selection sends only the captured grant for ' + kind + ' and preserves the explicit choice', async () => {
+		const { IDesignSystemContextService, DesignSystemContextService } = await import('../../contrib/canvasEditor/browser/designSystemContext.js');
+		const { compileDesignSystem } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
+		const f = creationDraftFixture(kind); using resources = f.resources;
+		f.model.dispose();
+		using services = new InstantiationService();
+		const system = await compileDesignSystem({ name: 'Private identity', tokens: { version: 1, color: { tokens: [{ name: 'signal', value: '#005500' }] } } });
+		const entry = { systems: [system], defaultId: system.library.id };
+		using context = new DesignSystemContextService({
+			catalog: observableValue('systems', entry), load: async () => entry,
+		}, f.storage);
+		services.registerInstance(IDesignSystemContextService, context);
+		const target = { kind, draftId: f.draft.untitledSessionId };
+		context.select(target, [system.library.id]);
+		using model = new AshChatModel({ kind: 'untitled', session: f.draft }, 'compact',
+			f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
+		await model.initialize();
+		const sending = model.send('Prepare a proposal');
+		context.select(target, []);
+		await sending;
+		const selection = f.starts[0].input[0];
+		assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === 'create' && selection.artifact.designSystemGrant);
+		const active = { sessionId: f.session.sessionId, threadId: 'A', kind };
+		assert.deepEqual(context.choice(active), [system.library.id]);
+		assert.doesNotMatch(JSON.stringify(f.starts[0].input), /Private identity|005500|signal|ash-design-system/u);
+		assert.deepEqual(context.resolve({ ...active, turnId: 'first', artifact: selection.artifact }), [system.library]);
+		context.select(active, []);
+		assert.equal(await context.capture(active)(active.sessionId, active.threadId), undefined);
+		context.select(active, undefined);
+		assert.ok(await context.capture(active)(active.sessionId, active.threadId));
+	});
+
+	test('Design system chat uses the existing ' + kind + ' working copy on first send', async () => {
+		const { ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js');
+		const f = creationDraftFixture(kind); using resources = f.resources;
+		f.model.dispose();
+		using services = new InstantiationService();
+		const id = '79130868-0c5b-4932-bb56-08c70ed99437';
+		const resource = URI.parse('ash-artifacts:/' + kind + '/' + id);
+		const canvas = { id, resource, kind, name: 'Selected', hasContent: true };
+		const artifacts = observableValue('canvases', new Map<string, typeof canvas>());
+		services.registerInstance(ICanvasWorkingCopyService, {
+			artifacts, resolveArtifact: async () => { artifacts.set(new Map([[id, canvas]])); return canvas; },
+		} as unknown as import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js').ICanvasWorkingCopyService);
+		const draft = { ...f.draft, creationDocumentId: id };
+		using model = new AshChatModel({ kind: 'untitled', session: draft }, 'session',
+			f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
+		await model.initialize();
+		await model.send('Use the enabled systems');
+		const binding = getActiveArtifactBinding(f.storage, f.session.sessionId, 'A');
+		assert.equal(binding?.resource.toString(), resource.toString());
+		assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', artifact: { type: 'bound', kind, bindingId: binding!.bindingId, origin: 'chat' }, disabled: [] });
+	});
+}
+
 test('Motion waits for the restored film before choosing a first-turn tool', async () => {
 	const f = creationDraftFixture('motion'); using resources = f.resources;
 	await f.model.initialize();

@@ -8,7 +8,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 
 interface PlaybackActions {
 	togglePlay(): void;

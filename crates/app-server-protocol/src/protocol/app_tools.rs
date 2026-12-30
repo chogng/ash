@@ -23,6 +23,8 @@ pub use artifact_edits::ArtifactDataEdit;
 pub use artifact_edits::ArtifactDataFilter;
 pub use artifact_edits::ArtifactDataQuery;
 pub use artifact_edits::ArtifactDataWidget;
+pub use artifact_edits::ArtifactDesignMeasurement;
+pub use artifact_edits::ArtifactDesignProperty;
 pub use artifact_edits::ArtifactDocumentEdit;
 pub use artifact_edits::ArtifactSheetEdit;
 pub use artifact_edits::ArtifactSlideEasing;
@@ -190,6 +192,15 @@ pub enum AppHostOperation {
     SearchArtifactAssets {
         query: String,
         offset: u32,
+    },
+    ListDesignSystems {
+        offset: u32,
+    },
+    DraftDesignSystem {
+        name: String,
+        tokens_json: String,
+        guidance: String,
+        sources: Vec<String>,
     },
     ReadBoundData {
         offset: u32,

@@ -513,6 +513,20 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             AppToolOperation::SearchArtifactAssets { query, offset } => {
                 AppHostOperation::SearchArtifactAssets { query, offset }
             }
+            AppToolOperation::ListDesignSystems { offset } => {
+                AppHostOperation::ListDesignSystems { offset }
+            }
+            AppToolOperation::DraftDesignSystem {
+                name,
+                tokens_json,
+                guidance,
+                sources,
+            } => AppHostOperation::DraftDesignSystem {
+                name,
+                tokens_json,
+                guidance,
+                sources,
+            },
             AppToolOperation::ReadBoundData { offset } => {
                 AppHostOperation::ReadBoundData { offset }
             }
@@ -709,6 +723,18 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         {
             return Err(CoreError::Policy(
                 "Artifact creation does not match the submitted intent".into(),
+            ));
+        }
+        let system_tool = match &host_operation {
+            AppHostOperation::ListDesignSystems { .. } => Some("list_design_systems"),
+            AppHostOperation::DraftDesignSystem { .. } => Some("draft_design_system"),
+            _ => None,
+        };
+        if let Some(tool) = system_tool
+            && !artifact.is_some_and(|intent| app_tools::artifact_tools(intent).contains(&tool))
+        {
+            return Err(CoreError::Policy(
+                "Design system tool is outside the submitted artifact scope".into(),
             ));
         }
         self.execute_app_host(host_operation, context, artifact, cancellation)

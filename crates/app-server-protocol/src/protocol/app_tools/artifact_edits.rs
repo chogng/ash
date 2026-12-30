@@ -42,6 +42,26 @@ pub enum ArtifactCanvasEdit {
         id: String,
         fields: ArtifactCanvasFields,
     },
+    /// Bind an existing or newly added layer by system ID and exact token names from list_design_systems.
+    BindDesign {
+        id: String,
+        system: String,
+        /// A color variable name. Null preserves the fill.
+        #[ts(optional = nullable)]
+        color: Option<String>,
+        /// A text style name for a text layer. Null preserves typography.
+        #[ts(optional = nullable)]
+        style: Option<String>,
+        /// Theme name for this layer and its descendants. Null preserves inheritance.
+        #[ts(optional = nullable)]
+        mode: Option<String>,
+        /// Name of a shadow style from the same system. Null preserves effects.
+        #[ts(optional = nullable)]
+        effect: Option<String>,
+        /// One numeric property and its measurement token. Repeat this edit for other properties.
+        #[ts(optional = nullable)]
+        measurement: Option<ArtifactDesignMeasurement>,
+    },
     /// Remove an existing object and its descendants.
     Remove { id: String },
     /// Set primary motion on an object. Supply duration, repeat and keyframes for new motion. Use slideExit for a later exit.
@@ -87,6 +107,34 @@ pub enum ArtifactCanvasEdit {
         #[ts(optional = nullable)]
         caption: Option<String>,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactDesignMeasurement {
+    pub property: ArtifactDesignProperty,
+    pub token: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactDesignProperty {
+    Width,
+    Height,
+    MinWidth,
+    MinHeight,
+    MaxWidth,
+    MaxHeight,
+    FontSize,
+    LineHeight,
+    LetterSpacing,
+    StrokeWidth,
+    Gap,
+    CrossGap,
+    PaddingTop,
+    PaddingRight,
+    PaddingBottom,
+    PaddingLeft,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

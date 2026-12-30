@@ -8,6 +8,13 @@ import { localize } from '../../../../nls.js';
 import { renderCanvasShape } from './rendering/canvasSvgRenderer.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { ArtifactLinkTargetRegistry } from '../../artifact/common/artifactLinkTargets.js';
+import type { CanvasKind } from '../common/canvasKinds.js';
+import type { InteractionFrame } from '../common/model/canvasInteractions.js';
+import { canvasLinkFrames, frameHref, resolveCanvasPage } from '../common/model/canvasPageLinks.js';
+import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
 /** Frame selection and read-only presentation belong to one editor instance. */
 export class CanvasFrameNavigator extends Disposable {
@@ -71,6 +78,8 @@ export class CanvasFrameNavigator extends Disposable {
 		this.update();
 	}
 	public get frames(): readonly CanvasShape[] { return this.document.model.value.shapes.filter(shape => shape.kind === 'frame'); }
+	public get presentationFrames() { return canvasLinkFrames(this.document.model.value.shapes); }
+	private get navigableFrames(): readonly CanvasShape[] { return this.presenting ? this.presentationFrames : this.frames; }
 	public get selectedFrame() {
 		const frame = this.document.model.value.shapes.find(shape => shape.id === this.frameId);
 		return frame?.kind === 'frame' ? frame : undefined;
@@ -78,14 +87,18 @@ export class CanvasFrameNavigator extends Disposable {
 	public get selectedId(): string | undefined { return this.frameId; }
 	public get isPresenting(): boolean { return this.presenting; }
 	public focus(): void { this.previewDomNode.focus(); }
-	public select(id: string): void { this.setSelectedId(id); this.update(); }
+	public select(id: string): void {
+		if (!this.navigableFrames.some(frame => frame.id === id)) return;
+		this.setSelectedId(id);
+		this.renderPreview();
+	}
 	public showPreview(visible: boolean): void {
 		this.presenting = visible;
 		this.steps = undefined;
 		this.editorDomNode.inert = visible;
 		this.previewDomNode.hidden = !visible;
 		this.presentationChange.fire(visible);
-		if (visible) { this.renderPreview(); this.previewDomNode.focus(); }
+		if (visible) { this.update(); this.previewDomNode.focus(); }
 		else { this.editorDomNode.focus(); }
 	}
 	public setVisible(visible: boolean): void { this.previewDomNode.hidden = !visible || !this.presenting; }
@@ -100,7 +113,7 @@ export class CanvasFrameNavigator extends Disposable {
 		render(this.steps.current, !backwards);
 		this.updateNavigation();
 	}
-	private updateNavigation(frames = this.frames, index = frames.findIndex(frame => frame.id === this.frameId)): void {
+	private updateNavigation(frames = this.navigableFrames, index = frames.findIndex(frame => frame.id === this.frameId)): void {
 		this.previous.enabled = index > 0 || !!this.steps?.current;
 		this.next.enabled = index >= 0 && (index < frames.length - 1 || !!this.steps && this.steps.current < this.steps.count);
 	}
@@ -114,18 +127,18 @@ export class CanvasFrameNavigator extends Disposable {
 				return;
 			}
 		}
-		const frames = this.frames;
+		const frames = this.navigableFrames;
 		const index = frames.findIndex(frame => frame.id === this.frameId);
 		const frame = frames[index + offset];
 		if (frame) { this.setSelectedId(frame.id); this.renderPreview(offset < 0); }
 	}
 	private update(): void {
-		const frames = this.frames;
+		const frames = this.navigableFrames;
 		if (!frames.some(frame => frame.id === this.frameId)) { this.setSelectedId(frames[0]?.id); }
 		this.renderPreview();
 	}
 	private renderPreview(backwards = false): void {
-		const frames = this.frames;
+		const frames = this.navigableFrames;
 		const index = frames.findIndex(frame => frame.id === this.frameId);
 		this.steps = undefined;
 		this.updateNavigation(frames, index);
@@ -137,4 +150,29 @@ export class CanvasFrameNavigator extends Disposable {
 		this.sceneDomNode.replaceChildren(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, this.document.getEmbeddedImageSources()));
 		this.previewRender.fire({ frame, scene: this.sceneDomNode, backwards });
 	}
+}
+
+export const canvasLinkTargets = new ArtifactLinkTargetRegistry<CanvasEditorWidget>();
+
+export function openCanvasPage(editor: CanvasEditorWidget, href: string): void {
+	const frames = canvasLinkFrames(editor.workingCopy.model.value.shapes);
+	const page = resolveCanvasPage(frames, editor.currentPage?.id, href);
+	if (!page) return status(localize('sessions.artifacts.links.missing', 'Destination unavailable'));
+	editor.text.finish();
+	if (editor.workingCopy.isPageBased) editor.revealPage(page.id);
+	else editor.revealShape(page.id);
+	editor.focus();
+}
+
+/** Page-based editors reveal a page. Free canvases select and fit the destination artboard. */
+export function registerCanvasFrameLinks(
+	kind: CanvasKind, label: string, describe: (frame: InteractionFrame, index: number) => { label: string; description?: string; },
+): void {
+	canvasLinkTargets.register({
+		id: kind + '.frames', label, order: 20, when: editor => editor.workingCopy.kind === kind,
+		provide: editor => canvasLinkFrames(editor.workingCopy.model.value.shapes).map((frame, index) => {
+			const href = frameHref(frame.id);
+			return { ...describe(frame, index), href, icon: Lxicon.frame, open: () => openCanvasPage(editor, href) };
+		}),
+	});
 }

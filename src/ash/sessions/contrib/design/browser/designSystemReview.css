@@ -1,0 +1,72 @@
+.ash-design-system-review,
+.ash-design-system-form,
+.ash-design-system-form > label {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.ash-design-system-samples {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+	gap: var(--ash-spacing-size120);
+
+	&:empty {
+		display: none;
+	}
+
+	> figure {
+		display: grid;
+		gap: var(--ash-spacing-size60);
+		min-width: 0;
+		margin: 0;
+
+		> svg {
+			display: block;
+			width: 100%;
+			height: auto;
+			border: var(--ash-strokeThickness) solid
+				var(--ash-contrastBorder, var(--ash-widget-border));
+			border-radius: var(--ash-cornerRadius-medium);
+		}
+	}
+}
+
+.ash-design-system-summary,
+.ash-design-system-review figcaption,
+.ash-design-system-review dd {
+	color: var(--ash-description-foreground);
+}
+
+.ash-design-system-review dl {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	gap: var(--ash-spacing-size80);
+
+	> dd {
+		margin: 0;
+	}
+}
+
+.ash-design-system-notes {
+	white-space: pre-wrap;
+}
+
+.ash-design-system-review pre {
+	white-space: pre-wrap;
+	user-select: text;
+}
+
+.ash-design-system-review details > .ash-input-box {
+	margin-block-start: var(--ash-spacing-size60);
+}
+
+.ash-design-system-error {
+	color: var(--ash-error-foreground);
+
+	&:empty {
+		display: none;
+	}
+}

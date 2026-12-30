@@ -1,7 +1,9 @@
+import { structuralEquals } from '../../../../../base/common/equals.js';
+import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { SegmentedControl } from '../../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Color } from '../../../../../base/common/color.js';
-import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { paragraphAlignments } from '../../../artifact/browser/artifactTextActions.js';
 import { createCanvasColorPicker } from '../widget/canvasColorPicker.js';
@@ -13,11 +15,9 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
-import type { DocumentCommands } from '../../common/commands/documentCommands.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
-import type { ICanvasTextContribution } from '../canvasEditorBrowser.js';
 import { getCanvasResourceCatalog } from '../../common/model/canvasResources.js';
-import { canvasSelectionStyles, parseCanvasTextStyle, styleCanvasTextLayer, type CanvasTextProperties, type CanvasTextShape, type CanvasTextStyle } from '../../common/model/canvasText.js';
+import { parseCanvasTextStyle, type CanvasTextProperties, type CanvasTextShape, type CanvasTextStyle } from '../../common/model/canvasText.js';
 import './textPropertiesWidget.css';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -32,10 +32,14 @@ export class TextPropertiesWidget extends Disposable {
 	private shape: CanvasTextShape | undefined;
 	private readonly pageControls: ((shape: CanvasTextShape, styles: readonly CanvasTextStyle[]) => void)[] = [];
 
-	constructor(document: Document, private readonly controller: CanvasWorkingCopy, private readonly commands: DocumentCommands, private readonly editor: ICanvasTextContribution, instantiation: IInstantiationService) {
+	constructor(
+		private readonly editor: ICanvasEditor,
+		@IInstantiationService instantiation: IInstantiationService,
+	) {
 		super();
+		const { ownerDocument: document } = editor;
 		this.domNode = h(document, 'div', { className: 'ash-design-text-properties ash-design-property-wide' });
-		const page = controller.pageViewOptions;
+		const page = editor.workingCopy.pageViewOptions;
 		const detailsLabel = localize('sessions.design.typeDetails', 'Type details');
 		const summary = h(document, 'summary', {}, page ? localize('sessions.design.text', 'Text') : detailsLabel);
 		const advanced = h(document, 'div', { className: 'ash-design-text-properties' });
@@ -56,7 +60,7 @@ export class TextPropertiesWidget extends Disposable {
 			ariaLabel: contentLabel, flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
 		})).inputElement;
 		this.controls.set('text', text);
-		this._register(addDisposableListener(text, 'change', () => { if (this.shape) { this.editor.finish(); this.commands.updateShape({ ...this.shape, text: text.value }); } }));
+		this._register(addDisposableListener(text, 'change', () => { if (this.shape) { editor.text.finish(); editor.commands.updateShape({ ...this.shape, text: text.value }); } }));
 		const font = this.input('fontFamily', localize('sessions.design.fontFamily', 'Font family'), true, page ? localize('sessions.design.propertyFont', 'Font') : undefined);
 		font.placeholder = 'sans-serif';
 		this.fontList = h(document, 'datalist', { attributes: { id: `ash-design-fonts-${generateUuid()}` } });
@@ -100,10 +104,7 @@ export class TextPropertiesWidget extends Disposable {
 		this.styleSelect = h(document, 'select', { attributes: { 'aria-label': localize('sessions.design.rangeTextStyle', 'Text selection style') } });
 		secondary.append(h(document, 'label', { className: 'ash-design-property-wide' }, localize('sessions.design.rangeTextStyle', 'Text selection style'), this.styleSelect));
 		this._register(addDisposableListener(this.styleSelect, 'change', () => {
-			const style = getCanvasResourceCatalog(this.controller.model.value.resources, true).styles.find(style => style.id === this.styleSelect.value);
-			if (!this.shape || !style) { return; }
-			if (this.editor.editingId === this.shape.id) { this.editor.format(style.values, style.id); }
-			else { this.commands.resources.applyStyle(new Set([this.shape.id]), 'text', style.id); }
+			if (this.shape) editor.text.applyStyle(this.shape, this.styleSelect.value);
 		}));
 		if (!page) this.domNode.append(details);
 		this.select('textDecoration', localize('sessions.design.textDecoration', 'Decoration'), [['none', localize('sessions.design.textNone', 'None')], ['underline', localize('sessions.design.textUnderline', 'Underline')], ['line-through', localize('sessions.design.textStrikethrough', 'Strikethrough')], ['underline line-through', localize('sessions.design.textBothDecorations', 'Underline and strikethrough')]], false, true, advanced);
@@ -126,7 +127,7 @@ export class TextPropertiesWidget extends Disposable {
 		const truncate = h(document, 'input', { properties: { type: 'checkbox' } }); this.field(advanced, 'textTruncate', localize('sessions.design.textTruncate', 'Truncate text'), truncate);
 		this._register(addDisposableListener(truncate, 'change', () => this.layer({ textTruncate: truncate.checked })));
 		const lines = this.number('maxLines', localize('sessions.design.textMaxLines', 'Max lines'), 1, 10000, advanced, true); lines.step = '1'; lines.placeholder = localize('sessions.design.textAuto', 'Auto');
-		this._register(editor.onDidChangeSelection(() => this.update(this.shape ? this.commands.text.get(this.shape.id) : undefined)));
+		this._register(editor.text.onDidChangeSelection(() => this.update(this.shape ? editor.commands.getTextShape(this.shape.id) : undefined)));
 	}
 
 	private createPresets({ textPresets: presets }: NonNullable<CanvasWorkingCopy['pageViewOptions']>): void {
@@ -140,7 +141,7 @@ export class TextPropertiesWidget extends Disposable {
 			const preset = presets.find(item => styles.every(style => style.fontSize === item.fontSize && (style.fontWeight ?? 400) === item.fontWeight));
 			const value = preset ? String(preset.fontSize) : '';
 			setPropertySelection(select, options, value, localize('sessions.design.propertyCustom', 'Custom'));
-			select.enabled = !this.controller.isBusy;
+			select.enabled = !this.editor.workingCopy.isBusy;
 		});
 	}
 
@@ -158,7 +159,7 @@ export class TextPropertiesWidget extends Disposable {
 		this.pageControls.push((_shape, styles) => {
 			const weight = styles[0].fontWeight ?? 400;
 			const value = styles.every(style => (style.fontWeight ?? 400) === weight) ? String(weight) : '';
-			select.enabled = !this.controller.isBusy;
+			select.enabled = !this.editor.workingCopy.isBusy;
 			setPropertySelection(select, options, value, value || localize('sessions.design.textMixed', 'Mixed'));
 		});
 	}
@@ -180,7 +181,7 @@ export class TextPropertiesWidget extends Disposable {
 			picker.setValueContent(styles.every(style => (style.fill ?? shape.fill) === fill) ? undefined : mixed);
 			const alignment = styles[0].textAlign ?? 'left';
 			align.setSelection(styles.every(style => (style.textAlign ?? 'left') === alignment) ? alignment : undefined);
-			picker.enabled = align.enabled = !this.controller.isBusy;
+			picker.enabled = align.enabled = !this.editor.workingCopy.isBusy;
 		});
 	}
 
@@ -192,7 +193,7 @@ export class TextPropertiesWidget extends Disposable {
 			const first = styles[0].textCase ?? 'original';
 			const value = key === 'textAutoResize' ? shape.textAutoResize ?? 'none' : styles.every(style => (style.textCase ?? 'original') === first) ? first : '';
 			setPropertySelection(select, options, value, localize('sessions.design.textMixed', 'Mixed'));
-			select.enabled = !this.controller.isBusy;
+			select.enabled = !this.editor.workingCopy.isBusy;
 		});
 	}
 
@@ -242,40 +243,36 @@ export class TextPropertiesWidget extends Disposable {
 		this._register(addDisposableListener(select, 'change', () => layer ? this.layer({ [key]: select.value }) : this.style({ [key]: select.value })));
 	}
 	private style(style: CanvasTextStyle): void {
-		if (!this.shape || this.controller.isBusy) { return; }
-		if (this.editor.editingId === this.shape.id) { this.editor.format(style); }
-		else { this.commands.updateShape(styleCanvasTextLayer(this.shape, style)); }
+		if (this.shape) this.editor.text.format(this.shape, style);
 	}
 	private layer(properties: CanvasTextProperties): void {
-		if (!this.shape || this.controller.isBusy) { return; }
+		if (!this.shape || this.editor.workingCopy.isBusy) { return; }
 		let shape = { ...this.shape, ...properties };
 		if (properties.maxLines !== undefined && shape.sizeLimits?.maxHeight !== undefined) { const { maxHeight: _maxHeight, ...sizeLimits } = shape.sizeLimits; shape = { ...shape, sizeLimits }; }
 		if (properties.textAutoResize) { shape = { ...shape, sizing: { width: properties.textAutoResize === 'width' ? 'fixed' : shape.sizing?.width ?? 'fixed', height: 'fixed' }, ...(properties.textAutoResize === 'none' ? { maxLines: undefined } : {}) }; }
-		this.commands.updateShape(shape);
+		this.editor.commands.updateShape(shape);
 	}
 	public update(shape: CanvasTextShape | undefined): void {
 		this.shape = shape; if (!shape) { return; }
 		if (shape.fontFamily && !this.fontFamilies.has(shape.fontFamily)) { this.fontFamilies.add(shape.fontFamily); this.updateFonts(); }
-		const range = this.editor.editingId === shape.id ? this.editor.range : undefined;
-		const styles = canvasSelectionStyles(shape, range, this.editor.typingStyle);
+		const { range, styles, styleId } = this.editor.text.getFormatting(shape);
 		for (const update of this.pageControls) update(shape, styles);
 		const defaults: CanvasTextProperties = { fontFamily: 'sans-serif', fontWeight: 400, fontStyle: 'normal', letterSpacing: 0, lineHeightUnit: 'px', letterSpacingUnit: 'px', textAutoResize: 'none', textAlign: 'left', textVerticalAlign: 'top', textDecoration: 'none', textCase: 'original', textDirection: 'auto', textWrap: 'auto', textTrim: 'none', listType: 'none', paragraphSpacing: 0, paragraphIndent: 0 };
 		this.selectionLabel.textContent = range ? range.start === range.end ? localize('sessions.design.textTypingStyle', 'Style for new text') : localize('sessions.design.textSelectionCount', '{0} characters selected', range.end - range.start) : localize('sessions.design.textAll', 'All text');
 		for (const [key, control] of this.controls) {
-			control.disabled = this.controller.isBusy || (key === 'maxLines' && (!shape.textTruncate || !shape.textAutoResize || shape.textAutoResize === 'none'));
+			control.disabled = this.editor.workingCopy.isBusy || (key === 'maxLines' && (!shape.textTruncate || !shape.textAutoResize || shape.textAutoResize === 'none'));
 			if (control.ownerDocument.activeElement === control) { continue; }
 			const values = ['text', 'textAutoResize', 'textVerticalAlign', 'maxLines', 'textTruncate'].includes(key) ? [Reflect.get(shape, key) ?? Reflect.get(defaults, key)] : styles.map(style => Reflect.get(style, key) ?? Reflect.get(defaults, key));
-			const mixed = values.some(value => JSON.stringify(value) !== JSON.stringify(values[0]));
+			const mixed = values.some(value => !structuralEquals(value, values[0]));
 			const value = mixed ? undefined : values[0];
 			if (control instanceof control.ownerDocument.defaultView!.HTMLInputElement && control.type === 'checkbox') { control.checked = !!value; }
 			else { control.value = value === undefined ? '' : typeof value === 'object' ? Object.entries(value).map(([tag, number]) => `${tag}=${number}`).join(', ') : String(value); }
 			if ('placeholder' in control && mixed) { control.placeholder = localize('sessions.design.textMixed', 'Mixed'); }
 			control.removeAttribute('aria-invalid');
 		}
-		const stylesAvailable = getCanvasResourceCatalog(this.controller.model.value.resources, true).styles.filter(style => style.kind === 'text');
+		const stylesAvailable = getCanvasResourceCatalog(this.editor.workingCopy.model.value.resources, true).styles.filter(style => style.kind === 'text');
 		this.styleSelect.replaceChildren(h(this.domNode.ownerDocument, 'option', { properties: { value: '' } }, localize('sessions.design.textChooseStyle', 'Choose text style')), ...stylesAvailable.map(style => h(this.domNode.ownerDocument, 'option', { properties: { value: style.id } }, style.name)));
-		const styleIds = styles.map(run => run.styleId ?? shape.styleBindings?.text);
-		this.styleSelect.value = (range?.start === range?.end && this.editor.typingStyleId) ? this.editor.typingStyleId : styleIds.length && styleIds.every(id => id === styleIds[0]) ? styleIds[0] ?? '' : '';
-		this.styleSelect.disabled = this.controller.isBusy;
+		this.styleSelect.value = styleId ?? '';
+		this.styleSelect.disabled = this.editor.workingCopy.isBusy;
 	}
 }

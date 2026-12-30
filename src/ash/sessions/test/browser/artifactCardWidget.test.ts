@@ -6,7 +6,7 @@ import { toDisposable } from '../../../base/common/lifecycle.js';
 import { observableValue } from '../../../base/common/observable.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { ArtifactCardWidget, type ArtifactCardWidgetOptions } from '../../contrib/artifact/browser/artifactCardWidget.js';
-import type { ArtifactCard } from '../../contrib/artifact/browser/artifactWorkspaceRegistry.js';
+import type { ArtifactCard } from '../../contrib/artifact/browser/artifactCatalog.js';
 
 const deck: ArtifactCard = {
 	title: 'Garden', kind: 'slides', detail: 'Slides', workspaceKey: 'canvas:garden',

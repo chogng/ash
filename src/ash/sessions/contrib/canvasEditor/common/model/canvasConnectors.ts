@@ -1,4 +1,4 @@
-import { cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasPathNode, CanvasShape } from './canvasDocument.js';
 import type { CanvasPath } from './canvasVector.js';
 import { getCanvasShapeEntries } from './hitTest.js';

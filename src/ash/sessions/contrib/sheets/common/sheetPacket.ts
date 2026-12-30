@@ -1,9 +1,50 @@
 import { cellAddress, cellKey } from './sheetDependencies.js';
 import { isNumeric } from './sheetCells.js';
-import { detectTemplates } from './sheetTemplates.js';
+import { detectTemplates, type TemplateColumns, type TemplateOverrides } from './sheetTemplates.js';
 import type { Scalar } from './sheetFunctionRuntime.js';
-import type { SheetUpdate } from './sheetWorkerProtocol.js';
-import { parseAddress } from './worksheet.js';
+import { parseAddress } from './sheetRanges.js';
+import type { OrderedColumns } from './sheetFormula.js';
+import type { Worksheet } from './worksheet.js';
+
+/** Row and column coordinates use stable cell keys even as the sheet grows. */
+export type SheetUpdate = {
+	kind: 'open';
+	rows: string[][];
+	text: string[];
+	templates?: TemplateColumns;
+	overrides?: TemplateOverrides;
+	names: Worksheet['namedRanges'];
+	merges: Worksheet['merges'];
+} | (OrderedColumns & {
+	// A checked row-major rewrite can use the model directly until encoding.
+	kind: 'columns';
+	rows: string[][];
+}) | {
+	// A completely filled rectangle needs no per-cell coordinates.
+	kind: 'block';
+	top: number;
+	left: number;
+	columns: number;
+	values: string[];
+} | {
+	kind: 'edit';
+	height: number;
+	width: number;
+	// A negative key -(key + 1) marks a text-formatted input, including A1.
+	keys: number[];
+	values: string[];
+};
+
+// The production worker always returns an SHW1 buffer. The JS benchmark also
+// uses legacy [height, width, key, value, ...] and mixed object replies.
+// Mixed replies preserve strings, booleans, null and removed outputs (undefined).
+// Negative result keys distinguish virtual spills from formula anchors.
+export type SheetReply = ArrayBuffer | {
+	height: number;
+	width: number;
+	keys: number[];
+	values: (Scalar | undefined)[];
+};
 
 // SHW1, little endian. Coordinates on the wire are offsets in this revision,
 // never truncated copies of the larger stable keys used by the editor.
@@ -13,13 +54,6 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export type SheetMetadata = Pick<Extract<SheetUpdate, { kind: 'open'; }>, 'names' | 'merges'>;
-
-/** Only opening a worksheet needs metadata outside its transferable packet. */
-export type SheetRequest = ArrayBuffer | { packet: ArrayBuffer; metadata: SheetMetadata; };
-
-export interface PackedCalculation {
-	$calculate(packet: ArrayBuffer, metadata?: SheetMetadata): Promise<ArrayBuffer>;
-}
 
 function header(buffer: ArrayBuffer, kind: number, rows: number, width: number, top: number, left: number, columns: number, count: number): void {
 	const data = new DataView(buffer);

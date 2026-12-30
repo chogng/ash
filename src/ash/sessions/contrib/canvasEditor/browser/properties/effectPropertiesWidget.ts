@@ -1,15 +1,13 @@
-import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { canvasEffectTypeLabel } from '../canvasEffectLabels.js';
-import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
-import { Button } from '../../../../../base/browser/ui/button/button.js';
+import type { ICanvasEditor } from '../canvasEditorBrowser.js';
+import { bindPropertyFields } from './canvasPropertyFields.js';
+import { canvasEffectTypeLabel, canvasBlendLabel } from '../canvasLabels.js';
+import { h } from '../../../../../base/browser/dom.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { createCanvasColorPicker } from '../widget/canvasColorPicker.js';
 import { Color } from '../../../../../base/common/color.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
-import type { DocumentCommands } from '../../common/commands/documentCommands.js';
 import {
 	canAddCanvasEffect,
 	createCanvasEffect,
@@ -18,69 +16,52 @@ import {
 	type CanvasEffect
 } from '../../common/model/canvasEffects.js';
 import { canvasBlendModes, type CanvasBlendMode } from '../../common/model/canvasPaint.js';
-import { flattenCanvasShapes } from '../../common/model/canvasDocument.js';
-import type { CanvasSelection } from '../../common/canvasSelection.js';
-import { canvasBlendLabel } from '../canvasPaintLabels.js';
 const types: readonly CanvasEffect['type'][] = ['drop-shadow', 'inner-shadow', 'layer-blur', 'background-blur'];
 
 export class EffectPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly updates: (() => void)[] = [];
 	constructor(
-		private readonly controller: CanvasWorkingCopy,
-		private readonly commands: DocumentCommands,
-		private readonly selection: CanvasSelection,
-		document: Document,
-		private readonly refresh: () => void,
-		private readonly focusCanvas: () => void,
+		private readonly editor: ICanvasEditor,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
+		const { ownerDocument: document, selection } = editor;
 		this.domNode = h(document, 'div', { className: 'ash-design-property-fields ash-design-property-wide' });
-		const effectList = this.select(localize('sessions.design.effectLayer', 'Effect'), [], () => this.effect?.id ?? '', value => {
-			this.selection.effectId = value;
-			this.selection.editingBlur = false;
-		});
-		this.updates.push(() => {
-			effectList.replaceChildren(...this.effects.map((effect, index) => h(
-				document,
-				'option',
-				{ properties: { value: effect.id } },
-				localize(
-					'sessions.design.effectListEntry',
-					'{0}: {1}',
-					index + 1,
-					canvasEffectTypeLabel(effect.type)
-				)
-			)));
-			effectList.value = this.effect?.id ?? '';
-		});
-		this.action(localize('sessions.design.effectAdd', 'Add effect'), () => {
+		const { action, checkbox, number, select } = bindPropertyFields(this._store, this.domNode, this.updates, () => this.editable, () => editor.renderShapes());
+		const hasEffect = () => !!this.effect;
+		select(localize('sessions.design.effectLayer', 'Effect'),
+			() => this.effects.map((effect, index) => [effect.id, localize('sessions.design.effectListEntry', '{0}: {1}', index + 1, canvasEffectTypeLabel(effect.type))]),
+			() => this.effect?.id ?? '', value => {
+				selection.effectId = value;
+				selection.editingBlur = false;
+			}, undefined, hasEffect);
+		action(localize('sessions.design.effectAdd', 'Add effect'), () => {
 			const type = types.find(type => canAddCanvasEffect(this.effects, type))!;
 			const effect = createCanvasEffect(type);
-			this.selection.effectId = effect.id;
+			selection.effectId = effect.id;
 			this.setEffects([effect, ...this.effects]);
 		}, () => types.some(type => canAddCanvasEffect(this.effects, type)));
-		this.action(localize('sessions.design.effectDuplicate', 'Duplicate effect'), () => {
+		action(localize('sessions.design.effectDuplicate', 'Duplicate effect'), () => {
 			const effect = this.effect!, copy = { ...effect, id: generateUuid() };
 			const effects = [...this.effects];
 			effects.splice(effects.indexOf(effect), 0, copy);
-			this.selection.effectId = copy.id;
+			selection.effectId = copy.id;
 			this.setEffects(effects);
 		}, () => !!this.effect && canAddCanvasEffect(this.effects, this.effect.type));
-		this.action(localize('sessions.design.effectRemove', 'Remove effect'), () => {
-			this.selection.editingBlur = false;
+		action(localize('sessions.design.effectRemove', 'Remove effect'), () => {
+			selection.editingBlur = false;
 			this.setEffects(this.effects.filter(effect => effect.id !== this.effect?.id));
-			this.selection.effectId = undefined;
+			selection.effectId = undefined;
 		}, () => !!this.effect);
 		for (const [direction, label] of [[-1, localize('sessions.design.effectUp', 'Move effect up')], [1, localize('sessions.design.effectDown', 'Move effect down')]] as const) {
-			this.action(label, () => {
+			action(label, () => {
 				const effects = [...this.effects], index = effects.indexOf(this.effect!);
 				[effects[index], effects[index + direction]] = [effects[index + direction], effects[index]];
 				this.setEffects(effects);
 			}, () => !!this.effect && this.effects.indexOf(this.effect) + direction >= 0 && this.effects.indexOf(this.effect) + direction < this.effects.length);
 		}
-		const type = this.select(localize('sessions.design.effectType', 'Effect type'), types.map(type => [type, canvasEffectTypeLabel(type)]), () => this.effect?.type ?? 'drop-shadow', value => {
+		const type = select(localize('sessions.design.effectType', 'Effect type'), types.map(type => [type, canvasEffectTypeLabel(type)]), () => this.effect?.type ?? 'drop-shadow', value => {
 			const effect = this.effect!, next = value as CanvasEffect['type'];
 			if (next === effect.type || !canAddCanvasEffect(this.effects, next)) {
 				return;
@@ -101,21 +82,21 @@ export class EffectPropertiesWidget extends Disposable {
 					...(shadow.blendMode ? { blendMode: shadow.blendMode } : {})
 				} : {}),
 			});
-		});
+		}, undefined, hasEffect);
 		this.updates.push(() => {
 			for (const option of type.options) {
 				option.disabled = option.value !== this.effect?.type && !canAddCanvasEffect(this.effects, option.value as CanvasEffect['type']);
 			}
 		});
-		this.checkbox(
+		checkbox(
 			localize('sessions.design.effectVisible', 'Effect visible'),
 			() => this.effect?.visible !== false,
 			value => this.effect && this.edit({
 				...this.effect,
 				visible: value
-			})
+			}), undefined, hasEffect
 		);
-		this.number(
+		number(
 			localize('sessions.design.effectBlur', 'Effect blur'),
 			() => this.effect?.blur,
 			value => this.effect && this.edit({
@@ -123,9 +104,9 @@ export class EffectPropertiesWidget extends Disposable {
 				blur: value
 			}),
 			() => !!this.effect && !this.blur?.progressive,
-			0
+			{ min: 0 }
 		);
-		this.select(
+		select(
 			localize('sessions.design.blurMode', 'Blur mode'),
 			[['uniform', localize('sessions.design.blurUniform', 'Uniform')], ['progressive', localize('sessions.design.blurProgressive', 'Progressive')]],
 			() => this.blur?.progressive ? 'progressive' : 'uniform',
@@ -139,12 +120,12 @@ export class EffectPropertiesWidget extends Disposable {
 			},
 			() => !!this.blur
 		);
-		this.number(localize('sessions.design.blurStart', 'Start blur'), () => this.blur?.progressive?.startBlur, value => {
+		number(localize('sessions.design.blurStart', 'Start blur'), () => this.blur?.progressive?.startBlur, value => {
 			if (this.blur?.progressive) { this.edit({ ...this.blur, progressive: { ...this.blur.progressive, startBlur: value } }); }
-		}, () => !!this.blur?.progressive, 0);
-		this.number(localize('sessions.design.blurEnd', 'End blur'), () => this.blur?.blur, value => {
+		}, () => !!this.blur?.progressive, { min: 0 });
+		number(localize('sessions.design.blurEnd', 'End blur'), () => this.blur?.blur, value => {
 			if (this.blur) { this.edit({ ...this.blur, blur: value }); }
-		}, () => !!this.blur?.progressive, 0);
+		}, () => !!this.blur?.progressive, { min: 0 });
 		const positions = [
 			['start', 'x', localize('sessions.design.blurStartX', 'Blur start X (%)')],
 			['start', 'y', localize('sessions.design.blurStartY', 'Blur start Y (%)')],
@@ -152,7 +133,7 @@ export class EffectPropertiesWidget extends Disposable {
 			['end', 'y', localize('sessions.design.blurEndY', 'Blur end Y (%)')]
 		] as const;
 		for (const [point, axis, label] of positions) {
-			this.number(label, () => (this.blur?.progressive?.[point][axis] ?? 0) * 100, value => {
+			number(label, () => (this.blur?.progressive?.[point][axis] ?? 0) * 100, value => {
 				const blur = this.blur;
 				if (!blur?.progressive) { return; }
 				this.edit({
@@ -163,24 +144,23 @@ export class EffectPropertiesWidget extends Disposable {
 				});
 			}, () => !!this.blur?.progressive);
 		}
-		const editBlur = this.action(localize('sessions.design.blurEdit', 'Edit blur on canvas'), () => {
-			this.selection.effectId = this.blur!.id;
-			this.selection.editingBlur = !this.selection.editingBlur;
-			this.selection.editingGradient = false;
-			this.selection.editingVector = false;
-			this.selection.editingWidth = false;
-			this.focusCanvas();
-		}, () => !!this.blur?.progressive && this.blur.visible !== false, () => !!this.blur?.progressive);
-		this.updates.push(() => editBlur.element.setAttribute('aria-pressed', String(this.selection.editingBlur)));
-		this.number(localize('sessions.design.shadowX', 'Shadow X'), () => this.shadow?.x, value => this.shadow && this.edit({
+		action(localize('sessions.design.blurEdit', 'Edit blur on canvas'), () => {
+			selection.effectId = this.blur!.id;
+			selection.editingBlur = !selection.editingBlur;
+			selection.editingGradient = false;
+			selection.editingVector = false;
+			selection.editingWidth = false;
+			editor.focus();
+		}, () => !!this.blur?.progressive && this.blur.visible !== false, () => !!this.blur?.progressive, () => selection.editingBlur);
+		number(localize('sessions.design.shadowX', 'Shadow X'), () => this.shadow?.x, value => this.shadow && this.edit({
 			...this.shadow,
 			x: value
 		}), () => !!this.shadow);
-		this.number(localize('sessions.design.shadowY', 'Shadow Y'), () => this.shadow?.y, value => this.shadow && this.edit({
+		number(localize('sessions.design.shadowY', 'Shadow Y'), () => this.shadow?.y, value => this.shadow && this.edit({
 			...this.shadow,
 			y: value
 		}), () => !!this.shadow);
-		this.number(
+		number(
 			localize('sessions.design.effectSpread', 'Shadow spread'),
 			() => this.shadow?.spread ?? 0,
 			value => this.shadow && this.edit({
@@ -199,7 +179,7 @@ export class EffectPropertiesWidget extends Disposable {
 		this.updates.push(() => {
 			spreadHint.hidden = !this.shadow || !this.shape || supportsCanvasShadowSpread(this.shape);
 		});
-		this.checkbox(
+		checkbox(
 			localize('sessions.design.effectShowBehind', 'Show shadow behind transparent areas'),
 			() => this.shadow?.showBehind ?? false,
 			value => this.shadow?.type === 'drop-shadow' && this.edit({
@@ -208,7 +188,7 @@ export class EffectPropertiesWidget extends Disposable {
 			}),
 			() => this.shadow?.type === 'drop-shadow'
 		);
-		this.select(
+		select(
 			localize('sessions.design.effectBlend', 'Shadow blend mode'),
 			canvasBlendModes.map(mode => [mode, canvasBlendLabel(mode)]),
 			() => this.shadow?.blendMode ?? 'normal',
@@ -230,11 +210,11 @@ export class EffectPropertiesWidget extends Disposable {
 	}
 
 	private get shape() {
-		return this.selection.ids.size === 1 ? flattenCanvasShapes(this.controller.model.value.shapes).find(shape => this.selection.ids.has(shape.id)) : undefined;
+		return this.editor.selection.singleShape;
 	}
 
 	private get editable(): boolean {
-		return !!this.shape && !this.controller.isBusy && !this.commands.components.isInstanceChild(this.shape.id);
+		return !!this.shape && !this.editor.workingCopy.isBusy && !this.editor.commands.components.isInstanceChild(this.shape.id);
 	}
 
 	private get effects(): readonly CanvasEffect[] {
@@ -242,7 +222,7 @@ export class EffectPropertiesWidget extends Disposable {
 	}
 
 	private get effect() {
-		return this.effects.find(effect => effect.id === this.selection.effectId) ?? this.effects[0];
+		return this.effects.find(effect => effect.id === this.editor.selection.effectId) ?? this.effects[0];
 	}
 
 	private get blur() {
@@ -257,7 +237,7 @@ export class EffectPropertiesWidget extends Disposable {
 
 	private setEffects(effects: readonly CanvasEffect[]): void {
 		if (this.shape && this.editable) {
-			this.commands.updateShape({
+			this.editor.commands.updateShape({
 				...this.shape,
 				effects
 			});
@@ -268,120 +248,9 @@ export class EffectPropertiesWidget extends Disposable {
 		this.setEffects(this.effects.map(value => value.id === effect.id ? effect : value));
 	}
 
-	private action(
-		label: string,
-		run: () => void,
-		enabled: () => boolean,
-		visible = () => true): Button {
-		const button = this._register(new Button(this.domNode, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label,
-			ariaLabel: label,
-			onClick: () => {
-				if (this.editable && enabled()) {
-					run();
-					this.refresh();
-				}
-			},
-		}));
-		this.updates.push(() => {
-			button.enabled = this.editable && enabled();
-			button.element.hidden = !visible();
-		});
-		return button;
-	}
-
-	private select(
-		label: string,
-		choices: readonly (readonly [string, string])[],
-		value: () => string,
-		change: (value: string) => void,
-		visible = () => true): HTMLSelectElement {
-		const document = this.domNode.ownerDocument, input = h(document, 'select', { attributes: { 'aria-label': label } });
-		input.append(...choices.map(([value, text]) => h(document, 'option', { properties: { value } }, text)));
-		const row = h(document, 'label', { className: 'ash-design-property-wide' }, label, input);
-		this.domNode.append(row);
-		this._register(addDisposableListener(input, 'change', () => {
-			if (this.editable && this.effect) {
-				change(input.value);
-				this.refresh();
-			}
-		}));
-		this.updates.push(() => {
-			row.hidden = !visible();
-			input.disabled = !this.editable || !this.effect;
-			input.value = value();
-		});
-		return input;
-	}
-
-	private number(
-		label: string,
-		value: () => number | undefined,
-		change: (value: number) => void,
-		visible: () => boolean,
-		min?: number): void {
-		const document = this.domNode.ownerDocument;
-		const input = h(document, 'input', {
-			properties: {
-				type: 'number',
-				step: 'any',
-				...(min === undefined ? {} : { min: String(min) })
-			},
-			attributes: { 'aria-label': label }
-		});
-		const row = h(document, 'label', { className: 'ash-design-property-wide' }, label, input);
-		this.domNode.append(row);
-		const commit = () => {
-			if (this.editable && input.checkValidity() && Number.isFinite(input.valueAsNumber)) {
-				change(input.valueAsNumber);
-			} else {
-				input.reportValidity();
-			}
-		};
-		this._register(addDisposableListener(input, 'change', commit));
-		this._register(addDisposableListener(input, 'keydown', event => {
-			if (event.key === 'Enter') {
-				commit();
-				event.preventDefault();
-			}
-		}));
-		this.updates.push(() => {
-			row.hidden = !visible();
-			input.disabled = !this.editable;
-			if (document.activeElement !== input) {
-				input.value = String(value() ?? 0);
-			}
-		});
-	}
-
-	private checkbox(
-		label: string,
-		value: () => boolean,
-		change: (value: boolean) => void,
-		visible = () => true): void {
-		const document = this.domNode.ownerDocument, input = h(document, 'input', {
-			properties: { type: 'checkbox' },
-			attributes: { 'aria-label': label }
-		});
-		const row = h(document, 'label', { className: 'ash-design-property-wide' }, input, label);
-		this.domNode.append(row);
-		this._register(addDisposableListener(input, 'change', () => {
-			if (this.editable && this.effect) {
-				change(input.checked);
-			}
-		}));
-		this.updates.push(() => {
-			row.hidden = !visible();
-			input.disabled = !this.editable || !this.effect;
-			input.checked = value();
-		});
-	}
-
 	public update(): void {
-		if (!this.blur?.progressive || !this.editable || this.blur.visible === false || this.blur.id !== this.selection.effectId) {
-			this.selection.editingBlur = false;
+		if (!this.blur?.progressive || !this.editable || this.blur.visible === false || this.blur.id !== this.editor.selection.effectId) {
+			this.editor.selection.editingBlur = false;
 		}
 		for (const update of this.updates) {
 			update();

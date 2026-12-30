@@ -12,12 +12,12 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
-import { artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { Worksheet } from '../common/worksheet.js';
 import type { SheetImportSource } from './sheetImport.js';
 import { pickSheetColor, sheetColorActions } from './sheetColorMenu.js';
-import { sheetMenuOptions } from './sheetContextMenu.js';
+import { sheetMenuOptions } from './sheetMenu.js';
 
 interface SheetTabHost {
 	activate(index: number): void;
@@ -25,6 +25,7 @@ interface SheetTabHost {
 	focusGrid(): void;
 	importSheet(source: SheetImportSource): Promise<void>;
 	addDynamic(): Promise<void>;
+	copyLocation(sheet: Worksheet): Promise<unknown>;
 }
 
 export class SheetTabs extends Disposable {
@@ -182,6 +183,7 @@ export class SheetTabs extends Disposable {
 		const protection = sheet.protected ? localize({ bundle: 'ash.artifacts', key: 'unprotectSheet' }, 'Unprotect Sheet')
 			: localize({ bundle: 'ash.artifacts', key: 'protectSheet' }, 'Protect Sheet');
 		return Separator.join([
+			{ id: 'sheet.copyLocationLink', label: localize('sessions.artifacts.links.copySheet', 'Copy link to sheet'), icon: Lxicon.link, tooltip: '', enabled: true, run: () => this.host.copyLocation(sheet) },
 			{ id: 'sheet.duplicate', label: localize({ bundle: 'ash.artifacts', key: 'duplicateSheet' }, 'Duplicate'), icon: Lxicon.copyLarge, tooltip: '', enabled: true, run: () => change(() => this.source.duplicateSheet(sheet)) },
 		], [
 			{ id: 'sheet.protect', label: protection, icon: Lxicon.lock, tooltip: '', enabled: true, run: () => change(() => this.source.toggleProtection(sheet)) },

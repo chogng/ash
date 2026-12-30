@@ -1,4 +1,4 @@
-import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { splitCubicBezier, projectToSegment, type CanvasPoint } from '../canvasGeometry.js';
 import { canvasPathStrokeContours, type CanvasPath, type CanvasPathContour } from './canvasVector.js';
 
 export function supportsCanvasVariableWidth(path: CanvasPath): boolean {
@@ -25,9 +25,9 @@ function samples(path: CanvasPath): readonly (readonly Sample[])[] {
 				const chord = Math.hypot(d.x - a.x, d.y - a.y), polygon = Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(d.x - c.x, d.y - c.y);
 				const flatness = chord ? Math.max(Math.abs((b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x)), Math.abs((c.x - a.x) * (d.y - a.y) - (c.y - a.y) * (d.x - a.x))) / chord : polygon;
 				if (depth >= 12 || polygon - chord < .02 && flatness < .05) { append(d); return; }
-				const mid = (a: CanvasPoint, b: CanvasPoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-				const ab = mid(a, b), bc = mid(b, c), cd = mid(c, d), abc = mid(ab, bc), bcd = mid(bc, cd), p = mid(abc, bcd);
-				split(a, ab, abc, p, depth + 1); split(p, bcd, cd, d, depth + 1);
+				const [left, right] = splitCubicBezier(a, b, c, d);
+				split(...left, depth + 1);
+				split(...right, depth + 1);
 			};
 			if (!result.length) { append(curve[0]); } split(curve[0], curve[1], curve[2], curve[3], 0);
 		}
@@ -50,9 +50,8 @@ export function nearestCanvasWidthLocation(path: CanvasPath, point: CanvasPoint,
 	let best: { contour: number; position: number; } | undefined, distance = tolerance;
 	for (const [contour, points] of samples(path).entries()) {
 		for (let i = 1; i < points.length; i++) {
-			const a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y, length = b.distance - a.distance;
-			const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / (length * length)));
-			const gap = Math.hypot(point.x - a.x - dx * t, point.y - a.y - dy * t);
+			const a = points[i - 1], b = points[i], length = b.distance - a.distance;
+			const { t, distance: gap } = projectToSegment(point, a, b);
 			if (gap < distance) { distance = gap; best = { contour, position: (a.distance + t * length) / points.at(-1)!.distance }; }
 		}
 	}

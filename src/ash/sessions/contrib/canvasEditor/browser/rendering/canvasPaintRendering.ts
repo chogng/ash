@@ -1,21 +1,20 @@
+import type { CanvasBounds, CanvasFrame } from '../../common/canvasGeometry.js';
+import { getWindow, svg as createSvg } from '../../../../../base/browser/dom.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasGradientPosition, sampleCanvasPaint, type CanvasPaint } from '../../common/model/canvasPaint.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
-const ns = 'http://www.w3.org/2000/svg';
-interface PaintBounds {
-	x: number;
-	y: number;
-	width: number;
-	height: number;
+
+export function canvasPaintSource(svg: SVGSVGElement): string {
+	const { XMLSerializer } = getWindow(svg);
+	return 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
 }
+
+export function canvasSvgRotation({ x, y, width, height, rotation }: CanvasFrame, inverse = false): string {
+	return `rotate(${inverse ? -rotation : rotation} ${x + width / 2} ${y + height / 2})`;
+}
+
 const textures = new WeakMap<CanvasPaint, Map<string, string>>();
-function element<K extends keyof SVGElementTagNameMap>(document: Document, tag: K, attributes: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
-	const value = document.createElementNS(ns, tag);
-	for (const [key, item] of Object.entries(attributes)) {
-		value.setAttribute(key, String(item));
-	}
-	return value;
-}
+
 /** Angular and diamond gradients have no SVG paint server; embed a bounded texture so exported SVG is self-contained. */
 function texture(document: Document, paint: CanvasPaint, width: number, height: number): string {
 	const scale = Math.min(2, 2048 / Math.max(width, height));
@@ -53,7 +52,7 @@ function texture(document: Document, paint: CanvasPaint, width: number, height: 
 	cache.set(key, result);
 	return result;
 }
-function paintServer(document: Document, paint: CanvasPaint, bounds: PaintBounds): {
+function paintServer(document: Document, paint: CanvasPaint, bounds: CanvasBounds): {
 	fill: string;
 	definition?: SVGElement;
 } {
@@ -62,19 +61,19 @@ function paintServer(document: Document, paint: CanvasPaint, bounds: PaintBounds
 	}
 	const id = `paint-${generateUuid()}`;
 	if (paint.type === 'angular' || paint.type === 'diamond') {
-		const pattern = element(document, 'pattern', { id, patternUnits: 'userSpaceOnUse', ...bounds });
+		const pattern = createSvg(document, 'pattern', { attributes: { id, patternUnits: 'userSpaceOnUse', ...bounds } });
 		// Pattern content starts at its own origin; layer placement belongs to the tile, not the image.
-		pattern.append(element(document, 'image', { x: 0, y: 0, width: bounds.width, height: bounds.height, href: texture(document, paint, bounds.width, bounds.height), preserveAspectRatio: 'none' }));
+		pattern.append(createSvg(document, 'image', { attributes: { x: 0, y: 0, width: bounds.width, height: bounds.height, href: texture(document, paint, bounds.width, bounds.height), preserveAspectRatio: 'none' } }));
 		return { fill: `url(#${id})`, definition: pattern };
 	}
 	const [a, b, c] = paint.handles;
-	const gradient = paint.type === 'linear' ? element(document, 'linearGradient', { x1: 0, y1: 0, x2: 1, y2: 0 }) : element(document, 'radialGradient', { cx: 0, cy: 0, r: 1 });
+	const gradient = paint.type === 'linear' ? createSvg(document, 'linearGradient', { attributes: { x1: 0, y1: 0, x2: 1, y2: 0 } }) : createSvg(document, 'radialGradient', { attributes: { cx: 0, cy: 0, r: 1 } });
 	gradient.id = id;
 	gradient.setAttribute('gradientUnits', 'userSpaceOnUse');
 	gradient.setAttribute('color-interpolation', 'sRGB');
 	gradient.setAttribute('gradientTransform', `matrix(${(b.x - a.x) * bounds.width} ${(b.y - a.y) * bounds.height} ${(c.x - a.x) * bounds.width} ${(c.y - a.y) * bounds.height} ${bounds.x + a.x * bounds.width} ${bounds.y + a.y * bounds.height})`);
 	for (const stop of paint.stops) {
-		gradient.append(element(document, 'stop', { offset: stop.position, 'stop-color': stop.color.slice(0, 7), 'stop-opacity': stop.color.length === 9 ? parseInt(stop.color.slice(7, 9), 16) / 255 : 1 }));
+		gradient.append(createSvg(document, 'stop', { attributes: { offset: stop.position, 'stop-color': stop.color.slice(0, 7), 'stop-opacity': stop.color.length === 9 ? parseInt(stop.color.slice(7, 9), 16) / 255 : 1 } }));
 	}
 	return { fill: `url(#${id})`, definition: gradient };
 }
@@ -83,36 +82,36 @@ export function canvasPaintBackground(document: Document, paint: CanvasPaint, wi
 	if (paint.type === 'angular' || paint.type === 'diamond') {
 		return `url("${texture(document, paint, width, height)}")`;
 	}
-	const svg = element(document, 'svg', { width, height, viewBox: `0 0 ${width} ${height}` });
+	const svg = createSvg(document, 'svg', { attributes: { width, height, viewBox: `0 0 ${width} ${height}` } });
 	const server = paintServer(document, paint, { x: 0, y: 0, width, height });
 	if (server.definition) {
 		svg.append(server.definition);
 	}
-	svg.append(element(document, 'rect', { width, height, fill: server.fill }));
-	return `url("data:image/svg+xml,${encodeURIComponent(new document.defaultView!.XMLSerializer().serializeToString(svg))}")`;
+	svg.append(createSvg(document, 'rect', { attributes: { width, height, fill: server.fill } }));
+	return `url("${canvasPaintSource(svg)}")`;
 }
 /** Chromium lacks plus-darker. A backdrop filter computes max(source + backdrop - 1, 0)
  * in sRGB, then restores source coverage, including transparent gradients and an empty backdrop. */
-export function renderCanvasPlusDarker(document: Document, source: SVGGraphicsElement, bounds: PaintBounds): SVGGElement {
-	const group = element(document, 'g'), definitions = element(document, 'defs'), filterId = `blend-filter-${generateUuid()}`;
-	const symbol = element(document, 'svg', { viewBox: `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`, width: bounds.width, height: bounds.height, overflow: 'visible' });
+export function renderCanvasPlusDarker(document: Document, source: SVGGraphicsElement, bounds: CanvasBounds): SVGGElement {
+	const group = createSvg(document, 'g'), definitions = createSvg(document, 'defs'), filterId = `blend-filter-${generateUuid()}`;
+	const symbol = createSvg(document, 'svg', { attributes: { viewBox: `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`, width: bounds.width, height: bounds.height, overflow: 'visible' } });
 	symbol.append(source);
-	const sourceUrl = `data:image/svg+xml,${encodeURIComponent(new document.defaultView!.XMLSerializer().serializeToString(symbol))}`;
+	const sourceUrl = canvasPaintSource(symbol);
 	// CSS filter primitives must use pixels: the editor's outer SVG viewport is only one pixel.
-	const filter = element(document, 'filter', { id: filterId, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse', x: 0, y: 0, width: bounds.width, height: bounds.height, 'color-interpolation-filters': 'sRGB' });
-	filter.append(element(document, 'feImage', { href: sourceUrl, x: 0, y: 0, width: bounds.width, height: bounds.height, preserveAspectRatio: 'none', result: 'paint' }));
+	const filter = createSvg(document, 'filter', { attributes: { id: filterId, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse', x: 0, y: 0, width: bounds.width, height: bounds.height, 'color-interpolation-filters': 'sRGB' } });
+	filter.append(createSvg(document, 'feImage', { attributes: { href: sourceUrl, x: 0, y: 0, width: bounds.width, height: bounds.height, preserveAspectRatio: 'none', result: 'paint' } }));
 	for (const [input, result] of [['paint', 'opaquePaint'], ['SourceGraphic', 'opaqueBackdrop']]) {
-		const transfer = element(document, 'feComponentTransfer', { in: input, result });
-		transfer.append(element(document, 'feFuncA', { type: 'linear', slope: 0, intercept: 1 }));
+		const transfer = createSvg(document, 'feComponentTransfer', { attributes: { in: input, result } });
+		transfer.append(createSvg(document, 'feFuncA', { attributes: { type: 'linear', slope: 0, intercept: 1 } }));
 		filter.append(transfer);
 	}
-	filter.append(element(document, 'feComposite', { in: 'opaquePaint', in2: 'opaqueBackdrop', operator: 'arithmetic', k2: 1, k3: 1, k4: -1, result: 'burn' }));
-	filter.append(element(document, 'feComposite', { in: 'burn', in2: 'paint', operator: 'in', result: 'coveredPaint' }));
-	filter.append(element(document, 'feComposite', { in: 'coveredPaint', in2: 'SourceGraphic', operator: 'in', result: 'coveredBlend' }));
-	filter.append(element(document, 'feComposite', { in: 'paint', in2: 'SourceGraphic', operator: 'out', result: 'uncoveredPaint' }));
-	filter.append(element(document, 'feComposite', { in: 'coveredBlend', in2: 'uncoveredPaint', operator: 'arithmetic', k2: 1, k3: 1 }));
+	filter.append(createSvg(document, 'feComposite', { attributes: { in: 'opaquePaint', in2: 'opaqueBackdrop', operator: 'arithmetic', k2: 1, k3: 1, k4: -1, result: 'burn' } }));
+	filter.append(createSvg(document, 'feComposite', { attributes: { in: 'burn', in2: 'paint', operator: 'in', result: 'coveredPaint' } }));
+	filter.append(createSvg(document, 'feComposite', { attributes: { in: 'coveredPaint', in2: 'SourceGraphic', operator: 'in', result: 'coveredBlend' } }));
+	filter.append(createSvg(document, 'feComposite', { attributes: { in: 'paint', in2: 'SourceGraphic', operator: 'out', result: 'uncoveredPaint' } }));
+	filter.append(createSvg(document, 'feComposite', { attributes: { in: 'coveredBlend', in2: 'uncoveredPaint', operator: 'arithmetic', k2: 1, k3: 1 } }));
 	definitions.append(filter);
-	const foreign = element(document, 'foreignObject', { ...bounds }), content = document.createElement('div');
+	const foreign = createSvg(document, 'foreignObject', { attributes: { ...bounds } }), content = document.createElement('div');
 	content.style.width = '100%';
 	content.style.height = '100%';
 	content.style.backdropFilter = `url(#${filterId})`;
@@ -125,10 +124,12 @@ export function renderCanvasPlusDarker(document: Document, source: SVGGraphicsEl
  * interaction hotspots, scrolling and keyboard focus without painting the source twice. */
 function interactionTree(document: Document, shape: CanvasShape): SVGGraphicsElement {
 	const container = shape.kind === 'frame' || shape.kind === 'group';
-	const node = element(document, container ? 'svg' : 'rect', {
-		x: shape.x, y: shape.y, width: shape.width, height: shape.height,
-		transform: `rotate(${shape.rotation} ${shape.x + shape.width / 2} ${shape.y + shape.height / 2})`,
-		'data-shape-id': shape.id, fill: '#00000000',
+	const node = createSvg(document, container ? 'svg' : 'rect', {
+		attributes: {
+			x: shape.x, y: shape.y, width: shape.width, height: shape.height,
+			transform: canvasSvgRotation(shape),
+			'data-shape-id': shape.id, fill: '#00000000',
+		}
 	});
 	if (shape.visible === false) { node.style.display = 'none'; }
 	if (shape.kind === 'frame' || shape.kind === 'group') {
@@ -137,7 +138,7 @@ function interactionTree(document: Document, shape: CanvasShape): SVGGraphicsEle
 		node.setAttribute('viewBox', `0 0 ${width} ${height}`);
 		node.setAttribute('preserveAspectRatio', 'none');
 		node.setAttribute('overflow', shape.kind === 'frame' && shape.clip ? 'hidden' : 'visible');
-		node.append(element(document, 'rect', { width, height, fill: '#00000000' }));
+		node.append(createSvg(document, 'rect', { attributes: { width, height, fill: '#00000000' } }));
 		node.append(...shape.children.map(child => interactionTree(document, child)));
 	}
 	return node;
@@ -157,7 +158,7 @@ export function applyCanvasPaints(base: SVGGraphicsElement, shape: CanvasShape):
 		const targets: SVGGraphicsElement[] = container || base.tagName === 'g' ? [...base.querySelectorAll<SVGGraphicsElement>(':scope > [data-design-fill]')] : base.getAttribute('fill') === 'none' ? [] : [base];
 		if (targets.length) {
 			if (targets[0] === base) {
-				root = element(document, 'g');
+				root = createSvg(document, 'g');
 				for (const key of ['transform', 'opacity', 'data-shape-id', 'visibility', 'style']) {
 					const value = base.getAttribute(key);
 					if (value !== null) {
@@ -167,14 +168,14 @@ export function applyCanvasPaints(base: SVGGraphicsElement, shape: CanvasShape):
 				}
 				root.append(base);
 			}
-			const fills = element(document, 'g', { 'data-design-fills': '' });
+			const fills = createSvg(document, 'g', { attributes: { 'data-design-fills': '' } });
 			for (const paint of shape.fills.slice().reverse()) {
 				if (paint.visible === false || paint.opacity === 0) {
 					continue;
 				}
-				const layer = element(document, 'g', { opacity: paint.opacity ?? 1, 'data-paint-id': paint.id }), server = paintServer(document, paint, bounds);
+				const layer = createSvg(document, 'g', { attributes: { opacity: paint.opacity ?? 1, 'data-paint-id': paint.id } }), server = paintServer(document, paint, bounds);
 				if (server.definition) {
-					const defs = element(document, 'defs');
+					const defs = createSvg(document, 'defs');
 					defs.append(server.definition);
 					layer.append(defs);
 				}
@@ -225,7 +226,7 @@ export function applyCanvasPaints(base: SVGGraphicsElement, shape: CanvasShape):
 	return root;
 }
 
-export function applyCanvasLayerBlend(root: SVGGraphicsElement, shape: CanvasShape, layerBounds?: PaintBounds): SVGGraphicsElement {
+export function applyCanvasLayerBlend(root: SVGGraphicsElement, shape: CanvasShape, layerBounds?: CanvasBounds): SVGGraphicsElement {
 	const document = root.ownerDocument;
 	if (shape.blendMode === 'plus-darker') {
 		const placed = layerBounds ?? { x: shape.x, y: shape.y, width: shape.width, height: shape.height }, wrapper = renderCanvasPlusDarker(document, root, placed);

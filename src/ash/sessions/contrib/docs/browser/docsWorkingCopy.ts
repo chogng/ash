@@ -12,10 +12,9 @@ import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/co
 import type { ArtifactDocumentEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES as limit, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
-import { documentEditRanges } from './documentEdits.js';
+import { documentEditRanges, changedText, DocsDocument } from './docsDocument.js';
 import { exportDocsDocument, projectDocsPackage } from './docsImportExport.js';
 import { readDraftSource } from './docsWriter.js';
-import { changedText, DocsDocument } from './docsDocument.js';
 
 function fileChanged(): Error {
 	return new Error(localize({ bundle: 'ash.docs', key: 'docxChanged' }, 'The file changed outside Ash. Reload it or save a separate copy.'));

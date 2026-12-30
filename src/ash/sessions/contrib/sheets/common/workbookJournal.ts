@@ -2,7 +2,8 @@ import { isRecord } from '../../../../base/common/types.js';
 import { growTable, type InputChanges } from './sheetCells.js';
 import { isVolatile } from './sheetFormula.js';
 import { filledFormula, type FormulaTemplate, type SheetOpening, type TemplateColumns } from './sheetTemplates.js';
-import { isSheetRows, isWorkbook, maxSheetCells, type Workbook, type Worksheet } from './worksheet.js';
+import { isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
+import { isWorkbook, type Workbook, type Worksheet } from './worksheet.js';
 
 const minCells = 8192;
 export const maxJournalEdits = 8192;

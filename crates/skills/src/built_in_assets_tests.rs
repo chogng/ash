@@ -34,6 +34,7 @@ fn repository_built_in_skills_form_a_valid_catalog() {
             .collect::<Vec<_>>(),
         [
             ("ash-data-dashboard", Some("hidden")),
+            ("ash-design-systems", Some("hidden")),
             ("ash-extension-development", Some("ide")),
             ("ash-mod-creator", Some("hidden")),
             ("ash-theme-creator", Some("hidden")),

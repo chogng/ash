@@ -119,6 +119,8 @@ declare_tools! {
     AutomationStop => ("automation_stop", Automations, "automation_run_id"),
     CreateArtifact => ("create_artifact", Artifacts, "artifact_create"),
     SearchArtifactAssets => ("search_artifact_assets", Artifacts, "artifact_assets"),
+    ListDesignSystems => ("list_design_systems", Artifacts, "design_system_list"),
+    DraftDesignSystem => ("draft_design_system", Artifacts, "design_system_draft"),
     ReadBoundArtifact => ("read_bound_artifact", Artifacts, "artifact_read"),
     EditBoundDocument => ("edit_bound_document", Artifacts, "document_edit"),
     ReadBoundData => ("read_bound_data", Artifacts, "data_read"),

@@ -1,11 +1,10 @@
 import { cellAddress, cellKey, SheetDependencies } from './sheetDependencies.js';
-import { arrayFunctions, elementwise } from './sheetArrayFunctions.js';
-import { calculateFunction, canCalculate, type Argument, type Scalar } from './sheetFunctionRuntime.js';
-import { cellName, maxSheetCells, parseAddress, validRangeName, type CellAddress, type Worksheet } from './worksheet.js';
+import { arrayFunctions, elementwise, calculateFunction, canCalculate, type Argument, type Scalar } from './sheetFunctionRuntime.js';
+import { cellName, cellRange, isMultiCell, parseAddress, type SheetRange } from './sheetRanges.js';
+import { maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
+import { validRangeName, type Worksheet } from './worksheet.js';
+import { type CellAddress, BlockChanges, formulaReference, parseCellNumber, type InputChanges } from './sheetCells.js';
 import { detectTemplates, type SheetOpening, type TemplateColumns, type TemplateOverrides } from './sheetTemplates.js';
-import type { SheetRange } from './sheetRanges.js';
-import { BlockChanges, formulaReference, isNumeric, type InputChanges } from './sheetCells.js';
-export { isNumeric };
 
 // Read whole identifiers so a reference like A1 inside 销售A1 is never moved separately.
 const formulaToken = /#REF!|<>|<=|>=|"(?:[^"]|"")*"|'[^']*'|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\p{N}_.]*|\S/giu;
@@ -175,7 +174,7 @@ export class SheetCalculation {
 				}
 			} else {
 				const range = this.names?.get(token.toUpperCase());
-				if (range && (range.top !== range.bottom || range.left !== range.right)) return true;
+				if (range && isMultiCell(range)) return true;
 			}
 		}
 		return false;
@@ -573,8 +572,9 @@ export class SheetCalculation {
 		if (!raw && this.spilled.size) return this.spilled.get(row)?.get(column)?.value ?? null;
 		if (this.formats?.[cellName(address)]?.kind === 'text') return raw;
 		if (!raw.startsWith('=')) {
-			if (!isNumeric(raw)) return raw || null;
-			return Number(this.readInput?.(address, raw) ?? raw);
+			const number = parseCellNumber(raw);
+			if (number === undefined) return raw || null;
+			return this.readInput ? Number(this.readInput(address, raw) ?? number) : number;
 		}
 		const key = cellKey(row, column);
 		let formula = this.formulas.get(key);
@@ -651,8 +651,10 @@ type Expression = (context: Evaluation) => Argument;
 type Operand = Expression | SheetRange;
 
 function number(value: Scalar): number {
-	if (typeof value === 'string' && !isNumeric(value)) throw new Error('#VALUE!');
-	return Number(value);
+	if (typeof value !== 'string') return Number(value);
+	const n = parseCellNumber(value);
+	if (n === undefined) throw new Error('#VALUE!');
+	return n;
 }
 
 function binary(operator: string, left: Scalar, right: Scalar): Scalar {
@@ -735,10 +737,8 @@ class Formula {
 		}
 		const token = this.tokens[this.index++];
 		if (!token) throw new Error('#ERROR!');
-		if (isNumeric(token)) {
-			const literal = Number(token);
-			return () => literal;
-		}
+		const numeric = parseCellNumber(token);
+		if (numeric !== undefined) return () => numeric;
 		if (token.length >= 2 && token.startsWith('"')) {
 			const literal = token.slice(1, -1).replaceAll('""', '"');
 			return () => literal;
@@ -748,7 +748,7 @@ class Formula {
 		if (this.locals?.has(token)) return context => context.locals!.get(token)!;
 		const named = this.names?.get(token);
 		if (!named && (token === 'TRUE' || token === 'FALSE')) return () => token === 'TRUE';
-		if (named && this.tokens.length === 1 && (named.top !== named.bottom || named.left !== named.right)) throw new Error('#VALUE!');
+		if (named && this.tokens.length === 1 && isMultiCell(named)) throw new Error('#VALUE!');
 		const range = named ?? this.reference(token);
 		if (!range) throw new Error('#NAME?');
 		return context => readArgument(context, range);
@@ -759,10 +759,7 @@ class Formula {
 		if (!start) return undefined;
 		const end = this.take(':') ? parseAddress(this.tokens[this.index++] ?? '') : start;
 		if (!end) throw new Error('#REF!');
-		return {
-			top: Math.min(start.row, end.row), bottom: Math.max(start.row, end.row),
-			left: Math.min(start.column, end.column), right: Math.max(start.column, end.column),
-		};
+		return cellRange(start, end);
 	}
 
 	private argument(): Operand {
@@ -816,7 +813,7 @@ class Formula {
 function readArgument(context: Evaluation, arg: Operand): Argument {
 	if (typeof arg === 'function') return arg(context);
 	context.depend(arg);
-	if (arg.top === arg.bottom && arg.left === arg.right) return context.read({ row: arg.top, column: arg.left });
+	if (!isMultiCell(arg)) return context.read({ row: arg.top, column: arg.left });
 	if ((arg.bottom - arg.top + 1) * (arg.right - arg.left + 1) > maxSheetCells) throw new Error('#NUM!');
 	const rows: Scalar[][] = [];
 	for (let row = arg.top; row <= arg.bottom; row++) {

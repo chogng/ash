@@ -26,7 +26,7 @@ import { artifactProjectsChannel } from '../../../platform/artifactCatalog/commo
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { IMainProcessService } from '../../../platform/ipc/common/mainProcessService.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
-import { createArtifactCatalogSources } from '../../contrib/artifact/browser/artifactWorkspaceRegistry.js';
+import { createArtifactCatalogSources } from '../../contrib/artifact/browser/artifactCatalog.js';
 
 test('Code links the active folder and Chat hands off to Code Tasks before opening a loopback preview', async () => {
 	setNlsMessages('zh-CN', productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!.bundles);

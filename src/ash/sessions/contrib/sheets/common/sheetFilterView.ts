@@ -1,8 +1,8 @@
 import { isRecord } from '../../../../base/common/types.js';
-import { ruleNumber, validCellCondition, type CellCondition } from './conditionalFormats.js';
+import { parseDisplayNumber } from './sheetCells.js';
+import { validCellCondition, type CellCondition, SheetRules } from './conditionalFormats.js';
 import { SheetCalculation } from './sheetFormula.js';
 import { SheetMerges } from './sheetRanges.js';
-import { SheetRules } from './sheetRules.js';
 import type { Worksheet } from './worksheet.js';
 
 export interface SheetFilter extends CellCondition {
@@ -48,7 +48,7 @@ export function filterRows(sheet: Worksheet, view: SheetFilterView, locale: stri
 		const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
 		const keys = rows.map(row => {
 			const text = display(row, column);
-			return { row, text, number: ruleNumber(text) };
+			return { row, text, number: parseDisplayNumber(text) };
 		});
 		keys.sort((a, b) => {
 			if (!a.text || !b.text) return Number(!a.text) - Number(!b.text);

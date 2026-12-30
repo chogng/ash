@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { parseTableText } from '../../../../common/delimitedText.js';
 import { dataEdits, dataPage, initialData } from '../../browser/dataEdits.js';
-import { baseQuery, isDataContent, newData } from '../../common/dataDocument.js';
+import { baseQuery, isDataContent, newData, dashboardHref, dataHref } from '../../common/dataDocument.js';
 import { refreshContent } from '../../common/dataSources.js';
 import { DataModel } from '../../common/dataModel.js';
 import { executeQuery, type DataQuery } from '../../common/dataQuery.js';
@@ -277,4 +277,58 @@ test('A dashboard comment alone keeps a blank draft until the last message is de
 	assert.equal(data.isBlank, false);
 	data.setComment('dashboard', undefined);
 	assert.equal(data.isBlank, true);
+});
+
+test('Data card links retain target identity through layout edits and source refresh without replacing query fields', () => {
+	const model = make([['Region', 'Amount'], ['North', '10'], ['East', '20']]);
+	const [a, b] = model.dashboard.widgets;
+	assert.ok(a && b);
+	const card = dataHref('widget', b.id);
+	const source = dataHref('source', model.current.id);
+	const raw = structuredClone(model.rows);
+	const query = model.queryFor(a)!;
+	const result = model.result(query);
+	model.setCardLink(a.id, card);
+	assert.equal(model.cardLink(a.id), card);
+	model.setCardLink(a.id, source);
+	model.restoreLink(false);
+	assert.equal(model.cardLink(a.id), card);
+	model.restoreLink(true);
+	assert.equal(model.cardLink(a.id), source);
+	model.setCardLink(a.id, card);
+	model.setCardLink(b.id, dashboardHref);
+	assert.equal(model.result(query), result);
+	const widgets = [...model.dashboard.widgets].reverse().map(item => ({ ...item, title: 'Changed' }));
+	const next = dataEdits(model, [{ type: 'setDashboard', widgets, queries: [...model.content.queries] }]);
+	model.restore(next);
+	assert.equal(model.cardLink(a.id), card);
+	assert.equal(model.cardLink(b.id), dashboardHref);
+	assert.equal(model.canUndoLink, false);
+	assert.deepEqual(model.rows, raw);
+	model.restore(refreshContent(model.content, model.current, true, { rows: [['Amount', 'Region'], ['15', 'West']] }));
+	const saved: unknown = JSON.parse(JSON.stringify(model.serializeContent().data));
+	assert.ok(isDataContent(saved));
+	assert.equal(saved.links?.[a.id], card);
+	model.setDashboard(model.content.queries, model.dashboard.widgets.filter(item => item.id !== b.id));
+	assert.equal(model.cardLink(a.id), undefined);
+	assert.equal(model.cardLink(b.id), undefined);
+	assert.ok(isDataContent(model.content));
+});
+
+test('Data links reject arbitrary commands, private file paths and missing sources including during restore', () => {
+	const model = make([['x', 'y'], ['a', '7']]);
+	const { id } = model.dashboard.widgets[0];
+	for (const href of ['command:run', 'file:///private.csv', 'javascript:alert(1)', 'https://user:pw@example.org', '#data-other', dataHref('source', 'missing')]) {
+		model.setCardLink(id, href);
+		assert.equal(model.cardLink(id), undefined);
+		assert.equal(isDataContent({ ...model.content, links: { [id]: href } }), false);
+	}
+	model.replaceSource({ rows: [['key', 'amount'], ['a', '80']] }, true, 'dataset/# +?');
+	model.setCardLink(id, dataHref('source', model.current.id));
+	assert.ok(isDataContent(model.content));
+	assert.equal(model.cardLink(id), dataHref('source', 'dataset/# +?'));
+	model.removeSource();
+	assert.equal(model.cardLink(id), undefined);
+	model.setCardLink(id, 'https://example.org');
+	assert.ok(isDataContent(model.content));
 });

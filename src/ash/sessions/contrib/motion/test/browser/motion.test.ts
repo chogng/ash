@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { canvasEdits } from '../../../canvasEditor/browser/tools/canvasEdits.js';
+import { canvasEdits } from '../../../canvasEditor/common/commands/canvasEdits.js';
 import { DocumentCommands } from '../../../canvasEditor/common/commands/documentCommands.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
 import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
 import { isMotionFrame, motionSizes, MotionTimeline, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
 import { MotionCommands } from '../../common/motionCommands.js';

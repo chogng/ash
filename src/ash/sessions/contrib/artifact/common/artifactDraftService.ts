@@ -38,7 +38,8 @@ export interface ArtifactEditContext {
 	recordSaved(content: string): Promise<void>;
 }
 
-interface ArtifactDraftProvider {
+export interface ArtifactDraftProvider {
+	readonly codec?: DraftCodec;
 	/** Keep any temporary working copy alive until the operation finishes. */
 	withContent(accessor: ServicesAccessor, context: ArtifactEditContext, run: (content: ArtifactContent | undefined) => Promise<ArtifactHostResult>): Promise<ArtifactHostResult>;
 	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string, caller?: ArtifactCaller): Promise<{ resource: URI; discard(): Promise<void>; }>;
@@ -68,7 +69,6 @@ export type DraftSaveReason = 'commit' | 'flush';
 
 export interface DraftCodec<K extends DraftKind = DraftKind> {
 	readonly editorId: string;
-	readonly directory: string;
 	readonly restoreCommand: string;
 	readonly entryId: string;
 	readonly paneClass: string;
@@ -79,16 +79,9 @@ export interface DraftCodec<K extends DraftKind = DraftKind> {
 	create(id: string, content: unknown, revision: string | undefined, save: (draft: ArtifactDraft, reason?: DraftSaveReason) => void, title?: string, createdAt?: number): ArtifactDraftModels[K];
 }
 
-const codecs = new Map<string, DraftCodec>();
-
-export function registerDraftCodec<K extends DraftKind>(kind: K, codec: DraftCodec<K>): void {
-	if (codecs.has(kind)) throw new Error(`Duplicate draft provider: ${kind}`);
-	codecs.set(kind, codec);
-}
-
-export function draftCodec(kind: string): DraftCodec {
-	const codec = codecs.get(kind);
-	if (!codec) throw new Error(`Unknown draft type: ${kind}`);
+export function draftCodec(kind: DraftKind): DraftCodec {
+	const codec = artifactDraftProvider(kind).codec;
+	if (!codec) throw new Error(`Missing draft codec: ${kind}`);
 	return codec;
 }
 

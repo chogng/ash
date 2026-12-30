@@ -1,6 +1,6 @@
 import { dateFromSerial, dateToSerial, format, isDateFormat, isValidFormat, parseDate, parseTime, tokenize } from 'numfmt';
-import { maxDecimals, maxPatternLength, type CellNumberFormat, type DateFormat, type DecimalFormat, type NumberSettings } from './numberFormats.js';
-import { isNumeric } from './sheetFormula.js';
+import { maxDecimals, maxPatternLength, type CellNumberFormat, type DateFormat, type DecimalFormat, type NumberSettings } from './sheetFormats.js';
+import { isNumeric, parseCellNumber } from './sheetCells.js';
 
 const dates: Record<Exclude<DateFormat, 'duration'>, Intl.DateTimeFormatOptions> = {
 	date: { year: 'numeric', month: 'numeric', day: 'numeric' },
@@ -43,7 +43,8 @@ export function decimalFormat(current: CellNumberFormat | undefined, value: stri
 
 /** Serial dates and unzoned inputs use wall time. Only explicit instants follow the workbook time zone. */
 function serial(text: string, settings: NumberSettings): number | undefined {
-	if (isNumeric(text)) return Number(text);
+	const number = parseCellNumber(text);
+	if (number !== undefined) return number;
 	if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d.*(?:Z|[+-]\d\d:?\d\d)$/iu.test(text)) {
 		const instant = Date.parse(text);
 		if (!Number.isFinite(instant)) return undefined;
@@ -89,7 +90,7 @@ export class SheetNumbers {
 			if (!validPattern(pattern)) return () => undefined;
 			const date = isDateFormat(pattern);
 			return value => {
-				const number = date ? serial(value, this.settings) : isNumeric(value) ? Number(value) : undefined;
+				const number = date ? serial(value, this.settings) : parseCellNumber(value);
 				if (number !== undefined) return format(pattern, number, { locale });
 				return pattern.includes('@') && !value.startsWith('#') ? format(pattern, value, { locale }) : undefined;
 			};
@@ -97,7 +98,10 @@ export class SheetNumbers {
 		if ('decimals' in spec) {
 			if (spec.kind === 'scientific') {
 				const pattern = '0' + (spec.decimals ? '.' + '0'.repeat(spec.decimals) : '') + 'E+00';
-				return value => isNumeric(value) ? format(pattern, Number(value), { locale }) : undefined;
+				return value => {
+					const n = parseCellNumber(value);
+					return n === undefined ? undefined : format(pattern, n, { locale });
+				};
 			}
 			const formatter = new Intl.NumberFormat(locale, {
 				minimumFractionDigits: spec.decimals, maximumFractionDigits: spec.decimals,
@@ -106,8 +110,8 @@ export class SheetNumbers {
 				useGrouping: spec.kind !== 'percent',
 			});
 			return value => {
-				if (!isNumeric(value)) return undefined;
-				const n = Number(value);
+				const n = parseCellNumber(value);
+				if (n === undefined) return undefined;
 				return spec.kind === 'parentheses' && n < 0 ? '(' + formatter.format(-n) + ')' : formatter.format(n);
 			};
 		}

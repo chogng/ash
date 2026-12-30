@@ -1,33 +1,14 @@
+import { structuralEquals } from '../../../../../base/common/equals.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import { getCanvasOverrideFields, getCanvasOverrideValue, copyCanvasOverride, flattenCanvasShapes, type CanvasOverride, type CanvasShape } from './canvasDocument.js';
+import { getCanvasOverrideValue, copyCanvasOverride, type CanvasOverride, type CanvasShape } from './canvasDocument.js';
+import { flattenCanvasShapes } from './canvasShapes.js';
 import { canvasStyleFields } from './canvasResources.js';
 import { resolveCanvasLayout } from './layout.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
 const placement = ['x', 'y', 'rotation', 'constraints', 'sizing', 'gridCell', 'layoutPositioning', 'scrollPosition'] as const;
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/** Capture direct edits before layout changes derived geometry. Explicit reset/swap commands supply their own override list. */
-export function recordCanvasOverrides(shapes: readonly CanvasShape[], previous: readonly CanvasShape[]): readonly CanvasShape[] {
-	const before = new Map(flattenCanvasShapes(previous).map(shape => [shape.id, shape]));
-	const visit = (shape: CanvasShape, inherited: boolean): CanvasShape => {
-		const old = before.get(shape.id);
-		const root = shape.kind === 'frame' && !!shape.instance;
-		let updated = shape;
-		if ((inherited || root) && old && shape.overrides === old.overrides) {
-			const overrides = new Set(shape.overrides);
-			for (const field of getCanvasOverrideFields(shape, old)) {
-				if (shape.kind === 'text' && (field === 'width' || field === 'height')) { continue; }
-				if (!same(getCanvasOverrideValue(shape, field), getCanvasOverrideValue(old, field))) { overrides.add(field); }
-			}
-			if (overrides.size) { updated = { ...shape, overrides: [...overrides] }; }
-		}
-		return updated.kind === 'frame' || updated.kind === 'group' ? { ...updated, children: updated.children.map(child => visit(child, inherited || root)) } : updated;
-	};
-	return shapes.map(shape => visit(shape, false));
-}
 
 /** The main tree owns inherited values; instance objects own only placement and listed overrides.
  * Materialized children keep stable IDs for selection, undo, orphan recovery, canvas and exports.
@@ -116,7 +97,7 @@ export function remapCanvasInstance(instance: Frame, source: Frame, previousSour
 	const match = (current: CanvasShape, target: CanvasShape, oldSource?: CanvasShape, root = false): CanvasShape => {
 		// Variant-specific styles take precedence when their original values differ.
 		// Text content, interactions and explicit instance sizing remain user intent across variants.
-		const overrides = (current.overrides ?? []).filter(field => !variant || !oldSource || field === 'text' || (field === 'textRuns' && current.overrides?.includes('text')) || field === 'name' || field === 'instance' || field === 'interactions' || (root && (field === 'width' || field === 'height')) || same(getCanvasOverrideValue(oldSource, field), getCanvasOverrideValue(target, field)));
+		const overrides = (current.overrides ?? []).filter(field => !variant || !oldSource || field === 'text' || (field === 'textRuns' && current.overrides?.includes('text')) || field === 'name' || field === 'instance' || field === 'interactions' || (root && (field === 'width' || field === 'height')) || structuralEquals(getCanvasOverrideValue(oldSource, field), getCanvasOverrideValue(target, field)));
 		let result = { ...current, sourceId: target.id, overrides };
 		if (root) { const { sourceId: _source, ...rest } = result; result = { ...rest, ...(current.sourceId ? { sourceId: current.sourceId } : {}) } as typeof result; }
 		if ((current.kind === 'frame' || current.kind === 'group') && (target.kind === 'frame' || target.kind === 'group')) {

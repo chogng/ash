@@ -1096,8 +1096,7 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-sheet-menu .ash-sheet-menu-search,
-.ash-sheet-menu .ash-sheet-chart-prompt {
+.ash-sheet-menu .ash-sheet-menu-search {
 	box-sizing: border-box;
 	width: min(300px, 75vw);
 	max-width: 100%;

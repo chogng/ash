@@ -1,38 +1,24 @@
-import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
-import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
-import type { CanvasTextShape, CanvasTextStyle, CanvasTextToggle } from '../common/model/canvasText.js';
-import type { IAction } from '../../../../base/common/actions.js';
+import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
+import { registerCanvasModeAction, type CanvasModeAction } from './canvasEditorActions.js';
+import type { CanvasComments } from './canvasComments.js';
+import type { CanvasTextEditor } from './widget/canvasTextEditor.js';
+import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import type { FloatingToolbar, IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
+import type { CanvasTextShape } from '../common/model/canvasText.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
-import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { DocumentCommands } from '../common/commands/documentCommands.js';
-import type { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
-import type { CanvasBounds, CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasEditorMode, CanvasTool, CanvasKind } from '../common/canvasKinds.js';
+import type { CanvasBounds, CanvasPoint, CanvasViewport } from '../common/canvasGeometry.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import type { ShapeEntry } from '../common/model/hitTest.js';
 import type { CanvasSelection } from '../common/canvasSelection.js';
-import type { CanvasViewport } from '../../canvas/common/canvasViewport.js';
-import type { CanvasImageSource } from './rendering/canvasMedia.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 
 /** A sampled scene carries presentation geometry without changing the editable document. */
 export interface CanvasScene {
 	readonly shapes: readonly CanvasShape[];
 	readonly opacity: ReadonlyMap<string, number>;
-}
-
-/** DOM events and pointer capture stay in browser input; drawing receives design coordinates. */
-export interface CanvasDrawingParticipant {
-	readonly preview: CanvasShape | undefined;
-	begin(point: CanvasPoint, modifiers?: { shift: boolean; alt: boolean; tolerance: number; }): boolean;
-	update(point: CanvasPoint, modifiers?: { shift: boolean; alt: boolean; }): void;
-	end(): void;
-	complete(): boolean;
-	cancel(): void;
-}
-
-export interface ICanvasDrawingContribution extends CanvasDrawingParticipant {
-	readonly onDidChange: Event<void>;
 }
 
 /** The editor retains ownership while a mode lends its controls to the active pane. */
@@ -52,9 +38,6 @@ export interface CanvasShapeDrag {
 export interface ICanvasEditorContribution extends IDisposable {
 	/** A dedicated menu presentation replaces the shared canvas controls. */
 	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'horizontalInset' | 'actionViewItemProvider'>;
-	readonly registeredToolKeys?: ReadonlySet<string>;
-	getDocumentActions?(): readonly IAction[];
-	getSelectionActions?(shape: CanvasShape): readonly IAction[];
 	createShape?(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape;
 	createText?(draft: CanvasTextShape): CanvasTextShape;
 	readonly layer?: HTMLElement;
@@ -84,55 +67,20 @@ export interface ICanvasEditorContribution extends IDisposable {
 	describeShape?(shape: CanvasShape): string | undefined;
 }
 
-export interface ICanvasPropertiesContribution {
-	readonly page: HTMLElement;
-	readonly components: HTMLElement;
-	readonly resources: HTMLElement;
-	readonly shapeSections: readonly HTMLElement[];
-	createFillControl(presentation?: 'field' | 'swatch'): HTMLElement;
-	readonly layoutGuide: HTMLElement;
-	getExportSection(label?: string): HTMLElement;
-	/** Explicit page color or its live preview. An untouched page has neither. */
-	readonly background: string | undefined;
-	readonly preview: CanvasShape | undefined;
-	cancel(): void;
-	focus(): void;
-	readonly domNode: HTMLElement;
-	update(shape: CanvasShape | undefined, isVisible: boolean, page?: CanvasShape): void;
-	getActions(): readonly IAction[];
+export interface CanvasSelectionArea {
+	readonly left: number;
+	readonly right: number;
+	readonly top: number;
+	readonly bottom: number;
+	readonly avoid?: { readonly top: number; readonly bottom: number; };
 }
 
-export interface ICanvasTextContribution {
-	insertText(text: string, style?: CanvasTextStyle): boolean;
-	focus(): void;
-	readonly editingId: string | undefined;
-	readonly typingStyleId: string | undefined;
-	readonly typingStyle: CanvasTextStyle | undefined;
-	readonly range: { start: number; end: number; } | undefined;
-	readonly onDidChangeSelection: Event<void>;
-	edit(id: string, returnTo?: string): void;
-	finish(commit?: boolean): void;
-	update(): void;
-	format(style: CanvasTextStyle, styleId?: string): void;
-	selectAll(): void;
-	getAccessibleContent(): string;
-	toggleFormat(format: CanvasTextToggle): void;
-}
-
-/** Each editor owns one contribution set; the set releases its feature instances together. */
-export interface ICanvasEditorExtensions extends IDisposable {
-	readonly tools?: ICanvasEditorContribution;
-	readonly drawing: ICanvasDrawingContribution;
-	readonly text: ICanvasTextContribution;
-	readonly properties: ICanvasPropertiesContribution;
-	readonly byId: ReadonlyMap<string, ICanvasEditorContribution>;
-	readonly byMode: ReadonlyMap<CanvasEditorMode, ICanvasEditorContribution>;
-}
-
-export interface CanvasEditorContributionContext {
-	getToolAnchor(id: string): HTMLElement | undefined;
+export interface ICanvasEditor {
+	readonly contextKeys: IContextKeyService;
+	getSelectionArea(): CanvasSelectionArea | undefined;
+	readonly toolbar: FloatingToolbar;
 	readonly ownerDocument: Document;
-	readonly editorDomNode: HTMLElement;
+	readonly domNode: HTMLElement;
 	readonly canvasDomNode: HTMLElement;
 	readonly viewport: Readonly<Pick<CanvasViewport, 'panX' | 'panY' | 'scale'>>;
 	readonly overlayDomNode: SVGGElement;
@@ -140,52 +88,37 @@ export interface CanvasEditorContributionContext {
 	readonly workingCopy: CanvasWorkingCopy;
 	readonly commands: DocumentCommands;
 	readonly selection: CanvasSelection;
-	getTool(): CanvasTool;
+	readonly currentTool: CanvasTool;
 	setTool(tool: CanvasTool): void;
-	editText(id: string, returnTo?: string): void;
+	readonly text: CanvasTextEditor;
+	showTextMenu(anchor: HTMLElement | MouseEvent): void;
 	ensureVisible(bounds: CanvasBounds): void;
-	getMode(): CanvasEditorMode;
+	readonly currentMode: CanvasEditorMode;
 	setMode(mode: CanvasEditorMode): void;
 	revealShape(id: string): void;
-	comment(id: string, anchor: HTMLElement): void;
-	createCommentPin(parent: HTMLElement, open: (anchor: HTMLElement) => void): ArtifactCommentPin;
-	getInteraction(): CanvasInteraction;
+	readonly comments: CanvasComments;
+	readonly interaction: CanvasInteraction;
 	finishEditing(): void;
-	importVideo(): Promise<void>;
+	importMedia(kind: 'image' | 'video'): Promise<void>;
 	selectShape(id: string): void;
-	renderCanvas(): void;
-	focusCanvas(): void;
+	renderShapes(): void;
+	focus(): void;
 	runFileOperation(operation: () => Promise<void>): Promise<void>;
 }
 
-export interface CanvasRenderState {
-	readonly shapes: readonly CanvasShape[];
-	readonly images: ReadonlyMap<string, CanvasImageSource>;
-	readonly selectedShapes: readonly CanvasShape[];
-	readonly draft: CanvasShape | undefined;
-	readonly showPathHandles: boolean;
-	readonly showWidthHandles?: boolean;
-	readonly gradient?: { paintId?: string; stopId?: string; };
-	readonly blur?: { effectId?: string; handle: 'start' | 'end'; };
-	readonly selectedWidthPoints?: ReadonlySet<string>;
-	readonly selectionRect?: { x: number; y: number; width: number; height: number; };
-	readonly activeContour?: number;
-	readonly selectedNodes?: ReadonlySet<number>;
-	readonly scale: number;
-	readonly opacity: ReadonlyMap<string, number> | undefined;
+interface CanvasContributionOptions {
+	readonly kind?: CanvasKind;
+	readonly mode?: CanvasModeAction & { readonly id: CanvasEditorMode; };
 }
 
-export interface ICanvasEditorView extends IDisposable {
-	readonly domNode: HTMLElement;
-	readonly overlayDomNode: SVGGElement;
-	setFocused(isFocused: boolean): void;
-	setTool(tool: CanvasTool): void;
-	applyTransform(viewport: CanvasViewport): void;
-	render(state: CanvasRenderState): void;
+const contributions = new Map<Constructor<ICanvasEditorContribution>, CanvasContributionOptions>();
+
+export function registerCanvasEditorContribution(ctor: Constructor<ICanvasEditorContribution>, options: CanvasContributionOptions = {}): void {
+	if (contributions.has(ctor)) throw new Error('Duplicate canvas editor contribution: ' + ctor.name);
+	if (options.mode) registerCanvasModeAction(options.mode.id, { ...options.mode, contribution: ctor });
+	contributions.set(ctor, options);
 }
 
-export interface CanvasEditorContributionFactory {
-	readonly floatingToolbarMenuId: MenuId;
-	createCanvasView(ownerDocument: Document): ICanvasEditorView;
-	createFeatures(context: CanvasEditorContributionContext): ICanvasEditorExtensions;
+export function getCanvasEditorContributions(): ReadonlyMap<Constructor<ICanvasEditorContribution>, CanvasContributionOptions> {
+	return contributions;
 }

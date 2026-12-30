@@ -3,7 +3,7 @@ import { test } from 'mocha';
 import { SheetBlock, SheetPaste } from '../../common/sheetFill.js';
 import { SheetCalculation, translateFormula } from '../../common/sheetFormula.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { cellName, parseSheetRange } from '../../common/worksheet.js';
+import { cellName, parseSheetRange } from '../../common/sheetRanges.js';
 
 function workbook(rows: string[][]): WorkbookModel {
 	return new WorkbookModel('recalculation', 'sheet', rows, undefined, () => { });
@@ -180,7 +180,7 @@ test('Dynamic sliders share incremental results and structural changes rebuild s
 	book.insertLine('column', 1);
 	book.setCell(0, 2, '5');
 	assert.equal(book.calculation.display(0, 4), '11');
-	book.deleteColumn(1);
+	book.deleteLine('column', 1);
 	assert.equal(book.calculation.display(0, 3), '11');
 	book.restore([['7', '=A1+2']]);
 	assert.equal(book.calculation.display(0, 1), '9');

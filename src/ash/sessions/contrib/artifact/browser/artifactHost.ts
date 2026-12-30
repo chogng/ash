@@ -1,6 +1,8 @@
+import { artifactDigest } from '../common/artifactStorage.js';
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
 import { searchArtifactAssets } from '../../assets/browser/artifactAssetSearch.js';
-import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult } from '../../../../platform/agentHost/common/appServerApi.js';
+import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult, DesignSystemOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { createChatArtifact } from './newArtifactAction.js';
 import { artifactDraftProvider, artifactUnavailable, mismatchedEdit, revisionConflict, type ArtifactContent } from '../common/artifactDraftService.js';
@@ -11,8 +13,7 @@ import { localize } from '../../../../nls.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { getThreadArtifactBindings, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
-import type { IArtifactHost } from '../../../services/artifact/common/artifactHost.js';
-import { getArtifactDraftHome } from './artifactStorage.js';
+import { IDesignSystemTools, type IArtifactHost } from '../../../services/artifact/common/artifactHost.js';
 import { ArtifactVersionHistory } from './artifactVersionHistory.js';
 
 const maxContentBytes = 512 * 1024;
@@ -28,6 +29,10 @@ export class ArtifactHost implements IArtifactHost {
 		@IStorageService private readonly storage: IStorageService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 	) { }
+
+	public designSystems(caller: ArtifactCaller, operation: DesignSystemOperation, signal: AbortSignal): Promise<unknown> {
+		return this.instantiation.get(IDesignSystemTools).execute(caller, operation, signal);
+	}
 
 	public async searchArtifactAssets(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<unknown> {
 		const { artifact, sessionId, threadId } = caller;
@@ -54,7 +59,7 @@ export class ArtifactHost implements IArtifactHost {
 		if (binding.kind !== artifact.kind) throw mismatchedEdit();
 		const { resource, kind } = binding;
 		if (operation.type === 'readBoundData' && kind !== 'data' || operation.type === 'readBoundArtifact' && kind === 'data') throw mismatchedEdit();
-		const history = new ArtifactVersionHistory(this.files, getArtifactDraftHome(this.profiles.currentProfile.location), resource);
+		const history = new ArtifactVersionHistory(this.files, artifactFilesRoot(this.profiles.currentProfile.location), resource);
 		const recordSaved = async (content: string) => {
 			// A history failure after saving must not cause the caller to retry an applied edit.
 			try { await history.record(content, 'chat'); }
@@ -107,9 +112,8 @@ async function applyArtifactOperation(binding: ArtifactSessionBinding, operation
 	return { saved: true, kind, title, revision: await artifactRevision(resource, saved) };
 }
 
-async function artifactRevision(resource: string, target: { content: string; version?: string; }): Promise<string> {
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([resource, target.version, target.content])));
-	return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+function artifactRevision(resource: string, target: { content: string; version?: string; }): Promise<string> {
+	return artifactDigest(JSON.stringify([resource, target.version, target.content]));
 }
 
 function contentTooLarge(): Error {

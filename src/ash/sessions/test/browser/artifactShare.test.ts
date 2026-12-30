@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
+import { dashboardHref, dataHref, newData } from '../../contrib/data/common/dataDocument.js';
+import { sheetHref } from '../../contrib/sheets/common/sheetLinks.js';
+import { parseSheetRange } from '../../contrib/sheets/common/sheetRanges.js';
 import { renderDashboard } from '../../contrib/data/browser/dataShare.js';
-import { newData } from '../../contrib/data/common/dataDocument.js';
 import { DataModel } from '../../contrib/data/common/dataModel.js';
 import { renderWorkbook } from '../../contrib/sheets/browser/sheetShare.js';
 import { WorkbookModel } from '../../contrib/sheets/common/workbookModel.js';
@@ -43,5 +45,56 @@ test('The shared dashboard applies filters and omits source paths, hidden rows a
 		assert.doesNotMatch(file.content, /source-id|South|private record|hidden record|private\.csv|file:\/\/|sourceId|queryId/);
 		model.setDashboard([], []);
 		assert.deepEqual(renderDashboard(model, 'Report', owner.window.document), []);
+	} finally { owner.window.close(); }
+});
+
+test('Published sheet links map visible tabs, names and ranges to rendered cells without private identifiers', () => {
+	const first = createWorksheet([['Whole sheet', 'Named', 'Range', 'Hidden', 'Web', 'Virtual', 'Legacy']], 'Start');
+	const hidden = createWorksheet([['Secret']], 'Internal');
+	const target = createWorksheet([['Merged', 'Covered'], ['Bottom', 'Right']], 'End');
+	target.merges = [parseSheetRange('A1:B1')!];
+	const named = { name: 'Amount', range: parseSheetRange('B2')! };
+	target.namedRanges = [named];
+	const book = new WorkbookModel('source-id', 'sheet', { sheets: [first, hidden, target], activeSheet: 0 }, undefined, () => { });
+	const links = [
+		sheetHref({ sheet: target }), sheetHref({ sheet: target, named }), sheetHref({ sheet: target, range: parseSheetRange('B1:B2') }),
+		sheetHref({ sheet: hidden }), 'https://example.org/', sheetHref({ sheet: target, range: parseSheetRange('Z8') }),
+	];
+	links.forEach((href, column) => book.setLink({ row: 0, column }, href));
+	first.links!.G1 = 'https://user:secret@example.org/';
+	book.hideSheet(hidden);
+	const owner = new JSDOM();
+	try {
+		const [file] = renderWorkbook(book, 'Book', owner.window.document);
+		const page = new owner.window.DOMParser().parseFromString(file.content, 'text/html');
+		assert.deepEqual([...page.querySelectorAll('td a')].map(a => a.getAttribute('href')), ['#sheet-2', '#sheet-2-B2', '#sheet-2-A1', 'https://example.org/']);
+		assert.equal(page.getElementById('sheet-2-B2')?.textContent, 'Right');
+		assert.equal(page.getElementById('sheet-2-A1')?.textContent, 'Merged');
+		for (const a of page.querySelectorAll('a[href^="#"]')) assert.ok(page.getElementById(a.getAttribute('href')!.slice(1)));
+		assert.ok(!file.content.includes(target.id!) && !file.content.includes(hidden.id!));
+		assert.doesNotMatch(file.content, /Secret|Internal|Covered|user:secret|ash:\/\//u);
+	} finally { owner.window.close(); }
+});
+
+test('Shared dashboards link to public cards and the dashboard but never to raw sources or private IDs', () => {
+	const model = new DataModel('private-id', newData({
+		rows: [['Category', 'Amount'], ['North', '8']], header: true,
+		source: { name: 'private.csv', kind: 'file', uri: 'file:///private.csv' },
+	}), undefined, () => { });
+	const cards = ['Back', 'Details', 'Inspect', 'External'].map(title => ({ title, id: 'internal-' + title, type: 'text' as const, queryId: null }));
+	model.setDashboard([], cards);
+	model.setCardLink(cards[0].id, dashboardHref);
+	model.setCardLink(cards[1].id, dataHref('widget', cards[0].id));
+	model.setCardLink(cards[2].id, dataHref('source', model.current.id));
+	model.setCardLink(cards[3].id, 'https://example.org/');
+	model.setDashboard([], [...cards].reverse());
+	const owner = new JSDOM();
+	try {
+		const [file] = renderDashboard(model, 'Report', owner.window.document);
+		const page = new owner.window.DOMParser().parseFromString(file.content, 'text/html');
+		assert.deepEqual([...page.querySelectorAll('a')].map(a => a.getAttribute('href')), ['https://example.org/', '#card-4', '#dashboard']);
+		assert.equal(page.getElementById('card-4')?.textContent, 'Back');
+		assert.equal(page.getElementById('card-2')?.textContent, 'Inspect');
+		assert.doesNotMatch(file.content, /internal-|private|North|#data-|file:|ash:/u);
 	} finally { owner.window.close(); }
 });

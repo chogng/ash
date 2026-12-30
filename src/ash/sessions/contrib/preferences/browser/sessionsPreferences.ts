@@ -122,7 +122,7 @@ import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCust
 import { projectFolders, IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { CanvasConfiguration } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
+import { CanvasConfiguration } from '../../canvasEditor/common/canvasEditorConfiguration.js';
 
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.SessionsSettings,
@@ -276,6 +276,7 @@ const sessionSettingsActions = [
 	['agents', localize2('sessions.settings.agents', 'Agents')],
 	['symphony', localize2('symphony.openSettings', 'Symphony settings')],
 	['chat-tools', toolCatalogTitle],
+	['design', localize2('sessions.design.manageSystems', 'Manage design systems')],
 	['code', codeTitle],
 	[MEMORY_SETTINGS_CATEGORY, memorySettingsTitle],
 	[chatDebugSettingsId, chatDebugTitle],

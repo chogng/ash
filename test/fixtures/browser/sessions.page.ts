@@ -3,7 +3,7 @@ import { IDialogService, IFileDialogService } from '../../../src/ash/platform/di
 import { HTMLFileSystemProvider } from '../../../src/ash/platform/files/browser/htmlFileSystemProvider.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { ChannelServiceFixture } from './channelServiceFixture.js';
-import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docsService.js';
+import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docs.js';
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
 import { ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
 import { CommandsRegistry, ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
@@ -52,7 +52,7 @@ import { productLanguagePackCatalogs } from '../../../src/ash/workbench/services
 import { WorkbenchThemesRegistry } from '../../../src/ash/workbench/common/theme.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 import { installDebugClientFixture } from '../../../src/ash/workbench/contrib/debug/test/common/debugClientFixture.js';
-import type { ArtifactCanvasEdit, SkillDescriptor } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
+import type { ArtifactCanvasEdit, ArtifactHostOperation, DesignSystemOperation, SkillDescriptor } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import type { ThreadUpdateEnvelope } from '../../../src/ash/platform/agentHost/common/agent.js';
 import type { ServerNotification } from '../../../.build/protocol/typescript/index.js';
 
@@ -105,7 +105,7 @@ if (new URL(location.href).searchParams.has('sheetActions')) {
 		const { top, left, bottom, right } = editor.range;
 		editor.domNode.dataset.fixtureSelection = [top, left, bottom, right].join(',');
 	}));
-	registrations.add(MenusRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.ArtifactContext].map(id => ({
+	registrations.add(MenusRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.SheetGridContext].map(id => ({
 		id, item: { command, group: 'navigation', when: ArtifactKindContext.isEqualTo('sheet') },
 	}))));
 	window.addEventListener('pagehide', () => registrations.dispose(), { once: true });
@@ -181,13 +181,17 @@ const generatedEntries = new Map<string, ArtifactResource>();
 const generatedChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: true });
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
+let openArtifactLink: (link: string) => Promise<boolean>;
 let refreshArtifactCatalog: () => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
 let searchArtifactAssets: (text: string, scope?: 'pinnedSlides' | 'docs', selection?: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedDraft: (kind: 'data' | 'sheet') => Promise<string>;
 let editSelectedSlideExit: (edit: Omit<Extract<ArtifactCanvasEdit, { type: 'slideExit' }>, 'id' | 'type'>) => Promise<string>;
-let chooseImportFile: (content: string | number[] | undefined, extension: 'csv' | 'xls' | 'xlsx' | 'xlsm' | 'mp4' | 'webm', expected: readonly string[]) => Promise<void>;
-let chooseExportFile: (extension: 'mp4' | 'gif' | 'png') => Promise<void>;
+let chooseImportFile: (content: string | number[] | undefined, extension: 'csv' | 'xls' | 'xlsx' | 'xlsm' | 'mp4' | 'webm' | 'json' | 'css' | 'zip', expected: readonly string[], name?: string) => Promise<void>;
+type DesignTool = DesignSystemOperation | Extract<ArtifactHostOperation, { type: 'createArtifact' | 'readBoundArtifact' | 'editBoundCanvas' }>;
+let designSystemTool: (operation: DesignTool, turnId?: string, useChoice?: boolean) => Promise<unknown>;
+let designSystemReview: AbortController | undefined;
+let chooseExportFile: (extension: 'mp4' | 'gif' | 'png' | 'zip') => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
@@ -224,6 +228,31 @@ registerWorkbenchServiceContribution({
 			const page = await search(service, { ...target, turnId: 'new', artifact: { type: 'create', kind: 'docs', assetGrant } }, '', 0, signal);
 			return page.items;
 		};
+		designSystemTool = async (operation, turnId = 'proposal', useChoice = false) => {
+			const { IArtifactHost } = await import('../../../src/ash/sessions/services/artifact/common/artifactHost.js');
+			const host = context.container.get(IArtifactHost);
+			const sessionId = 'extraction', threadId = 'design';
+			const controller = new AbortController();
+			const { signal } = controller;
+			let designSystemGrant: string | undefined;
+			if (useChoice) {
+				const { IDesignSystemContextService } = await import('../../../src/ash/sessions/contrib/canvasEditor/browser/designSystemContext.js');
+				const capture = context.container.get(IDesignSystemContextService).capture({ sessionId, threadId, kind: 'design' });
+				designSystemGrant = await capture(sessionId, threadId, signal);
+			}
+			const caller = { sessionId, threadId, turnId, artifact: { type: 'create', kind: 'design', designSystemGrant } } as const;
+			if (operation.type === 'draftDesignSystem') {
+				designSystemReview = controller;
+				try { return await host.designSystems!(caller, operation, signal); }
+				finally { if (designSystemReview === controller) designSystemReview = undefined; }
+			}
+			if (operation.type === 'listDesignSystems') return host.designSystems!(caller, operation, signal);
+			if (operation.type === 'createArtifact') {
+				const { writePendingCreationKind } = await import('../../../src/ash/workbench/contrib/sessions/common/newChatDraftState.js');
+				writePendingCreationKind(context.container.get(IStorageService), { session: caller, threadId: caller.threadId }, 'design');
+			}
+			return host.execute(caller, operation, signal);
+		};
 		// The disconnected host has no model. Use the composer's real selection and the revision-checked artifact tool.
 		editSelectedSlideExit = async edit => {
 			const { IChatWidgetService } = await import('../../../src/ash/workbench/contrib/chat/browser/chat.js');
@@ -234,7 +263,7 @@ registerWorkbenchServiceContribution({
 			const widget = context.container.get(IChatWidgetService).lastFocusedWidget;
 			const composer = context.container.get(ISessionsManagementService).untitledSessions.find(value => value.untitledSessionId === widget?.untitledSessionId);
 			if (!widget || composer?.creationKind !== 'slides' || !composer.creationDocumentId) throw new Error('Expected the presentation draft');
-			const document = await context.container.get(ICanvasWorkingCopyService).resolveArtifactDocument(composer.creationDocumentId);
+			const document = await context.container.get(ICanvasWorkingCopyService).resolveArtifact(composer.creationDocumentId);
 			const draft = await widget.input.captureDraft();
 			const attachment = draft?.draft.contexts?.find(item => item.kind === 'slideSelection');
 			if (!document || !attachment) throw new Error('Missing the selected slide object');
@@ -280,8 +309,8 @@ registerWorkbenchServiceContribution({
 				return resource;
 			};
 		};
-		chooseImportFile = async (content, extension, expected) => {
-			const resource = await fixtureFile((content === undefined ? 'export.' : 'sample.') + extension);
+		chooseImportFile = async (content, extension, expected, name = content === undefined ? 'export' : 'sample') => {
+			const resource = await fixtureFile(name + '.' + extension);
 			const files = context.container.get(IFileService);
 			if (typeof content === 'string') await files.writeFile({ resource, content });
 			else if (content) await files.writeFileBytes(resource, new Uint8Array(content), { create: true, overwrite: true });
@@ -309,6 +338,10 @@ registerWorkbenchServiceContribution({
 			const sheet = [...drafts.values()].find(draft => draft.kind === 'sheet');
 			if (!sheet) throw new Error('Missing sheet fixture');
 			sheet.setCell(row, column, value);
+		};
+		openArtifactLink = async link => {
+			const { openLinkedArtifactCommand } = await import('../../../src/ash/sessions/contrib/artifact/common/artifactWorkspace.js');
+			return context.container.get(ICommandService).executeCommand<boolean>(openLinkedArtifactCommand, link);
 		};
 		refreshArtifactCatalog = () => context.container.get(IArtifactCatalogService).refresh();
 		publishArtifactResource = async (itemId, title) => {
@@ -1311,6 +1344,7 @@ declare global {
 			readonly subscriptionLogouts: readonly string[];
 			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
+			openArtifactLink(link: string): Promise<boolean>;
 			refreshArtifactCatalog(): Promise<void>;
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
 			searchArtifactAssets: typeof searchArtifactAssets;
@@ -1319,6 +1353,11 @@ declare global {
 			chooseExportFile: typeof chooseExportFile;
 			chooseExportedVideo(): Promise<void>;
 			chooseMotionVideo(bytes: number[]): Promise<void>;
+			chooseDesignTokens(name: string, content: string, global?: boolean): Promise<void>;
+			chooseExportedDesignSystem(): Promise<void>;
+			chooseDesignSource(content: string): Promise<void>;
+			designSystemTool: typeof designSystemTool;
+			stopDesignReview(): void;
 			chooseSheetCsv(content: string): Promise<void>;
 			chooseDataCsv(content: string): Promise<void>;
 			chooseSheetExcel(bytes: number[], extension?: 'xls' | 'xlsx' | 'xlsm'): Promise<void>;
@@ -1371,6 +1410,7 @@ window.ashSessionsIntegration = {
 		testShortcut.add(KeybindingsRegistry.registerKeybindingRule(rule));
 	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
+	openArtifactLink: link => openArtifactLink(link),
 	refreshArtifactCatalog: () => refreshArtifactCatalog(),
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
 	searchArtifactAssets: (text, scope, selection) => searchArtifactAssets(text, scope, selection),
@@ -1379,6 +1419,11 @@ window.ashSessionsIntegration = {
 	chooseExportFile: extension => chooseExportFile(extension),
 	chooseExportedVideo: () => chooseImportFile(undefined, 'mp4', ['mp4', 'webm']),
 	chooseMotionVideo: bytes => chooseImportFile(bytes, 'webm', ['mp4', 'webm']),
+	chooseDesignTokens: (name, content, global) => chooseImportFile(content, 'json', global ? ['json', 'zip'] : ['ash-design-library', 'json'], name),
+	chooseExportedDesignSystem: () => chooseImportFile(undefined, 'zip', ['json', 'zip']),
+	chooseDesignSource: content => chooseImportFile(content, 'css', ['css', 'scss', 'sass', 'less', 'json', 'ts', 'tsx', 'js', 'jsx', 'vue', 'svelte', 'html', 'md', 'yaml', 'yml'], 'theme'),
+	designSystemTool: (operation, turnId, useChoice) => designSystemTool(operation, turnId, useChoice),
+	stopDesignReview: () => designSystemReview?.abort(),
 	chooseSheetCsv: content => chooseImportFile(content, 'csv', ['csv']),
 	chooseDataCsv: content => chooseImportFile(content, 'csv', ['csv', 'tsv']),
 	chooseSheetExcel: (bytes, extension = 'xlsx') => chooseImportFile(bytes, extension, ['xlsx', 'xlsm', 'xls']),

@@ -1,5 +1,5 @@
-import { cubicBezierPoint, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
-import type { CanvasEndpoint } from './canvasDocument.js';
+import { cubicBezierPoint, type CanvasPoint } from '../canvasGeometry.js';
+import type { CanvasEndpoint } from './canvasShapes.js';
 import { canvasPathContours, canvasPathStrokeContours, splitCanvasPathSegment, type CanvasPath, type CanvasPathContour } from './canvasVector.js';
 
 /** Endpoint identity follows its anchor through reversal and network conversion, not the traversal order. */

@@ -47,7 +47,7 @@ function compile() {
 
 async function bundle(entry, footer = '', previous = false) {
 	const oldMain = previous && join(baseline, 'sheetCalculationWorkerMain.ts');
-	const rpc = oldMain && existsSync(oldMain) && readFileSync(oldMain, 'utf8').includes('WebWorkerServer');
+	const rpc = !previous || oldMain && existsSync(oldMain) && readFileSync(oldMain, 'utf8').includes('WebWorkerServer');
 	const output = await build({
 		plugins: [{
 			name: 'sheet-benchmark',
@@ -86,7 +86,7 @@ async function bundle(entry, footer = '', previous = false) {
 		minify: true, write: false, footer: { js: footer }, loader: { '.css': 'empty' },
 		banner: transport && entry.endsWith('wasmWorker.mjs') ? { js: readFileSync(join(dir, 'timing.js'), 'utf8') } : {},
 		define: {
-			__ASH_WEB_APP_SERVER__: 'false', __PREVIOUS__: String(previous), __TSV__: String(tsv), __TEMPLATES__: String(templates), __RPC_BASELINE__: String(!!rpc),
+			__ASH_WEB_APP_SERVER__: 'false', __PREVIOUS__: String(previous), __TSV__: String(tsv), __TEMPLATES__: String(templates), __RPC_WORKER__: String(!!rpc),
 			__TRIAL__: JSON.stringify(previous ? 'runPreviousTrial' : 'runSheetTrial'),
 		}, tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
 	});

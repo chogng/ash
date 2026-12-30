@@ -1,3 +1,4 @@
+import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { expectFloatingToolbarLayout } from '../../automation/floatingToolbar.js';
 import { expectLibraryFolderCover, expectLibraryItem } from '../../automation/library.js';
 import { expectInlineInput } from '../../automation/inlineEdit.js';
@@ -84,7 +85,7 @@ test('Library assets share grid and list views with artifacts and keep selection
 	await expect(file.locator(cover)).toHaveCSS('width', '32px');
 	await file.press('Shift+F10');
 	const menu = page.getByRole('menu');
-	await expect(menu.locator('.ash-button-label')).toHaveText(['Pin', 'Remove from library…']);
+	await expect(menu.locator('.ash-button-label')).toHaveText(['Rename…', 'Save as…', 'Pin', 'Remove from library…']);
 	await page.keyboard.press('Escape');
 	await expect(more).toBeFocused();
 	await file.click({ button: 'right' });
@@ -1147,6 +1148,15 @@ test('Library assets persist, filter and drag independent image and text copies 
 	await expect.poll(pictureData).toBe(image.seaside);
 	await expect(slide).toContainText('Walk along the coast.');
 	await rightClickCanvasShape(pictures);
+	for (const name of ['Replace image', 'Image crop', 'Reset crop', 'Save to library']) {
+		await expect(page.getByRole('menuitem', { name, exact: true })).toBeEnabled();
+	}
+	await page.keyboard.press('Escape');
+	const imageBar = canvas.getByRole('toolbar', { name: 'Image formatting' });
+	await expect(imageBar.getByRole('button', { name: 'Replace image' })).toBeVisible();
+	await imageBar.getByRole('button', { name: 'Image crop' }).click();
+	await expect(page.getByRole('spinbutton', { name: 'Crop left (%)' })).toBeFocused();
+	await rightClickCanvasShape(pictures);
 	await page.getByRole('menuitem', { name: 'Save to library' }).click();
 	await library.click();
 	await assets.click();
@@ -1213,7 +1223,10 @@ test('Docs selection toolbar preserves the selection across a shared dropdown an
 	const styles = selection.getByRole('button', { name: 'Text style', exact: true });
 	await expect(styles).toBeVisible();
 	await expect(styles.locator('.ash-dropdown-menu-indicator > .ash-icon')).toHaveCSS('font-size', '8px');
-	await expect(selection.locator('.ash-split-action')).toHaveCount(0);
+	for (const [primary, menu] of [['Underline', 'Decoration'], ['Bulleted list', 'Lists']]) {
+		const split = selection.locator('.ash-split-action').filter({ has: page.getByRole('button', { name: primary, exact: true }) });
+		await expect(split.getByRole('button', { name: menu, exact: true })).toBeVisible();
+	}
 	await expectFloatingToolbarLayout(selection);
 	const selected = () => page.evaluate(() => window.getSelection()?.toString());
 	const text = await selected();
@@ -1223,6 +1236,213 @@ test('Docs selection toolbar preserves the selection across a shared dropdown an
 	await page.keyboard.press('Escape');
 	await expect(styles).toBeFocused();
 	expect(await selected()).toBe(text);
+	const decoration = selection.getByRole('button', { name: 'Decoration', exact: true });
+	const strike = page.getByRole('menuitemcheckbox', { name: 'Strikethrough', exact: true });
+	await decoration.click();
+	await expect(strike).toHaveAttribute('aria-checked', 'false');
+	await expect(page.getByRole('menuitem', { name: 'Clear formatting', exact: true })).toHaveCount(0);
+	await strike.click();
+	await decoration.click();
+	await expect(strike).toHaveAttribute('aria-checked', 'true');
+	await page.keyboard.press('Escape');
+	await selection.getByRole('button', { name: 'Lists', exact: true }).click();
+	await expect(page.getByRole('menuitemcheckbox', { name: 'Checklist', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	expect(await selected()).toBe(text);
+	await body.press('ArrowRight');
+	await expect(selection).toBeHidden();
+	await body.press('ControlOrMeta+a');
+	await selection.getByRole('button', { name: 'Text color and highlight', exact: true }).click();
+	await expect(page.getByRole('menuitemcheckbox', { name: 'No highlight', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+});
+
+test('Docs heading links use one picker from selections, shortcut, menu and properties', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const docs = page.locator('.ash-docs-workspace:visible');
+	const body = docs.getByRole('textbox', { name: 'Document body', exact: true });
+	const heading = body.getByRole('heading').first();
+	const title = (await heading.innerText()).trim();
+	const picker = page.getByRole('combobox', { name: /Insert link|Edit link/ });
+	const toolbar = docs.getByRole('toolbar', { name: 'Selection formatting' });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	await heading.click();
+	await body.press('Home');
+	await body.press('Shift+ArrowRight');
+	const text = await page.evaluate(() => window.getSelection()!.toString());
+	await body.press('ControlOrMeta+k');
+	await expect(picker).toHaveAttribute('placeholder', 'Paste a link or search headings');
+	const bounds = (await heading.boundingBox())!;
+	expect((await picker.boundingBox())!.y).toBeGreaterThanOrEqual(bounds.y + bounds.height - 5);
+	await picker.press('Escape');
+	await expect(body).toBeFocused();
+	expect(await page.evaluate(() => window.getSelection()!.toString())).toBe(text);
+	await body.press('ControlOrMeta+k');
+	await picker.fill(title);
+	await picker.press('Enter');
+	const linked = heading.locator('a[data-href^="#ash-heading-"]');
+	await expect(linked).toHaveText(text);
+	await expect(heading).toHaveText(title);
+	await expect(toolbar.getByRole('button', { name: 'Edit link' })).toBeVisible();
+	await toolbar.getByRole('button', { name: 'Edit link' }).click();
+	await picker.fill('https://example.org/edit');
+	await picker.press('Enter');
+	await expect(heading.locator('a[data-href="https://example.org/edit"]')).toHaveText(text);
+	await body.press('Shift+F10');
+	await item('Link').press('ArrowRight');
+	await item('Edit link').click();
+	await expect(picker).toHaveValue('https://example.org/edit');
+	await picker.fill(title);
+	await picker.press('Enter');
+	await expect(linked).toHaveText(text);
+	await page.getByRole('button', { name: 'Show Properties', exact: true }).click();
+	await linked.click();
+	const properties = page.locator('.ash-artifact-editor-properties:visible');
+	await expect(properties.getByText(title, { exact: true })).toBeVisible();
+	await properties.getByRole('button', { name: 'Remove link', exact: true }).click();
+	await expect(heading.locator('a')).toHaveCount(0);
+	await expect(heading).toHaveText(title);
+	await body.press('ControlOrMeta+z');
+	await expect(linked).toHaveText(text);
+	await linked.click();
+	await body.press('ControlOrMeta+k');
+	await expect(picker).toBeFocused();
+	const chat = page.getByRole('region', { name: 'Chat message' });
+	await chat.click();
+	await expect(picker).toHaveCount(0);
+	await expect(chat.locator(':focus')).toHaveCount(1);
+	await expect(linked).toHaveText(text);
+});
+
+test('Docs image links wrap the selected Markdown image and preserve its contents through undo', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const docs = page.locator('.ash-docs-workspace:visible');
+	const body = docs.getByRole('textbox', { name: 'Document body', exact: true });
+	await body.getByRole('heading').first().click();
+	await body.evaluate(async element => {
+		const canvas = document.createElement('canvas');
+		const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!)));
+		const data = new DataTransfer();
+		data.items.add(new File([blob], 'Cover.png', { type: 'image/png' }));
+		element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+	});
+	const picture = body.locator('.ash-arkdown-image').filter({ has: page.getByAltText('Cover', { exact: true }) });
+	const toolbar = docs.locator('.ash-docs-selection-toolbar');
+	const input = page.getByRole('combobox', { name: /Insert link|Edit link/ });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	await picture.click();
+	await toolbar.getByRole('button', { name: 'Insert link', exact: true }).click();
+	await input.fill('https://example.org/cover');
+	await input.press('Enter');
+	await expect(body.locator('a[data-href="https://example.org/cover"] img[alt="Cover"]')).toHaveCount(1);
+	await expect(toolbar.getByRole('button', { name: 'Edit link', exact: true })).toBeVisible();
+	await page.keyboard.press('ControlOrMeta+k');
+	await expect(input).toHaveValue('https://example.org/cover');
+	await input.fill('https://example.org/new');
+	await input.press('Enter');
+	await expect(body.locator('a[data-href="https://example.org/new"] img[alt="Cover"]')).toHaveCount(1);
+	await page.keyboard.press('Shift+F10');
+	await expect(item('Link')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await picture.click({ button: 'right' });
+	await item('Link').press('ArrowRight');
+	await expect(item('Copy link')).toBeEnabled();
+	await item('Remove link').click();
+	await expect(picture).toBeVisible();
+	await expect(body.locator('a[data-href] img[alt="Cover"]')).toHaveCount(0);
+	await body.press('ControlOrMeta+z');
+	await expect(body.locator('a[data-href="https://example.org/new"] img[alt="Cover"]')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Show Properties', exact: true }).click();
+	await picture.click();
+	const properties = page.locator('.ash-artifact-editor-properties:visible');
+	await expect(properties.getByText('https://example.org/new', { exact: true })).toBeVisible();
+	await properties.getByRole('button', { name: 'Remove link', exact: true }).click();
+	await expect(body.locator('a[data-href] img[alt="Cover"]')).toHaveCount(0);
+	await expect(picture).toBeVisible();
+});
+
+test('Docs text context menu reuses the selected range and leaves document commands outside it', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const docs = page.locator('.ash-docs-workspace:visible');
+	const body = docs.getByRole('textbox', { name: 'Document body', exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const selected = () => page.evaluate(() => window.getSelection()?.toString());
+	await body.getByRole('heading').first().click();
+	await body.press('Home');
+	await body.press('Shift+ArrowRight');
+	const text = await selected();
+	expect(text).toBeTruthy();
+	await body.press('Shift+F10');
+	await expect(item('Add comment')).toBeFocused();
+	await expect(item('Cut').locator('.ash-menu-keybinding')).toBeVisible();
+	await expect(item('Discuss document')).toHaveCount(0);
+	await item('Text color and highlight').hover();
+	const palette = page.locator('.ash-docs-palette-menu:visible');
+	await expect(palette.getByRole('menuitemcheckbox', { name: 'No highlight', exact: true })).toBeVisible();
+	await expect(palette.getByText('Text', { exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(docs.getByRole('toolbar', { name: 'Selection formatting' })).toBeHidden();
+	await page.keyboard.press('Escape');
+	await expect(body).toBeFocused();
+	expect(await selected()).toBe(text);
+	const point = await page.evaluate(() => {
+		const rect = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
+		return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+	});
+	await page.mouse.click(point.x, point.y, { button: 'right' });
+	const bold = page.getByRole('menuitemcheckbox', { name: 'Bold', exact: true });
+	await bold.click();
+	expect(await selected()).toBe(text);
+	await body.press('ControlOrMeta+b');
+	await body.press('Shift+F10');
+	await expect(bold).toHaveAttribute('aria-checked', 'false');
+	await page.keyboard.press('Escape');
+	await body.press('ArrowRight');
+	await body.press('Shift+F10');
+	await expect(item('Discuss document')).toBeVisible();
+	await expect(item('Cut')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+});
+
+test('Docs clipboard actions preserve the target and discard a delayed cut after moving the caret', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const body = page.locator('.ash-docs-workspace:visible').getByRole('textbox', { name: 'Document body', exact: true });
+	const heading = body.getByRole('heading').first();
+	const select = async () => {
+		await heading.click();
+		await body.press('Home');
+		await body.press('Shift+ArrowRight');
+	};
+	const run = async (name: string) => {
+		await body.press('Shift+F10');
+		await page.getByRole('menuitem', { name, exact: true }).click();
+	};
+	await page.evaluate(() => {
+		let text = '';
+		navigator.clipboard.writeText = async value => { text = value; };
+		navigator.clipboard.readText = async () => text;
+	});
+	const initial = await heading.innerText();
+	await select();
+	await run('Copy');
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(initial[0]);
+	await select();
+	await run('Cut');
+	await expect(heading).toHaveText(initial.slice(1));
+	await run('Paste');
+	await expect(heading).toHaveText(initial);
+	await page.evaluate(() => {
+		navigator.clipboard.writeText = () => new Promise<void>(resolve => window.addEventListener('finish-cut', () => resolve(), { once: true }));
+	});
+	await select();
+	await run('Cut');
+	await body.getByRole('paragraph').first().click();
+	await page.evaluate(() => window.dispatchEvent(new Event('finish-cut')));
+	await expect(heading).toHaveText(initial);
 });
 
 test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
@@ -1260,6 +1480,16 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await expect(more).toBeFocused();
 });
 
+async function startArtifactChat(page: Page, name = 'Chat'): Promise<void> {
+	const conversation = page.locator('[data-part="sessions"]');
+	const chat = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name, exact: true });
+	await expect(chat).toBeVisible();
+	await expect(conversation).toBeHidden();
+	await chat.click();
+	await expect(conversation).toBeVisible();
+	await expect(chat).toBeHidden();
+}
+
 test('Artifact tabs retain the canvas, switch title actions and close independently', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.setViewportSize({ width: 1840, height: 900 });
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
@@ -1293,6 +1523,7 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	const catalog = page.locator('.ash-library-home');
 	await expect(catalog).toBeHidden();
 	const toggle = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle Side Panel', exact: true });
+	await startArtifactChat(page);
 	const maximize = page.getByRole('button', { name: 'Maximize editor', exact: true });
 	const conversation = page.locator('[data-part="sessions"]');
 	await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -1610,11 +1841,16 @@ test('Slide animations use one editable effect and switch its direction in place
 	await pane.screenshot({ path: testInfo.outputPath('slide-animate-exit-narrow.png') });
 });
 
-test('Slide animations keep a document exit when switching the editable type and reopening the deck', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+async function openCompactSlides(page: Page): Promise<Locator> {
+	await page.setViewportSize({ width: 1152, height: 900 });
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.slides').click();
+	return page.getByRole('region', { name: 'Design canvas' });
+}
+
+test('Slide animations keep a document exit when switching the editable type and reopening the deck', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	const canvas = await openCompactSlides(page);
 	const header = page.locator('.ash-artifact-editor-header:visible');
-	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	const pageTwo = canvas.getByRole('button', { name: 'Next page' });
 	const pane = page.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
 	const button = (name: string) => pane.getByRole('button', { name, exact: true });
@@ -1716,9 +1952,7 @@ test('Slide animations keep a document exit when switching the editable type and
 });
 
 for (const [action, hidden] of [['add', false], ['update', false], ['update', true], ['remove', false], ['remove', true]] as const) test(`Slide animations use Ask Ash for a separate exit (${action}${hidden ? ' while hidden' : ''})`, { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await page.locator('.ash-artifacts-card.slides').click();
-	const canvas = page.getByRole('region', { name: 'Design canvas' });
+	const canvas = await openCompactSlides(page);
 	const nextPage = canvas.getByRole('button', { name: 'Next page' });
 	await nextPage.click();
 	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties' }).click();
@@ -2007,7 +2241,9 @@ test('Sheet cell context menu keeps ranges, edits through the toolbar actions an
 	await expect(item('Ask Ash')).toBeVisible();
 	await expect(item('Ask Ash')).toHaveCSS('cursor', 'default');
 	await expect(sheet.getByRole('button', { name: /^(Undo|Redo)$/u })).toHaveCount(0);
-	await expect(page.locator('.ash-sheet-menu .ash-menu-keybinding')).toHaveCount(4);
+	for (const action of ['Comment', 'Go to…', 'Copy link to selection', 'Cut', 'Copy', 'Paste']) {
+		await expect(item(action).locator('.ash-menu-keybinding')).toBeVisible();
+	}
 	await expect(item('Cut').locator('.ash-icon-cut')).toHaveCSS('font-size', '20px');
 	await expect(item('Paste').locator('.ash-icon-paste')).toHaveCSS('font-size', '20px');
 	await item('Insert rows or columns').hover();
@@ -2187,6 +2423,145 @@ test('Sheet cell menu freezes both axes while scrolling to a distant range', { t
 	await expect(cell('A1').locator('..')).toHaveClass(/frozen/u);
 });
 
+async function trackLocationClipboard(page: Page): Promise<() => Promise<string>> {
+	await page.evaluate(() => {
+		let text = '';
+		navigator.clipboard.writeText = async value => { text = value; };
+		navigator.clipboard.readText = async () => text;
+	});
+	return () => page.evaluate(() => navigator.clipboard.readText());
+}
+
+test('Sheet location links copy the selected range or pointed tab and reopen only the original workbook', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const clipboard = await trackLocationClipboard(page);
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
+	const picker = page.getByRole('combobox', { name: /Insert link|Go to…/ });
+	await sheet.getByRole('button', { name: 'Add sheet', exact: true }).click();
+	await cell('A1').press('ControlOrMeta+g');
+	await picker.fill('B3:D5');
+	await expect(page.getByRole('option', { name: 'Sheet2!B3:D5' })).toBeVisible();
+	await picker.press('Enter');
+	await expect(address).toHaveValue('B3:D5');
+	await page.keyboard.press('ControlOrMeta+Alt+l');
+	await expect.poll(clipboard).toContain('ash://artifact/open/sheet/');
+	const range = await clipboard();
+	expect(new URL(range).searchParams.get('location')).toMatch(/^sheet-[\da-f-]+~B3-D5$/u);
+	await sheet.getByRole('tab', { name: 'Sheet1', exact: true }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Copy link to sheet' }).click();
+	await expect.poll(clipboard).not.toBe(range);
+	const tab = await clipboard();
+	expect(new URL(tab).searchParams.get('location')).toMatch(/^sheet-[\da-f-]+$/u);
+	expect(await page.evaluate(link => window.ashSessionsIntegration.openArtifactLink(link), tab)).toBe(true);
+	await expect(sheet.getByRole('tab', { name: 'Sheet1', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await cell('C2').press('ControlOrMeta+k');
+	const foreign = new URL(range);
+	foreign.searchParams.set('workspace', 'another-workspace');
+	await picker.fill(foreign.href);
+	await expect(page.getByRole('option', { name: 'Choose a location in this document.' })).toBeVisible();
+	await picker.press('Enter');
+	await expect(picker).toBeFocused();
+	const anotherBook = new URL(range);
+	anotherBook.pathname = '/open/sheet/8469ed85-3336-49b6-ac28-8fcf595fe897';
+	await picker.fill(anotherBook.href);
+	await expect(page.getByRole('option', { name: 'Choose a location in this document.' })).toBeVisible();
+	await picker.fill(range);
+	await picker.press('Enter');
+	await expect(cell('C2')).toHaveAttribute('title', 'Sheet2!B3:D5');
+	await cell('C2').press('Shift+F10');
+	await page.getByRole('menuitem', { name: 'Link', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitem', { name: 'Copy link', exact: true }).click();
+	await expect.poll(clipboard).toBe('#' + new URL(range).searchParams.get('location'));
+	await cell('C2').click({ modifiers: ['ControlOrMeta'] });
+	await expect(address).toHaveValue('B3:D5');
+	await sheet.getByRole('tab', { name: 'Sheet1', exact: true }).click();
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedDraft('sheet'))).toContain('~B3-D5');
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	expect(await page.evaluate(link => window.ashSessionsIntegration.openArtifactLink(link), range)).toBe(true);
+	await expect(address).toHaveValue('B3:D5');
+});
+
+test('Sheet location links follow a renamed named range, including a quoted worksheet name', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const clipboard = await trackLocationClipboard(page);
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
+	const panel = sheet.getByRole('region', { name: 'Named ranges' });
+	const name = panel.getByRole('textbox', { name: 'Name', exact: true });
+	await sheet.getByRole('tab', { name: 'Sheet1', exact: true }).dblclick();
+	const rename = sheet.getByRole('textbox', { name: 'Rename sheet' });
+	await rename.fill("John's sales");
+	await rename.press('Enter');
+	await address.fill('C2:C4');
+	await address.press('Enter');
+	await page.getByRole('button', { name: 'Named ranges', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Name this range' }).click();
+	await name.fill('Revenue');
+	await name.press('Enter');
+	await expect(address).toHaveValue('Revenue');
+	await cell('C2').press('ControlOrMeta+Alt+l');
+	await expect.poll(clipboard).toContain('ash://artifact/open/sheet/');
+	const named = await clipboard();
+	expect(new URL(named).searchParams.get('location')).toMatch(/^sheet-[\da-f-]+~name-[\da-f-]+$/u);
+	await panel.getByRole('button', { name: 'Edit Revenue' }).click();
+	await name.fill('Income');
+	await name.press('Enter');
+	await sheet.getByRole('button', { name: 'Add sheet', exact: true }).click();
+	await cell('A1').press('ControlOrMeta+k');
+	const picker = page.getByRole('combobox', { name: 'Insert link' });
+	await picker.fill("'John''s sales'!Income");
+	await expect(page.getByRole('option', { name: /Income.*C2:C4/u })).toBeVisible();
+	await picker.press('Enter');
+	await expect(cell('A1')).toHaveAttribute('title', "John's sales!Income");
+	expect(await page.evaluate(link => window.ashSessionsIntegration.openArtifactLink(link), named)).toBe(true);
+	await expect(address).toHaveValue('Income');
+	await expect(cell('C2')).toBeFocused();
+});
+
+test('Sheet location links resolve ranges across tabs from the picker, toolbar, keyboard and properties', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const address = page.getByRole('textbox', { name: 'Go to cell' });
+	const picker = page.getByRole('combobox', { name: /Insert link|Edit link|Go to…/ });
+	const props = page.locator('.ash-artifact-editor-properties:visible');
+	await sheet.getByRole('button', { name: 'Add sheet', exact: true }).click();
+	await sheet.getByRole('tab', { name: 'Sheet1', exact: true }).click();
+	await cell('C2').click();
+	await cell('C2').press('ControlOrMeta+k');
+	await expect(picker).toBeFocused();
+	await picker.fill('Sheet2!B3:D5');
+	await expect(page.getByRole('option', { name: 'Sheet2!B3:D5' })).toBeVisible();
+	await picker.press('Enter');
+	await expect(cell('C2')).toHaveValue('2400');
+	await expect(cell('C2')).toHaveAttribute('title', 'Sheet2!B3:D5');
+	await sheet.getByRole('toolbar', { name: 'Sheet actions' }).getByRole('button', { name: 'Edit link' }).click();
+	await picker.press('Escape');
+	await expect(cell('C2')).toBeFocused();
+	await page.getByRole('button', { name: 'Show Properties', exact: true }).click();
+	await expect(props.getByText('Sheet2!B3:D5', { exact: true })).toBeVisible();
+	await expect(props.getByRole('button', { name: 'Copy link to selection' })).toBeInViewport({ ratio: 1 });
+	await props.getByRole('button', { name: 'Open link', exact: true }).click();
+	await expect(address).toHaveValue('B3:D5');
+	await expect(cell('B3')).toBeFocused();
+	await cell('B3').press('ControlOrMeta+g');
+	await expect(picker).toHaveAttribute('placeholder', 'Enter a sheet, cell, range or name');
+	await picker.fill('Sheet1!C2');
+	await picker.press('Enter');
+	await expect(cell('C2')).toBeFocused();
+	await props.getByRole('button', { name: 'Remove link', exact: true }).click();
+	await expect(cell('C2')).not.toHaveAttribute('title');
+	await cell('C2').press('ControlOrMeta+z');
+	await expect(cell('C2')).toHaveAttribute('title', 'Sheet2!B3:D5');
+});
+
 test('Sheet cell menu adds and removes a link without replacing a value', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
@@ -2194,7 +2569,7 @@ test('Sheet cell menu adds and removes a link without replacing a value', { tag:
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	await cell.click({ button: 'right' });
 	await item('Add link').click();
-	const link = page.getByPlaceholder('https://');
+	const link = page.getByRole('combobox', { name: 'Insert link' });
 	await expect(link).toBeFocused();
 	await link.fill('https://example.com/');
 	await link.press('Enter');
@@ -2309,7 +2684,7 @@ test('Sheet context clipboard works on ranges and headers without changing a lat
 test('Sheet inserts beside the selection and deletes the active line from More Actions', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
-	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
+	await expect(page.locator('[data-part="sessions"]')).toBeHidden();
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
@@ -2762,6 +3137,7 @@ test('Sheet filter views sort and copy visible results without editing or reorde
 	await button('Apply').click();
 	await expect(sheet.getByRole('grid', { name: 'Review' })).toHaveAttribute('aria-readonly', 'true');
 	await expect(menu).toHaveAttribute('aria-pressed', 'true');
+	await expect(button('Bold')).toBeHidden();
 	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toBeHidden();
 	await expect(button('Comment')).toBeHidden();
 	await expect(sheet.getByRole('rowheader')).toHaveText(['1', '4', '2']);
@@ -2787,6 +3163,10 @@ test('Sheet filter views sort and copy visible results without editing or reorde
 	await page.keyboard.press('Escape');
 	await expect(cell('C3')).toBeFocused();
 	await expect(menu).toHaveAttribute('aria-pressed', 'false');
+	await cell('C3').press('ControlOrMeta+b');
+	await expect(button('Bold')).toHaveAttribute('aria-pressed', 'true');
+	await cell('C3').press('ControlOrMeta+z');
+	await expect(button('Bold')).toHaveAttribute('aria-pressed', 'false');
 	await expect(button('Comment')).toBeVisible();
 	await expect(cell('C2')).toHaveValue('2400');
 	await expect(cell('C3')).toHaveValue('1200');
@@ -3276,6 +3656,7 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	await expect(cell('A1')).toHaveValue('');
 	await expect(sheet.getByRole('button', { name: 'Add sheet options' })).toBeVisible();
 	await expect(sheet.getByRole('button', { name: 'Import CSV' })).toHaveCount(0);
+	await startArtifactChat(page);
 	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Restore split view', exact: true })).toBeVisible();
 	await page.mouse.move(0, 0);
@@ -4489,6 +4870,7 @@ test('Sheet clearing a formatted range preserves formulas, merges, widths and un
 test('Sheet menus stay in the editor when submenus stack or chart choices expand', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
+	await startArtifactChat(page);
 	const sheet = page.locator('.ash-sheets-editor:visible');
 	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
@@ -4533,7 +4915,7 @@ test('Sheet menus stay in the editor when submenus stack or chart choices expand
 test('Sheet alignment stays available in the narrow toolbar overflow', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
-	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
+	await expect(page.locator('[data-part="sessions"]')).toBeHidden();
 	await page.setViewportSize({ width: 600, height: 700 });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 	const sheet = page.locator('.ash-sheets-editor:visible');
@@ -4545,7 +4927,12 @@ test('Sheet alignment stays available in the narrow toolbar overflow', { tag: '@
 	await sheet.getByRole('button', { name: 'More Actions', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Text formatting', exact: true }).press('ArrowRight');
 	await expect(page.getByRole('menuitemcheckbox', { name: 'Underline', exact: true })).toBeInViewport({ ratio: 1 });
-	await expect(page.locator('.ash-sheet-menu .ash-menu-keybinding')).toHaveCount(3);
+	for (const name of ['Underline', 'Strikethrough']) {
+		await expect(page.getByRole('menuitemcheckbox', { name, exact: true }).locator('.ash-menu-keybinding')).toBeVisible();
+	}
+	for (const name of ['Clear formatting', 'Go to…', 'Copy link to selection']) {
+		await expect(page.getByRole('menuitem', { name, exact: true }).locator('.ash-menu-keybinding')).toBeVisible();
+	}
 	await expect(page.getByRole('menuitem', { name: 'Clear formatting', exact: true })).toBeInViewport({ ratio: 1 });
 	await page.screenshot({ path: testInfo.outputPath('sheet-underline-narrow.png') });
 	await page.getByRole('menuitemcheckbox', { name: 'Strikethrough', exact: true }).click();
@@ -4770,6 +5157,8 @@ test('Sheets footer separates the add and tab menu triggers and keeps keyboard n
 	await actions.press('ArrowLeft');
 	await expect(tab).toBeFocused();
 	await tab.press('ArrowDown');
+	await expect(page.getByRole('menuitem', { name: 'Copy link to sheet', exact: true })).toBeFocused();
+	await page.keyboard.press('ArrowDown');
 	await expect(page.getByRole('menuitem', { name: 'Duplicate', exact: true })).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(tab).toBeFocused();
@@ -4943,7 +5332,13 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await expect(cell).not.toBeEditable();
 	await expect(formula).not.toBeEditable();
 	await expect(page.getByRole('button', { name: 'Functions', exact: true })).toBeDisabled();
-	await expect(button('More Actions')).toHaveCount(0);
+	await button('More Actions').click();
+	await expect(item('Go to…')).toBeEnabled();
+	await expect(item('Copy link to selection')).toBeEnabled();
+	await expect(item('Insert rows')).toHaveCount(0);
+	await expect(item('Delete column')).toHaveCount(0);
+	await expect(item('Add link')).toHaveCount(0);
+	await page.keyboard.press('Escape');
 	await cell.press('Delete');
 	await expect(cell).toHaveValue('Copy');
 	await tab('Budget').press('Shift+F10');
@@ -5212,9 +5607,17 @@ test('Sheet CSV import preserves existing cells and Ask Ash drafts only the sele
 	await expect(draft).toContainText('Sheet2!A2:B2');
 	await expect(draft).toContainText('West, north');
 	await expect(draft).not.toContainText('East');
+	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
+	await expect(draft).toBeHidden();
+	await cell('A3').click();
+	await sheet.getByRole('button', { name: 'Ask Ash' }).click();
+	await expect(draft).toContainText('Sheet2!A3');
+	await expect(draft).toContainText('East');
+	await expect(draft).toContainText('Sheet2!A2:B2');
+	await expect(draft).toContainText('West, north');
 });
 
-for (const kind of ['brand', 'whiteboard'] as const) {
+for (const kind of ['design', 'whiteboard'] as const) {
 	test(`${kind} can place multiple comments and leave review mode without changing the canvas`, async ({ page }) => {
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.' + kind);
 		const surface = page.locator('.ash-canvas-viewport:visible');
@@ -5235,6 +5638,114 @@ for (const kind of ['brand', 'whiteboard'] as const) {
 		await expect(page.getByRole('textbox', { name: 'Comment text' })).toHaveCount(0);
 	});
 }
+
+test('Data location links reopen the dashboard, a card and its source through the same entry point', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const clipboard = await trackLocationClipboard(page);
+	const line = page.locator('.ash-data-card[data-visual="line"]');
+	const dashboard = page.locator('.ash-data-dashboard:visible');
+	const source = page.locator('.ash-data-source-preview');
+	await line.press('ControlOrMeta+Alt+l');
+	await expect.poll(clipboard).toContain('ash://artifact/open/data/');
+	const card = await clipboard();
+	expect(new URL(card).searchParams.get('location')).toMatch(/^data-widget-/u);
+	await line.press('ControlOrMeta+g');
+	await page.getByRole('option', { name: /Source data · / }).first().click();
+	await expect(source).toBeFocused();
+	await source.press('ControlOrMeta+Alt+l');
+	await expect.poll(clipboard).toContain('location=data-source-');
+	const dataset = await clipboard();
+	await source.press('ControlOrMeta+g');
+	await page.getByRole('option').first().click();
+	await expect(dashboard).toBeFocused();
+	await dashboard.press('ControlOrMeta+Alt+l');
+	await expect.poll(clipboard).toContain('location=data-dashboard');
+	const home = await clipboard();
+	await dashboard.press('Shift+F10');
+	await expect(page.getByRole('menuitem', { name: 'Go to…', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Insert link' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const reopen = (link: string) => page.evaluate(value => window.ashSessionsIntegration.openArtifactLink(value), link);
+	expect(await reopen(dataset)).toBe(true);
+	await expect(source).toBeFocused();
+	const copied = await trackLocationClipboard(page);
+	await source.press('Shift+F10');
+	await expect(page.getByRole('menuitem', { name: 'Insert link' })).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'Copy link to selection', exact: true }).click();
+	await expect.poll(copied).toBe(dataset);
+	expect(await reopen(card)).toBe(true);
+	await expect(line).toBeFocused();
+	expect(await reopen(home)).toBe(true);
+	await expect(dashboard).toBeFocused();
+});
+
+test('Data location links navigate cards and sources and share editing commands with properties', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const line = page.locator('.ash-data-card[data-visual="line"]');
+	const metric = page.locator('.ash-data-card[data-visual="metric"]').first();
+	const picker = page.getByRole('combobox', { name: /Insert link|Edit link|Go to…/ });
+	const open = line.getByRole('button', { name: 'Open link' });
+	const props = page.locator('.ash-artifact-editor-properties:visible');
+	await line.press('ControlOrMeta+k');
+	await expect(picker).toBeFocused();
+	await page.getByRole('option', { name: /Metric · / }).first().click();
+	await expect(open).toBeVisible();
+	await open.click();
+	await expect(metric).toBeFocused();
+	await line.press('Shift+F10');
+	await page.getByRole('menuitem', { name: 'Link', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitem', { name: 'Edit link', exact: true }).click();
+	await page.getByRole('option', { name: /Source data · / }).first().click();
+	await page.getByRole('button', { name: 'Show Properties', exact: true }).click();
+	await expect(props.getByRole('button', { name: 'Copy link to selection' })).toBeInViewport({ ratio: 1 });
+	await props.getByRole('button', { name: 'Open link', exact: true }).click();
+	const source = page.locator('.ash-data-source-preview');
+	await expect(source).toBeFocused();
+	await expect(props.getByRole('button', { name: 'Edit link' })).toHaveCount(0);
+	await source.press('ControlOrMeta+g');
+	await page.getByRole('option', { name: /Line chart · / }).first().click();
+	await expect(line).toBeFocused();
+	await page.getByRole('toolbar', { name: 'Dashboard items' }).getByRole('button', { name: 'Edit link' }).click();
+	await picker.press('Escape');
+	await expect(line).toBeFocused();
+	await props.getByRole('button', { name: 'Remove link' }).click();
+	await expect(open).toHaveCount(0);
+	await line.press('ControlOrMeta+z');
+	await expect(open).toBeVisible();
+	await line.press('ControlOrMeta+Shift+z');
+	await expect(open).toHaveCount(0);
+});
+
+test('Data card context actions and keyboard comments follow the pointed visual', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const line = page.locator('.ash-data-card[data-visual="line"]');
+	const metric = page.locator('.ash-data-card[data-visual="metric"]').first();
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	await metric.click();
+	await line.locator('h3').click({ button: 'right' });
+	await expect(item('Display as')).toBeVisible();
+	await expect(item('Paste')).toHaveCount(0);
+	await item('Comment').click();
+	const input = page.getByRole('textbox', { name: 'Comment text' });
+	await expect(input).toBeFocused();
+	await input.fill('Check the series');
+	await input.press('Enter');
+	await expect(line.getByRole('button', { name: /^Comments at/ })).toBeVisible();
+	await expect(metric.getByRole('button', { name: /^Comments at/ })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await line.press('ControlOrMeta+Alt+m');
+	await expect(page.getByRole('dialog', { name: 'Comments', exact: true })).toContainText('Check the series');
+	await page.keyboard.press('Escape');
+	await metric.press('Shift+F10');
+	await expect(item('Comment')).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(metric).toBeFocused();
+});
 
 test('Data review follows dashboard items, source tables and saved comments', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.profile.fullName', 'Casey'));
@@ -5874,6 +6385,8 @@ test('Artifact details share the conversation and dock their views in the editor
 		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}-large"]`);
 		await expect(tabIcon).toBeVisible();
 		await expect(tabIcon).toHaveCSS('color', color);
+		// The named DOCX fixture is a file. Managed artifacts start their own Chat on demand.
+		if (kind !== 'docs') await startArtifactChat(page);
 		await expect(conversation).toBeVisible();
 		await expect(page.locator('.ash-library-home')).toBeHidden();
 		await expect(editor).toBeVisible();
@@ -5946,16 +6459,16 @@ test('Artifact details share the conversation and dock their views in the editor
 	}
 	await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
 	await expect(conversation).toBeVisible();
-	await commands.runCommand('sessions.artifacts.open.brand');
-	await expect(editor.locator('[data-artifact-mode="brand"]:visible')).toBeVisible();
+	await commands.runCommand('sessions.artifacts.open.design');
+	await expect(editor.locator('[data-artifact-mode="design"]:visible')).toBeVisible();
 	await expect(header.getByRole('button', { name: 'Comment options' })).toBeVisible();
-	await showProperties.click();
-	const brandPane = dock.locator('[data-view-id="workbench.sessions.auxiliaryBar.brandProperties.view"]');
-	await expect(brandPane).toBeVisible();
-	await expect(brandPane.locator('.ash-design-resources')).toBeVisible();
-	await expect(brandPane.locator('.ash-design-guide-row')).toHaveCount(1);
-	await expect(brandPane.locator('.ash-interaction-properties')).toHaveCount(0);
-	await expect(header.getByRole('heading')).toBeVisible();
+	await expect(hideProperties).toBeVisible();
+	const designPane = dock.locator('[data-view-id="workbench.sessions.auxiliaryBar.designProperties.view"]');
+	await expect(designPane).toBeVisible();
+	await expect(designPane.locator('.ash-design-resources')).toBeVisible();
+	await expect(designPane.locator('.ash-design-guide-row')).toHaveCount(1);
+	await expect(designPane.locator('.ash-interaction-properties')).toHaveCount(1);
+	await expect(header.getByRole('button', { name: 'Artifact menu', exact: true })).toBeVisible();
 	await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 	await commands.runCommand('workbench.action.document.new');
 	await expect(editor.locator('.stanza-arkdown-prose:visible')).toBeVisible();
@@ -6138,7 +6651,7 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await slides.click();
 	await expect(activeTab).toBeVisible();
 	await expect(page.locator('.ash-library-home')).toBeHidden();
-	await expect(conversation).toBeVisible();
+	await startArtifactChat(page, chineseCatalog.bundles.ash['sessions.artifacts.startChat']);
 });
 
 test('Saved artifact title actions keep the same document across link, pin, rename, pop out and delete', { tag: '@artifact-examples' }, async ({ page }) => {
@@ -6329,8 +6842,21 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		if (kind === 'design') await canvas.press('f');
-		if (kind === 'sheet') await page.evaluate(() => window.ashSessionsIntegration.setArtifactSheetCell(1, 3, '=C2*3'));
+		if (kind === 'sheet') {
+			await page.evaluate(() => window.ashSessionsIntegration.setArtifactSheetCell(1, 3, '=C2*3'));
+			const label = page.locator('.ash-sheets-editor:visible').getByRole('textbox', { name: 'Cell A2', exact: true });
+			await label.press('ControlOrMeta+k');
+			const picker = page.getByRole('combobox', { name: 'Insert link' });
+			await picker.fill('C2:D2');
+			await picker.press('Enter');
+			await expect(label).toHaveAttribute('title', 'Sheet1!C2:D2');
+		}
 		if (kind === 'data') {
+			await page.locator('.ash-data-card[data-visual="line"]').press('ControlOrMeta+k');
+			await page.getByRole('option', { name: /Metric · / }).first().click();
+			await page.locator('.ash-data-card[data-visual="metric"]').first().press('ControlOrMeta+k');
+			await page.getByRole('option', { name: /Source data · / }).first().click();
+			await expect(page.locator('.ash-data-card').getByRole('button', { name: 'Open link' })).toHaveCount(2);
 			await action('Comment').click();
 			await page.locator('.ash-data-card[data-visual="table"] h3').click();
 			const text = page.getByRole('textbox', { name: 'Comment text' });
@@ -6364,6 +6890,19 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 			expect(uploads[1][0].content).toContain('7200');
 			expect(uploads[1][0].content).not.toContain('=C2*3');
 		}
+		if (kind === 'sheet' || kind === 'data') {
+			const html = uploads[1][0].content;
+			expect(html).not.toMatch(/ash:\/\/artifact|#sheet-[0-9a-f]{8}-|#data-(widget|source)-|file:\/\//u);
+			const shared = await context.newPage();
+			try {
+				await shared.setContent(html);
+				const target = kind === 'sheet' ? '#sheet-1-C2' : '#card-1';
+				if (kind === 'data') await expect(shared.locator('a')).toHaveCount(1);
+				await shared.locator(`a[href="${target}"]`).click();
+				await expect(shared.locator(':target')).toHaveAttribute('id', target.slice(1));
+				await expect(shared.locator(':target')).toContainText(kind === 'sheet' ? '2400' : 'Record count');
+			} finally { await shared.close(); }
+		}
 		if (kind === 'docs' || kind === 'data') expect(uploads[1][0].content).not.toMatch(/Private reviewer note|ash-comments/);
 		await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -6379,13 +6918,13 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 	});
 }
 
-test('Brand uses the common Share panel for export and only enables creation with visible content', async ({ page }) => {
+test('Design uses the common Share panel for export and only enables creation with visible content', async ({ page }) => {
 	const requests: string[] = [];
 	await page.route('https://*/v1/shares/**', route => {
 		requests.push(route.request().method());
 		return route.abort();
 	});
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.brand');
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const header = page.locator('.ash-artifact-editor-header:visible');
 	const share = header.getByRole('button', { name: 'Share', exact: true });
 	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
@@ -6397,7 +6936,7 @@ test('Brand uses the common Share panel for export and only enables creation wit
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await expect(dialog).toHaveCount(0);
-	await page.getByRole('button', { name: 'Square asset', exact: true }).click();
+	await page.locator('.ash-design-start').getByRole('button', { name: 'Square', exact: true }).click();
 	await share.click();
 	await expect(create).toBeEnabled();
 	await expect(dialog.locator('.ash-share-preview img')).toBeVisible();
@@ -6745,7 +7284,7 @@ test('Whiteboard opens the shape picker from More Actions and returns focus on E
 	await expect(more).toBeFocused();
 });
 
-test('Sessions Artifacts Slides presents reordered pages and Brand undoes an entire variant batch', async ({ page }) => {
+test('Sessions Artifacts Slides presents reordered pages', async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	const creator = page.locator('.ash-artifacts');
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
@@ -6790,16 +7329,26 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	await expect(preview).toBeHidden();
 	await expect(slides.getByRole('region', { name: 'Design canvas' })).toBeFocused();
 	await expect(slide).toHaveAttribute('data-shape-id', selected);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.brand');
-	const brand = creator.locator('.ash-artifacts-workspace:visible');
-	await brand.getByRole('button', { name: 'Square asset', exact: true }).click();
-	await brand.getByRole('button', { name: 'More Actions', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Create size variants', exact: true }).click();
-	const canvas = brand.getByRole('region', { name: 'Design canvas' });
-	await expect(canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]')).toHaveCount(4);
+});
+
+test('Design inserts a preset on an existing canvas and undoes an entire variant batch', async ({ page }) => {
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	const canvas = page.getByRole('region', { name: 'Design canvas' });
+	await canvas.getByRole('button', { name: 'Portrait', exact: true }).click();
+	const frames = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
+	await expect(frames).toHaveAttribute('viewBox', '0 0 1080 1920');
+	await canvas.press('Escape');
+	await canvas.press('Shift+F10');
+	await page.getByRole('menuitem', { name: 'Frame presets', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitem', { name: 'Landscape', exact: true }).click();
+	await expect(frames).toHaveCount(2);
+	await expect(frames.last()).toHaveAttribute('viewBox', '0 0 1200 628');
+	await canvas.getByRole('toolbar', { name: 'Shape formatting' }).getByRole('button', { name: 'Create size variants', exact: true }).click();
+	await expect(frames).toHaveCount(5);
 	await canvas.press('ControlOrMeta+z');
-	await expect(canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]')).toHaveCount(1);
+	await expect(frames).toHaveCount(2);
+	await canvas.press('ControlOrMeta+z');
+	await expect(frames).toHaveCount(1);
 });
 
 test('Sessions Design interaction preview scrolls with wheel, drag and keyboard, pins layers and animates Scroll to', async ({ page }, testInfo) => {
@@ -7296,7 +7845,9 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	await expect(page.locator('.ash-context-view-menu:has(> .ash-artifact-menu)')).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-menu-background'));
 	await expect(item('Open design')).toHaveCSS('color', await canvasThemeColor(canvas, '--ash-menu-foreground'));
 	await expect(item('Undo')).toBeDisabled();
-	await expect(item('Delete')).toBeDisabled();
+	await expect(item('Delete')).toHaveCount(0);
+	await expect(item('Copy')).toHaveCount(0);
+	await expect(item('Create component')).toHaveCount(0);
 	await expect(item('Select all')).toBeDisabled();
 	await expect(item('Export SVG')).toBeDisabled();
 	await expect(item('Open design')).toBeEnabled();
@@ -7310,6 +7861,9 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	const ellipse = canvas.locator('ellipse[data-shape-id]');
 	await rightClickCanvasShape(rectangle);
 	await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('1 objects selected.');
+	await expect(item('Export SVG')).toHaveCount(0);
+	await expect(item('Copy')).toBeEnabled();
+	await expect(item('Create component')).toBeEnabled();
 	await item('Delete').click();
 	await expect(rectangle).toHaveCount(0);
 	await expect(ellipse).toHaveCount(1);
@@ -7329,7 +7883,9 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	await clickCanvasMenu(canvas, 'Ungroup');
 	await expect(group).toHaveCount(0);
 	await expect(canvas.locator('.ash-sessions-design-shapes > [data-shape-id]')).toHaveCount(2);
-	await canvas.press('Shift+F10');
+	await viewport.click({ button: 'right', position: { x: 20, y: 20 } });
+	await expect(canvas.locator('.ash-canvas-selection.visible rect')).toHaveCount(0);
+	await expect(item('Delete')).toHaveCount(0);
 	await expect(item('Export SVG')).toBeEnabled();
 	await page.keyboard.press('Escape');
 	await expect(canvas).toBeFocused();
@@ -7537,7 +8093,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await expect(pane.getByRole('button', { name: 'Export design', exact: true })).toBeDisabled();
 	await canvas.press('r');
 	await expect(pane.getByRole('heading', { name: 'Rectangle', exact: true })).toBeVisible();
-	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Interactions']);
+	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Link', 'Interactions']);
 	await expect(pane.getByRole('button', { name: 'Export design', exact: true })).toBeEnabled();
 	const opacity = pane.getByRole('spinbutton', { name: 'Fill opacity (%)', exact: true });
 	await opacity.fill('50'); await opacity.press('Tab');
@@ -7559,7 +8115,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await page.keyboard.press('Escape');
 	await expect(x).toBeFocused();
 	await drawBezierPath(canvas);
-	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Interactions']);
+	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Link', 'Interactions']);
 	const path = canvas.locator('path[data-shape-id]');
 	const originalWidth = await path.getAttribute('stroke-width');
 	const stroke = pane.getByRole('spinbutton', { name: 'Stroke width', exact: true });
@@ -7704,7 +8260,7 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Group[\s\S]*Text[\s\S]*中文[\s\S]*Bézier path/u);
 	await page.keyboard.press('Escape');
 	await expect(canvas).toBeFocused();
-	expect((await inspectCanvasMenu(canvas)).find(item => item.label === 'Export SVG')!.enabled).toBe(true);
+	expect((await inspectCanvasMenu(canvas, undefined, true)).find(item => item.label === 'Export SVG')!.enabled).toBe(true);
 	{ await page.setViewportSize({ width: 600, height: 600 }); }
 	await canvas.focus();
 	await drawBezierPath(canvas);

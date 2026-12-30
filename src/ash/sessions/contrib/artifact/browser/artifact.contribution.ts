@@ -1,10 +1,16 @@
+import { ArtifactDraftEditor } from './artifactDraftEditor.js';
+import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
+import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { ArtifactDraftService } from './artifactDraftService.js';
+import { IArtifactDraftService } from '../common/artifactDraftService.js';
 import { ArtifactHost } from './artifactHost.js';
 import { IArtifactHost } from '../../../services/artifact/common/artifactHost.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { artifactDetailsWhen, toggleArtifactDetails } from './artifactProperties.js';
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID, OPEN_CREATED_ARTIFACT_COMMAND_ID, SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -12,29 +18,18 @@ import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/ac
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { openArtifactCommands, openLinkedArtifactCommand } from '../common/artifactWorkspace.js';
-import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ArtifactsWidget, registerArtifactCatalogActions } from './artifactsWidget.js';
+import { ArtifactsWidget, prepareArtifactCatalog, registerArtifactCatalogActions } from './artifactsWidget.js';
 import { librarySectionRegistry } from '../../library/browser/library.js';
 import { openLibraryCommand } from '../../library/common/library.js';
-import { ArtifactWorkspaceHost } from './artifactWorkspaceHost.js';
-import { ArtifactEditor } from './artifactEditor.js';
-import { registerEditorPane } from '../../../../workbench/browser/editor.js';
-import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { ActivityBarItemContext, SessionsEntryDetailsContext, SessionsEditorToolContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
-import { prepareArtifactCatalog, restoreArtifactMode } from './artifactWorkspaceOpener.js';
 import { registerArtifactCardActions } from './artifactCardActions.js';
 import { ArtifactPinService, IArtifactPinService } from './artifactPinService.js';
 import { addArtifactToChat, createArtifactSession, runChatArtifactAction } from './newArtifactAction.js';
@@ -60,24 +55,12 @@ CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => 
 	if (!link) throw new Error(localize({ bundle: 'ash.artifacts', key: 'invalidLink' }, 'This artifact link is invalid.'));
 	if (link.workspace.id !== accessor.get(IWorkspaceContextService).getWorkspace().id) return false;
 	const { type, id } = link.identity;
-	if (!await accessor.get(ICommandService).executeCommand<boolean>(openArtifactCommands[type], id, 'link', link.slide)) {
+	if (!await accessor.get(ICommandService).executeCommand<boolean>(openArtifactCommands[type], id, 'link', link.slide ?? link.location)) {
 		throw new Error(localize('sessions.artifacts.linkUnavailable', 'This artifact is unavailable.'));
 	}
 	return true;
 });
 
-registerEditorPane({
-	id: ArtifactEditor.ID, name: 'Artifact',
-	canOpen: input => input.resource.scheme === 'ash-artifacts' && input.resource.path !== '/page' && input.editorId === ArtifactEditor.ID ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(ArtifactEditor),
-});
-
-CommandsRegistry.register('sessions.restore.artifacts', restoreArtifactMode);
-CommandsRegistry.register('sessions.artifacts.openMode', (accessor, value) => {
-	const workspace = typeof value === 'string' && getArtifactWorkspace(value);
-	if (!workspace) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
-	return workspace.open(accessor);
-});
 for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
 	MenusRegistry.appendMenuItem(menu, {
 		submenu: Menus.NewArtifact,
@@ -115,17 +98,17 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	setting: { valueType: 'boolean', get title() { return localize('sessions.artifacts.verbosityTitle', 'Artifacts accessibility help'); }, get description() { return localize('sessions.artifacts.verbosityDescription', 'Announce how to open accessibility help in Artifacts.'); } },
 });
 
+registerSingleton(IArtifactDraftService, ArtifactDraftService, InstantiationType.Delayed);
 for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 	AccessibleViewRegistry.register({
-		type,
-		priority: 90,
-		name: `sessionsArtifacts${type}`,
-		when: ContextKeyExpr.has('sessionsArtifactsFocused'),
-		getProvider: accessor => {
-			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
-			const page = ArtifactWorkspaceHost.getFocused(focused);
-			if (!page) { return undefined; }
-			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Press Enter on the Artifact menu in the editor toolbar to open the available actions. Use Up and Down to move through the menu and Escape to return to the menu button. If Rename is available, choose it to edit the artifact name. Press Enter to save or Escape to cancel. In an artifact editor, the window title bar contains the open tabs, Add Tab, Maximize editor, Restore split view and Toggle Side Panel. Add Tab lists the available artifact types. Choose Export from the Artifact menu. Toggle Side Panel hides the editor and returns focus to the chat. Use it again to restore the same tabs. The properties button opens the properties panel for the current artifact. Your library returns to the catalog and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In Chat, New Document creates a Word document (.docx). In Code, open a Markdown file to edit its source or use Arkdown. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.getWorkspaceAccessibilityHelp() ?? ''}${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
+		type, priority: 95, name: `sessionsArtifactDrafts${type}`,
+		getProvider: (_accessor, focused) => {
+			if (!isHTMLElement(focused)) return undefined;
+			const pane = ArtifactDraftEditor.getFocused(focused);
+			if (!pane) return undefined;
+			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type },
+				() => type === AccessibleViewType.Help ? pane.getAccessibilityHelp() : pane.getAccessibleContent(),
+				() => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
 		},
 	});
 }

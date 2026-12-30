@@ -1,3 +1,5 @@
+import { ArkdownHeadings, headingContent } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownHeadings.js';
+import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { convertHtmlToMarkdown } from '../../../../base/browser/htmlToMarkdown.js';
 import { escapeMarkdownSyntaxTokens } from '../../../../base/common/htmlContent.js';
 import { basename, extUri } from '../../../../base/common/resources.js';
@@ -394,9 +396,11 @@ export async function projectDocsPackage({ files, body, rels, parse }: DocxPacka
 export async function renderSharedDocument(source: string, owner: Document, signal: AbortSignal): Promise<HTMLElement> {
 	const typography = readDocsTypography(source)?.value ?? defaultDocsTypography;
 	const content = await createDocsExportContent(source, typography, owner, signal, true);
+	const targets = new Set([...content.querySelectorAll('h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]')].map(heading => '#' + heading.id));
 	for (const link of content.querySelectorAll('a[href]')) {
-		const url = URL.parse(link.getAttribute('href')!);
-		if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) link.removeAttribute('href');
+		const href = link.getAttribute('href')!;
+		if (targets.has(href)) continue;
+		if (!isArtifactWebLink(href)) link.removeAttribute('href');
 		else link.setAttribute('rel', 'noopener noreferrer');
 	}
 	return content;
@@ -409,6 +413,7 @@ async function createDocsExportContent(source: string, typography: DocsTypograph
 	signal.throwIfAborted();
 	using projection = runtime.createProjection();
 	const nodes = projection.parse(source);
+	const headings = new ArkdownHeadings(nodes);
 	const root = owner.createElement('article');
 	root.style.cssText = 'font:16px/1.6 sans-serif;color:#171717;background:white;overflow-wrap:anywhere;';
 	root.style.fontFamily = typography.text === DocsFontFamily.Serif ? 'serif' : 'sans-serif';
@@ -465,15 +470,23 @@ async function createDocsExportContent(source: string, typography: DocsTypograph
 		}
 		const tag = node.kind === 'heading' ? `h${node.level}` : node.kind === 'list' ? node.start === undefined ? 'ul' : 'ol' : tags[node.kind] ?? 'span';
 		const element = owner.createElement(tag);
-		if (node.kind === 'heading') element.style.fontFamily = typography.headings === DocsFontFamily.Serif ? 'serif' : 'sans-serif';
+		if (node.kind === 'heading') {
+			element.style.fontFamily = typography.headings === DocsFontFamily.Serif ? 'serif' : 'sans-serif';
+			const heading = headings.at(node.range.start);
+			if (heading) element.id = heading.slug;
+		}
 		if (tag === 'p') element.style.cssText = 'margin:0 0 12px;';
 		if (tag === 'pre') element.style.cssText = 'white-space:pre-wrap;font:13px/1.5 monospace;background:#f4f4f4;padding:12px;';
 		if (tag === 'blockquote') element.style.cssText = 'margin:12px 0;padding-left:16px;border-left:3px solid #aaa;';
-		if (tag === 'a' && node.destination && /^(?:https?:|mailto:|#)/i.test(node.destination)) { element.setAttribute('href', node.destination); element.style.color = '#185abc'; }
+		if (tag === 'a' && node.destination) {
+			const target = headings.resolve(node.destination);
+			const href = target ? '#' + target.slug : /^(?:https?:|mailto:)/iu.test(node.destination) ? node.destination : undefined;
+			if (href) { element.setAttribute('href', href); element.style.color = '#185abc'; }
+		}
 		if (tag === 'ol') element.setAttribute('start', String(node.start));
 		if (node.color) element.style.color = colors[node.color];
 		if (node.text !== undefined) element.textContent = node.text;
-		else if (node.children.length) for (const child of node.children) append(element, child);
+		else if (node.children.length) for (const child of headingContent(node)) append(element, child);
 		else if (!['rule', 'comment'].includes(node.kind)) element.textContent = raw;
 		parent.append(element);
 	};

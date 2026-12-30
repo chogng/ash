@@ -3,23 +3,13 @@ import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { FreehandStroke } from '../../../../../base/common/freehandStroke.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import type { CanvasPoint } from '../../common/canvasGeometry.js';
 import type { CanvasPathNode, CanvasShape } from '../../common/model/canvasDocument.js';
-import type { DocumentCommands } from '../../common/commands/documentCommands.js';
-import type { CanvasDrawingParticipant, CanvasInteraction, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
-import { CanvasEditorMode, CanvasTool } from '../../common/config/canvasEditorConfiguration.js';
-
-interface DrawingHost extends Pick<ICanvasEditorContribution, 'createShape' | 'createText'> {
-	getTool(): CanvasTool;
-	setTool(tool: CanvasTool): void;
-	getMode(): CanvasEditorMode;
-	getInteraction(): CanvasInteraction;
-	selectShape(id: string): void;
-	editText(id: string): void;
-}
+import type { ICanvasEditor, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
+import { CanvasEditorMode, CanvasTool } from '../../common/canvasKinds.js';
 
 /** Drafts stay outside history; completing a shape or stroke commits exactly one edit. */
-export class CanvasDrawingController extends Disposable implements CanvasDrawingParticipant {
+export class CanvasDrawingController extends Disposable {
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changeEmitter.event;
 	private start: CanvasPoint | undefined;
@@ -28,7 +18,7 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 	private isPen = false;
 	private freehand: FreehandStroke | undefined;
 
-	constructor(private readonly host: DrawingHost, private readonly commands: DocumentCommands) {
+	constructor(private readonly host: ICanvasEditor, private readonly tools?: ICanvasEditorContribution) {
 		super();
 	}
 
@@ -45,23 +35,23 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 	}
 
 	public begin(point: CanvasPoint, modifiers?: { shift: boolean; alt: boolean; tolerance: number; }): boolean {
-		const tool = this.host.getTool();
-		if (this.host.getInteraction() !== 'edit' || [CanvasTool.Select, CanvasTool.Hand].includes(tool)) { return false; }
+		const tool = this.host.currentTool;
+		if (this.host.interaction !== 'edit' || [CanvasTool.Select, CanvasTool.Hand].includes(tool)) { return false; }
 		if (this.isPen && this.nodes.length >= 2 && Math.hypot(point.x - this.nodes[0].x, point.y - this.nodes[0].y) <= (modifiers?.tolerance ?? 8)) {
 			if (this.draft?.kind === 'path') { this.draft = { ...this.draft, closed: true }; }
 			this.finish(); return true;
 		}
 		if (modifiers?.shift && this.isPen && this.nodes.length) { point = this.constrain(this.nodes.at(-1)!, point); }
 		this.start = point;
-		this.isPen = tool === CanvasTool.Pen && this.host.getMode() === CanvasEditorMode.Design;
-		this.freehand = tool === CanvasTool.Pen && this.host.getMode() === CanvasEditorMode.Draw ? new FreehandStroke(point) : undefined;
+		this.isPen = tool === CanvasTool.Pen && this.host.currentMode === CanvasEditorMode.Design;
+		this.freehand = tool === CanvasTool.Pen && this.host.currentMode === CanvasEditorMode.Draw ? new FreehandStroke(point) : undefined;
 		if (tool === CanvasTool.Text) {
 			this.draft = { id: generateUuid(), kind: 'text', ...point, width: 1, height: 1, rotation: 0, fill: '#808080', text: localize('sessions.design.text', 'Text'), fontSize: 24, textAutoResize: 'width' };
 		} else if (tool === CanvasTool.Pen) {
 			if (!this.freehand) this.nodes.push({ ...point, incoming: point, outgoing: point });
 			this.updatePath();
 		} else {
-			this.draft = this.host.createShape?.({ ...point, width: 1, height: 1 }, tool === CanvasTool.Ellipse ? 'ellipse' : undefined)
+			this.draft = this.tools?.createShape?.({ ...point, width: 1, height: 1 }, tool === CanvasTool.Ellipse ? 'ellipse' : undefined)
 				?? { id: generateUuid(), kind: tool === CanvasTool.Rectangle ? 'rectangle' : 'ellipse', ...point, width: 1, height: 1, rotation: 0, fill: '#808080' };
 		}
 		this.changeEmitter.fire();
@@ -81,8 +71,8 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 			this.updatePath();
 		} else if (this.draft && this.start) {
 			const bounds = { x: Math.min(this.start.x, point.x), y: Math.min(this.start.y, point.y), width: Math.max(1, Math.abs(point.x - this.start.x)), height: Math.max(1, Math.abs(point.y - this.start.y)) };
-			this.draft = this.draft.kind !== 'text' && this.host.createShape
-				? this.host.createShape(bounds, this.host.getTool() === CanvasTool.Ellipse ? 'ellipse' : undefined, { start: this.start, end: point })
+			this.draft = this.draft.kind !== 'text' && this.tools?.createShape
+				? this.tools.createShape(bounds, this.host.currentTool === CanvasTool.Ellipse ? 'ellipse' : undefined, { start: this.start, end: point })
 				: { ...this.draft, ...bounds };
 		}
 		if (this.draft?.kind === 'text' && this.start && Math.hypot(point.x - this.start.x, point.y - this.start.y) > 3) { this.draft = { ...this.draft, textAutoResize: 'none' }; }
@@ -119,14 +109,14 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 
 	private finish(): void {
 		const shape = this.preview;
-		const custom = this.host.createShape && [CanvasTool.Rectangle, CanvasTool.Ellipse].includes(this.host.getTool());
+		const custom = this.tools?.createShape && [CanvasTool.Rectangle, CanvasTool.Ellipse].includes(this.host.currentTool);
 		const canCommit = shape && (custom || shape.kind !== 'path' || (this.freehand?.points.length ?? this.nodes.length) >= 2);
 		this.cancel();
 		if (canCommit) {
-			this.commands.insertShape(shape.kind === 'text' && this.host.createText ? this.host.createText(shape) : shape);
-			if (custom || (shape.kind === 'text' && this.host.createText)) { this.host.setTool(CanvasTool.Select); }
+			this.host.commands.insertShape(shape.kind === 'text' && this.tools?.createText ? this.tools.createText(shape) : shape);
+			if (custom || (shape.kind === 'text' && this.tools?.createText)) { this.host.setTool(CanvasTool.Select); }
 			this.host.selectShape(shape.id);
-			if (shape.kind === 'text') { this.host.editText(shape.id); }
+			if (shape.kind === 'text') { this.host.text.edit(shape.id); }
 		}
 	}
 }

@@ -1,13 +1,16 @@
-import { getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { localize } from '../../../../nls.js';
 import type { IShareSource } from '../../share/browser/shareService.js';
 import type { IShareFile } from '../../share/common/share.js';
-import { canvasPreviewScene, flattenCanvasShapes, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
+import { canvasLinkFrames, canvasLinkHref, frameHref, relativePageHref, relativePages, resolveCanvasPage } from '../common/model/canvasPageLinks.js';
+import { canvasObjectLink } from '../common/model/canvasInteractions.js';
+import { canvasPreviewScene, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
 import { getCanvasExportActions, getCanvasDocumentOptions, type CanvasShareLayout } from './canvasDocumentOptions.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
-import type { CanvasImageSource } from './rendering/canvasMedia.js';
+import { decodeCanvasSvg, type CanvasImageSource } from './rendering/canvasMedia.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 
 export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Document, signal: AbortSignal) {
@@ -20,8 +23,7 @@ export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Do
 	const svg = frames && sequence ? sequence.render(scene.shapes.map(visibleShape), images, false) : exportCanvasSvg(scene, images);
 	const image = owner.createElement('img');
 	image.alt = '';
-	image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-	await image.decode();
+	await decodeCanvasSvg(image, svg);
 	signal.throwIfAborted();
 	// Keep only a thumbnail, never the full SVG and embedded media in the cache.
 	const thumbnail = owner.createElement('canvas');
@@ -47,13 +49,14 @@ export function createCanvasShareSource(document: CanvasWorkingCopy, active: () 
 		resource,
 		get title() { return document.name; },
 		get description() {
-			if (layout === 'presentation') return localize('sessions.share.slides', 'Slides ({0}) · Speaker notes excluded', document.model.value.shapes.filter(isVisibleFrame).length);
-			return document.artifactKind ? getArtifactTitle(document.artifactKind) : getArtifactWorkspaceTitle(document.mode);
+			if (layout === 'presentation') return localize('sessions.share.slides', 'Slides ({0}) · Speaker notes excluded', canvasLinkFrames(document.model.value.shapes).length);
+			return getArtifactTitle(document.kind);
 		},
 		get exportActions() { return getCanvasExportActions(document); },
 		createPreview: (owner, signal) => createCanvasPreview(document, owner, signal),
 		isCurrent: () => active() && !document.isDisposed && !document.isBusy && document.model.value.documentId === resource.fragment,
-		canRender: () => (options.sequence?.frames(document.model.value) ?? document.model.value.shapes).some(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame),
+		canRender: () => layout === 'presentation' ? !!canvasLinkFrames(document.model.value.shapes).length
+			: (options.sequence?.frames(document.model.value) ?? document.model.value.shapes).some(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame),
 		render: () => {
 			const snapshot = document.model.value;
 			const sequence = options.sequence;
@@ -105,17 +108,16 @@ section>svg{display:block;max-width:100%;height:auto}
 	return { path: path + 'index.html', contentType: 'text/html', content };
 }
 
-function designLinks(frame: CanvasShape, destinations: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
-	const links = new Map<string, string>();
-	for (const shape of flattenCanvasShapes([frame])) {
-		const step = shape.interactions?.find(item => item.trigger === 'click')?.actions[0];
-		if (step?.action === 'navigate' && step.destination) {
-			const href = destinations.get(step.destination);
-			if (href) links.set(shape.id, href);
-		} else if (step?.action === 'url' && step.url) {
-			const url = URL.parse(step.url);
-			if (url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) links.set(shape.id, url.href);
-		}
+function objectLinks(shapes: readonly CanvasShape[], layout: CanvasShareLayout, destinations?: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+	// Object IDs and text fragments both map to approved public hrefs. No private IDs reach the SVG.
+	const links = new Map(destinations);
+	for (const shape of flattenCanvasShapes(shapes)) {
+		if (!shape.interactions?.length || (layout === 'board' && shape.kind !== 'image')) continue;
+		const step = shape.interactions.find(item => item.trigger === 'click')?.actions[0];
+		const href = layout === 'pages' && step ? canvasLinkHref(step) : canvasObjectLink(shape)?.href;
+		if (!href) continue;
+		const destination = isArtifactWebLink(href) ? new URL(href).href : destinations?.get(href);
+		if (destination) links.set(shape.id, destination);
 	}
 	return links;
 }
@@ -125,10 +127,11 @@ export function generateStandaloneWebsite(document: CanvasDocument, images: Read
 }
 
 export function generateCanvasShareFiles(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource>, layout: CanvasShareLayout, standalone = false): readonly IShareFile[] {
-	const visible = document.shapes.filter(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame).map(visibleShape);
+	const visible = (layout === 'presentation' ? canvasLinkFrames(document.shapes)
+		: document.shapes.filter(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame)).map(visibleShape);
 	if (!visible.length) return [];
 	if (layout === 'board' || layout === 'motion') {
-		const board = exportCanvasSvg({ ...document, shapes: visible }, images, 24, undefined, layout === 'motion');
+		const board = exportCanvasSvg({ ...document, shapes: visible }, images, 24, layout === 'board' ? objectLinks(visible, layout) : undefined, layout === 'motion');
 		return [pageFile(document, '', `<section>${board}</section>`)];
 	}
 
@@ -144,13 +147,14 @@ export function generateCanvasShareFiles(document: CanvasDocument, images: Reado
 		used.add(slug);
 		return { frame, label, index, path: slug ? slug + '/' : '', id: 'page-' + (index + 1) };
 	});
+	const frames = canvasLinkFrames(visible);
 	const render = (page: typeof pages[number]): IShareFile => {
 		const nav = mainWindow.document.createElement('nav');
 		const destinations = new Map<string, string>();
 		for (const target of pages) {
 			const href = standalone ? '#' + target.id : (page.path ? '../' : './') + target.path;
+			if (target.frame.kind === 'frame' && !target.frame.component) destinations.set(frameHref(target.frame.id), href);
 			if (slides && Math.abs(page.index - target.index) > 1) continue;
-			if (!slides) destinations.set(target.frame.id, href);
 			const link = mainWindow.document.createElement('a');
 			link.setAttribute('href', href);
 			if (!standalone && target === page) link.setAttribute('aria-current', 'page');
@@ -159,7 +163,15 @@ export function generateCanvasShareFiles(document: CanvasDocument, images: Reado
 			nav.append(link);
 		}
 		const sections = (standalone ? pages : [page]).map(({ frame, id }) => {
-			const links = slides ? undefined : designLinks(frame, destinations);
+			if (slides) {
+				for (const relative of relativePages) {
+					const href = relativePageHref(relative);
+					const target = resolveCanvasPage(frames, frame.id, href);
+					if (target) destinations.set(href, destinations.get(frameHref(target.id))!);
+					else destinations.delete(href);
+				}
+			}
+			const links = objectLinks([frame], layout, destinations);
 			return `<section id="${id}">${exportCanvasSvg({ ...document, shapes: [frame] }, images, 0, links)}</section>`;
 		});
 		return pageFile(document, page.path, sections.join('\n'), standalone || pages.length > 1 ? nav.outerHTML : '');

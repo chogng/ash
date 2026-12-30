@@ -1,14 +1,15 @@
+import { canvasSelectionStyles, canvasTextFormatPatch, formatCanvasText, hasCanvasTextFormat, type CanvasTextToggle, replaceCanvasText, type CanvasTextRun, type CanvasTextShape, type CanvasTextStyle, updateCanvasText, scaleCanvasText } from '../model/canvasText.js';
+import { defaultInteractionTransition, canvasObjectLink, mapInteractionActions } from '../model/canvasInteractions.js';
+import { canvasLinkAction, frameHref, frameIdFromHref } from '../model/canvasPageLinks.js';
 import { VectorCommands, flattenCanvasVector } from './vectorCommands.js';
 import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } from '../model/canvasVector.js';
-import { TextCommands } from './textCommands.js';
-import { updateCanvasText, scaleCanvasText } from '../model/canvasText.js';
-import { mapInteractionActions } from '../model/canvasInteractions.js';
 import { cloneSceneChart } from '../model/canvasSceneChart.js';
+import { findLast } from '../../../../../base/common/arraysFind.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { canvasBounds, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
-import { getCanvasShapeEntries } from '../model/hitTest.js';
+import { canvasBounds, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import { withManualCanvasSize } from '../model/layout.js';
-import { flattenCanvasShapes, translateCanvasMotion, type CanvasAsset, type CanvasAutoLayout, type CanvasShape, type CanvasShapeGeometry } from '../model/canvasDocument.js';
+import { translateCanvasMotion, type CanvasAsset, type CanvasAutoLayout, type CanvasShape, type CanvasShapeGeometry } from '../model/canvasDocument.js';
+import { flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
 import { ResourceCommands } from './resourceCommands.js';
 import { ComponentCommands } from './componentCommands.js';
@@ -16,12 +17,10 @@ import { ComponentCommands } from './componentCommands.js';
 /** Every document edit reaches the same atomic history boundary. */
 export class DocumentCommands {
 	public readonly components: ComponentCommands;
-	public readonly text: TextCommands;
 	public readonly vector: VectorCommands;
 	public readonly resources: ResourceCommands;
 	constructor(private readonly model: CanvasModel, private readonly getTargetFrame?: () => string | undefined) {
 		this.vector = new VectorCommands(model);
-		this.text = new TextCommands(model);
 		this.components = new ComponentCommands(model);
 		this.resources = new ResourceCommands(model);
 	}
@@ -47,15 +46,58 @@ export class DocumentCommands {
 
 	public updateShape(shape: CanvasShape): void { this.updateShapes([shape]); }
 
+	public getTextShape(id: string): CanvasTextShape | undefined {
+		const shape = this.model.getShapeEntry(id)?.shape;
+		return shape?.kind === 'text' ? shape : undefined;
+	}
+
+	private editText(id: string, update: (shape: CanvasTextShape) => CanvasTextShape, undoGroup?: object): void {
+		const shape = this.getTextShape(id);
+		if (shape) this.model.replaceShape(update(shape), undefined, undoGroup);
+	}
+
+	public replaceText(id: string, start: number, end: number, text: string, style?: CanvasTextStyle, undoGroup?: object, runs?: readonly CanvasTextRun[]): void {
+		this.editText(id, shape => replaceCanvasText(shape, start, end, text, style, runs), undoGroup);
+	}
+
+	public toggleTextFormat(id: string, start: number, end: number, format: CanvasTextToggle): void {
+		this.editText(id, shape => {
+			const enable = !canvasSelectionStyles(shape, { start, end }).every(style => hasCanvasTextFormat(style, format));
+			return formatCanvasText(shape, start, end, style => canvasTextFormatPatch(style, format, enable));
+		});
+	}
+
+	public formatText(id: string, start: number, end: number, style: CanvasTextStyle, styleId?: string): void {
+		this.editText(id, shape => formatCanvasText(shape, start, end, style, styleId));
+	}
+
+	public setObjectLink(shape: CanvasShape, href: string | undefined): void {
+		const link = canvasObjectLink(shape);
+		if (!link || link.href === href || shape.locked) return;
+		const interactions = [...shape.interactions ?? []];
+		const index = interactions.findIndex(item => item.trigger === 'click');
+		if (href === undefined) {
+			interactions.splice(index, 1);
+		} else {
+			const action = canvasLinkAction(href);
+			if (!action) return;
+			const click = interactions[index] ?? { id: generateUuid(), trigger: 'click' };
+			const transition = interactions[index]?.actions[0].transition ?? defaultInteractionTransition;
+			interactions[index < 0 ? interactions.length : index] = { ...click, actions: [{ ...action, transition }] };
+		}
+		this.updateShape({ ...shape, interactions: interactions.length ? interactions : undefined });
+	}
+
 	public insertShape(shape: CanvasShape, assets: readonly CanvasAsset[] = this.model.value.assets): void {
 		const target = this.getTargetFrame?.();
 		const center = { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
-		const frame = shape.kind === 'frame' ? undefined : getCanvasShapeEntries(this.model.value.shapes).filter(entry => entry.shape.kind === 'frame' && !entry.shape.instance && entry.shape.component?.kind !== 'set' && !this.components.isInstanceChild(entry.shape.id)).reverse().find(entry => {
+		const frame = shape.kind === 'frame' ? undefined : findLast(this.model.shapeEntries, entry => {
+			if (entry.shape.kind !== 'frame' || entry.shape.instance || entry.shape.component?.kind === 'set' || this.components.isInstanceChild(entry.shape.id)) return false;
 			if (target) { return entry.shape.id === target; }
 			const point = toCanvasLocal(entry.world, center);
 			return point.x >= 0 && point.y >= 0 && point.x <= entry.world.width && point.y <= entry.world.height;
 		});
-		if (!frame) { this.model.applyEdit([...this.model.value.shapes, shape], assets); return; }
+		if (frame?.shape.kind !== 'frame') { this.model.applyEdit([...this.model.value.shapes, shape], assets); return; }
 		const position = toCanvasLocal(frame.world, center);
 		const scale = frame.world.width / frame.shape.width;
 		let child = { ...shape, x: (position.x - shape.width / 2) / scale, y: (position.y - shape.height / 2) / scale, width: shape.width / scale, height: shape.height / scale, rotation: shape.rotation - frame.world.rotation };
@@ -69,11 +111,7 @@ export class DocumentCommands {
 				})
 			};
 		}
-		const insert = (current: CanvasShape): CanvasShape => {
-			if (current.id === frame.shape.id && current.kind === 'frame') { return { ...current, children: [...current.children, child] }; }
-			return current.kind === 'frame' || current.kind === 'group' ? { ...current, children: current.children.map(insert) } : current;
-		};
-		this.model.applyEdit(this.model.value.shapes.map(insert), assets);
+		this.model.replaceShape({ ...frame.shape, children: [...frame.shape.children, child] }, assets);
 	}
 
 	public addFrame(center: CanvasPoint): string {
@@ -84,18 +122,17 @@ export class DocumentCommands {
 
 	public updateShapes(shapes: readonly CanvasShape[], assets?: readonly CanvasAsset[], undoGroup?: object): void {
 		const updates = new Map(shapes.map(shape => [shape.id, shape]));
-		const update = (current: CanvasShape): CanvasShape => {
+		const updated = mapCanvasShapes(this.model.value.shapes, current => {
 			let shape = updates.get(current.id) ?? current;
-			if (current.locked && shape.locked) return current;
+			if (current.locked && shape.locked) return undefined;
 			if (shape.kind === 'text' && current.kind === 'text' && shape.text !== current.text && shape.textRuns === current.textRuns) { shape = { ...shape, textRuns: updateCanvasText(current, shape.text).textRuns }; }
-			if (shape.kind === 'frame' || shape.kind === 'group') { shape = { ...shape, children: shape.children.map(update) }; }
 			// Moving the base object carries its animation; editing keyframes supplies a new motion value.
-			if (shape.motion && shape.motion === current.motion) {
+			if (shape !== current && shape.motion && shape.motion === current.motion) {
 				return { ...shape, motion: translateCanvasMotion(shape.motion, current, shape) };
 			}
 			return shape;
-		};
-		this.model.applyEdit(this.model.value.shapes.map(update), assets, undefined, undoGroup);
+		});
+		this.model.applyEdit(updated, assets, undefined, undoGroup);
 	}
 
 	public updateGeometry(shape: CanvasShape, field: keyof CanvasFrame, value: number): void {
@@ -112,7 +149,7 @@ export class DocumentCommands {
 
 	/** Root selections exclude descendants so a selected subtree is never edited twice. */
 	private selectedEntries(ids: ReadonlySet<string>) {
-		return getCanvasShapeEntries(this.model.value.shapes).filter(entry => !entry.shape.locked && ids.has(entry.shape.id) && !entry.ancestors.some(id => ids.has(id)));
+		return this.model.getShapeEntries(ids, { rootsOnly: true }).filter(entry => !entry.shape.locked);
 	}
 
 	/** Allocate IDs before copying so a whole subtree can be inserted with other changes in one edit. */
@@ -123,6 +160,15 @@ export class DocumentCommands {
 			// A review thread belongs to its original object, even when duplicating its parent.
 			const { comments: _comments, commentsResolved: _resolved, commentsStartedBy: _startedBy, ...source } = shape;
 			const copy = { ...source, id: cloneIds.get(shape.id)!, ...(shape.interactions ? { interactions: shape.interactions.map(interaction => ({ ...interaction, actions: mapInteractionActions(interaction.actions, action => ({ ...action, ...(action.destination ? { destination: cloneIds.get(action.destination) ?? action.destination } : {}) })) })) } : {}) };
+			if (copy.kind === 'text' && copy.textRuns) {
+				return {
+					...copy, textRuns: copy.textRuns.map(run => {
+						const target = run.style.textLink && frameIdFromHref(run.style.textLink);
+						const clone = target && cloneIds.get(target);
+						return clone ? { ...run, style: { ...run.style, textLink: frameHref(clone) } } : run;
+					})
+				};
+			}
 			if (copy.kind === 'path' && copy.connector) {
 				const from = cloneIds.get(copy.connector.from), to = cloneIds.get(copy.connector.to);
 				// A copied wire without its objects is an independent, editable path.
@@ -149,13 +195,44 @@ export class DocumentCommands {
 		};
 	}
 
+	/** Size variants are independent root frames, separate from component variants. */
+	public sizeVariantFrame(ids: ReadonlySet<string>): Extract<CanvasShape, { kind: 'frame'; }> | undefined {
+		if (ids.size !== 1) return undefined;
+		const frame = this.model.value.shapes.find(shape => ids.has(shape.id));
+		return frame?.kind === 'frame' && !frame.locked && !frame.instance && !frame.component && !frame.scene && frame.width > 0 && frame.height > 0 ? frame : undefined;
+	}
+
+	public createSizeVariants(ids: ReadonlySet<string>, sizes: readonly Pick<CanvasFrame, 'width' | 'height'>[]): readonly string[] {
+		const frame = this.sizeVariantFrame(ids);
+		if (!frame || !sizes.length) return [];
+		const { shapes } = this.model.value;
+		let x = shapes.reduce((right, shape) => Math.max(right, shape.x + shape.width), frame.x + frame.width) + 40;
+		const variants: CanvasShape[] = [];
+		for (const { width, height } of sizes) {
+			const copy = this.createObjectCloner([frame], { x: x - frame.x, y: 0 })(frame);
+			if (copy.kind !== 'frame') return [];
+			const scale = Math.min(width / frame.width, height / frame.height);
+			const contentWidth = scale * frame.width;
+			const contentHeight = scale * frame.height;
+			const children: CanvasShape[] = copy.children.length ? [{
+				id: generateUuid(), kind: 'group', x: (width - contentWidth) / 2, y: (height - contentHeight) / 2,
+				width: contentWidth, height: contentHeight, rotation: 0, fill: frame.fill,
+				contentWidth: frame.width, contentHeight: frame.height, children: copy.children,
+			}] : [];
+			variants.push({ ...copy, width, height, children, autoLayout: undefined, sizeLimits: undefined, sizing: undefined });
+			x += width + 40;
+		}
+		this.model.applyEdit([...shapes, ...variants]);
+		return variants.map(variant => variant.id);
+	}
+
 	/** Replacement keeps the original layer position and is one undoable edit. */
-	public pasteObjects(parentId: string, sources: readonly CanvasShape[], offset: CanvasPoint, replace: readonly CanvasShape[]): string[] {
+	public pasteObjects(parentId: string | undefined, sources: readonly CanvasShape[], offset: CanvasPoint, replace: readonly CanvasShape[]): string[] {
 		if (!sources.length || replace.some(shape => shape.locked || this.components.isInstanceChild(shape.id))) return [];
 		const clone = this.createObjectCloner(sources, offset);
 		const copies = sources.map(source => ({ ...clone(source), locked: undefined }));
 		const replaced = new Set(replace.map(shape => shape.id));
-		this.editSiblings(parentId, siblings => {
+		this.model.editSiblings(parentId, siblings => {
 			if (!replace.length) return [...siblings, ...copies];
 			return siblings.flatMap<CanvasShape>(shape => shape.id === replace[0].id ? copies : replaced.has(shape.id) ? [] : [shape]);
 		});
@@ -292,17 +369,17 @@ export class DocumentCommands {
 			children: children.map(shape => ({ ...shape, x: shape.x - bounds.x, y: shape.y - bounds.y, ...(shape.motion ? { motion: { ...shape.motion, keyframes: shape.motion.keyframes.map(keyframe => ({ ...keyframe, x: keyframe.x - bounds.x, y: keyframe.y - bounds.y })) } } : {}) })),
 		};
 		const selected = new Set(children.map(shape => shape.id));
-		this.editSiblings(entries[0].parent?.id, siblings => siblings.flatMap(shape => shape.id === children.at(-1)!.id ? [frame] : selected.has(shape.id) ? [] : [shape]));
+		this.model.editSiblings(entries[0].parent?.id, siblings => siblings.flatMap(shape => shape.id === children.at(-1)!.id ? [frame] : selected.has(shape.id) ? [] : [shape]));
 		return id;
 	}
 
 	public canGroup(ids: ReadonlySet<string>): boolean {
-		const entries = getCanvasShapeEntries(this.model.value.shapes).filter(entry => ids.has(entry.shape.id));
+		const entries = this.model.getShapeEntries(ids);
 		return entries.length >= 2 && entries.every(entry => !entry.shape.locked && entry.parent?.id === entries[0].parent?.id && !this.components.isInstanceChild(entry.shape.id) && (entry.parent?.kind !== 'frame' || entry.parent.component?.kind !== 'set'));
 	}
 
 	public canCombine(ids: ReadonlySet<string>): boolean {
-		return this.canGroup(ids) && getCanvasShapeEntries(this.model.value.shapes).filter(entry => ids.has(entry.shape.id)).every(entry => isCanvasVector(entry.shape));
+		return this.canGroup(ids) && this.model.getShapeEntries(ids).every(entry => isCanvasVector(entry.shape));
 	}
 
 	public group(ids: ReadonlySet<string>, booleanOperation?: CanvasBooleanOperation): string | undefined { return this.combine(ids, booleanOperation); }
@@ -314,7 +391,7 @@ export class DocumentCommands {
 
 	private combine(ids: ReadonlySet<string>, booleanOperation?: CanvasBooleanOperation, contours?: (shape: CanvasShape) => readonly CanvasPathContour[], converted?: ReadonlyMap<string, CanvasShape>): string | undefined {
 		if (!this.canGroup(ids) || (booleanOperation && !converted && !this.canCombine(ids))) { return undefined; }
-		const entries = getCanvasShapeEntries(this.model.value.shapes).filter(entry => ids.has(entry.shape.id));
+		const entries = this.model.getShapeEntries(ids);
 		const children = entries.map(entry => converted?.get(entry.shape.id) ?? entry.shape);
 		const bounds = canvasBounds(children);
 		const appearance = booleanOperation === 'subtract' ? children[0] : children.at(-1)!;
@@ -337,7 +414,7 @@ export class DocumentCommands {
 		const combined = paths ? flattenCanvasVector(group, paths) : group;
 		// The group takes the frontmost selected position; unselected objects keep their relative order.
 		const front = children.at(-1)!.id;
-		this.editSiblings(entries[0].parent?.id, shapes => shapes.flatMap<CanvasShape>(shape => {
+		this.model.editSiblings(entries[0].parent?.id, shapes => shapes.flatMap<CanvasShape>(shape => {
 			if (shape.id === front) { return [combined]; }
 			return ids.has(shape.id) ? [] : [shape];
 		}));
@@ -352,7 +429,7 @@ export class DocumentCommands {
 	}
 
 	public ungroup(id: string): readonly string[] {
-		const entry = getCanvasShapeEntries(this.model.value.shapes).find(entry => entry.shape.id === id);
+		const entry = this.model.getShapeEntry(id);
 		const group = entry?.shape;
 		if (group?.kind !== 'group' || group.locked || group.motion || this.components.isInstanceChild(id)) { return []; }
 		// Uniform group scaling keeps children representable without shear after ungrouping.
@@ -388,16 +465,8 @@ export class DocumentCommands {
 			if (geometry.kind === 'frame') { return { ...geometry, children: geometry.children.map(item => scaleObject(item, scale)) }; }
 			return geometry;
 		});
-		this.editSiblings(entry!.parent?.id, shapes => shapes.flatMap(shape => shape.id === id ? children : [shape]));
+		this.model.editSiblings(entry!.parent?.id, shapes => shapes.flatMap(shape => shape.id === id ? children : [shape]));
 		return children.map(child => child.id);
-	}
-
-	private editSiblings(parentId: string | undefined, edit: (shapes: readonly CanvasShape[]) => readonly CanvasShape[]): void {
-		const update = (shape: CanvasShape): CanvasShape => {
-			if (shape.kind !== 'frame' && shape.kind !== 'group') { return shape; }
-			return { ...shape, children: shape.id === parentId ? edit(shape.children) : shape.children.map(update) };
-		};
-		this.model.applyEdit(parentId === undefined ? edit(this.model.value.shapes) : this.model.value.shapes.map(update));
 	}
 
 	public removeShapes(ids: ReadonlySet<string>): void {

@@ -13,11 +13,14 @@ import type { TrackedRange } from '../../../../../editor/common/model/trackedRan
 import { localize } from '../../../../../nls.js';
 import { RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { CodeEditorWidget } from '../../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
+import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { type IDimension } from '../../../../../base/browser/dom.js';
-import type { ArkdownNode, ArkdownOperation, ArkdownProjection, ArkdownRange, ArkdownRuntime, ArkdownTableAction, ArkdownTableCellLayout, ArkdownTextColor } from './arkdownRuntime.js';
+import { ArkdownHeadings, headingContent } from './arkdownHeadings.js';
+import { arkdownTextLink } from './arkdownLinks.js';
+import type { ArkdownEdit, ArkdownNode, ArkdownOperation, ArkdownProjection, ArkdownRange, ArkdownRuntime, ArkdownTableAction, ArkdownTableCellLayout, ArkdownTextColor } from './arkdownRuntime.js';
 import { ArkdownTableController, type ArkdownTableBlockTarget } from './arkdownTableController.js';
 import { formatArkdownInline, formatArkdownTableCells, type ArkdownInlineFormat, type ArkdownTableCellFormat } from './arkdownInlineFormatting.js';
 import { ArkdownComments, type DocsCommentDraft } from './arkdownComments.js';
@@ -28,7 +31,7 @@ import { defaultDocsTypography, DocsFontFamily, readDocsTypography, writeDocsTyp
 import type { BufferRemoteChange } from '../../../../services/collab/common/bufferCollabService.js';
 import type { IEditorDecorationsCollection } from '../../../../../editor/common/editorCommon.js';
 import { readDocsDropdown, writeDocsDropdown } from '../../common/arkdownDropdown.js';
-import { ArkdownImage } from './arkdownImage.js';
+import { ArkdownImage, type ArkdownImageActions } from './arkdownImage.js';
 import { readArkdownImageLayout, isArkdownImageSource, readArkdownImageFile, writeArkdownImage, type ArkdownImageSource, type ArkdownImageLayout } from './arkdownImages.js';
 import { createArkdownEmbeddedEditor, updateArkdownTaskProgress } from './arkdownEmbeddedEditor.js';
 import { MarkedKatexSupport } from '../markedKatexSupport.js';
@@ -53,12 +56,14 @@ interface Composition {
 	readonly version: number;
 	protectedRange: ArkdownRange | undefined;
 }
+export type ArkdownTextShortcut = 'bold' | 'italic' | 'underline' | 'comment' | 'bullet' | 'ordered' | 'task' | 'increase' | 'decrease' | { readonly heading: number; };
 export const ArkdownEditorFocused = new RawContextKey<boolean>('arkdownEditorFocus', false);
 
 /** Direct Markdown editing over the Workbench model. DOM and Rust output are
  * projections; only a validated model transaction can change document content. */
 export class ArkdownEditor extends Disposable {
 	private readonly imageWidgets = new WeakMap<HTMLElement, ArkdownImage>();
+	private readonly imageLinks = new WeakSet<HTMLElement>();
 	readonly domNode: HTMLElement;
 	readonly comments: ArkdownComments;
 	private readonly projection: ArkdownProjection;
@@ -87,6 +92,7 @@ export class ArkdownEditor extends Disposable {
 	private pageWide = false;
 	private renderedVersion = -1;
 	private parsedVersion = -1;
+	private headingIndex?: ArkdownHeadings;
 	private syntax: readonly ArkdownNode[] = [];
 	private renderedRoots: RenderedRoot[] = [];
 	private readonly rootLifetimes = this._register(new DisposableStore());
@@ -96,6 +102,9 @@ export class ArkdownEditor extends Disposable {
 	readonly onDidChangeMode = this.modeChanged.event;
 	private readonly selectionChanged = this._register(new Emitter<void>());
 	readonly onDidChangeSelection = this.selectionChanged.event;
+	/** A host can route supported shortcuts through its registered commands. */
+	resolveImageActions?: (image: ArkdownImage) => ArkdownImageActions;
+	resolveTextShortcut?: (shortcut: ArkdownTextShortcut) => boolean;
 	private readonly commentRequested = this._register(new Emitter<{
 		readonly threadId?: string;
 		readonly draft?: DocsCommentDraft;
@@ -207,25 +216,26 @@ export class ArkdownEditor extends Disposable {
 			if (!this.readOnly) {
 				const files = [...((event as ClipboardEvent).clipboardData?.files ?? [])];
 				if (files.length) { void this.insertImages(() => Promise.all(files.map(readArkdownImageFile))).catch(this.onError); return; }
-				this.insertPlainText((event as ClipboardEvent).clipboardData?.getData('text/plain') ?? '');
+				if (event.clipboardData) void this.useTextClipboard('paste', event.clipboardData).catch(this.onError);
 			}
 		}));
 		this._register(addDisposableListener(this.prose, 'cut', event => {
 			if (this.readOnly) return;
 			if (this.selectedImage) { event.preventDefault(); void this.selectedImage.cut().catch(this.onError); return; }
 			const range = this.readSelection();
-			if (range.start === range.end) return;
+			if (!event.clipboardData || range.start === range.end) return;
 			event.preventDefault();
-			(event as ClipboardEvent).clipboardData?.setData('text/plain', document.defaultView?.getSelection()?.toString() ?? '');
-			this.replace(range, '', true);
+			void this.useTextClipboard('cut', event.clipboardData).catch(this.onError);
 		}));
 		this._register(addDisposableListener(this.prose, 'copy', event => { if (this.selectedImage) { event.preventDefault(); void this.selectedImage.copy().catch(this.onError); } }));
 		this._register(addDisposableListener(this.prose, 'click', event => {
 			const link = (event.target as Element).closest?.('a[data-href]');
 			if (link) {
 				event.preventDefault();
-				if (event.ctrlKey || event.metaKey || (this.fileEditor && (this.readOnly || event.detail === 0))) {
-					this.openLink(link.getAttribute('data-href')!);
+				if (event.ctrlKey || event.metaKey || this.readOnly || (this.fileEditor && event.detail === 0)) {
+					const href = link.getAttribute('data-href')!;
+					if (!this.fileEditor && href.startsWith('#')) this.revealHeading(href);
+					else this.openLink(href);
 				}
 			}
 			const id = (event.target as Element).closest<HTMLElement>('[data-comment-id]')?.dataset.commentId;
@@ -310,6 +320,36 @@ export class ArkdownEditor extends Disposable {
 		const range = frame && this.ranges.get(frame);
 		return frame && range?.start === this.selection.start && range.end === this.selection.end ? this.imageWidgets.get(frame) : undefined;
 	}
+	private focusImageAt(start: number): void {
+		for (const frame of this.prose.querySelectorAll<HTMLElement>('.ash-arkdown-image')) {
+			if (this.ranges.get(frame)?.start === start) { this.imageWidgets.get(frame)?.focus(); return; }
+		}
+	}
+
+	/** Only an image that owns its entire Markdown link may change the wrapper. */
+	get selectedImageLink() {
+		const image = this.selectedImage;
+		if (!image || this.mode !== 'rich' || this.composition || image.isDisposed) return;
+		const range = this.ranges.get(image.domNode);
+		if (!range) return;
+		const anchor = image.domNode.closest('a');
+		if (anchor && (!this.imageLinks.has(anchor) || !anchor.dataset.href)) return;
+		const outer = anchor ? this.ranges.get(anchor) : range;
+		if (!outer) return;
+		const version = this.model.getVersionId();
+		const isCurrent = () => !this.isDisposed && !image.isDisposed && this.mode === 'rich' && !this.composition &&
+			this.model.getVersionId() === version && this.selection.start === range.start && this.selection.end === range.end;
+		return {
+			url: anchor?.dataset.href, isCurrent,
+			setLink: (url: string | undefined) => {
+				if (!isCurrent() || this.readOnly) return;
+				const start = this.editLink(outer, range, url);
+				if (start !== undefined) this.focusImageAt(start);
+			},
+			focus: () => { if (isCurrent()) image.focus(); },
+		};
+	}
+
 	get isPageWide(): boolean { return this.pageWide; }
 	togglePageWidth(): void {
 		this.pageWide = !this.pageWide;
@@ -422,6 +462,7 @@ export class ArkdownEditor extends Disposable {
 		this.tables.close();
 		if (this.mode === 'rich') this.prose.focus({ preventScroll: true });
 		this.selection = { start: this.mode === 'rich' ? this.contentStart() : 0, end: this.model.getValueLength() }; this.restoreSelection();
+		this.selectionChanged.fire();
 	}
 	private contentStart(): number {
 		const source = this.model.getValue();
@@ -540,7 +581,58 @@ export class ArkdownEditor extends Disposable {
 		if (right <= left || bottom <= top) return undefined;
 		return new DOMRect(left, top, right - left, bottom - top);
 	}
+	/** Synchronize the selection before dispatching a command or moving focus into a menu. */
+	syncTextSelection(event?: MouseEvent): void {
+		const doc = this.prose.ownerDocument;
+		const native = doc.getSelection();
+		if (event && native) {
+			const caret = doc.caretRangeFromPoint(event.clientX, event.clientY);
+			if (caret && this.prose.contains(caret.startContainer)
+				&& (!this.containsSelection() || !native.rangeCount || !native.getRangeAt(0).isPointInRange(caret.startContainer, caret.startOffset))) {
+				const offset = this.point(caret.startContainer, caret.startOffset);
+				this.selection = { start: offset, end: offset };
+				this.focus();
+				return;
+			}
+		}
+		this.selection = this.readSelection();
+	}
+
+	captureTextTarget(): () => boolean {
+		const { start, end } = this.readSelection();
+		const version = this.model.getVersionId();
+		return () => {
+			if (this.isDisposed || this.mode !== 'rich' || this.composition || this.hasTableSelection || this.selectedImage || this.model.getVersionId() !== version) return false;
+			const range = this.readSelection();
+			return start === range.start && end === range.end;
+		};
+	}
+
+	async useTextClipboard(operation: 'copy' | 'cut' | 'paste', transfer?: DataTransfer, active: () => boolean = () => true): Promise<void> {
+		if (this.mode !== 'rich' || this.composition || operation !== 'copy' && this.readOnly) return;
+		// A native paste already has the data and can replace an inline image synchronously.
+		if (operation === 'paste' && transfer) {
+			const text = transfer.getData('text/plain');
+			if (text) this.insertPlainText(text);
+			return;
+		}
+		if (this.hasTableSelection || this.selectedImage) return;
+		const valid = this.captureTextTarget();
+		if (operation === 'paste') {
+			const text = await this.instantiation.get(IClipboardService).readText();
+			if (text && active() && valid()) this.insertPlainText(text);
+			return;
+		}
+		const range = this.readSelection();
+		if (range.start === range.end) return;
+		const text = this.containsSelection() ? this.prose.ownerDocument.getSelection()!.toString() : this.getSelectedText();
+		if (transfer) transfer.setData('text/plain', text);
+		else await this.instantiation.get(IClipboardService).writeText(text);
+		if (operation === 'cut' && active() && valid()) this.replace(range, '', true);
+	}
+
 	get hasTableSelection(): boolean { return this.tables.hasCellSelection; }
+	get hasTextSelection(): boolean { return this.selection.start !== this.selection.end; }
 	getSelectionFormatting(): { readonly bold: boolean; readonly italic: boolean; readonly strikethrough: boolean; readonly code: boolean; readonly underline: boolean; readonly highlight: boolean; readonly mixedHighlight: boolean; readonly textColor: ArkdownTextColor | 'mixed' | undefined; readonly heading: number; readonly list?: 'bullet' | 'ordered' | 'task'; } {
 		const cells = this.tables.selectedCells;
 		const range = cells.length ? { start: cells[0].range.start, end: cells.at(-1)!.range.end } : this.readSelection();
@@ -705,12 +797,59 @@ export class ArkdownEditor extends Disposable {
 		}
 	}
 
-	setLink(url: string): void {
-		if (this.readOnly || this.composition || this.tables.hasCellSelection) return;
-		const range = this.readSelection();
-		if (range.start === range.end) return;
-		const text = this.model.getValue().slice(range.start, range.end);
-		this.replace(range, `[${text}](<${url}>)`, true, { start: range.start + 1, end: range.end + 1 });
+	get headings(): ArkdownHeadings {
+		const nodes = this.parseSyntax();
+		return this.headingIndex ??= new ArkdownHeadings(nodes);
+	}
+
+	revealHeading(href: string): void {
+		const heading = this.headings.resolve(href);
+		if (!heading || this.mode !== 'rich') return;
+		const element = [...this.prose.querySelectorAll('h1,h2,h3,h4,h5,h6')].find(element => this.ranges.get(element)?.start === heading.start);
+		if (!element) return;
+		this.selection = { start: heading.marker.end, end: heading.marker.end };
+		this.focus();
+		element.scrollIntoView({ block: 'start' });
+		this.selectionChanged.fire();
+	}
+
+	get selectedTextLink() {
+		if (this.mode !== 'rich' || this.composition || this.hasTableSelection || this.selectedImage) return;
+		const link = arkdownTextLink(this.parseSyntax(), this.readSelection(), this.model.getValue());
+		if (!link) return;
+		const selection = this.readSelection();
+		const version = this.model.getVersionId();
+		// Focus returning from Quick Input can collapse the native range before the selectionchange event.
+		// The retained range is authoritative until the user changes the document selection.
+		const isCurrent = () => !this.isDisposed && this.mode === 'rich' && !this.composition && !this.hasTableSelection && !this.selectedImage &&
+			this.model.getVersionId() === version && this.selection.start === selection.start && this.selection.end === selection.end;
+		return {
+			url: link.url, isCurrent, focus: () => this.focus(),
+			setLink: (href: string | undefined) => {
+				if (isCurrent() && !this.readOnly) this.editLink(link.outer, link.label, href);
+			},
+		};
+	}
+
+	private editLink(outer: ArkdownRange, label: ArkdownRange, href: string | undefined): number | undefined {
+		const anchor = href?.startsWith('#') ? this.headings.prepare(href) : undefined;
+		if (href?.startsWith('#') && !anchor) return;
+		const destination = anchor?.href ?? href?.replace(/[<>]/gu, encodeURIComponent);
+		const raw = this.model.getValue().slice(label.start, label.end);
+		let text = destination ? `[${raw}](<${destination}>)` : raw;
+		let start = outer.start + (destination ? 1 : 0);
+		let edit = anchor?.edit;
+		if (edit && edit.range.end <= outer.start) {
+			start += edit.text.length - (edit.range.end - edit.range.start);
+			// A heading can link to itself. Coalesce insertions at the same offset.
+			if (edit.range.end === outer.start) {
+				text = edit.text + text;
+				outer = { start: edit.range.start, end: outer.end };
+				edit = undefined;
+			}
+		}
+		this.replace(outer, text, true, { start, end: start + raw.length }, edit);
+		return start;
 	}
 
 	private beforeInput(event: InputEvent): void {
@@ -761,8 +900,15 @@ export class ArkdownEditor extends Disposable {
 	private keydown(event: KeyboardEvent): void {
 		if (this.composition || event.isComposing) return;
 		if ((event.target as HTMLElement).closest('.ash-markdown-json-form')) return;
+		// Selecting a non-editable node can move native focus back to the prose root.
+		if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) {
+			const image = this.selectedImage;
+			if (image) { event.preventDefault(); event.stopPropagation(); image.showMenu(); return; }
+		}
 		if ((event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && event.code === 'KeyM') {
-			event.preventDefault(); event.stopPropagation(); this.requestComment(); return;
+			event.preventDefault(); event.stopPropagation();
+			if (!this.resolveTextShortcut?.('comment')) this.requestComment();
+			return;
 		}
 		if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
 			const offset = this.ranges.get(event.target as Node)?.start ?? this.readSelection().start;
@@ -784,15 +930,23 @@ export class ArkdownEditor extends Disposable {
 		if (event.key === 'Tab' && event.target === this.prose && !event.ctrlKey && !event.metaKey && !event.altKey) {
 			if (this.tableTab(event.shiftKey)) { event.preventDefault(); event.stopPropagation(); return; }
 			const direction = event.shiftKey ? 'decrease' : 'increase';
-			if (this.canIndentList(direction)) { event.preventDefault(); event.stopPropagation(); this.indentList(direction); return; }
+			if (this.canIndentList(direction)) {
+				event.preventDefault(); event.stopPropagation();
+				if (!this.resolveTextShortcut?.(direction)) this.indentList(direction);
+				return;
+			}
 		}
 		if ((event.ctrlKey || event.metaKey) && event.altKey && /^Digit[0-6]$/u.test(event.code)) {
 			event.preventDefault(); event.stopPropagation();
-			this.setHeading(Number(event.code.slice(-1))); return;
+			const heading = Number(event.code.slice(-1));
+			if (!this.resolveTextShortcut?.({ heading })) this.setHeading(heading);
+			return;
 		}
 		if ((event.ctrlKey || event.metaKey) && event.shiftKey && ['7', '8', '9'].includes(event.code.slice(-1)) && event.code.startsWith('Digit')) {
 			event.preventDefault(); event.stopPropagation();
-			this.setListKind(event.code === 'Digit7' ? 'ordered' : event.code === 'Digit8' ? 'bullet' : 'task'); return;
+			const list = event.code === 'Digit7' ? 'ordered' : event.code === 'Digit8' ? 'bullet' : 'task';
+			if (!this.resolveTextShortcut?.(list)) this.setListKind(list);
+			return;
 		}
 		if (event.isComposing || this.composition || !(event.ctrlKey || event.metaKey) || event.altKey) return;
 		const key = event.key.toLowerCase();
@@ -802,8 +956,10 @@ export class ArkdownEditor extends Disposable {
 		if (this.readOnly) return;
 		if (key === 'z') { if (event.shiftKey) this.model.redo(); else this.model.undo(); }
 		else if (key === 'y') this.model.redo();
-		else if (key === 'u') this.toggleUnderline();
-		else this.format(key === 'b' ? '**' : '_');
+		else if (!this.resolveTextShortcut?.(key === 'u' ? 'underline' : key === 'b' ? 'bold' : 'italic')) {
+			if (key === 'u') this.toggleUnderline();
+			else this.format(key === 'b' ? '**' : '_');
+		}
 	}
 
 	private structure(operation: ArkdownOperation): void {
@@ -1227,7 +1383,7 @@ export class ArkdownEditor extends Disposable {
 		return undefined;
 	}
 
-	private replace(range: ArkdownRange, text: string, focus: boolean, caret?: number | ArkdownRange): void {
+	private replace(range: ArkdownRange, text: string, focus: boolean, caret?: number | ArkdownRange, additional?: ArkdownEdit): void {
 		if (this.readOnly) return;
 		text = text.replace(/\r\n?|\n/gu, this.model.getEOL());
 		const source = this.model.getValue();
@@ -1242,7 +1398,9 @@ export class ArkdownEditor extends Disposable {
 		const cursor = typeof caret === 'object' ? caret : { start: caret ?? range.start + text.length, end: caret ?? range.start + text.length };
 		try {
 			const before = this.readSelection();
-			const edits = this.runtime.validate(this.model.getValue(), [{ range, text }]);
+			const changes = [{ range, text }];
+			if (additional) changes.push(additional);
+			const edits = this.runtime.validate(source, changes);
 			if (!edits.length) { this.render(focus); return; }
 			const beforeCursor = Selection.fromPositions(this.model.getPositionAt(before.start), this.model.getPositionAt(before.end));
 			this.selection = cursor;
@@ -1384,6 +1542,7 @@ export class ArkdownEditor extends Disposable {
 		if (this.parsedVersion !== this.model.getVersionId()) {
 			this.syntax = this.projection.parse(this.model.getValue());
 			this.parsedVersion = this.model.getVersionId();
+			this.headingIndex = undefined;
 		}
 		return this.syntax;
 	}
@@ -1462,6 +1621,7 @@ export class ArkdownEditor extends Disposable {
 			const layout = readArkdownImageLayout(node.title);
 			const data = { source: node.destination, description: description(node.children), title: layout.title };
 			const image: ArkdownImage = lifetime.add(this.instantiation.createInstance(ArkdownImage, parent, data.source, data.description, layout, {
+				actions: () => this.resolveImageActions?.(image),
 				canEdit: () => !this.readOnly && !this.composition && this.mode === 'rich',
 				select: () => {
 					const range = this.ranges.get(image.domNode); if (!range) return;
@@ -1474,9 +1634,14 @@ export class ArkdownEditor extends Disposable {
 				change: (nextLayout: ArkdownImageLayout, nextDescription?: string) => {
 					const range = this.ranges.get(image.domNode); if (!range) return;
 					this.replace(range, writeArkdownImage({ ...data, description: nextDescription ?? data.description }, nextLayout), true);
-					for (const frame of this.prose.querySelectorAll<HTMLElement>('.ash-arkdown-image')) if (this.ranges.get(frame)?.start === range.start) { this.imageWidgets.get(frame)?.focus(); break; }
+					this.focusImageAt(range.start);
 				},
-				remove: () => { const range = this.ranges.get(image.domNode); if (range) this.replace(range, '', true); },
+				remove: () => {
+					const range = this.ranges.get(image.domNode);
+					const anchor = image.domNode.closest('a');
+					const outer = anchor && this.imageLinks.has(anchor) ? this.ranges.get(anchor) : undefined;
+					if (range) this.replace(outer ?? range, '', true);
+				},
 				onError: this.onError,
 				changed: () => this.selectionChanged.fire(),
 			}));
@@ -1511,9 +1676,10 @@ export class ArkdownEditor extends Disposable {
 		if (node.kind === 'list' && node.start !== undefined) element.setAttribute('start', String(node.start));
 		if (node.kind === 'list' && node.children.length && node.children.every(child => this.taskMarker(child))) element.classList.add('ash-arkdown-task-list');
 		if (node.kind === 'link' && node.destination) {
+			if (node.children.length === 1 && node.children[0].kind === 'image') this.imageLinks.add(element);
 			const href = this.fileEditor
 				? this.fileEditor.resolveLink(node.destination)
-				: /^(?:https?:|mailto:)/iu.test(node.destination) ? node.destination : undefined;
+				: /^(?:https?:|mailto:|#)/iu.test(node.destination) ? node.destination : undefined;
 			if (href) {
 				element.setAttribute('data-href', href);
 				if (this.fileEditor) element.setAttribute('href', href);
@@ -1522,7 +1688,7 @@ export class ArkdownEditor extends Disposable {
 		if (node.kind === 'rule') element.contentEditable = 'false';
 		parent.append(element);
 		if (node.kind === 'table_head') { const row = h(parent.ownerDocument, 'tr'); element.append(row); for (const child of node.children) this.renderNode(row, child, source, lifetime, checkboxes); }
-		else for (const child of node.children) this.renderNode(element, child, source, lifetime, checkboxes);
+		else for (const child of headingContent(node)) this.renderNode(element, child, source, lifetime, checkboxes);
 		if (node.kind === 'table_cell' && !node.children.length) {
 			this.leaf(element, '', { start: node.range.start, end: node.range.start }, source);
 			// Empty cells still need a native line box for a visible caret and a

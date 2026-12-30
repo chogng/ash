@@ -132,6 +132,15 @@ pub enum AppToolOperation {
         query: String,
         offset: u32,
     },
+    ListDesignSystems {
+        offset: u32,
+    },
+    DraftDesignSystem {
+        name: String,
+        tokens_json: String,
+        guidance: String,
+        sources: Vec<String>,
+    },
     ReadBoundData {
         offset: u32,
     },
@@ -439,7 +448,30 @@ impl AppToolService {
                     bounded(id, 128)?;
                 }
             }
-            AppToolOperation::ReadBoundData { .. } => {}
+            AppToolOperation::ReadBoundData { .. } | AppToolOperation::ListDesignSystems { .. } => {
+            }
+            AppToolOperation::DraftDesignSystem {
+                name,
+                tokens_json,
+                guidance,
+                sources,
+            } => {
+                bounded(name, 200)?;
+                if tokens_json.len() > 512 * 1024
+                    || guidance.encode_utf16().count() > 16_384
+                    || sources.len() > 24
+                    || sources.iter().any(|source| {
+                        source.trim().is_empty()
+                            || source.len() > 512
+                            || source.contains(['\r', '\n'])
+                    })
+                    || serde_json::from_str::<Value>(tokens_json)
+                        .ok()
+                        .is_none_or(|tokens| tokens["version"].as_u64() != Some(1))
+                {
+                    return Err(CoreError::Policy("Invalid design system draft".into()));
+                }
+            }
             AppToolOperation::SearchArtifactAssets { query, .. } => {
                 if query.chars().count() > 256 {
                     return Err(CoreError::Policy("Artifact asset query is too long".into()));

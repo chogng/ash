@@ -1,17 +1,19 @@
+import { structuralEquals } from '../../../../../base/common/equals.js';
+import { isCanvasColor, canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
+import { canvasEndpointStyles, type CanvasEndpoint, flattenCanvasShapes } from './canvasShapes.js';
 import { resolveCanvasConnectors, type CanvasConnector } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
-import { canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
 import { parseCanvasVectorNetwork, freezeCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
 import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } from './canvasVector.js';
 import { canvasTextKeys, parseCanvasTextProperties, type CanvasTextProperties } from './canvasText.js';
-import { legacySitesResource } from '../canvasKinds.js';
-import { ArtifactWorkspaceId, isArtifactName } from '../../../artifact/common/artifactWorkspace.js';
+import { legacySitesResource, CanvasWorkspaceId } from '../canvasKinds.js';
+import { isArtifactName } from '../../../artifact/common/artifactWorkspace.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { canvasPropertyTypes, canvasStyleFields, freezeCanvasResources, parseCanvasResources, parseCanvasResourceProperties, resourceShapeKeys, validateCanvasShapeResources, getCanvasLibraryShapes, type CanvasBindableProperty, type CanvasBindings, type CanvasResources, type CanvasStyleKind, type CanvasLayoutGuide } from './canvasResources.js';
 import { parseInteractionProperties, interactionFrames, interactionScrollScope, flattenInteractionActions, validateInteractionExpressions, type CanvasInteraction } from './canvasInteractions.js';
-import type { CanvasFrame, CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import type { CanvasFrame, CanvasPoint } from '../canvasGeometry.js';
 import { isCommentAuthor, isCommentList, isCommentThread, type CommentAuthor, type ResourceComment, type ResourceCommentThread } from '../../../../../platform/comments/common/comments.js';
 
 /** Geometry is in design pixels, independent of zoom and the display's pixel ratio. */
@@ -55,10 +57,11 @@ const canvasOverrideFields = ['name', 'width', 'height', 'fill', 'fills', 'blend
 export type CanvasOverride = typeof canvasOverrideFields[number] | `bindings:${CanvasBindableProperty}` | `styleBindings:${CanvasStyleKind}` | `variableModes:${string}`;
 
 /** Resource overrides address individual properties so unrelated source bindings keep inheriting. */
-export function getCanvasOverrideFields(shape: CanvasShape, previous: CanvasShape): readonly CanvasOverride[] {
+export function getChangedCanvasOverrides(shape: CanvasShape, previous: CanvasShape): readonly CanvasOverride[] {
 	const fields: CanvasOverride[] = canvasOverrideFields.filter(field => !['bindings', 'styleBindings', 'variableModes'].includes(field));
 	for (const group of ['bindings', 'styleBindings', 'variableModes'] as const) { for (const key of new Set([...Object.keys(shape[group] ?? {}), ...Object.keys(previous[group] ?? {})])) { fields.push(`${group}:${key}` as CanvasOverride); } }
-	return fields;
+	return fields.filter(field => !(shape.kind === 'text' && (field === 'width' || field === 'height'))
+		&& !structuralEquals(getCanvasOverrideValue(shape, field), getCanvasOverrideValue(previous, field)));
 }
 export function getCanvasOverrideValue(shape: CanvasShape, field: CanvasOverride): unknown {
 	const [group, key] = field.split(':');
@@ -113,7 +116,7 @@ export interface CanvasKeyframe {
 }
 
 export const canvasMotionEffects = ['fade', 'rise', 'drop', 'left', 'right', 'grow', 'pop', 'move', 'scroll'] as const;
-export const canvasMotionEasings = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const;
+const canvasMotionEasings = ['linear', 'ease', 'ease-in', 'ease-out', 'ease-in-out'] as const;
 export const defaultCanvasTransitionDuration = 380;
 
 export type CanvasTransitionEffect = Exclude<typeof canvasMotionEffects[number], 'move' | 'scroll'>;
@@ -192,9 +195,6 @@ export function retimeScene(scene: CanvasSceneTiming, duration: number): CanvasS
 	return { ...rest, duration, ...(sourceDuration === duration ? {} : { sourceDuration }) };
 }
 
-export const canvasEndpointStyles = ['butt', 'round', 'square', 'line-arrow', 'triangle-arrow', 'reverse-triangle', 'diamond-arrow', 'circle-arrow'] as const;
-export type CanvasEndpoint = typeof canvasEndpointStyles[number];
-
 /** Path points use fractions of the shape bounds, so resizing preserves the curve. */
 export interface CanvasPathNode extends CanvasPoint {
 	readonly incoming: CanvasPoint;
@@ -268,7 +268,7 @@ export interface CanvasCommentPin {
 export interface CanvasDocument {
 	readonly commentPins?: readonly CanvasCommentPin[];
 	readonly schemaVersion: 2;
-	readonly mode: ArtifactWorkspaceId;
+	readonly mode: CanvasWorkspaceId;
 	readonly documentId: string;
 	readonly artifactId: string;
 	readonly title?: string;
@@ -336,7 +336,7 @@ export function canvasPreviewScene(document: CanvasDocument): CanvasDocument {
 }
 
 export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins' | 'coverFrameId'>> = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
-	return Object.freeze({ schemaVersion: 2, ...identity, ...(identity.commentPins ? { commentPins: freezeCanvasResources(identity.commentPins) } : {}), mode: identity.mode ?? ArtifactWorkspaceId.Design, ...(identity.resources ? { resources: freezeCanvasResources(identity.resources) } : {}), shapes: Object.freeze(resolveCanvasConnectors(shapes).map(freezeShape)), assets: Object.freeze(assets.map(asset => Object.freeze({ ...asset, versions: Object.freeze(asset.versions.map(version => Object.freeze({ ...version, ...(version.video && { video: Object.freeze({ ...version.video }) }) }))) }))) });
+	return Object.freeze({ schemaVersion: 2, ...identity, ...(identity.commentPins ? { commentPins: freezeCanvasResources(identity.commentPins) } : {}), mode: identity.mode ?? CanvasWorkspaceId.Design, ...(identity.resources ? { resources: freezeCanvasResources(identity.resources) } : {}), shapes: Object.freeze(resolveCanvasConnectors(shapes).map(freezeShape)), assets: Object.freeze(assets.map(asset => Object.freeze({ ...asset, versions: Object.freeze(asset.versions.map(version => Object.freeze({ ...version, ...(version.video && { video: Object.freeze({ ...version.video }) }) }))) }))) });
 }
 
 /** Rejects the complete file before any active document state changes. */
@@ -372,10 +372,10 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 			return { id: item.id, point: parsePoint(item.point), thread: item.thread };
 		});
 	}
-	if (artifact.background !== undefined && (typeof artifact.background !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(artifact.background))) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
+	if (artifact.background !== undefined && !isCanvasColor(artifact.background)) { throw new TypeError(localize('sessions.design.invalidComposition', 'Invalid design composition')); }
 	// Design reads composition files from retired workspaces.
-	const mode = artifact.mode === undefined || artifact.mode === 'make' || artifact.mode === legacySitesResource ? ArtifactWorkspaceId.Design : artifact.mode;
-	if (!Object.values(ArtifactWorkspaceId).includes(mode as ArtifactWorkspaceId)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
+	const mode = artifact.mode === undefined || artifact.mode === 'make' || artifact.mode === legacySitesResource ? CanvasWorkspaceId.Design : artifact.mode;
+	if (!Object.values(CanvasWorkspaceId).includes(mode as CanvasWorkspaceId)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
 	const objects = artifact.objects;
 	const visited = new Set<string>();
 	function readObject(id: unknown): unknown {
@@ -391,7 +391,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	}
 	const shapes = artifact.roots.map(id => parseShape(readObject(id), ids));
 	const { coverFrameId } = artifact;
-	if (coverFrameId !== undefined && (mode !== ArtifactWorkspaceId.Slides || typeof coverFrameId !== 'string' || !shapes.some(shape => shape.kind === 'frame' && shape.id === coverFrameId))) {
+	if (coverFrameId !== undefined && (mode !== CanvasWorkspaceId.Slides || typeof coverFrameId !== 'string' || !shapes.some(shape => shape.kind === 'frame' && shape.id === coverFrameId))) {
 		throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference'));
 	}
 	if (visited.size !== Object.keys(objects).length) { throw new TypeError(localize('sessions.design.invalidUnownedDesignObject', 'Unowned design object')); }
@@ -437,12 +437,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	validateInteractionExpressions(shapes, resources);
 	validateCanvasComponents(allShapes);
 	validateCanvasShapeResources(allShapes, resources);
-	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as ArtifactWorkspaceId, ...(coverFrameId ? { coverFrameId } : {}), ...(commentPins?.length ? { commentPins } : {}), ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
-}
-
-/** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
-export function flattenCanvasShapes(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
-	return shapes.flatMap(shape => [shape, ...(shape.kind === 'group' || shape.kind === 'frame' ? flattenCanvasShapes(shape.children) : [])]);
+	return documentFromShapes(shapes, { documentId: value.documentId, artifactId, mode: mode as CanvasWorkspaceId, ...(coverFrameId ? { coverFrameId } : {}), ...(commentPins?.length ? { commentPins } : {}), ...(value.title === undefined ? {} : { title: value.title }), ...(value.createdAt === undefined ? {} : { createdAt: value.createdAt as number }), ...(artifact.background === undefined ? {} : { background: artifact.background as string }), ...(resources ? { resources } : {}) }, assets);
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -464,7 +459,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 	if (!isRecord(value) || typeof value.id !== 'string' || !isUUID(value.id) || ids.has(value.id)
 		|| !isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.rotation)
 		|| !isPositiveNumber(value.width) || !isPositiveNumber(value.height)
-		|| typeof value.fill !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value.fill)) {
+		|| !isCanvasColor(value.fill)) {
 		throw new TypeError(localize('sessions.design.invalidShape', 'Invalid design shape'));
 	}
 	ids.add(value.id);
@@ -510,7 +505,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			for (const [key, options] of Object.entries({ fillRule: ['nonzero', 'evenodd'], strokeCap: ['butt', 'round', 'square'], strokeAlignment: ['center', 'inside', 'outside'], strokeJoin: ['miter', 'round', 'bevel'] })) {
 				if (value[key] !== undefined) { if (!options.includes(String(value[key]))) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties[key] = value[key]; }
 			}
-			if (value.stroke !== undefined) { if (typeof value.stroke !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value.stroke)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.stroke = value.stroke; }
+			if (value.stroke !== undefined) { if (!isCanvasColor(value.stroke)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.stroke = value.stroke; }
 			if (value.dashArray !== undefined) { if (!Array.isArray(value.dashArray) || value.dashArray.length > 32 || value.dashArray.some(n => !isFiniteNumber(n) || n < .01)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.dashArray = value.dashArray; }
 			if (value.widthPoints !== undefined) {
 				const ids = new Set<string>();
@@ -522,7 +517,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			}
 			if (value.subpaths !== undefined) {
 				if (!Array.isArray(value.subpaths) || value.subpaths.length > 1000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-				properties.subpaths = value.subpaths.map(contour => { if (!isRecord(contour) || typeof contour.closed !== 'boolean' || Object.keys(contour).some(key => !['nodes', 'closed', 'fill'].includes(key))) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } if (contour.fill !== undefined && (typeof contour.fill !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(contour.fill))) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } return { nodes: parseNodes(contour.nodes), closed: contour.closed, ...(contour.fill ? { fill: contour.fill as string } : {}) }; });
+				properties.subpaths = value.subpaths.map(contour => { if (!isRecord(contour) || typeof contour.closed !== 'boolean' || Object.keys(contour).some(key => !['nodes', 'closed', 'fill'].includes(key))) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } if (contour.fill !== undefined && !isCanvasColor(contour.fill)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } return { nodes: parseNodes(contour.nodes), closed: contour.closed, ...(contour.fill ? { fill: contour.fill as string } : {}) }; });
 			}
 			if (value.network !== undefined) {
 				if (value.subpaths !== undefined || value.nodes !== undefined && (!Array.isArray(value.nodes) || value.nodes.length) || value.closed !== undefined && value.closed !== false) { throw new TypeError(localize('sessions.design.invalidNetwork', 'Invalid vector network')); }
@@ -744,7 +739,7 @@ export function serializeCanvasDocument(document: CanvasDocument): string {
 		} else if (shape.kind === 'path' && shape.network) { const { nodes: _nodes, closed: _closed, ...networkPath } = shape; objects[shape.id] = networkPath; } else { objects[shape.id] = shape; }
 	}
 	document.shapes.forEach(writeObject);
-	return JSON.stringify({ schemaVersion: 2, documentId: document.documentId, title: document.title, createdAt: document.createdAt, ...(document.resources ? { resources: { ...document.resources, libraries: document.resources.libraries.map(library => ({ ...library, document: JSON.parse(serializeCanvasDocument(library.document)) })) } } : {}), artifactOrder: [document.artifactId], artifacts: { [document.artifactId]: { kind: 'composition', ...(document.coverFrameId ? { coverFrameId: document.coverFrameId } : {}), ...(document.commentPins?.length ? { commentPins: document.commentPins } : {}), ...(document.background === undefined ? {} : { background: document.background }), ...(document.mode === ArtifactWorkspaceId.Design ? {} : { mode: document.mode }), roots: document.shapes.map(shape => shape.id), objects } }, assets: Object.fromEntries(document.assets.map(asset => [asset.id, asset])) }, null, '\t') + '\n';
+	return JSON.stringify({ schemaVersion: 2, documentId: document.documentId, title: document.title, createdAt: document.createdAt, ...(document.resources ? { resources: { ...document.resources, libraries: document.resources.libraries.map(library => ({ ...library, document: JSON.parse(serializeCanvasDocument(library.document)) })) } } : {}), artifactOrder: [document.artifactId], artifacts: { [document.artifactId]: { kind: 'composition', ...(document.coverFrameId ? { coverFrameId: document.coverFrameId } : {}), ...(document.commentPins?.length ? { commentPins: document.commentPins } : {}), ...(document.background === undefined ? {} : { background: document.background }), ...(document.mode === CanvasWorkspaceId.Design ? {} : { mode: document.mode }), roots: document.shapes.map(shape => shape.id), objects } }, assets: Object.fromEntries(document.assets.map(asset => [asset.id, asset])) }, null, '\t') + '\n';
 }
 
 function parseComponent(value: unknown): CanvasComponent {

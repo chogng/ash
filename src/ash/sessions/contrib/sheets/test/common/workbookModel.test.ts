@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { worksheetEdits, createWorksheet, isWorkbook, rowHeight } from '../../common/worksheet.js';
+import { lookupSheetAddress, resolveSheetLocation, sheetHref, type SheetLineChange } from '../../common/sheetLinks.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { CellFormat, createWorksheet, isWorkbook, maxSheetCells, parseSheetRange, rowHeight } from '../../common/worksheet.js';
+import { CellFormat } from '../../common/sheetFormats.js';
+import { maxTableCells as maxSheetCells } from '../../../../common/delimitedText.js';
+import { parseSheetRange } from '../../common/sheetRanges.js';
 
 test('Named ranges survive restore, follow line edits and stay local to their worksheet', () => {
 	const book = new WorkbookModel('ranges', 'sheet', [['']], undefined, () => { });
@@ -17,7 +21,7 @@ test('Named ranges survive restore, follow line edits and stay local to their wo
 	book.insertLine('column', 0);
 	assert.deepEqual(book.sheet.namedRanges?.[0].range, parseSheetRange('C2:D5'));
 	assert.deepEqual(original.namedRanges, [entry]);
-	book.deleteRow(1);
+	book.deleteLine('row', 1);
 	assert.deepEqual(book.sheet.namedRanges?.[0].range, parseSheetRange('C2:D4'));
 	book.deleteSheet();
 	book.editNamedRange(book.sheet.namedRanges![0]);
@@ -58,7 +62,7 @@ test('Cell threads persist with the workbook, follow shifted cells and leave pla
 	assert.deepEqual(book.sheet.comments, { A3: thread });
 	book.restore(JSON.parse(JSON.stringify(book.content)));
 	assert.deepEqual(book.sheet.comments, { A3: thread });
-	book.deleteRow(2);
+	book.deleteLine('row', 2);
 	assert.equal(Array.isArray(book.content), true);
 	book.setComments({ Z1: { messages: [] } });
 	assert.equal(isWorkbook(book.content), false);
@@ -70,16 +74,32 @@ test('Rectangular edits expand a worksheet and preserve a minimum row and column
 	model.setCells(0, 1, [['a', 'b'], ['c', 'd']]);
 	assert.deepEqual(model.rows, [['original', 'a', 'b'], ['', 'c', 'd']]);
 	assert.equal(saves, 1);
-	model.deleteRow(0);
-	model.deleteColumn(1);
+	model.deleteLine('row', 0);
+	model.deleteLine('column', 1);
 	assert.deepEqual(model.rows, [['', 'd']]);
-	model.deleteColumn(0);
+	model.deleteLine('column', 0);
 	const revision = model.version.get();
-	model.deleteRow(0);
-	model.deleteColumn(0);
+	model.deleteLine('row', 0);
+	model.deleteLine('column', 0);
 	assert.deepEqual(model.rows, [['d']]);
 	assert.equal(model.version.get(), revision);
 	assert.equal(saves, 4);
+});
+
+test('Invalid line deletions never mutate cells, references or the model version', () => {
+	const rows = [['=B2', '2'], ['3', '4']];
+	const book = new WorkbookModel('book', 'sheet', structuredClone(rows), undefined, () => assert.fail('Unexpected save'));
+	const version = book.version.get();
+	for (const axis of ['row', 'column'] as const) {
+		for (const index of [-1, 0.5, 2, NaN]) {
+			assert.equal(book.canDeleteLine(axis, index), false);
+			book.deleteLine(axis, index);
+		}
+	}
+	assert.throws(() => worksheetEdits(book.sheet, [{ type: 'deleteRows', row: 0, count: 1 }]), /valid rectangular cell range/);
+	assert.throws(() => worksheetEdits(book.sheet, [{ type: 'deleteColumns', column: 1, count: 2 }]), /valid rectangular cell range/);
+	assert.deepEqual(book.rows, rows);
+	assert.equal(book.version.get(), version);
 });
 
 test('Manual row heights survive saves and move with rows without materializing blank cells', () => {
@@ -93,9 +113,9 @@ test('Manual row heights survive saves and move with rows without materializing 
 	assert.deepEqual(restored.sheet.heights, { 1: 28, 2000: 42 });
 	restored.insertLine('row', 1);
 	assert.deepEqual(restored.sheet.heights, { 2: 28, 2001: 42 });
-	restored.deleteRow(2);
+	restored.deleteLine('row', 2);
 	assert.deepEqual(restored.sheet.heights, { 2000: 42 });
-	restored.deleteRow(0);
+	restored.deleteLine('row', 0);
 	assert.deepEqual(restored.sheet.heights, { 1999: 42 });
 	restored.setRowHeight(1999, undefined);
 	assert.ok(!('heights' in restored.sheet));
@@ -173,7 +193,7 @@ test('Protection and tab colors survive single-sheet saves and reset to plain ro
 	restored.setFormats({ A1: CellFormat.Bold });
 	restored.toggleGridlines();
 	restored.insertLine('column', restored.columnCount);
-	restored.deleteRow(0);
+	restored.deleteLine('row', 0);
 	assert.equal(restored.renameSheet('Changed'), false);
 	assert.equal(restored.version.get(), version);
 	assert.deepEqual(restored.content, saved);
@@ -213,13 +233,13 @@ test('Cell protection covers rectangular writes and can be lifted for part of a 
 	book.setCells(0, 0, [['1', '2'], ['3', '4']]);
 	book.setLink({ row: 1, column: 1 }, 'https://example.com/');
 	book.merge(parseSheetRange('A1:B2')!, 'all');
-	book.deleteRow(1);
-	book.deleteColumn(1);
+	book.deleteLine('row', 1);
+	book.deleteLine('column', 1);
 	assert.equal(book.version.get(), version);
 	assert.deepEqual(book.content, saved);
 	book.setCell(2, 2, 'allowed');
 	assert.equal(book.rows[2][2], 'allowed');
-	book.deleteRow(0);
+	book.deleteLine('row', 0);
 	book.insertLine('column', 0);
 	book.setCell(0, 2, 'blocked');
 	assert.equal(book.rows[0][2], 'd');
@@ -252,7 +272,7 @@ test('Links preserve formulas, follow cells and round-trip with frozen panes', (
 		assert.equal(isWorkbook({ ...saved, sheets: [{ ...book.sheet, ...bad }] }), false);
 	}
 	book.setFrozen(0, 0);
-	book.deleteRow(1);
+	book.deleteLine('row', 1);
 	book.setCell(1, 1, '');
 	assert.deepEqual(book.content, book.rows);
 	book.setLink(at, url);
@@ -298,4 +318,100 @@ test('Paste history keeps the edited sheet distinct from the active tab when und
 	assert.deepEqual(book.rows, [['other']]);
 	assert.equal(book.sheets[0].rows[1025][3], 'data');
 	assert.equal(book.sheets[0].rows[1][3], '');
+});
+
+test('Legacy links outside the address policy stay removable without exposing their credentials', () => {
+	const sheet = createWorksheet([['Report', 'Notes']]);
+	const legacy = 'https://user:secret@example.com/';
+	sheet.links = { A1: legacy };
+	const saved = { sheets: [sheet], activeSheet: 0 };
+	assert.ok(isWorkbook(saved));
+	const book = new WorkbookModel('legacy', 'sheet', saved, undefined, () => { });
+	assert.equal(book.linkLabel(legacy), 'Destination unavailable');
+	book.setLink({ row: 0, column: 1 }, legacy);
+	assert.equal(sheet.links.B1, undefined);
+	book.setLink({ row: 0, column: 0 }, undefined);
+	assert.equal(sheet.links, undefined);
+	assert.equal(sheet.rows[0][0], 'Report');
+});
+
+test('Sheet locations acquire IDs only on use, survive renames, and keep formulas and names intact', () => {
+	const book = new WorkbookModel('links', 'sheet', [['=1+1']], undefined, () => { });
+	const source = book.sheet;
+	const local = sheetHref({ sheet: source, range: parseSheetRange('C2')! });
+	assert.equal(resolveSheetLocation(book.sheets, local)?.sheet, source);
+	assert.deepEqual(book.content, [['=1+1']]);
+	assert.equal(source.id, undefined);
+	book.saveLocation(local);
+	assert.ok(isWorkbook(book.content));
+	assert.ok(source.id);
+	book.addSheet([['1'], ['2'], ['3']]);
+	const target = book.sheet;
+	book.renameSheet("John's sales");
+	const entry = { name: 'Sales', range: parseSheetRange('A2:A3')! };
+	book.editNamedRange(undefined, entry);
+	book.selectSheet(0);
+	const match = lookupSheetAddress(book.sheets, source, "'John''s sales'!sales")!;
+	assert.equal(match.named, entry);
+	const named = sheetHref(match);
+	const tab = sheetHref({ sheet: target });
+	book.setLink({ row: 0, column: 0 }, named);
+	book.setLink({ row: 0, column: 1 }, tab);
+	assert.equal(source.rows[0][0], '=1+1');
+	assert.equal(source.rows[0][1], "John's sales");
+	book.selectSheet(1);
+	book.renameSheet('Revenue');
+	book.editNamedRange(entry, { name: 'Total', range: parseSheetRange('A1:A3')! });
+	assert.equal(book.linkLabel(named), 'Revenue!Total');
+	book.insertLine('row', 1);
+	assert.deepEqual(resolveSheetLocation(book.sheets, named)?.range, parseSheetRange('A1:A4'));
+	book.hideSheet(target);
+	assert.equal(resolveSheetLocation(book.sheets, named), undefined);
+	assert.equal(lookupSheetAddress(book.sheets, book.sheet, 'Revenue!A3'), undefined);
+	book.showSheet(target);
+	const saved = structuredClone(book.content);
+	assert.ok(isWorkbook(saved));
+	book.restore(saved);
+	assert.equal(resolveSheetLocation(book.sheets, tab)?.sheet, book.sheets[1]);
+	assert.equal(resolveSheetLocation(book.sheets, named)?.named?.name, 'Total');
+	assert.equal(isWorkbook({ ...saved, sheets: [saved.sheets[0], { ...saved.sheets[1], id: source.id }] }), false);
+	book.deleteSheet(book.sheets[1]);
+	book.addSheet();
+	book.renameSheet('Revenue');
+	assert.equal(resolveSheetLocation(book.sheets, tab), undefined);
+	assert.equal(resolveSheetLocation(book.sheets, named), undefined);
+});
+
+test('Incoming addresses and copied self-links follow structural edits, including bound changes', () => {
+	const first = createWorksheet([['Source', 'Destination']]);
+	const second = createWorksheet([['Total', '0'], ['Q1', '1'], ['Q2', '2'], ['Q3', '3']], 'Quarter');
+	const book = new WorkbookModel('links', 'sheet', { sheets: [first, second], activeSheet: 0 }, undefined, () => { });
+	const range = sheetHref({ sheet: second, range: parseSheetRange('A2:B4')! });
+	book.setLink({ row: 0, column: 0 }, range);
+	book.setLink({ row: 0, column: 1 }, sheetHref({ sheet: second, range: parseSheetRange('A3')! }));
+	book.selectSheet(1);
+	book.setLink({ row: 0, column: 0 }, range);
+	book.duplicateSheet(second);
+	assert.notEqual(book.sheet.id, second.id);
+	assert.equal(resolveSheetLocation(book.sheets, book.sheet.links!.A1)?.sheet, book.sheet);
+	const copy = book.sheet;
+	book.selectSheet(1);
+	book.insertLine('row', 1);
+	book.insertLine('column', 1);
+	assert.equal(book.linkLabel(first.links!.A1), 'Quarter!A3:C5');
+	assert.equal(book.linkLabel(first.links!.B1), 'Quarter!A4');
+	assert.equal(book.linkLabel(copy.links!.A1), copy.name + '!A2:B4');
+	const changes: SheetLineChange[] = [];
+	const next = worksheetEdits(second, [{ type: 'deleteRows', row: 3, count: 2 }], changes);
+	assert.equal(book.linkLabel(first.links!.A1), 'Quarter!A3:C5');
+	book.replaceSheet(next, changes);
+	assert.equal(book.linkLabel(first.links!.A1), 'Quarter!A3:C3');
+	assert.equal(first.links!.B1, undefined);
+	assert.equal(first.links!.A1, second.links!.A1);
+	book.deleteLine('column', 1);
+	assert.equal(book.linkLabel(first.links!.A1), 'Quarter!A3:B3');
+	book.deleteLine('row', 2);
+	assert.equal(first.links?.A1, undefined);
+	assert.equal(second.links?.A1, undefined);
+	assert.ok(isWorkbook(book.content));
 });

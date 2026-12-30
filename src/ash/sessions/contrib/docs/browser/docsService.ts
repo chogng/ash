@@ -1,7 +1,8 @@
+import { artifactDigest, artifactDraftHome } from '../../artifact/common/artifactStorage.js';
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { dirname } from '../../../../base/common/resources.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { DocsWorkingCopy } from './docsWorkingCopy.js';
-import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -15,9 +16,8 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { DOCX_CONTENT_TYPE } from '../common/docs.js';
+import { DOCX_CONTENT_TYPE, IDocsService } from '../common/docs.js';
 import { createDocsPackage } from './docsWriter.js';
-import { IDocsService } from '../common/docsService.js';
 
 /** Publishes each reply as DOCX once. The catalog retains metadata; working copies own later edits. */
 export class DocsService extends Disposable implements IDocsService {
@@ -42,9 +42,9 @@ export class DocsService extends Disposable implements IDocsService {
 		@ILogService private readonly log: ILogService,
 	) {
 		super();
-		this.home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'documents');
+		this.home = URI.joinPath(artifactFilesRoot(profiles.currentProfile.location), 'documents');
 		this.pendingHome = URI.joinPath(this.home, 'imports');
-		this.draftHome = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'docs');
+		this.draftHome = artifactDraftHome(profiles.currentProfile.location, 'docs');
 		const scan = this._register(new RunOnceScheduler(() => {
 			void this.refreshDrafts().catch(error => this.log.warn('Could not list artifact documents', error));
 		}, 250));
@@ -118,7 +118,7 @@ export class DocsService extends Disposable implements IDocsService {
 
 	private async publish(source: ArtifactSource, markdown: string, title?: string): Promise<ArtifactResource> {
 		if (!markdown.trim()) throw new Error('Cannot import an empty Markdown document');
-		const id = await sourceId(source);
+		const id = await artifactDigest(artifactSourceKey(source));
 		const resource = URI.joinPath(this.home, `${id}.docx`);
 		const heading = /^#{1,6}\s+(.+?)\s*#*$/mu.exec(markdown)?.[1];
 		const label = (title?.replace(/\p{Cc}/gu, ' ').trim() || heading?.replace(/\p{Cc}/gu, ' ').trim() || localize({ bundle: 'ash.artifacts', key: 'document' }, 'Document')).slice(0, 200);
@@ -204,15 +204,10 @@ export class DocsService extends Disposable implements IDocsService {
 			|| typeof value.title !== 'string' || !value.title.trim() || value.title.length > 200
 			|| value.resource !== URI.joinPath(this.home, `${id}.docx`).toString() || !isSource(value.source)
 			|| (typeof value.markdown !== 'string' || !value.markdown.trim())
-			|| await sourceId(value.source) !== id) throw new Error('Invalid Docs import receipt');
+			|| await artifactDigest(artifactSourceKey(value.source)) !== id) throw new Error('Invalid Docs import receipt');
 		return { file: { id, title: value.title, contentType: value.contentType, resource: URI.parse(value.resource), source: value.source }, markdown: value.markdown };
 	}
 
-}
-
-async function sourceId(source: ArtifactSource): Promise<string> {
-	const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(artifactSourceKey(source)));
-	return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function isSource(value: unknown): value is ArtifactSource {

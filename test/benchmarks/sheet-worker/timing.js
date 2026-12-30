@@ -12,10 +12,10 @@
 			send({ times, begins, steps });
 			return;
 		}
-		if (event.data?.kind !== 'start') received = performance.now();
+		if (event.data?.kind !== 'start' && event.data?.method !== '$start') received = performance.now();
 	});
 	self.postMessage = (message, transfer) => {
-		if (message instanceof ArrayBuffer || message?.kind === 'result') {
+		if (message instanceof ArrayBuffer || message?.kind === 'result' && message.result instanceof ArrayBuffer) {
 			const reply = message instanceof ArrayBuffer ? message : message.result;
 			if (!transfer.includes(reply)) throw new Error('Reply packet was cloned');
 			times.push(performance.now() - received);

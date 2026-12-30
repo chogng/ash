@@ -731,6 +731,81 @@ fn data_and_sheet_tools_have_separate_schemas_and_never_take_file_paths() {
 }
 
 #[test]
+fn design_system_tools_freeze_selection_and_restrict_authoring_to_design_chat() {
+    use ash_protocol::ArtifactIntent;
+    use ash_protocol::ArtifactOrigin;
+    let grant = "ac844ba1-afd4-4178-b8bc-06b64ed47758";
+    let create = |kind| ArtifactIntent::Create {
+        kind,
+        asset_grant: None,
+        design_system_grant: Some(grant.into()),
+    };
+    for kind in [ArtifactKind::Design, ArtifactKind::Slides] {
+        let intent = create(kind);
+        assert!(intent.is_valid());
+        assert!(artifact_tools(&intent).contains(&"list_design_systems"));
+        assert_eq!(
+            artifact_tools(&intent).contains(&"draft_design_system"),
+            kind == ArtifactKind::Design
+        );
+        let ash_protocol::UserInput::Context { content, .. } = artifact_context(&intent) else {
+            panic!()
+        };
+        assert!(content.contains("list_design_systems"));
+        assert!(content.contains("bindDesign"));
+        assert!(!content.contains(grant));
+    }
+    assert!(!create(ArtifactKind::Docs).is_valid());
+    let invalid = ArtifactIntent::Create {
+        kind: ArtifactKind::Design,
+        asset_grant: None,
+        design_system_grant: Some("-".repeat(36)),
+    };
+    assert!(!invalid.is_valid());
+    assert!(!artifact_tools(&invalid).contains(&"list_design_systems"));
+    let code = ArtifactIntent::Bound {
+        kind: ArtifactKind::Design,
+        origin: ArtifactOrigin::Code,
+        binding_id: "tab-b".into(),
+        asset_grant: None,
+    };
+    assert!(!artifact_tools(&code).contains(&"draft_design_system"));
+    assert!(!artifact_tools(&code).contains(&"list_design_systems"));
+}
+
+#[test]
+fn design_system_drafts_validate_the_manifest_without_accepting_a_host_identity() {
+    let draft = |args| AppToolService::operation(&call("draft_design_system", args));
+    let input = json!({"name":"Amber","tokens_json":r##"{"version":1,"color":{"tokens":[{"name":"ink","value":"#121212"}]}}"##,
+        "guidance":"Dark ink on paper","sources":["src/theme.css"]});
+    assert!(draft(input.clone()).is_ok());
+    for (key, value) in [
+        ("tokens_json", json!("bad")),
+        ("tokens_json", json!(r#"{"version":2}"#)),
+        ("sources", json!(["invalid\nsource"])),
+        ("guidance", json!("x".repeat(16_385))),
+        ("binding_id", json!("forged")),
+        ("name", json!("  ")),
+    ] {
+        let mut invalid = input.clone();
+        invalid[key] = value;
+        assert!(draft(invalid).is_err());
+    }
+    assert!(AppToolService::operation(&call("list_design_systems", json!({"offset":0}))).is_ok());
+    assert!(
+        AppToolService::operation(&call(
+            "list_design_systems",
+            json!({"offset":0,"grant":"forged"})
+        ))
+        .is_err()
+    );
+    let mut canvas = json!({"revision":"1".repeat(64),"edits":[{"type":"bindDesign","id":"title","system":"amber","color":"ink","style":"display","mode":null,"measurement":{"property":"width","token":"column"}}]});
+    assert!(AppToolService::operation(&call("edit_bound_canvas", canvas.clone())).is_ok());
+    canvas["edits"][0]["measurement"]["property"] = json!("fill");
+    assert!(AppToolService::operation(&call("edit_bound_canvas", canvas)).is_err());
+}
+
+#[test]
 fn artifact_asset_search_is_scoped_to_authorized_chat_turns() {
     use ash_protocol::{ArtifactIntent, ArtifactKind, ArtifactOrigin};
     let grant = "ac844ba1-afd4-4178-b8bc-06b64ed47758";
@@ -763,7 +838,11 @@ fn artifact_asset_search_is_scoped_to_authorized_chat_turns() {
                 | ArtifactKind::Whiteboard
                 | ArtifactKind::Motion
         );
-        let create = |asset_grant| ArtifactIntent::Create { kind, asset_grant };
+        let create = |asset_grant| ArtifactIntent::Create {
+            kind,
+            asset_grant,
+            design_system_grant: None,
+        };
         let bound = |origin, asset_grant| ArtifactIntent::Bound {
             kind,
             binding_id: "tab".into(),
@@ -899,6 +978,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
         (name, content)
     };
     let (name, content) = guidance(ArtifactIntent::Create {
+        design_system_grant: None,
         asset_grant: None,
         kind: ArtifactKind::Data,
     });
@@ -907,6 +987,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     assert!(content.contains("ask a brief question without calling tools"));
     assert!(content.contains("read_bound_data"));
     let (name, content) = guidance(ArtifactIntent::Create {
+        design_system_grant: None,
         asset_grant: None,
         kind: ArtifactKind::Motion,
     });

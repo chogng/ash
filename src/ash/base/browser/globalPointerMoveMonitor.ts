@@ -9,6 +9,10 @@ export interface IOnStopCallback {
 	(event?: MouseEvent | KeyboardEvent): void;
 }
 
+export function isPointerRelease(event: MouseEvent | KeyboardEvent | undefined): event is MouseEvent {
+	return event?.type === 'pointerup' || event?.type === 'mouseup';
+}
+
 /** Tracks one pointer drag, including release when the capture target cannot receive events. */
 export class GlobalPointerMoveMonitor extends Disposable {
 	private readonly listeners = this._register(new DisposableStore());

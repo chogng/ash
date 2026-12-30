@@ -81,7 +81,7 @@ function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInput
 	const { columns } = profile;
 	let grain: SubmenuAction | undefined, series: SubmenuAction | undefined, comparison: SubmenuAction | undefined;
 	let sort: SubmenuAction | undefined, calculated: SubmenuAction | undefined;
-	let limit: IAction | undefined;
+	let limit: (() => Promise<void>) | undefined;
 	const time = query.group !== null && columns[query.group - 1].type === 'date';
 	const timeSeries = query.group !== null && (time || !!query.grain);
 	if (query.group !== null) {
@@ -100,11 +100,11 @@ function queryOptions(profile: DataProfile, query: DataQuery, quick: IQuickInput
 			action('default', labels.sortDefault, undefined, () => patch({ sort: null, limit: null }), !query.sort && !query.limit),
 			...sorts.map(sort => action(sort, labels[sort], undefined, () => patch({ sort }), query.sort === sort)),
 		], Lxicon.sort);
-		limit = action('limit', labels.top, Lxicon.listOrdered, async () => {
+		limit = async () => {
 			const valid = (text: string) => !text.trim() || Number.isSafeInteger(Number(text)) && Number(text) > 0;
 			const value = await quick.input({ title: labels.topHint, value: String(query.limit ?? ''), validateInput: async text => valid(text) ? null : labels.positive });
 			if (value !== undefined && valid(value)) patch({ limit: Number(value) || null, sort: Number(value) ? 'descending' : query.sort });
-		});
+		};
 	}
 	const canCalculate = query.aggregate !== 'count' && query.aggregate !== 'distinct' && (profile.measures.length > 0 || !!query.calculation);
 	if (canCalculate) {
@@ -137,7 +137,7 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 	let type: ToolBarMenu | undefined, group: ToolBarMenu | undefined, field: ToolBarMenu | undefined, aggregate: ToolBarMenu | undefined;
 	let sourceForItem: SubmenuAction | undefined;
 	let queryMenu: ReturnType<typeof queryOptions> | undefined;
-	let rename: IAction | undefined, up: IAction | undefined, down: IAction | undefined, remove: IAction | undefined;
+	let rename: (() => Promise<void>) | undefined, up: (() => void) | undefined, down: (() => void) | undefined, remove: (() => void) | undefined;
 	if (widget) {
 		const changeWidget = (next: DataWidget, updated = queries) => save(widgets.map(w => w === widget ? next : w), updated, selected, sourceId);
 		const shared = widgets.some(other => other !== widget && other.queryId === widget.queryId);
@@ -180,29 +180,21 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 				}, sourceId === dataset.id)), Lxicon.database);
 			queryMenu = queryOptions(profile, query, quick, patch);
 		}
-		rename = action('rename', widget.type === 'text' ? labels.editText : labels.rename, Lxicon.edit, async () => {
+		rename = async () => {
 			const title = await quick.input({ title: widget.type === 'text' ? labels.editText : labels.rename, value: widget.title ?? visualTitle(model, widget) });
 			if (title !== undefined && (widget.type !== 'text' || title.trim())) changeWidget({ ...widget, title: title.trim() || null });
-		});
+		};
 		const move = (index: number) => {
 			const items = [...widgets];
 			items.splice(selected, 1);
 			items.splice(index, 0, widget);
 			save(items, queries, index, sourceId);
 		};
-		if (selected > 0) up = action('up', labels.up, Lxicon.arrowUp, () => move(selected - 1));
-		if (selected < widgets.length - 1) down = action('down', labels.down, Lxicon.arrowDown, () => move(selected + 1));
-		remove = {
-			...action('remove', labels.remove, Lxicon.trash, () => save(widgets.filter(w => w !== widget),
-				shared ? queries : queries.filter(q => q !== query), Math.max(0, selected - 1), sourceId)), destructive: true
-		};
+		if (selected > 0) up = () => move(selected - 1);
+		if (selected < widgets.length - 1) down = () => move(selected + 1);
+		remove = () => save(widgets.filter(w => w !== widget),
+			shared ? queries : queries.filter(q => q !== query), Math.max(0, selected - 1), sourceId);
 	}
-	const reset = model.datasets.find(item => item.id === sourceId)?.automatic ? undefined
-		: action('reset', labels.reset, Lxicon.refresh, () => model.resetLayout(sourceId));
-	const menu = Separator.join(
-		[type, group, field, aggregate].filter(item => !!item),
-		[sourceForItem, ...Object.values(queryMenu ?? {})].filter(item => !!item),
-		[rename, up, down, remove, reset].filter(item => !!item),
-	);
-	return { menu, add, addText, type, group, field, aggregate, sourceForItem, ...queryMenu, query, rename, up, down, remove, reset };
+	const reset = model.datasets.find(item => item.id === sourceId)?.automatic ? undefined : () => model.resetLayout(sourceId);
+	return { add, addText, type, group, field, aggregate, sourceForItem, ...queryMenu, query, rename, up, down, remove, reset };
 }

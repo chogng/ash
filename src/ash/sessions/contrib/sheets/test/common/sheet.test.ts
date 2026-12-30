@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { ruleNumber, validConditionalFormat, type ConditionalFormat } from '../../common/conditionalFormats.js';
-import { CellFormat, cellFontSize, cellFontSizes, cellName, fontSizeFormat, isWorkbook, maxSheetCells, parseAddress, parseSheetRange } from '../../common/worksheet.js';
-import { chartData, chartRange } from '../../common/chartData.js';
-import { innerBorders, withBorders } from '../../common/sheetBorders.js';
+import { parseCellNumber, parseDisplayNumber } from '../../common/sheetCells.js';
+import { validConditionalFormat, type ConditionalFormat, SheetRules } from '../../common/conditionalFormats.js';
+import { CellFormat, cellFontSize, cellFontSizes, fontSizeFormat, innerBorders, withBorders } from '../../common/sheetFormats.js';
+import { cellName, parseAddress, parseSheetRange } from '../../common/sheetRanges.js';
+import { isWorkbook } from '../../common/worksheet.js';
+import { maxTableCells as maxSheetCells, parseTableText } from '../../../../common/delimitedText.js';
+import { chartData, chartRange } from '../../common/sheetCharts.js';
 import { SheetCalculation, translateFormula } from '../../common/sheetFormula.js';
-import { parseTableText } from '../../../../common/delimitedText.js';
-import { SheetRules } from '../../common/sheetRules.js';
 import { decimalFormat, SheetNumbers, validPattern } from '../../common/sheetNumbers.js';
-import { dropdownAt, validDropdowns, type SheetDropdown } from '../../common/sheetDropdowns.js';
-import { createDropdown, dropdownProblem, dropdownValues, editDropdown, joinDropdownValues } from '../../common/dropdownValues.js';
+import { dropdownAt, validDropdowns, type SheetDropdown, createDropdown, dropdownProblem, dropdownValues, editDropdown, joinDropdownValues } from '../../common/sheetDropdowns.js';
 
 test('Dropdowns infer unique values without replacing formulas or overlapping another list', () => {
 	const table = new WorkbookModel('options', 'sheet', [['One', '=1+1'], ['Two', ''], ['One', '']], undefined, () => { });
@@ -60,11 +60,11 @@ test('Dropdown ranges survive save, header deletion, column shifts and removal o
 	assert.ok(isWorkbook(table.content));
 	const copy = new WorkbookModel('restored', 'sheet', structuredClone(table.content), undefined, () => { });
 	assert.equal(dropdownAt(copy.sheet.dropdowns, { row: 0, column: 1 }), undefined);
-	copy.deleteColumn(0);
-	copy.deleteRow(0);
+	copy.deleteLine('column', 0);
+	copy.deleteLine('row', 0);
 	assert.deepEqual(dropdownAt(copy.sheet.dropdowns, { row: 0, column: 0 })?.range, parseSheetRange('A1:A2'));
-	table.deleteRow(2);
-	table.deleteRow(1);
+	table.deleteLine('row', 2);
+	table.deleteLine('row', 1);
 	assert.equal(table.sheet.dropdowns, undefined);
 });
 
@@ -110,8 +110,8 @@ test('Sheet number formats and settings round trip, validate and follow structur
 	assert.ok(isWorkbook(table.content));
 	table.setNumberSettings({ locale: 'de-DE', timeZone: 'Europe/Berlin' });
 	const copy = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
-	copy.deleteRow(0);
-	copy.deleteColumn(0);
+	copy.deleteLine('row', 0);
+	copy.deleteLine('column', 0);
 	assert.deepEqual(copy.sheet.numberFormats, { A1: { kind: 'currency', currency: 'EUR', decimals: 2 } });
 	assert.equal(copy.timeZone, 'Europe/Berlin');
 	assert.equal(copy.locale, 'de-DE');
@@ -209,8 +209,8 @@ test('Sheet viewport addresses and formats survive structural edits and workshee
 	table.setCell(2, 2, '4');
 	table.setCell(2, 3, '=C3+B2');
 	table.setFormats({ C3: CellFormat.Bold, B2: CellFormat.Underline });
-	table.deleteRow(1);
-	table.deleteColumn(0);
+	table.deleteLine('row', 1);
+	table.deleteLine('column', 0);
 	assert.deepEqual(table.sheet.formats, { B2: CellFormat.Bold });
 	assert.equal(table.rows[1][2], '=B2+#REF!');
 	table.addSheet();
@@ -235,8 +235,8 @@ test('Sheet colors on blank cells survive structural edits and validate document
 	const colors = { text: '#2563c4', fill: '#fff0b580' };
 	table.setFormats({}, { B2: colors, A1: { fill: '#ff0000' } });
 	assert.ok(isWorkbook(table.content));
-	table.deleteRow(0);
-	table.deleteColumn(0);
+	table.deleteLine('row', 0);
+	table.deleteLine('column', 0);
 	assert.deepEqual(table.sheet.colors, { A1: colors });
 	table.setFormats({ A1: CellFormat.Bold });
 	const copy = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
@@ -271,7 +271,7 @@ test('Sheet borders compose without changing unrelated styles or adding redundan
 	assert.equal(base.formats.A1, CellFormat.Bold);
 	table.setFormats(all.formats);
 	assert.equal(isWorkbook(table.content), true);
-	table.deleteColumn(0);
+	table.deleteLine('column', 0);
 	assert.equal(table.sheet.formats.A2, CellFormat.Borders);
 });
 
@@ -296,8 +296,8 @@ test('Sheet strokes restyle shared edges and leave unrelated sides intact', () =
 	assert.equal(cleared.borderStyles?.B1.left, undefined);
 	table.setFormats(cleared.formats, undefined, cleared.borderStyles);
 	assert.equal(isWorkbook(table.content), true);
-	table.deleteRow(0);
-	table.deleteColumn(0);
+	table.deleteLine('row', 0);
+	table.deleteLine('column', 0);
 	assert.deepEqual(table.sheet.borderStyles?.A1, all.borderStyles?.B2);
 	const reset = withBorders(table.sheet, table.merges, a1, 'clear');
 	table.setFormats(reset.formats, undefined, reset.borderStyles);
@@ -399,8 +399,8 @@ test('Inserting a row and column moves formulas, formats, widths and ranges toge
 	assert.deepEqual(table.sheet.charts?.[0].range, parseSheetRange('A1:C3'));
 	assert.deepEqual(table.sheet.dropdowns?.[0].range, parseSheetRange('D1:D3'));
 	assert.ok(isWorkbook(table.content));
-	table.deleteRow(1);
-	table.deleteColumn(1);
+	table.deleteLine('row', 1);
+	table.deleteLine('column', 1);
 	assert.deepEqual(table.content, before);
 });
 
@@ -433,9 +433,9 @@ test('Sheet deletion contracts ranges in either direction and moves saved column
 	], undefined, () => { });
 	table.setColumnWidth(0, 123);
 	table.setColumnWidth(1, 145);
-	table.deleteRow(1);
+	table.deleteLine('row', 1);
 	assert.deepEqual(table.rows[0].slice(2), ['=SUM(A2:A3)', '=SUM(B3:B2)', '=SUM(#REF!)']);
-	table.deleteColumn(0);
+	table.deleteLine('column', 0);
 	assert.deepEqual(table.sheet.widths, { 0: 145 });
 	assert.equal(isWorkbook(table.content), true);
 	assert.equal(new SheetCalculation(table.rows).display(0, 2), '13');
@@ -472,13 +472,13 @@ test('Sheet merge selections expand across adjacent merges and shrink after dele
 	assert.deepEqual(expanded, { top: 1, left: 1, bottom: 4, right: 3 });
 	table.merge(expanded, 'all');
 	assert.deepEqual(table.sheet.merges, [expanded]);
-	table.deleteColumn(0);
-	table.deleteRow(2);
+	table.deleteLine('column', 0);
+	table.deleteLine('row', 2);
 	assert.deepEqual(table.sheet.merges, [{ top: 1, left: 0, bottom: 3, right: 2 }]);
-	table.deleteRow(1);
-	table.deleteRow(1);
-	table.deleteColumn(1);
-	table.deleteColumn(0);
+	table.deleteLine('row', 1);
+	table.deleteLine('row', 1);
+	table.deleteLine('column', 1);
+	table.deleteLine('column', 0);
 	assert.equal(table.merges.at(1, 0), undefined);
 	assert.equal(Array.isArray(table.content), true);
 });
@@ -517,8 +517,10 @@ test('Sheet conditional formats compare calculated numbers, text, errors, duplic
 	assert.equal(rules.style(0, 0)?.fill, '#112233');
 	assert.equal(rules.style(0, 2)?.fill, '#445566');
 	assert.equal(rules.style(1, 0), undefined);
-	assert.equal(ruleNumber(' -20% '), -0.2);
-	assert.equal(ruleNumber(''), undefined);
+	assert.equal(parseDisplayNumber(' -20% '), -0.2);
+	assert.equal(parseCellNumber(' -20% '), undefined);
+	assert.equal(parseCellNumber(' +.2E2 '), 20);
+	for (const text of ['', '1e999', '1 %', '0x12', '5%%']) assert.equal(parseDisplayNumber(text), undefined);
 });
 
 test('Sheet scales interpolate and bars use a shared zero including negative values', () => {
@@ -552,9 +554,9 @@ test('Sheet rule ranges survive persistence and shrink or disappear with their r
 	copy.addSheet();
 	assert.equal(copy.sheet.conditionalFormats, undefined);
 	copy.deleteSheet();
-	copy.deleteRow(0);
+	copy.deleteLine('row', 0);
 	assert.deepEqual(copy.sheet.conditionalFormats, [{ ...rule, range: parseSheetRange('B1') }]);
-	copy.deleteColumn(1);
+	copy.deleteLine('column', 1);
 	assert.equal(copy.sheet.conditionalFormats, undefined);
 	assert.deepEqual(copy.content, [['3']]);
 });
@@ -609,8 +611,8 @@ test('Charts round-trip in a worksheet, follow deleted lines, and keep invalid f
 	copy.addSheet();
 	assert.equal(copy.sheets[1].charts, undefined);
 	copy.deleteSheet();
-	copy.deleteRow(0);
+	copy.deleteLine('row', 0);
 	assert.deepEqual(copy.sheet.charts?.[0].range, parseSheetRange('B1:B2'));
-	copy.deleteColumn(1);
+	copy.deleteLine('column', 1);
 	assert.deepEqual(copy.content, [['B'], ['C']]);
 });

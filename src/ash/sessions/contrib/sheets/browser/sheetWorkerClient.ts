@@ -1,59 +1,35 @@
 import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { toError } from '../../../../base/common/errors.js';
-import { Emitter, Event } from '../../../../base/common/event.js';
+import { Event } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import type { IWebWorkerClient, WebWorkerClientPort } from '../../../../base/common/worker/webWorker.js';
+import type { IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import type { InputChanges } from '../common/sheetCells.js';
+import { type InputChanges, parseCellNumber } from '../common/sheetCells.js';
 import { cellAddress, cellKey } from '../common/sheetDependencies.js';
-import { displayScalar, isNumeric, type OrderedColumns, type SheetCalculation, type SheetValues } from '../common/sheetFormula.js';
+import { displayScalar, type OrderedColumns, type SheetCalculation, type SheetValues } from '../common/sheetFormula.js';
 import type { Scalar } from '../common/sheetFunctionRuntime.js';
-import type { SheetReply, SheetUpdate } from '../common/sheetWorkerProtocol.js';
-import { cellName, type Worksheet } from '../common/worksheet.js';
-import { readSheetDelta, sheetMagic, SheetPackets, type SheetNumberRun, type SheetRequest } from '../common/sheetPacket.js';
+import { type SheetReply, type SheetUpdate, readSheetDelta, sheetMagic, SheetPackets, type SheetNumberRun } from '../common/sheetPacket.js';
+import { cellName } from '../common/sheetRanges.js';
+import type { Worksheet } from '../common/worksheet.js';
+import type { SheetCalculationWorker } from './sheetCalculationWorkerMain.js';
 
 type SheetPort = Pick<IWebWorkerClient<{ $calculate(input: SheetUpdate): Promise<SheetReply>; }>, 'onDidFail' | 'ensureAvailable' | 'proxy' | 'dispose' | typeof Symbol.dispose>;
 
-/** The dedicated worker accepts exactly one transaction at a time. The
- * outstanding promise identifies its reply, including across idle reuse. */
+// Only the worksheet codec is domain-specific. Worker RPC owns transfer, failure and disposal.
 export class PackedSheetPort extends Disposable implements SheetPort {
 	private static compilation?: Promise<WebAssembly.Module>;
 	private readonly packets = new SheetPackets();
-	private readonly failure = this._register(new Emitter<Error>());
-	readonly onDidFail = this.failure.event;
+	private pending = false;
+	readonly onDidFail: Event<Error>;
 	readonly proxy = this;
-	private pending?: { resolve(value: ArrayBuffer): void; reject(error: Error): void; };
-	private error?: Error;
 
-	constructor(private readonly port: WebWorkerClientPort) {
+	constructor(private readonly client: IWebWorkerClient<SheetCalculationWorker>) {
 		super();
-		this._register(port);
-		this._register(port.onFailure(error => this.fail(toError(error))));
-		this._register(port.onMessage(reply => {
-			if (!this.pending || !(reply instanceof ArrayBuffer) || reply.byteLength < 16
-				|| new DataView(reply).getUint32(0, true) !== sheetMagic) {
-				this.fail(new Error('Invalid sheet worker reply'));
-				return;
-			}
-			const { resolve } = this.pending;
-			this.pending = undefined;
-			resolve(reply);
-		}));
-		this._register(toDisposable(() => {
-			this.pending?.reject(new Error('Sheet worker disposed'));
-			this.pending = undefined;
-		}));
-	}
-
-	/** Compile alongside worker script loading. The worker can still fetch
-	 * its own module when the host cannot compile or clone one. */
-	static start(port: WebWorkerClientPort): PackedSheetPort {
-		const client = new PackedSheetPort(port);
-		void client.preload();
-		return client;
+		this._register(client);
+		this.onDidFail = client.onDidFail;
+		void this.preload();
 	}
 
 	private async preload(): Promise<void> {
@@ -65,44 +41,36 @@ export class PackedSheetPort extends Disposable implements SheetPort {
 				PackedSheetPort.compilation = undefined;
 				throw error;
 			}));
-			if (!this.isDisposed) this.port.send({ kind: 'start', module });
+			if (!this.isDisposed) await this.client.proxy.$start(module);
 		} catch {
 			if (this.isDisposed) return;
 			try {
-				this.port.send({ kind: 'start' });
+				await this.client.proxy.$start();
 			} catch (error) {
-				this.fail(toError(error));
+				this.client.invalidate(error);
 			}
 		}
 	}
 
-	private fail(error: Error): void {
-		if (this.error || this.isDisposed) return;
-		this.error = error;
-		this.pending?.reject(error);
-		this.pending = undefined;
-		this.failure.fire(error);
-	}
-
-	ensureAvailable(): void {
-		this.assertNotDisposed();
-		if (this.error) throw this.error;
-	}
+	ensureAvailable(): void { this.client.ensureAvailable(); }
 
 	$calculate(update: SheetUpdate): Promise<ArrayBuffer> {
 		this.ensureAvailable();
 		if (this.pending) throw new Error('Pending sheet calculation');
 		const packet = this.packets.encode(update);
-		const request: SheetRequest = update.kind === 'open'
-			? { packet, metadata: { names: update.names, merges: update.merges } }
-			: packet;
-		return new Promise((resolve, reject) => {
-			this.pending = { resolve, reject };
-			try {
-				this.port.send(request, [packet]);
-			} catch (error) {
-				this.fail(toError(error));
+		const metadata = update.kind === 'open' ? { names: update.names, merges: update.merges } : undefined;
+		this.pending = true;
+		// Pass the packet as a direct argument so RPC transfers ownership in both directions.
+		return this.client.proxy.$calculate(packet, metadata).then(reply => {
+			if (!(reply instanceof ArrayBuffer) || reply.byteLength < 16 || new DataView(reply).getUint32(0, true) !== sheetMagic) {
+				throw new Error('Invalid sheet worker reply');
 			}
+			this.pending = false;
+			return reply;
+		}).catch(error => {
+			// A failed transaction may have changed Wasm state. Never reuse that worker.
+			this.client.invalidate(error);
+			throw error;
 		});
 	}
 }
@@ -129,7 +97,7 @@ export class SheetWorkerStartup extends Disposable {
 	}
 
 	private create(): SheetPort {
-		return PackedSheetPort.start(this.workers.createWorkerPort(new WebWorkerDescriptor({
+		return new PackedSheetPort(this.workers.createWorkerClient<SheetCalculationWorker>(new WebWorkerDescriptor({
 			label: 'ash-sheet-calculation',
 			createWorker: () => new Worker(new URL('./sheetCalculationWorkerMain.ts', import.meta.url), { type: 'module', name: 'ash-sheet-calculation' }),
 		})));
@@ -190,7 +158,7 @@ export class SheetResults implements SheetValues {
 			if (value !== undefined) return displayScalar(value, percent);
 		}
 		if (!percent || this.sheet.numberFormats?.[cellName({ row, column })]?.kind === 'text') return raw;
-		return displayScalar(isNumeric(raw) ? Number(raw) : raw || null, true);
+		return displayScalar(parseCellNumber(raw) ?? (raw || null), true);
 	}
 
 	private formulaValue(row: number, column: number): Scalar | undefined {

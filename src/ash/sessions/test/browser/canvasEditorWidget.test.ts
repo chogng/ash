@@ -1,15 +1,22 @@
+import { artifactFilesRoot } from '../../../platform/artifactCatalog/common/artifactFiles.js';
+import { dirname } from '../../../base/common/resources.js';
+import { OperatingSystem } from '../../../base/common/platform.js';
+import { BrowserKeyboardLayoutService } from '../../../workbench/services/keybinding/browser/keyboardLayoutService.js';
+import { WorkbenchKeybindingService } from '../../../workbench/services/keybinding/browser/keybindingService.js';
 import { testSessionPanes } from './testSessionPanes.js';
 import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import type { IShareSource } from '../../contrib/share/browser/shareService.js';
 import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
-import { DOCX_CONTENT_TYPE } from '../../contrib/docs/common/docs.js';
+import { DOCX_CONTENT_TYPE, IDocsService } from '../../contrib/docs/common/docs.js';
 import { constObservable } from '../../../base/common/observable.js';
-import { IDocsService } from '../../contrib/docs/common/docsService.js';
+import { canvasObjectLink } from '../../contrib/canvasEditor/common/model/canvasInteractions.js';
 import { DocumentCommands } from '../../contrib/canvasEditor/common/commands/documentCommands.js';
 import { IHostService } from '../../../workbench/services/host/browser/host.js';
 import { TestHostService } from '../../../workbench/services/host/test/browser/testHostService.js';
-import { flattenCanvasShapes, type CanvasShape } from '../../contrib/canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../contrib/canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../contrib/canvasEditor/common/model/canvasShapes.js';
+import { toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../contrib/canvasEditor/common/model/canvasVectorNetwork.js';
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
 import { IAssetService } from '../../../platform/assets/common/assetService.js';
@@ -21,7 +28,7 @@ import { mock } from 'node:test';
 import { createHash } from 'node:crypto';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { Separator, SubmenuAction } from '../../../base/common/actions.js';
-import { test, setup, suiteTeardown } from 'mocha';
+import { test, setup, teardown, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { IActionViewItemService } from '../../../platform/actions/browser/actionViewItemService.js';
 import { IMenuService } from '../../../platform/actions/common/actions.js';
@@ -35,16 +42,18 @@ import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { darkColorTheme, lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
 import { TestConfigurationService as WorkbenchConfigurationService, TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
-import { CanvasConfiguration, CanvasEditorMode, CanvasTool } from '../../contrib/canvasEditor/common/config/canvasEditorConfiguration.js';
+import { CanvasConfiguration } from '../../contrib/canvasEditor/common/canvasEditorConfiguration.js';
+import { CanvasEditorMode, CanvasTool, CanvasWorkspaceId } from '../../contrib/canvasEditor/common/canvasKinds.js';
 import { Emitter, Event as AshEvent, Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
+import { transformContextMenuDelegate } from '../../../platform/contextview/browser/contextMenuService.js';
 import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
 import { ContextView } from '../../../base/browser/ui/contextview/contextview.js';
 import { ConfirmResult, IDialogService, IFileDialogService } from '../../../platform/dialogs/common/dialogs.js';
-import { FileKind, FileRevisionConflictError, FileNotFoundError, IFileService, type IFileWriteRequest, type IFileSystemProvider, type IFileWriteOptions, type IFileWriteResult, FileSystemProviderCapabilities } from '../../../platform/files/common/files.js';
+import { FileKind, FileRevisionConflictError, FileNotFoundError, IFileService, type IFileChangeEvent, type IFileWriteRequest, type IFileSystemProvider, type IFileWriteOptions, type IFileWriteResult, FileSystemProviderCapabilities } from '../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { BrowserWorkingCopyService } from '../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
 import { IWorkingCopyService } from '../../../workbench/services/workingCopy/common/workingCopyService.js';
 
@@ -62,6 +71,8 @@ import { BrowserStorageService } from '../../../workbench/services/storage/brows
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
+import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
+import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
@@ -73,6 +84,10 @@ import { IQuickInputService } from '../../../platform/quickinput/common/quickInp
 import { TestQuickInputService } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 
 const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+function mediaQuery(media: string, matches: boolean): MediaQueryList {
+	return Object.assign(new browser.window.EventTarget(), { media, matches, onchange: null, addListener() { }, removeListener() { } });
+}
+browser.window.matchMedia = query => mediaQuery(query, false);
 browser.window.HTMLElement.prototype.scrollTo = function (left: number | ScrollToOptions = {}, top?: number): void {
 	this.scrollLeft = typeof left === 'number' ? left : left.left ?? this.scrollLeft;
 	this.scrollTop = typeof left === 'number' ? top ?? this.scrollTop : left.top ?? this.scrollTop;
@@ -89,36 +104,35 @@ for (const [name, value] of Object.entries({
 }
 
 const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = await import('../../contrib/canvasEditor/common/model/canvasDocument.js');
-const { InteractionEditor } = await import('../../contrib/design/browser/interactions/interactionEditor.js');
+const { InteractionEditor } = await import('../../contrib/design/browser/interactionEditor.js');
+const { CanvasTextToolbar } = await import('../../contrib/canvasEditor/browser/widget/canvasTextToolbar.js');
 const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js');
 const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopy.js');
-const { CanvasWorkspace } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
+const { DesignSystemService, IDesignSystemService, readDesignSystemSource } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
+const { CanvasWorkspace, canvasVersions } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
 const { CanvasWorkingCopyService, ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js');
-const { CanvasEditorService, ICanvasEditorService } = await import('../../contrib/canvasEditor/browser/canvasEditorService.js');
+const { CanvasEditorService, getCanvasEditor, ICanvasEditorService } = await import('../../contrib/canvasEditor/browser/canvasEditorService.js');
 const { CanvasLayersViewPane } = await import('../../contrib/canvasEditor/browser/canvasLayersView.js');
 const { CanvasPropertiesViewPane } = await import('../../contrib/canvasEditor/browser/canvasPropertiesView.js');
-const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/designPropertiesView.js');
 const { SessionsViewRegistry } = await import('../../common/views.js');
-const { ArtifactWorkspaceId, artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
+const { managedArtifactResource, activeModeKey } = await import('../../contrib/artifact/common/artifactStorage.js');
+const { artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
 const { EditorPanes } = await import('../../../workbench/browser/editor.js');
-const { ArtifactEditor } = await import('../../contrib/artifact/browser/artifactEditor.js');
+const { CanvasEditor, CanvasWorkspaceHost } = await import('../../contrib/canvasEditor/browser/canvasEditor.js');
 const { LibraryEditor } = await import('../../contrib/library/browser/libraryEditor.js');
-const { ArtifactWorkspaceHost } = await import('../../contrib/artifact/browser/artifactWorkspaceHost.js');
 const { ArtifactPinService, IArtifactPinService } = await import('../../contrib/artifact/browser/artifactPinService.js');
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
 await import('../../contrib/library/browser/library.contribution.js');
 await import('../../contrib/artifact/browser/artifact.contribution.js');
 await import('../../contrib/docs/browser/docsArtifactCatalog.js');
-await import('../../contrib/design/browser/design.contribution.js');
+const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/design.contribution.js');
 await import('../../contrib/whiteboard/browser/whiteboard.contribution.js');
 await import('../../contrib/slides/browser/slides.contribution.js');
 await import('../../contrib/motion/browser/motion.contribution.js');
-await import('../../contrib/brand/browser/brand.contribution.js');
 const { createSlides } = await import('./fixtures/artifactExampleShapes.js');
 const DESIGN_EDITOR_RESOURCE = URI.parse('ash-artifacts:/design');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
-const { createCanvasEditorContributionFactory } = await import('../../contrib/canvasEditor/browser/canvasEditorExtensions.js');
 const actionViewItems = getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService);
 assert.ok(actionViewItems);
 const services = new InstantiationService(new ServiceCollection(actionViewItems));
@@ -163,9 +177,9 @@ services.registerInstance(IContextMenuService, {
 	onDidHideContextMenu: AshEvent.None,
 	showContextMenu: delegate => {
 		contextMenu?.onHide?.(true);
-		contextMenu = delegate as IContextMenuDelegate;
+		const opened = contextMenu = transformContextMenuDelegate(delegate, services.get(IMenuService), contextKeys);
 		delegate.cancellationToken?.onCancellationRequested(() => {
-			if (contextMenu === delegate) {
+			if (contextMenu === opened) {
 				contextMenu = undefined;
 				delegate.onHide?.(true);
 			}
@@ -271,7 +285,7 @@ class DesignEditorFixture extends Disposable {
 		this.layersDomNode = ownerDocument.createElement('section');
 		this.layersDomNode.dataset.part = 'sidebar';
 		ownerDocument.body.append(editorHost, this.propertiesDomNode, this.layersDomNode);
-		this.pane = this._register(child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design)));
+		this.pane = this._register(child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design)));
 		this.pane.create(editorHost);
 		this._register(createPropertiesPane(child, this.propertiesDomNode, 'design'));
 		const layers = this._register(child.createInstance(CanvasLayersViewPane, this.layersDomNode, { id: 'design.layers', title: 'Layers' }));
@@ -292,7 +306,10 @@ function createView(): DesignEditorFixture {
 	let captured: number | undefined;
 	viewport.setPointerCapture = id => { captured = id; };
 	viewport.hasPointerCapture = id => captured === id;
-	viewport.releasePointerCapture = () => { captured = undefined; };
+	viewport.releasePointerCapture = pointerId => {
+		captured = undefined;
+		viewport.dispatchEvent(new browser.window.PointerEvent('lostpointercapture', { pointerId, bubbles: true }));
+	};
 	Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 100 });
 	return view;
 }
@@ -360,7 +377,7 @@ test('Markdown version restores are undoable and respect the live editor permiss
 	const { TextModel } = await import('../../../editor/common/model/textModel.js');
 	const { markdownVersions } = await import('../../contrib/docs/browser/docsVersions.js');
 	using model = new TextModel('# Edited');
-	const resource = URI.joinPath(getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location), 'docs', 'draft', 'notes.md');
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'docs', 'draft', 'notes.md');
 	let writable = true;
 	let saved = '';
 	const target = markdownVersions({
@@ -386,7 +403,7 @@ test('Published document timeline isolates accounts and threads and reads the re
 	fixture.child.registerInstance(IHostService, new TestHostService());
 	const { DocsVersions } = await import('../../contrib/docs/browser/docsVersions.js');
 	const doc = browser.window.document;
-	const home = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('documents');
+	const home = artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('documents');
 	const entry = (key: string, threadId: string, accountId: string | null): ArtifactResource => ({
 		id: key.repeat(64), createdAt: 1234, title: 'Report', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 		resource: home.joinPathSegment(key.repeat(64) + '.docx'),
@@ -475,37 +492,82 @@ test('Design canvas clamps zoom between its limits', () => {
 test('Design canvas pans and zooms from the keyboard and resets with 0', () => {
 	const view = createView();
 	view.layout({ width: 200, height: 100 });
-	const canvas = view.domNode;
 	try {
-		canvas.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true, bubbles: true }));
+		pressCanvas(view, 'ArrowLeft');
 		assert.equal(projectedTransform(view).panX, 60);
-		canvas.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: '=', cancelable: true, bubbles: true }));
+		pressCanvas(view, '=');
 		const { panX, panY, scale } = projectedTransform(view);
 		assert.ok(Math.abs(scale - 1.2) < 1e-9, `unexpected scale ${scale}`);
 		assert.ok(Math.abs(panX - (100 - (100 - 60) * 1.2)) < 1e-9, 'zoom is not anchored at the canvas center horizontally');
 		assert.ok(Math.abs(panY - (50 - 50 * 1.2)) < 1e-9, 'zoom is not anchored at the canvas center vertically');
-		canvas.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: '0', cancelable: true, bubbles: true }));
+		pressCanvas(view, '0');
 		assert.deepEqual(projectedTransform(view), { panX: 0, panY: 0, scale: 1 });
 	} finally {
 		view.dispose();
 	}
 });
 
-test('Design canvas pans by dragging with the pointer', () => {
-	const view = createView();
-	const viewport = view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
-	const firePointer = (type: string, x: number, y: number): void => {
-		viewport.dispatchEvent(new browser.window.PointerEvent(type, { pointerId: 1, button: 0, isPrimary: true, clientX: x, clientY: y, bubbles: true }));
-	};
-	try {
-		firePointer('pointerdown', 10, 10);
-		assert.ok(viewport.classList.contains('panning'));
-		firePointer('pointermove', 40, 25);
-		firePointer('pointerup', 40, 25);
-		assert.deepEqual(projectedTransform(view), { panX: 30, panY: 15, scale: 1 });
-		assert.ok(!viewport.classList.contains('panning'));
-	} finally {
-		view.dispose();
+function fireCanvasPointer(viewport: HTMLElement, type: string, x = 10, y = 10, pointerId = 1): void {
+	viewport.dispatchEvent(new browser.window.PointerEvent(type, {
+		pointerId, button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: pointerId === 1,
+		clientX: x, clientY: y, bubbles: true, cancelable: true,
+	}));
+}
+
+test('Design canvas pans by dragging even when pointer capture is unavailable', () => {
+	using view = createView();
+	const viewport = view.editor.canvasDomNode;
+	viewport.setPointerCapture = () => { throw new Error('Inactive pointer'); };
+	fireCanvasPointer(viewport, 'pointerdown');
+	assert.ok(viewport.classList.contains('panning'));
+	fireCanvasPointer(view.domNode, 'pointermove', 40, 25);
+	fireCanvasPointer(view.domNode, 'pointerup', 40, 25);
+	assert.deepEqual(projectedTransform(view), { panX: 30, panY: 15, scale: 1 });
+	assert.ok(!viewport.classList.contains('panning'));
+});
+
+test('Design canvas ignores secondary pointers and wheel input during a drag and commits one undo step', () => {
+	using view = createView();
+	const { canvasDomNode: viewport, workingCopy: { model } } = view.editor;
+	view.editor.setTool(CanvasTool.Rectangle);
+	dispatchWheel(view, { deltaX: -10, deltaY: -20 });
+	fireCanvasPointer(viewport, 'pointerdown', 30, 40);
+	fireCanvasPointer(viewport, 'pointermove', 70, 70, 2);
+	fireCanvasPointer(viewport, 'pointerup', 70, 70, 2);
+	dispatchWheel(view, { deltaY: 3, deltaMode: 1 });
+	assert.equal(viewport.hasPointerCapture(1), true);
+	assert.equal(projectedTransform(view).panY, 20);
+	fireCanvasPointer(viewport, 'pointermove', 60, 60);
+	assert.ok(viewport.querySelector('.ash-design-drawing-preview'));
+	assert.equal(model.value.shapes.length, 0);
+	fireCanvasPointer(viewport, 'pointerup', 70, 70);
+	assert.equal(viewport.hasPointerCapture(1), false);
+	assert.equal(viewport.querySelector('.ash-design-drawing-preview'), null);
+	assert.equal(model.value.shapes.length, 1);
+	const { x, y, width, height } = model.value.shapes[0];
+	assert.deepEqual({ x, y, width, height }, { x: 20, y: 20, width: 40, height: 30 });
+	dispatchWheel(view, { deltaY: 3, deltaMode: 1 });
+	assert.equal(projectedTransform(view).panY, 20 - 48);
+	model.undo();
+	assert.equal(model.value.shapes.length, 0);
+	assert.equal(model.canUndo, false);
+});
+
+test('Design canvas discards the draft on cancellation, lost capture, blur and disposal', () => {
+	using view = createView();
+	const { canvasDomNode: viewport, workingCopy: { model } } = view.editor;
+	view.editor.setTool(CanvasTool.Rectangle);
+	for (const type of ['pointercancel', 'lostpointercapture', 'blur', 'dispose']) {
+		fireCanvasPointer(viewport, 'pointerdown');
+		fireCanvasPointer(viewport, 'pointermove', 40, 25);
+		assert.ok(viewport.querySelector('.ash-design-drawing-preview'));
+		if (type === 'blur') browser.window.dispatchEvent(new browser.window.Event('blur'));
+		else if (type === 'dispose') view.dispose();
+		else fireCanvasPointer(viewport, type);
+		fireCanvasPointer(viewport, 'pointerup', 40, 25);
+		assert.equal(viewport.hasPointerCapture(1), false);
+		if (type !== 'dispose') assert.equal(viewport.querySelector('.ash-design-drawing-preview'), null);
+		assert.equal(model.canUndo, false);
 	}
 });
 
@@ -525,7 +587,7 @@ test('Design canvas resolves its accessible name from the Chinese language pack'
 
 test('Design color formats preserve alpha, reject invalid values and share document undo', () => {
 	using view = createView();
-	view.domNode.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+	pressCanvas(view, 'r');
 	const model = view.editor.workingCopy.model;
 	view.propertiesDomNode.querySelector<HTMLButtonElement>('button[aria-label="Fill"]')!.click();
 	const picker = browser.window.document.querySelector<HTMLElement>('.ash-color-picker')!;
@@ -559,7 +621,7 @@ test('Design color formats preserve alpha, reject invalid values and share docum
 
 test('Design color preview cancels without editing and one committed range gesture undoes once', () => {
 	using view = createView();
-	view.domNode.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+	pressCanvas(view, 'r');
 	const model = view.editor.workingCopy.model;
 	const fillButton = view.propertiesDomNode.querySelector<HTMLButtonElement>('button[aria-label="Fill"]')!;
 	// jsdom has no layout; model the painted trigger without making hidden or detached targets visible.
@@ -581,7 +643,7 @@ test('Design color preview cancels without editing and one committed range gestu
 	}
 	assert.equal(model.version, initial);
 	assert.equal(view.domNode.querySelector('rect[data-shape-id]')!.getAttribute('fill'), '#80808066');
-	alpha.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	alpha.dispatchEvent(keyDown('Escape', { bubbles: true }));
 	assert.equal(model.version, initial);
 	assert.equal(view.domNode.querySelector('rect[data-shape-id]')!.getAttribute('fill'), '#808080');
 	assert.equal(browser.window.document.activeElement, fillButton);
@@ -605,7 +667,7 @@ test('Design color picker uses Chinese labels and releases its overlay when the 
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
 		using view = createView();
-		view.domNode.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+		pressCanvas(view, 'r');
 		view.propertiesDomNode.querySelector<HTMLButtonElement>('button[aria-label="填充"]')!.click();
 		const picker = browser.window.document.querySelector<HTMLElement>('.ash-color-picker')!;
 		assert.match(picker.getAttribute('aria-label')!, /^颜色选择器/u);
@@ -621,11 +683,45 @@ function createText(view: DesignEditorFixture): void {
 	pressCanvas(view, 't');
 	const viewport = view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
 	for (const type of ['pointerdown', 'pointerup']) { viewport.dispatchEvent(new browser.window.PointerEvent(type, { pointerId: 1, button: 0, isPrimary: true, clientX: 200, clientY: 50, bubbles: true })); }
-	view.domNode.querySelector('[contenteditable]')?.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+	view.domNode.querySelector('[contenteditable]')?.dispatchEvent(keyDown('Escape', { bubbles: true, cancelable: true }));
+}
+
+class CanvasKeyboard extends Disposable {
+	private readonly files = this._register(createTestFileService(this._register(new InMemoryFileSystemProvider())));
+	private readonly bindings: WorkbenchKeybindingService;
+
+	constructor() {
+		super();
+		const ownerDocument = browser.window.document;
+		const child = this._register(services.createChild());
+		child.registerInstance(ILayoutService, this._register(new BrowserLayoutService({ root: ownerDocument.body })));
+		this.bindings = this._register(new WorkbenchKeybindingService({
+			ownerDocument, contextKeyService: contextKeys, commandService: this._register(new CommandService(child)),
+			keyboardLayoutService: this._register(new BrowserKeyboardLayoutService({ navigator: browser.window.navigator, operatingSystem: OperatingSystem.Windows })),
+		}, notifications, this.files, child.get(IUserDataProfileService)));
+	}
+
+	async setBindings(content: string): Promise<void> {
+		const resource = services.get(IUserDataProfileService).currentProfile.keybindingsResource;
+		await this.files.createDirectory(dirname(resource));
+		await this.files.writeFile({ resource, content });
+		await this.bindings.initialize();
+	}
+}
+
+let keyboard: CanvasKeyboard;
+setup(() => { keyboard = new CanvasKeyboard(); });
+teardown(() => keyboard.dispose());
+
+function keyDown(key: string, options: KeyboardEventInit = {}): KeyboardEvent {
+	const codes: Record<string, string> = { '=': 'Equal', '+': 'Equal', '-': 'Minus', '_': 'Minus', '[': 'BracketLeft', ']': 'BracketRight', ' ': 'Space' };
+	const code = /^[a-z]$/iu.test(key) ? 'Key' + key.toUpperCase() : /^\d$/u.test(key) ? 'Digit' + key : codes[key] ?? key;
+	return new browser.window.KeyboardEvent('keydown', { key, code, shiftKey: key === '+' || key === '_', ...options });
 }
 
 function pressCanvas(view: { readonly domNode: HTMLElement; }, key: string, options: KeyboardEventInit = {}): void {
-	view.domNode.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key, cancelable: true, bubbles: true, ...options }));
+	view.domNode.focus();
+	view.domNode.dispatchEvent(keyDown(key, { cancelable: true, bubbles: true, ...options }));
 }
 
 async function clickAction(view: { readonly domNode: HTMLElement; }, name: string): Promise<void> {
@@ -635,12 +731,19 @@ async function clickAction(view: { readonly domNode: HTMLElement; }, name: strin
 	for (let index = 0; index < 20; index++) { await Promise.resolve(); }
 }
 
+async function clickCanvasBackgroundMenu(view: { readonly domNode: HTMLElement; }, name: string): Promise<void> {
+	getCanvasEditor(view.domNode)!.selectShapes([]);
+	await clickCanvasMenu(view, name);
+}
+
 async function clickCanvasMenu(view: { readonly domNode: HTMLElement; }, name: string): Promise<void> {
 	pressCanvas(view, 'F10', { shiftKey: true });
 	const action = contextMenu!.getActions().find(action => action.label === name)!;
-	assert.equal(action.enabled, true);
+	assert.ok(action, name);
+	assert.equal(action.enabled, true, name);
+	const target = contextMenu!.getActionsContext?.();
 	services.get(IContextMenuService).hideContextMenu();
-	await action.run();
+	await action.run(target);
 }
 
 test('Design canvas menu keeps selection, applies edits and disappears with its editor', async () => {
@@ -649,14 +752,15 @@ test('Design canvas menu keeps selection, applies edits and disappears with its 
 		view.layout({ width: 400, height: 300 });
 		assert.equal(view.domNode.querySelector('.ash-sessions-design-tools'), null);
 		pressCanvas(view, 'ContextMenu');
-		assert.deepEqual(contextMenu!.getActions().filter(action => !(action instanceof Separator)).map(action => [action.label, action.enabled]), [
-			['Undo', false], ['Redo', false], ['Delete', false], ['Select all', false],
-			['Duplicate', false], ['Bring to front', false], ['Send to back', false], ['Add auto layout', false], ['Group', false], ['Create component', false], ['Detach instance', false], ['Ungroup', false], ['Add frame (F)', true], ['Import image', true], ['Export SVG', false], ['Open design', true], ['Save a copy', true],
+		const items = contextMenu!.getActions().filter(action => !(action instanceof Separator));
+		assert.deepEqual(items.map(action => [action.label, action.enabled]), [
+			['Add frame (F)', true], ['Import image', true], ['Add comment', true], ['Ask Ash', true], ['Undo', false], ['Redo', false],
+			['Select all', false], ['Paste', false], ['Open design', true], ['Save a copy', true], ['Export SVG', false],
 		]);
 		pressCanvas(view, 'r');
 		pressCanvas(view, 'e');
 		pressCanvas(view, 'ArrowRight', { shiftKey: true });
-		await clickCanvasMenu(view, 'Select all');
+		await clickCanvasBackgroundMenu(view, 'Select all');
 		const viewport = view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
 		viewport.dispatchEvent(new browser.window.MouseEvent('contextmenu', { clientX: 150, clientY: 50, bubbles: true, cancelable: true }));
 		assert.equal(view.domNode.querySelector('.ash-sessions-design-message')!.textContent, '2 objects selected.');
@@ -686,7 +790,7 @@ test('Design edits render fractional geometry, keep input editing separate and u
 	const width = view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="Width"]')!;
 	width.value = '120.5';
 	width.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
-	width.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+	width.dispatchEvent(keyDown('Backspace', { bubbles: true }));
 	assert.equal(rect.getAttribute('width'), '120.5');
 	pressCanvas(view, '+');
 	const viewport = view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
@@ -697,9 +801,9 @@ test('Design edits render fractional geometry, keep input editing separate and u
 	fire('pointermove', 148);
 	fire('pointerup', 148);
 	assert.equal(Number(rect.getAttribute('x')), before + 40);
-	CanvasEditorWidget.getFocused(view.domNode)!.undo();
+	getCanvasEditor(view.domNode)!.undo();
 	assert.equal(Number(rect.getAttribute('x')), before);
-	CanvasEditorWidget.getFocused(view.domNode)!.redo();
+	getCanvasEditor(view.domNode)!.redo();
 	assert.equal(Number(rect.getAttribute('x')), before + 40);
 	fire('pointerdown', 148);
 	fire('pointermove', 172);
@@ -716,7 +820,7 @@ test('Design saves before opening another file and rejects stale writes and inva
 	await view.editor.saveDocument();
 	assert.equal(view.domNode.classList.contains('dirty'), false);
 	pressCanvas(view, 'e');
-	await clickCanvasMenu(view, 'Open design');
+	await clickCanvasBackgroundMenu(view, 'Open design');
 	assert.equal(view.domNode.querySelectorAll('[data-shape-id]').length, 2);
 	const saved = fileContent;
 	pressCanvas(view, 'Tab'); pressCanvas(view, 'ArrowRight');
@@ -726,13 +830,13 @@ test('Design saves before opening another file and rejects stale writes and inva
 	assert.equal(view.domNode.classList.contains('dirty'), true);
 	assert.equal(fileContent, saved);
 	assert.equal(errors.length, 1);
-	await clickCanvasMenu(view, 'Open design');
+	await clickCanvasBackgroundMenu(view, 'Open design');
 	assert.equal(view.editor.workingCopy.needsSaveRetry, true);
 	assert.equal(fileContent, saved);
 	revision = '2';
 	assert.equal(await view.editor.workingCopy.flushAutoSave(), true);
 	fileContent = '{"version":1,"shapes":[{"kind":"rectangle"}]}';
-	await clickCanvasMenu(view, 'Open design');
+	await clickCanvasBackgroundMenu(view, 'Open design');
 	assert.equal(view.domNode.querySelectorAll('[data-shape-id]').length, 2);
 	assert.equal(errors.length, 2);
 });
@@ -749,7 +853,7 @@ test('Design keyboard selection and Chinese properties expose the document conte
 		pressCanvas(view, 'Escape');
 		pressCanvas(view, 'Tab');
 		assert.equal(view.propertiesDomNode.querySelector('input[aria-label="宽度"]') !== null, true);
-		assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /矩形[\s\S]*椭圆/u);
+		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /矩形[\s\S]*椭圆/u);
 		pressCanvas(view, 'Delete');
 		assert.equal(view.domNode.querySelector('[data-shape-id]')!.tagName, 'ellipse');
 	} finally { resetNlsResolver(); }
@@ -762,7 +866,7 @@ test('Design edits text and path nodes, groups a selection, and exports safe SVG
 	const text = view.propertiesDomNode.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text content"]')!;
 	text.value = '中文 <script>alert(1)</script>\nSecond line';
 	text.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
-	assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /中文 <script>/u);
+	assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /中文 <script>/u);
 	assert.equal(view.domNode.querySelector('script'), null);
 	assert.equal(view.domNode.querySelectorAll('[data-text-paragraph]').length, 2);
 	view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
@@ -783,10 +887,10 @@ test('Design edits text and path nodes, groups a selection, and exports safe SVG
 	width.value = '480';
 	width.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal(view.propertiesDomNode.querySelector('input[aria-label="Height"]')!.getAttribute('type'), 'number');
-	await CanvasEditorWidget.getFocused(view.domNode)!.saveDocument();
+	await getCanvasEditor(view.domNode)!.saveDocument();
 	const saved = fileContent;
 	pressCanvas(view, 'ArrowRight');
-	await clickCanvasMenu(view, 'Export SVG');
+	await clickCanvasBackgroundMenu(view, 'Export SVG');
 	const exported = fileContent;
 	assert.equal(view.domNode.classList.contains('dirty'), true);
 	const svg = new browser.window.DOMParser().parseFromString(exported, 'image/svg+xml');
@@ -797,13 +901,13 @@ test('Design edits text and path nodes, groups a selection, and exports safe SVG
 	assert.equal(svg.querySelector('[data-artifact-canvas-text]')!.textContent, '中文 <script>alert(1)</script>\nSecond line');
 	assert.equal(svg.querySelector('[contenteditable]'), null);
 	assert.match(svg.querySelector('path')!.getAttribute('d')!, / Z$/u);
-	CanvasEditorWidget.getFocused(view.domNode)!.undo();
+	getCanvasEditor(view.domNode)!.undo();
 	fileContent = saved;
-	await clickCanvasMenu(view, 'Open design');
+	await clickCanvasBackgroundMenu(view, 'Open design');
 	pressCanvas(view, 'Tab');
 	pressCanvas(view, 'u');
 	assert.equal(view.domNode.querySelectorAll('.ash-sessions-design-shapes > [data-shape-id]').length, 2);
-	CanvasEditorWidget.getFocused(view.domNode)!.undo();
+	getCanvasEditor(view.domNode)!.undo();
 	assert.equal(view.domNode.querySelectorAll('.ash-sessions-design-shapes > [data-shape-id]').length, 1);
 });
 
@@ -811,37 +915,37 @@ test('Design property sections follow the selected object and path stroke edits 
 	using view = createView();
 	const sections = (): string[] => [...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent!);
 	pressCanvas(view, 'r');
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Interactions']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Link', 'Interactions']);
 	const position = [...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].find(section => section.querySelector('summary')?.textContent === 'Position')!;
 	position.open = false;
 	createText(view);
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Typography', 'Vector tools', 'Interactions']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Typography', 'Vector tools', 'Link', 'Interactions']);
 	assert.equal(position.open, false);
-	CanvasEditorWidget.getFocused(view.domNode)!.focusProperties();
+	getCanvasEditor(view.domNode)!.focusProperties();
 	assert.equal(position.open, true);
 	assert.equal(browser.window.document.activeElement?.getAttribute('aria-label'), 'X');
 	view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Interactions']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Link', 'Interactions']);
 	const path = view.domNode.querySelector<SVGPathElement>('path[data-shape-id]')!;
 	const original = path.getAttribute('stroke-width');
 	const stroke = view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="Stroke width"]')!;
 	stroke.value = '6.5';
 	stroke.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal(path.getAttribute('stroke-width'), '6.5');
-	CanvasEditorWidget.getFocused(view.domNode)!.undo();
+	getCanvasEditor(view.domNode)!.undo();
 	assert.equal(path.getAttribute('stroke-width'), original);
 	stroke.value = '-1';
 	stroke.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal(path.getAttribute('stroke-width'), original);
 	pressCanvas(view, 'f');
-	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Auto layout', 'Interactions']);
+	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Auto layout', 'Link', 'Interactions']);
 	assert.equal(view.propertiesDomNode.querySelector<HTMLElement>('.ash-design-frame-properties')!.hidden, false);
 });
 
 test('Design properties switch between Page, object and multiple selection while reusing export and fill history', async () => {
 	using view = createView();
 	const root = view.propertiesDomNode.querySelector<HTMLElement>('.ash-sessions-design-properties')!;
-	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
+	const editor = getCanvasEditor(view.domNode)!;
 	const heading = (): string => root.querySelector('h2')!.textContent!;
 	const visibleSections = (): string[] => [...root.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent!);
 	const exportButton = [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Export design')!;
@@ -881,23 +985,23 @@ test('Chinese Design actions and new property labels are localized', async () =>
 		using view = createView();
 		createText(view);
 		assert.equal(view.propertiesDomNode.querySelector('.ash-sessions-design-properties textarea')!.getAttribute('aria-label'), '文字内容');
-		assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['组件', '设计资源', '图层', '排列', '位置', '布局', '外观', '效果', '文字排版', '矢量工具', '交互']);
+		assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['组件', '设计资源', '图层', '排列', '位置', '布局', '外观', '效果', '文字排版', '矢量工具', '链接', '交互']);
 		view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="出控制点 X"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="描边宽度"]'));
 		pressCanvas(view, 'F10', { shiftKey: true });
-		assert.ok(contextMenu!.getActions().some(action => action.label === '导出 SVG'));
+		assert.ok(contextMenu!.getActions().some(action => action.label === chinese.bundles.ash['sessions.design.addNode']));
 		assert.equal(chinese.bundles.ash['sessions.design.contextMenuHelp'].includes('Shift+F10'), true);
 		pressCanvas(view, 'n');
 		pressCanvas(view, 'g');
-		assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /组合[\s\S]*文字[\s\S]*贝塞尔路径/u);
+		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /组合[\s\S]*文字[\s\S]*贝塞尔路径/u);
 	} finally { resetNlsResolver(); }
 });
 
 test('Design editors share document edits and history while keeping selection, camera and lifetime separate', () => {
-	using document = services.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design);
-	using first = services.createInstance(CanvasEditorWidget, browser.window.document, document, createCanvasEditorContributionFactory(services));
-	using second = services.createInstance(CanvasEditorWidget, browser.window.document, document, createCanvasEditorContributionFactory(services));
+	using document = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
+	using first = services.createInstance(CanvasEditorWidget, browser.window.document, document);
+	using second = services.createInstance(CanvasEditorWidget, browser.window.document, document);
 	for (const editor of [first, second]) {
 		editor.initialize();
 		editor.layout({ width: 400, height: 300 });
@@ -919,15 +1023,15 @@ test('Design editors share document edits and history while keeping selection, c
 	assert.equal(second.domNode.querySelectorAll('[data-shape-id]').length, 0);
 	second.redo();
 	assert.equal(first.domNode.querySelectorAll('[data-shape-id]').length, 1);
-	const firstInteractionEditor = InteractionEditor.get(first);
-	const secondInteractionEditor = InteractionEditor.get(second);
+	const firstInteractionEditor = first.getContribution(InteractionEditor);
+	const secondInteractionEditor = second.getContribution(InteractionEditor);
 	assert.ok(firstInteractionEditor && secondInteractionEditor);
 	assert.notEqual(firstInteractionEditor, secondInteractionEditor);
 	first.dispose();
 	assert.equal(firstInteractionEditor.isDisposed, true);
-	assert.equal(InteractionEditor.get(first), undefined);
+	assert.equal(first.getContribution(InteractionEditor), undefined);
 	assert.equal(secondInteractionEditor.isDisposed, false);
-	assert.equal(CanvasEditorWidget.getFocused(first.domNode), undefined);
+	assert.equal(getCanvasEditor(first.domNode), undefined);
 	pressCanvas(second, 'e');
 	assert.equal(document.model.value.shapes.length, 2);
 	assert.equal(first.domNode.querySelector('.ash-canvas-viewport'), null);
@@ -944,7 +1048,7 @@ test('Design browser close does not show a manual save confirmation', () => {
 		const after = new browser.window.Event('beforeunload', { cancelable: true });
 		browser.window.dispatchEvent(after);
 		assert.equal(after.defaultPrevented, false);
-		assert.equal(CanvasEditorWidget.getFocused(page.domNode), undefined);
+		assert.equal(getCanvasEditor(page.domNode), undefined);
 	} finally { page.dispose(); }
 });
 
@@ -972,7 +1076,7 @@ test('Design tool contribution draws a shape at document coordinates and hand ge
 	pointer('pointerup', 120, 70);
 	assert.deepEqual(projectedTransform(view), { panX: 20, panY: 10, scale: 1 });
 	assert.equal(rectangle.getAttribute('x'), '40');
-	CanvasEditorWidget.getFocused(view.domNode)!.undo();
+	getCanvasEditor(view.domNode)!.undo();
 	assert.equal(view.domNode.querySelector('[data-shape-id]'), null);
 	await clickAction(view, 'Draw');
 	pointer('pointerdown', 30, 20);
@@ -986,14 +1090,14 @@ test('Design tool contribution draws a shape at document coordinates and hand ge
 	pointer('pointerdown', 160, 80); pointer('pointermove', 180, 90); pointer('pointerup', 180, 90);
 	pressCanvas(view, 'Enter');
 	assert.equal(view.domNode.querySelectorAll('path[data-shape-id]').length, 2);
-	CanvasEditorWidget.getFocused(view.domNode)!.undo();
+	getCanvasEditor(view.domNode)!.undo();
 	assert.equal(view.domNode.querySelectorAll('path[data-shape-id]').length, 1);
 });
 
 test('Registered Design tools and modes act on the originating editor and preserve grouped choices', async () => {
 	using first = createView();
 	using second = createView();
-	const editor = CanvasEditorWidget.getFocused(first.domNode)!;
+	const editor = getCanvasEditor(first.domNode)!;
 	await commandService.executeCommand('sessions.design.tool.ellipse', editor);
 	await clickAction(first, 'Pen (P)');
 	await clickAction(first, 'Ellipse');
@@ -1029,13 +1133,16 @@ test('Motion keyframes round trip, scrub without editing, undo and export runnab
 	assert.equal(view.domNode.querySelector('.ash-sessions-design-selection')!.classList.contains('visible'), true);
 	await clickAction(view, 'Add keyframe');
 	assert.equal(view.domNode.querySelector<HTMLSelectElement>('select[aria-label="Keyframe"]')!.options.length, 3);
-	await CanvasEditorWidget.getFocused(view.domNode)!.saveDocument();
+	await getCanvasEditor(view.domNode)!.saveDocument();
 	const saved = fileContent;
 	assert.equal(parseCanvasDocument(saved).shapes[0].motion!.keyframes.length, 3);
 	timeline.value = '750'; timeline.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
 	assert.equal(view.domNode.classList.contains('dirty'), false);
 	await clickAction(view, 'Code');
-	const source = view.domNode.querySelector<HTMLTextAreaElement>('textarea[aria-label="Generated code"]')!.value;
+	const preview = view.domNode.querySelector<HTMLTextAreaElement>('textarea[aria-label="Generated code"]')!;
+	assert.equal(preview.readOnly, true);
+	assert.equal(preview.disabled, false);
+	const source = preview.value;
 	assert.match(source, /@keyframes[\s\S]*opacity: 0\.5/u);
 	const html = new browser.window.DOMParser().parseFromString(source, 'text/html');
 	assert.equal(html.querySelector('[data-design-id]')!.getAttribute('data-design-id'), id);
@@ -1045,14 +1152,14 @@ test('Motion keyframes round trip, scrub without editing, undo and export runnab
 	assert.equal(fileContent, source);
 	assert.equal(view.domNode.classList.contains('dirty'), false);
 	fileContent = saved;
-	await clickCanvasMenu(view, 'Open design');
 	await clickAction(view, 'Design');
+	await clickCanvasBackgroundMenu(view, 'Open design');
 	assert.equal(rectangle.getAttribute('x'), '140');
 	pressCanvas(view, 'Tab');
 	await clickAction(view, 'Motion');
 	assert.equal(view.domNode.querySelector<HTMLSelectElement>('select[aria-label="Keyframe"]')!.options.length, 3);
 	await clickAction(view, 'Remove animation');
-	CanvasEditorWidget.getFocused(view.domNode)!.undo();
+	getCanvasEditor(view.domNode)!.undo();
 	assert.equal(view.domNode.querySelector<HTMLSelectElement>('select[aria-label="Keyframe"]')!.options.length, 3);
 });
 
@@ -1077,7 +1184,7 @@ test('Code contribution escapes user text and Chinese tool, mode and timeline na
 		const html = new browser.window.DOMParser().parseFromString(source, 'text/html');
 		assert.equal(html.querySelectorAll('script').length, 1);
 		assert.deepEqual(parseCanvasDocument(html.querySelector('script')!.textContent!).shapes.map(shape => shape.kind === 'text' ? shape.text : undefined), [text.value]);
-		assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /doctype html/u);
+		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /doctype html/u);
 	} finally { resetNlsResolver(); }
 });
 
@@ -1114,7 +1221,7 @@ test('Design shutdown automatically saves hidden documents without asking to sav
 	using copies = registerCanvasWorkingCopies(child);
 	using canvasEditors = child.createInstance(CanvasEditorService);
 	child.registerInstance(ICanvasEditorService, canvasEditors);
-	using page = child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design));
+	using page = child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design));
 	const host = browser.window.document.createElement('section');
 	browser.window.document.body.append(host);
 	using hostCleanup = toDisposable(() => host.remove());
@@ -1131,11 +1238,11 @@ test('Design shutdown automatically saves hidden documents without asking to sav
 		page.setVisible(false);
 		saveDecision = ConfirmResult.CANCEL;
 		assert.equal(await isVetoed(), false);
-		assert.equal(copies.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
+		assert.equal(copies.getDocument(CanvasWorkspaceId.Design).isDirty, false);
 		saveDecision = ConfirmResult.SAVE;
 		assert.equal(await isVetoed(), false);
 		assert.equal(parseCanvasDocument(fileContent).shapes.length, 1);
-		assert.equal(copies.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
+		assert.equal(copies.getDocument(CanvasWorkspaceId.Design).isDirty, false);
 		assert.equal(canvasEditors.activeEditor.get(), undefined);
 		page.setVisible(true);
 		pressCanvas(editor, 'e');
@@ -1303,8 +1410,8 @@ test('Design page instances share the window document and retain independent edi
 	using copies = registerCanvasWorkingCopies(child);
 	using canvasEditors = child.createInstance(CanvasEditorService);
 	child.registerInstance(ICanvasEditorService, canvasEditors);
-	using firstPage = child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design));
-	using secondPage = child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design));
+	using firstPage = child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design));
+	using secondPage = child.createInstance(CanvasWorkspace, copies.getDocument(CanvasWorkspaceId.Design));
 	const host = browser.window.document.createElement('section');
 	browser.window.document.body.append(host);
 	using hostCleanup = toDisposable(() => host.remove());
@@ -1331,24 +1438,30 @@ test('Design page instances share the window document and retain independent edi
 	firstPage.dispose();
 	assert.equal(canvasEditors.activeEditor.get(), second);
 	assert.equal(second.workingCopy.isDisposed, false);
-	assert.equal(await copies.resolve(second.workingCopy.resource), second.workingCopy);
+	using reference = await copies.acquire(second.workingCopy.resource);
+	assert.equal(reference?.object, second.workingCopy);
 	secondPage.dispose();
 	assert.equal(canvasEditors.activeEditor.get(), undefined);
 	assert.equal(second.workingCopy.model.value.shapes.length, 2);
 });
 
-test('Frame image properties, package media, backup recovery and SVG export keep one editable document', async () => {
-	using view = createView();
-	const controller = view.editor.workingCopy;
+function imageFixture() {
 	const bytes = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64'));
 	const sha256 = createHash('sha256').update(bytes).digest('hex');
 	const asset = { id: generateUuid(), name: 'product.png', versions: [{ id: generateUuid(), sha256, path: `assets/${sha256}`, mediaType: 'image/png' as const, width: 1, height: 1 }] };
 	const image = { id: generateUuid(), kind: 'image' as const, assetId: asset.id, assetVersionId: asset.versions[0].id, crop: { x: 0, y: 0, width: 1, height: 1 }, x: 20, y: 30, width: 200, height: 100, rotation: 0, fill: '#ffffff' };
 	const frame = { id: generateUuid(), kind: 'frame' as const, clip: true, children: [image], x: 100, y: 200, width: 640, height: 480, rotation: 0, fill: '#ffffff' };
+	return { bytes, sha256, asset, image, frame };
+}
+
+test('Frame image properties, package media, backup recovery and SVG export keep one editable document', async () => {
+	using view = createView();
+	const controller = view.editor.workingCopy;
+	const { bytes, sha256, asset, image, frame } = imageFixture();
 	controller.restoreBackup(JSON.stringify({ manifest: serializeCanvasDocument(documentFromShapes([frame], undefined, [asset])), media: { [sha256]: Buffer.from(bytes).toString('base64') } }));
-	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
+	const editor = getCanvasEditor(view.domNode)!;
 	editor.selectShape(image.id);
-	assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Image crop', 'Constraints', 'Interactions']);
+	assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Image crop', 'Constraints', 'Link', 'Interactions']);
 	const crop = view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="Crop width (%)"]')!;
 	crop.value = '50'; crop.dispatchEvent(new browser.window.Event('change'));
 	assert.equal(view.domNode.querySelector('svg[data-shape-id] svg[data-shape-id]')!.getAttribute('viewBox'), '0 0 0.5 1');
@@ -1366,12 +1479,12 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 	assert.deepEqual(parseCanvasDocument(fileContent), beforeSave);
 	assert.equal(controller.isDirty, false);
 	const backup = controller.backup();
-	using recovered = services.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design);
+	using recovered = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
 	recovered.restoreBackup(backup);
 	assert.deepEqual(recovered.readMedia(asset.versions[0]), bytes);
 	assert.deepEqual(recovered.model.value, beforeSave);
 	assert.equal(recovered.isDirty, true);
-	await clickCanvasMenu(view, 'Export SVG');
+	await clickCanvasBackgroundMenu(view, 'Export SVG');
 	assert.match(fileContent, /href="data:image\/png;base64,/u);
 	assert.equal(controller.isDirty, false);
 	editor.selectShape(image.id);
@@ -1430,7 +1543,7 @@ test('Frame rotation keeps keyboard movement in canvas directions and unclipped 
 	const child = { id: generateUuid(), kind: 'rectangle' as const, x: 20, y: 30, width: 50, height: 40, rotation: 0, fill: '#ffffff' };
 	const frame = { id: generateUuid(), kind: 'frame' as const, clip: false, children: [child], x: 100, y: 200, width: 100, height: 100, rotation: 90, fill: '#ffffff' };
 	controller.model.replace(documentFromShapes([frame]));
-	CanvasEditorWidget.getFocused(view.domNode)!.selectShape(child.id);
+	getCanvasEditor(view.domNode)!.selectShape(child.id);
 	pressCanvas(view, 'ArrowRight');
 	const updated = controller.model.value.shapes[0];
 	assert.equal(updated.kind, 'frame');
@@ -1441,7 +1554,7 @@ test('Frame rotation keeps keyboard movement in canvas directions and unclipped 
 	const overflowing = { ...frame, rotation: 0, children: [{ ...child, x: -50, y: -20 }] };
 	assert.match(exportCanvasSvg(documentFromShapes([overflowing])), /viewBox="50 180 150 120"/u);
 	assert.match(exportCanvasSvg(documentFromShapes([{ ...overflowing, clip: true }])), /viewBox="100 200 100 100"/u);
-	const { generateDesignCode } = await import('../../contrib/design/browser/code/designCodeGenerator.js');
+	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
 	const motion = { duration: 1000, loop: false, keyframes: [{ offset: 0, x: -50, y: -20, rotation: 0, opacity: 1 }, { offset: 1, x: 40, y: -20, rotation: 0, opacity: 1 }] };
 	const code = generateDesignCode(documentFromShapes([{ ...overflowing, children: [{ ...overflowing.children[0], motion }] }]));
 	assert.match(code, new RegExp(`@keyframes ash-design-object-${child.id}-motion`, 'u'));
@@ -1462,7 +1575,7 @@ test('Saving captures a baseline while later edits and Save As retain dirty stat
 			entered!(); await pending; return files.writeFile(request);
 		},
 	}));
-	using controller = childServices.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design);
+	using controller = childServices.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
 	const shape = { id: generateUuid(), kind: 'rectangle' as const, x: 0, y: 0, width: 50, height: 40, rotation: 0, fill: '#ffffff' };
 	controller.model.applyEdit([shape]);
 	const saving = controller.saveDocument();
@@ -1496,19 +1609,20 @@ test('Chinese frame and image controls use translated labels and accessible desc
 		assert.equal(view.domNode.querySelector('button[aria-label="添加画板 (F)"]') !== null, true);
 		assert.equal(view.domNode.querySelector('button[aria-label="导入图片"]') !== null, true);
 		assert.equal(view.propertiesDomNode.querySelector('input[aria-label="裁切画板内容"]') !== null, true);
-		assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /画板/u);
+		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /画板/u);
 		assert.match(chinese.bundles.ash['sessions.design.mediaHelp'], /原图保持完整/u);
 	} finally { resetNlsResolver(); }
 });
 
 
-test('Design import adopts backend version identities and metadata and packages backend content', async () => {
+test('Design imports backend identity and content and replaces only the current cropped image', async () => {
 	using child = services.createChild();
 	const source = URI.file('/product.png');
 	const original = new Uint8Array([1, 2, 3]);
 	const committed = new Uint8Array([4, 5, 6]);
-	const backend = { assetId: generateUuid(), versionId: generateUuid(), name: 'Library product', source, sha256: createHash('sha256').update(committed).digest('hex'), mediaType: 'image/png' as const, size: committed.length, width: 320, height: 200 };
-	child.registerInstance(IFileDialogService, { ...services.get(IFileDialogService), showOpenDialog: async () => [source] });
+	let backend = { assetId: generateUuid(), versionId: generateUuid(), name: 'Library product', source, sha256: createHash('sha256').update(committed).digest('hex'), mediaType: 'image/png' as const, size: committed.length, width: 320, height: 200 };
+	let onDialog: (() => void) | undefined;
+	child.registerInstance(IFileDialogService, { ...services.get(IFileDialogService), showOpenDialog: async () => { onDialog?.(); return [source]; } });
 	child.registerSingleton(IFileService, () => createTestFileService({
 		...fileProvider, readFile: async () => ({ resource: source, bytes: original, revision: '1' })
 	}));
@@ -1519,7 +1633,10 @@ test('Design import adopts backend version identities and metadata and packages 
 		getVersion: unexpected,
 		readVersion: async version => { assert.equal(version, backend); return committed; },
 	});
-	using controller = child.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design);
+	using fixture = new ArtifactFixture(child);
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const controller = editor.workingCopy;
 	const id = await controller.importImage({ x: 500, y: 400 });
 	assert.ok(id);
 	assert.equal(imports, 1);
@@ -1528,7 +1645,28 @@ test('Design import adopts backend version identities and metadata and packages 
 	assert.equal(asset.name, backend.name);
 	assert.deepEqual(asset.versions[0], { id: backend.versionId, mediaType: backend.mediaType, width: 320, height: 200, sha256: backend.sha256, path: `assets/${backend.sha256}` });
 	assert.deepEqual(controller.readMedia(asset.versions[0]), committed);
-	assert.equal(controller.model.value.shapes.find(shape => shape.id === id)!.width, 320);
+	const image = controller.model.value.shapes.find(shape => shape.id === id);
+	assert.ok(image?.kind === 'image');
+	assert.equal(image.width, 320);
+	const cropped = { ...image, crop: { x: 0.1, y: 0.2, width: 0.8, height: 0.6 } };
+	new DocumentCommands(controller.model).updateShape(cropped);
+	editor.selectShape(id);
+	const selected = () => controller.model.value.shapes.find(shape => shape.id === id);
+	backend = { ...backend, assetId: generateUuid(), versionId: generateUuid() };
+	await fixture.runCommand('sessions.canvas.image.replace', editor);
+	assert.equal(imports, 2);
+	assert.deepEqual(selected(), { ...cropped, assetId: backend.assetId, assetVersionId: backend.versionId });
+	controller.model.undo();
+	assert.deepEqual(selected(), cropped);
+	await fixture.runCommand('sessions.canvas.image.resetCrop', editor);
+	assert.deepEqual(selected(), image);
+	controller.model.undo();
+	assert.deepEqual(selected(), cropped);
+	onDialog = () => fixture.showHome();
+	await fixture.runCommand('sessions.canvas.image.replace', editor);
+	assert.equal(imports, 2);
+	await fixture.runCommand('sessions.canvas.image.resetCrop', editor);
+	assert.deepEqual(selected(), cropped);
 });
 
 
@@ -1537,7 +1675,7 @@ test('Design reuses the exact Library version without importing again or duplica
 	const bytes = new Uint8Array([1, 2, 3]);
 	const version = { assetId: generateUuid(), versionId: generateUuid(), name: 'Library image', source: URI.file('/image.png'), sha256: createHash('sha256').update(bytes).digest('hex'), mediaType: 'image/png' as const, size: bytes.length, width: 100, height: 60 };
 	child.registerInstance(IAssetService, { getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: async selected => { assert.equal(selected, version); return bytes; } });
-	using controller = child.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design);
+	using controller = child.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
 	await controller.adoptAssetVersion(version, { x: 200, y: 200 });
 	await controller.adoptAssetVersion(version, { x: 400, y: 400 });
 	assert.equal(controller.model.value.assets.length, 1);
@@ -1549,10 +1687,11 @@ test('Design reuses the exact Library version without importing again or duplica
 });
 
 class ArtifactFixture extends Disposable {
+	readonly clipboard = this._register(new BrowserClipboardService(undefined));
 	private readonly home: InstanceType<typeof LibraryEditor>;
-	private readonly child: InstantiationService;
-	private readonly workspaces = new Map<string, InstanceType<typeof ArtifactWorkspaceHost>>();
-	page: InstanceType<typeof LibraryEditor> | InstanceType<typeof ArtifactWorkspaceHost>;
+	readonly child: InstantiationService;
+	private readonly workspaces = new Map<string, InstanceType<typeof CanvasWorkspaceHost>>();
+	page: InstanceType<typeof LibraryEditor> | InstanceType<typeof CanvasWorkspaceHost>;
 	private readonly commands: CommandService;
 	readonly editors: InstanceType<typeof CanvasEditorService>;
 	readonly copies: InstanceType<typeof CanvasWorkingCopyService>;
@@ -1581,8 +1720,9 @@ class ArtifactFixture extends Disposable {
 			open: unexpected,
 			openEntry: async (entry, initialize) => {
 				if (entry.editorTool === 'artifacts') {
-					const id = entry.editorInput!.resource.path.split('/').at(-1)!;
-					this.showDocument(this.copies.artifactDocuments.get().get(id)!);
+					const reference = await this.copies.acquire(entry.editorInput!.resource);
+					assert.ok(reference);
+					this.showDocument(this._register(reference).object);
 				}
 				initialize?.();
 			},
@@ -1593,7 +1733,7 @@ class ArtifactFixture extends Disposable {
 		const layout = this._register(new BrowserLayoutService({ root }));
 		child.registerInstance(ILayoutService, Object.assign(layout, { onDidChangePartVisibility: Event.None, isPartAvailable: () => true }));
 		child.registerInstance(IAccessibilityService, this._register(new AccessibilityService({ root, configurationService: configuration, contextKeyService: contextKeys })));
-		child.registerInstance(IClipboardService, this._register(new BrowserClipboardService(undefined)));
+		child.registerInstance(IClipboardService, this.clipboard);
 		child.registerInstance(IHoverService, this._register(new HoverService(configuration, child.get(IContextViewService), child.get(IContextMenuService))));
 		child.registerInstance(IQuickInputService, this._register(new TestQuickInputService({ container: root, instantiationService: child, contextKeyService: contextKeys, layoutService: layout })));
 		child.registerInstance(IHostService, new TestHostService());
@@ -1607,20 +1747,27 @@ class ArtifactFixture extends Disposable {
 		this.page.layout({ width: 1000, height: 720 });
 		this.page.setVisible(true);
 	}
+	createCanvasPane(): InstanceType<typeof CanvasEditor> {
+		const parent = browser.window.document.body.appendChild(browser.window.document.createElement('div'));
+		this._register(toDisposable(() => parent.remove()));
+		const pane = this.child.createInstance(CanvasEditor);
+		pane.create(parent);
+		return pane;
+	}
 	openMode(mode: Parameters<typeof this.copies.getDocument>[0]): void {
 		this.showDocument(this.copies.getDocument(mode));
 	}
 
-	private showDocument(document: InstanceType<typeof CanvasWorkingCopy>): void {
+	showDocument(document: InstanceType<typeof CanvasWorkingCopy>): void {
 		const key = document.resource.toString();
 		let workspace = this.workspaces.get(key);
 		if (!workspace) {
-			workspace = this._register(this.child.createInstance(ArtifactWorkspaceHost, browser.window.document, document, unexpected));
+			workspace = this._register(this.child.createInstance(CanvasWorkspaceHost, browser.window.document.createElement('header'), document, unexpected));
 			this.workspaces.set(key, workspace);
 			browser.window.document.body.append(workspace.domNode);
 		}
 		this.page.setVisible(false);
-		if (this.page instanceof ArtifactWorkspaceHost) this.page.editorToolbarElement.remove();
+		if (this.page instanceof CanvasWorkspaceHost) this.page.editorToolbarElement.remove();
 		this.page = workspace;
 		browser.window.document.body.prepend(workspace.editorToolbarElement);
 		workspace.setVisible(true);
@@ -1629,7 +1776,7 @@ class ArtifactFixture extends Disposable {
 
 	showHome(): void {
 		this.page.setVisible(false);
-		if (this.page instanceof ArtifactWorkspaceHost) this.page.editorToolbarElement.remove();
+		if (this.page instanceof CanvasWorkspaceHost) this.page.editorToolbarElement.remove();
 		this.page = this.home;
 		this.page.setVisible(true);
 	}
@@ -1639,7 +1786,7 @@ class ArtifactFixture extends Disposable {
 	}
 
 	click(label: string): void {
-		const roots = this.page instanceof ArtifactWorkspaceHost ? [this.page.domNode, this.page.editorToolbarElement] : [this.page.domNode];
+		const roots = this.page instanceof CanvasWorkspaceHost ? [this.page.domNode, this.page.editorToolbarElement] : [this.page.domNode];
 		const buttons = roots.flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"]')));
 		const button = buttons.find(element => (element.getAttribute('aria-label') ?? element.querySelector('.ash-button-label')?.textContent) === label && !element.closest('[hidden]'));
 		assert.ok(button, label);
@@ -1647,12 +1794,319 @@ class ArtifactFixture extends Disposable {
 	}
 }
 
+test('Whiteboard offers object links only on images and publishes the same destination as Slides', async () => {
+	const { canvasCanLink } = await import('../../contrib/canvasEditor/browser/widget/canvasObjectContext.js');
+	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	const copy = editor.workingCopy;
+	const { bytes, sha256, asset, image, frame } = imageFixture();
+	copy.restoreBackup(JSON.stringify({ manifest: serializeCanvasDocument(documentFromShapes([image], copy.model.value, [asset])), media: { [sha256]: Buffer.from(bytes).toString('base64') } }));
+	const commands = new DocumentCommands(copy.model);
+	const other = commands.addShape('rectangle', { x: 300, y: 100 });
+	editor.selectShape(other);
+	assert.equal(editor.canRun(canvasCanLink.isEqualTo(true)), false);
+	editor.selectShape(image.id);
+	assert.equal(editor.canRun(canvasCanLink.isEqualTo(true)), true);
+	const url = 'https://example.org/photo?name=cover&v=1';
+	commands.setObjectLink(editor.selectedShapes[0], url);
+	const linked = editor.selectedShapes[0];
+	assert.equal(canvasObjectLink(linked)?.href, url);
+	const count = openedInteractionLinks.length;
+	await fixture.runCommand('sessions.canvas.object.openLink', editor);
+	assert.deepEqual(openedInteractionLinks.slice(count), [url]);
+	const images = copy.getEmbeddedImageSources();
+	const slides = documentFromShapes([{ ...frame, children: [linked] }], undefined, [asset]);
+	const pages = [...generateCanvasShareFiles(copy.model.value, images, 'board'), ...generateCanvasShareFiles(slides, images, 'presentation')];
+	assert.equal(pages.length, 2);
+	for (const file of pages) {
+		const page = new browser.window.DOMParser().parseFromString(file.content, 'text/html');
+		assert.equal(page.querySelector('svg a')?.getAttribute('href'), url);
+	}
+	const stale = { isCurrent: editor.captureSelection() };
+	editor.selectShape(other);
+	await fixture.runCommand('sessions.canvas.object.removeLink', editor, stale);
+	editor.selectShape(image.id);
+	assert.equal(canvasObjectLink(editor.selectedShapes[0])?.href, url);
+	await fixture.runCommand('sessions.canvas.object.removeLink', editor);
+	assert.equal(editor.selectedShapes[0].interactions, undefined);
+	copy.model.undo();
+	assert.equal(canvasObjectLink(editor.selectedShapes[0])?.href, url);
+});
+
+test('Canvas object links preserve other triggers and never rewrite prototype actions', async () => {
+	const { defaultInteractionTransition: transition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	using view = createView();
+	const model = view.editor.workingCopy.model;
+	const commands = new DocumentCommands(model);
+	const step = { action: 'url' as const, url: 'https://example.org/a', transition };
+	const hover = { id: generateUuid(), trigger: 'hover' as const, actions: [step] };
+	const click = { id: generateUuid(), trigger: 'click' as const, actions: [step] };
+	const shape: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 80, height: 30, rotation: 0, fill: '#ffffff', interactions: [hover, click] };
+	model.replace(documentFromShapes([shape]));
+	const url = 'https://example.org/b';
+	commands.setObjectLink(shape, url);
+	assert.deepEqual(model.value.shapes[0].interactions, [hover, { ...click, actions: [{ ...step, url }] }]);
+	commands.setObjectLink(model.value.shapes[0], undefined);
+	assert.deepEqual(model.value.shapes[0].interactions, [hover]);
+	const version = model.version;
+	for (const actions of [[step, step], [{ ...step, url: 'javascript:alert(1)' }], [{ action: 'navigate' as const, destination: generateUuid(), transition, resetScroll: true }], [{ ...step, transition: { ...transition, type: 'dissolve' as const } }]]) {
+		const protectedShape: CanvasShape = { ...shape, interactions: [{ ...click, actions }] };
+		assert.equal(canvasObjectLink(protectedShape), undefined);
+		commands.setObjectLink(protectedShape, url);
+	}
+	assert.equal(model.version, version);
+});
+
+test('Canvas link commands at a caret follow a URL across styles and reject a stale range', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const commands = new DocumentCommands(editor.workingCopy.model);
+	const id = commands.addShape('text', { x: 0, y: 0 }, 'BlueRed');
+	const blue = 'https://example.org/blue';
+	const red = 'https://example.org/red';
+	commands.formatText(id, 0, 4, { textLink: blue });
+	commands.formatText(id, 2, 4, { fontWeight: 700 });
+	commands.formatText(id, 4, 7, { textLink: red });
+	editor.text.edit(id);
+	const target = { isCurrent: editor.captureSelection() };
+	const node = editor.domNode.querySelector('[contenteditable="true"] span')!.firstChild!;
+	browser.window.getSelection()!.collapse(node, 1);
+	browser.window.document.dispatchEvent(new browser.window.Event('selectionchange'));
+	const count = openedInteractionLinks.length;
+	await fixture.runCommand('sessions.design.text.openLink', editor);
+	assert.deepEqual(openedInteractionLinks.slice(count), [blue]);
+	const version = editor.workingCopy.model.version;
+	await fixture.runCommand('sessions.design.text.removeLink', editor, target);
+	assert.equal(editor.workingCopy.model.version, version);
+	await fixture.runCommand('sessions.design.text.removeLink', editor);
+	const runs = commands.getTextShape(id)!.textRuns!;
+	assert.deepEqual(runs.filter(run => run.style.textLink).map(run => [run.start, run.end, run.style.textLink]), [[4, 7, red]]);
+	assert.equal(runs.find(run => run.start === 2)?.style.fontWeight, 700);
+});
+
+test('Design Ask Ash captures only the selected characters and rejects a changed chat draft', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const commands = new DocumentCommands(editor.workingCopy.model);
+	commands.addShape('text', { x: 200, y: 0 }, 'Other object');
+	const id = commands.addShape('text', { x: 10, y: 20 }, 'Blue private');
+	editor.text.edit(id);
+	const node = editor.domNode.querySelector('[contenteditable="true"] span')!.firstChild!;
+	const range = browser.window.document.createRange();
+	range.setStart(node, 0);
+	range.setEnd(node, 4);
+	const selection = browser.window.getSelection()!;
+	selection.removeAllRanges();
+	selection.addRange(range);
+	// A command can run before the browser delivers the queued selectionchange event.
+
+	const drafts: { text: string; attachment?: ChatContextAttachment; }[] = [];
+	let revision = 0;
+	let switchDraft = false;
+	using child = services.createChild();
+	child.registerInstance(IAgentWindowService, {
+		...services.get(IAgentWindowService), setConversationVisible: async () => { if (switchDraft) revision++; },
+	});
+	child.registerInstance(IChatSessionNavigationService, {
+		get revision() { return revision; },
+		getActiveConversation: () => undefined,
+		appendToActiveDraft: (text, _media, attachment) => drafts.push({ text, attachment }),
+		getConversations: () => [], createNewConversation: unexpected, captureActiveDraft: unexpected,
+		openConversation: unexpected, startVoiceConversation: unexpected,
+	});
+	using service = new CommandService(child);
+	const ask = () => service.executeCommand('sessions.artifacts.design.ask', editor);
+	await ask();
+	assert.equal(drafts.length, 1);
+	switchDraft = true;
+	await ask();
+	assert.equal(drafts.length, 1);
+	editor.text.insertText('Green');
+	const { text, attachment } = drafts[0];
+	assert.equal(attachment?.kind, 'canvasSelection');
+	const { content } = await attachment!.resolve();
+	assert.doesNotMatch(text + content, /Other object|private|Green/);
+	const data = JSON.parse(content);
+	assert.equal(data.kind, 'design');
+	assert.deepEqual(data.selection, [{ id, kind: 'text', label: 'Blue', range: { start: 0, end: 4 } }]);
+	assert.equal(data.snapshot.length, 1);
+	assert.equal(data.snapshot[0].text, 'Blue');
+});
+
+test('Canvas menu commands ignore a selection changed after the menu opened', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const design = fixture.editors.activeEditor.get()!;
+	const commands = new DocumentCommands(design.workingCopy.model);
+	const first = commands.addShape('rectangle', { x: 50, y: 50 });
+	const second = commands.addShape('ellipse', { x: 250, y: 50 });
+	design.selectShape(first);
+	pressCanvas(design, 'ContextMenu');
+	const actions = contextMenu!.getActions();
+	const owner = contextMenu!.getActionsContext?.();
+	services.get(IContextMenuService).hideContextMenu();
+	design.selectShape(second);
+	const version = design.workingCopy.model.version;
+	for (const label of ['Add comment', 'Ask Ash', 'Cut']) {
+		const action = actions.find(item => item.label === label)!;
+		assert.equal(action.enabled, true, label);
+		await action.run(owner);
+	}
+	assert.equal(design.comments.view.activeId, undefined);
+	assert.equal(design.workingCopy.model.version, version);
+});
+
+test('Layout, history and toolbar actions reject stale selections and hidden canvas editors', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const first = editor.commands.addShape('rectangle', { x: 50, y: 50 });
+	const second = editor.commands.addShape('ellipse', { x: 250, y: 50 });
+	editor.selectShape(first);
+	const stale = { isCurrent: editor.captureSelection() };
+	editor.selectShape(second);
+	const before = model.version;
+	await fixture.runCommand('sessions.design.duplicate', editor, stale);
+	await fixture.runCommand('sessions.design.undo', editor, stale);
+	assert.equal(model.version, before);
+	await fixture.runCommand('sessions.design.duplicate', editor, { isCurrent: editor.captureSelection() });
+	assert.equal(model.value.shapes.length, 3);
+	await fixture.runCommand('sessions.design.undo', editor);
+	assert.deepEqual(model.value.shapes.map(shape => shape.id), [first, second]);
+
+	await fixture.runCommand('sessions.design.tool.hand', editor);
+	assert.equal(editor.currentTool, CanvasTool.Hand);
+	fixture.showHome();
+	const mode = editor.currentMode, tool = editor.currentTool;
+	await fixture.runCommand('sessions.design.tool.rectangle', editor);
+	await fixture.runCommand('sessions.design.mode.code', { canvasEditor: editor });
+	assert.equal(editor.currentTool, tool);
+	assert.equal(editor.currentMode, mode);
+});
+
+test('Canvas clipboard keeps objects in one document and ignores delayed edits after a selection change', async () => {
+	using fixture = new ArtifactFixture();
+	let text = '';
+	fixture.clipboard.readText = async () => text;
+	fixture.clipboard.writeText = async value => { text = value; };
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const design = fixture.editors.activeEditor.get()!;
+	const document = design.workingCopy;
+	const commands = new DocumentCommands(document.model);
+	const id = commands.addShape('rectangle', { x: 50, y: 50 });
+	design.selectShape(id);
+	await clickCanvasMenu(design, 'Copy');
+	await clickCanvasBackgroundMenu(design, 'Paste');
+	const [original, pasted] = document.model.value.shapes;
+	assert.equal(pasted.kind, 'rectangle');
+	assert.notEqual(pasted.id, original.id);
+	assert.equal(pasted.x, original.x + 20);
+	const pending = new DeferredPromise<void>();
+	fixture.clipboard.writeText = () => pending.p;
+	const cut = fixture.runCommand('sessions.canvas.object.cut', design);
+	design.selectShape(id);
+	pending.complete();
+	await cut;
+	assert.equal(document.model.value.shapes.length, 2);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
+	const board = fixture.editors.activeEditor.get()!;
+	await fixture.runCommand('sessions.design.delete', design);
+	assert.equal(document.model.value.shapes.length, 2);
+	await fixture.runCommand('sessions.canvas.object.paste', board);
+	const [copy] = board.selectedShapes;
+	assert.equal(copy.kind, 'text');
+	assert.equal(copy.text, text);
+	fixture.showDocument(document);
+	document.model.replace(documentFromShapes([]));
+	pressCanvas(design, 'ContextMenu');
+	assert.equal(contextMenu!.getActions().find(action => action.label === 'Paste')?.enabled, false);
+	services.get(IContextMenuService).hideContextMenu();
+});
+
+test('Canvas text actions stay with the selected Design document and reject stale targets', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const commands = new DocumentCommands(model);
+	const id = commands.addShape('text', { x: 50, y: 50 }, 'Hello');
+	const shape = commands.getTextShape(id)!;
+	const styleId = commands.resources.createStyle({ ...shape, fontSize: 32 }, 'text', 'Hero');
+	commands.resources.applyStyle(new Set([id]), 'text', styleId);
+	editor.selectShape(id);
+	const bar = editor.getContribution(CanvasTextToolbar)!;
+	assert.equal(editor.domNode.querySelectorAll('.ash-canvas-text-toolbar').length, 1);
+	assert.ok(editor.domNode.querySelector('.ash-canvas-text-toolbar [aria-label="Hero 32"]'));
+	assert.equal(bar.shape?.id, id);
+	await fixture.runCommand('sessions.design.text.bold', bar);
+	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
+	await fixture.runCommand('slides.text.bold', bar);
+	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
+	await fixture.runCommand('sessions.motion.text.showTimeline', bar);
+	assert.equal(bar.shape?.id, id);
+	editor.selectShapes([id, commands.addShape('rectangle', { x: 20, y: 30 }, '')]);
+	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
+	await fixture.runCommand('sessions.design.text.bold', bar);
+	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
+	editor.selectShape(id);
+	commands.updateShape({ ...commands.getTextShape(id)!, locked: true });
+	assert.equal(bar.shape, undefined);
+	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
+	model.undo();
+	editor.selectShape(id);
+	fixture.showHome();
+	await fixture.runCommand('sessions.design.text.bold', bar);
+	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
+});
+
+test('Whiteboard text formatting returns from a note label to the selected note', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	fixture.click('Add note');
+	const note = editor.workingCopy.model.value.shapes[0];
+	assert.ok(note.kind === 'group');
+	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
+	pressCanvas(editor, 'Enter');
+	const bar = editor.getContribution(CanvasTextToolbar)!;
+	assert.equal(bar.shape?.id, note.children[1].id);
+	assert.ok(editor.domNode.querySelector('.ash-canvas-text-toolbar'));
+	await fixture.runCommand('sessions.artifacts.whiteboard.finishText', bar);
+	assert.deepEqual([...editor.selection.ids], [note.id]);
+	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
+});
+
+test('Motion offers text formatting in canvas editing and hides it on return to the timeline', async () => {
+	using fixture = new ArtifactFixture();
+	const doc = fixture.copies.createArtifactDocument('motion', []);
+	fixture.showDocument(doc);
+	const editor = fixture.editors.activeEditor.get()!;
+	editor.setMode(CanvasEditorMode.Design);
+	const commands = new DocumentCommands(doc.model);
+	const id = commands.addShape('text', { x: 50, y: 50 }, 'Motion title');
+	editor.selectShape(id);
+	const bar = editor.getContribution(CanvasTextToolbar)!;
+	assert.equal(bar.shape?.id, id);
+	await fixture.runCommand('sessions.design.text.bold', bar);
+	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
+	await fixture.runCommand('sessions.motion.text.showTimeline', bar);
+	assert.equal(bar.context.currentMode, CanvasEditorMode.Motion);
+	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
+	await fixture.runCommand('sessions.design.text.bold', bar);
+	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
+});
+
 test('Artifacts home and individual canvases resolve to separate editor panes', () => {
 	const home = { resource: URI.parse('ash-artifacts:/page') };
-	const canvas = { resource: DESIGN_EDITOR_RESOURCE, editorId: ArtifactEditor.ID };
+	const canvas = { resource: DESIGN_EDITOR_RESOURCE, editorId: CanvasEditor.ID };
 	assert.equal(EditorPanes.getEditorPane(home)?.id, LibraryEditor.ID);
-	assert.equal(EditorPanes.getEditorPane(canvas)?.id, ArtifactEditor.ID);
-	assert.notEqual(LibraryEditor.ID, ArtifactEditor.ID);
+	assert.equal(EditorPanes.getEditorPane(canvas)?.id, CanvasEditor.ID);
+	assert.notEqual(LibraryEditor.ID, CanvasEditor.ID);
 });
 
 test('switching Artifacts content leaves focus with the invoking control until the window requests it', () => {
@@ -1662,7 +2116,7 @@ test('switching Artifacts content leaves focus with the invoking control until t
 	document.body.append(trigger);
 	try {
 		trigger.focus();
-		fixture.openMode(ArtifactWorkspaceId.Design);
+		fixture.openMode(CanvasWorkspaceId.Design);
 		assert.equal(document.activeElement, trigger);
 		fixture.showHome();
 		assert.equal(document.activeElement, trigger);
@@ -1678,7 +2132,7 @@ test('Whiteboard shapes round trip as editable labels and export arrows without 
 	const { connectShapes } = await import('../../contrib/whiteboard/browser/whiteboardConnections.js');
 	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
 	const kinds = Object.keys(shapeNames) as (keyof typeof shapeNames)[];
 	const shapes = kinds.map((kind, index) => createWhiteboardShape(kind, { x: index * 240, y: 0, width: 1, height: 1 }));
@@ -1698,7 +2152,7 @@ test('Whiteboard shapes round trip as editable labels and export arrows without 
 
 test('Whiteboard stores video and poster separately, rejects invalid sources and exports the poster alone', async () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const editor = fixture.editors.activeEditor.get()!;
 	const copy = editor.workingCopy;
 	const poster = Buffer.from('poster');
@@ -1720,6 +2174,10 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 	assert.throws(() => parseCanvasDocument(manifest.replace('video/webm', 'text/html')), /Invalid design asset version/);
 	const files = { [version.sha256]: poster.toString('base64'), [video.sha256]: movie.toString('base64') };
 	copy.restoreBackup(JSON.stringify({ manifest, media: files }));
+	editor.selectShape(image.id);
+	assert.ok(editor.domNode.querySelector('.ash-canvas-object-toolbar'));
+	assert.equal(editor.domNode.querySelector('.ash-canvas-object-toolbar [aria-label="Replace image"]'), null);
+	await fixture.runCommand('sessions.canvas.image.replace', editor);
 	assert.equal(editor.domNode.querySelector('.ash-canvas-play')?.getAttribute('aria-label'), 'Play Demo.webm');
 	assert.equal(copy.getEmbeddedImageSources().get(version.id)?.url, `data:image/png;base64,${poster.toString('base64')}`);
 	assert.deepEqual(JSON.parse(copy.backup()).media, files);
@@ -1740,7 +2198,7 @@ test('Whiteboard table cells, section children and reverse elbow drags keep inde
 	const { connectorRoute } = await import('../../contrib/canvasEditor/common/model/canvasConnectors.js');
 	const { hitTestCanvasShapes } = await import('../../contrib/canvasEditor/common/model/hitTest.js');
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
 	const section = createWhiteboardShape('section', { x: -30, y: -50, width: 400, height: 240 });
 	const table = createWhiteboardShape('table', { x: 0, y: 0, width: 300, height: 150 });
@@ -1767,7 +2225,7 @@ test('Whiteboard table cells, section children and reverse elbow drags keep inde
 
 test('Whiteboard draws labeled shapes, previews adjacent nodes and connects existing ones in selection order', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const editor = fixture.editors.activeEditor.get()!;
 	const model = editor.workingCopy.model;
 	const viewport = editor.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
@@ -1809,7 +2267,7 @@ test('Whiteboard draws labeled shapes, previews adjacent nodes and connects exis
 	pressCanvas(editor, 'Enter');
 	const text = viewport.querySelector('[contenteditable]')!;
 	assert.ok(text);
-	text.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+	text.dispatchEvent(keyDown('Escape', { bubbles: true, cancelable: true }));
 	assert.deepEqual([...editor.selection.ids], [decision.id]);
 	pressCanvas(editor, 'ArrowDown', { altKey: true });
 	assert.equal(model.value.shapes.length, 6);
@@ -1817,7 +2275,7 @@ test('Whiteboard draws labeled shapes, previews adjacent nodes and connects exis
 
 test('Whiteboard cancels port gestures, connects by drag and reroutes the arrow before commit', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const editor = fixture.editors.activeEditor.get()!;
 	const model = editor.workingCopy.model;
 	const viewport = editor.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
@@ -1856,7 +2314,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);
 	assert.equal(fixture.page instanceof LibraryEditor, true);
-	fixture.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(CanvasWorkspaceId.Design);
 	const design = fixture.editors.activeEditor.get()!;
 	pressCanvas(design, 'r');
 	pressCanvas(design, '+');
@@ -1866,12 +2324,12 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	assert.equal(fixture.editors.activeEditor.get(), undefined);
 	fixture.page.focus();
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
-	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const whiteboardToolbar = fixture.editors.activeEditor.get()!.domNode.querySelector('.ash-floating-toolbar')!;
 	assert.ok(whiteboardToolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'));
 	assert.equal(whiteboardToolbar.querySelector('[data-action-id^="sessions.artifacts.slides."]'), null);
 	fixture.click('Add note');
-	const whiteboard = fixture.copies.getDocument(ArtifactWorkspaceId.Whiteboard);
+	const whiteboard = fixture.copies.getDocument(CanvasWorkspaceId.Whiteboard);
 	assert.equal(whiteboard.model.value.shapes[0].kind, 'group');
 	whiteboard.model.undo();
 	assert.equal(whiteboard.model.value.shapes.length, 0);
@@ -1879,28 +2337,22 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	fixture.page.focus();
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
 	assert.equal(design.workingCopy.model.value.shapes.length, 1);
-	for (const [mode, action] of [
-		[ArtifactWorkspaceId.Slides, 'present'],
-		[ArtifactWorkspaceId.Brand, 'square'],
-	] as const) {
-		fixture.openMode(mode);
-		const editor = fixture.editors.activeEditor.get()!;
-		assert.equal(editor.workingCopy.model.value.mode, mode);
-		assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
-		const top = fixture.page.editorToolbarElement;
-		const bottom = editor.domNode.querySelector('.ash-floating-toolbar')!;
-		assert.equal(top.querySelectorAll('.ash-floating-toolbar').length, 0);
-		assert.equal(top.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
-		assert.equal(editor.domNode.querySelectorAll('.ash-floating-toolbar').length, 1);
-		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
-		assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), null);
-		assert.equal(!!bottom.querySelector('[data-action-id="sessions.artifacts.slides.ask"]'), mode === ArtifactWorkspaceId.Slides);
-		const toolbar = mode === ArtifactWorkspaceId.Slides ? top : bottom;
-		assert.ok(toolbar.querySelector(`[data-action-id="sessions.artifacts.${mode}.${action}"]`));
-		assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
-		assert.equal(fixture.copies.getDocument(mode).model.value.shapes.length, 0);
-	}
-	fixture.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(CanvasWorkspaceId.Slides);
+	const slides = fixture.editors.activeEditor.get()!;
+	assert.equal(slides.workingCopy.model.value.mode, CanvasWorkspaceId.Slides);
+	assert.ok(fixture.page instanceof CanvasWorkspaceHost);
+	const top = fixture.page.editorToolbarElement;
+	const bottom = slides.domNode.querySelector('.ash-floating-toolbar')!;
+	assert.equal(top.querySelectorAll('.ash-floating-toolbar').length, 0);
+	assert.equal(top.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
+	assert.equal(slides.domNode.querySelectorAll('.ash-floating-toolbar').length, 1);
+	assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
+	assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), null);
+	assert.ok(bottom.querySelector('[data-action-id="sessions.artifacts.slides.ask"]'));
+	assert.ok(top.querySelector('[data-action-id="sessions.artifacts.slides.present"]'));
+	assert.equal(top.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
+	assert.equal(slides.workingCopy.model.value.shapes.length, 0);
+	fixture.openMode(CanvasWorkspaceId.Design);
 	assert.equal(fixture.editors.activeEditor.get(), design);
 	assert.deepEqual([...design.selection.ids], selected);
 	assert.deepEqual(projectedTransform(design), transform);
@@ -1913,8 +2365,8 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 test('Design exports visible frames as navigable pages without embedding editable project data', async () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(CommandsRegistry.hasCommand('sessions.artifacts.open.sites'), false);
-	fixture.openMode(ArtifactWorkspaceId.Design);
-	const copy = fixture.copies.getDocument(ArtifactWorkspaceId.Design);
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const copy = fixture.copies.getDocument(CanvasWorkspaceId.Design);
 	fixture.click('Artifact menu');
 	const submenu = contextMenu!.getActions().find(action => action.label === 'Export');
 	assert.ok(submenu instanceof SubmenuAction);
@@ -2006,16 +2458,17 @@ test('Slides paginate visible frames without notes, and Whiteboard keeps loose o
 test('A legacy website resource resolves in Design without replacing its separate working copy', async () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
-	const { resolveArtifactWorkspaceDocument } = await import('../../contrib/artifact/browser/artifactWorkspaceRegistry.js');
 	const oldUri = URI.parse('ash-artifacts:/sites');
-	const old = await resolveArtifactWorkspaceDocument(child, oldUri);
+	using legacy = await copies.acquire(oldUri);
+	const old = legacy?.object;
 	assert.ok(old instanceof CanvasWorkingCopy);
-	assert.equal(old.mode, ArtifactWorkspaceId.Design);
+	assert.equal(old.mode, CanvasWorkspaceId.Design);
 	assert.equal(old.resource.toString(), oldUri.toString());
-	assert.equal(await copies.resolve(oldUri), old);
-	const design = copies.getDocument(ArtifactWorkspaceId.Design);
+	using reference = await copies.acquire(oldUri);
+	assert.equal(reference?.object, old);
+	const design = copies.getDocument(CanvasWorkspaceId.Design);
 	assert.notEqual(old, design);
-	const { activeModeKey, restoreArtifactMode } = await import('../../contrib/artifact/browser/artifactWorkspaceOpener.js');
+	const { restoreArtifactMode } = await import('../../contrib/canvasEditor/browser/canvasEditorCommands.js');
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 });
 	child.registerInstance(IStorageService, storage);
 	let restored: string | undefined;
@@ -2032,16 +2485,16 @@ test('A legacy website resource resolves in Design without replacing its separat
 
 test('Design creates a first frame in the existing canvas and undo restores its size choices', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(CanvasWorkspaceId.Design);
 	const editor = fixture.editors.activeEditor.get()!;
 	const model = editor.workingCopy.model;
 	const world = editor.domNode.querySelector('.ash-canvas-world')!;
 	const picker = editor.domNode.querySelector<HTMLElement>('.ash-design-start')!;
-	const buttons = [...picker.querySelectorAll('button')];
+	const buttons = [...picker.querySelectorAll<HTMLButtonElement>('.ash-design-frame-choices button')];
 	assert.equal(world.contains(picker), false);
 	assert.equal(model.canUndo, false);
-	assert.deepEqual(buttons.map(button => button.querySelector('.ash-button-label')!.textContent), ['Desktop', 'Phone', 'Square', 'Letter']);
-	for (const [index, [width, height]] of [[1440, 1024], [390, 844], [1080, 1080], [816, 1056]].entries()) {
+	assert.deepEqual(buttons.map(button => button.querySelector('.ash-button-label')!.textContent), ['Desktop', 'Phone', 'Letter', 'Square', 'Portrait', 'Landscape']);
+	for (const [index, [width, height]] of [[1440, 1024], [390, 844], [816, 1056], [1080, 1080], [1080, 1920], [1200, 628]].entries()) {
 		assert.equal(picker.hidden, false);
 		buttons[index].click();
 		assert.equal(picker.hidden, true);
@@ -2060,13 +2513,13 @@ test('Design creates a first frame in the existing canvas and undo restores its 
 		assert.equal(picker.hidden, true);
 		editor.undo();
 	}
-	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	assert.equal(fixture.page.domNode.querySelector('.ash-design-start'), null);
 });
 
 test('Design leaves the canvas available for other tools and hides the picker for unframed content', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(CanvasWorkspaceId.Design);
 	const editor = fixture.editors.activeEditor.get()!;
 	const picker = editor.domNode.querySelector<HTMLElement>('.ash-design-start')!;
 	for (const key of ['h', 't', 'p']) {
@@ -2083,7 +2536,7 @@ test('Design leaves the canvas available for other tools and hides the picker fo
 	pressCanvas(editor, 'r');
 	assert.equal(picker.hidden, true);
 	fixture.showHome();
-	fixture.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(CanvasWorkspaceId.Design);
 	assert.equal(picker.hidden, true);
 	pressCanvas(editor, 'Delete');
 	assert.equal(picker.hidden, false);
@@ -2095,7 +2548,7 @@ test('Design leaves the canvas available for other tools and hides the picker fo
 
 test('Design owns HTML preview and retires the independent Make entry', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(CanvasWorkspaceId.Design);
 	const preview = fixture.page.domNode.querySelector<HTMLIFrameElement>('.ash-design-html-preview')!;
 	const picker = fixture.page.domNode.querySelector<HTMLElement>('.ash-design-start')!;
 	assert.equal(preview.hidden, true);
@@ -2184,7 +2637,7 @@ test('Artifacts reports generated file open failures and retains the published c
 
 test('Slides creates a single editable first slide from each quick layout and undo restores the picker', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	const editor = fixture.editors.activeEditor.get()!;
 	const { model } = editor.workingCopy;
 	const picker = editor.domNode.querySelector<HTMLElement>('.ash-slides-empty')!;
@@ -2222,7 +2675,7 @@ test('Slides creates a single editable first slide from each quick layout and un
 
 test('Slides switches layouts on an untouched first slide and never replaces later edits', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	const editor = fixture.editors.activeEditor.get()!;
 	const { model } = editor.workingCopy;
 	fixture.click('Title');
@@ -2251,7 +2704,7 @@ test('Slides switches layouts on an untouched first slide and never replaces lat
 
 test('Slides gives each added slide its own layout choices and undo step', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	const editor = fixture.editors.activeEditor.get()!;
 	const { model } = editor.workingCopy;
 	const strip = editor.domNode.querySelector<HTMLElement>('.ash-slide-layouts')!;
@@ -2293,15 +2746,19 @@ test('Slides fills the image placeholder in place and undo restores it with the 
 	}));
 	child.registerInstance(IAssetService, { ...services.get(IAssetService), importImage: async () => asset, readVersion: async () => bytes });
 	using fixture = new ArtifactFixture(child);
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	fixture.click('Image + caption');
 	const editor = fixture.editors.activeEditor.get()!;
 	const { model } = editor.workingCopy;
 	const before = editor.editableShapes;
 	const [slot, caption] = before;
+	// The insert action restores selection after the working copy leaves its busy state.
 	const done = new Promise<void>(resolve => {
-		const listener = editor.workingCopy.onDidChange(() => {
-			if (!editor.workingCopy.isBusy) { listener.dispose(); resolve(); }
+		const listener = editor.onDidChangeView(() => {
+			if (!editor.workingCopy.isBusy && editor.selection.ids.has(slot.id) && editor.editableShapes[0].kind === 'image') {
+				listener.dispose();
+				resolve();
+			}
 		});
 	});
 	fixture.click('Import image');
@@ -2317,6 +2774,21 @@ test('Slides fills the image placeholder in place and undo restores it with the 
 	assert.deepEqual(editor.editableShapes, before);
 	assert.equal(model.value.assets.length, 0);
 	assert.ok(editor.domNode.querySelector('.ash-slide-import-image'));
+
+	// In a browser the resize observer supplies the page bounds.
+	editor.layoutPage({ x: 0, y: 0, width: 1000, height: 720 });
+	editor.selectShape(slot.id);
+	editor.duplicateSelected();
+	const [second] = editor.selectedShapes;
+	assert.ok(second.id !== slot.id && second.kind === 'rectangle' && second.imagePlaceholder);
+	assert.equal(editor.objectToolbar.current?.[0].id, second.id);
+	await fixture.runCommand('sessions.artifacts.slides.fillPlaceholder', editor);
+	assert.equal(editor.selectedShapes[0]?.id, second.id);
+	assert.deepEqual(editor.editableShapes[0], slot);
+	assert.equal(editor.editableShapes[1].id, second.id);
+	assert.equal(editor.editableShapes[1].kind, 'image');
+	editor.undo();
+	assert.deepEqual(editor.editableShapes[1], second);
 });
 
 test('Slides discards an image import if its editor is hidden while the file dialog is open', async () => {
@@ -2325,10 +2797,10 @@ test('Slides discards an image import if its editor is hidden while the file dia
 	child.registerInstance(IDialogService, { ...services.get(IDialogService), error: async message => { messages.push(message); } });
 	child.registerInstance(IFileDialogService, {
 		...services.get(IFileDialogService),
-		showOpenDialog: async () => { fixture.openMode(ArtifactWorkspaceId.Whiteboard); return [URI.file('/photo.png')]; },
+		showOpenDialog: async () => { fixture.openMode(CanvasWorkspaceId.Whiteboard); return [URI.file('/photo.png')]; },
 	});
 	using fixture = new ArtifactFixture(child);
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	fixture.click('Image + caption');
 	const { workingCopy } = fixture.editors.activeEditor.get()!;
 	const original = workingCopy.model.value;
@@ -2339,14 +2811,14 @@ test('Slides discards an image import if its editor is hidden while the file dia
 	});
 	fixture.click('Import image');
 	await done;
-	assert.equal(fixture.editors.activeEditor.get()?.workingCopy.mode, ArtifactWorkspaceId.Whiteboard);
+	assert.equal(fixture.editors.activeEditor.get()?.workingCopy.mode, CanvasWorkspaceId.Whiteboard);
 	assert.equal(workingCopy.model.value, original);
 	assert.deepEqual(messages, []);
 });
 
 test('Slides attaches inserted objects to the slide even when a nested frame covers the center', async () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	fixture.click('Blank');
 	const editor = fixture.editors.activeEditor.get()!;
 	const { model } = editor.workingCopy;
@@ -2375,7 +2847,7 @@ test('Slides attaches inserted objects to the slide even when a nested frame cov
 test('Slides inserts editable tables on the current page and preserves all ten shapes across save and undo', async () => {
 	const { createSlideShape, slideShapes } = await import('../../contrib/slides/browser/slideShapes.js');
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	fixture.click('Blank');
 	fixture.click('Add slide');
 	const editor = fixture.editors.activeEditor.get()!;
@@ -2421,7 +2893,7 @@ test('Slides inserts editable tables on the current page and preserves all ten s
 
 test('Slides scrolls one page per trackpad gesture or wheel notch without editing the deck', () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(CanvasWorkspaceId.Slides);
 	fixture.click('Blank');
 	for (let index = 1; index < 4; index++) fixture.click('Add slide');
 	const editor = fixture.editors.activeEditor.get()!;
@@ -2459,16 +2931,178 @@ test('Slides scrolls one page per trackpad gesture or wheel notch without editin
 	assert.deepEqual(model.value.shapes.map(shape => shape.id), ids);
 });
 
-test('Artifacts Slides order and Brand variants use their own complete undo history', async () => {
+test('Design creates editable size variants in one undo step and rejects a stale selection', async () => {
 	using fixture = new ArtifactFixture();
-	fixture.openMode(ArtifactWorkspaceId.Slides);
-	assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const { frame, text } = await import('./fixtures/artifactExampleShapes.js');
+	const heading = text(10, 10, 160, 'Launch', 24, '#111111');
+	const original = frame(0, 200, 100, '#ffffff', 'Campaign', [heading]);
+	model.replace(documentFromShapes([original]));
+	editor.selectShape(original.id);
+	const command = 'sessions.design.createSizeVariants';
+	const target = { isCurrent: editor.captureSelection() };
+	await fixture.runCommand(command, editor, target);
+	const variants = model.value.shapes.slice(1);
+	assert.deepEqual(variants.map(f => [f.width, f.height]), [[1080, 1080], [1080, 1920], [1200, 628]]);
+	for (const variant of variants) {
+		assert.ok(variant.kind === 'frame');
+		const [group] = variant.children;
+		assert.ok(group.kind === 'group');
+		assert.equal(group.width / group.height, 2);
+		assert.equal(group.x * 2 + group.width, variant.width);
+		assert.equal(group.y * 2 + group.height, variant.height);
+		assert.ok(group.children[0].kind === 'text');
+		assert.equal(group.children[0].text, 'Launch');
+	}
+	const saved = parseCanvasDocument(serializeCanvasDocument(model.value));
+	assert.equal(saved.mode, CanvasWorkspaceId.Design);
+	assert.equal(new Set(flattenCanvasShapes(saved.shapes).map(shape => shape.id)).size, 11);
+	// The revealed copy is eligible too, but the previous menu still addresses the original.
+	await fixture.runCommand(command, editor, target);
+	assert.equal(model.value.shapes.length, 4);
+	model.undo();
+	assert.deepEqual(model.value.shapes, [original]);
+	editor.selectShape(original.id);
+	fixture.openMode(CanvasWorkspaceId.Whiteboard);
+	await fixture.runCommand(command, editor);
+	assert.deepEqual(model.value.shapes, [original]);
+});
+
+test('Slides resolves fixed and relative links independently after reorder in editing, presentation and published pages', async () => {
+	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { frameHref, relativePageHref } = await import('../../contrib/canvasEditor/common/model/canvasPageLinks.js');
+	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Slides);
+	const editor = fixture.editors.activeEditor.get()!;
+	const { model } = editor.workingCopy;
+	const { home, detail, dialog } = interactionScreens();
+	const hidden = { ...detail, id: generateUuid(), visible: false, name: 'Hidden' };
+	model.replace(documentFromShapes([home, hidden, detail, dialog], model.value));
+	editor.revealPage(home.id);
+	const commands = new DocumentCommands(model, () => home.id);
+	const button = commands.addShape('rectangle', { x: 90, y: 80 });
+	const text = commands.addShape('text', { x: 180, y: 220 }, 'Next');
+	commands.formatText(text, 0, 4, { textLink: relativePageHref('next') });
+	editor.selectShape(button);
+	const targets = canvasLinkTargets.getTargets(editor);
+	assert.deepEqual(targets.groups.map(group => group.label), ['Navigation', 'Slides']);
+	assert.equal(targets.find(frameHref(hidden.id)), undefined);
+	commands.setObjectLink(editor.selectedShapes[0], frameHref(detail.id));
+	const current = () => flattenCanvasShapes(model.value.shapes).find(item => item.id === button)!;
+	const wire = current().interactions![0];
+	assert.equal(wire.actions[0].destination, detail.id);
+	commands.setObjectLink(current(), relativePageHref('last'));
+	assert.equal(current().interactions![0].id, wire.id);
+	assert.equal(current().interactions![0].actions[0].relative, 'last');
+	assert.equal(current().interactions![0].actions[0].destination, undefined);
+	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)).shapes, model.value.shapes);
+	model.undo();
+	commands.placeFrame(dialog.id, detail.id, 'before');
+	assert.equal(canvasObjectLink(current())?.href, frameHref(detail.id));
+	const files = generateCanvasShareFiles(model.value, new Map(), 'presentation');
+	const front = new browser.window.DOMParser().parseFromString(files[0].content, 'text/html');
+	assert.deepEqual([...front.querySelectorAll('main a')].map(link => link.getAttribute('href')).sort(), ['./slide-2/', './slide-3/']);
+	assert.equal(front.querySelectorAll('nav a').length, 2);
+	assert.ok(!files[0].content.includes(detail.id) && !files[0].content.includes('#slide-next'));
+	editor.selectShape(button);
+	await fixture.runCommand('sessions.canvas.object.openLink', editor);
+	assert.equal(editor.currentPage?.id, detail.id);
+	editor.revealPage(home.id);
+	const version = model.version;
+	const count = openedInteractionLinks.length;
+	fixture.click('Present');
+	const preview = fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-frame-preview')!;
+	const counter = preview.querySelector('[role="status"]')!;
+	assert.equal(counter.textContent, '1 of 3');
+	const jump = preview.querySelector('[role="link"][aria-label="Slide 3"]')!;
+	jump.dispatchEvent(keyDown('Enter', { bubbles: true, cancelable: true }));
+	assert.equal(editor.currentPage?.id, detail.id);
+	assert.equal(browser.window.document.activeElement, preview);
+	assert.equal(counter.textContent, '3 of 3');
+	editor.revealPage(home.id);
+	preview.querySelector('[data-canvas-text-link]')!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+	assert.equal(editor.currentPage?.id, dialog.id);
+	assert.equal(counter.textContent, '2 of 3');
+	preview.dispatchEvent(keyDown('ArrowLeft', { bubbles: true }));
+	assert.equal(editor.currentPage?.id, home.id);
+	assert.equal(model.version, version);
+	assert.equal(openedInteractionLinks.length, count);
+});
+
+test('Design text and object links share prototype navigation, Back and public artboard targets', async () => {
+	const { generateCanvasShareFiles, generateStandaloneWebsite } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { frameHref } = await import('../../contrib/canvasEditor/common/model/canvasPageLinks.js');
+	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
+	using view = createView();
+	const { editor } = view;
+	const model = editor.workingCopy.model;
+	const { home, detail } = interactionScreens();
+	model.replace(documentFromShapes([home, detail]));
+	const commands = new DocumentCommands(model, () => home.id);
+	const id = commands.addShape('text', { x: 120, y: 50 }, 'Read');
+	commands.formatText(id, 0, 4, { textLink: frameHref(detail.id) });
+	const button = commands.addShape('rectangle', { x: 100, y: 200 });
+	editor.selectShape(button);
+	commands.setObjectLink(editor.selectedShapes[0], frameHref(detail.id));
+	const targets = canvasLinkTargets.getTargets(editor);
+	assert.deepEqual(targets.groups.map(group => group.label), ['Artboards']);
+	targets.find(frameHref(detail.id))!.open();
+	assert.equal(editor.selectedShapes[0].id, detail.id);
+	const html = generateCanvasShareFiles(model.value, new Map(), 'pages')[0].content;
+	for (const [source, href] of [[html, './detail/'], [generateStandaloneWebsite(model.value, new Map())!, '#page-2']]) {
+		const doc = new browser.window.DOMParser().parseFromString(source, 'text/html');
+		assert.deepEqual([...doc.querySelectorAll('main a')].map(link => link.getAttribute('href')), [href, href]);
+		assert.ok(!source.includes(detail.id));
+	}
+	editor.selectShape(home.id);
+	editor.getContribution(InteractionEditor)!.showPreview();
+	const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
+	const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
+	scene.querySelector('[data-canvas-text-link][role="link"]')!.dispatchEvent(keyDown(' ', { bubbles: true }));
+	assert.equal(scene.dataset.screenId, detail.id);
+	[...preview.querySelectorAll('button')].find(item => item.textContent === 'Back')!.click();
+	assert.equal(scene.dataset.screenId, home.id);
+	scene.querySelector(`[data-shape-id="${button}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
+	assert.equal(scene.dataset.screenId, detail.id);
+});
+
+test('Slides opens an object web link with mouse or keyboard without advancing the presentation', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Slides);
+	fixture.click('Blank');
+	fixture.click('Add slide');
+	const editor = fixture.editors.activeEditor.get()!;
+	const page = editor.currentPage!;
+	const commands = new DocumentCommands(editor.workingCopy.model, () => page.id);
+	const id = commands.addShape('rectangle', { x: 100, y: 100 });
+	editor.selectShape(id);
+	const url = 'https://example.org/slide';
+	commands.setObjectLink(editor.selectedShapes[0], url);
+	const count = openedInteractionLinks.length;
+	fixture.click('Present');
+	const preview = fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-frame-preview')!;
+	const link = preview.querySelector('[role="link"]')!;
+	assert.equal(link.getAttribute('aria-label'), url);
+	link.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
+	for (const key of ['Enter', ' ']) link.dispatchEvent(keyDown(key, { bubbles: true }));
+	assert.deepEqual(openedInteractionLinks.slice(count), [url, url, url]);
+	assert.equal(preview.hidden, false);
+	assert.ok(preview.contains(link));
+});
+
+test('Slides restores the original order in one undo step', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Slides);
+	assert.ok(fixture.page instanceof CanvasWorkspaceHost);
 	const toolbar = fixture.page.editorToolbarElement;
 	fixture.click('Blank');
 	fixture.click('Add slide');
 	const editor = fixture.editors.activeEditor.get()!;
 	assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.slides.earlier"], [data-action-id="sessions.artifacts.slides.later"]'), null);
-	const slides = fixture.copies.getDocument(ArtifactWorkspaceId.Slides).model;
+	const slides = fixture.copies.getDocument(CanvasWorkspaceId.Slides).model;
 	const order = slides.value.shapes.map(shape => shape.id);
 	assert.deepEqual(slides.value.shapes.map(shape => [shape.width, shape.height]), [[1280, 720], [1280, 720]]);
 	await fixture.runCommand('sessions.artifacts.slides.earlier', editor);
@@ -2477,31 +3111,23 @@ test('Artifacts Slides order and Brand variants use their own complete undo hist
 	assert.deepEqual(slides.value.shapes.map(shape => shape.id), [...order].reverse());
 	fixture.click('Present');
 	const preview = fixture.page.domNode.querySelector<HTMLElement>('.ash-artifacts-frame-preview')!;
-	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
-	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape' }));
+	preview.dispatchEvent(keyDown('ArrowRight'));
+	preview.dispatchEvent(keyDown('Escape'));
 	assert.equal(preview.hidden, true);
 	assert.equal(editor.domNode.querySelector('.ash-sessions-design-shapes > svg')!.getAttribute('data-shape-id'), order[0]);
 	slides.undo();
 	assert.deepEqual(slides.value.shapes.map(shape => shape.id), order);
-	fixture.openMode(ArtifactWorkspaceId.Brand);
-	fixture.click('Square asset');
-	fixture.click('Create size variants');
-	const brand = fixture.copies.getDocument(ArtifactWorkspaceId.Brand).model;
-	assert.deepEqual(brand.value.shapes.map(shape => [shape.width, shape.height]), [[1080, 1080], [1080, 1080], [1080, 1920], [1200, 628]]);
-	assert.equal(parseCanvasDocument(serializeCanvasDocument(brand.value)).mode, ArtifactWorkspaceId.Brand);
-	brand.undo();
-	assert.equal(brand.value.shapes.length, 1);
 	assert.equal(slides.value.shapes.length, 2);
 });
 
 test('Artifacts menu commands use their originating workspace and reject hidden workspaces', async () => {
 	using first = new ArtifactFixture();
 	using second = new ArtifactFixture();
-	first.openMode(ArtifactWorkspaceId.Slides);
-	second.openMode(ArtifactWorkspaceId.Slides);
-	const firstDocument = first.copies.getDocument(ArtifactWorkspaceId.Slides);
+	first.openMode(CanvasWorkspaceId.Slides);
+	second.openMode(CanvasWorkspaceId.Slides);
+	const firstDocument = first.copies.getDocument(CanvasWorkspaceId.Slides);
 	const firstSlides = firstDocument.model;
-	const secondSlides = second.copies.getDocument(ArtifactWorkspaceId.Slides).model;
+	const secondSlides = second.copies.getDocument(CanvasWorkspaceId.Slides).model;
 	const addSlide = 'sessions.artifacts.slides.add';
 	let source: unknown;
 	using listener = commandService.onWillExecuteCommand(event => {
@@ -2526,11 +3152,11 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 
 	first.click('More Actions');
 	assert.ok(contextMenu);
-	first.openMode(ArtifactWorkspaceId.Whiteboard);
+	first.openMode(CanvasWorkspaceId.Whiteboard);
 	assert.equal(contextMenu, undefined);
 	await commandService.executeCommand(addSlide, source);
 	await commandService.executeCommand(addSlide);
-	assert.ok(first.page instanceof ArtifactWorkspaceHost);
+	assert.ok(first.page instanceof CanvasWorkspaceHost);
 	assert.equal(first.page.editorToolbarElement.querySelector(`[data-action-id="${addSlide}"]`), null);
 	assert.equal(first.page.domNode.querySelector('[data-action-id^="sessions.artifacts.slides."]'), null);
 	assert.equal(firstSlides.value.shapes.length, 2);
@@ -2554,11 +3180,11 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 });
 
 test('Artifacts saves workspace identity and refuses to replace another mode with its file or backup', async () => {
-	using controller = services.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Slides);
+	using controller = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Slides);
 	new (await import('../../contrib/canvasEditor/common/commands/documentCommands.js')).DocumentCommands(controller.model).addFrame({ x: 0, y: 0 });
 	assert.equal(await controller.saveDocument(), true);
-	assert.equal(parseCanvasDocument(fileContent).mode, ArtifactWorkspaceId.Slides);
-	using other = services.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design);
+	assert.equal(parseCanvasDocument(fileContent).mode, CanvasWorkspaceId.Slides);
+	using other = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
 	const before = other.model.value;
 	await other.openDocument();
 	assert.equal(other.model.value, before);
@@ -2572,8 +3198,8 @@ test('Artifacts shutdown automatically saves dirty documents in hidden modes', a
 	using shutdown = new Emitter<IBeforeShutdownEvent>();
 	child.registerInstance(ILifecycleService, { ...services.get(ILifecycleService), onBeforeShutdown: shutdown.event });
 	using copies = child.createInstance(CanvasWorkingCopyService);
-	copies.getDocument(ArtifactWorkspaceId.Design);
-	const slides = copies.getDocument(ArtifactWorkspaceId.Slides);
+	copies.getDocument(CanvasWorkspaceId.Design);
+	const slides = copies.getDocument(CanvasWorkspaceId.Slides);
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
 	new DocumentCommands(slides.model).addFrame({ x: 0, y: 0 });
 	try {
@@ -2594,7 +3220,7 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	pressCanvas(view, 'e');
 	pressCanvas(view, 'a', { ctrlKey: true });
 	pressCanvas(view, 'A', { shiftKey: true });
-	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
+	const editor = getCanvasEditor(view.domNode)!;
 	const input = (label: string): HTMLInputElement => view.propertiesDomNode.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 	const select = (label: string, value: string): void => {
 		const control = view.propertiesDomNode.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
@@ -2620,7 +3246,7 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	editor.selectShape(frame.id);
 	input('Width').value = '300'; input('Width').dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal((model.value.shapes[0] as typeof frame).children[0].width, 276);
-	const { generateDesignCode } = await import('../../contrib/design/browser/code/designCodeGenerator.js');
+	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
 	const html = generateDesignCode(model.value);
 	assert.match(html, /display: flex; flex-direction: column;[^{]*row-gap: 24px/u);
 	assert.match(html, /width: auto; align-self: stretch/u);
@@ -2640,15 +3266,54 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	assert.equal((model.value.shapes[0] as typeof frame).children[0].x, 112);
 });
 
+test('Paint regions shortcut is scoped to editing a vector network', () => {
+	using view = createView();
+	const { commands, selection, workingCopy } = view.editor;
+	const id = commands.addShape('path', { x: 200, y: 50 });
+	view.editor.selectShape(id);
+	const paint = () => pressCanvas(view, 'b', { shiftKey: true });
+	pressCanvas(view, 'Enter');
+	paint();
+	assert.equal(selection.paintingVector, false);
+	const path = workingCopy.model.getShapeEntry(id)?.shape;
+	assert.ok(path?.kind === 'path');
+	commands.vector.update(withCanvasVectorNetwork(path, toCanvasVectorNetwork(path)));
+	paint();
+	assert.equal(selection.paintingVector, true);
+	pressCanvas(view, 'Escape');
+	paint();
+	assert.equal(selection.paintingVector, false);
+});
+
+test('Removing a canvas shortcut stops dispatch from the surface and the Layers tree', async () => {
+	using view = createView();
+	await keyboard.setBindings(JSON.stringify([
+		{ key: 'r', command: '-sessions.design.addRectangle' },
+		{ key: 'x', command: 'sessions.design.addRectangle', when: 'sessionsDesignCanvasActive' },
+		{ key: 'ctrl+d', command: '-sessions.design.duplicate' },
+		{ key: 'ctrl+q', command: 'sessions.design.duplicate', when: 'sessionsDesignCanvasActive' },
+	]));
+	pressCanvas(view, 'r');
+	assert.equal(view.editor.workingCopy.model.value.shapes.length, 0);
+	pressCanvas(view, 'x');
+	const tree = view.layersDomNode.querySelector<HTMLElement>('[role="tree"]')!;
+	for (const target of [view.domNode, tree]) {
+		pressCanvas({ domNode: target }, 'd', { ctrlKey: true });
+		assert.equal(view.editor.workingCopy.model.value.shapes.length, 1);
+	}
+	pressCanvas(view, 'q', { ctrlKey: true });
+	assert.equal(view.editor.workingCopy.model.value.shapes.length, 2);
+});
+
 test('Design layer shortcuts duplicate containers and reorder children through the shared history', () => {
 	using view = createView();
 	pressCanvas(view, 'r'); pressCanvas(view, 'e');
 	pressCanvas(view, 'a', { ctrlKey: true }); pressCanvas(view, 'A', { shiftKey: true });
-	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
+	const editor = getCanvasEditor(view.domNode)!;
 	const model = view.editor.workingCopy.model;
 	const frame = model.value.shapes[0];
 	if (frame.kind !== 'frame') { assert.fail('Expected auto layout frame'); }
-	pressCanvas(view, 'd', { metaKey: true });
+	pressCanvas(view, 'd', { ctrlKey: true });
 	assert.equal(model.value.shapes.length, 2);
 	const copy = model.value.shapes[1];
 	assert.notEqual(copy.id, frame.id);
@@ -2657,7 +3322,7 @@ test('Design layer shortcuts duplicate containers and reorder children through t
 	assert.deepEqual(model.value.shapes.map(shape => shape.id), [copy.id, frame.id]);
 	editor.selectShape(frame.children[0].id);
 	const tree = view.layersDomNode.querySelector<HTMLElement>('[role="tree"]')!;
-	tree.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: ']', ctrlKey: true, bubbles: true, cancelable: true }));
+	pressCanvas({ domNode: tree }, ']', { ctrlKey: true });
 	assert.deepEqual((model.value.shapes[1] as typeof frame).children.map(shape => shape.id), [frame.children[1].id, frame.children[0].id]);
 	editor.undo();
 	assert.deepEqual((model.value.shapes[1] as typeof frame).children.map(shape => shape.id), frame.children.map(shape => shape.id));
@@ -2680,7 +3345,7 @@ test('Chinese Design layout controls and accessibility help describe the editing
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="列数"]'));
 		assert.match(chinese.bundles.ash['sessions.design.responsiveLayoutHelp'], /跨越单元格[\s\S]*尺寸限制/u);
 		assert.match(chinese.bundles.ash['sessions.design.layoutHelp'], /Shift\+A[\s\S]*约束/u);
-		assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /横向自动布局/u);
+		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /横向自动布局/u);
 	} finally { resetNlsResolver(); }
 });
 
@@ -2688,7 +3353,7 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 	using view = createView();
 	pressCanvas(view, 'r'); pressCanvas(view, 'e'); pressCanvas(view, 'r');
 	pressCanvas(view, 'a', { ctrlKey: true }); pressCanvas(view, 'A', { shiftKey: true });
-	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
+	const editor = getCanvasEditor(view.domNode)!;
 	const model = view.editor.workingCopy.model;
 	const frame = (): Extract<CanvasShape, { kind: 'frame'; }> => model.value.shapes[0] as Extract<CanvasShape, { kind: 'frame'; }>;
 	const input = (name: string): HTMLInputElement => view.propertiesDomNode.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
@@ -2731,7 +3396,7 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 	assert.equal(frame().children[0].sizeLimits?.maxWidth, 80);
 	await view.editor.workingCopy.saveDocument();
 	assert.deepEqual(parseCanvasDocument(fileContent), model.value);
-	const { generateDesignCode } = await import('../../contrib/design/browser/code/designCodeGenerator.js');
+	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
 	assert.match(generateDesignCode(model.value), /display: grid; grid-template-columns:[^;]+50px/u);
 	assert.match(generateDesignCode(model.value), /grid-column: 1 \/ span 2; grid-row: 2 \/ span 1/u);
 	assert.match(generateDesignCode(model.value), /max-width: 80px/u);
@@ -2745,7 +3410,8 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 });
 
 test('Design component controls create variants, preserve text overrides, reset, detach and save through one document', async () => {
-	using view = createView(); const editor = CanvasEditorWidget.getFocused(view.domNode)!; const model = view.editor.workingCopy.model;
+	using view = createView();
+	const editor = getCanvasEditor(view.domNode)!; const model = view.editor.workingCopy.model;
 	const button = (label: string): void => { const button = [...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!; assert.ok(button, label); button.click(); };
 	const field = (label: string, value: string): void => { const input = view.propertiesDomNode.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	createText(view); pressCanvas(view, 'k', { ctrlKey: true, altKey: true });
@@ -2755,7 +3421,10 @@ test('Design component controls create variants, preserve text overrides, reset,
 	button('Create instance');
 	const instance = model.value.shapes[1]; if (instance.kind !== 'frame') { assert.fail('Expected instance'); }
 	assert.equal(instance.instance?.componentId, set.kind === 'frame' ? set.children[1].id : undefined);
+	const commands = new DocumentCommands(model);
+	assert.equal(commands.components.isInstanceChild(instance.children[0].id), true);
 	editor.selectShape(instance.children[0].id);
+	assert.equal(editor.domNode.querySelector('.ash-canvas-resize-handles')?.hasAttribute('hidden'), true);
 	const content = view.propertiesDomNode.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text content"]')!;
 	content.value = 'Custom instance'; content.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.equal(view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="X"]')!.disabled, true);
@@ -2766,9 +3435,12 @@ test('Design component controls create variants, preserve text overrides, reset,
 	button('Reset all overrides'); assert.doesNotMatch(editor.getAccessibleContent(), /Custom instance/u);
 	editor.undo(); assert.match(editor.getAccessibleContent(), /Custom instance/u);
 	await view.editor.workingCopy.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), model.value);
-	pressCanvas(view, 'b', { metaKey: true, altKey: true });
+	pressCanvas(view, 'b', { ctrlKey: true, altKey: true });
 	assert.equal((model.value.shapes[1] as typeof instance).instance, undefined);
+	const child = (model.value.shapes[1] as typeof instance).children[0].id;
+	assert.equal(commands.components.isInstanceChild(child), false);
 	editor.undo(); assert.ok((model.value.shapes[1] as typeof instance).instance);
+	assert.equal(commands.components.isInstanceChild(child), true);
 	button('Go to main component'); assert.equal(editor.selection.ids.has(source.id), true);
 });
 
@@ -2778,19 +3450,20 @@ test('Chinese component labels, variants and accessibility instructions use the 
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); pressCanvas(view, 'r'); pressCanvas(view, 'k', { ctrlKey: true, altKey: true });
+		using view = createView();
+		pressCanvas(view, 'r'); pressCanvas(view, 'k', { ctrlKey: true, altKey: true });
 		[...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '添加变体')!.click();
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="属性名称：状态"]'));
 		[...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '创建实例')!.click();
 		assert.ok(view.propertiesDomNode.querySelector('select[aria-label="变体：状态"]'));
 		assert.ok([...view.propertiesDomNode.querySelectorAll('button')].find(button => button.textContent === '重置全部覆盖'));
-		assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /主组件[\s\S]*的实例/u);
+		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /主组件[\s\S]*的实例/u);
 		assert.match(chinese.bundles.ash['sessions.design.componentsHelp'], /嵌套实例[\s\S]*撤销/u);
 	} finally { resetNlsResolver(); }
 });
 
 test('Design resource controls bind modes, reject invalid values, create styles and preserve keyboard focus and saved references', async () => {
-	using view = createView(); const editor = CanvasEditorWidget.getFocused(view.domNode)!; const model = editor.workingCopy.model;
+	using view = createView(); const editor = getCanvasEditor(view.domNode)!; const model = editor.workingCopy.model;
 	pressCanvas(view, 'r'); const id = model.value.shapes[0].id;
 	const button = (name: string): HTMLButtonElement => [...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === name)!;
 	const input = (key: string): HTMLInputElement => view.propertiesDomNode.querySelector<HTMLInputElement>(`[data-resource-control="${key}"]`)!;
@@ -2809,6 +3482,325 @@ test('Design resource controls bind modes, reject invalid values, create styles 
 	assert.match(editor.getAccessibleContent(), /Brand/u);
 	await editor.workingCopy.saveDocument(); const saved = parseCanvasDocument(fileContent); assert.equal(saved.shapes[0].id, id); assert.equal(saved.shapes[0].styleBindings?.fill, saved.resources!.styles[0].id);
 	editor.undo(); assert.equal(model.value.resources!.styles.length, 0); editor.redo(); assert.equal(model.value.resources!.styles.length, 1);
+});
+
+test('Design system catalog copies folder data, retains bindings through profile changes and protects accepted documents', async () => {
+	using fixture = new AutoSaveFixture();
+	using systems = fixture.child.createInstance(DesignSystemService);
+	fixture.child.registerInstance(IDesignSystemService, systems);
+	const root = URI.file('/Studio');
+	await fixture.files.createDirectory(root);
+	const source = (value: string) => ({ version: 1, color: { tokens: [{ name: 'surface', value }] } });
+	await fixture.files.writeFile({ resource: root.joinPathSegment('tokens.json'), content: JSON.stringify(source('#f80')) });
+	await fixture.files.writeFile({ resource: root.joinPathSegment('README.md'), content: 'Use the warm surface.' });
+	await fixture.files.writeFile({ resource: root.joinPathSegment('components.js'), content: 'never read' });
+	const reads: string[] = [];
+	fixture.beforeRead = async file => { reads.push(file.path); };
+	const input = await readDesignSystemSource(fixture.files, root);
+	assert.deepEqual(reads, ['/Studio/tokens.json', '/Studio/README.md']);
+	const studio = await systems.save(input);
+	const other = await systems.save({ name: 'Alphabet', tokens: source('#555') });
+	await systems.setDefault(studio.library);
+	await fixture.files.delete(root, 'error', 'recursive');
+	using second = fixture.child.createInstance(DesignSystemService);
+	const catalog = await second.load();
+	assert.deepEqual(catalog.systems.map(item => item.library.name), ['Studio', 'Alphabet']);
+	assert.equal(catalog.defaultId, studio.library.id);
+	assert.equal(catalog.systems[0].library.guidance, input.guidance);
+	using copy = fixture.createDocument();
+	await copy.ready;
+	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	const { createDesignSystemFrame } = await import('../../contrib/design/common/designSystemFrame.js');
+	const commands = new DocumentCommands(copy.model);
+	const frame = createDesignSystemFrame(studio.library, studio.library.document.resources!)!;
+	commands.resources.installDesignSystems([studio.library], frame);
+	copy.model.undo();
+	assert.equal(copy.model.value.resources?.libraries.length ?? 0, 0);
+	assert.equal(copy.model.value.shapes.length, 0);
+	copy.model.redo();
+	const revised = await second.save({ ...input, name: 'Renamed', tokens: source('#248') }, studio.library);
+	assert.equal(revised.library.id, studio.library.id);
+	assert.notEqual(revised.library.version, studio.library.version);
+	await assert.rejects(systems.remove(studio.library), /changed or was removed/);
+	await copy.checkLibraryUpdate(studio.library.id);
+	assert.equal(copy.model.value.shapes[0].fill, '#ff8800');
+	copy.acceptLibraryUpdate(studio.library.id);
+	assert.equal(copy.model.value.shapes[0].fill, '#224488');
+	assert.equal(copy.model.value.resources?.libraries[0].name, 'Renamed');
+	await systems.remove(revised.library);
+	const remaining = await second.load(true);
+	assert.equal(remaining.defaultId, undefined);
+	assert.deepEqual(remaining.systems.map(item => item.library.id), [other.library.id]);
+	const saved = copy.backup();
+	assert.doesNotMatch(saved, /\/Studio|design-systems.json/);
+	copy.restoreBackup(saved);
+	assert.equal(copy.model.value.shapes[0].fill, '#224488');
+	assert.equal(copy.model.value.resources?.libraries[0].guidance, input.guidance);
+});
+
+test('Design system archives carry only the manifest and notes and require a single unambiguous source', async () => {
+	using fixture = new AutoSaveFixture();
+	const { designSystemArchive } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
+	const { VSBuffer } = await import('../../../base/common/buffer.js');
+	const { createZip } = await import('../../../base/common/zip.js');
+	const { unzipFiles } = await import('../../../base/browser/zip.js');
+	const tokens = { version: 1, color: { tokens: [{ name: 'paper', value: '#fef' }] } };
+	const source = { name: 'Ridge', tokens, guidance: 'For covers.' };
+	const archive = designSystemArchive(source);
+	const signal = new AbortController().signal;
+	const archiveFiles = await unzipFiles(archive.bytes, signal);
+	assert.deepEqual([...archiveFiles.keys()], ['Ridge/tokens.json', 'Ridge/README.md']);
+	assert.equal(designSystemArchive({ ...source, name: '../unsafe' }).filename, 'design-system.zip');
+	const file = URI.file('/export.zip');
+	const write = (bytes: Uint8Array) => fixture.files.writeFileBytes(file, bytes, { create: true, overwrite: true });
+	await write(archive.bytes);
+	assert.deepEqual(await readDesignSystemSource(fixture.files, file), source);
+	const contents = VSBuffer.fromString(JSON.stringify(tokens));
+	await write(createZip([{ path: 'A/tokens.json', contents }, { path: 'B/tokens.json', contents }]).buffer);
+	await assert.rejects(readDesignSystemSource(fixture.files, file), /design system name/u);
+	await write(createZip([{ path: 'tokens.json', contents }, { path: 'script.js', contents }]).buffer);
+	assert.deepEqual(await readDesignSystemSource(fixture.files, file), { name: 'export', tokens });
+});
+
+test('Design system review shows guidance, usage and changes confined to the secondary theme', async () => {
+	using fixture = new AutoSaveFixture();
+	using systems = fixture.child.createInstance(DesignSystemService);
+	fixture.child.registerInstance(IDesignSystemService, systems);
+	using view = new DesignEditorFixture(fixture.child);
+	const copy = view.editor.workingCopy;
+	await copy.ready;
+	const source = (guidance: string, usage: string, night: string) => ({
+		name: 'Horizon', guidance,
+		tokens: {
+			version: 1, color: { themes: [{ id: 'day' }, { id: 'night' }], tokens: [{ name: 'ink', value: '#112233', usage }] },
+			shadow: { tokens: [{ name: 'raised', value: { day: '0 4px 8px #0002', night } }] },
+		},
+	});
+	const first = await systems.save(source('Use for covers.', 'Title only', 'none'));
+	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	new DocumentCommands(copy.model).resources.installDesignSystems([first.library]);
+	const second = await systems.save(source('Use for articles.', 'All headings', '0 4px 12px #0008'), first.library);
+	await copy.checkLibraryUpdate(first.library.id);
+	const changes = [...view.propertiesDomNode.querySelectorAll('.ash-design-resource-change')].map(node => node.textContent);
+	assert.equal(changes.length, 3);
+	assert.ok(changes.some(text => /Use for covers\.[\s\S]*Use for articles\./u.test(text)));
+	assert.ok(changes.some(text => /Title only[\s\S]*All headings/u.test(text)));
+	assert.ok(changes.some(text => /night: none[\s\S]*night: 0px 4px 12px/u.test(text)));
+	assert.equal(copy.model.value.resources?.libraries[0].version, first.library.version);
+	copy.acceptLibraryUpdate(first.library.id);
+	assert.equal(copy.model.value.resources?.libraries[0].version, second.library.version);
+	copy.model.undo();
+	assert.equal(copy.model.value.resources?.libraries[0].guidance, first.library.guidance);
+});
+
+test('Design system writes reject aborted or invalid drafts and concurrent profile edits', async () => {
+	using fixture = new AutoSaveFixture();
+	using first = fixture.child.createInstance(DesignSystemService);
+	using second = fixture.child.createInstance(DesignSystemService);
+	const tokens = { version: 1, spacing: { tokens: [{ name: 'inset', value: '20px' }] } };
+	const source = { name: 'System', tokens };
+	const saved = await first.save(source);
+	tokens.spacing.tokens[0].value = '64px';
+	assert.deepEqual(saved.source.tokens, { version: 1, spacing: { tokens: [{ name: 'inset', value: '20px' }] } });
+	assert.ok(Object.isFrozen(saved.source.tokens) && Object.isFrozen(saved.library.document.resources?.variables[0].values));
+	const stop = new AbortController();
+	stop.abort();
+	await assert.rejects(second.save(source, undefined, stop.signal));
+	await assert.rejects(second.save({ name: 'Broken', tokens: {} }, saved.library));
+	const gate = new DeferredPromise<void>();
+	const entered = new DeferredPromise<void>();
+	fixture.beforeWrite = async resource => {
+		if (resource.path.endsWith('design-systems.json')) {
+			fixture.beforeWrite = undefined;
+			await entered.complete();
+			await gate.p;
+		}
+	};
+	const replace = first.save({ ...source, name: 'Obsolete' }, saved.library);
+	await entered.p;
+	await second.save({ ...source, name: 'Current' }, saved.library);
+	await gate.complete();
+	await assert.rejects(replace, /changed/);
+	assert.deepEqual((await first.load(true)).systems.map(item => item.library.name), ['Current']);
+});
+
+for (const kind of ['design', 'slides'] as const) test('Design system grants create and edit bound ' + kind + ' layers without exposing the catalog', async () => {
+	using fixture = new AutoSaveFixture();
+	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
+	const { IDesignSystemContextService, DesignSystemContextService } = await import('../../contrib/canvasEditor/browser/designSystemContext.js');
+	const { IDesignSystemTools } = await import('../../services/artifact/common/artifactHost.js');
+	const { DesignSystemTools } = await import('../../contrib/design/browser/designSystemTools.js');
+	using profiles = fixture.child.createInstance(DesignSystemService);
+	fixture.child.registerInstance(IDesignSystemService, profiles);
+	using context = fixture.child.createInstance(DesignSystemContextService);
+	fixture.child.registerInstance(IDesignSystemContextService, context);
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
+	fixture.child.registerInstance(IDesignSystemTools, fixture.child.createInstance(DesignSystemTools));
+	const tools = fixture.child.createInstance(ArtifactHost);
+	const signal = new AbortController().signal;
+	const target = { sessionId: 'design-session', threadId: 'design-thread', kind };
+	const tokens = {
+		version: 1, color: {
+			themes: [{ id: 'day' }, { id: 'night' }], tokens: [
+				{ name: 'ink', value: { day: '#123', night: '#fff' } }, { name: 'title', value: '{ink}' },
+				...Array.from({ length: 39 }, (_, index) => ({ name: 'token' + index, value: '#123456' })),
+			]
+		},
+		type: { groups: [{ styles: [{ name: 'heading', fontSize: 36, fontWeight: 600 }] }] },
+		size: { tokens: [{ name: 'column', value: { day: '320px', night: '280px' }, usage: 'Article width' }] },
+		shadow: { tokens: [{ name: 'raised', value: { day: '0 2px 4px #0002, 0 4px 8px -2px #00336666', night: 'none' } }] },
+	};
+	const shared = await profiles.save({ name: 'Ocean', tokens, guidance: 'Use headings sparingly.' });
+	const privateSystem = await profiles.save({ name: 'Confidential', tokens });
+	await profiles.setDefault(privateSystem.library);
+	const system = shared.library.id;
+	const draft = { kind, draftId: 'draft' };
+	context.select(draft, [system]);
+	const prepare = context.capture(draft);
+	context.select(draft, []);
+	await profiles.remove(shared.library);
+	const designSystemGrant = await prepare(target.sessionId, target.threadId, signal);
+	assert.ok(designSystemGrant);
+	assert.deepEqual(context.choice(target), [system]);
+	await assert.rejects(context.capture(target)(target.sessionId, target.threadId), /unavailable/u);
+	const caller = { ...target, turnId: 'new', artifact: { type: 'create', kind, designSystemGrant } as const };
+	const list = { type: 'listDesignSystems' as const, offset: 0 };
+	const page = await tools.designSystems(caller, list, signal) as { systems: { variables: { values: unknown; }[]; guidance: string; }[]; nextOffset: number; };
+	assert.equal(page.nextOffset, 40);
+	assert.equal(page.systems.length, 1);
+	assert.deepEqual(page.systems[0].variables[1].values, { day: '#112233', night: '#ffffff' });
+	assert.equal(page.systems[0].guidance, shared.source.guidance);
+	assert.doesNotMatch(JSON.stringify(page), /Confidential|ash-design-system|file:\//u);
+	const rest = await tools.designSystems(caller, { ...list, offset: page.nextOffset }, signal);
+	assert.match(JSON.stringify(rest), /heading/u);
+	assert.match(JSON.stringify(rest), /Article width/u);
+	assert.match(JSON.stringify(rest), /raised/u);
+	assert.doesNotMatch(JSON.stringify(rest), /sparingly/u);
+	for (const bad of [{ turnId: 'other' }, { threadId: 'other' }, { sessionId: 'other' }, { artifact: { ...caller.artifact, designSystemGrant: generateUuid() } }]) {
+		await assert.rejects(tools.designSystems({ ...caller, ...bad }, list, signal), /unavailable/u);
+	}
+	const bounds = { x: 0, y: 0, width: 400, height: 200 };
+	const parent = generateUuid(), id = generateUuid();
+	const created = await fixture.child.invokeFunction(artifactDraftProvider(kind).create, {
+		type: 'canvas', edits: [
+			{ type: 'add', id: parent, parent: null, shape: { kind: 'frame', bounds, fill: '#ffffff', clip: true } },
+			{ type: 'add', id, parent, shape: { kind: 'text', bounds, text: 'Hello', font: 16, fill: '#000000' } },
+			{ type: 'bindDesign', id: parent, system, mode: 'night' },
+			{ type: 'bindDesign', id, system, color: 'title', style: 'heading', effect: 'raised', measurement: { property: 'width', token: 'column' } },
+		],
+	}, 'Ocean board', caller);
+	using ref = await canvases.acquire(created.resource);
+	const document = ref!.object;
+	assert.equal(document.model.value.resources?.libraries.length, 1);
+	assert.equal(document.model.value.resources?.libraries[0].id, system);
+	const heading = () => {
+		const frame = document.model.value.shapes[0];
+		assert.ok(frame.kind === 'frame' && frame.children[0].kind === 'text');
+		return frame.children[0];
+	};
+	assert.equal(heading().fill, '#ffffff');
+	assert.equal(heading().fontSize, 36);
+	assert.equal(heading().width, 280);
+	assert.deepEqual(heading().effects, []);
+	assert.ok(heading().styleBindings?.text && heading().bindings?.fill);
+	const bindingId = generateUuid();
+	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: created.resource, bindingId, owner: 'chat' });
+	const bound = { ...target, turnId: 'edit', artifact: { type: 'bound', kind, bindingId, origin: 'chat' } as const };
+	assert.deepEqual(await tools.designSystems(bound, list, signal), page);
+	await assert.rejects(tools.designSystems({ ...bound, artifact: { ...bound.artifact, origin: 'code' } }, list, signal));
+	await assert.rejects(tools.designSystems({ ...bound, artifact: { ...bound.artifact, bindingId: 'old' } }, list, signal));
+	const read = () => tools.execute(bound, { type: 'readBoundArtifact' }, signal) as Promise<{ revision: string; content: string; }>;
+	const initial = await read();
+	assert.doesNotMatch(initial.content, /ash-design-system|sparingly/u);
+	const edit = (color: string, revision = initial.revision) => tools.execute(bound, {
+		type: 'editBoundCanvas', revision, edits: [{ type: 'bindDesign', id, system, mode: 'day', color }],
+	}, signal);
+	const before = document.model.value;
+	await assert.rejects(edit('unknown'), /enabled design system/u);
+	await assert.rejects(tools.execute(bound, {
+		type: 'editBoundCanvas', revision: initial.revision, edits: [
+			{ type: 'bindDesign', id: parent, system, mode: 'day' },
+			{ type: 'bindDesign', id: parent, system, measurement: { property: 'paddingLeft', token: 'column' } },
+		],
+	}, signal), /auto layout frame/u);
+	assert.equal(document.model.value, before);
+	await edit('ink');
+	assert.equal(heading().fill, '#112233');
+	assert.equal(heading().fontSize, 36);
+	assert.equal(heading().width, 320);
+	const shadow = heading().effects;
+	assert.ok(Array.isArray(shadow) && shadow.length === 2 && shadow[1].spread === -2);
+	const restored = parseCanvasDocument(serializeCanvasDocument(document.model.value));
+	assert.deepEqual(restored.resources, document.model.value.resources);
+	await assert.rejects(edit('ink'), /changed/u);
+	await tools.execute(bound, {
+		type: 'editBoundCanvas', revision: (await read()).revision, edits: [
+			{ type: 'update', id, fields: { width: 200 } },
+		]
+	}, signal);
+	assert.equal(heading().width, 200);
+	assert.equal(heading().bindings?.width, undefined);
+	assert.ok(heading().bindings?.fill && heading().styleBindings?.effect && heading().styleBindings?.text);
+	document.model.undo();
+	assert.equal(heading().width, 320);
+	document.model.undo();
+	assert.equal(heading().fill, '#ffffff');
+	new DocumentCommands(document.model).resources.setLibraryEnabled(system, false);
+	assert.deepEqual(await tools.designSystems(bound, list, signal), { systems: [], nextOffset: null });
+	const disabled = await read();
+	assert.doesNotMatch(disabled.content, /"Ocean"|sparingly/u);
+	await assert.rejects(edit('ink', disabled.revision), /enabled design system/u);
+});
+
+test('Design system imports stage changes, preserve accepted tokens offline and ignore abandoned pickers', async () => {
+	using fixture = new AutoSaveFixture();
+	const resource = URI.file('/Studio/tokens.json');
+	await fixture.files.createDirectory(dirname(resource));
+	const put = async (value: string) => {
+		await fixture.files.writeFile({ resource, content: JSON.stringify({ version: 1, color: { tokens: [{ name: 'surface', value }] } }) });
+	};
+	await put('#123456');
+	using child = fixture.child.createChild();
+	child.registerInstance(IFileDialogService, { ...fixture.child.get(IFileDialogService), showOpenDialog: async () => [resource] });
+	using view = new ArtifactFixture(child);
+	view.openMode(CanvasWorkspaceId.Design);
+	const editor = view.editors.activeEditor.get()!;
+	const copy = editor.workingCopy;
+	await copy.ready;
+	const initial = copy.model.value;
+	fixture.beforeRead = async file => { if (file.toString() === resource.toString()) view.showHome(); };
+	const completed = new DeferredPromise<void>();
+	const listener = copy.onDidChange(() => { if (!copy.isBusy) void completed.complete(); });
+	view.click('Import design system');
+	await completed.p;
+	listener.dispose();
+	assert.equal(view.editors.activeEditor.get(), undefined);
+	assert.equal(copy.model.value, initial);
+	fixture.beforeRead = undefined;
+	view.openMode(CanvasWorkspaceId.Design);
+	await copy.addLibrary();
+	const library = copy.model.value.resources!.libraries[0];
+	assert.equal(library.name, 'Studio');
+	view.click('Studio');
+	const surface = () => copy.model.value.shapes[0].fill;
+	assert.equal(surface(), '#123456');
+	await put('#fedcba');
+	await copy.checkLibraryUpdate(library.id);
+	assert.ok(copy.getLibraryUpdate(library.id));
+	assert.equal(surface(), '#123456');
+	copy.acceptLibraryUpdate(library.id);
+	assert.equal(surface(), '#fedcba');
+	copy.model.undo();
+	assert.equal(surface(), '#123456');
+	copy.model.redo();
+	const saved = copy.backup();
+	fixture.beforeRead = async file => { assert.notEqual(file.toString(), resource.toString()); };
+	copy.restoreBackup(saved);
+	assert.equal(surface(), '#fedcba');
+	assert.equal(copy.getLibraryUpdate(library.id), undefined);
 });
 
 test('Design library files publish media and review updates before changing consumers, preserving overrides and undo', async () => {
@@ -2864,7 +3856,7 @@ test('Design text, effect and layout guide styles render safely and artwork expo
 	controller.model.applyEdit([{ id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ffffff', clip: false, children: [label], layoutGuide: { size: 8, color: '#ff000040' } }]);
 	const text = view.domNode.querySelector<HTMLElement>('[data-artifact-canvas-text]')!; assert.equal(text.style.fontFamily, 'serif'); assert.equal(text.style.fontWeight, '700'); assert.equal((text.children[1] as HTMLElement).style.lineHeight, '30px'); assert.ok(view.domNode.querySelector('[data-layout-guide]'));
 	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js'); const svg = exportCanvasSvg(controller.model.value); assert.ok(!svg.includes('data-layout-guide')); assert.match(svg, /drop-shadow/u); assert.match(svg, /letter-spacing: 2px/u);
-	const { generateDesignCode } = await import('../../contrib/design/browser/code/designCodeGenerator.js'); const code = generateDesignCode(controller.model.value); assert.match(code, /filter: drop-shadow\(0px 4px 4px #00000080\)/u);
+	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js'); const code = generateDesignCode(controller.model.value); assert.match(code, /filter: drop-shadow\(0px 4px 4px #00000080\)/u);
 });
 
 test('Chinese Design resource controls and accessibility help use translated names', async () => {
@@ -2920,7 +3912,7 @@ test('Design plays an interactive frame in place without changing the selection 
 	assert.equal(scene.dataset.screenId, detail.id);
 	preview.querySelector<HTMLButtonElement>('[aria-label="Restart flow"]')!.click();
 	assert.equal(scene.dataset.screenId, home.id);
-	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	preview.dispatchEvent(keyDown('Escape', { bubbles: true }));
 	assert.equal(browser.window.document.activeElement, play);
 	assert.deepEqual([...editor.selection.ids], [detail.id]);
 	assert.equal(model.version, version);
@@ -2957,17 +3949,17 @@ test('Interaction preview follows hotspot branches, overlay dismissal and Back, 
 	const wire = (action: 'navigate' | 'overlay' | 'close', destination?: string) => ({ id: generateUuid(), trigger: 'click' as const, actions: [{ action, destination, transition: defaultInteractionTransition }] });
 	model.replace(documentFromShapes([{ ...home, interactions: [wire('navigate', detail.id)] }, { ...detail, interactions: [wire('overlay', dialog.id)] }, { ...dialog, interactions: [wire('close')] }]));
 	editor.selectShape(home.id); editor.focus(); const version = model.version; const saved = serializeCanvasDocument(model.value);
-	InteractionEditor.get(editor)!.showPreview();
+	editor.getContribution(InteractionEditor)!.showPreview();
 	const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
 	const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
-	const activate = (id: string): void => { const button = scene.querySelector<SVGElement>(`[data-shape-id="${id}"]`)!; assert.equal(button.getAttribute('role'), 'button'); assert.equal(button.closest('[aria-hidden="true"]'), null); button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); };
+	const activate = (id: string): void => { const button = scene.querySelector<SVGElement>(`[data-shape-id="${id}"]`)!; assert.equal(button.getAttribute('role'), 'button'); assert.equal(button.closest('[aria-hidden="true"]'), null); button.dispatchEvent(keyDown('Enter', { bubbles: true })); };
 	activate(home.id); assert.equal(scene.dataset.screenId, detail.id);
 	activate(detail.id); assert.equal(scene.dataset.screenId, dialog.id);
 	assert.match(editor.getAccessibleContent(), /Current screen: Dialog/u);
-	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	preview.dispatchEvent(keyDown('Escape', { bubbles: true }));
 	assert.equal(scene.dataset.screenId, detail.id); assert.equal(preview.hidden, false);
 	const back = [...preview.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Back')!; back.click(); assert.equal(scene.dataset.screenId, home.id);
-	preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	preview.dispatchEvent(keyDown('Escape', { bubbles: true }));
 	assert.equal(preview.hidden, true); assert.equal(browser.window.document.activeElement, editor.domNode);
 	assert.equal(model.version, version); assert.equal(serializeCanvasDocument(model.value), saved);
 });
@@ -2977,7 +3969,7 @@ test('Interaction hover and press restore temporary navigation while mouse enter
 	for (const trigger of ['hover', 'press', 'enter'] as const) {
 		using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
-		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview();
+		editor.selectShape(home.id); editor.getContribution(InteractionEditor)!.showPreview();
 		const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
 		scene.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent(trigger === 'press' ? 'pointerdown' : 'pointerover', { bubbles: true, button: 0 }));
 		assert.equal(scene.dataset.screenId, detail.id);
@@ -2995,7 +3987,7 @@ test('Interaction preview cancels delayed transitions when hidden and renders an
 	browser.window.cancelAnimationFrame = id => { callbacks.delete(id); };
 	try {
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: { ...defaultInteractionTransition, type: 'dissolve', duration: 1000, easing: 'linear' } }] }] }, detail]));
-		editor.selectShape(home.id); const version = editor.workingCopy.model.version; InteractionEditor.get(editor)!.showPreview();
+		editor.selectShape(home.id); const version = editor.workingCopy.model.version; editor.getContribution(InteractionEditor)!.showPreview();
 		const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
 		preview.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 		assert.equal(callbacks.size, 1); const [id, tick] = [...callbacks][0]; callbacks.delete(id); tick(browser.window.performance.now() + 500);
@@ -3009,10 +4001,10 @@ test('Interaction preview cancels delayed transitions when hidden and renders an
 	try {
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'delay', delay: 800, actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
 		await editor.workingCopy.flushAutoSave();
-		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); assert.equal(timers.size, 1);
+		editor.selectShape(home.id); editor.getContribution(InteractionEditor)!.showPreview(); assert.equal(timers.size, 1);
 		const fire = [...timers.values()][0]; fire(); assert.equal(view.domNode.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!.dataset.screenId, detail.id);
 		editor.setVisible(false); assert.equal(timers.size, 0);
-		InteractionEditor.get(editor)!.showPreview(); assert.equal(timers.size, 1); editor.setVisible(false); assert.equal(timers.size, 0);
+		editor.getContribution(InteractionEditor)!.showPreview(); assert.equal(timers.size, 1); editor.setVisible(false); assert.equal(timers.size, 0);
 	} finally { browser.window.setTimeout = previousSet; browser.window.clearTimeout = previousClear; }
 });
 
@@ -3042,18 +4034,18 @@ test('Interaction key, pointer and link triggers use the preview and repeated pr
 	for (const trigger of ['key', 'drag', 'down', 'up', 'leave'] as const) {
 		using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, key: 'k', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
-		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); InteractionEditor.get(editor)!.showPreview();
+		editor.selectShape(home.id); editor.getContribution(InteractionEditor)!.showPreview(); editor.getContribution(InteractionEditor)!.showPreview();
 		const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!; const hotspot = scene.querySelector(`[data-shape-id="${home.id}"]`)!;
-		if (trigger === 'key') { preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'k', bubbles: true })); }
+		if (trigger === 'key') { preview.dispatchEvent(keyDown('k', { bubbles: true })); }
 		else if (trigger === 'drag') { hotspot.dispatchEvent(new browser.window.MouseEvent('pointerdown', { button: 0, clientX: 1, clientY: 1, bubbles: true })); preview.dispatchEvent(new browser.window.MouseEvent('pointermove', { clientX: 30, clientY: 1, bubbles: true })); }
 		else { hotspot.dispatchEvent(new browser.window.MouseEvent(trigger === 'down' ? 'pointerdown' : trigger === 'up' ? 'pointerup' : 'pointerout', { button: 0, bubbles: true })); }
 		assert.equal(scene.dataset.screenId, detail.id, trigger);
-		preview.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		preview.dispatchEvent(keyDown('Escape', { bubbles: true }));
 		assert.equal(!!view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!.inert, false);
 	}
 	using view = createView(); const { home } = interactionScreens();
 	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url: 'https://example.com/interaction', transition: defaultInteractionTransition }] }] }]));
-	InteractionEditor.get(view.editor)!.showPreview();
+	view.editor.getContribution(InteractionEditor)!.showPreview();
 	const count = openedInteractionLinks.length;
 	view.domNode.querySelector(`.ash-interaction-preview [data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 	assert.deepEqual(openedInteractionLinks.slice(count), ['https://example.com/interaction']);
@@ -3072,8 +4064,8 @@ test('Change to authoring and preview preserve editable component instances', as
 	const instanceId = commands.components.createInstance(main.id)!; const instance = model.value.shapes.find(shape => shape.id === instanceId)!;
 	const page = { ...home, id: generateUuid(), children: [instance] };
 	model.applyEdit([...model.value.shapes.filter(shape => shape.id !== instanceId), page]); editor.selectShape(page.id); const saved = serializeCanvasDocument(model.value);
-	InteractionEditor.get(editor)!.showPreview(); const scene = view.domNode.querySelector('.ash-interaction-preview-scene')!;
-	scene.querySelector(`[data-shape-id="${instanceId}"]`)!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+	editor.getContribution(InteractionEditor)!.showPreview(); const scene = view.domNode.querySelector('.ash-interaction-preview-scene')!;
+	scene.querySelector(`[data-shape-id="${instanceId}"]`)!.dispatchEvent(keyDown('Enter', { bubbles: true }));
 	assert.equal(scene.querySelector(`[data-shape-id="${instanceId}"]`)!.getAttribute('fill'), '#ff0000');
 	assert.equal(serializeCanvasDocument(model.value), saved);
 });
@@ -3119,7 +4111,7 @@ test('Interaction animated chains defer later effects and cancel the entire cont
 	const request = browser.window.requestAnimationFrame, cancel = browser.window.cancelAnimationFrame;
 	browser.window.requestAnimationFrame = callback => { callbacks.set(++next, callback); return next; }; browser.window.cancelAnimationFrame = id => { callbacks.delete(id); };
 	try {
-		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
+		editor.selectShape(home.id); editor.getContribution(InteractionEditor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
 		const click = () => preview.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 		const tick = () => { assert.equal(callbacks.size, 1); const [id, run] = [...callbacks][0]; callbacks.delete(id); run(browser.window.performance.now() + 100000); };
 		const opened = openedInteractionLinks.length; click(); assert.equal(openedInteractionLinks.length, opened); tick(); assert.equal(openedInteractionLinks.length, opened + 1); assert.equal(callbacks.size, 1); tick();
@@ -3161,17 +4153,17 @@ test('Interaction scroll controls save undoable settings and preview handles whe
 	editor.undo(); assert.equal(control('actions.0.transition').value, 'instant');
 	await editor.workingCopy.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), model.value);
 	const saved = serializeCanvasDocument(model.value), version = model.version;
-	InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, scene = preview.querySelector('.ash-interaction-preview-scene')!;
+	editor.getContribution(InteractionEditor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, scene = preview.querySelector('.ash-interaction-preview-scene')!;
 	const frame = () => scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${home.id}"]`)!;
 	const wheel = new browser.window.WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }); frame().dispatchEvent(wheel);
 	assert.equal(wheel.defaultPrevented, true); assert.equal(frame().dataset.scrollY, '120'); assert.equal(scene.querySelector(`[data-shape-id="${fixed.id}"]`)!.getAttribute('y'), '10');
-	frame().focus(); frame().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'End', bubbles: true })); assert.equal(frame().dataset.scrollY, '660'); assert.equal(browser.window.document.activeElement, frame());
-	frame().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })); assert.equal(frame().dataset.scrollY, '0');
+	frame().focus(); frame().dispatchEvent(keyDown('End', { bubbles: true })); assert.equal(frame().dataset.scrollY, '660'); assert.equal(browser.window.document.activeElement, frame());
+	frame().dispatchEvent(keyDown('Home', { bubbles: true })); assert.equal(frame().dataset.scrollY, '0');
 	frame().dispatchEvent(new browser.window.MouseEvent('pointerdown', { button: 0, clientX: 100, clientY: 180, bubbles: true }));
 	scene.dispatchEvent(new browser.window.MouseEvent('pointermove', { clientX: 100, clientY: 80, bubbles: true })); browser.window.document.dispatchEvent(new browser.window.MouseEvent('pointerup', { bubbles: true })); assert.equal(frame().dataset.scrollY, '100');
 	// Consume the synthetic click that follows a drag before activating a hotspot.
 	scene.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
-	scene.querySelector(`[data-shape-id="${fixed.id}"]`)!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); assert.equal(frame().dataset.scrollY, '660');
+	scene.querySelector(`[data-shape-id="${fixed.id}"]`)!.dispatchEvent(keyDown('Enter', { bubbles: true })); assert.equal(frame().dataset.scrollY, '660');
 	assert.match(editor.getAccessibleContent(), /Home: scroll position 0, 660/u);
 	[...preview.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Restart flow')!.click(); assert.equal(frame().dataset.scrollY, '0');
 	assert.equal(model.version, version); assert.equal(serializeCanvasDocument(model.value), saved);
@@ -3186,7 +4178,7 @@ test('Interaction scroll animation recomputes fixed and sticky positions per fra
 	const request = browser.window.requestAnimationFrame, cancel = browser.window.cancelAnimationFrame;
 	browser.window.requestAnimationFrame = callback => { callbacks.set(++next, callback); return next; }; browser.window.cancelAnimationFrame = id => { callbacks.delete(id); };
 	try {
-		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, scene = preview.querySelector('.ash-interaction-preview-scene')!;
+		editor.selectShape(home.id); editor.getContribution(InteractionEditor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, scene = preview.querySelector('.ash-interaction-preview-scene')!;
 		const click = () => scene.querySelector(`[data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 		const tick = (offset: number) => { const [id, callback] = [...callbacks][0]; callbacks.delete(id); callback(browser.window.performance.now() + offset); };
 		const opened = openedInteractionLinks.length; click(); tick(500);
@@ -3208,7 +4200,7 @@ test('Chinese interaction overflow, fixed positioning, Scroll to and keyboard he
 		const root = view.propertiesDomNode.querySelector('.ash-interaction-properties')!; assert.ok(root.querySelector('[aria-label="溢出滚动"]'));
 		editor.selectShape(target.id); const field = root.querySelector<HTMLSelectElement>('[aria-label="滚动定位"]')!; assert.deepEqual([...field.options].map(option => option.textContent), ['随父层滚动', '固定', '粘性']);
 		assert.match(chinese.bundles.ash['sessions.design.interactions.scrollHelp'], /粘性.*直接父层边界/u);
-		InteractionEditor.get(editor)!.showPreview(); assert.match(view.domNode.querySelector('.ash-interaction-preview [data-scroll-y]')!.getAttribute('aria-label')!, /垂直滚动位置/u);
+		editor.getContribution(InteractionEditor)!.showPreview(); assert.match(view.domNode.querySelector('.ash-interaction-preview [data-scroll-y]')!.getAttribute('aria-label')!, /垂直滚动位置/u);
 	} finally { resetNlsResolver(); }
 });
 
@@ -3220,9 +4212,9 @@ test('Scrolling preview keeps pending delay deadlines and respects reduced motio
 	const timers = new Map<number, () => void>(); let next = 0;
 	const timeout = browser.window.setTimeout, clear = browser.window.clearTimeout, media = browser.window.matchMedia;
 	browser.window.setTimeout = ((callback: () => void) => { timers.set(++next, callback); return next; }) as typeof timeout; browser.window.clearTimeout = id => { if (id !== undefined) { timers.delete(id); } };
-	browser.window.matchMedia = query => ({ matches: true, media: query, onchange: null, addListener() { }, removeListener() { }, addEventListener() { }, removeEventListener() { }, dispatchEvent() { return true; } });
+	browser.window.matchMedia = query => mediaQuery(query, true);
 	try {
-		editor.selectShape(home.id); InteractionEditor.get(editor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, frame = () => preview.querySelector<SVGElement>(`[data-shape-id="${home.id}"]`)!;
+		editor.selectShape(home.id); editor.getContribution(InteractionEditor)!.showPreview(); const preview = view.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!, frame = () => preview.querySelector<SVGElement>(`[data-shape-id="${home.id}"]`)!;
 		const pending = [...timers.keys()]; assert.equal(pending.length, 1);
 		frame().dispatchEvent(new browser.window.WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })); assert.deepEqual([...timers.keys()], pending);
 		timers.get(pending[0])!(); assert.equal(frame().dataset.scrollY, '660'); assert.equal(timers.size, 0);
@@ -3248,10 +4240,10 @@ test('Design inline text commits composition, formats selections and groups typi
 	assert.equal((view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).text, '你好 world');
 	const range = browser.window.document.createRange(); const node = editor().querySelector('span')!.firstChild!;
 	range.setStart(node, 0); range.setEnd(node, 2); const selection = browser.window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
-	editor().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true }));
+	editor().dispatchEvent(keyDown('b', { ctrlKey: true, bubbles: true, cancelable: true }));
 	const shape = view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	assert.deepEqual(shape.textRuns, [{ start: 0, end: 2, style: { fontWeight: 700 } }]);
-	editor().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+	editor().dispatchEvent(keyDown('Escape', { bubbles: true, cancelable: true }));
 	assert.equal(editor(), null);
 	assert.equal(view.domNode.querySelector('[data-shape-id]')?.getAttribute('visibility'), null);
 });
@@ -3275,8 +4267,10 @@ test('Design character controls keep canvas selection, report mixed values and p
 	const pasted = view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	assert.equal(pasted.text, 'Safe text'); assert.equal(pasted.textRuns?.[0].style.fontWeight, 700); assert.equal(pasted.textRuns?.at(-1)?.style.fontStyle, 'italic'); assert.equal(editor().querySelector('script, img'), null);
 	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(view.editor.workingCopy.model.value)), view.editor.workingCopy.model.value);
-	const { readCanvasTextHtml } = await import('../../contrib/canvasEditor/browser/text/textClipboard.js');
+	const { readCanvasTextHtml } = await import('../../contrib/canvasEditor/browser/widget/canvasClipboard.js');
 	assert.equal(readCanvasTextHtml(browser.window.document, '<div><div>A</div>\n<div>B</div></div>').text, 'A\nB');
+	const rich = readCanvasTextHtml(browser.window.document, '<span style="color: rgba(32, 100, 255, 0.5); line-height: 1.5em; text-decoration: underline line-through">Ink</span>');
+	assert.deepEqual(rich.runs[0].style, { fill: '#2064ff80', lineHeight: 150, lineHeightUnit: 'percent', textDecoration: 'underline line-through' });
 });
 
 test('Replacing a document cancels an unfinished text composition without writing into the replacement', () => {
@@ -3315,7 +4309,7 @@ test('Design edits text inside scaled rotated groups and keeps the character edi
 	editor.dispatchEvent(new browser.window.InputEvent('beforeinput', { inputType: 'insertText', data: 'Edited', bubbles: true, cancelable: true }));
 	const updated = (model.value.shapes[0] as Extract<CanvasShape, { kind: 'group'; }>).children[0] as typeof label;
 	assert.equal(updated.text, 'Edited'); assert.equal(updated.fontSize, 20); assert.equal(updated.x, 10); assert.equal(updated.y, 5);
-	view.domNode.querySelector('[contenteditable]')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	view.domNode.querySelector('[contenteditable]')!.dispatchEvent(keyDown('Escape', { bubbles: true }));
 	view.editor.selectShape(group.id); pressCanvas(view, 'u');
 	const ungrouped = model.value.shapes[0] as typeof label;
 	assert.equal(ungrouped.fontSize, 40); assert.equal(ungrouped.lineHeight, 50); assert.equal(ungrouped.textRuns?.[0].style.fontSize, 60); assert.equal(ungrouped.textRuns?.[0].style.letterSpacing, 4);
@@ -3337,7 +4331,8 @@ test('Design font picker queries installed families only on request and accepts 
 });
 
 test('Linked text styles stay within the character selection and preserve subsequent caret emphasis', () => {
-	using view = createView(); view.layout({ width: 400, height: 300 }); createText(view);
+	using view = createView();
+	view.layout({ width: 400, height: 300 }); createText(view);
 	const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model);
 	const original = model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	const styleId = commands.resources.createStyle({ ...original, id: generateUuid(), fontSize: 32, fontWeight: 400, paragraphSpacing: 8 }, 'text', 'Body');
@@ -3354,10 +4349,13 @@ test('Linked text styles stay within the character selection and preserve subseq
 	let shape = model.value.shapes[0] as typeof original;
 	assert.deepEqual(shape.textRuns?.map(run => [run.start, run.end, run.styleId]), [[0, 5, styleId]]);
 	assert.equal(shape.textRuns![0].style.fontSize, 32); assert.equal(shape.fontSize, original.fontSize);
-	select(5, 5); assert.match(view.editor.getAccessibleContent(), /Text selection 5–5/u, 'selected caret'); applyStyle();
+	select(5, 5); assert.match(view.editor.getAccessibleContent(), /Text selection 5–5/u, 'selected caret');
+	assert.ok(view.domNode.querySelector('.ash-canvas-text-toolbar [aria-label="Body 32"]'));
+	assert.equal(view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Text selection style"]')!.value, styleId);
+	applyStyle();
 	assert.match(view.editor.getAccessibleContent(), /Text selection 5–5/u, 'style preserves caret');
 	// JSDOM collapses DOM selection after focusin; place the browser caret explicitly.
-	select(5, 5); editor().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true })); input('!');
+	select(5, 5); editor().dispatchEvent(keyDown('b', { ctrlKey: true, bubbles: true, cancelable: true })); input('!');
 	shape = model.value.shapes[0] as typeof original;
 	assert.equal(shape.text, 'Hello! world');
 	const inserted = shape.textRuns!.find(run => run.start === 5)!; assert.equal(inserted.styleId, styleId); assert.equal(inserted.style.fontWeight, 700); assert.ok(inserted.overrides?.includes('fontWeight'));
@@ -3369,7 +4367,7 @@ test('Linked text styles stay within the character selection and preserve subseq
 test('IME emoji replacement preserves Unicode boundaries and the surrounding rich text', () => {
 	using view = createView(); view.layout({ width: 400, height: 300 }); createText(view);
 	const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model); const id = model.value.shapes[0].id;
-	commands.text.replace(id, 0, 4, 'A😀tail'); commands.text.format(id, 3, 7, { fontWeight: 700 }); pressCanvas(view, 'Enter');
+	commands.replaceText(id, 0, 4, 'A😀tail'); commands.formatText(id, 3, 7, { fontWeight: 700 }); pressCanvas(view, 'Enter');
 	const editor = view.domNode.querySelector<HTMLElement>('[contenteditable]')!;
 	editor.dispatchEvent(new browser.window.CompositionEvent('compositionstart', { bubbles: true })); editor.textContent = 'A😃tail'; editor.dispatchEvent(new browser.window.CompositionEvent('compositionend', { bubbles: true, data: '😃' }));
 	const shape = model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
@@ -3418,6 +4416,46 @@ test('Vector compound paths save, open and recover with editable handles and loc
 	} finally { resetNlsResolver(); }
 });
 
+test('Delete and Backspace defer to the active path node or gradient stop, then return to the whole shape', async () => {
+	const { KeybindingsRegistry, KeybindingRuleKind } = await import('../../../platform/keybinding/common/keybindingsRegistry.js');
+	const rules = KeybindingsRegistry.getKeybindings().filter(rule => rule.kind === KeybindingRuleKind.Command && rule.command === 'sessions.design.delete');
+	assert.equal(rules.length, 2);
+	using view = createView();
+	view.layout({ width: 800, height: 600 });
+	const model = view.editor.workingCopy.model;
+	const commands = new DocumentCommands(model);
+	const id = commands.addShape('rectangle', { x: 100, y: 100 });
+	commands.vector.convert(model.value.shapes[0]);
+	view.editor.selectShape(id);
+	const canDeleteShape = () => {
+		view.domNode.focus();
+		return rules.map(rule => view.editor.canRun(rule.when));
+	};
+	assert.deepEqual(canDeleteShape(), [true, true]);
+	pressCanvas(view, 'Enter');
+	assert.deepEqual(canDeleteShape(), [false, false]);
+	pressCanvas(view, 'Delete');
+	const path = model.value.shapes[0];
+	assert.ok(path.kind === 'path');
+	assert.equal(path.nodes.length, 3);
+	pressCanvas(view, 'Escape');
+	assert.deepEqual(canDeleteShape(), [true, true]);
+
+	const fill = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Fill type"]')!;
+	fill.value = 'linear';
+	fill.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	await clickAction({ domNode: view.propertiesDomNode }, 'Add gradient stop');
+	assert.deepEqual(canDeleteShape(), [false, false]);
+	pressCanvas(view, 'Backspace');
+	const paint = model.value.shapes[0].fills![0];
+	assert.ok(paint.type === 'linear');
+	assert.equal(paint.stops.length, 2);
+	pressCanvas(view, 'Escape');
+	assert.deepEqual(canDeleteShape(), [true, true]);
+	pressCanvas(view, 'Delete');
+	assert.equal(model.value.shapes.length, 0);
+});
+
 test('Gradient properties commit stacks and keyboard edits atomically and persist their SVG appearance', async () => {
 	using view = createView(); view.layout({ width: 800, height: 600 });
 	const controller = view.editor.workingCopy, commands = new DocumentCommands(controller.model), id = commands.addShape('rectangle', { x: 100, y: 100 }); view.editor.selectShape(id);
@@ -3431,7 +4469,8 @@ test('Gradient properties commit stacks and keyboard edits atomically and persis
 	await controller.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), controller.model.value);
 	const backup = controller.backup(); controller.model.replace(documentFromShapes([])); controller.restoreBackup(backup); view.editor.selectShape(id);
 	assert.equal(view.domNode.querySelectorAll('linearGradient').length, 2);
-	await clickCanvasMenu(view, 'Export SVG'); assert.match(fileContent, /linearGradient/u); assert.match(fileContent, /mix-blend-mode: multiply/u);
+	await clickCanvasBackgroundMenu(view, 'Export SVG'); assert.match(fileContent, /linearGradient/u); assert.match(fileContent, /mix-blend-mode: multiply/u);
+	view.editor.selectShape(id);
 	select('Layer blend mode', 'normal'); assert.equal(view.domNode.querySelector<SVGElement>('.ash-sessions-design-shapes > [data-shape-id]')!.style.isolation, 'isolate');
 	await clickAction({ domNode: view.propertiesDomNode }, 'Remove fill'); await clickAction({ domNode: view.propertiesDomNode }, 'Remove fill');
 	assert.deepEqual(controller.model.value.shapes[0].fills, []); assert.equal(view.domNode.querySelectorAll('[data-paint-id]').length, 0);
@@ -3443,11 +4482,11 @@ test('Plus darker containers retain clipped child interaction hotspots and keybo
 	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = interactionScreens();
 	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#c0c0c0', interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, blendMode: 'plus-darker', clip: true, children: [button] }, detail]));
-	editor.selectShape(home.id); const version = model.version; InteractionEditor.get(editor)!.showPreview();
+	editor.selectShape(home.id); const version = model.version; editor.getContribution(InteractionEditor)!.showPreview();
 	const scene = view.domNode.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!, hotspot = scene.querySelector<SVGElement>(`[data-shape-id="${button.id}"]`)!;
 	assert.equal(hotspot.getAttribute('role'), 'button'); assert.equal(hotspot.getAttribute('tabindex'), '0'); assert.equal(hotspot.parentElement!.getAttribute('overflow'), 'hidden');
 	assert.equal(hotspot.getAttribute('transform'), 'rotate(15 50 35)'); assert.equal(hotspot.getAttribute('opacity'), null);
-	hotspot.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); assert.equal(scene.dataset.screenId, detail.id); assert.equal(model.version, version);
+	hotspot.dispatchEvent(keyDown('Enter', { bubbles: true })); assert.equal(scene.dataset.screenId, detail.id); assert.equal(model.version, version);
 });
 
 test('Effect properties save complete stacks, reject invalid input and retain one set of interactive layer IDs', async () => {
@@ -3470,10 +4509,10 @@ test('Effect properties save complete stacks, reject invalid input and retain on
 	assert.deepEqual(effects.map(effect => effect.type), ['background-blur', 'layer-blur', 'inner-shadow', 'drop-shadow']);
 	assert.equal(view.domNode.querySelectorAll(`.ash-sessions-design-shapes [data-shape-id="${id}"]`).length, 1);
 	await controller.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent).shapes[0].effects, effects);
-	await clickCanvasMenu(view, 'Export SVG');
+	await clickCanvasBackgroundMenu(view, 'Export SVG');
 	assert.match(fileContent, /feGaussianBlur/u); assert.match(fileContent, /shadow-cutout-/u); assert.match(fileContent, /background-mask-/u);
 	assert.ok(!fileContent.includes('data-shape-id'));
-	const { generateDesignCode } = await import('../../contrib/design/browser/code/designCodeGenerator.js');
+	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
 	assert.match(generateDesignCode(controller.model.value), /layer-blur-/u);
 	controller.model.undo(); assert.equal(canvasEffects(controller.model.value.shapes[0])[0].type, 'drop-shadow');
 	controller.model.redo(); assert.deepEqual(canvasEffects(controller.model.value.shapes[0]), effects);
@@ -3485,12 +4524,12 @@ test('Shadow and blur containers preserve nested interactive keyboard hotspots w
 	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = interactionScreens();
 	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#ffffff80', effects: [{ id: generateUuid(), type: 'background-blur', blur: 24, progressive: { startBlur: 0, start: { x: 0, y: .5 }, end: { x: 1, y: .5 } } }, createCanvasEffect('inner-shadow')], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, clip: true, children: [button], effects: [createCanvasEffect('drop-shadow'), { id: generateUuid(), type: 'layer-blur', blur: 8, progressive: { startBlur: 0, start: { x: .5, y: 0 }, end: { x: .5, y: 1 } } }] }, detail]));
-	editor.selectShape(home.id); const version = model.version; InteractionEditor.get(editor)!.showPreview();
+	editor.selectShape(home.id); const version = model.version; editor.getContribution(InteractionEditor)!.showPreview();
 	const scene = view.domNode.querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!;
 	assert.equal(scene.querySelectorAll(`[data-shape-id="${button.id}"]`).length, 1);
 	const hotspot = scene.querySelector<SVGElement>(`[data-shape-id="${button.id}"]`)!;
 	assert.equal(hotspot.getAttribute('role'), 'button'); assert.equal(hotspot.getAttribute('tabindex'), '0');
-	hotspot.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+	hotspot.dispatchEvent(keyDown('Enter', { bubbles: true }));
 	assert.equal(scene.dataset.screenId, detail.id); assert.equal(model.version, version);
 });
 
@@ -3562,7 +4601,7 @@ test('Progressive blur edits normalized positions with keyboard and cancels a dr
 test('Chinese progressive blur fields, descriptions and keyboard help are localized', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
-	const { describeCanvasEffect } = await import('../../contrib/canvasEditor/browser/canvasEffectLabels.js');
+	const { describeCanvasEffect } = await import('../../contrib/canvasEditor/browser/canvasLabels.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
@@ -3584,17 +4623,18 @@ await import('../../contrib/data/browser/dataDraft.js');
 await import('../../contrib/sheets/browser/sheetDraft.js');
 const { ArtifactDraftService } = await import('../../contrib/artifact/browser/artifactDraftService.js');
 const { ArtifactVersionHistory } = await import('../../contrib/artifact/browser/artifactVersionHistory.js');
-const { workbookVersions } = await import('../../contrib/sheets/browser/workbookVersions.js');
-const { canvasVersions } = await import('../../contrib/canvasEditor/browser/canvasVersions.js');
-const { getArtifactDraftHome } = await import('../../contrib/artifact/browser/artifactStorage.js');
+const { workbookVersions } = await import('../../contrib/sheets/browser/sheetDraft.js');
 
 class AutoSaveFixture extends Disposable {
 	history(resource: URI) {
-		return new ArtifactVersionHistory(this.files, getArtifactDraftHome(this.child.get(IUserDataProfileService).currentProfile.location), resource);
+		return new ArtifactVersionHistory(this.files, artifactFilesRoot(this.child.get(IUserDataProfileService).currentProfile.location), resource);
 	}
 	readonly storage = this._register(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 }));
 	beforeWrite: ((resource: URI) => Promise<void>) | undefined;
 	beforeRead: ((resource: URI) => Promise<void>) | undefined;
+	afterRead: (() => Promise<void>) | undefined;
+	beforeReadDirectory: ((resource: URI) => void) | undefined;
+	readonly fileChanges = this._register(new Emitter<IFileChangeEvent>());
 	readonly files: IFileService;
 	readonly child = this._register(services.createChild());
 	readonly copyResource = URI.file('/design-copy.ash-design');
@@ -3604,9 +4644,16 @@ class AutoSaveFixture extends Disposable {
 		super();
 		const fixture = this;
 		const provider = this._register(new class extends InMemoryFileSystemProvider {
+			override async readDirectory(resource: URI) {
+				fixture.beforeReadDirectory?.(resource);
+				return super.readDirectory(resource);
+			}
+
 			override async readFile(resource: URI) {
 				await fixture.beforeRead?.(resource);
-				return super.readFile(resource);
+				const result = await super.readFile(resource);
+				await fixture.afterRead?.();
+				return result;
 			}
 
 			override async writeFile(resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> {
@@ -3614,7 +4661,9 @@ class AutoSaveFixture extends Disposable {
 				return super.writeFile(resource, bytes, options);
 			}
 		}());
-		this.files = this._register(createTestFileService(provider));
+		this.files = this._register(createTestFileService(Object.assign(provider, {
+			onDidChangeFiles: Event.any(provider.onDidChangeFiles, this.fileChanges.event),
+		})));
 		this.child.registerInstance(IFileService, this.files);
 		this.child.registerInstance(IStorageService, this.storage);
 		this.child.registerInstance(IFileDialogService, {
@@ -3627,27 +4676,458 @@ class AutoSaveFixture extends Disposable {
 			showOpenDialog: async () => [this.copyResource],
 		});
 	}
-	createDocument(): InstanceType<typeof CanvasWorkingCopy> { return this._register(this.child.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design)); }
+	createDocument(): InstanceType<typeof CanvasWorkingCopy> { return this._register(this.child.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design)); }
 	get activeResource(): URI { return URI.parse(this.storage.get('artifacts.design.activeDocument', StorageScope.WORKSPACE)!); }
 	async readActive(): Promise<ReturnType<typeof parseCanvasDocument>> { return parseCanvasDocument((await this.files.readFile(URI.joinPath(this.activeResource, 'manifest.json'))).content); }
 }
+
+test('Direct canvas opens share one model and read only the requested package', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const resource = URI.parse('ash-artifacts:/slides/' + fixtureCanvasIds.slides);
+	const directories: string[] = [];
+	const reads: string[] = [];
+	fixture.beforeReadDirectory = uri => directories.push(uri.path);
+	fixture.beforeRead = async uri => { reads.push(uri.path); };
+	for (const invalid of [resource.with({ query: 'extra' }), resource.with({ fragment: 'extra' }), resource.with({ path: resource.path + '/extra' }), resource.with({ path: '/invalid/' + fixtureCanvasIds.slides })]) {
+		assert.equal(await copies.acquire(invalid), undefined);
+	}
+	assert.deepEqual(reads, []);
+	using references = new DisposableStore();
+	const [copy, same, byId] = (await Promise.all([copies.acquire(resource), copies.acquire(resource), copies.acquire(fixtureCanvasIds.slides)])).map(reference => reference && references.add(reference).object);
+	assert.ok(copy && copy.kind === 'slides');
+	assert.strictEqual(copy, same);
+	assert.strictEqual(copy, byId);
+	assert.deepEqual(directories, []);
+	assert.deepEqual(reads, [copy.savedResource!.path]);
+	assert.deepEqual(copies.managedDocuments, [copy]);
+	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(resource), [copy]);
+	references.clear();
+	assert.ok(copy.isDisposed);
+	assert.deepEqual(copies.managedDocuments, []);
+	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(resource), []);
+});
+
+test('Reopening a PowerPoint asset keeps edits to its saved deck and shares the live working copy', async () => {
+	const { openPresentation } = await import('../../contrib/slides/browser/slidesImport.js');
+	using fixture = new AutoSaveFixture();
+	const id = generateUuid();
+	const [slide] = createSlides();
+	{
+		using view = new ArtifactFixture(fixture.child);
+		const deck = view.copies.createArtifactDocument('slides', createSlides(), 'Edited deck', { id });
+		assert.throws(() => view.copies.createArtifactDocument('slides', [], 'Duplicate', { id }), /duplicate/);
+		deck.model.applyEdit([slide]);
+		assert.ok(await deck.flushAutoSave());
+	}
+	using view = new ArtifactFixture(fixture.child);
+	const file = { kind: 'file' as const, id, fileName: 'Original.pptx', title: 'Renamed.pptx', blob: new Blob(), addedAt: 0, pinned: false };
+	const open = () => openPresentation(view.child, file, new AbortController().signal);
+	await open();
+	const saved = view.editors.activeEditor.get()!.workingCopy;
+	assert.equal(saved.name, 'Edited deck');
+	assert.deepEqual(saved.model.value.shapes, [slide]);
+	await open();
+	assert.equal(view.editors.activeEditor.get()!.workingCopy, saved);
+	assert.deepEqual(view.copies.managedDocuments, [saved]);
+});
+
+test('Canvas lookup rejects an ambiguous legacy ID and checks the package identity and mode before publishing', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	const profile = fixture.child.get(IUserDataProfileService).currentProfile.location;
+	await prepareArtifactFixtures(fixture.files, profile);
+	const home = artifactFilesRoot(profile);
+	const id = fixtureCanvasIds.design;
+	const wrongId = generateUuid();
+	const source = URI.joinPath(home, 'design', id + '.ash-design');
+	await fixture.files.copy(source, URI.joinPath(home, 'motion', id + '.ash-design'));
+	await fixture.files.copy(source, URI.joinPath(home, 'slides', id + '.ash-design'));
+	await fixture.files.copy(source, URI.joinPath(home, 'design', wrongId + '.ash-design'));
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	for (const target of [id, managedArtifactResource('slides', id), managedArtifactResource('design', wrongId)]) {
+		assert.equal(await copies.resolveArtifact(target), undefined);
+		assert.equal(await copies.acquire(target), undefined);
+	}
+	assert.equal(copies.artifacts.get().size, 0);
+	assert.deepEqual(copies.managedDocuments, []);
+	using valid = await copies.acquire(managedArtifactResource('design', id));
+	assert.equal(valid?.object.model.value.documentId, id);
+});
+
+test('The Library creates no empty workspaces and observes a later standalone edit', async () => {
+	using fixture = new AutoSaveFixture();
+	using view = new ArtifactFixture(fixture.child);
+	await view.copies.listArtifacts();
+	assert.deepEqual(view.copies.managedDocuments, []);
+	const design = view.copies.getDocument(CanvasWorkspaceId.Design);
+	new DocumentCommands(design.model).addFrame({ x: 0, y: 0 });
+	assert.ok(await design.flushAutoSave());
+	assert.equal(view.page.domNode.querySelectorAll('.ash-artifacts-card.design').length, 1);
+	assert.deepEqual(view.copies.managedDocuments, [design]);
+
+	fixture.storage.store('artifacts.design.activeDocument', dirname(design.savedResource!).toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	view.dispose();
+	using restored = registerCanvasWorkingCopies(fixture.child);
+	const current = restored.observeDocument(CanvasWorkspaceId.Design);
+	const copy = current.get();
+	assert.ok(copy);
+	await copy.ready;
+	assert.equal(copy.model.value.shapes.length, 1);
+	assert.deepEqual(restored.managedDocuments, [copy]);
+});
+
+test('Browsing forty packages reads manifests without opening models or their media', async () => {
+	using fixture = new AutoSaveFixture();
+	const profile = fixture.child.get(IUserDataProfileService).currentProfile.location;
+	const { fixtureCanvasIds, prepareArtifactFixtures } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, profile);
+	const home = artifactFilesRoot(profile).joinPathSegment('design');
+	const bytes = new Uint8Array([4, 2, 6]);
+	const sha256 = createHash('sha256').update(bytes).digest('hex');
+	const version = { id: generateUuid(), sha256, path: 'assets/' + sha256, mediaType: 'image/png' as const, width: 1, height: 1 };
+	const original = parseCanvasDocument((await fixture.files.readFile(URI.joinPath(home, fixtureCanvasIds.design + '.ash-design', 'manifest.json'))).content);
+	for (let index = 0; index < 36; index++) {
+		const documentId = generateUuid();
+		const folder = home.joinPathSegment(documentId + '.ash-design');
+		await fixture.files.createDirectory(folder);
+		const assets = index ? [] : [{ id: generateUuid(), name: 'Cover', versions: [version] }];
+		if (!index) {
+			await fixture.files.createDirectory(folder.joinPathSegment('assets'));
+			await fixture.files.writeFileBytes(URI.joinPath(folder, version.path), bytes);
+		}
+		await fixture.files.writeFile({
+			resource: folder.joinPathSegment('manifest.json'),
+			content: serializeCanvasDocument({ ...original, documentId, title: 'Copy ' + index, assets }),
+		});
+	}
+
+	const reads: string[] = [];
+	const directories: string[] = [];
+	fixture.beforeRead = async resource => { reads.push(resource.path); };
+	fixture.beforeReadDirectory = directory => directories.push(directory.path);
+	{
+		using cold = fixture.child.createInstance(CanvasWorkingCopyService);
+		using slides = await cold.acquire(managedArtifactResource('slides', fixtureCanvasIds.slides));
+		assert.ok(slides);
+		await fixture.files.writeFile({ resource: URI.file('/unrelated.txt'), content: 'unchanged' });
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.deepEqual(directories, []);
+		assert.deepEqual(reads, [slides.object.savedResource!.path]);
+		assert.deepEqual(cold.managedDocuments, [slides.object]);
+	}
+	reads.length = 0;
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const workingCopies = fixture.child.get(IWorkingCopyService);
+	const registered: string[] = [];
+	using listener = workingCopies.onDidRegister(copy => registered.push(copy.resource.path));
+	const entries = await copies.listArtifacts();
+	assert.equal(entries.length, 40);
+	assert.equal(directories.length, 4);
+	assert.equal(reads.length, 40);
+	assert.ok(reads.every(path => path.endsWith('/manifest.json')));
+	assert.deepEqual(registered, []);
+	assert.deepEqual(copies.managedDocuments, []);
+	const cover = entries.find(entry => entry.name === 'Copy 0')!;
+	reads.length = 0;
+	const { restoreArtifactEntry } = await import('../../common/artifactEditors.js');
+	const restored = await restoreArtifactEntry(fixture.child, { resource: cover.resource, editorId: CanvasEditor.ID });
+	assert.equal(restored?.editorInput?.label, cover.name);
+	assert.equal(reads.length, 0);
+	assert.equal(registered.length, 0);
+	using ref = await copies.acquire(cover.resource);
+	assert.deepEqual(ref?.object.readMedia(version), bytes);
+	assert.equal(reads.length, 2);
+	assert.ok(reads.every(path => path.includes(cover.id)));
+	assert.deepEqual(registered, [cover.resource.path]);
+});
+
+test('A pinned canvas restores its own label without listing other artifacts or retaining a model', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	using accessibility = new AccessibilityService({ root: browser.window.document.body, configurationService: configuration, contextKeyService: contextKeys });
+	fixture.child.registerInstance(IAccessibilityService, accessibility);
+	const reads: string[] = [];
+	const directories: string[] = [];
+	fixture.beforeReadDirectory = uri => directories.push(uri.path);
+	fixture.beforeRead = async uri => { reads.push(uri.path); };
+	const id = fixtureCanvasIds.slides;
+	fixture.storage.store('sessions.artifacts.pinned', JSON.stringify(['canvas:' + id]), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	const ready = new DeferredPromise<void>();
+	using observed = copies.artifacts.onDidChange(() => { if (copies.artifacts.get().has(id)) void ready.complete(); });
+	using pins = fixture.child.createInstance(ArtifactPinService);
+	await ready.p;
+	assert.deepEqual(directories, []);
+	assert.equal(reads.length, 1);
+	assert.ok(reads[0].endsWith('/slides/' + id + '.ash-design/manifest.json'));
+	assert.deepEqual(copies.managedDocuments, []);
+	assert.ok(CommandsRegistry.hasCommand('sessions.artifacts.pinned.canvas.' + id));
+	pins.setPinned({ type: 'canvas', id }, false);
+	assert.ok(!CommandsRegistry.hasCommand('sessions.artifacts.pinned.canvas.' + id));
+});
+
+test('A canvas card holds the model during Share and releases it on failure or preview cancellation', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const { createArtifactCatalogSources } = await import('../../contrib/artifact/browser/artifactCatalog.js');
+	const id = fixtureCanvasIds.slides;
+	const [source] = createArtifactCatalogSources(fixture.child, [{ type: 'canvas', id }]);
+	const entry = await copies.resolveArtifact(id);
+	const [card] = source.cards.get();
+	assert.equal(card.editorResource?.toString(), entry?.resource.toString());
+	assert.deepEqual(copies.managedDocuments, []);
+	assert.ok(card.shareSource && 'withSource' in card.shareSource);
+	await assert.rejects(card.shareSource.withSource(async share => {
+		assert.equal(share.resource.toString(), card.shareSource?.resource.toString());
+		assert.equal(share.title, card.title);
+		assert.equal(share.isCurrent?.(), true);
+		using second = await copies.acquire(id);
+		assert.deepEqual(copies.managedDocuments, [second?.object]);
+		throw new Error('No export');
+	}), /No export/u);
+	assert.deepEqual(copies.managedDocuments, []);
+	const abort = new AbortController();
+	fixture.beforeRead = async () => abort.abort();
+	await assert.rejects(async () => card.createPreview!(browser.window.document, abort.signal), { name: 'CancellationError' });
+	assert.deepEqual(copies.managedDocuments, []);
+	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(entry!.resource), []);
+});
+
+test('A cancelled canvas read cannot hold up another editor or publish the unfinished model', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const resource = managedArtifactResource('slides', fixtureCanvasIds.slides);
+	const blocked = new DeferredPromise<void>();
+	const release = new DeferredPromise<void>();
+	const abort = new AbortController();
+	fixture.beforeRead = async () => {
+		fixture.beforeRead = undefined;
+		await blocked.complete();
+		await release.p;
+	};
+	const pending = copies.acquire(resource, abort.signal);
+	await blocked.p;
+	try {
+		const editor = copies.acquire(resource);
+		abort.abort();
+		await assert.rejects(pending, { name: 'CancellationError' });
+		using reference = await editor;
+		assert.ok(reference);
+		assert.deepEqual(fixture.child.get(IWorkingCopyService).get(resource), [reference.object]);
+	} finally { await release.complete(); }
+	assert.deepEqual(copies.managedDocuments, []);
+});
+
+test('A failed canvas mount releases the toolbar and document before the pane is reused', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	const { ArtifactEditorToolbar } = await import('../../contrib/artifact/browser/artifactEditorToolbar.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	using view = new ArtifactFixture(fixture.child);
+	using pane = view.createCanvasPane();
+	const input = { resource: managedArtifactResource('design', fixtureCanvasIds.design), editorId: CanvasEditor.ID };
+	const signal = new AbortController().signal;
+	const setTitleActions = ArtifactEditorToolbar.prototype.setTitleActions;
+	let header: HTMLElement | undefined;
+	ArtifactEditorToolbar.prototype.setTitleActions = function () {
+		header = this.domNode;
+		throw new Error('Toolbar mount failed');
+	};
+	try {
+		await assert.rejects(pane.setInput(input, signal), /Toolbar mount failed/u);
+	} finally {
+		ArtifactEditorToolbar.prototype.setTitleActions = setTitleActions;
+	}
+	assert.ok(header);
+	assert.equal(header.childElementCount, 0);
+	assert.equal(CanvasWorkspaceHost.getFocused(header), undefined);
+	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(input.resource), []);
+	await pane.setInput(input, signal);
+	assert.strictEqual(pane.getTitleControl(), header);
+});
+
+test('Canvas pane references survive hiding, share edits and release clean inputs on reuse', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	using view = new ArtifactFixture(fixture.child);
+	const slides = { resource: managedArtifactResource('slides', fixtureCanvasIds.slides), editorId: CanvasEditor.ID };
+	const design = { resource: managedArtifactResource('design', fixtureCanvasIds.design), editorId: CanvasEditor.ID };
+	const signal = new AbortController().signal;
+	using first = view.createCanvasPane();
+	using second = view.createCanvasPane();
+	await Promise.all([first.setInput(slides, signal), second.setInput(slides, signal)]);
+	first.setVisible(true);
+	const initial = view.editors.activeEditor.get()!;
+	second.setVisible(true);
+	assert.notEqual(initial, view.editors.activeEditor.get());
+	const deck = initial.workingCopy;
+	assert.strictEqual(deck, view.editors.activeEditor.get()?.workingCopy);
+	first.setVisible(false);
+	second.clearInput();
+	assert.equal(deck.isDisposed, false);
+	first.setVisible(true);
+	assert.strictEqual(view.editors.activeEditor.get(), initial);
+	const header = first.getTitleControl();
+	await first.setInput(design, signal);
+	assert.strictEqual(first.getTitleControl(), header);
+	assert.equal(deck.isDisposed, true);
+	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(slides.resource), []);
+	first.setVisible(true);
+	const edited = view.editors.activeEditor.get()!.workingCopy;
+	const shapes = edited.model.value.shapes;
+	new DocumentCommands(edited.model).addFrame({ x: 0, y: 0 });
+	first.clearInput();
+	assert.equal(edited.isDisposed, false);
+	assert.ok(await edited.flushAutoSave());
+	await second.setInput(design, signal);
+	second.setVisible(true);
+	assert.strictEqual(view.editors.activeEditor.get()?.workingCopy, edited);
+	edited.model.undo();
+	assert.deepEqual(edited.model.value.shapes, shapes);
+	assert.ok(await edited.flushAutoSave());
+});
+
+test('Canvas discovery tolerates a failed directory, retries it and never republishes a deleted entry', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	fixture.beforeReadDirectory = uri => {
+		if (uri.path.endsWith('/design')) throw new Error('Design offline');
+	};
+	const blocked = new DeferredPromise<void>();
+	const release = new DeferredPromise<void>();
+	fixture.beforeRead = async uri => {
+		if (uri.path.includes(fixtureCanvasIds.whiteboard)) { await blocked.complete(); await release.p; }
+	};
+	const listing = copies.listArtifacts();
+	await blocked.p;
+	try {
+		assert.equal(copies.isRestoring.get(), true);
+		using current = await copies.acquire(managedArtifactResource('motion', fixtureCanvasIds.motion));
+		assert.ok(current);
+		await copies.deleteArtifactDocument(current.object);
+		assert.equal(current.object.isDisposed, true);
+		assert.equal(await copies.acquire(current.object.resource), undefined);
+	} finally {
+		await release.complete();
+	}
+	assert.deepEqual((await listing).map(item => item.kind).sort(), ['slides', 'whiteboard']);
+	assert.equal(copies.isRestoring.get(), false);
+	fixture.beforeReadDirectory = undefined;
+	assert.deepEqual((await copies.listArtifacts()).map(item => item.kind).sort(), ['design', 'slides', 'whiteboard']);
+	assert.deepEqual(copies.managedDocuments, []);
+});
+
+test('An unavailable Design directory does not prevent opening a Motion document', async () => {
+	using fixture = new AutoSaveFixture();
+	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
+	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
+	fixture.beforeReadDirectory = uri => {
+		if (uri.path.endsWith('/design')) throw new Error('Design directory unavailable');
+	};
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	using reference = await copies.acquire(fixtureCanvasIds.motion);
+	const copy = reference?.object;
+	assert.equal(copy?.kind, 'motion');
+	assert.equal(copy?.mode, CanvasWorkspaceId.Design);
+});
+
+test('External writes recheck only the affected canvas manifest', async () => {
+	using fixture = new AutoSaveFixture();
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const first = copies.createArtifactDocument('slides', createSlides());
+	const second = copies.createArtifactDocument('slides', createSlides());
+	assert.ok(await first.flushAutoSave());
+	assert.ok(await second.flushAutoSave());
+	const reads: string[] = [];
+	fixture.beforeRead = async uri => { reads.push(uri.path); };
+	await fixture.files.writeFile({ resource: URI.file('/unrelated.txt'), content: 'unrelated' });
+	const changed = new DeferredPromise<void>();
+	using listener = Event.once(first.onDidChangeExternalChange)(() => changed.complete());
+	await fixture.files.writeFile({ resource: first.savedResource!, content: serializeCanvasDocument({ ...first.model.value, title: 'External title' }) });
+	await changed.p;
+	assert.deepEqual(reads, [first.savedResource!.path]);
+	assert.equal(first.hasExternalChange, true);
+	assert.equal(second.hasExternalChange, false);
+});
+
+test('External canvas checks coalesce package moves and include all saved copies for unscoped events', async () => {
+	using fixture = new AutoSaveFixture();
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const first = copies.createArtifactDocument('slides', createSlides());
+	const second = copies.createArtifactDocument('slides', createSlides());
+	assert.ok(await first.flushAutoSave());
+	assert.ok(await second.flushAutoSave());
+	const packageRoot = dirname(first.savedResource!);
+	const reads: string[] = [];
+	fixture.beforeRead = async uri => { reads.push(uri.path); };
+	const changed = new DeferredPromise<void>();
+	using listener = Event.once(first.onDidChangeExternalChange)(() => changed.complete());
+	await fixture.files.rename(packageRoot, URI.joinPath(dirname(packageRoot), 'moved'), 'error');
+	fixture.fileChanges.fire({ resources: [packageRoot] });
+	fixture.fileChanges.fire({ resources: [first.savedResource!] });
+	await changed.p;
+	assert.deepEqual(reads, [first.savedResource!.path]);
+	assert.equal(first.hasExternalChange, true);
+	assert.equal(second.hasExternalChange, false);
+
+	reads.length = 0;
+	fixture.fileChanges.fire({ resources: undefined });
+	fixture.fileChanges.fire({ resources: undefined });
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.deepEqual(reads.sort(), [first.savedResource!.path, second.savedResource!.path].sort());
+});
+
+test('External canvas checks disregard stale reads after a later conflict', async () => {
+	using fixture = new AutoSaveFixture();
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const copy = copies.createArtifactDocument('slides', createSlides());
+	assert.ok(await copy.flushAutoSave());
+	const started = new DeferredPromise<void>();
+	const resume = new DeferredPromise<void>();
+	fixture.afterRead = async () => {
+		fixture.afterRead = undefined;
+		await started.complete();
+		await resume.p;
+	};
+	fixture.fileChanges.fire({ resources: [copy.savedResource!] });
+	await started.p;
+	const changed = new DeferredPromise<void>();
+	using listener = Event.once(copy.onDidChangeExternalChange)(() => changed.complete());
+	await fixture.files.writeFile({ resource: copy.savedResource!, content: serializeCanvasDocument({ ...copy.model.value, title: 'Changed' }) });
+	await changed.p;
+	await resume.complete();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(copy.hasExternalChange, true);
+});
 
 test('Canvas working copies resolve by resource and survive a page hide without a mounted editor', async () => {
 	using fixture = new AutoSaveFixture();
 	using copies = registerCanvasWorkingCopies(fixture.child);
 	const design = copies.createArtifactDocument('design', []);
 	const motion = copies.createArtifactDocument('motion', []);
-	const standalone = copies.getDocument(ArtifactWorkspaceId.Design);
+	const standalone = copies.getDocument(CanvasWorkspaceId.Design);
 	assert.equal(motion.mode, design.mode);
 	assert.equal(motion.kind, 'motion');
 	assert.notEqual(motion, design);
 	assert.notEqual(standalone, design);
 	for (const copy of [standalone, design, motion]) {
-		assert.equal(await copies.resolve(copy.resource), copy);
+		using reference = await copies.acquire(copy.resource);
+		assert.equal(reference?.object, copy);
 		assert.deepEqual(fixture.child.get(IWorkingCopyService).get(copy.resource), [copy]);
 	}
-	assert.equal(await copies.resolve(design.resource.with({ path: '/motion/' + design.model.value.documentId })), undefined);
-	assert.equal(await copies.resolve(design.resource.with({ scheme: 'file' })), undefined);
+	assert.equal(await copies.acquire(design.resource.with({ path: '/motion/' + design.model.value.documentId })), undefined);
+	assert.equal(await copies.acquire(design.resource.with({ scheme: 'file' })), undefined);
 	new DocumentCommands(design.model).addFrame({ x: 0, y: 0 });
 	const reload = new browser.window.Event('beforeunload', { cancelable: true });
 	browser.window.dispatchEvent(reload);
@@ -3663,7 +5143,8 @@ test('Canvas working copies resolve by resource and survive a page hide without 
 	const afterSave = new browser.window.Event('beforeunload', { cancelable: true });
 	browser.window.dispatchEvent(afterSave);
 	assert.equal(afterSave.defaultPrevented, false);
-	assert.equal(await copies.resolve(design.resource), design);
+	using reopened = await copies.acquire(design.resource);
+	assert.equal(reopened?.object, design);
 	copies.dispose();
 	assert.equal(design.isDisposed, true);
 	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(design.resource), []);
@@ -3673,7 +5154,7 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures, fixtureDraftIds } = await import('./fixtures/artifactExamples.contribution.js');
 	const profile = fixture.child.get(IUserDataProfileService).currentProfile.location;
-	const home = getArtifactDraftHome(profile);
+	const home = artifactFilesRoot(profile);
 	const docsFolder = home.joinPathSegment('docs').joinPathSegment(fixtureDraftIds.docs);
 	await fixture.files.createDirectory(docsFolder);
 	const existing = docsFolder.joinPathSegment('studio-launch.docx');
@@ -3684,11 +5165,12 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	assert.equal(docs.toString(), existing.toString());
 	assert.deepEqual((await fixture.files.readFileBytes(docs)).bytes, content);
 	using view = new ArtifactFixture(fixture.child);
-	await view.copies.loadArtifactDocuments();
-	assert.deepEqual([...view.copies.artifactDocuments.get().values()].map(document => document.artifactKind).sort(), ['design', 'motion', 'slides', 'whiteboard']);
+	const entries = await view.copies.listArtifacts();
+	assert.deepEqual(entries.map(entry => entry.kind).sort(), ['design', 'motion', 'slides', 'whiteboard']);
 	assert.equal(view.page.domNode.querySelectorAll('.ash-artifacts-work-grid').length, 1);
-	const deck = [...view.copies.artifactDocuments.get().values()].find(document => document.artifactKind === 'slides')!;
-	await view.runCommand('sessions.artifacts.openCanvasArtifact', deck.model.value.documentId);
+	const slides = entries.find(entry => entry.kind === 'slides')!;
+	await view.runCommand('sessions.artifacts.openCanvasArtifact', slides.id);
+	const deck = view.editors.activeEditor.get()!.workingCopy;
 	view.click('Add slide');
 	await deck.flushAutoSave();
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
@@ -3700,9 +5182,9 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	await draftService.delete(data);
 	await prepareArtifactFixtures(fixture.files, profile);
 	using restored = new ArtifactFixture(fixture.child);
-	await restored.copies.loadArtifactDocuments();
-	assert.equal(restored.copies.artifactDocuments.get().size, 4);
-	assert.equal(restored.copies.artifactDocuments.get().get(deck.model.value.documentId)!.model.value.shapes.length, 3);
+	assert.equal((await restored.copies.listArtifacts()).length, 4);
+	using restoredDeck = await restored.copies.acquire(slides.resource);
+	assert.equal(restoredDeck?.object.model.value.shapes.length, 3);
 	using restoredDrafts = fixture.child.createInstance(ArtifactDraftService);
 	await Promise.all([restoredDrafts.forKind('sheet').ready, restoredDrafts.forKind('data').ready]);
 	assert.equal(restoredDrafts.forKind('data').drafts.get().size, 0);
@@ -3729,7 +5211,6 @@ test('A blank Design artifact saves only the chosen frame and reopens without th
 	view.dispose();
 
 	using reopened = new ArtifactFixture(fixture.child);
-	await reopened.copies.loadArtifactDocuments();
 	await reopened.runCommand('sessions.artifacts.openCanvasArtifact', id);
 	assert.deepEqual(reopened.editors.activeEditor.get()!.workingCopy.model.value.shapes, [frame]);
 	assert.equal(reopened.page.domNode.querySelector<HTMLElement>('.ash-design-start')!.hidden, true);
@@ -3751,6 +5232,7 @@ test('Slides imports target the active placeholder and stop following it after a
 		return undefined;
 	};
 	pressCanvas(editor, 'i');
+	assert.equal(targets.length, 1, 'Keyboard shortcut must target the current page');
 	await clickCanvasMenu(editor, 'Import image');
 	assert.equal(targets.length, 2);
 	for (const target of targets) {
@@ -3777,7 +5259,7 @@ test('Slides keep locked and unlocked shapes intact under Design shortcuts', asy
 	assert.equal(editor.currentTool, CanvasTool.Select);
 	for (const target of [locked, shape]) {
 		editor.selectShape(target.id);
-		pressCanvas(editor, 'e', { metaKey: true });
+		pressCanvas(editor, 'e', { ctrlKey: true });
 		pressCanvas(editor, 'f', { altKey: true, shiftKey: true });
 		pressCanvas(editor, 'a', { shiftKey: true });
 		pressCanvas(editor, 'k', { ctrlKey: true, altKey: true });
@@ -3805,7 +5287,7 @@ test('Opening a slide link follows the same page after reordering the deck', asy
 });
 
 test('Slides tool edits retain the editable direction and later exit until motion is explicitly cleared', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [row] = animationRows(slideSteps(createSlides()));
 	const { shape } = row;
@@ -3820,7 +5302,7 @@ test('Slides tool edits retain the editable direction and later exit until motio
 });
 
 test('Slides appends an exit only on request and keeps identical layers independent', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, presetMotion, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [{ shape }] = animationRows(slideSteps(createSlides()));
 	const primary = { ...presetMotion(shape, 'left', false), duration: 925 };
@@ -3849,7 +5331,7 @@ test('Slides appends an exit only on request and keeps identical layers independ
 });
 
 test('Slides can edit the original exit while Type temporarily hides it', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, scheduleSlide, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [{ shape }] = animationRows(slideSteps(createSlides()));
 	const motion = changeDirection(shape, true, 3);
@@ -3876,7 +5358,7 @@ test('Slides can edit the original exit while Type temporarily hides it', async 
 });
 
 test('Removing a separate Slides exit preserves the primary motion and every other layer', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/browser/tools/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, scheduleSlide, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [{ shape }] = animationRows(slideSteps(createSlides()));
 	const other = { ...shape, id: generateUuid() };
@@ -3955,9 +5437,10 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	const expected = deck.model.value;
 	view.dispose();
 	using restarted = new ArtifactFixture(fixture.child);
-	await restarted.copies.loadArtifactDocuments();
+	await restarted.copies.listArtifacts();
 	assert.equal(restarted.page.domNode.querySelectorAll('.ash-artifacts-card.slides[data-artifact-workspace]').length, 2);
-	const restored = restarted.copies.artifactDocuments.get().get(id)!;
+	using reference = await restarted.copies.acquire(id);
+	const restored = reference!.object;
 	await restarted.runCommand('sessions.artifacts.openCanvasArtifact', id);
 	assert.equal(restarted.editors.activeEditor.get()?.workingCopy, restored);
 	assert.deepEqual(restored.model.value, expected);
@@ -3983,13 +5466,13 @@ test('Slides opens packages and rejects standalone JSON', async () => {
 		...services.get(IDialogService),
 		error: async (_message, detail) => { errorDetail = detail; },
 	});
-	using source = child.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Slides);
+	using source = child.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Slides);
 	assert.equal(source.copyTitle.value, 'Export editable copy');
 	new DocumentCommands(source.model).addFrame({ x: 0, y: 0 });
 	await fixture.files.createDirectory(URI.file('/'));
 	await fixture.files.writeFile({ resource: loose, content: serializeCanvasDocument(source.model.value) });
 	assert.equal(await source.saveDocument(fixture.copyResource), true);
-	using opened = child.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Slides);
+	using opened = child.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Slides);
 	await opened.ready;
 	const before = opened.model.value;
 	await opened.openDocument();
@@ -4098,7 +5581,7 @@ test('Design drains edits made during saving without interrupting editing or ask
 test('Design retains failed edits, refuses to close on failure and retries without a save dialog', async () => {
 	using fixture = new AutoSaveFixture();
 	const document = fixture.createDocument();
-	using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, document, createCanvasEditorContributionFactory(fixture.child));
+	using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, document);
 	new DocumentCommands(document.model).addShape('rectangle', { x: 0, y: 0 });
 	fixture.beforeWrite = async () => { throw new Error('Disk full'); };
 	assert.equal(await document.flushAutoSave(), false);
@@ -4167,8 +5650,12 @@ test('Design failed restoration keeps the original pointer and blocks replacemen
 	assert.equal(await restored.confirmDiscard(), true);
 	assert.equal(fixture.activeResource.toString(), resource.toString());
 	assert.equal((await fixture.files.readFile(manifest)).content, '{broken');
+	using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, restored);
+	editor.initialize();
+	pressCanvas(editor, 'ContextMenu');
+	assert.deepEqual(contextMenu!.getActions().map(action => action.label), ['Retry saving']);
 	await fixture.files.writeFile({ resource: manifest, content: original.content });
-	assert.equal(await restored.flushAutoSave(), true);
+	await clickCanvasMenu(editor, 'Retry saving');
 	assert.equal(restored.needsSaveRetry, false);
 	assert.deepEqual(restored.model.value, parseCanvasDocument(original.content));
 });
@@ -4205,7 +5692,10 @@ test('Design autosave status and Slides artifact export use Chinese localization
 		using creator = new ArtifactFixture(fixture.child);
 		await creator.runCommand('sessions.artifacts.openCanvasArtifact', creator.copies.createArtifactDocument('slides', createSlides()).model.value.documentId);
 		assert.match(creator.page.getAccessibleContent(), /工作室发布/u);
-		pressCanvas(creator.editors.activeEditor.get()!, 'F10', { shiftKey: true });
+		const canvas = creator.editors.activeEditor.get()!;
+		canvas.selectShapes([]);
+		assert.equal(canvas.isCanvasEditing, true);
+		pressCanvas(canvas, 'F10', { shiftKey: true });
 		assert.ok(contextMenu?.getActions().some(action => action.label === '导出可编辑副本'));
 		services.get(IContextMenuService).hideContextMenu();
 	} finally { resetNlsResolver(); }
@@ -4217,7 +5707,7 @@ test('Design close drains edits from final lifecycle joins without confirming sa
 	using lifecycle = new class extends AbstractLifecycleService { }(StartupKind.NewWindow, new NullLoggerService(), fixture.storage);
 	fixture.child.registerInstance(ILifecycleService, lifecycle);
 	using copies = fixture.child.createInstance(CanvasWorkingCopyService);
-	const document = copies.getDocument(ArtifactWorkspaceId.Design);
+	const document = copies.getDocument(CanvasWorkspaceId.Design);
 	const commands = new DocumentCommands(document.model);
 	commands.addShape('rectangle', { x: 0, y: 0 });
 	// A later shutdown participant can still commit an edit after the initial flush.
@@ -4258,7 +5748,7 @@ test('Design save a copy rejects the active package as its destination', async (
 test('Page and fill color widgets preserve alpha, validate edits and restore their shared document history', async () => {
 	using fixture = new AutoSaveFixture();
 	const document = fixture.createDocument();
-	using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, document, createCanvasEditorContributionFactory(fixture.child));
+	using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, document);
 	editor.initialize();
 	using editors = fixture.child.createInstance(CanvasEditorService);
 	fixture.child.registerInstance(ICanvasEditorService, editors);
@@ -4303,7 +5793,7 @@ test('Page and fill color widgets preserve alpha, validate edits and restore the
 
 test('Stroke and both shadow types share color controls, keep alpha and close pickers on selection changes', () => {
 	using view = createView();
-	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
+	const editor = getCanvasEditor(view.domNode)!;
 	const model = editor.workingCopy.model;
 	const commands = new DocumentCommands(model);
 	const pathId = commands.addShape('path', { x: 0, y: 0 }); editor.selectShape(pathId);
@@ -4369,7 +5859,7 @@ test('Untitled artifacts stay in memory until edited and closing only discards p
 		assert.ok(await copy.flushAutoSave());
 		assert.equal(copy.savedRevision, undefined);
 		discardUntitledArtifact(storage, copy.resource);
-		assert.equal(canvases.artifactDocuments.get().size, 0);
+		assert.equal(canvases.artifacts.get().size, 0);
 	}
 	for (const kind of ['sheet', 'data'] as const) {
 		const blank = await store.create(kind);
@@ -4513,7 +6003,7 @@ test('Continuous typing in Sheets cannot starve persistence or leave a second sc
 test('Large Sheets migrate once, persist only changed cells across reopen and remove their snapshots', async () => {
 	using fixture = new AutoSaveFixture();
 	const { files } = fixture;
-	const directory = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
+	const directory = artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
 	await files.createDirectory(directory);
 	const id = generateUuid();
 	const resource = directory.joinPathSegment(id + '.json');
@@ -4560,7 +6050,7 @@ test('Failed checkpoint publication leaves a readable head and retry includes ed
 	const sheet = await store.create('sheet', Array.from({ length: 8200 }, () => ['seed']));
 	const resource = store.resource(sheet);
 	const head = await fixture.files.readFile(resource);
-	const directory = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
+	const directory = artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
 	sheet.insertLine('row', 1);
 	fixture.beforeWrite = async uri => { if (uri.path === resource.path) throw new Error('Disk full'); };
 	await assert.rejects(store.save(sheet), /Disk full/u);
@@ -4602,7 +6092,7 @@ test('Competing sheet writers cannot replace or delete a newer journal or leave 
 	stale.insertLine('row', 1);
 	await assert.rejects(other.save(stale), FileRevisionConflictError);
 	await assert.rejects(other.delete(stale), FileRevisionConflictError);
-	const directory = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
+	const directory = artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('sheets');
 	assert.equal((await fixture.files.readDirectory(directory)).length, 2);
 	using reopened = fixture.child.createInstance(ArtifactDraftService);
 	await reopened.forKind('sheet').ready;
@@ -4635,7 +6125,6 @@ test('Sheets and Data commands restore their own editor and reject each other’
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures } = await import('./fixtures/artifactExamples.contribution.js');
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
-	const { SheetsEditor } = await import('../../contrib/sheets/browser/sheetsEditor.js');
 	await import('../../contrib/sheets/browser/sheets.contribution.js');
 	await import('../../contrib/data/browser/data.contribution.js');
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
@@ -4665,7 +6154,7 @@ test('Sheets and Data commands restore their own editor and reject each other’
 		assert.equal(entries.length, 3);
 		for (const entry of entries.splice(0)) {
 			assert.equal(entry.editorInput?.resource.toString(), resource);
-			assert.equal(entry.editorInput?.editorId, kind === 'sheet' ? SheetsEditor.ID : 'sessions.editor.data');
+			assert.equal(entry.editorInput?.editorId, kind === 'sheet' ? 'sessions.editor.sheets' : 'sessions.editor.data');
 			assert.equal(entry.detailsContainerId, `workbench.sessions.auxiliaryBar.${kind}Properties`);
 			assert.equal(entry.restoreCommand, kind === 'sheet' ? 'sessions.restore.artifactsSheets' : 'sessions.restore.artifactsData');
 			entry.onDidActivateEditor?.(entry.editorInput!);
@@ -4673,7 +6162,7 @@ test('Sheets and Data commands restore their own editor and reject each other’
 	}
 	await commands.executeCommand('sessions.restore.artifactsSheets');
 	await commands.executeCommand('sessions.restore.artifactsData');
-	assert.deepEqual(entries.splice(0).map(entry => entry.editorInput?.editorId), [SheetsEditor.ID, 'sessions.editor.data']);
+	assert.deepEqual(entries.splice(0).map(entry => entry.editorInput?.editorId), ['sessions.editor.sheets', 'sessions.editor.data']);
 	assert.equal(await commands.executeCommand('sessions.artifacts.openSheets', URI.file('/unrelated.json').toString()), false);
 	assert.equal(entries.length, 0);
 });
@@ -4804,13 +6293,13 @@ test('Artifact creation saves the first content and supports immediate versioned
 		assert.equal(edit.revision, (await read()).revision);
 		const renamed = 'Renamed ' + kind;
 		if (table) await draftService.rename([...draftService.forKind(kind).drafts.get().values()].find(item => item.kind === kind)!, renamed);
-		else await [...canvases.artifactDocuments.get().values()].find(item => item.artifactKind === kind)!.rename(renamed);
+		else await canvases.managedDocuments.find(item => item.artifactKind === kind)!.rename(renamed);
 		assert.equal(getActiveArtifactBinding(fixture.storage, 'session', kind)?.creation?.title, renamed);
 		assert.equal((await read() as { title?: string; }).title, renamed);
 	}
 	assert.equal(draftService.forKind('sheet').drafts.get().size, 1);
 	assert.equal(draftService.forKind('data').drafts.get().size, 1);
-	assert.equal(canvases.artifactDocuments.get().size, 4);
+	assert.equal(canvases.artifacts.get().size, 4);
 });
 
 test('Data chat edits preserve dashboard settings, reject stale changes and require the new format for history', async () => {
@@ -4824,7 +6313,7 @@ test('Data chat edits preserve dashboard settings, reject stale changes and requ
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
-	const { dataVersions } = await import('../../contrib/data/browser/dataVersions.js');
+	const { dataVersions } = await import('../../contrib/data/browser/dataDraft.js');
 	const { newData, baseQuery } = await import('../../contrib/data/common/dataDocument.js');
 	const data = await draftService.create('data', newData({ rows: [['Team', 'Visits'], ['North', '42']] }));
 	const resource = draftService.resource(data);
@@ -4892,7 +6381,7 @@ test('Data refresh asks before reading the linked file and preserves history, bi
 	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	const { fileDataset } = await import('../../contrib/data/browser/dataRefresh.js');
-	const { dataVersions } = await import('../../contrib/data/browser/dataVersions.js');
+	const { dataVersions } = await import('../../contrib/data/browser/dataDraft.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
@@ -5023,7 +6512,7 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	assert.deepEqual(JSON.parse((await fixture.files.readFile(resource)).content).rows, [['Typing'], ['Follow-up']]);
 	// Switching between identical worksheets must invalidate an earlier edit target.
 	draft.addSheet(draft.rows.map(row => [...row]));
-	const { CellFormat, fontSizeFormat } = await import('../../contrib/sheets/common/worksheet.js');
+	const { CellFormat, fontSizeFormat } = await import('../../contrib/sheets/common/sheetFormats.js');
 	const formats = { A1: CellFormat.Bold | CellFormat.Strikethrough | CellFormat.Wrap | fontSizeFormat(16), C3: CellFormat.BorderBottom };
 	const colors = { A1: { text: '#2563c4', fill: '#fff0b5' }, B2: { fill: '#fbdad7' } };
 	const borders = { C3: { bottom: { line: 'double', color: '#2563c4' } } } as const;
@@ -5132,7 +6621,8 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 			photo(image.id),
 		]
 	}, 'Trip', { ...target, turnId: 'new', artifact: { type: 'create', kind, assetGrant: grant } });
-	const document = await canvases.resolve(created.resource);
+	using reference = await canvases.acquire(created.resource);
+	const document = reference?.object;
 	assert.ok(document);
 	const verifyImage = () => {
 		assert.equal(document.model.value.assets.length, 1);
@@ -5334,7 +6824,7 @@ test('Artifact history checks integrity and never replaces content when the safe
 	using fixture = new AutoSaveFixture();
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	const draft = await draftService.create('data');
-	const { dataVersions } = await import('../../contrib/data/browser/dataVersions.js');
+	const { dataVersions } = await import('../../contrib/data/browser/dataDraft.js');
 	const target = dataVersions(draftService, draft);
 	const history = fixture.history(target.resource);
 	let path: URI | undefined;
@@ -5473,7 +6963,7 @@ test('Session artifact deletion removes only pristine Chat drafts across threads
 	using f = await artifactCleanupFixture();
 	using lifecycle = f.start();
 	const { createDocsPackage } = await import('../../contrib/docs/browser/docsWriter.js');
-	const home = getArtifactDraftHome(f.child.get(IUserDataProfileService).currentProfile.location);
+	const home = artifactFilesRoot(f.child.get(IUserDataProfileService).currentProfile.location);
 	const owner = { sessionId: 'chat', threadId: 'main' };
 	const docs = [];
 	for (const content of ['', 'A real document']) {
@@ -5504,7 +6994,7 @@ test('Session artifact deletion removes only pristine Chat drafts across threads
 	assert.equal(plan.checkbox?.checked, false);
 	await plan.run('chat', false, async () => f.deleted.fire('chat'));
 	assert.deepEqual(f.bindings(), []);
-	assert.deepEqual([...f.canvases.artifactDocuments.get().values()].map(doc => doc.name), ['Kept']);
+	assert.deepEqual([...f.canvases.artifacts.get().values()].map(doc => doc.name), ['Kept']);
 	assert.deepEqual([...f.draftService.forKind('data').drafts.get().keys()], [filled.id]);
 	assert.deepEqual([...f.draftService.forKind('sheet').drafts.get().keys()], [historic.id]);
 	assert.ok((await f.fixture.files.readFileBytes(docs[0])).bytes.length);

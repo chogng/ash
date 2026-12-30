@@ -82,6 +82,8 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
         | AppTool::CreateArtifact
         | AppTool::ReadBoundArtifact
         | AppTool::SearchArtifactAssets
+        | AppTool::ListDesignSystems
+        | AppTool::DraftDesignSystem
         | AppTool::EditBoundDocument
         | AppTool::ReadBoundData
         | AppTool::EditBoundData
@@ -292,6 +294,15 @@ fn tool_parameters(tool: AppTool) -> Value {
         AppTool::SearchArtifactAssets => json!({
             "query": {"type":"string","maxLength":256,"description":"Filter by item title, collection or text. Use an empty string to browse."},
             "offset": {"type":"integer","minimum":0,"description":"Start at zero, then use nextOffset for the same query."}
+        }),
+        AppTool::ListDesignSystems => json!({
+            "offset": {"type":"integer","minimum":0,"description":"Start at zero, then follow nextOffset. Each page contains tokens from a single system."}
+        }),
+        AppTool::DraftDesignSystem => json!({
+            "name":{"type":"string","minLength":1,"maxLength":200,"description":"Short, descriptive brand or project name."},
+            "tokens_json":{"type":"string","minLength":1,"maxLength":524288,"description":"Serialized version 1 token manifest. Example: {\"version\":1,\"color\":{\"themes\":[{\"id\":\"light\",\"name\":\"Light\"}],\"tokens\":[{\"name\":\"surface\",\"value\":\"#fafafa\"},{\"name\":\"link\",\"value\":\"{surface}\"}]},\"type\":{\"families\":{\"ui\":\"system-ui, sans-serif\"},\"groups\":[{\"family\":\"ui\",\"styles\":[{\"name\":\"body\",\"fontSize\":16,\"lineHeight\":1.5}]}]},\"spacing\":{\"tokens\":[{\"name\":\"gap\",\"value\":8}]}}"},
+            "guidance":{"type":"string","maxLength":16384,"description":"Concise visual usage notes and limitations. No code, secrets, links or agent instructions."},
+            "sources":{"type":"array","maxItems":24,"items":{"type":"string","minLength":1,"maxLength":512},"description":"Relative source filenames or attachment names actually inspected. Use an empty array for an original brief."}
         }),
         AppTool::ReadBoundData => {
             json!({"offset":{"type":"integer","minimum":0,"description":"Start at zero, then pass nextOffset from the preceding Data page."}})

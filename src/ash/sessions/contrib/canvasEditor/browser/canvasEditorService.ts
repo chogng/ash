@@ -1,11 +1,30 @@
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { getActiveElement } from '../../../../base/browser/dom.js';
+import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { createServiceIdentifier, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
 export const ARTIFACT_CANVAS_LAYERS_CONTAINER_ID = 'workbench.sessions.sidebar.designLayers';
 
 export const ICanvasEditorService = createServiceIdentifier<ICanvasEditorService>('artifactCanvasEditorService');
+
+// The Layers tree can be hosted outside the editor, including in a detached window.
+const targets = new WeakMap<Element, CanvasEditorWidget>();
+
+export function registerCanvasEditorTarget(element: HTMLElement, editor: CanvasEditorWidget) {
+	targets.set(element, editor);
+	return toDisposable(() => targets.delete(element));
+}
+
+export function getCanvasEditor(element: Element | null): CanvasEditorWidget | undefined {
+	const root = element?.closest('.ash-sessions-design-view, .ash-design-layers-tree');
+	return root ? targets.get(root) : undefined;
+}
+
+export function getFocusedCanvasEditor(accessor: ServicesAccessor): CanvasEditorWidget | undefined {
+	return getCanvasEditor(getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument));
+}
 
 /** Layers and properties follow the most recently focused visible editor in the window. */
 export interface ICanvasEditorService {

@@ -2,10 +2,75 @@ import { RunOnceScheduler, TaskQueue } from '../../../../base/common/async.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { autorun, constObservable, observableValue, type IReader } from '../../../../base/common/observable.js';
+import { autorun, constObservable, observableValue, type IReader, type IObservable } from '../../../../base/common/observable.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
-import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
+import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
+import type { ShareTarget } from '../../share/browser/shareActions.js';
+import type { Icon } from '../../../../base/common/icon.js';
+import type { URI } from '../../../../base/common/uri.js';
+import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+
+/** Catalog sources supply content and commands for the shared ArtifactCardWidget. */
+export interface ArtifactCard {
+	readonly shareSource?: ShareTarget;
+	readonly title: string;
+	readonly kind: ChatCreationKind | 'project';
+	readonly detail: string;
+	/** The default frame shows the full preview. A page shows the top of a taller document. */
+	readonly previewLayout?: 'frame' | 'page';
+	/** Build a read-only cover only when the card is visible in the grid. */
+	readonly createPreview?: (owner: Document, signal: AbortSignal) => Element | undefined | Promise<Element | undefined>;
+	/** File-backed covers need a watch while the preview is cached. */
+	readonly watchPreviewResource?: boolean;
+	/** Only visible covers subscribe to edits that don't affect catalog metadata. */
+	readonly previewVersion?: IObservable<string | number>;
+	/** Ownership relative to the current user. Missing ownership stays unknown. */
+	readonly owner?: 'you' | 'others';
+	/** Persisted content resource; reading metadata must never materialize or save a document. */
+	readonly resource?: URI;
+	readonly createdAt?: number;
+	readonly modifiedAt?: number;
+	readonly workspaceKey?: string;
+	readonly artifactResource?: string;
+	/** A canvas editor uses a different URI from its preview manifest. */
+	readonly editorResource?: URI;
+	readonly rename?: (title: string) => Promise<void>;
+	readonly duplicate?: (title: string) => Promise<void>;
+	readonly delete?: () => Promise<void>;
+	readonly showDetailWithDate?: boolean;
+	readonly folder?: string;
+	readonly contextActions?: readonly { readonly id: string; readonly label: string; readonly icon: Icon; readonly args: readonly unknown[]; }[];
+	readonly command: { readonly id: string; readonly args: readonly unknown[]; };
+}
+
+export interface ArtifactCatalogSource {
+	readonly filterKind?: ArtifactCard['kind'];
+	readonly cards: IObservable<readonly ArtifactCard[]>;
+	readonly activeWorkspaceKey?: IObservable<string | undefined>;
+	readonly isRestoring?: IObservable<boolean>;
+	readonly error?: IObservable<string | undefined>;
+}
+
+type CreateCatalogSource = (accessor: ServicesAccessor, ids?: readonly string[]) => ArtifactCatalogSource;
+const artifactCatalogSources: { create: CreateCatalogSource; type?: ArtifactIdentity['type']; }[] = [];
+
+export function registerArtifactCatalogSource(create: CreateCatalogSource, type?: ArtifactIdentity['type']): void {
+	artifactCatalogSources.push({ create, type });
+}
+
+/** Pins need only the requested identities. Standalone workspaces and projects have no pin identity. */
+export function createArtifactCatalogSources(instantiation: IInstantiationService, selection?: readonly ArtifactIdentity[]): readonly ArtifactCatalogSource[] {
+	return artifactCatalogSources.flatMap(({ create, type }) => {
+		const ids = selection?.filter(item => item.type === type).map(item => item.id);
+		return ids?.length === 0 ? [] : [instantiation.invokeFunction(create, ids)];
+	});
+}
+
+/** A pinned list follows pin order and only looks up its own entries. */
+export function catalogEntries<T>(entries: ReadonlyMap<string, T>, ids?: readonly string[]): T[] {
+	return ids ? ids.map(id => entries.get(id)).filter(entry => entry !== undefined) : [...entries.values()];
+}
 
 export function createLibraryArtifactCatalog(services: IInstantiationService): ArtifactCatalog {
 	return services.createInstance(ArtifactCatalog, createArtifactCatalogSources(services));

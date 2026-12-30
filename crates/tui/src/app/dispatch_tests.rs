@@ -482,6 +482,7 @@ fn status_mcp_connectors_and_skills_return_real_surfaces() {
             .collect::<Vec<_>>(),
         [
             "ash-data-dashboard",
+            "ash-design-systems",
             "ash-extension-development",
             "ash-mod-creator",
             "ash-theme-creator",

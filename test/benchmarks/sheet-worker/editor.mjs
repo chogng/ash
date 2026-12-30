@@ -33,7 +33,7 @@ function probes() {
 				patch('this.grid = this._register(new SheetGrid', 'window.editorModel = source; $&');
 				patch('if (!typing || !this.typing)', 'window.sheetMark("snapshotStart"); $&');
 				patch('this.typing = typing;', 'window.sheetMark("snapshotEnd"); $&');
-				patch('this.pasteText(text);\n\t\t}));', 'this.pasteText(text); window.sheetMark("handler");\n\t\t}));');
+				patch('this.pasteText(text);', '{ $& window.sheetMark("handler"); }');
 			} else if (id.endsWith('/sheetGrid.ts')) {
 				if (source.includes('private refreshNumbers(): boolean')) {
 					patch('private refreshNumbers(): boolean {', '$& const t = performance.now(); try {');
@@ -43,7 +43,7 @@ function probes() {
 				patch(/\n\t}\n\n\tprivate occupiedColumns/, '\n\t\twindow.sheetRendered(gridStart);$&');
 			} else if (id.endsWith('/sheetWorkerClient.ts')) {
 				patch('private async preload(): Promise<void> {', '$& window.openMark("preload");');
-				patch('if (!this.isDisposed) this.port.send({ kind: \'start\', module });', 'window.openMark("compiled"); $&');
+				patch(/if \(!this\.isDisposed\) (?:await this\.client\.proxy\.\$start\(module\)|this\.port\.send\(\{ kind: 'start', module \}\));/, 'window.openMark("compiled"); $&');
 				patch('const packet = this.packets.encode(update);', 'if (update.kind === "open") window.openMark("packet"); $& if (update.kind === "open") window.openMark("sent", packet.byteLength);');
 				patch('this.calculation.publish(this.results);', '$& window.sheetMark("computed"); window.openMark("published");');
 			} else if (id.endsWith('/sheetsEditor.ts')) {

@@ -1,6 +1,6 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
 import { maxSceneDuration, minSceneDuration, retimeScene, translateCanvasMotion, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';

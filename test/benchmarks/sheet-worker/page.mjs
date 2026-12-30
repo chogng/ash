@@ -40,7 +40,8 @@ window[__TRIAL__] = async ({ engine, count, family, round, smoke, ranges, transp
 			if (!args[1]?.includes(packet)) throw new Error('Input packet was cloned');
 		}
 		post(...args);
-		if (message.kind === 'start') compiled = message.module instanceof WebAssembly.Module;
+		if (message.method === '$start') compiled = message.args[0] instanceof WebAssembly.Module;
+		else if (message.kind === 'start') compiled = message.module instanceof WebAssembly.Module;
 		else sent = now();
 	};
 	let collect;
@@ -52,14 +53,14 @@ window[__TRIAL__] = async ({ engine, count, family, round, smoke, ranges, transp
 			else collect(data);
 			return;
 		}
-		if (data instanceof ArrayBuffer || data?.kind === 'result') {
+		if (data instanceof ArrayBuffer || data?.kind === 'result' && data.result !== undefined) {
 			received = now();
 			reply = data instanceof ArrayBuffer ? data : data.result;
 		}
 	});
 	const service = new WebWorkerService();
 	const port = engine === 'js' ? service.createWorkerClient(worker)
-		: __RPC_BASELINE__ ? new PackedSheetPort(service.createWorkerClient(worker))
+		: __RPC_WORKER__ ? new PackedSheetPort(service.createWorkerClient(worker))
 			: PackedSheetPort.start(service.createWorkerPort(worker));
 	const owner = new SheetWorkerClient(calc, sheet, port, () => resolve(), () => reject(new Error('Worker failure')));
 

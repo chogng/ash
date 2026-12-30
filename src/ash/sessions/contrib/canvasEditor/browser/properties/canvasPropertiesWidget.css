@@ -12,7 +12,7 @@
 	line-height: 1.4;
 }
 
-.ash-sessions-design-properties.visible {
+.ash-sessions-design-properties.visible:not([hidden]) {
 	display: flex;
 }
 

@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
-import { DOCX_CONTENT_TYPE } from '../../common/docs.js';
+import { DOCX_CONTENT_TYPE, IDocsService } from '../../common/docs.js';
 import { DocsDocument } from '../../browser/docsDocument.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import assert from 'node:assert/strict';
@@ -25,7 +25,6 @@ import { UserDataProfileService } from '../../../../../workbench/services/userDa
 import { ArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/browser/artifactCatalogService.js';
 import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { DocsService } from '../../browser/docsService.js';
-import { IDocsService } from '../../common/docsService.js';
 
 const source: ArtifactSource = { providerId: 'ash', accountId: null, sessionId: 'session', threadId: 'thread', itemId: 'reply', partId: 'markdown' };
 

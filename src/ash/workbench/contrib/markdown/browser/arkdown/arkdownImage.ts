@@ -12,7 +12,13 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import type { ArkdownImageLayout } from './arkdownImages.js';
 
+export interface ArkdownImageActions {
+	readonly primary?: IAction;
+	readonly more: readonly IAction[];
+}
+
 interface ImageHost {
+	actions(): ArkdownImageActions | undefined;
 	canEdit(): boolean;
 	select(): void;
 	leave(): void;
@@ -50,7 +56,7 @@ export class ArkdownImage extends Disposable {
 			this.domNode.setAttribute('aria-label', localize({ bundle: 'ash.docs', key: 'imageLoadFailed' }, 'Image could not load: {0}', description));
 			this.host.changed();
 		}));
-		this._register(addDisposableListener(this.domNode, 'click', event => { event.stopPropagation(); this.focus(); }));
+		this._register(addDisposableListener(this.domNode, 'click', event => { if ((event.ctrlKey || event.metaKey) && this.domNode.closest('a[data-href]')) return; event.stopPropagation(); this.focus(); }));
 		this._register(addDisposableListener(this.domNode, 'focusin', event => { this.domNode.classList.add('selected'); if (event.target === this.domNode) this.host.select(); }));
 		this._register(addDisposableListener(document, 'pointerdown', event => {
 			const target = event.target as Element;
@@ -60,7 +66,6 @@ export class ArkdownImage extends Disposable {
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
 			if (event.key === 'Escape' || event.target === this.domNode && (event.key === 'Enter' || event.key === 'ArrowRight')) { event.preventDefault(); event.stopPropagation(); this.cancelDrag?.(); this.domNode.classList.remove('selected'); this.host.leave(); }
 			else if ((event.key === 'Backspace' || event.key === 'Delete') && this.host.canEdit()) { event.preventDefault(); event.stopPropagation(); this.host.remove(); }
-			else if (event.key === 'F10' && event.shiftKey) { event.preventDefault(); event.stopPropagation(); const rect = this.domNode.getBoundingClientRect(); this.showMenu(rect.left, rect.bottom); }
 		}));
 		for (const side of ['left', 'right'] as const) {
 			const handle = h(document, 'span', { className: `ash-arkdown-image-handle ${side}`, attributes: { tabindex: '0', role: 'slider', 'aria-label': localize({ bundle: 'ash.docs', key: 'resizeImage' }, 'Resize image'), 'aria-valuemin': '40', 'aria-valuenow': String(layout.width ?? 40), 'aria-orientation': 'horizontal' } });
@@ -121,23 +126,28 @@ export class ArkdownImage extends Disposable {
 		this.drag.add(addDisposableListener(document.defaultView!, 'blur', () => finish(false)));
 	}
 
-	private showMenu(x: number, y: number): void {
+	showMenu(x?: number, y?: number): void {
+		const rect = this.domNode.getBoundingClientRect();
 		this.menuVisible = true;
 		this.menus.showContextMenu({
-			getAnchor: () => ({ x, y, targetWindow: getWindow(this.domNode) }),
+			getAnchor: () => ({ x: x ?? rect.left, y: y ?? rect.bottom, targetWindow: getWindow(this.domNode) }),
+			autoSelectFirstItem: x === undefined,
 			getActions: () => this.getActions(this.domNode.closest('.wide') !== null).more,
 			focusRestore: this.domNode,
 			onHide: () => { this.menuVisible = false; },
 		});
 	}
 
-	getActions(wide: boolean): { readonly alignment: readonly IAction[]; readonly more: readonly IAction[]; } {
+	getActions(wide: boolean): ArkdownImageActions & { readonly alignment: readonly IAction[]; } {
+		const extra = this.host.actions();
 		const editable = this.host.canEdit();
 		const loaded = this.image.complete && this.image.naturalWidth > 0;
 		const action = (id: string, label: string, icon: Icon | undefined, run: () => unknown, enabled = editable, checked?: boolean): IAction => ({ id: `arkdown.image.${id}`, label, tooltip: label, icon, run: () => this.isDisposed || !enabled ? undefined : run(), enabled, checked });
 		const sizeNames = [localize({ bundle: 'ash.docs', key: 'smallImage' }, 'Small'), localize({ bundle: 'ash.docs', key: 'mediumImage' }, 'Medium'), localize({ bundle: 'ash.docs', key: 'largeImage' }, 'Large'), localize({ bundle: 'ash.docs', key: 'extraLargeImage' }, 'Extra large')];
 		return {
+			primary: extra?.primary,
 			alignment: (['left', 'center', 'right'] as const).map((alignment, index) => action(`align.${alignment}`, [localize({ bundle: 'ash.docs', key: 'alignImageLeft' }, 'Align image left'), localize({ bundle: 'ash.docs', key: 'alignImageCenter' }, 'Center image'), localize({ bundle: 'ash.docs', key: 'alignImageRight' }, 'Align image right')][index], [Lxicon.alignLeft, Lxicon.alignCenter, Lxicon.alignRight][index], () => this.host.change({ ...this.layout, alignment }), editable, this.layout.alignment === alignment)), more: [
+				...extra?.more ?? [],
 				action('copy', localize({ bundle: 'ash.docs', key: 'copyImage' }, 'Copy image'), Lxicon.copy, () => this.copy().catch(error => this.host.onError(error)), loaded),
 				action('description', localize({ bundle: 'ash.docs', key: 'editImageDescription' }, 'Edit image description'), Lxicon.text, async () => {
 					try {

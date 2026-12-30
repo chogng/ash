@@ -7,14 +7,28 @@ import { URI } from '../../../base/common/uri.js';
 import { parseArtifactKey, parseArtifactLink } from '../../../platform/artifactIntegrations/common/artifactLink.js';
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
-import { ArtifactCatalog } from '../../contrib/artifact/browser/artifactCatalog.js';
+import { managedArtifactId, managedArtifactResource } from '../../contrib/artifact/common/artifactStorage.js';
+import { ArtifactCatalog, type ArtifactCard } from '../../contrib/artifact/browser/artifactCatalog.js';
 import { artifactDate, selectArtifactCards, type ArtifactCatalogOptions } from '../../contrib/artifact/browser/artifactCatalogFilter.js';
-import type { ArtifactCard } from '../../contrib/artifact/browser/artifactWorkspaceRegistry.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { setNlsMessages, resetNlsResolver } from '../../../nls.js';
 
 const options: ArtifactCatalogOptions = { sort: 'modified', descending: true, owner: 'anyone', kind: 'any' };
 const card = (title: string, fields: Partial<ArtifactCard> = {}): ArtifactCard => ({ title, kind: 'docs', detail: 'Docs', owner: 'you', command: { id: 'open', args: [] }, ...fields });
+
+test('Managed document identities are stable without opening editors or registering file codecs', () => {
+	const profile = URI.file('/profile');
+	const id = '78a69096-9427-4e7d-b968-bcf3a3cec3ff';
+	for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion', 'slides'] as const) {
+		const resource = managedArtifactResource(kind, id, profile);
+		assert.equal(managedArtifactId(kind, resource, profile), id);
+		assert.equal(managedArtifactId(kind, resource.with({ query: 'copy' }), profile), undefined);
+		assert.equal(managedArtifactId(kind === 'sheet' ? 'data' : 'sheet', resource, profile), undefined);
+		if (resource.scheme === 'file') assert.equal(managedArtifactId(kind, resource, URI.file('/other')), undefined);
+	}
+	assert.throws(() => managedArtifactResource('slides', '../outside'));
+	assert.equal(managedArtifactId('docs', URI.joinPath(profile, 'Artifacts', 'docs', id, 'copy.docx'), profile), undefined);
+});
 
 test('Only canvas links may address a slide by a single stable ID', () => {
 	const id = '78a69096-9427-4e7d-b968-bcf3a3cec3ff';
@@ -240,4 +254,23 @@ test('Catalog preserves dates and order during metadata refresh and ignores equi
 	}
 	await waitForCards(catalog, cards => cards[0]?.modifiedAt === 2000);
 	assert.deepEqual(snapshots, [initial, { dates: [2000, 500], order: ['Draft', 'Other'] }]);
+});
+
+test('Workspace locations accept only a single, type-specific internal destination', () => {
+	const id = '78a69096-9427-4e7d-b968-bcf3a3cec3ff';
+	const link = (kind: string, location: string) => parseArtifactLink(URI.parse(`ash://artifact/open/${kind}/${id}?workspace=work&location=${location}`));
+	const sheet = 'sheet-' + id;
+	for (const ref of [sheet, sheet + '~A2', sheet + '~A2-F9', sheet + '~name-' + id]) {
+		assert.equal(link('sheet', encodeURIComponent(ref).replace('~', '%7E'))?.location, ref);
+		assert.equal(link('data', ref), undefined);
+	}
+	for (const ref of ['data-dashboard', 'data-widget-Q2FyZA', 'data-source-VGFibGU']) {
+		assert.equal(link('data', ref)?.location, ref);
+		assert.equal(link('sheet', ref), undefined);
+		assert.equal(link('docs', ref), undefined);
+		assert.equal(link('canvas', ref), undefined);
+	}
+	for (const value of ['', 'https://example.org/', 'data-source-file:///local', 'data-dashboard&location=data-dashboard',
+		'data-widget-../../a', 'data-source-' + 'a'.repeat(2049)]) assert.equal(link('data', value), undefined);
+	for (const value of ['sheet-x', sheet + '~C0', sheet + '~C1~C3', sheet + '~name-x', sheet + '&slide=' + id]) assert.equal(link('sheet', value), undefined);
 });

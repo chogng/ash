@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { formulaHelp } from '../../common/sheetFormulaHelp.js';
-import { parseSheetRange } from '../../common/worksheet.js';
+import { parseSheetRange } from '../../common/sheetRanges.js';
 
 function current(text: string) {
 	const caret = text.indexOf('|');

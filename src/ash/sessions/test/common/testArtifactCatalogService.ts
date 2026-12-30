@@ -2,7 +2,7 @@ import { toDisposable } from '../../../base/common/lifecycle.js';
 import { Event } from '../../../base/common/event.js';
 import { constObservable } from '../../../base/common/observable.js';
 import type { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
-import type { IDocsService } from '../../contrib/docs/common/docsService.js';
+import type { IDocsService } from '../../contrib/docs/common/docs.js';
 
 /** Explicit fixtures for compositions without retained resources or document imports. */
 export function createTestArtifactCatalogService(): IArtifactCatalogService {

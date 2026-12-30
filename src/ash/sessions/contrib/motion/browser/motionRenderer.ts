@@ -3,10 +3,10 @@ import { mainWindow } from '../../../../base/browser/window.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { attachCanvasVideo } from '../../canvasEditor/browser/rendering/canvasRaster.js';
+import { type CanvasImageSource, attachCanvasVideo, waitForVideo } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { canvasAnimation, renderCanvasShape, serializeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { flattenCanvasShapes, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { MotionTimeline, motionVideos, sampleDesignMotion, scenePreviewProgress, type MotionFrame, type MotionShot } from '../common/motion.js';
 
 /** Build the artwork once per shot. Playback, thumbnail sampling and export move only the animated layers. */
@@ -165,18 +165,4 @@ export function renderMotionSvg(frames: readonly CanvasShape[], images: Readonly
 	}
 	if (animate) output.prepend(svg(owner, 'style', {}, `@media (prefers-reduced-motion: no-preference){${rules.join('\n')}}`));
 	return serializeCanvasSvg(output);
-}
-
-function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', signal: AbortSignal): Promise<void> {
-	signal.throwIfAborted();
-	const controller = new AbortController();
-	const options = { signal: controller.signal };
-	return new Promise<void>((resolve, reject) => {
-		const fail = () => reject(new Error(localize('sessions.design.videoDecodeFailed', 'This video could not be decoded. Choose a playable MP4 or WebM file.')));
-		if (video.error) { fail(); return; }
-		video.addEventListener(event, () => resolve(), options);
-		video.addEventListener('error', fail, options);
-		signal.addEventListener('abort', () => reject(signal.reason), options);
-		AbortSignal.timeout(15000).addEventListener('abort', fail, options);
-	}).finally(() => controller.abort());
 }

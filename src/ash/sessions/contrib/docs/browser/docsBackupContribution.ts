@@ -1,4 +1,4 @@
-import { IDocsService } from '../common/docsService.js';
+import { IDocsService, DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -19,7 +19,6 @@ import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createDocsInput } from './docsEditorInput.js';
 import { resolveDocsInput } from './documentActions.js';
-import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
 
 /** Profile-owned Docs recovery remains independent of the selected conversation workspace. */
 export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkbenchContribution {

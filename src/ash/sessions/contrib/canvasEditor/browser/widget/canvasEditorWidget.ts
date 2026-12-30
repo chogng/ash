@@ -1,31 +1,33 @@
+import type { Constructor } from '../../../../../platform/instantiation/common/descriptors.js';
+import { getCanvasImage } from '../../common/model/canvasShapes.js';
 import type { ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
-import { describeCanvasShape } from '../canvasShapeDescription.js';
+import { describeCanvasShape, describeCanvasEffect } from '../canvasLabels.js';
+import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { CanvasComments } from '../canvasComments.js';
 import '../../../../../base/browser/ui/edgeFade.css';
-import { canvasShortcutKeys, canvasVectorShortcutKeys } from '../canvasShortcutKeys.js';
-import { describeCanvasEffect } from '../canvasEffectLabels.js';
+import { registerCanvasEditorTarget } from '../canvasEditorService.js';
 import { canvasEffects } from '../../common/model/canvasEffects.js';
-import { canvasPaints } from '../../common/model/canvasPaint.js';
+import { getCanvasGradientStop, getCanvasPaint, moveCanvasGradientStop, withCanvasPaint } from '../../common/model/canvasPaint.js';
 import { canvasNetworkRegions } from '../../common/model/canvasVectorNetwork.js';
 import { canvasPathEditingContours, moveCanvasPathNode } from '../../common/model/canvasVector.js';
 import type { AssetVersion } from '../../../../../platform/assets/common/assetService.js';
 import './canvasEditorWidget.css';
-import '../../../artifact/browser/widget/artifactSurface.css';
+import '../../../artifact/browser/artifactSurface.css';
 import { addDisposableListener, h, isElement, type IDimension } from '../../../../../base/browser/dom.js';
 import type { IMouseWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
-import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { localize, onDidChangeLanguage } from '../../../../../nls.js';
 import { FloatingToolbar } from '../../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CanvasEditorMode, CanvasTool } from '../../common/config/canvasEditorConfiguration.js';
+import { CanvasEditorMode, CanvasTool } from '../../common/canvasKinds.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
-import { canvasBounds, type CanvasBounds, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { canvasBounds, type CanvasBounds, type CanvasPoint, CanvasViewport } from '../../common/canvasGeometry.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import type { CanvasImageCopy, CanvasWorkingCopy } from '../canvasWorkingCopy.js';
@@ -33,21 +35,31 @@ import type { CanvasFrameNavigator } from '../canvasFrameNavigator.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { CanvasMediaPreview } from '../rendering/canvasMedia.js';
-import { CanvasViewport } from '../../../canvas/common/canvasViewport.js';
 import { CanvasEditorInputController } from '../controller/canvasEditorInputController.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { ArtifactContextMenu, artifactDropdownProvider } from '../../../artifact/browser/widget/artifactContextMenu.js';
+import type { CanvasTextShape } from '../../common/model/canvasText.js';
+import { CanvasClipboard } from './canvasClipboard.js';
+import { canvasAIEnabled, CanvasObjectContext } from './canvasObjectContext.js';
+import { CanvasContextMenu } from './canvasContextMenu.js';
+import { artifactDropdownProvider } from '../../../artifact/browser/artifactContextMenu.js';
 import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js';
-import { CanvasEditorActions, canvasInteraction } from '../canvasEditorActions.js';
-import type { CanvasEditorContributionContext, CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawingContribution, ICanvasPropertiesContribution, ICanvasEditorContribution, ICanvasEditorExtensions, ICanvasTextContribution } from '../canvasEditorBrowser.js';
+import { CanvasObjectToolbar } from './canvasObjectToolbar.js';
+import { CanvasEditorActions, getCanvasMode } from '../canvasEditorActions.js';
+import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
+import { CanvasEditorView } from './canvasEditorView.js';
+import { CanvasTextEditor } from './canvasTextEditor.js';
+import { CanvasDrawingController } from '../controller/canvasDrawingController.js';
+import { CanvasPropertiesWidget } from '../properties/canvasPropertiesWidget.js';
+import { getCanvasEditorContributions, type CanvasSelectionArea, type ICanvasEditor, type ICanvasEditorContribution } from '../canvasEditorBrowser.js';
 
 const KEYBOARD_ZOOM_FACTOR = 1.2;
 const KEYBOARD_PAN_DISTANCE = 60;
-const focusedViews = new WeakMap<Element, CanvasEditorWidget>();
 
 type CanvasInsert = { readonly kind: 'text'; readonly text: string; } | (CanvasImageCopy & { readonly kind: 'image'; });
 
 interface PageView {
+	isEditing(): boolean;
+	getSelectionArea(): CanvasSelectionArea | undefined;
 	readonly pages: CanvasFrameNavigator;
 	readonly panMargin: number;
 	getFitPadding(width: number, height: number): CanvasPoint;
@@ -61,30 +73,34 @@ interface PageArea extends CanvasBounds {
 }
 
 /** A single view of a shared canvas document with its own camera, selection and tools. */
-export class CanvasEditorWidget extends Disposable {
+export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public readonly domNode: HTMLElement;
-	private readonly commands: DocumentCommands;
-	public readonly selection = new CanvasSelection();
+	public readonly commands: DocumentCommands;
+	public readonly selection: CanvasSelection;
 	private readonly viewChange = this._register(new Emitter<void>());
 	public readonly onDidChangeView = this.viewChange.event;
 	private readonly layoutChange = this._register(new Emitter<IDimension>());
 	public readonly onDidLayout = this.layoutChange.event;
 	private readonly mediaPreview = this._register(new CanvasMediaPreview());
 	private readonly camera = new CanvasViewport();
-	private readonly canvas: ICanvasEditorView;
-	public readonly properties: ICanvasPropertiesContribution;
+	private readonly canvas: CanvasEditorView;
+	public readonly properties: CanvasPropertiesWidget;
+	public readonly objectToolbar: CanvasObjectToolbar;
 	private readonly contentDomNode: HTMLElement;
 	private readonly messageDomNode: HTMLElement;
-	private readonly contextMenu: ArtifactContextMenu;
+	public readonly objectContext: CanvasObjectContext;
+	public readonly clipboard: CanvasClipboard;
+	private readonly contextMenu: CanvasContextMenu;
 	private vectorSelectionStatus: string | undefined;
 	readonly toolbar: FloatingToolbar;
 	readonly comments: CanvasComments;
 	private readonly editorActions?: CanvasEditorActions;
-	readonly text: ICanvasTextContribution;
-	private readonly drawing: ICanvasDrawingContribution;
-	private readonly contributions: ICanvasEditorExtensions;
+	readonly text: CanvasTextEditor;
+	private readonly drawing: CanvasDrawingController;
+	private readonly contributions: ICanvasEditorContribution[] = [];
+	private readonly tools?: ICanvasEditorContribution;
 	private visible = true;
-	private readonly scopedContext: IContextKeyService;
+	public readonly contextKeys: IContextKeyService;
 	private tool = CanvasTool.Select;
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
@@ -94,78 +110,71 @@ export class CanvasEditorWidget extends Disposable {
 	constructor(
 		ownerDocument: Document,
 		public readonly workingCopy: CanvasWorkingCopy,
-		contributionsFactory: CanvasEditorContributionFactory,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
+		this.selection = new CanvasSelection(workingCopy.model);
 		this.commands = new DocumentCommands(workingCopy.model, () => this.pageView?.pages.selectedId ?? this.presentedFrame?.id);
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-sessions-design-view', attributes: { role: 'region', 'aria-label': localize('sessions.design.canvas', 'Design canvas'), tabindex: '0' } });
-		const scopedContext = this.scopedContext = this._register(contextKeys.createScoped(this.domNode));
-		focusedViews.set(this.domNode, this);
-		this._register(toDisposable(() => {
-			this.cancelGesture();
-			focusedViews.delete(this.domNode);
-		}));
-		this.canvas = this._register(contributionsFactory.createCanvasView(ownerDocument));
+		const scopedContext = this.contextKeys = this._register(contextKeys.createScoped(this.domNode));
+		const config = instantiationService.get(IConfigurationService);
+		const aiEnabled = canvasAIEnabled.bindTo(scopedContext);
+		const updateAI = () => aiEnabled.set(!config.getValue<boolean>(ChatAIDisabledSettingId));
+		updateAI();
+		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateAI(); }));
+		this._register(registerCanvasEditorTarget(this.domNode, this));
+		this.canvas = this._register(instantiationService.createInstance(CanvasEditorView, ownerDocument));
 		this.canvas.setTool(this.tool);
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
-		this.contextMenu = this._register(instantiationService.createInstance(ArtifactContextMenu, {
-			getActionsContext: () => this,
-		}));
-		const context: CanvasEditorContributionContext = {
-			getToolAnchor: id => this.toolbar.actions.getActionAnchor(id),
-			ownerDocument,
-			editorDomNode: this.domNode,
-			canvasDomNode: this.canvas.domNode,
-			viewport: this.camera,
-			overlayDomNode: this.canvas.overlayDomNode,
-			toDesignPoint: point => this.toDesignPoint(point),
-			workingCopy,
-			commands: this.commands,
-			selection: this.selection,
-			getTool: () => this.tool,
-			getInteraction: () => this.interaction,
-			getMode: () => this.mode,
-			setMode: mode => this.setMode(mode),
-			revealShape: id => this.revealShape(id),
-			comment: (id, anchor) => this.comments.open(id, anchor),
-			createCommentPin: (parent, open) => this.comments.view.createPin(parent, open),
-			setTool: tool => this.setTool(tool),
-			editText: (id, returnTo) => this.text.edit(id, returnTo),
-			ensureVisible: bounds => this.ensureVisible(bounds),
-			importVideo: () => this.importMedia('video'),
-			finishEditing: () => { this.text.finish(); this.cancelGesture(); },
-			selectShape: id => this.selectShape(id),
-			renderCanvas: () => this.renderShapes(),
-			focusCanvas: () => this.focus(),
-			runFileOperation: operation => this.runFileOperation(operation),
-		};
-		const contributions = this.contributions = this._register(contributionsFactory.createFeatures(context));
-		this.text = contributions.text;
-		this.drawing = contributions.drawing;
-		this.properties = contributions.properties;
+		this.text = this._register(instantiationService.createInstance(CanvasTextEditor, this));
+		this._register(toDisposable(() => { this.contributions.length = 0; }));
+		const exportFormats = new Map<string, () => Promise<void>>([
+			['svg', () => this.runFileOperation(() => workingCopy.exportDocument())],
+		]);
+		try {
+			for (const [ctor, descriptor] of getCanvasEditorContributions()) {
+				if (descriptor.kind && descriptor.kind !== workingCopy.kind) continue;
+				if (descriptor.mode && workingCopy.isPageBased) continue;
+				const feature = this._register(instantiationService.createInstance(ctor, this));
+				this.contributions.push(feature);
+				if (feature.createShape || feature.toolMenu) this.tools ??= feature;
+				for (const [format, run] of feature.exportFormats ?? []) {
+					if (exportFormats.has(format)) throw new Error(`Duplicate canvas export format: ${format}`);
+					exportFormats.set(format, run);
+				}
+			}
+			this.drawing = this._register(new CanvasDrawingController(this, this.tools));
+			this.properties = this._register(instantiationService.createInstance(CanvasPropertiesWidget, this, exportFormats));
+		} catch (error) {
+			this.dispose();
+			throw error;
+		}
 		const contextMenuProvider = artifactDropdownProvider(instantiationService.get(IContextMenuService), { getCheckedActionsRepresentation: () => 'radio' });
-		if (!contributions.tools?.toolMenu) {
+		if (!this.tools?.toolMenu) {
 			this.editorActions = new CanvasEditorActions(scopedContext);
 		}
 		this.toolbar = this._register(instantiationService.createInstance(FloatingToolbar, stage, {
-			menuId: contributionsFactory.floatingToolbarMenuId,
+			menuId: Menus.ArtifactFloatingToolbar, contextKeyService: scopedContext,
 			horizontalInset: 16,
-			...(contributions.tools?.toolMenu ?? this.editorActions?.toolbarOptions(contextMenuProvider)),
+			...(this.tools?.toolMenu ?? this.editorActions?.toolbarOptions(contextMenuProvider)),
 			actionContext: this,
 			ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),
 			contextMenuProvider,
 		}));
 		stage.append(this.canvas.domNode);
-		for (const feature of contributions.byId.values()) {
+		for (const feature of this.contributions) {
 			if (feature.layer) stage.append(feature.layer);
 			if (feature.onDidChangeScene) this._register(feature.onDidChangeScene(() => this.renderShapes()));
 		}
 		stage.append(this.toolbar.element);
-		this.comments = this._register(new CanvasComments(context, this, () => this.pageView?.pages, instantiationService));
-		for (const feature of contributions.byId.values()) {
+		this.comments = this._register(new CanvasComments(this, () => this.pageView?.pages, instantiationService));
+		this.objectToolbar = this._register(new CanvasObjectToolbar(this, instantiationService));
+		this.objectContext = new CanvasObjectContext(this, instantiationService);
+		this.clipboard = new CanvasClipboard(this, instantiationService);
+		this.contextMenu = this._register(new CanvasContextMenu(this, instantiationService));
+		for (const feature of this.contributions) {
 			if (feature.overlay) stage.append(feature.overlay);
 		}
 
@@ -186,9 +195,9 @@ export class CanvasEditorWidget extends Disposable {
 		this._register(addDisposableListener(this.domNode, 'focus', () => { active.set(true); this.canvas.setFocused(this.domNode.matches(':focus-visible')); }));
 		this._register(addDisposableListener(this.domNode, 'blur', () => { active.set(false); this.canvas.setFocused(false); }));
 		this._register(this.workingCopy.model.onDidChange(kind => {
-			this.cancelGesture();
-			if (kind === 'replace') { this.text.finish(false); this.select([]); }
-			else if (this.selection.retain(getCanvasShapeEntries(this.workingCopy.model.value.shapes).map(entry => entry.shape))) { this.announceSelection(); }
+			this.input.cancelGesture();
+			if (kind === 'replace') { this.clipboard.reset(); this.text.finish(false); this.select([]); }
+			else if (this.selection.retain()) { this.announceSelection(); }
 			this.render();
 		}));
 		const updateRestoring = () => {
@@ -198,7 +207,7 @@ export class CanvasEditorWidget extends Disposable {
 		updateRestoring();
 		this._register(workingCopy.onDidChange(event => {
 			if (this.domNode.inert !== workingCopy.isRestoring) { updateRestoring(); }
-			if (workingCopy.isBusy) { this.cancelGesture(); }
+			if (workingCopy.isBusy) { this.input.cancelGesture(); }
 			if (event.message !== undefined) {
 				if (workingCopy.needsSaveRetry) { this.notifications.error(event.message); }
 				else { this.messageDomNode.textContent = event.message; }
@@ -211,38 +220,32 @@ export class CanvasEditorWidget extends Disposable {
 			}
 		}));
 		this._register(this.drawing.onDidChange(() => this.renderShapes()));
-		this.input = this._register(new CanvasEditorInputController({
-			viewport: this.canvas.domNode,
-			domNode: this.domNode,
-			getTool: () => this.tool,
-			getInteraction: () => this.interaction,
-			getFixedPage: () => this.pageView?.pages.selectedFrame,
-			handleWheel: (wheel, action) => {
-				const view = this.pageView;
-				if (!view) { return false; }
-				if (!view.pages.selectedId) { return true; }
-				if (action === 'zoom' || view.zoom !== undefined) { return !view.size; }
-				if (!this.text.editingId && !this.workingCopy.isBusy) { view.scroll(wheel); }
-				return true;
-			},
-			getShapesForHitTesting: () => this.activeContribution?.getScene?.().shapes ?? this.visibleShapes,
-			render: () => this.render(),
-			applyTransform: () => this.applyInputTransform(),
-			selectionChanged: () => this.announceSelection(),
-			editText: id => {
-				if (this.tool === CanvasTool.Text && this.contributions.tools?.createText) this.setTool(CanvasTool.Select);
-				this.text.edit(id);
-			},
-			finishText: () => this.text.finish(),
-		}, workingCopy, this.commands, this.selection, this.camera, this.drawing));
+		this.input = this._register(new CanvasEditorInputController(this, this.camera, this.drawing));
 
 		this._register(onDidChangeLanguage(() => {
 			this.toolbar.actions.setAriaLabel(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
 			this.render();
 		}));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => this.handleKeyDown(event)));
-		this._register(addDisposableListener(this.canvas.domNode, 'contextmenu', event => this.handleContextMenu(event)));
 	}
+
+	public get ownerDocument(): Document { return this.domNode.ownerDocument; }
+	public get canvasDomNode(): HTMLElement { return this.canvas.domNode; }
+	public get overlayDomNode(): SVGGElement { return this.canvas.overlayDomNode; }
+	public get viewport(): Readonly<Pick<CanvasViewport, 'panX' | 'panY' | 'scale'>> { return this.camera; }
+
+	public getSelectionArea(): CanvasSelectionArea | undefined {
+		if (!this.visible || this.isDisposed || this.presentedFrame) return undefined;
+		if (this.pageView) return this.pageView.isEditing() ? this.pageView.getSelectionArea() : undefined;
+		return { left: 0, top: 0, right: this.canvasDomNode.clientWidth, bottom: this.toolbar.element.offsetTop || this.canvasDomNode.clientHeight };
+	}
+
+	public finishEditing(): void {
+		this.text.finish();
+		this.input.cancelGesture();
+	}
+
+	public showTextMenu(anchor: HTMLElement | MouseEvent): void { this.contextMenu.showText(anchor); }
 
 	public initialize(): void {
 		this.render();
@@ -250,14 +253,14 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public focus(): void {
-		for (const feature of this.contributions.byId.values()) {
+		for (const feature of this.contributions) {
 			if (feature.focus?.()) return;
 		}
 		this.domNode.focus();
 	}
 
-	public getContribution<T extends ICanvasEditorContribution>(id: string): T | undefined {
-		return this.contributions.byId.get(id) as T | undefined;
+	public getContribution<T extends ICanvasEditorContribution>(ctor: Constructor<T>): T | undefined {
+		return this.contributions.find((feature): feature is T => feature instanceof ctor);
 	}
 
 	public layout(dimension: IDimension): void {
@@ -265,9 +268,12 @@ export class CanvasEditorWidget extends Disposable {
 		this.layoutChange.fire(dimension);
 	}
 	public focusProperties(): void { this.properties.focus(); }
-	private get activeContribution() { return this.contributions.byMode.get(this.mode); }
+	private get activeContribution() {
+		const ctor = getCanvasMode(this.mode)?.contribution;
+		return ctor ? this.getContribution(ctor) : undefined;
+	}
 	public get presentedFrame() { return this.activeContribution?.presentedFrame; }
-	private get interaction() { return this.pageView && !this.pageView.pages.selectedFrame ? 'none' : canvasInteraction(this.mode); }
+	public get interaction() { return this.pageView && !this.pageView.pages.selectedFrame ? 'none' : getCanvasMode(this.mode)?.interaction ?? 'edit'; }
 
 	/** Page workspaces share the editor and history, but own the visible frame and camera. */
 	public usePageView(options: PageView): void {
@@ -276,7 +282,7 @@ export class CanvasEditorWidget extends Disposable {
 		const changePage = () => {
 			view.dx = view.dy = 0;
 			this.text.finish();
-			this.cancelGesture();
+			this.input.cancelGesture();
 			this.selection.set([]);
 			this.render();
 		};
@@ -349,7 +355,21 @@ export class CanvasEditorWidget extends Disposable {
 		return { scale, x: panX + (frame?.x ?? 0) * scale, y: panY + (frame?.y ?? 0) * scale, area: this.pageView?.size };
 	}
 
-	private applyInputTransform(): void {
+	public handlePageWheel(wheel: IMouseWheelEvent, zoom: boolean): boolean {
+		const view = this.pageView;
+		if (!view) return false;
+		if (!view.pages.selectedId) return true;
+		if (zoom || view.zoom !== undefined) return !view.size;
+		if (!this.text.editingId && !this.workingCopy.isBusy) view.scroll(wheel);
+		return true;
+	}
+
+	public editText(id: string): void {
+		if (this.tool === CanvasTool.Text && this.tools?.createText) this.setTool(CanvasTool.Select);
+		this.text.edit(id);
+	}
+
+	public applyInputTransform(): void {
 		const view = this.pageView;
 		const frame = view?.pages.selectedFrame;
 		if (!frame || !view?.size) { this.applyTransform(); return; }
@@ -394,22 +414,22 @@ export class CanvasEditorWidget extends Disposable {
 	public get modeProperties() { return this.activeContribution?.modeProperties; }
 	public get hasProperties(): boolean { return this.interaction === 'edit'; }
 	public get propertySections(): HTMLElement[] {
-		return [...this.contributions.byId.values()].flatMap(feature => feature.propertySection ?? []);
+		return this.contributions.flatMap(feature => feature.propertySection ?? []);
 	}
 	public get sectionHelp(): string[] {
-		return [...this.contributions.byId.values()].flatMap(feature => feature.sectionHelp ?? []);
+		return this.contributions.flatMap(feature => feature.sectionHelp ?? []);
 	}
 	public selectShape(id: string): void {
 		this.selectShapes([id]);
 	}
 	public selectShapes(ids: readonly string[]): void {
 		if (this.workingCopy.isBusy) return;
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.select(ids);
 		this.render();
 	}
 	/** Pan just far enough to keep a new object and its controls within reach. */
-	private ensureVisible(bounds: CanvasBounds): void {
+	public ensureVisible(bounds: CanvasBounds): void {
 		if (this.pageView) { return; }
 		const { clientWidth, clientHeight } = this.canvas.domNode;
 		if (!clientWidth || !clientHeight) { return; }
@@ -430,7 +450,7 @@ export class CanvasEditorWidget extends Disposable {
 
 	public revealShape(id: string): void {
 		if (this.pageView) { return; }
-		const entry = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === id);
+		const entry = this.workingCopy.model.getShapeEntry(id);
 		if (!entry) { return; }
 		this.selectShapes([id]);
 		const inset = this.activeContribution?.layer?.offsetTop;
@@ -442,14 +462,17 @@ export class CanvasEditorWidget extends Disposable {
 		if (!visible) { this.text.finish(); }
 		const changed = this.visible !== visible;
 		this.visible = visible;
-		if (changed && visible) this.renderShapes();
-		for (const feature of this.contributions.byId.values()) feature.setVisible?.(visible);
+		for (const feature of this.contributions) feature.setVisible?.(visible);
+		// Page tools start hidden and become editable on the first visibility notification.
+		if (visible && (changed || this.pageView)) this.renderShapes();
 		if (!visible) {
 			this.toolbar.actions.hideDropdown();
+			this.objectToolbar.hide();
 			this.comments.update([], false);
-			this.cancelGesture();
+			this.input.cancelGesture();
 			this.properties.cancel();
 			this.contextMenu.hide();
+			this.objectContext.reset();
 		}
 		this.activeContribution?.setActive?.(visible);
 	}
@@ -459,36 +482,30 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	public canRun(precondition: ContextKeyExpression | undefined): boolean {
-		return this.visible && !this.isDisposed && this.scopedContext.contextMatchesRules(precondition);
-	}
-
-	public static getFocused(element: HTMLElement): CanvasEditorWidget | undefined {
-		const root = element.closest('.ash-sessions-design-view');
-		return root ? focusedViews.get(root) : undefined;
+		return this.visible && !this.isDisposed && this.contextKeys.contextMatchesRules(precondition);
 	}
 
 	public getAccessibleContent(): string {
 		const status = this.workingCopy.automaticallySaves ? this.workingCopy.saveStatus + '\n' : '';
 		const content = this.activeContribution?.getAccessibleContent?.();
 		if (content !== undefined) return status + content;
-		const extra = [...this.contributions.byId.values()].map(feature => feature.getAccessibleContent?.()).filter(Boolean);
+		const extra = this.contributions.map(feature => feature.getAccessibleContent?.()).filter(Boolean);
 		return status + [this.contentDomNode.textContent, this.text.getAccessibleContent(), ...extra].join('\n');
 	}
-	public undo(): void { if (this.workingCopy.isBusy) { return; } this.cancelGesture(); this.workingCopy.model.undo(); }
-	public redo(): void { if (this.workingCopy.isBusy) { return; } this.cancelGesture(); this.workingCopy.model.redo(); }
-	public formatText(format: 'bold' | 'italic' | 'underline'): void { this.text.toggleFormat(format); }
+	public undo(): void { if (this.workingCopy.isBusy) { return; } this.input.cancelGesture(); this.workingCopy.model.undo(); }
+	public redo(): void { if (this.workingCopy.isBusy) { return; } this.input.cancelGesture(); this.workingCopy.model.redo(); }
 	public selectAll(): void {
 		if (this.text.editingId) { this.text.selectAll(); return; }
 		if (this.selection.editingVector && this.selectedShape?.kind === 'path') { this.selection.nodeIndices.clear(); canvasPathEditingContours(this.selectedShape)[this.selection.contourIndex].nodes.forEach((_, index) => this.selection.nodeIndices.add(index)); this.render(); return; }
 		if (this.workingCopy.isBusy) { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.select(this.editableShapes.map(shape => shape.id));
 		this.render();
 		this.focus();
 	}
 
-	private get selectedShape(): CanvasShape | undefined { return this.selection.ids.size === 1 ? this.selectedShapes[0] : undefined; }
-	public get selectedShapes(): readonly CanvasShape[] { return getCanvasShapeEntries(this.workingCopy.model.value.shapes).filter(entry => this.selection.ids.has(entry.shape.id) && !entry.ancestors.some(id => this.selection.ids.has(id))).map(entry => entry.shape); }
+	private get selectedShape(): CanvasShape | undefined { return this.selection.singleShape; }
+	public get selectedShapes(): readonly CanvasShape[] { return this.selection.shapes; }
 
 	public revealPage(id: string): void {
 		if (this.pageView?.pages.frames.some(frame => frame.id === id)) this.pageView.reveal(id);
@@ -499,24 +516,41 @@ export class CanvasEditorWidget extends Disposable {
 		this.announceSelection();
 	}
 
-	private announceSelection(): void {
+	public announceSelection(): void {
 		this.messageDomNode.textContent = localize('sessions.design.selectionCount', '{0} objects selected.', this.selection.ids.size);
 	}
 
-	private action(id: string, label: string, run: () => unknown, enabled = true): IAction {
-		return { id: `sessions.design.${id}`, label, tooltip: label, enabled, run };
+	public get currentPage() { return this.pageView?.pages.selectedFrame; }
+
+	public get isCanvasEditing(): boolean {
+		return this.visible && !this.isDisposed && !this.presentedFrame && this.interaction === 'edit' && (!this.pageView || this.pageView.isEditing());
 	}
 
-	private addShape(kind: 'rectangle' | 'ellipse' | 'text' | 'path'): void {
-		if (this.workingCopy.isBusy) { return; }
+	public prepareText(draft: CanvasTextShape): CanvasTextShape {
+		return this.tools?.createText?.(draft) ?? draft;
+	}
+
+	/** Drop asynchronous results if their document, page or selection is no longer current. */
+	public captureSelection(): () => boolean {
+		const version = this.workingCopy.model.version;
+		const page = this.currentPage?.id;
+		const ids = [...this.selection.ids];
+		const range = this.text.range;
+		return () => this.isCanvasEditing && !this.workingCopy.isBusy && version === this.workingCopy.model.version &&
+			range?.start === this.text.range?.start && range?.end === this.text.range?.end &&
+			page === this.currentPage?.id && ids.length === this.selection.ids.size && ids.every(id => this.selection.ids.has(id));
+	}
+
+	public addShape(kind: 'rectangle' | 'ellipse'): void {
+		if (this.workingCopy.isBusy || this.workingCopy.isPageBased) { return; }
 		// A direct insertion selects its result, including when the text tool was active.
 		this.setTool(CanvasTool.Select);
-		if (this.contributions.tools?.createShape && (kind === 'rectangle' || kind === 'ellipse')) {
-			const shape = this.contributions.tools.createShape({ ...this.viewportCenter(), width: 1, height: 1 }, kind);
+		if (this.tools?.createShape) {
+			const shape = this.tools.createShape({ ...this.viewportCenter(), width: 1, height: 1 }, kind);
 			this.commands.insertShape(shape);
 			this.select([shape.id]);
 		} else {
-			this.select([this.commands.addShape(kind, this.viewportCenter(), localize('sessions.design.text', 'Text'))]);
+			this.select([this.commands.addShape(kind, this.viewportCenter())]);
 		}
 		this.render();
 		this.focus();
@@ -527,7 +561,7 @@ export class CanvasEditorWidget extends Disposable {
 		if (this.workingCopy.isPageBased && (tool === CanvasTool.Hand || tool === CanvasTool.Pen)) { return; }
 		if (this.workingCopy.isBusy || this.interaction === 'none') { return; }
 		this.text.finish();
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.tool = tool; this.selection.editingGradient = false; this.selection.editingBlur = false; this.selection.paintingVector = false; this.selection.editingWidth = false;
 		this.canvas.setTool(tool);
 		this.render();
@@ -536,8 +570,9 @@ export class CanvasEditorWidget extends Disposable {
 	public setMode(mode: CanvasEditorMode): void {
 		this.comments.view.setReviewing(false);
 		if (this.workingCopy.isPageBased && mode !== CanvasEditorMode.Design) return;
-		if (mode !== CanvasEditorMode.Design && mode !== CanvasEditorMode.Draw && !this.contributions.byMode.has(mode)) return;
-		this.cancelGesture();
+		const action = getCanvasMode(mode);
+		if (!action || (action.contribution && !this.getContribution(action.contribution))) return;
+		this.input.cancelGesture();
 		const previous = this.activeContribution;
 		if (previous) this.domNode.classList.remove(this.mode + '-mode');
 		this.mode = mode;
@@ -555,7 +590,7 @@ export class CanvasEditorWidget extends Disposable {
 	public addFrame(): void {
 		if (this.workingCopy.isPageBased) return;
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.select([this.commands.addFrame(this.viewportCenter())]);
 		this.render();
 		this.focus();
@@ -569,9 +604,13 @@ export class CanvasEditorWidget extends Disposable {
 
 	public get assetDropTarget(): HTMLElement { return this.workingCopy.kind === 'motion' ? this.domNode : this.canvas.domNode; }
 
-	private toDesignPoint(point: { clientX: number; clientY: number; }): CanvasPoint {
-		const rect = this.canvas.domNode.getBoundingClientRect();
-		return this.camera.toWorld({ x: point.clientX - rect.left, y: point.clientY - rect.top });
+	public toViewportPoint(point: { clientX: number; clientY: number; }): CanvasPoint {
+		const rect = this.canvasDomNode.getBoundingClientRect();
+		return { x: point.clientX - rect.left, y: point.clientY - rect.top };
+	}
+
+	public toDesignPoint(point: { clientX: number; clientY: number; }): CanvasPoint {
+		return this.camera.toWorld(this.toViewportPoint(point));
 	}
 
 	public canInsertAsset(event?: DragEvent): boolean {
@@ -586,7 +625,7 @@ export class CanvasEditorWidget extends Disposable {
 	/** A panel can resize the viewport. Keep click insertion in the selected frame. */
 	private selectedAssetFrame() {
 		if (!this.selection.ids.size) return undefined;
-		const entries = getCanvasShapeEntries(this.workingCopy.model.value.shapes);
+		const entries = this.workingCopy.model.shapeEntries;
 		const selected = entries.find(entry => this.selection.ids.has(entry.shape.id));
 		if (!selected) return undefined;
 		const frame = selected.world.kind === 'frame' ? selected.world : entries.find(entry =>
@@ -611,7 +650,7 @@ export class CanvasEditorWidget extends Disposable {
 			const slot = target?.kind === 'rectangle' && target.imagePlaceholder ? target
 				: !event ? frame?.children.find(child => child.kind === 'rectangle' && child.imagePlaceholder && child.visible !== false) : undefined;
 			const replace = target?.kind === 'image' && !this.commands.components.isInstanceChild(target.id)
-				&& !this.workingCopy.model.value.assets.find(item => item.id === target.assetId)?.versions.some(version => version.id === target.assetVersionId && version.video);
+				&& !getCanvasImage(this.workingCopy.model.value, target)?.version.video;
 			const isCurrent = () => this.visible && !this.isDisposed && this.pageView?.pages.selectedId === page?.id && this.presentedFrame?.id === presentation?.id;
 			id = await this.workingCopy.insertImageCopy(asset, replace ? { imageId: target.id, isCurrent } : slot ? { placeholderId: slot.id, isCurrent } : { ...point, frameId: page?.id ?? presentation?.id, isCurrent });
 			if (!this.canInsertAsset() || !isCurrent()) return;
@@ -629,7 +668,7 @@ export class CanvasEditorWidget extends Disposable {
 		if (id) {
 			this.selectShape(id);
 			if (!page && !event && !presentation) {
-				const inserted = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === id);
+				const inserted = this.workingCopy.model.getShapeEntry(id);
 				if (inserted) this.ensureVisible(inserted.world);
 			}
 		}
@@ -641,16 +680,16 @@ export class CanvasEditorWidget extends Disposable {
 		return this.importMedia('image');
 	}
 
-	private async importMedia(kind: 'image' | 'video'): Promise<void> {
+	public async importMedia(kind: 'image' | 'video'): Promise<void> {
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
-		this.cancelGesture();
-		const selected = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => this.selection.ids.has(entry.shape.id));
+		this.input.cancelGesture();
+		const selected = this.workingCopy.model.shapeEntries.find(entry => this.selection.ids.has(entry.shape.id));
 		const center = selected?.world.kind === 'frame' ? { x: selected.world.x + selected.world.width / 2, y: selected.world.y + selected.world.height / 2 } : this.viewportCenter();
 		const id = await this.workingCopy.importMedia(center, kind);
 		if (this.isDisposed) { return; }
 		if (id) {
 			this.select([id]);
-			if (this.contributions.tools && this.tool !== CanvasTool.Select) { this.setTool(CanvasTool.Select); }
+			if (this.tools && this.tool !== CanvasTool.Select) { this.setTool(CanvasTool.Select); }
 			else { this.render(); }
 		}
 		this.focus();
@@ -658,16 +697,29 @@ export class CanvasEditorWidget extends Disposable {
 
 	public async adoptAssetVersion(version: AssetVersion): Promise<void> {
 		this.setMode(CanvasEditorMode.Design);
-		this.cancelGesture();
+		this.input.cancelGesture();
 		const id = await this.workingCopy.adoptAssetVersion(version, this.viewportCenter());
 		if (this.isDisposed) { return; }
 		if (id) { this.select([id]); this.render(); }
 		this.focus();
 	}
 
+	public scaleSelected(scale: number): void {
+		this.commands.scaleObjects(this.selectedShapes, scale);
+	}
+
+	public toggleSelectedLock(): void {
+		if (this.workingCopy.isBusy || this.interaction !== 'edit') return;
+		const shapes = this.selectedShapes;
+		if (!shapes.length || shapes.some(shape => this.commands.components.isInstanceChild(shape.id))) return;
+		const locked = shapes.some(shape => shape.locked) ? undefined : true;
+		this.selectShapes(shapes.map(shape => shape.id));
+		this.commands.updateShapes(shapes.map(shape => ({ ...shape, locked })));
+	}
+
 	public duplicateSelected(): void {
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		const ids = this.commands.duplicate(this.selection.ids);
 		if (ids.length) { this.select(ids); }
 		this.render(); this.focus();
@@ -675,7 +727,7 @@ export class CanvasEditorWidget extends Disposable {
 
 	public addAutoLayout(): void {
 		if (this.workingCopy.isPageBased || this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		const id = this.commands.addAutoLayout(this.selection.ids);
 		if (id) { this.select([id]); this.render(); }
 		this.focus();
@@ -683,7 +735,7 @@ export class CanvasEditorWidget extends Disposable {
 
 	public createComponent(): void {
 		if (this.workingCopy.isPageBased || this.workingCopy.isBusy || this.interaction !== 'edit' || this.selectedShapes.some(shape => shape.locked)) { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		const id = this.commands.components.create(this.selection.ids);
 		if (id) { this.select([id]); this.render(); }
 		this.focus();
@@ -691,51 +743,25 @@ export class CanvasEditorWidget extends Disposable {
 
 	public detachInstance(): void {
 		if (this.workingCopy.isPageBased || this.workingCopy.isBusy || this.interaction !== 'edit' || !this.selectedShape || this.selectedShape.locked) { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.commands.components.detach(this.selectedShape.id);
 		this.focus();
 	}
 
 	public reorderSelected(order: 'front' | 'back' | 'forward' | 'backward'): void {
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.commands.reorder(this.selection.ids, order);
 	}
 
-	/** Layers and canvas share editing shortcuts while retaining their own navigation keys. */
-	public handleLayerKeyDown(event: KeyboardEvent): boolean {
-		if (event.defaultPrevented || this.workingCopy.isBusy || this.interaction !== 'edit' || this.input.isGesturing) { return false; }
-		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') { this.duplicateSelected(); }
-		else if ((event.ctrlKey || event.metaKey) && (event.code === 'BracketLeft' || event.code === 'BracketRight' || event.key === '[' || event.key === ']')) {
-			this.reorderSelected(event.code === 'BracketRight' || event.key === ']' ? event.shiftKey ? 'front' : 'forward' : event.shiftKey ? 'back' : 'backward');
-		} else if (this.workingCopy.isPageBased || !this.handleDesignShortcut(event)) {
-			return false;
-		}
-		event.preventDefault(); event.stopPropagation(); return true;
-	}
+	public get isGesturing(): boolean { return this.input.isGesturing; }
 
-	private handleDesignShortcut(event: KeyboardEvent): boolean {
-		const vectorKey = event.code.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
-		const vectorAction = event.altKey && event.shiftKey ? ({
-			[canvasVectorShortcutKeys.flatten]: 'vectorFlatten',
-			[canvasVectorShortcutKeys.union]: 'vectorunion',
-			[canvasVectorShortcutKeys.subtract]: 'vectorsubtract',
-			[canvasVectorShortcutKeys.intersect]: 'vectorintersect',
-			[canvasVectorShortcutKeys.exclude]: 'vectorexclude',
-		} as Record<string, string>)[vectorKey] : (event.ctrlKey || event.metaKey) && event.altKey && vectorKey === canvasVectorShortcutKeys.outline
-			? 'vectorOutline' : (event.ctrlKey || event.metaKey) && vectorKey === canvasVectorShortcutKeys.transform
-				? event.shiftKey ? 'vectorOutline' : 'vectorFlatten' : undefined;
-		if (vectorAction) { const action = this.properties.getActions().find(action => action.id === `sessions.design.${vectorAction}`); if (action?.enabled) { void action.run(); } return true; }
-		if ((event.ctrlKey || event.metaKey) && event.altKey && (event.code === 'KeyK' || event.key.toLowerCase() === 'k')) { this.createComponent(); }
-		else if ((event.ctrlKey || event.metaKey) && event.altKey && (event.code === 'KeyB' || event.key.toLowerCase() === 'b')) { this.detachInstance(); }
-		else if (event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'a') { this.addAutoLayout(); }
-		else { return false; }
-		return true;
-	}
-
-	private renderShapes(): void {
+	public renderShapes(): void {
 		if (this.presentedFrame) {
 			// The presentation owns its stage. Keep review threads live without drawing the full design board behind it.
+			this.contextMenu.hide();
+			this.objectContext.reset();
+			this.objectToolbar.hide();
 			this.comments.update([], this.visible && !this.workingCopy.isBusy);
 			this.viewChange.fire();
 			return;
@@ -770,91 +796,32 @@ export class CanvasEditorWidget extends Disposable {
 		this.vectorSelectionStatus = vectorStatus;
 		this.text.update();
 		if (this.text.editingId) { this.canvas.domNode.querySelector<SVGElement>(`[data-shape-id="${this.text.editingId}"]`)?.setAttribute('visibility', 'hidden'); }
+		if (this.objectContext.update(entries, selected)) this.contextMenu.hide();
+		this.objectToolbar.update(selected);
 		const showProperties = this.hasProperties;
 		this.properties.domNode.inert = selected.some(entry => entry.shape.locked);
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties, this.pageView?.pages.selectedFrame);
 		const canComment = this.visible && this.interaction !== 'none' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
-		this.comments.update(canComment && (this.tool === CanvasTool.Select || this.comments.view.isReviewing) ? entries : [], canComment);
-		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes, entries);
+		this.comments.update(canComment && (this.tool === CanvasTool.Select || this.tool === CanvasTool.Text || this.comments.view.isReviewing) ? entries : [], canComment);
+		for (const feature of this.contributions) feature.afterRender?.(this.camera.scale, shapes, entries);
 		this.viewChange.fire();
 	}
 
-	public hitTest(point: CanvasPoint): CanvasShape | undefined {
-		return hitTestCanvasShapes(this.activeContribution?.getScene?.().shapes ?? this.visibleShapes, point);
+	public hitTest(point: CanvasPoint, deep = false, contours?: Parameters<typeof hitTestCanvasShapes>[3]): CanvasShape | undefined {
+		return hitTestCanvasShapes(this.activeContribution?.getScene?.().shapes ?? this.visibleShapes, point, deep, contours);
 	}
 
-	private handleContextMenu(event: MouseEvent): void {
-		event.preventDefault();
-		event.stopPropagation();
-		this.cancelGesture();
-		const bounds = this.canvas.domNode.getBoundingClientRect();
-		const point = this.camera.toWorld({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
-		const hit = this.hitTest(point);
-		const shape = hit?.id === this.pageView?.pages.selectedId ? undefined : hit;
-		// An empty page has its own commands. On an infinite canvas keep the multi-selection.
-		if (!this.workingCopy.isBusy && (shape ? !this.selection.ids.has(shape.id) : this.pageView && this.selection.ids.size)) {
-			this.select(shape ? [shape.id] : []);
-			this.render();
-		}
-		this.showContextMenu({ x: event.clientX, y: event.clientY, targetWindow: this.domNode.ownerDocument.defaultView! });
+	public showContextMenu(anchor: ContextMenuAnchor, restoreFocus?: () => void): void {
+		this.contextMenu.show(anchor, restoreFocus);
 	}
 
-	public showContextMenu(anchor: ContextMenuAnchor, restoreFocus: () => void = () => this.focus()): void {
-		this.cancelGesture();
-		this.focus();
-		this.contextMenu.show({ anchor, actions: this.getContextMenuActions(), restoreFocus, autoSelectFirstItem: isElement(anchor) });
-	}
-
-	private getContextMenuActions(): readonly IAction[] {
-		const page = this.workingCopy.isPageBased;
-		const selected = this.selectedShape;
-		const selectionActions = selected ? [...this.contributions.byId.values()].flatMap(feature => feature.getSelectionActions?.(selected) ?? []) : [];
-		// Pages own object commands through ArtifactContext and share the image library action.
-		if (page && this.selection.ids.size) return selected?.kind === 'image' ? selectionActions : [];
-		const shapes = this.workingCopy.model.value.shapes;
-		const history = [
-			this.action('undo', localize('sessions.design.undo', 'Undo'), () => this.undo(), !this.workingCopy.isBusy && this.workingCopy.model.canUndo),
-			this.action('redo', localize('sessions.design.redo', 'Redo'), () => this.redo(), !this.workingCopy.isBusy && this.workingCopy.model.canRedo),
-		];
-		const selectAll = this.action('selectAll', localize('sessions.design.selectAll', 'Select all'), () => this.selectAll(), !this.workingCopy.isBusy && this.editableShapes.length > 0);
-		const files = [
-			this.action('importImage', localize('sessions.design.importImage', 'Import image'), () => this.importImage(), !this.workingCopy.isBusy && this.interaction === 'edit'),
-			...(this.contributions.tools?.getDocumentActions?.() ?? []),
-			this.action('export', localize('sessions.design.export', 'Export SVG'), () => this.runFileOperation(() => this.workingCopy.exportDocument()), !this.workingCopy.isBusy && shapes.length > 0),
-			...(!page && !this.workingCopy.artifactKind ? [this.action('open', localize('sessions.design.open', 'Open design'), () => this.runFileOperation(() => this.workingCopy.openDocument()), !this.workingCopy.isBusy)] : []),
-			...(this.workingCopy.needsSaveRetry ? [this.action('retrySave', localize('sessions.design.retrySave', 'Retry saving'), () => this.workingCopy.flushAutoSave(), !this.workingCopy.isRestoring)] : []),
-			...(this.workingCopy.automaticallySaves ? [this.action('saveCopy', this.workingCopy.copyTitle.value, () => this.runFileOperation(() => this.workingCopy.saveCopy()), !this.workingCopy.isBusy)] : []),
-		];
-		if (page) return [...history, new Separator(), selectAll, new Separator(), ...files];
-
-		return [
-			...history,
-			new Separator(),
-			this.action('delete', localize('sessions.design.delete', 'Delete'), () => this.deleteSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
-			selectAll,
-			this.action('duplicate', localize('sessions.design.duplicate', 'Duplicate'), () => this.duplicateSelected(), !this.workingCopy.isBusy && this.selection.ids.size > 0),
-			...selectionActions,
-			this.action('bringToFront', localize('sessions.design.bringToFront', 'Bring to front'), () => this.reorderSelected('front'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
-			this.action('sendToBack', localize('sessions.design.sendToBack', 'Send to back'), () => this.reorderSelected('back'), !this.workingCopy.isBusy && this.selection.ids.size > 0),
-			this.action('addAutoLayout', localize('sessions.design.addAutoLayout', 'Add auto layout'), () => this.addAutoLayout(), !this.workingCopy.isBusy && this.commands.canAddAutoLayout(this.selection.ids)),
-			this.action('group', localize('sessions.design.group', 'Group'), () => this.groupSelected(), !this.workingCopy.isBusy && this.commands.canGroup(this.selection.ids)),
-			this.action('createComponent', localize('sessions.design.createComponent', 'Create component'), () => this.createComponent(), !this.workingCopy.isBusy && this.commands.components.canCreate(this.selection.ids)),
-			this.action('detachInstance', localize('sessions.design.detachInstance', 'Detach instance'), () => this.detachInstance(), !this.workingCopy.isBusy && selected?.kind === 'frame' && !!selected.instance && !this.commands.components.isInstanceChild(selected.id)),
-			this.action('ungroup', localize('sessions.design.ungroup', 'Ungroup'), () => this.ungroupSelected(), !this.workingCopy.isBusy && selected?.kind === 'group' && !selected.motion),
-			...this.properties.getActions(),
-			new Separator(),
-			this.action('addFrame', localize('sessions.design.addFrame', 'Add frame (F)'), () => this.addFrame(), !this.workingCopy.isBusy && this.interaction === 'edit'),
-			...files,
-		];
-	}
-
-	private render(): void {
+	public render(): void {
 		this.renderShapes();
 		const shapes = this.visibleShapes;
 		const selected = this.selectedShape;
 		this.editorActions?.update(this.tool, this.mode, this.workingCopy.isBusy);
-		for (const feature of this.contributions.byId.values()) feature.updateSelection?.(selected, this.workingCopy.isBusy);
+		for (const feature of this.contributions) feature.updateSelection?.(selected, this.workingCopy.isBusy);
 
 		const describe = (shape: CanvasShape, index: number): string => {
 			let content = describeCanvasShape(shape, index);
@@ -884,7 +851,7 @@ export class CanvasEditorWidget extends Disposable {
 			if (shape.kind === 'image') { content += '\n' + this.workingCopy.model.value.assets.find(asset => asset.id === shape.assetId)!.name; }
 			if (shape.kind === 'group' || shape.kind === 'frame') { content += '\n' + shape.children.map(describe).join('\n'); }
 			if (canvasEffects(shape).length) { content += '\n' + localize('sessions.design.effectsReview', 'Effects: {0}', canvasEffects(shape).map(describeCanvasEffect).join('; ')); }
-			for (const feature of this.contributions.byId.values()) {
+			for (const feature of this.contributions) {
 				const detail = feature.describeShape?.(shape);
 				if (detail) content += '\n' + detail;
 			}
@@ -896,26 +863,24 @@ export class CanvasEditorWidget extends Disposable {
 		this.domNode.classList.toggle('dirty', this.workingCopy.isDirty);
 	}
 
-	private cancelGesture(): void { this.input.cancelGesture(); }
-
 	public deleteSelected(): void {
 		if (this.workingCopy.isBusy) { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.commands.removeShapes(this.selection.ids);
 		this.focus();
 	}
 
-	private groupSelected(): void {
+	public groupSelected(): void {
 		if (this.workingCopy.isBusy) { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		const id = this.commands.group(this.selection.ids);
 		if (id) { this.select([id]); this.render(); }
 		this.focus();
 	}
 
-	private ungroupSelected(): void {
+	public ungroupSelected(): void {
 		if (this.workingCopy.isBusy || this.selectedShape?.kind !== 'group' || this.selectedShape.motion) { return; }
-		this.cancelGesture();
+		this.input.cancelGesture();
 		this.select(this.commands.ungroup(this.selectedShape.id));
 		this.render(); this.focus();
 	}
@@ -924,7 +889,7 @@ export class CanvasEditorWidget extends Disposable {
 	private handleBlurKeyDown(event: KeyboardEvent): boolean {
 		if (!this.selection.editingBlur) { return false; }
 		if (event.key === 'Escape') {
-			this.cancelGesture();
+			this.input.cancelGesture();
 			this.selection.editingBlur = false;
 			this.render();
 			event.preventDefault();
@@ -967,7 +932,7 @@ export class CanvasEditorWidget extends Disposable {
 			return;
 		}
 		if (this.workingCopy.isBusy || this.interaction === 'none') { return; }
-		if (this.pageView && ['Enter', 'F2', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+		if (['Enter', 'F2', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
 			&& this.selection.ids.size && this.selectedShapes.some(shape => shape.locked)) {
 			event.preventDefault();
 			return;
@@ -978,27 +943,33 @@ export class CanvasEditorWidget extends Disposable {
 			const path = this.selectedShape; this.commands.vector.update({ ...path, widthPoints: path.widthPoints?.filter(point => !this.selection.widthPointIds.has(point.id)) }); this.selection.widthPointIds.clear(); this.render(); event.preventDefault(); return;
 		}
 		if ((event.key === 'Enter' || event.key === 'F2') && this.selectedShapes.length === 1 && this.selectedShapes[0].kind === 'text') { event.preventDefault(); this.text.edit(this.selectedShapes[0].id); return; }
-		if (event.shiftKey && event.code === canvasVectorShortcutKeys.paintRegions && this.selection.editingVector && this.selectedShape?.kind === 'path' && this.selectedShape.network) { this.selection.paintingVector = !this.selection.paintingVector; this.render(); event.preventDefault(); return; }
 		if (this.selection.editingGradient && this.selectedShape && !this.commands.components.isInstanceChild(this.selectedShape.id)) {
-			const shape = this.selectedShape, paints = canvasPaints(shape), paint = paints.find(paint => paint.id === this.selection.paintId) ?? paints[0];
+			const shape = this.selectedShape, paint = getCanvasPaint(shape, this.selection.paintId);
 			if (paint && paint.type !== 'solid') {
-				const stop = paint.stops.find(stop => stop.id === this.selection.gradientStopId) ?? paint.stops[0];
-				if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) { const delta = (event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 1) * (event.shiftKey ? .1 : .01); this.commands.updateShape({ ...shape, fills: paints.map(value => value.id === paint.id ? { ...paint, stops: paint.stops.map(value => value.id === stop.id ? { ...value, position: Math.max(0, Math.min(1, value.position + delta)) } : value).sort((a, b) => a.position - b.position) } : value) }); event.preventDefault(); return; }
-				if (event.key === 'Delete' || event.key === 'Backspace') { if (paint.stops.length > 2) { this.commands.updateShape({ ...shape, fills: paints.map(value => value.id === paint.id ? { ...paint, stops: paint.stops.filter(value => value.id !== stop.id) } : value) }); this.selection.gradientStopId = undefined; } event.preventDefault(); return; }
+				const stop = getCanvasGradientStop(paint, this.selection.gradientStopId);
+				if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+					const delta = (event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 1) * (event.shiftKey ? .1 : .01);
+					this.commands.updateShape(withCanvasPaint(shape, moveCanvasGradientStop(paint, stop.id, stop.position + delta)));
+					event.preventDefault();
+					return;
+				}
+				if (event.key === 'Delete' || event.key === 'Backspace') {
+					if (paint.stops.length > 2) {
+						this.commands.updateShape(withCanvasPaint(shape, { ...paint, stops: paint.stops.filter(value => value !== stop) }));
+						this.selection.gradientStopId = undefined;
+					}
+					event.preventDefault();
+					return;
+				}
 			}
 		}
 		if (event.key === 'Escape' && this.selection.editingGradient) { this.selection.editingGradient = false; this.render(); event.preventDefault(); return; }
 		if (event.key === 'Escape' && this.selection.editingVector) { this.selection.editingVector = false; this.selection.paintingVector = false; this.selection.editingWidth = false; this.announceSelection(); this.render(); event.preventDefault(); return; }
 		if (!this.workingCopy.isPageBased && event.key === 'Enter' && this.selectedShape?.kind === 'path' && !this.selectedShape.connector && !this.commands.components.isInstanceChild(this.selectedShape.id)) { this.selection.editingVector = !this.selection.editingVector; this.announceSelection(); this.render(); event.preventDefault(); return; }
-		if (event.key === 'Escape') { this.cancelGesture(); this.select([]); this.render(); event.preventDefault(); return; }
+		if (event.key === 'Escape') { this.input.cancelGesture(); this.select([]); this.render(); event.preventDefault(); return; }
 		if (this.input.isGesturing) { return; }
 
-		if (this.handleLayerKeyDown(event)) { return; }
-		if (this.workingCopy.isPageBased && event.altKey) return;
-		if (event.ctrlKey || event.metaKey) {
-			if (event.key.toLowerCase() === 'a') { this.selectAll(); event.preventDefault(); }
-			return;
-		}
+		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		const shapes = this.selectedShapes;
 		const distance = event.shiftKey ? 10 : 1;
 		const directions: Record<string, CanvasPoint> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
@@ -1006,7 +977,7 @@ export class CanvasEditorWidget extends Disposable {
 		if (this.selection.editingVector && this.selectedShape?.kind === 'path' && !this.commands.components.isInstanceChild(this.selectedShape.id) && (direction || ['Delete', 'Backspace'].includes(event.key))) {
 			const path = this.selectedShape;
 			if (direction) {
-				const placed = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === path.id)!.world;
+				const placed = this.workingCopy.model.getShapeEntry(path.id)!.world;
 				const angle = -placed.rotation * Math.PI / 180;
 				this.commands.vector.editContour(path, this.selection.contourIndex, contour => ({ ...contour, nodes: contour.nodes.map((node, index) => this.selection.nodeIndices.has(index) ? moveCanvasPathNode(node, 'anchor', { x: node.x + (direction.x * Math.cos(angle) - direction.y * Math.sin(angle)) * distance / placed.width, y: node.y + (direction.x * Math.sin(angle) + direction.y * Math.cos(angle)) * distance / placed.height }, path.width, path.height) : node) }));
 			} else if (event.shiftKey) { this.commands.vector.healNodes(path, this.selection.contourIndex, this.selection.nodeIndices); this.selection.selectNode(0, 0); this.render(); }
@@ -1015,66 +986,49 @@ export class CanvasEditorWidget extends Disposable {
 		}
 		if (direction) {
 			if (shapes.length) {
-				const entries = getCanvasShapeEntries(this.workingCopy.model.value.shapes);
 				this.commands.updateShapes(shapes.map(shape => {
-					const entry = entries.find(entry => entry.shape.id === shape.id)!;
+					const entry = this.workingCopy.model.getShapeEntry(shape.id)!;
 					const radians = -(entry.world.rotation - shape.rotation) * Math.PI / 180;
 					const step = distance / entry.parentScale;
 					return { ...shape, x: shape.x + (direction.x * Math.cos(radians) - direction.y * Math.sin(radians)) * step, y: shape.y + (direction.x * Math.sin(radians) + direction.y * Math.cos(radians)) * step };
 				}));
 			}
 			else if (!this.pageView) { this.camera.panBy(-direction.x * KEYBOARD_PAN_DISTANCE, -direction.y * KEYBOARD_PAN_DISTANCE); this.applyTransform(); }
+		} else if (event.key === 'Tab') {
+			const entries = this.editableEntries;
+			const last = this.selectedShapes.at(-1)?.id;
+			const index = entries.findIndex(entry => entry.shape.id === last);
+			const next = entries[index + (event.shiftKey ? -1 : 1)];
+			if (!next) return;
+			this.select([next.shape.id]);
+			this.render();
 		} else {
-			// Leave registered shortcuts to the workbench resolver, including user overrides.
-			if (this.contributions.tools?.registeredToolKeys?.has(event.key.toLowerCase())) { return; }
-			const key = event.key.toLowerCase();
-			switch (key) {
-				case canvasShortcutKeys.importImage: void this.importImage(); break;
-				case canvasShortcutKeys.selectTool: this.setTool(CanvasTool.Select); break;
-				case canvasShortcutKeys.addToSelection: {
-					const shapes = getCanvasShapeEntries(this.editableShapes).map(entry => entry.shape);
-					const next = shapes.find(shape => !this.selection.ids.has(shape.id));
-					if (next) { this.selection.add(next.id); this.announceSelection(); this.render(); }
-					break;
-				}
-				case 'delete': case 'backspace': this.deleteSelected(); break;
-				case 'tab': {
-					const shapes = getCanvasShapeEntries(this.editableShapes).map(entry => entry.shape);
-					const index = shapes.findIndex(item => item.id === this.selectedShapes.at(-1)?.id);
-					const next = index + (event.shiftKey ? -1 : 1);
-					if (next < 0 || next >= shapes.length) { return; }
-					this.select([shapes[next].id]);
-					this.render();
-					break;
-				}
-				default:
-					if (this.workingCopy.isPageBased || !this.handleDesignToolKey(key)) return;
-			}
+			return;
 		}
 		event.preventDefault();
 	}
 
-	private handleDesignToolKey(key: string): boolean {
-		switch (key) {
-			case canvasShortcutKeys.addFrame: this.addFrame(); break;
-			case canvasShortcutKeys.handTool: this.setTool(CanvasTool.Hand); break;
-			case canvasShortcutKeys.addRectangle: this.addShape('rectangle'); break;
-			case canvasShortcutKeys.addEllipse: this.addShape('ellipse'); break;
-			case canvasShortcutKeys.textTool: this.setTool(CanvasTool.Text); break;
-			case canvasShortcutKeys.penTool: this.setTool(CanvasTool.Pen); break;
-			case canvasShortcutKeys.group: this.groupSelected(); break;
-			case canvasShortcutKeys.ungroup: this.ungroupSelected(); break;
-			case canvasShortcutKeys.zoomIn: case canvasShortcutKeys.zoomInAlternate: this.zoomAtCenter(KEYBOARD_ZOOM_FACTOR); break;
-			case canvasShortcutKeys.zoomOut: case canvasShortcutKeys.zoomOutAlternate: this.zoomAtCenter(1 / KEYBOARD_ZOOM_FACTOR); break;
-			case canvasShortcutKeys.resetZoom: this.camera.reset(); this.applyTransform(); break;
-			default: return false;
-		}
-		return true;
+	private get editableEntries() {
+		return this.pageView ? getCanvasShapeEntries(this.editableShapes) : this.workingCopy.model.shapeEntries;
 	}
 
-	private zoomAtCenter(factor: number): void {
-		if (this.pageView) { return; }
-		this.camera.zoomAt({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }, factor);
+	public selectNextLayer(): void {
+		const next = this.editableEntries.find(entry => !this.selection.ids.has(entry.shape.id));
+		if (!next) return;
+		this.selection.add(next.shape.id);
+		this.announceSelection();
+		this.render();
+	}
+
+	public togglePaintRegions(): void {
+		this.selection.paintingVector = !this.selection.paintingVector;
+		this.render();
+	}
+
+	public zoomAtCenter(step: -1 | 0 | 1): void {
+		if (this.pageView) return;
+		if (!step) this.camera.reset();
+		else this.camera.zoomAt({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }, KEYBOARD_ZOOM_FACTOR ** step);
 		this.applyTransform();
 	}
 
@@ -1083,14 +1037,14 @@ export class CanvasEditorWidget extends Disposable {
 		this.renderShapes();
 	}
 
-	private async runFileOperation(operation: () => Promise<unknown>): Promise<void> {
-		this.cancelGesture();
+	public async runFileOperation(operation: () => Promise<unknown>): Promise<void> {
+		this.input.cancelGesture();
 		await operation();
 		if (!this.isDisposed) { this.focus(); }
 	}
 
 	public async saveDocument(): Promise<boolean> {
-		this.cancelGesture();
+		this.input.cancelGesture();
 		const saved = await this.workingCopy.saveDocument();
 		if (!this.isDisposed) { this.focus(); }
 		return saved;

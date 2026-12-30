@@ -1,7 +1,13 @@
-import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult } from '../../../../platform/agentHost/common/appServerApi.js';
+import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult, DesignSystemOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
+export const IDesignSystemTools = createServiceIdentifier<IDesignSystemTools>('designSystemTools');
+export interface IDesignSystemTools {
+	execute(caller: ArtifactCaller, operation: DesignSystemOperation, signal: AbortSignal): Promise<unknown>;
+}
+
 export interface IArtifactHost {
+	designSystems?(caller: ArtifactCaller, operation: DesignSystemOperation, signal: AbortSignal): Promise<unknown>;
 	searchArtifactAssets?(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<unknown>;
 	execute(caller: ArtifactCaller, operation: ArtifactHostOperation, signal: AbortSignal): Promise<ArtifactHostResult>;
 }

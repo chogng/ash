@@ -12,20 +12,19 @@ import { localize } from '../../../../nls.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
-import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
-import type { CanvasEditorContributionContext, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
+import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
+import type { ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
+import { canvasAskCommandId } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
-import { CanvasTool } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { defaultInteractionTransition } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { createCanvasTable } from '../../canvasEditor/common/model/canvasShapes.js';
@@ -37,22 +36,13 @@ import './media/slidesTools.css';
 export const SlidesToolContext = {
 	Tool: new RawContextKey<CanvasTool>('sessions.artifacts.slides.tool', CanvasTool.Select),
 	Shape: new RawContextKey<SlideShape>('sessions.artifacts.slides.shape', 'rectangle'),
-	CanAsk: new RawContextKey<boolean>('sessions.artifacts.slides.canAsk', true),
 };
-
-// The canvas leaves these keys to the registered Slides keybindings.
-export const slideToolShortcuts = new Map<string, [key: string, shift: boolean]>([
-	['text', ['t', false]], ['rectangle', ['r', false]], ['roundedRectangle', ['r', true]],
-	['ellipse', ['o', false]], ['line', ['l', false]], ['connector', ['l', true]],
-]);
 
 const shapeFills = ['#cc7e60', '#5e5d59', '#3d3d3a', '#9ba1a6'];
 const insertionStep = 20;
 
 export class SlidesTools extends Disposable implements ICanvasEditorContribution {
-	static readonly ID = 'slides.tools';
 
-	readonly registeredToolKeys = new Set([...slideToolShortcuts.values()].map(([key]) => key));
 	readonly toolMenu: ICanvasEditorContribution['toolMenu'];
 	readonly videos: CanvasVideos;
 	private pages?: Pick<CanvasFrameNavigator, 'selectedFrame' | 'isPresenting'>;
@@ -64,19 +54,14 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	private readonly selectedShape;
 
 	constructor(
-		readonly context: CanvasEditorContributionContext,
+		readonly context: ICanvasEditor,
 		@IContextKeyService contexts: IContextKeyService,
 		@IContextMenuService menus: IContextMenuService,
 		@IContextViewService views: IContextViewService,
-		@IConfigurationService config: IConfigurationService,
 	) {
 		super();
 		this.currentTool = SlidesToolContext.Tool.bindTo(contexts);
 		this.selectedShape = SlidesToolContext.Shape.bindTo(contexts);
-		const ask = SlidesToolContext.CanAsk.bindTo(contexts);
-		const updateAsk = () => ask.set(!config.getValue<boolean>(ChatAIDisabledSettingId));
-		updateAsk();
-		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateAsk(); }));
 		this.videos = this._register(new CanvasVideos(context));
 		const image = h(context.ownerDocument, 'button', { className: 'ash-slide-import-image', properties: { type: 'button' } });
 		appendIcon(Lxicon.image, image);
@@ -84,8 +69,8 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		this._register(addDisposableListener(image, 'pointerdown', event => event.stopPropagation()));
 		this._register(addDisposableListener(image, 'click', () => { if (this.enabled) { void this.insertMedia('image'); } }));
 		this.toolMenu = createSlidesToolMenu(context, menus, views);
-		this._register(addDisposableListener(context.editorDomNode, 'keydown', event => {
-			if (event.target === context.editorDomNode && event.key === 'Escape' && context.getTool() !== CanvasTool.Select && this.enabled) {
+		this._register(addDisposableListener(context.domNode, 'keydown', event => {
+			if (event.target === context.domNode && event.key === 'Escape' && context.currentTool !== CanvasTool.Select && this.enabled) {
 				event.preventDefault();
 				context.setTool(CanvasTool.Select);
 			}
@@ -106,17 +91,16 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	}
 
 	get enabled(): boolean {
-		return this.available && this.context.getInteraction() === 'edit';
+		return this.available && this.context.interaction === 'edit';
 	}
 
 	setVisible(visible: boolean): void {
 		this.visible = visible;
 		if (!visible) this.videos.close();
-		if (this.updateOverlay && this.context.selection.ids.size) this.context.renderCanvas();
 	}
 
 	afterRender(scale: number, shapes: readonly CanvasShape[], entries: readonly ShapeEntry[]): void {
-		this.updateOverlay?.(this.enabled && this.context.getTool() === CanvasTool.Select ? entries : []);
+		this.updateOverlay?.(this.enabled && this.context.currentTool === CanvasTool.Select ? entries : []);
 		const page = shapes[0];
 		if (page?.kind === 'frame') {
 			const style = this.context.canvasDomNode.style;
@@ -129,7 +113,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		// Keep objects placed on top of the placeholder visible and selectable.
 		const covered = slot && page?.kind === 'frame' && page.children.slice(page.children.indexOf(slot) + 1).some(item =>
 			item.visible !== false && item.x < slot.x + slot.width && item.x + item.width > slot.x && item.y < slot.y + slot.height && item.y + item.height > slot.y);
-		if (page?.kind === 'frame' && slot && !covered && this.context.getTool() === CanvasTool.Select && !this.context.workingCopy.isBusy) {
+		if (page?.kind === 'frame' && slot && !covered && this.context.currentTool === CanvasTool.Select && !this.context.workingCopy.isBusy) {
 			const { x, y, width, height } = slot;
 			this.placeholder.setAttribute('x', String(page.x + x));
 			this.placeholder.setAttribute('y', String(page.y + y));
@@ -145,13 +129,13 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 
 	updateSelection(): void {
 		this.selectedShape.set(this.currentShape);
-		this.currentTool.set(this.context.getTool());
+		this.currentTool.set(this.context.currentTool);
 	}
 
 	activate(kind: SlideShape | 'text'): void {
 		if (kind !== 'text') this.currentShape = kind;
 		this.context.setTool(kind === 'text' ? CanvasTool.Text : CanvasTool.Rectangle);
-		this.context.focusCanvas();
+		this.context.focus();
 	}
 
 	insertShape(kind: SlideShape): void {
@@ -209,14 +193,14 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		const item = create({ x: frame.x + x + offset, y: frame.y + y + offset, width, height }, Math.abs(offset) / insertionStep);
 		this.context.commands.insertShape(item);
 		this.context.selectShape(item.id);
-		this.context.focusCanvas();
+		this.context.focus();
 	}
 
 	private get mediaPosition() {
 		const frame = this.frame;
 		return frame && {
 			frameId: frame.id, x: frame.x + frame.width / 2, y: frame.y + frame.height / 2,
-			isCurrent: () => this.active && this.frame?.id === frame.id && this.context.getInteraction() === 'edit',
+			isCurrent: () => this.active && this.frame?.id === frame.id && this.context.interaction === 'edit',
 		};
 	}
 
@@ -233,7 +217,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		const id = await this.context.workingCopy.importMedia(slot ? { placeholderId: slot.id, isCurrent: position.isCurrent } : position, kind);
 		if (!position.isCurrent()) return;
 		if (id) this.context.selectShape(id);
-		this.context.focusCanvas();
+		this.context.focus();
 	}
 
 	insertLink(url: string): void {
@@ -251,18 +235,18 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		const id = await this.context.workingCopy.insertSnapshot(document, position);
 		if (id && position.isCurrent()) {
 			this.context.selectShape(id);
-			this.context.focusCanvas();
+			this.context.focus();
 		}
 	}
 }
 
-function createSlidesToolMenu(context: CanvasEditorContributionContext, menus: IContextMenuService, views: IContextViewService): ICanvasEditorContribution['toolMenu'] {
+function createSlidesToolMenu(context: ICanvasEditor, menus: IContextMenuService, views: IContextViewService): ICanvasEditorContribution['toolMenu'] {
 	return {
 		horizontalInset: 8,
 		actionViewItemProvider: (action, options) => {
 			if (action instanceof SubmenuItemAction) {
 				if (action.item.submenu === Menus.SlidesShapes) {
-					return new SlideShapeActionViewItem(action, context.getTool() === CanvasTool.Rectangle, options, views);
+					return new SlideShapeActionViewItem(action, context.currentTool === CanvasTool.Rectangle, options, views);
 				}
 				if (action.item.submenu === Menus.SlidesMedia) {
 					return new DropdownMenuActionViewItem(action, action.actions, artifactDropdownProvider(menus), {
@@ -270,7 +254,7 @@ function createSlidesToolMenu(context: CanvasEditorContributionContext, menus: I
 					});
 				}
 			}
-			if (action instanceof MenuItemAction && action.id === 'sessions.artifacts.slides.ask') {
+			if (action instanceof MenuItemAction && action.id === canvasAskCommandId('slides')) {
 				return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'secondary', buttonClassName: 'ash-slides-ask' });
 			}
 			return undefined;

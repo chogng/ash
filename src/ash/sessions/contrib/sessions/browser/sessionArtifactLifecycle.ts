@@ -1,14 +1,14 @@
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { isUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { basename, dirname, extUri } from '../../../../base/common/resources.js';
+import { dirname, extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
-import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { ISessionArtifactLifecycle, ISessionArtifactPlan } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -19,10 +19,10 @@ import { IWorkingCopyBackupService } from '../../../../workbench/services/workin
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { isCodeArtifactThread, migrateArtifactSessionBindings, readArtifactSessionBindings, removeArtifactSessionBindings, type ArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
-import { DOCX_CONTENT_TYPE, isBoundDocsDraft } from '../../docs/common/docs.js';
+import { DOCX_CONTENT_TYPE } from '../../docs/common/docs.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
-import { activeCanvasKey, activeDocsKey, activeDraftKey, getArtifactDraftHome, getRegisteredDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { clearActiveArtifact, managedArtifactId } from '../../artifact/common/artifactStorage.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 
 type Output = {
@@ -38,18 +38,6 @@ async function missing(files: IFileService, resource: URI): Promise<boolean> {
 		if (error instanceof FileNotFoundError) return true;
 		throw error;
 	}
-}
-
-function managedDraft(profile: URI, binding: ArtifactSessionBinding): boolean {
-	const { kind, resource } = binding;
-	if (kind === 'docs') return isBoundDocsDraft(profile, resource);
-	if (kind === 'sheet' || kind === 'data') {
-		const file = basename(resource);
-		return file.endsWith('.json') && isUUID(file.slice(0, -5))
-			&& extUri.isEqual(resource, URI.joinPath(getRegisteredDraftHome(profile, kind), file));
-	}
-	const id = basename(resource);
-	return isUUID(id) && extUri.isEqual(resource, URI.from({ scheme: 'ash-artifacts', path: `/${kind}/${id}` }));
 }
 
 /** Capture ownership before the provider removes the session. A mode switch never transfers ownership. */
@@ -68,7 +56,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 	) {
 		super();
 		this.profile = profiles.currentProfile.location;
-		this.home = getArtifactDraftHome(this.profile);
+		this.home = artifactFilesRoot(this.profile);
 		migrateArtifactSessionBindings(storage);
 		this._register(sessions.onDidDeleteSession(id => {
 			// The provider can broadcast before the initiating command returns.
@@ -133,9 +121,11 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 		};
 		for (const binding of bindings) {
 			const { sessionId, kind, resource } = binding;
-			if (!selected.has(sessionId) || !managedDraft(this.profile, binding) || owners.get(resource.toString())!.size > 1) continue;
+			if (!selected.has(sessionId) || owners.get(resource.toString())!.size > 1) continue;
+			const id = managedArtifactId(kind, resource, this.profile);
+			if (!id) continue;
 			const code = binding.owner ? binding.owner === 'code' : isCodeArtifactThread(this.storage, sessionId, binding.threadId);
-			add(sessionId, { resource, kind, code, id: basename(resource).replace(/\.json$/u, '') });
+			add(sessionId, { resource, kind, code, id });
 		}
 		for (const { source, id, resource, contentType } of this.services.get(IArtifactCatalogService).files) {
 			if (!selected.has(source.sessionId) || source.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID || source.accountId !== null
@@ -186,10 +176,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 			try {
 				if (await this.remove(id, item, item.code || checked)) {
 					removed.add(item.resource.toString());
-					const key = item.kind === 'docs' || item.kind === 'published' ? activeDocsKey
-						: item.kind === 'sheet' || item.kind === 'data' ? activeDraftKey(item.kind) : activeCanvasKey;
-					const active = key === activeCanvasKey ? item.id : item.resource.toString();
-					if (this.storage.get(key, StorageScope.WORKSPACE) === active) this.storage.remove(key, StorageScope.WORKSPACE);
+					clearActiveArtifact(this.storage, item.resource, item.kind, item.id);
 				}
 			} catch (error) {
 				failed = true;
@@ -221,6 +208,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 			return false;
 		}
 		const pins = this.services.get(IArtifactPinService);
+		using references = new DisposableStack();
 		let remove: () => Promise<void>;
 		let unchanged: () => boolean;
 		let stored: { resource: URI; revision: string; } | undefined;
@@ -240,8 +228,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 		} else if (kind === 'sheet' || kind === 'data') {
 			const store = this.services.get(IArtifactDraftService);
 			const catalog = store.forKind(kind);
-			await catalog.ready;
-			const book = catalog.drafts.get().get(id);
+			const book = await catalog.resolve(resource);
 			if (!book) return missing(files, resource);
 			if (book.kind !== kind || !extUri.isEqual(store.resource(book), resource)) return false;
 			const identity = { type: kind, id };
@@ -255,7 +242,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 			};
 		} else {
 			const canvases = this.services.get(ICanvasWorkingCopyService);
-			const document = await canvases.resolveArtifactDocument(id);
+			const document = references.use(await canvases.acquire(resource))?.object;
 			if (!document) return missing(files, URI.joinPath(this.home, kind, id + '.ash-design'));
 			if (document.artifactKind !== kind || !extUri.isEqual(document.resource, resource)) return false;
 			const identity = { type: 'canvas' as const, id };

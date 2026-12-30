@@ -13,7 +13,7 @@ export class CanvasStartPicker<T extends { label: ILocalizedString; description?
 	readonly choices: HTMLElement;
 	private readonly cards;
 
-	constructor(doc: Document, hint: ILocalizedString, presets: readonly T[], preview: (preset: T) => Element, choose: (preset: T) => void) {
+	constructor(doc: Document, hint: ILocalizedString, presets: readonly T[], preview: (preset: T) => Element, choose: (preset: T) => void, heading?: ILocalizedString) {
 		super();
 		const title = h(doc, 'h2');
 		const instruction = h(doc, 'p');
@@ -32,7 +32,7 @@ export class CanvasStartPicker<T extends { label: ILocalizedString; description?
 			return { button, card, add, preset };
 		});
 		const update = () => {
-			title.textContent = localize('sessions.design.emptyTitle', 'Nothing here yet');
+			title.textContent = heading?.value ?? localize('sessions.design.emptyTitle', 'Nothing here yet');
 			instruction.textContent = hint.value;
 			this.choices.setAttribute('aria-label', hint.value);
 			for (const { button, card, add, preset } of this.cards) {
@@ -46,5 +46,12 @@ export class CanvasStartPicker<T extends { label: ILocalizedString; description?
 
 	set enabled(enabled: boolean) {
 		for (const { button } of this.cards) { button.enabled = enabled; }
+	}
+
+	focus(): void { this.cards[0]?.button.focus(); }
+
+	protected override disposeCore(): void {
+		super.disposeCore();
+		this.element.remove();
 	}
 }

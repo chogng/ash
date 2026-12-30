@@ -1,10 +1,12 @@
-import { canvasTextSegments, canvasTextStyleAt, type CanvasTextShape, type CanvasTextStyle } from '../../common/model/canvasText.js';
+import { LRUCache } from '../../../../../base/common/map.js';
+import { canvasTextSegments, canvasTextStyleAt, type CanvasTextShape, type CanvasTextStyle, canvasTextKeys, type CanvasTextMeasurer } from '../../common/model/canvasText.js';
+import { mainWindow } from '../../../../../base/browser/window.js';
 
 function spacing(value: number | undefined, unit: 'px' | 'percent' | undefined, fallback: string): string {
 	return value === undefined ? fallback : unit === 'percent' ? `${value / 100}em` : `${value}px`;
 }
 /** Authored typography is shared by canvas, inline editing, measurement and exported HTML. */
-export function applyCanvasTextStyle(element: HTMLElement, style: CanvasTextStyle): void {
+function applyCanvasTextStyle(element: HTMLElement, style: CanvasTextStyle): void {
 	Object.assign(element.style, {
 		fontFamily: style.fontFamily ?? 'sans-serif', fontSize: `${style.fontSize ?? 24}px`, fontWeight: String(style.fontWeight ?? 400), fontStyle: style.fontStyle ?? 'normal',
 		color: style.fill ?? '#808080', lineHeight: spacing(style.lineHeight, style.lineHeightUnit, 'normal'), letterSpacing: spacing(style.letterSpacing, style.letterSpacingUnit, 'normal'),
@@ -72,4 +74,30 @@ export function renderCanvasTextFrame(document: Document, shape: CanvasTextShape
 	Object.assign(frame.style, { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', justifyContent: shape.textVerticalAlign === 'center' ? 'center' : shape.textVerticalAlign === 'bottom' ? 'flex-end' : 'flex-start', overflow: shape.textTruncate && !editing ? 'hidden' : 'visible' });
 	const text = renderCanvasText(document, shape, editing); text.style.flexShrink = '0'; frame.append(text);
 	return frame;
+}
+
+const measurements = new LRUCache<string, { width: number; height: number; }>(256);
+export function clearCanvasTextMeasurements(): void { measurements.clear(); }
+/** Browser font shaping and line breaking, including fallback fonts, determine document geometry. */
+export const measureCanvasText: CanvasTextMeasurer = (shape, width) => {
+	const key = JSON.stringify([shape.text, width, ...canvasTextKeys.map(key => shape[key])]);
+	const cached = measurements.get(key); if (cached) { return cached; }
+	const element = renderCanvasText(mainWindow.document, { ...shape, textTruncate: !!shape.textTruncate && !!shape.maxLines });
+	Object.assign(element.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', pointerEvents: 'none', width: width === undefined ? 'max-content' : `${width}px` });
+	element.setAttribute('aria-hidden', 'true');
+	mainWindow.document.body.append(element);
+	try {
+		const bounds = element.getBoundingClientRect();
+		// DOM-less tests supply no layout engine. Production always takes measured font metrics.
+		if (!bounds.height) { return fallbackMeasurement(shape, width); }
+		const result = { width: Math.max(0.001, bounds.width), height: Math.max(0.001, bounds.height) };
+		if (mainWindow.document.fonts?.status !== 'loading') { measurements.set(key, result); }
+		return result;
+	} finally { element.remove(); }
+};
+function fallbackMeasurement(shape: CanvasTextShape, width: number | undefined): { width: number; height: number; } {
+	const lines = shape.text.split('\n');
+	const lineHeight = shape.lineHeight === undefined ? shape.fontSize * 1.2 : shape.lineHeightUnit === 'percent' ? shape.fontSize * shape.lineHeight / 100 : shape.lineHeight;
+	const widths = lines.map(line => [...line].length * (shape.fontSize * 0.6 + (shape.letterSpacing ?? 0)));
+	return { width: width ?? Math.max(shape.fontSize * 0.1, ...widths), height: widths.reduce((sum, value) => sum + Math.max(1, width ? Math.ceil(value / width) : 1) * lineHeight, 0) + (lines.length - 1) * (shape.paragraphSpacing ?? 0) };
 }

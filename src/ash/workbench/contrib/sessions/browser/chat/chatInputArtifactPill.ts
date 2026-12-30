@@ -1,4 +1,4 @@
-import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { type ActionViewItem, ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { ActionViewItemProvider } from '../../../../../base/browser/ui/actionbar/actionbar.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -17,6 +17,7 @@ import './media/chatInputArtifactPill.css';
 
 export interface ChatCreationModel {
 	bindArtifactInput?(input: ChatInputPart): IDisposable | undefined;
+	readonly createArtifactOptions?: (id: string, input: () => ChatInputPart | undefined) => ActionViewItem;
 	readonly creationKind: ChatCreationKind | undefined;
 	readonly isNestedDraft?: boolean;
 	setCreationKind(kind: ChatCreationKind | undefined): boolean;
@@ -27,7 +28,9 @@ export function getChatCreationHelp(): string {
 }
 
 const removeId = 'sessions.chat.removeCreationType';
+const optionsId = 'sessions.chat.creationOptions';
 const creationVisible = new RawContextKey<boolean>('chatDraftCreationVisible', false);
+const optionsVisible = new RawContextKey<boolean>('chatDraftOptionsVisible', false);
 
 class CreationActionItem extends ButtonActionViewItem {
 	constructor(private readonly kind: ChatCreationKind, run: () => void) {
@@ -61,7 +64,9 @@ export class ChatInputArtifactPill extends Disposable {
 	constructor(context: IContextKeyService, private readonly model: IChatWidgetModel & Partial<ChatCreationModel>) {
 		super();
 		const visible = creationVisible.bindTo(context);
+		const options = optionsVisible.bindTo(context);
 		this.actionViewItemProvider = action => {
+			if (action.id === optionsId) return this.model.createArtifactOptions?.(optionsId, () => this.input);
 			if (action.id !== removeId || !this.kind) return undefined;
 			return this.item = new CreationActionItem(this.kind, () => {
 				const kind = model.creationKind;
@@ -72,6 +77,7 @@ export class ChatInputArtifactPill extends Disposable {
 		};
 		const render = (languageChanged = false) => {
 			const kind = model.creationKind;
+			options.set(!!kind && !!model.createArtifactOptions);
 			if (!languageChanged && this.kind === kind) return;
 			this.kind = kind;
 			visible.set(!!kind);
@@ -137,5 +143,9 @@ export function registerChatCreationMenu(): void {
 	MenusRegistry.appendMenuItem(MenuId.ChatInput, {
 		command: { id: removeId, title: localize2('sessions.artifacts.creationType', 'Artifact type') },
 		when: creationVisible.isEqualTo(true), group: 'navigation', order: 3,
+	});
+	MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+		command: { id: optionsId, title: localize2('sessions.artifacts.creationOptions', 'Artifact options') },
+		when: optionsVisible.isEqualTo(true), group: 'navigation', order: 3.1,
 	});
 }

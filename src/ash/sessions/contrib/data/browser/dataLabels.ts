@@ -111,8 +111,8 @@ export const labels = {
 	previousPage: localize({ bundle: 'ash.artifacts', key: 'dashboard.previousPage' }, 'Previous page'),
 	next: localize({ bundle: 'ash.artifacts', key: 'dashboard.next' }, 'Next page'),
 	noValues: localize({ bundle: 'ash.artifacts', key: 'dashboard.noValues' }, 'No numeric values'),
-	help: localize({ bundle: 'ash.artifacts', key: 'dashboard.help' }, 'Source data is read-only. Use Sheets to edit cells. Import a file or paste a table to begin. Tab to a dashboard item, then press Enter or Shift+F10 to change the chart, grouping or calculation. Filters apply to items using the active source. Changes save automatically. Export CSV saves the full source data.'),
-	properties: localize({ bundle: 'ash.artifacts', key: 'dashboard.properties' }, 'Properties shows the source dimensions, field types, matching records and number of dashboard items.'),
+	help: localize({ bundle: 'ash.artifacts', key: 'dashboard.help' }, 'Source data is read-only. Use Sheets to edit cells. Import a file or paste a table to begin. Tab to a dashboard item, then press Enter or Shift+F10 to change the chart, grouping or calculation. Press Control or Command+Alt+M to comment on the focused item. Filters apply to items using the active source. Changes save automatically. Export CSV saves the full source data.'),
+	properties: localize({ bundle: 'ash.artifacts', key: 'dashboard.properties' }, 'Properties shows the source dimensions, field types, matching records and number of dashboard items. Select a card to manage its link. Go to and Copy link to selection also work on the dashboard and source preview.'),
 	emptyLayout: localize({ bundle: 'ash.artifacts', key: 'dashboard.emptyLayout' }, 'Add a metric, chart, summary table or text.'),
 	changed: localize({ bundle: 'ash.artifacts', key: 'dashboard.changed' }, 'The source changed. Start the import again.'),
 };

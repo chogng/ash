@@ -1,3 +1,9 @@
+import { type ServicesAccessor, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { activeChatDraft, type ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
+import { LibraryEditor } from '../../library/browser/libraryEditor.js';
+import { activeModeKey } from '../common/artifactStorage.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
@@ -5,21 +11,18 @@ import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Iterable } from '../../../../base/common/iterator.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactCardPreview, ArtifactCardWidget, type ArtifactCardWidgetOptions } from './artifactCardWidget.js';
 import { ArtifactCardActions } from './artifactCardActions.js';
 import { artifactFoldersKey } from './artifactFolders.js';
-import { type ArtifactCatalog, artifactCardId, createLibraryArtifactCatalog } from './artifactCatalog.js';
+import { type ArtifactCatalog, artifactCardId, createLibraryArtifactCatalog, type ArtifactCard } from './artifactCatalog.js';
 import { artifactDate, selectArtifactCards, type ArtifactSort, type ArtifactOwner } from './artifactCatalogFilter.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import type { ArtifactCard } from './artifactWorkspaceRegistry.js';
 import { appendArtifactIcon, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
-import type { ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget, LibraryFolder, LibraryFolderProvider } from '../../library/browser/library.js';
@@ -366,4 +369,29 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		const shortcuts = [localize('sessions.library.new', 'New'), ...(this.creation.domNode.hidden ? [] : chatCreationKinds.map(getArtifactTitle))];
 		return [ArtifactsWidget.title, ...shortcuts, ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
 	}
+}
+
+function catalog(editor: LibraryEditor): ArtifactsWidget | undefined {
+	const section = editor.getSection(ArtifactsWidget.id);
+	return section instanceof ArtifactsWidget ? section : undefined;
+}
+
+export function libraryDraftTarget(accessor: ServicesAccessor) {
+	const editor = accessor.getOptional(IEditorService)?.activeEditorPane;
+	if (editor instanceof LibraryEditor && editor.isVisible() && editor.domNode.checkVisibility()) return catalog(editor)?.draftTarget;
+	return undefined;
+}
+
+export function prepareArtifactCatalog(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): () => void {
+	const storage = accessor.get(IStorageService);
+	const editors = accessor.get(IEditorService);
+	const current = editors.activeEditorPane;
+	const origin = options?.source ? undefined : current instanceof LibraryEditor && current.isVisible()
+		? catalog(current)?.draftTarget : activeChatDraft(accessor);
+	return () => {
+		storage.remove(activeModeKey, StorageScope.WORKSPACE);
+		const editor = editors.activeEditorPane;
+		const page = editor instanceof LibraryEditor && catalog(editor);
+		if (page) page.draftTarget = origin;
+	};
 }

@@ -1,3 +1,11 @@
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
+import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
+import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
+import { ArtifactVersionHistory, type ArtifactVersion, type ArtifactVersionTarget } from './artifactVersionHistory.js';
 import './media/artifactVersionDialog.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -5,10 +13,15 @@ import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { DefaultLinesDiffComputer } from '../../../../editor/common/diff/defaultLinesDiffComputer/defaultLinesDiffComputer.js';
 import { localize } from '../../../../nls.js';
-import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import type { ArtifactVersion, ArtifactVersionHistory, ArtifactVersionTarget } from './artifactVersionHistory.js';
+
+export async function showArtifactVersions(accessor: ServicesAccessor, title: string, target: ArtifactVersionTarget, related: readonly ArtifactVersion[] = []): Promise<void> {
+	const home = artifactFilesRoot(accessor.get(IUserDataProfileService).currentProfile.location);
+	const history = new ArtifactVersionHistory(accessor.get(IFileService), home, target.resource);
+	using dialog = new ArtifactVersionDialog(accessor.get(ILayoutService).activeContainer, title, history, target, related, accessor.get(IDialogService), accessor.get(IHostService));
+	await dialog.show();
+}
 
 const origins = {
 	published: localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.published' }, 'Original reply'),

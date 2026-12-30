@@ -3,7 +3,8 @@ import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
 import { canvasTextSegments, canvasTextStyleAt, formatCanvasText, parseCanvasTextProperties, parseCanvasTextStyle, replaceCanvasText, updateCanvasText, type CanvasTextShape } from '../../common/model/canvasText.js';
 import { resolveCanvasLayout } from '../../common/model/layout.js';
 
@@ -54,9 +55,9 @@ test('Rich text, advanced typography and linked styles round-trip as immutable d
 
 test('Continuous typing shares history but formatting and another view split the undo group', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model); const shape = text(); model.applyEdit([shape]); const group = {};
-	commands.text.replace(shape.id, 0, 5, 'Hi', undefined, group); commands.text.replace(shape.id, 2, 2, '!', undefined, group);
+	commands.replaceText(shape.id, 0, 5, 'Hi', undefined, group); commands.replaceText(shape.id, 2, 2, '!', undefined, group);
 	assert.equal(find(model, shape.id).text, 'Hi! world'); model.undo(); assert.equal(find(model, shape.id).text, 'Hello world'); model.redo();
-	commands.text.format(shape.id, 0, 3, { fontWeight: 700 }); commands.text.replace(shape.id, 3, 3, '?', undefined, group);
+	commands.formatText(shape.id, 0, 3, { fontWeight: 700 }); commands.replaceText(shape.id, 3, 3, '?', undefined, group);
 	model.undo(); assert.equal(find(model, shape.id).text, 'Hi! world'); assert.equal(find(model, shape.id).textRuns![0].style.fontWeight, 700);
 	model.undo(); assert.equal(find(model, shape.id).textRuns?.length, 0);
 });
@@ -65,7 +66,7 @@ test('Local and library text styles update ranges without replacing explicit emp
 	using model = new CanvasModel(); const commands = new DocumentCommands(model); const a = { ...text('Source'), fontSize: 24, textAlign: 'right' as const, paragraphSpacing: 8, fontFeatures: { liga: 0 } }; const b = { ...text(), textAlign: 'center' as const }; model.applyEdit([a, b]);
 	const styleId = commands.resources.createStyle(a, 'text', 'Body');
 	const style = commands.resources.value.styles[0]; assert.equal(style.values.textAlign, undefined);
-	commands.text.format(b.id, 0, 5, style.values, styleId); commands.text.format(b.id, 0, 5, { fontStyle: 'italic' });
+	commands.formatText(b.id, 0, 5, style.values, styleId); commands.formatText(b.id, 0, 5, { fontStyle: 'italic' });
 	commands.resources.updateStyle(styleId, { ...a, fontSize: 32, fontFamily: 'serif', paragraphSpacing: 14 });
 	assert.equal(canvasTextStyleAt(find(model, b.id), 0).fontSize, 32); assert.equal(canvasTextStyleAt(find(model, b.id), 0).fontStyle, 'italic');
 	assert.equal(find(model, b.id).textAlign, 'center'); assert.equal(find(model, b.id).textRuns![0].styleId, styleId);
@@ -73,7 +74,7 @@ test('Local and library text styles update ranges without replacing explicit emp
 	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value);
 	using consumer = new CanvasModel(); const other = text('Library'); const consuming = new DocumentCommands(consumer); consumer.applyEdit([other]);
 	consuming.resources.acceptLibrary({ id: model.value.documentId, name: 'Typography', uri: 'file:///typography.ash-design-library', version: 'a'.repeat(64), enabled: true, document: model.value });
-	consuming.text.format(other.id, 0, 7, style.values, styleId); assert.equal(canvasTextStyleAt(find(consumer, other.id), 0).fontSize, 32);
+	consuming.formatText(other.id, 0, 7, style.values, styleId); assert.equal(canvasTextStyleAt(find(consumer, other.id), 0).fontSize, 32);
 });
 
 test('Text variable replacements preserve styles and leave no out-of-bounds runs', () => {
@@ -89,8 +90,8 @@ test('Component text overrides carry their ranges and reset together after main 
 	using model = new CanvasModel(); const commands = new DocumentCommands(model); const label = formatCanvasText(text(), 0, 5, { fontWeight: 700 });
 	const main: CanvasShape = { id: generateUuid(), x: 0, y: 0, width: 120, height: 80, rotation: 0, fill: '#ffffff', kind: 'frame', children: [label], clip: true, component: { kind: 'main' } }; model.applyEdit([main]);
 	const instanceId = commands.components.createInstance(main.id)!; const instance = flattenCanvasShapes(model.value.shapes).find(shape => shape.id === instanceId)! as Extract<CanvasShape, { kind: 'frame'; }>;
-	const id = instance.children[0].id; commands.text.replace(id, 0, 5, 'Custom'); commands.text.format(id, 0, 6, { fontStyle: 'italic' });
-	commands.text.replace(label.id, 0, 11, 'Main'); assert.equal(find(model, id).text, 'Custom world'); assert.equal(canvasTextStyleAt(find(model, id), 0).fontStyle, 'italic');
+	const id = instance.children[0].id; commands.replaceText(id, 0, 5, 'Custom'); commands.formatText(id, 0, 6, { fontStyle: 'italic' });
+	commands.replaceText(label.id, 0, 11, 'Main'); assert.equal(find(model, id).text, 'Custom world'); assert.equal(canvasTextStyleAt(find(model, id), 0).fontStyle, 'italic');
 	commands.components.reset(instanceId, 'text'); assert.equal(find(model, id).text, 'Main'); assert.deepEqual(find(model, id).textRuns, find(model, label.id).textRuns);
 	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value);
 });
@@ -118,15 +119,15 @@ test('Loaded font metrics update auto sizing and history without creating an und
 	let advance = 10;
 	using model = new CanvasModel(undefined, (shape, width) => ({ width: width ?? shape.text.length * advance, height: 20 }));
 	const commands = new DocumentCommands(model); const shape = { ...text('AB'), textAutoResize: 'width' as const }; model.applyEdit([shape]);
-	commands.text.replace(shape.id, 2, 2, 'CD'); advance = 20; model.refreshTextLayout(); assert.equal(find(model, shape.id).width, 80);
+	commands.replaceText(shape.id, 2, 2, 'CD'); advance = 20; model.refreshTextLayout(); assert.equal(find(model, shape.id).width, 80);
 	model.undo(); assert.equal(find(model, shape.id).text, 'AB'); assert.equal(find(model, shape.id).width, 40);
 	model.undo(); assert.equal(model.value.shapes.length, 0);
 });
 
 test('Rich text keeps linked style overrides on inserted text and after scaling a group', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model); const a = { ...text('AB'), fontSize: 18, letterSpacing: 2 }; model.applyEdit([a]);
-	const id = commands.resources.createStyle(a, 'text', 'Body'); commands.text.format(a.id, 0, 2, commands.resources.value.styles[0].values, id);
-	commands.text.replace(a.id, 1, 1, 'X', { fontStyle: 'italic' }); assert.equal(canvasTextStyleAt(find(model, a.id), 1).fontStyle, 'italic');
+	const id = commands.resources.createStyle(a, 'text', 'Body'); commands.formatText(a.id, 0, 2, commands.resources.value.styles[0].values, id);
+	commands.replaceText(a.id, 1, 1, 'X', { fontStyle: 'italic' }); assert.equal(canvasTextStyleAt(find(model, a.id), 1).fontStyle, 'italic');
 	commands.resources.updateStyle(id, { ...a, fontSize: 24 }); assert.equal(canvasTextStyleAt(find(model, a.id), 1).fontSize, 24); assert.equal(canvasTextStyleAt(find(model, a.id), 1).fontStyle, 'italic');
 	const group: CanvasShape = { id: generateUuid(), kind: 'group', x: 0, y: 0, width: 200, height: 48, contentWidth: 100, contentHeight: 24, rotation: 0, fill: '#808080', children: [find(model, a.id)] };
 	model.applyEdit([group]); commands.ungroup(group.id);
@@ -137,8 +138,8 @@ test('Rich text keeps linked style overrides on inserted text and after scaling 
 test('Bold and underline shortcuts normalize mixed selections while preserving strikethrough', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model);
 	const shape = formatCanvasText(formatCanvasText(text(), 0, 5, { fontWeight: 700, textDecoration: 'line-through' }), 6, 11, { textDecoration: 'underline' }); model.applyEdit([shape]);
-	commands.text.toggle(shape.id, 0, 11, 'bold'); assert.equal(canvasTextStyleAt(find(model, shape.id), 8).fontWeight, 700); assert.equal(canvasTextStyleAt(find(model, shape.id), 0).fontWeight, 700);
-	commands.text.toggle(shape.id, 0, 11, 'underline'); assert.equal(canvasTextStyleAt(find(model, shape.id), 0).textDecoration, 'underline line-through'); assert.equal(canvasTextStyleAt(find(model, shape.id), 8).textDecoration, 'underline');
+	commands.toggleTextFormat(shape.id, 0, 11, 'bold'); assert.equal(canvasTextStyleAt(find(model, shape.id), 8).fontWeight, 700); assert.equal(canvasTextStyleAt(find(model, shape.id), 0).fontWeight, 700);
+	commands.toggleTextFormat(shape.id, 0, 11, 'underline'); assert.equal(canvasTextStyleAt(find(model, shape.id), 0).textDecoration, 'underline line-through'); assert.equal(canvasTextStyleAt(find(model, shape.id), 8).textDecoration, 'underline');
 	model.undo(); assert.equal(canvasTextStyleAt(find(model, shape.id), 0).textDecoration, 'line-through'); assert.equal(canvasTextStyleAt(find(model, shape.id), 8).textDecoration, 'underline');
 });
 

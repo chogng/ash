@@ -1,5 +1,6 @@
 import { localize } from '../../../../nls.js';
-import { flattenCanvasShapes, type CanvasDocument, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasDocument, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { isMotionFrame, MotionTimeline, type MotionFrame } from './motion.js';
 
 function layerInfo(layer: CanvasShape) {

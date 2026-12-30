@@ -3,8 +3,9 @@ import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
-import { createCanvasPaint, canvasGradientPosition, canvasPaints, parseCanvasPaints, sampleCanvasPaint, withCanvasPaintColor, type CanvasPaint } from '../../common/model/canvasPaint.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { addCanvasGradientStop, maxGradientStops, moveCanvasGradientHandle, moveCanvasGradientStop, createCanvasPaint, canvasGradientPosition, canvasPaints, parseCanvasPaints, sampleCanvasPaint, withCanvasPaintColor, type CanvasPaint } from '../../common/model/canvasPaint.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
 const rectangle = (): CanvasShape => ({ id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#3366ff' });
 const gradient = (type: Exclude<CanvasPaint['type'], 'solid'> = 'linear') => createCanvasPaint(type, '#ff0000') as Exclude<CanvasPaint, {
 	type: 'solid';
@@ -39,6 +40,33 @@ test('Gradient coordinates use the full affine axes for linear, elliptical, cloc
 	assert.equal(canvasGradientPosition(gradient('angular'), { x: .5, y: 1 }), .25);
 	assert.equal(canvasGradientPosition(gradient('angular'), { x: .5, y: 0 }), .75);
 });
+test('Dragging an origin translates its axes while numeric edits leave the other handles fixed', () => {
+	const paint = gradient(), target = { x: .25, y: .75 };
+	const moved = moveCanvasGradientHandle(paint, 0, target, true)!;
+	assert.deepEqual(moved.handles, [target, { x: 1.25, y: .75 }, { x: .25, y: 1.75 }]);
+	const edited = moveCanvasGradientHandle(paint, 0, target)!;
+	assert.deepEqual(edited.handles, [target, { x: 1, y: .5 }, { x: 0, y: 1.5 }]);
+	assert.deepEqual(paint.handles[0], { x: 0, y: .5 });
+	assert.deepEqual(parseCanvasPaints([edited]), [edited]);
+	assert.equal(moveCanvasGradientHandle(paint, 1, paint.handles[0]), undefined);
+	assert.equal(moveCanvasGradientHandle(paint, 0, { x: 10000, y: 0 }, true), undefined);
+	assert.equal(moveCanvasGradientHandle(paint, 1, { x: 0, y: NaN }), undefined);
+	assert.equal(moveCanvasGradientHandle(paint, 3, target), undefined);
+});
+
+test('Gradient stops sample the current color and keep stable order at coincident positions', () => {
+	const paint = gradient();
+	const added = addCanvasGradientStop(paint, .5)!;
+	assert.equal(added.stop.color, '#ff8080ff');
+	assert.equal(added.paint.stops[1], added.stop);
+	assert.equal(paint.stops.length, 2);
+	const moved = moveCanvasGradientStop(added.paint, added.stop.id, 2);
+	assert.deepEqual(moved.stops.map(stop => stop.position), [0, 1, 1]);
+	assert.equal(moved.stops[1].id, added.stop.id);
+	assert.deepEqual(parseCanvasPaints([moved]), [moved]);
+	assert.equal(addCanvasGradientStop({ ...paint, stops: Array(maxGradientStops).fill(added.stop) }, .25), undefined);
+});
+
 test('Gradient interpolation premultiplies transparent colors and retains coincident hard stops', () => {
 	const paint = gradient(), stops = [{ id: generateUuid(), position: 0, color: '#ff000000' }, { id: generateUuid(), position: 1, color: '#0000ff' }];
 	assert.deepEqual(sampleCanvasPaint({ ...paint, stops }, .5), [0, 0, 255, 127.5]);
@@ -70,6 +98,11 @@ test('Fill styles and library instances retain stacks, inherit updates and isola
 		kind: 'frame';
 	}>).children[0];
 	assert.deepEqual(child.fills, shape.fills);
+	// Rebuilding a paint in a different key order must retain the inherited style.
+	const reordered = child.fills!.map(({ id, ...paint }) => ({ ...paint, id }));
+	commands.updateShape({ ...child, fills: reordered });
+	assert.equal(find(consumer, child.id).styleBindings?.fill, style);
+	assert.ok(!find(consumer, child.id).overrides?.includes('fills'));
 	author.resources.updateStyle(style, { ...shape, fills: [gradient('radial')] });
 	publish('b');
 	assert.equal(find(consumer, child.id).fills![0].type, 'radial');

@@ -1,19 +1,15 @@
-import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { h } from '../../../../base/browser/dom.js';
 import { ColorPicker } from '../../../../base/browser/ui/colorPicker/colorPicker.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Color } from '../../../../base/common/color.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import { colorLabels } from './cellFormats.js';
-import type { CellColors } from '../common/worksheet.js';
+import { colorLabels } from './sheetLabels.js';
+import type { CellColors } from '../common/sheetFormats.js';
+import { showSheetDialog } from './sheetForm.js';
 
 // Store the chosen color itself so document colors survive theme and palette changes.
 export const sheetAccentColors = [
@@ -77,27 +73,14 @@ export class SheetColorMenu extends ToolBarMenu {
 }
 
 export async function pickSheetColor(accessor: ServicesAccessor, owner: HTMLElement, channel: ColorChannel, current: string | undefined): Promise<string | undefined> {
-	using store = new DisposableStore();
-	const container = accessor.get(ILayoutService).getContainer(getWindow(owner));
-	const picker = store.add(new ColorPicker(owner.ownerDocument, 'embedded'));
+	using picker = new ColorPicker(owner.ownerDocument, 'embedded');
 	picker.setColor(current ? Color.Format.CSS.parseHex(current)! : channel === 'fill' ? Color.white : Color.black);
 	const form = h(owner.ownerDocument, 'form', { className: 'ash-sheet-color-form' }, picker.domNode);
 	const title = channel === 'border' ? localize({ bundle: 'ash.artifacts', key: 'borderColorTitle' }, 'Border color')
 		: channel === 'tab' ? localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color')
 			: channel === 'dropdown' ? localize({ bundle: 'ash.artifacts', key: 'sheetDropdownColor' }, 'Option color') : colorLabels[channel];
-	const dialog = store.add(new Dialog(container, title,
-		[localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'), localize('dialog.cancel', 'Cancel')],
-		createWorkbenchDialogOptions({
-			form, cancelId: 1,
-		}, accessor.get(IHostService))));
-	let color: string | undefined;
-	store.add(addDisposableListener(form, 'submit', event => {
-		event.preventDefault();
-		color = Color.Format.CSS.formatHexA(picker.color, true);
-		dialog.dispose();
-	}));
-	const result = dialog.show();
-	picker.focus();
-	await result;
-	return color;
+	return await showSheetDialog(accessor, form, {
+		title, onShow: () => picker.focus(),
+		read: () => Color.Format.CSS.formatHexA(picker.color, true),
+	});
 }

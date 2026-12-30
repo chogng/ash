@@ -1,22 +1,21 @@
+import { canvasSvgRotation, applyCanvasPaints, applyCanvasLayerBlend } from './canvasPaintRendering.js';
+import { svg as createSvg } from '../../../../../base/browser/dom.js';
 import { applyCanvasEffects, canvasEffectGeometry, canvasChildBackdrop } from './canvasEffectRendering.js';
 import { canvasEffects, canvasEffectPadding } from '../../common/model/canvasEffects.js';
-import { applyCanvasPaints, applyCanvasLayerBlend } from './canvasPaintRendering.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasEndpointContours, canvasStrokeLayers } from '../../common/model/canvasVectorStroke.js';
 import { canvasVariableStrokeContours } from '../../common/model/canvasVariableWidth.js';
 import { canvasPathStrokeContours, canvasPathFillContours, canvasPathData } from '../../common/model/canvasVector.js';
 import { getCanvasVectorContours } from './canvasVectorGeometry.js';
-import { measureCanvasText } from './canvasTextMeasurement.js';
-import { renderCanvasTextFrame } from './canvasTextRendering.js';
-import { isCanvasTextLink } from '../../common/model/canvasText.js';
+import { measureCanvasText, renderCanvasTextFrame } from './canvasTextRendering.js';
+import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { localize } from '../../../../../nls.js';
-import { flattenCanvasShapes, type CanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
-import { canvasBounds } from '../../../canvas/common/canvasGeometry.js';
+import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
+import { canvasBounds } from '../../common/canvasGeometry.js';
 
 import type { CanvasImageSource } from './canvasMedia.js';
-
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 function renderStrokePadding(shape: CanvasShape): number {
 	// Outside miters can extend up to four stroke widths beyond the editable bounds.
@@ -50,10 +49,10 @@ function paintShape(element: SVGGraphicsElement, shape: CanvasShape, images: Rea
 /** Canvas and export share SVG construction; user text never becomes markup. */
 export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElement, images: ReadonlyMap<string, CanvasImageSource> = new Map(), backdrop: readonly SVGGraphicsElement[] = []): SVGGraphicsElement {
 	const tag = shape.kind === 'path' && (shape.network || shape.strokeAlignment && shape.strokeAlignment !== 'center' || shape.nodes.some(node => node.endpoint) || shape.widthPoints?.length || shape.subpaths?.some(contour => contour.closed !== shape.closed || contour.fill || contour.nodes.some(node => node.endpoint))) ? 'g' : ({ rectangle: 'rect', ellipse: 'ellipse', path: 'path', text: 'svg', group: 'svg', frame: 'svg', image: 'svg' } as const)[shape.kind];
-	const element = shape.fills === undefined && !shape.effects && previous?.tagName === tag ? previous : mainWindow.document.createElementNS(SVG_NAMESPACE, tag);
+	const element = shape.fills === undefined && !shape.effects && previous?.tagName === tag ? previous : createSvg(mainWindow.document, tag);
 	element.dataset.shapeId = shape.id;
 	element.removeAttribute('visibility');
-	element.setAttribute('transform', `rotate(${shape.rotation} ${shape.x + shape.width / 2} ${shape.y + shape.height / 2})`);
+	element.setAttribute('transform', canvasSvgRotation(shape));
 	element.setAttribute('fill', shape.fill);
 	element.style.display = shape.visible === false ? 'none' : '';
 	element.setAttribute('opacity', `${shape.opacity ?? 1}`);
@@ -64,27 +63,27 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 		if (tag === 'g') {
 			const contours = canvasPathFillContours(shape), colors = [...new Set([...(shape.network ? [shape.fill] : []), ...contours.map(contour => contour.fill ?? shape.fill)])];
 			const children: SVGElement[] = colors.map(color => {
-				const fill = mainWindow.document.createElementNS(SVG_NAMESPACE, 'path');
+				const fill = createSvg(mainWindow.document, 'path');
 				fill.setAttribute('data-design-fill', ''); fill.setAttribute('d', canvasPathData(contours.filter(contour => (contour.fill ?? shape.fill) === color), shape)); fill.setAttribute('fill', color); fill.setAttribute('fill-rule', shape.network ? 'nonzero' : shape.fillRule ?? 'nonzero'); return fill;
 			});
 			if (shape.strokeWidth) {
 				const variable = canvasVariableStrokeContours(shape);
-				const filledStroke = (contours: ReturnType<typeof canvasEndpointContours>) => { const path = mainWindow.document.createElementNS(SVG_NAMESPACE, 'path'); path.setAttribute('data-design-stroke', ''); path.setAttribute('d', canvasPathData(contours, shape)); path.setAttribute('fill', shape.stroke ?? shape.fill); path.setAttribute('fill-rule', 'nonzero'); children.push(path); };
+				const filledStroke = (contours: ReturnType<typeof canvasEndpointContours>) => { const path = createSvg(mainWindow.document, 'path'); path.setAttribute('data-design-stroke', ''); path.setAttribute('d', canvasPathData(contours, shape)); path.setAttribute('fill', shape.stroke ?? shape.fill); path.setAttribute('fill-rule', 'nonzero'); children.push(path); };
 				if (variable.length) { filledStroke(variable); }
 				else {
 					for (const layer of canvasStrokeLayers(shape)) {
-						const stroke = mainWindow.document.createElementNS(SVG_NAMESPACE, 'path');
+						const stroke = createSvg(mainWindow.document, 'path');
 						stroke.setAttribute('data-design-stroke', ''); stroke.setAttribute('d', canvasPathData(layer.contours, shape)); stroke.setAttribute('fill', 'none');
 						for (const [key, value] of Object.entries({ stroke: shape.stroke ?? shape.fill, 'stroke-width': layer.width, 'stroke-linecap': shape.dashArray?.length ? shape.strokeCap ?? 'butt' : 'butt', 'stroke-linejoin': shape.strokeJoin ?? 'miter', 'stroke-dasharray': shape.dashArray?.join(' ') || 'none' })) { stroke.setAttribute(key, String(value)); }
 						if (layer.alignment !== 'center') {
-							const id = `stroke-${generateUuid()}`, outside = layer.alignment === 'outside', clip = mainWindow.document.createElementNS(SVG_NAMESPACE, outside ? 'mask' : 'clipPath'); clip.id = id;
-							const boundary = mainWindow.document.createElementNS(SVG_NAMESPACE, 'path'); boundary.setAttribute('d', canvasPathData(layer.contours, shape)); boundary.setAttribute('fill', outside ? '#000000' : '#ffffff'); boundary.setAttribute('fill-rule', shape.fillRule ?? 'nonzero'); boundary.setAttribute('clip-rule', shape.fillRule ?? 'nonzero');
+							const id = `stroke-${generateUuid()}`, outside = layer.alignment === 'outside', clip = createSvg(mainWindow.document, outside ? 'mask' : 'clipPath'); clip.id = id;
+							const boundary = createSvg(mainWindow.document, 'path'); boundary.setAttribute('d', canvasPathData(layer.contours, shape)); boundary.setAttribute('fill', outside ? '#000000' : '#ffffff'); boundary.setAttribute('fill-rule', shape.fillRule ?? 'nonzero'); boundary.setAttribute('clip-rule', shape.fillRule ?? 'nonzero');
 							if (outside) {
 								clip.setAttribute('maskUnits', 'userSpaceOnUse'); clip.setAttribute('maskContentUnits', 'userSpaceOnUse');
 								const points = layer.contours.flatMap(contour => contour.nodes.flatMap(node => [node, node.incoming, node.outgoing])), pad = layer.width * 4 + 1;
 								const left = Math.min(...points.map(p => p.x)) * shape.width + shape.x - pad, top = Math.min(...points.map(p => p.y)) * shape.height + shape.y - pad;
 								const width = Math.max(...points.map(p => p.x)) * shape.width + shape.x + pad - left, height = Math.max(...points.map(p => p.y)) * shape.height + shape.y + pad - top;
-								const background = mainWindow.document.createElementNS(SVG_NAMESPACE, 'rect');
+								const background = createSvg(mainWindow.document, 'rect');
 								for (const [key, value] of Object.entries({ x: left, y: top, width, height })) { background.setAttribute(key, String(value)); clip.setAttribute(key, String(value)); }
 								background.setAttribute('fill', '#ffffff'); clip.append(background);
 							}
@@ -113,14 +112,14 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 			element.setAttribute('preserveAspectRatio', 'none');
 			const children: SVGElement[] = [];
 			if (shape.kind === 'frame') {
-				const background = element.firstElementChild?.tagName === 'rect' && !element.firstElementChild.hasAttribute('data-shape-id') ? element.firstElementChild : mainWindow.document.createElementNS(SVG_NAMESPACE, 'rect');
+				const background = element.firstElementChild?.tagName === 'rect' && !element.firstElementChild.hasAttribute('data-shape-id') ? element.firstElementChild : createSvg(mainWindow.document, 'rect');
 				background.setAttribute('data-design-fill', ''); background.setAttribute('width', `${shape.width}`);
 				background.setAttribute('height', `${shape.height}`);
 				background.setAttribute('fill', shape.fill);
 				children.push(background as SVGRectElement);
 			}
 			if (shape.kind === 'group' && shape.booleanOperation) {
-				const path = mainWindow.document.createElementNS(SVG_NAMESPACE, 'path');
+				const path = createSvg(mainWindow.document, 'path');
 				path.setAttribute('data-design-fill', ''); path.setAttribute('d', canvasPathData(getCanvasVectorContours(shape), { x: 0, y: 0, width: shape.contentWidth, height: shape.contentHeight }));
 				path.setAttribute('fill', shape.fill); path.setAttribute('fill-rule', 'nonzero');
 				children.push(path);
@@ -128,7 +127,7 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 				const needsBackdrop = flattenCanvasShapes(shape.children).some(child => canvasEffects(child).some(effect => effect.visible !== false && effect.type === 'background-blur'));
 				const behind = needsBackdrop ? canvasChildBackdrop(shape, backdrop, element.ownerDocument) : [];
 				if (needsBackdrop && shape.kind === 'frame') {
-					const background = mainWindow.document.createElementNS(SVG_NAMESPACE, 'rect');
+					const background = createSvg(mainWindow.document, 'rect');
 					background.setAttribute('width', String(shape.width)); background.setAttribute('height', String(shape.height)); background.setAttribute('fill', shape.fill);
 					behind.push(applyCanvasPaints(background, { ...shape, kind: 'rectangle', x: 0, y: 0, rotation: 0, effects: undefined }));
 				}
@@ -138,12 +137,12 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 				}
 			}
 			if (shape.kind === 'frame' && shape.layoutGuide) {
-				const guide = mainWindow.document.createElementNS(SVG_NAMESPACE, 'svg');
+				const guide = createSvg(mainWindow.document, 'svg');
 				guide.setAttribute('data-layout-guide', ''); guide.setAttribute('width', `${shape.width}`); guide.setAttribute('height', `${shape.height}`); guide.style.pointerEvents = 'none';
-				const pattern = mainWindow.document.createElementNS(SVG_NAMESPACE, 'pattern');
+				const pattern = createSvg(mainWindow.document, 'pattern');
 				pattern.id = `guide-${shape.id}`; pattern.setAttribute('width', `${shape.layoutGuide.size}`); pattern.setAttribute('height', `${shape.layoutGuide.size}`); pattern.setAttribute('patternUnits', 'userSpaceOnUse');
-				const path = mainWindow.document.createElementNS(SVG_NAMESPACE, 'path'); path.setAttribute('d', `M ${shape.layoutGuide.size} 0 L 0 0 0 ${shape.layoutGuide.size}`); path.setAttribute('fill', 'none'); path.setAttribute('stroke', shape.layoutGuide.color); path.setAttribute('stroke-width', '1'); pattern.append(path);
-				const rect = mainWindow.document.createElementNS(SVG_NAMESPACE, 'rect'); rect.setAttribute('width', '100%'); rect.setAttribute('height', '100%'); rect.setAttribute('fill', `url(#${pattern.id})`); guide.append(pattern, rect); children.push(guide);
+				const path = createSvg(mainWindow.document, 'path'); path.setAttribute('d', `M ${shape.layoutGuide.size} 0 L 0 0 0 ${shape.layoutGuide.size}`); path.setAttribute('fill', 'none'); path.setAttribute('stroke', shape.layoutGuide.color); path.setAttribute('stroke-width', '1'); pattern.append(path);
+				const rect = createSvg(mainWindow.document, 'rect'); rect.setAttribute('width', '100%'); rect.setAttribute('height', '100%'); rect.setAttribute('fill', `url(#${pattern.id})`); guide.append(pattern, rect); children.push(guide);
 			}
 			for (const [index, child] of children.entries()) {
 				const previous = element.children[index];
@@ -158,7 +157,7 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 			element.setAttribute('viewBox', `${crop.x * source.width} ${crop.y * source.height} ${crop.width * source.width} ${crop.height * source.height}`);
 			element.setAttribute('overflow', 'hidden');
 			element.setAttribute('preserveAspectRatio', 'xMidYMid slice');
-			const image = element.firstElementChild?.tagName === 'image' ? element.firstElementChild : mainWindow.document.createElementNS(SVG_NAMESPACE, 'image');
+			const image = element.firstElementChild?.tagName === 'image' ? element.firstElementChild : createSvg(mainWindow.document, 'image');
 			image.setAttribute('href', source.url);
 			image.setAttribute('width', `${source.width}`);
 			image.setAttribute('height', `${source.height}`);
@@ -166,7 +165,7 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 		} else if (shape.kind === 'text') {
 			element.setAttribute('overflow', shape.textTruncate ? 'hidden' : 'visible');
 			element.setAttribute('viewBox', `0 0 ${shape.width} ${shape.height}`);
-			const foreignObject = mainWindow.document.createElementNS(SVG_NAMESPACE, 'foreignObject'); foreignObject.setAttribute('data-design-fill', '');
+			const foreignObject = createSvg(mainWindow.document, 'foreignObject'); foreignObject.setAttribute('data-design-fill', '');
 			foreignObject.setAttribute('width', String(shape.width)); foreignObject.setAttribute('height', String(shape.height));
 			foreignObject.style.overflow = 'visible';
 			const content = renderCanvasTextFrame(mainWindow.document, shape);
@@ -204,13 +203,13 @@ function animateCanvasSvg(svg: SVGSVGElement, shapes: readonly CanvasShape[]): v
 		const animation = canvasAnimation(shape, name, rules);
 		rules.push(`.${name}{transform-origin:${shape.x + shape.width / 2}px ${shape.y + shape.height / 2}px;animation:${animation}}`);
 	}
-	const style = mainWindow.document.createElementNS(SVG_NAMESPACE, 'style');
+	const style = createSvg(mainWindow.document, 'style');
 	style.textContent = `@media (prefers-reduced-motion: no-preference){${rules.join('\n')}}`;
 	svg.prepend(style);
 }
 
 export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map(), margin = 0, links?: ReadonlyMap<string, string>, animate = false): string {
-	const svg = mainWindow.document.createElementNS(SVG_NAMESPACE, 'svg');
+	const svg = createSvg(mainWindow.document, 'svg');
 	const bounds = getCanvasRenderBounds(animate ? document.shapes.flatMap(shape =>
 		[shape, ...(shape.motion?.keyframes.map(frame => ({ ...shape, ...frame })) ?? [])]) : document.shapes);
 
@@ -230,7 +229,7 @@ export function serializeCanvasSvg(svg: SVGSVGElement, links?: ReadonlyMap<strin
 	for (const element of svg.querySelectorAll('[data-shape-id], [data-paint-id], [data-design-fills]')) {
 		const href = links?.get(element.getAttribute('data-shape-id') ?? '');
 		if (href && !element.closest('a, defs, mask, clipPath, filter')) {
-			const anchor = mainWindow.document.createElementNS(SVG_NAMESPACE, 'a');
+			const anchor = createSvg(mainWindow.document, 'a');
 			anchor.setAttribute('href', href);
 			anchor.setAttribute('rel', 'noreferrer noopener');
 			element.replaceWith(anchor);
@@ -241,9 +240,10 @@ export function serializeCanvasSvg(svg: SVGSVGElement, links?: ReadonlyMap<strin
 	for (const span of svg.querySelectorAll<HTMLElement>('[data-canvas-text-link]')) {
 		const url = span.dataset.canvasTextLink;
 		delete span.dataset.canvasTextLink;
-		if (!isCanvasTextLink(url) || span.closest('a, defs, mask, clipPath, filter')) continue;
+		const href = url?.startsWith('#') ? links?.get(url) : isArtifactWebLink(url) ? url : undefined;
+		if (!href || span.closest('a, defs, mask, clipPath, filter')) continue;
 		const link = span.ownerDocument.createElement('a');
-		link.href = url;
+		link.setAttribute('href', href);
 		link.rel = 'noreferrer noopener';
 		link.style.color = 'inherit';
 		link.style.textDecoration = 'none';

@@ -1,6 +1,6 @@
 ---
 name: artifacts
-description: Design, implement, or review Ash Agent Window artifact editors under src/ash/sessions/contrib. Use for artifact and canvasEditor interfaces, workspace boundaries, editor state, menus, properties, public sharing, naming, and reuse across Slides, Whiteboard, Design, Motion, Brand, Docs, Sheets, or Data. Applies only to Ash source changes and design work.
+description: Design, implement, or review Ash Agent Window artifact editors under src/ash/sessions/contrib. Use for artifact and canvasEditor interfaces, workspace boundaries, editor state, menus, properties, public sharing, naming, and reuse across Slides, Whiteboard, Design, Motion, Docs, Sheets, or Data. Applies only to Ash source changes and design work.
 ---
 
 # Ash artifact editors
@@ -15,7 +15,7 @@ Trace one operation from [startup](../../../src/ash/sessions/sessions.common.mai
 | --- | --- |
 | Would Docs or Sheets need this without a canvas? | `artifact` owns the catalog, artifact host, title actions, shared menus, versions, assets and conversation handoff. Editors can consume these independently. |
 | Does it share a resource or manage a link? | [share](../../../src/ash/sessions/contrib/share/browser/shareActions.ts) owns the Share command and dialog. Supply the same `IShareSource` (`resource`, `title`, `render`) to the toolbar and library card. Bind `exportActions` to the selected document using its existing export commands. Only **Create and copy link** and **Update shared copy** upload content. Return HTML files or a typed payload from `render`. Supply `immutable` for a fixed snapshot. Keep resource selection, preview and filtering in the owning contribution. Share owns the provider, storage, expiration and revocation without importing callers. |
-| Does it depend on the shape model, drawing, or canvas selection? | `canvasEditor` owns working copies, history, document commands, widgets, contributions, property controls and navigation. Use `canvas` for general viewport, geometry and pointer primitives. |
+| Does it depend on the shape model, drawing, or canvas selection? | `canvasEditor` owns working copies, history, document commands, widgets, contributions, property controls and navigation. Keep geometry in `common` and pointer capture in the browser controller. |
 | Does the decision require the meaning of a page, a board, or an output format? | The feature selects shared capabilities and owns its content rules, operations and export policy. Keep sibling features independent. |
 | Does it concern a window region or its visibility? | Use the existing Sessions part or view container. Supply layout requirements through registration. |
 

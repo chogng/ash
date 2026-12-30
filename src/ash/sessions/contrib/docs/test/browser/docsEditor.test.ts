@@ -1,9 +1,9 @@
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { DocsDocument } from '../../browser/docsDocument.js';
 import { docx } from './docsFixture.js';
-import { IDocsService } from '../../common/docsService.js';
+import { IDocsService, DOCX_CONTENT_TYPE, DOCS_EDITOR_ID } from '../../common/docs.js';
 import { IDocumentControlService, DocumentControlService, documentConnectorAction } from '../../../documentControl/browser/documentControlService.js';
-import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { INativeHostService } from '../../../../../workbench/common/services.js';
 import { IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IConnectorService, type DocumentProviderRequest } from '../../../../../platform/connectors/common/connectorService.js';
@@ -26,7 +26,6 @@ import { IOpenerService } from '../../../../../platform/opener/common/opener.js'
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
-import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IFileTextModelService } from '../../../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import type { ITextResourceEditorInput } from '../../../../../platform/editor/common/editor.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../workbench/common/contributions.js';
@@ -35,7 +34,6 @@ import { IAgentWindowService, type IAgentWindowEntry } from '../../../../../work
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { EditorPanes } from '../../../../../workbench/browser/editor.js';
-import { DOCX_CONTENT_TYPE, DOCS_EDITOR_ID } from '../../common/docs.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../../common/sessionCommands.js';

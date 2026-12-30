@@ -1,11 +1,17 @@
-import type { CanvasAsset } from '../common/model/canvasDocument.js';
+import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
+import { extUri } from '../../../../base/common/resources.js';
+import { FileWorkingCopyManager } from '../../../../workbench/services/workingCopy/common/fileWorkingCopyManager.js';
+import { canvasDocumentName } from './canvasDocumentOptions.js';
+import { parseCanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
-import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { managedArtifactResource, readArtifactState } from '../../artifact/common/artifactStorage.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
+import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { raceCancellationError, SequencerByKey } from '../../../../base/common/async.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
-import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, ImmortalReference, type IReference } from '../../../../base/common/lifecycle.js';
 import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
@@ -14,37 +20,55 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { CanvasWorkingCopy } from './canvasWorkingCopy.js';
-import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
-import { canvasModes, legacySitesResource, type CanvasKind } from '../common/canvasKinds.js';
-import type { CanvasShape } from '../common/model/canvasDocument.js';
+import { canvasActiveDocumentKey, CanvasWorkingCopy, type CanvasInput } from './canvasWorkingCopy.js';
+import { CanvasWorkspaceId, canvasKinds, canvasModes, legacySitesResource, parseCanvasResource, type CanvasKind } from '../common/canvasKinds.js';
 
-/**
- * The window owns working copies independently of tab visibility and editor instances.
- * Standalone workspaces retain one document per mode, saved artifacts have their own URI.
- */
+/** The Library and tab labels only need this projection. It must never retain a model or its media. */
+type CanvasCreationOptions = Pick<CanvasInput, 'assets' | 'media' | 'resources'> & { readonly id?: string; };
+
+export interface CanvasArtifact {
+	readonly id: string;
+	readonly kind: CanvasKind;
+	readonly resource: URI;
+	readonly savedResource?: URI;
+	readonly name: string;
+	readonly createdAt?: number;
+	readonly hasContent: boolean;
+	readonly previewVersion?: IObservable<string>;
+}
+
 export interface ICanvasWorkingCopyService {
 	readonly managedDocuments: readonly CanvasWorkingCopy[];
-	readonly artifactDocuments: IObservable<ReadonlyMap<string, CanvasWorkingCopy>>;
-	resolve(resource: URI): Promise<CanvasWorkingCopy | undefined>;
-	resolveArtifactDocument(id: string): Promise<CanvasWorkingCopy | undefined>;
-	getDocument(mode: ArtifactWorkspaceId): CanvasWorkingCopy;
-	loadArtifactDocuments(): Promise<void>;
-	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>, id?: string): CanvasWorkingCopy;
+	readonly artifacts: IObservable<ReadonlyMap<string, CanvasArtifact>>;
+	readonly isRestoring: IObservable<boolean>;
+	listArtifacts(): Promise<readonly CanvasArtifact[]>;
+	resolveArtifact(target: URI | string): Promise<CanvasArtifact | undefined>;
+	/** Editors and operations hold a reference for as long as they need the model. */
+	acquire(target: URI | string, signal?: AbortSignal): Promise<IReference<CanvasWorkingCopy> | undefined>;
+	observeDocument(mode: CanvasWorkspaceId): IObservable<CanvasWorkingCopy | undefined>;
+	getDocument(mode: CanvasWorkspaceId | typeof legacySitesResource): CanvasWorkingCopy;
+	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, options?: CanvasCreationOptions): CanvasWorkingCopy;
 	deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void>;
 }
 
 export const ICanvasWorkingCopyService = createServiceIdentifier<ICanvasWorkingCopyService>('artifactCanvasWorkingCopyService');
 
 export class CanvasWorkingCopyService extends Disposable implements ICanvasWorkingCopyService {
-	private readonly documents = new Map<ArtifactWorkspaceId | typeof legacySitesResource, CanvasWorkingCopy>();
-	private readonly artifacts = observableValue<ReadonlyMap<string, CanvasWorkingCopy>>(this, new Map());
-	private readonly artifactLifetimes = this._register(new DisposableMap<string, DisposableStore>());
-	public readonly artifactDocuments: IObservable<ReadonlyMap<string, CanvasWorkingCopy>> = this.artifacts;
 	private readonly draftHome: URI;
-	private artifactLoading: Promise<void> | undefined;
+	private readonly pending = new SequencerByKey<string>();
+	private readonly documents = observableValue<ReadonlyMap<CanvasWorkspaceId | typeof legacySitesResource, CanvasWorkingCopy>>(this, new Map());
+	private readonly lifetimes = this._register(new DisposableMap<CanvasWorkingCopy, DisposableStore>());
+	private readonly copies = this._register(new FileWorkingCopyManager<CanvasWorkingCopy>(
+		(left, right) => extUri.isEqual(left, right),
+		document => this.lifetimes.deleteAndDispose(document),
+	));
+	readonly artifacts = observableValue<ReadonlyMap<string, CanvasArtifact>>(this, new Map());
+	readonly isRestoring = observableValue(this, false);
+	private readonly staged = new Map<string, CanvasArtifact>();
+	private enumeration: Promise<void> | undefined;
+
 	public get managedDocuments(): readonly CanvasWorkingCopy[] {
-		return [...this.documents.values(), ...this.artifacts.get().values()];
+		return [...this.documents.get().values(), ...this.lifetimes.keys()];
 	}
 
 	constructor(
@@ -57,7 +81,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		@IUserDataProfileService profiles: IUserDataProfileService,
 	) {
 		super();
-		this.draftHome = getArtifactDraftHome(profiles.currentProfile.location);
+		this.draftHome = artifactFilesRoot(profiles.currentProfile.location);
 		// Browser reload cannot wait for the final asynchronous write.
 		this._register(addDisposableListener(mainWindow, 'beforeunload', (event: BeforeUnloadEvent) => {
 			if (!lifecycle.willShutdown && this.managedDocuments.some(document =>
@@ -84,107 +108,214 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		}, 'Artifacts automatic save', () => this.managedDocuments.every(document => !document.automaticallySaves || (!document.isDirty && !document.needsSaveRetry && !document.isRestoring)))));
 	}
 
-	public async resolve(resource: URI): Promise<CanvasWorkingCopy | undefined> {
-		if (resource.scheme !== 'ash-artifacts') { return undefined; }
-		const [, kind, id] = resource.path.split('/');
-		const mode = kind === legacySitesResource ? legacySitesResource : Object.values(ArtifactWorkspaceId).find(mode => mode === kind);
-		const document = id ? await this.resolveArtifactDocument(id) : mode && this.getDocument(mode);
-		return document?.resource.toString() === resource.toString() ? document : undefined;
+	private packageResource(kind: CanvasKind, id: string): URI {
+		return this.draftHome.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
 	}
 
-	public async resolveArtifactDocument(id: string): Promise<CanvasWorkingCopy | undefined> {
-		if (!this.artifacts.get().has(id)) { await this.loadArtifactDocuments(); }
-		return this.artifacts.get().get(id);
-	}
-
-	public loadArtifactDocuments(): Promise<void> {
-		return this.artifactLoading ??= this.restoreArtifactDocuments().catch(error => {
-			this.artifactLoading = undefined;
-			this.log.error('artifacts', 'Failed to load canvas artifacts', error);
-		});
-	}
-
-	private async restoreArtifactDocuments(): Promise<void> {
-		for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
-			await this.restoreArtifactKind(kind);
-		}
-	}
-
-	private async restoreArtifactKind(kind: CanvasKind): Promise<void> {
-		const entries = await this.files.readDirectory(this.draftHome.joinPathSegment(kind)).catch(error => {
-			if (error instanceof FileNotFoundError) { return []; }
-			throw error;
-		});
-		for (const entry of entries) {
-			if (this.isDisposed) { return; }
-			const id = entry.name.slice(0, -'.ash-design'.length);
-			if (entry.kind !== FileKind.Directory || !entry.name.endsWith('.ash-design') || !isUUID(id) || this.artifacts.get().has(id)) { continue; }
-			const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource: entry.resource });
-			await document.ready;
-			if (this.isDisposed || document.needsSaveRetry || this.artifacts.get().has(id)) {
-				if (document.needsSaveRetry) { this.log.warn('artifacts', 'Failed to restore canvas artifact', entry.resource.toString()); }
-				document.dispose();
-				continue;
+	/** Legacy commands and pins carry only an ID. Probe its possible locations without listing a directory. */
+	private async findKind(id: string): Promise<CanvasKind | undefined> {
+		const known = this.artifacts.get().get(id) ?? this.staged.get(id);
+		if (known) return known.kind;
+		const matches = await Promise.all(canvasKinds.map(async kind => {
+			try {
+				if ((await this.files.stat(this.packageResource(kind, id))).kind === FileKind.Directory) return kind;
+			} catch (error) {
+				if (!(error instanceof FileNotFoundError)) this.log.warn('artifacts', 'Could not locate canvas artifact', kind, error);
 			}
-			this.addArtifactDocument(id, document);
+			return undefined;
+		}));
+		const candidates = matches.filter(kind => kind !== undefined);
+		return candidates.length === 1 ? candidates[0] : undefined;
+	}
+
+	private async lookup(target: URI | string) {
+		if (typeof target !== 'string') return parseCanvasResource(target);
+		if (!isUUID(target)) return undefined;
+		const kind = await this.findKind(target);
+		return kind && { kind, id: target };
+	}
+
+	public async acquire(target: URI | string, signal?: AbortSignal): Promise<IReference<CanvasWorkingCopy> | undefined> {
+		if (signal) throwIfCancelled(signal);
+		const input = await this.lookup(target);
+		if (signal) throwIfCancelled(signal);
+		if (!input || this.isDisposed) return undefined;
+		if ('mode' in input) return new ImmortalReference(this.getDocument(input.mode));
+		const { kind, id } = input;
+		return this.pending.queue(id, async () => {
+			if (signal) throwIfCancelled(signal);
+			const known = this.artifacts.get().get(id);
+			if (this.isDisposed || known && known.kind !== kind) return undefined;
+			let document = this.copies.get(managedArtifactResource(kind, id));
+			if (!document) {
+				using pending = new DisposableStore();
+				document = pending.add(this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource: this.packageResource(kind, id) }));
+				if (signal) {
+					await raceCancellationError(document.ready, signal);
+					throwIfCancelled(signal);
+				} else {
+					await document.ready;
+				}
+				if (this.isDisposed || document.needsSaveRetry || !document.savedRevision) return undefined;
+				pending.delete(document);
+				this.addArtifactDocument(id, document, false);
+			}
+			if (document.isDisposed) return undefined;
+			return Object.assign(this.copies.acquire(document), { object: document });
+		});
+	}
+
+	public async resolveArtifact(target: URI | string): Promise<CanvasArtifact | undefined> {
+		const input = await this.lookup(target);
+		if (!input || 'mode' in input) return undefined;
+		return this.pending.queue(input.id, async () => {
+			const entry = await this.readArtifact(input.kind, input.id);
+			if (entry) this.publish(entry);
+			return entry;
+		});
+	}
+
+	private async readArtifact(kind: CanvasKind, id: string): Promise<CanvasArtifact | undefined> {
+		if (this.isDisposed) return undefined;
+		const existing = this.artifacts.get().get(id) ?? this.staged.get(id);
+		if (existing) return existing.kind === kind ? existing : undefined;
+		const savedResource = this.packageResource(kind, id).joinPathSegment('manifest.json');
+		try {
+			const { content } = await this.files.readFile(savedResource);
+			if (this.isDisposed) return undefined;
+			const document = parseCanvasDocument(content);
+			if (document.documentId !== id || document.mode !== canvasModes[kind]) return undefined;
+			return {
+				id, kind, name: canvasDocumentName(document, kind), resource: managedArtifactResource(kind, id), savedResource,
+				createdAt: document.createdAt, hasContent: !!document.shapes.length,
+			};
+		} catch (error) {
+			if (!(error instanceof FileNotFoundError)) this.log.warn('artifacts', 'Failed to read canvas manifest', savedResource.toString(), error);
+			return undefined;
 		}
 	}
 
-	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, assets?: readonly CanvasAsset[], media?: ReadonlyMap<string, Uint8Array>, id = generateUuid()): CanvasWorkingCopy {
-		if (!isUUID(id) || this.artifacts.get().has(id)) throw new Error('Invalid or duplicate canvas document ID');
-		const resource = this.draftHome.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
-		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title, assets, media });
-		this.addArtifactDocument(id, document);
-		if (!shapes.length) registerUntitledArtifact(this.storage, document.resource, () => {
+	public async listArtifacts(): Promise<readonly CanvasArtifact[]> {
+		await (this.enumeration ??= this.enumerate());
+		return [...this.artifacts.get().values()];
+	}
+
+	private async enumerate(): Promise<void> {
+		this.isRestoring.set(true, undefined);
+		try {
+			const results = await Promise.allSettled(canvasKinds.map(async kind => {
+				const entries = await this.files.readDirectory(this.draftHome.joinPathSegment(kind)).catch(error => {
+					if (error instanceof FileNotFoundError) return [];
+					throw error;
+				});
+				for (const entry of entries) {
+					if (this.isDisposed) return;
+					const id = entry.name.slice(0, -'.ash-design'.length);
+					if (entry.kind !== FileKind.Directory || !entry.name.endsWith('.ash-design') || !isUUID(id)) continue;
+					await this.pending.queue(id, async () => {
+						const artifact = await this.readArtifact(kind, id);
+						if (artifact && !this.artifacts.get().has(id)) this.staged.set(id, artifact);
+					});
+				}
+			}));
+			if (this.isDisposed) return;
+			for (const result of results) {
+				if (result.status === 'rejected') {
+					this.enumeration = undefined;
+					this.log.error('artifacts', 'Failed to list canvas artifacts', result.reason);
+				}
+			}
+			if (this.staged.size) this.artifacts.set(new Map([...this.artifacts.get(), ...this.staged]), undefined);
+		} finally {
+			this.staged.clear();
+			this.isRestoring.set(false, undefined);
+		}
+	}
+
+	private publish(entry: CanvasArtifact): void {
+		this.staged.delete(entry.id);
+		const existing = this.artifacts.get().get(entry.id);
+		if (existing && existing.name === entry.name && existing.hasContent === entry.hasContent
+			&& !!existing.savedResource === !!entry.savedResource && existing.createdAt === entry.createdAt && existing.previewVersion === entry.previewVersion) return;
+		this.artifacts.set(new Map(this.artifacts.get()).set(entry.id, entry), undefined);
+	}
+
+	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, options: CanvasCreationOptions = {}): CanvasWorkingCopy {
+		const { id = generateUuid(), assets, media, resources } = options;
+		if (!isUUID(id) || this.artifacts.get().has(id) || this.staged.has(id)) throw new Error('Invalid or duplicate canvas document ID');
+		const resource = this.packageResource(kind, id);
+		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title, assets, media, resources });
+		this.addArtifactDocument(id, document, true);
+		if (!shapes.length && !resources) registerUntitledArtifact(this.storage, document.resource, () => {
 			if (document.isDirty || document.isBusy || document.needsSaveRetry || document.savedRevision) return false;
-			this.forget(id);
+			this.forget(id, document);
 			return true;
 		});
 		return document;
 	}
 
-	private addArtifactDocument(id: string, document: CanvasWorkingCopy): void {
-		const lifetime = this.artifactLifetimes.set(id, new DisposableStore());
-		let title = document.name;
-		let saved = !!document.savedRevision;
-		const updateTitle = () => {
-			if (document.name === title && saved === !!document.savedRevision) { return; }
-			saved = !!document.savedRevision;
-			if (saved) resolveUntitledArtifact(this.storage, document.resource, true);
-			title = document.name;
-			this.artifacts.set(new Map(this.artifacts.get()), undefined);
-		};
-		lifetime.add(document.onDidChangeLabel(updateTitle));
-		lifetime.add(document.onDidChangeContent(updateTitle));
+	private addArtifactDocument(id: string, document: CanvasWorkingCopy, created: boolean): void {
+		const lifetime = this.lifetimes.set(document, new DisposableStore());
+		lifetime.add(document);
 		lifetime.add(this.workingCopies.register(document));
 		lifetime.add(this.workingCopies.registerAutoSave(document));
-		lifetime.add(document);
-		this.artifacts.set(new Map(this.artifacts.get()).set(id, document));
+		this.copies.add(document);
+		// Untitled work and the first edit retain a window reference for undo, autosave and retries.
+		// Merely opening a saved file, reading it for a tool or rendering its cover does not.
+		const version = observableValue<string>(id, document.model.version);
+		let retained = created;
+		if (created) lifetime.add(this.copies.acquire(document));
+		const update = () => {
+			if (!retained && (document.isDirty || document.model.canUndo || document.model.canRedo)) {
+				retained = true;
+				lifetime.add(this.copies.acquire(document));
+			}
+			if (retained) version.set(document.model.version, undefined);
+			const savedResource = document.savedRevision ? document.savedResource : undefined;
+			if (created && savedResource && !this.artifacts.get().get(id)?.savedResource) resolveUntitledArtifact(this.storage, document.resource, true);
+			this.publish({
+				id, kind: document.kind, name: document.name, resource: document.resource, savedResource,
+				createdAt: document.model.value.createdAt, hasContent: !!document.model.value.shapes.length,
+				previewVersion: retained ? version : undefined,
+			});
+		};
+		lifetime.add(document.onDidChangeLabel(update));
+		lifetime.add(document.onDidChangeContent(update));
+		update();
 	}
 
-	private forget(id: string): void {
+	private forget(id: string, document: CanvasWorkingCopy): void {
+		this.staged.delete(id);
 		const remaining = new Map(this.artifacts.get());
 		remaining.delete(id);
 		this.artifacts.set(remaining, undefined);
-		this.artifactLifetimes.deleteAndDispose(id);
+		this.lifetimes.deleteAndDispose(document);
 	}
 
 	public async deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void> {
 		const id = document.model.value.documentId;
-		if (this.artifacts.get().get(id) !== document) return;
-		await document.deleteManagedArtifact(() => {
-			this.forget(id);
-			resolveUntitledArtifact(this.storage, document.resource, false);
+		await this.pending.queue(id, async () => {
+			if (!this.lifetimes.has(document)) return;
+			await document.deleteManagedArtifact(() => {
+				this.forget(id, document);
+				resolveUntitledArtifact(this.storage, document.resource, false);
+			});
 		});
 	}
 
-	public getDocument(mode: ArtifactWorkspaceId | typeof legacySitesResource): CanvasWorkingCopy {
-		let document = this.documents.get(mode);
+	/** A Library visit may restore an existing standalone file, but cannot create a blank workspace. */
+	public observeDocument(mode: CanvasWorkspaceId): IObservable<CanvasWorkingCopy | undefined> {
+		if (!this.documents.get().has(mode) && readArtifactState(this.storage, canvasActiveDocumentKey(mode))) this.getDocument(mode);
+		return this.documents.map(documents => documents.get(mode));
+	}
+
+	public getDocument(mode: CanvasWorkspaceId | typeof legacySitesResource): CanvasWorkingCopy {
+		let document = this.documents.get().get(mode);
 		if (!document) {
 			document = this._register(this.instantiation.createInstance(CanvasWorkingCopy, mode));
 			this._register(this.workingCopies.register(document));
 			this._register(this.workingCopies.registerAutoSave(document));
-			this.documents.set(mode, document);
+			this.documents.set(new Map(this.documents.get()).set(mode, document), undefined);
 		}
 		return document;
 	}

@@ -1,12 +1,294 @@
+import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import type { CreateArtifactOperation } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
 import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
 
 suite('Design workspace', () => {
 	const browserTests = useBrowserTests();
 	checkSessionsErrors(browserTests);
+
+	test('Global design systems search, replace, clear the default and remove without affecting the source', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		const commands = new QuickAccess(page);
+		await commands.runCommand('sessions.manage.design');
+		const source = (color: string) => page.evaluate(value => window.ashSessionsIntegration.chooseDesignTokens('Palette', JSON.stringify({
+			version: 1, color: { tokens: [{ name: 'ink', value, usage: 'Use on paper' }] },
+		}), true), color);
+		await source('#133044');
+		await page.getByRole('button', { name: 'Import file', exact: true }).click();
+		await page.getByRole('button', { name: 'Save design system' }).click();
+		const search = page.getByPlaceholder('Search design systems');
+		await search.fill('noise');
+		await expect(page.getByText('No matching design systems.')).toBeVisible();
+		await search.fill('PALet');
+		const pin = page.getByRole('button', { name: 'Set as default' });
+		await pin.click();
+		const more = page.getByRole('button', { name: 'More actions for Palette' });
+		await source('#5a90d1');
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Replace from file' }).click();
+		const replace = page.getByRole('dialog', { name: 'Replace Palette' });
+		await expect(replace.getByRole('textbox')).toHaveValue('Palette');
+		await replace.getByText('Inspect tokens').click();
+		await expect(replace).toContainText('#5a90d1');
+		await expect(replace).toContainText('Use on paper');
+		await replace.getByRole('button', { name: 'Replace', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Clear default' })).toBeVisible();
+		await page.getByRole('button', { name: 'Clear default' }).click();
+		await expect(pin).toBeVisible();
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Edit name and notes' }).click();
+		const edit = page.getByRole('dialog', { name: 'Edit design system' });
+		await edit.getByRole('textbox', { name: 'Usage notes' }).fill('Use on light surfaces.');
+		await edit.getByRole('button', { name: 'Save changes' }).click();
+		await expect(edit).toHaveCount(0);
+		await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('zip'));
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Export ZIP' }).click();
+		await expect(pin).toBeEnabled();
+		await page.setViewportSize({ width: 824, height: 550 });
+		await page.screenshot({ path: info.outputPath('design-systems-narrow-settings.png'), animations: 'disabled' });
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
+		await page.getByRole('button', { name: 'Remove', exact: true }).click();
+		await expect(more).toHaveCount(0);
+		await expect(page.getByText(/Import a tokens.json file/u)).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.chooseExportedDesignSystem());
+		await page.getByRole('button', { name: 'Import file', exact: true }).click();
+		const restored = page.getByRole('dialog', { name: 'Review design system' });
+		await expect(restored.getByRole('textbox', { name: 'Design system name' })).toHaveValue('Palette');
+		await expect(restored.getByRole('textbox', { name: 'Usage notes' })).toHaveValue('Use on light surfaces.');
+		await restored.getByText('Inspect tokens').click();
+		await expect(restored).toContainText('#5a90d1');
+		await restored.getByText('View tokens.json').click();
+		await expect(restored.locator('pre')).toContainText('"usage": "Use on paper"');
+		await restored.getByRole('button', { name: 'Save design system' }).click();
+		await expect(pin).toBeEnabled();
+	});
+
+	test('Global design systems show localized previews and labels in a compact window', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 820, height: 540 });
+		await openSessionsPage(page, 'multiHost&locale=zh-CN');
+		const labels: Record<string, string> = JSON.parse(await readFile('localization/zh-CN/design.json', 'utf8')).ash;
+		await new QuickAccess(page).runCommand('sessions.manage.design');
+		const source = await readFile('examples/design-systems/Harbor/tokens.json', 'utf8');
+		await page.evaluate(content => window.ashSessionsIntegration.chooseDesignTokens('Harbor', content, true), source);
+		const button = page.getByRole('button', { name: labels['sessions.design.importTokens'], exact: true });
+		await expect(button).toBeEnabled();
+		await button.scrollIntoViewIfNeeded();
+		await page.screenshot({ path: info.outputPath('design-systems-settings-zh.png'), animations: 'disabled' });
+		await button.click();
+		const dialog = page.getByRole('dialog', { name: labels['sessions.design.reviewSystem'] });
+		await expect(dialog.getByText(labels['sessions.design.singleEffect'])).toBeVisible();
+		await dialog.getByText(labels['sessions.design.inspectTokens']).click();
+		await expect(dialog).toContainText('Floating surfaces');
+		await expect(dialog.getByRole('button', { name: labels['sessions.design.saveSystem'] })).toBeInViewport();
+		await page.screenshot({ path: info.outputPath('design-systems-review-zh.png'), animations: 'disabled' });
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+		await expect(page.getByRole('button', { name: labels['sessions.design.setDefault'] })).toHaveCount(0);
+	});
+
+	test('Global design systems extract to an unsent chat and only share a reviewed agent proposal', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		const commands = new QuickAccess(page);
+		await commands.runCommand('sessions.manage.design');
+		await page.evaluate(() => window.ashSessionsIntegration.chooseDesignSource(':root { --ink: #302e2c }'));
+		await page.getByRole('button', { name: 'Extract with agent' }).click();
+		const input = page.locator('.ash-chat-input-container:visible').last();
+		await expect(input).toContainText('Extract a reusable design system');
+		await expect(input).toContainText('theme.css');
+		const picker = input.getByRole('button', { name: /Choose design systems for this chat/u });
+		await expect(picker).toContainText('No design system');
+		await page.screenshot({ path: info.outputPath('design-system-extract.png'), animations: 'disabled' });
+		const tokensJson = JSON.stringify({ version: 1, color: { tokens: [{ name: 'ink', value: '#302e2c' }] } });
+		const propose = () => page.evaluate(tokensJson => window.ashSessionsIntegration.designSystemTool({
+			type: 'draftDesignSystem', name: 'Clay', tokensJson, guidance: 'Use for body text.', sources: ['theme.css'],
+		}), tokensJson);
+		const list = (turn?: string) => page.evaluate(id => window.ashSessionsIntegration.designSystemTool({ type: 'listDesignSystems', offset: 0 }, id), turn);
+		const dialog = page.getByRole('dialog', { name: 'Review design system' });
+		const interrupted = propose().catch(error => String(error));
+		await expect(dialog).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.stopDesignReview());
+		await expect(dialog).toHaveCount(0);
+		expect(await interrupted).toMatch(/abort/iu);
+		expect(await list()).toEqual({ systems: [], nextOffset: null });
+		const declined = propose();
+		await expect(dialog).toContainText('theme.css');
+		await expect(dialog.getByRole('textbox', { name: 'Usage notes' })).toHaveValue('Use for body text.');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		expect(await declined).toEqual({ status: 'declined' });
+		expect(await list()).toEqual({ systems: [], nextOffset: null });
+		const accepted = propose();
+		await dialog.getByRole('textbox', { name: 'Design system name' }).fill('Clay UI');
+		await dialog.getByRole('textbox', { name: 'Usage notes' }).fill('Use for small labels.');
+		await dialog.getByRole('button', { name: 'Save design system' }).click();
+		expect(await accepted).toMatchObject({ status: 'saved', name: 'Clay UI' });
+		expect(await list()).toMatchObject({ systems: [{ name: 'Clay UI', guidance: 'Use for small labels.', variables: [{ name: 'ink', values: { Light: '#302e2c' } }] }] });
+		expect(await list('other')).toEqual({ systems: [], nextOffset: null });
+		const followUp = await page.evaluate(() => window.ashSessionsIntegration.designSystemTool({ type: 'listDesignSystems', offset: 0 }, 'follow-up', true));
+		expect(followUp).toEqual(await list());
+		await picker.click();
+		await page.getByRole('option', { name: /Clay UI/u }).click();
+		await expect(picker).toContainText('Clay UI');
+		await expect(input).toContainText('theme.css');
+		const another = propose();
+		const title = 'Harbor design system for product illustrations and presentations';
+		await dialog.getByRole('textbox', { name: 'Design system name' }).fill(title);
+		await dialog.getByRole('button', { name: 'Save design system' }).click();
+		expect(await another).toMatchObject({ status: 'saved', name: title });
+		await picker.click();
+		await page.getByRole('option', { name: /Choose multiple systems/u }).click();
+		await page.getByRole('option', { name: /Harbor design system/u }).click();
+		await page.keyboard.press('Enter');
+		await expect(picker).toContainText('2 systems');
+		await page.setViewportSize({ width: 760, height: 540 });
+		await expect(picker).toBeInViewport({ ratio: 1 });
+		await expect.poll(() => input.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+		await expect(picker).toHaveAccessibleName(/Clay UI, Harbor design system/u);
+		await page.screenshot({ path: info.outputPath('design-system-multiple.png'), animations: 'disabled' });
+		await picker.click();
+		await page.getByRole('option', { name: 'No design system', exact: true }).click();
+		await expect(picker).toContainText('No design system');
+	});
+
+	test('Global design systems apply the bundled authoring example through review, creation and a bound theme edit', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		const skill = await readFile('crates/skills/assets/ash-design-systems/SKILL.md', 'utf8');
+		const [manifest, artwork] = [...skill.matchAll(/```json\n([\s\S]*?)\n```/gu)].map(match => match[1]);
+		const proposal = page.evaluate(tokensJson => window.ashSessionsIntegration.designSystemTool({
+			type: 'draftDesignSystem', name: 'Overview', tokensJson, guidance: 'Use ink on paper.', sources: ['theme.css'],
+		}), manifest);
+		await page.getByRole('button', { name: 'Save design system' }).click();
+		const { id } = await proposal as { id: string };
+		const frame = crypto.randomUUID(), text = crypto.randomUUID();
+		const create: CreateArtifactOperation = {
+			type: 'createArtifact',
+			...JSON.parse(artwork.replaceAll('FRAME_UUID', frame).replaceAll('TEXT_UUID', text).replaceAll('SYSTEM_UUID', id)),
+		};
+		const result = await page.evaluate(operation => window.ashSessionsIntegration.designSystemTool(operation), create);
+		expect(result).toMatchObject({ saved: true, title: 'Overview' });
+		const read = async () => {
+			const snapshot = await page.evaluate(() => window.ashSessionsIntegration.designSystemTool({ type: 'readBoundArtifact' })) as { revision: string; content: string };
+			const document = JSON.parse(snapshot.content);
+			expect(snapshot.content).not.toContain('Use ink on paper.');
+			expect(document.resources.libraries).toEqual([{ id, name: 'Overview', version: expect.any(String) }]);
+			return { revision: snapshot.revision, objects: document.artifacts[document.artifactOrder[0]].objects };
+		};
+		const dark = await read();
+		const { systems: [system] } = await page.evaluate(() => window.ashSessionsIntegration.designSystemTool({ type: 'listDesignSystems', offset: 0 })) as {
+			systems: { variables: { name: string; id: string }[]; textStyles: { id: string }[]; effects: { id: string }[] }[];
+		};
+		expect(dark.objects[frame]).toMatchObject({ fill: '#112233', width: 360, styleBindings: { effect: system.effects[0].id } });
+		expect(dark.objects[text]).toMatchObject({
+			text: 'Overview', fill: '#ffffff', fontSize: 32,
+			bindings: { fill: system.variables.find(item => item.name === 'heading-ink')!.id }, styleBindings: { text: system.textStyles[0].id },
+		});
+		const edit = await page.evaluate(({ frame, id, revision }) => window.ashSessionsIntegration.designSystemTool({
+			type: 'editBoundCanvas', revision, edits: [{ type: 'bindDesign', id: frame, system: id, mode: 'Light' }],
+		}), { frame, id, revision: dark.revision });
+		expect(edit).toMatchObject({ saved: true });
+		const light = await read();
+		expect(light.revision).not.toEqual(dark.revision);
+		expect(light.objects[frame]).toMatchObject({ fill: '#ffffff', effects: [{ blur: 12 }] });
+		expect(light.objects[text]).toMatchObject({ fill: '#112233', bindings: dark.objects[text].bindings });
+	});
+
+	test('Global design systems review a profile import, pin the default and create an editable snapshot in one step', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		const commands = new QuickAccess(page);
+		await commands.runCommand('sessions.manage.design');
+		const source = await readFile('examples/design-systems/Harbor/tokens.json', 'utf8');
+		await page.evaluate(content => window.ashSessionsIntegration.chooseDesignTokens('Harbor', content, true), source);
+		await expect(page.getByRole('button', { name: 'Import file', exact: true })).toBeEnabled();
+		await page.screenshot({ path: info.outputPath('design-systems-settings-empty.png'), animations: 'disabled' });
+		await page.getByRole('button', { name: 'Import file', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Review design system' });
+		await expect(dialog.getByRole('textbox')).toHaveValue('Harbor');
+		await expect(dialog.locator('figure')).toHaveCount(2);
+		await dialog.screenshot({ path: info.outputPath('design-systems-review.png') });
+		await dialog.getByText('Inspect tokens').click();
+		await expect(dialog).toContainText('#f8f5ec / #102529');
+		await dialog.getByRole('button', { name: 'Save design system' }).click();
+		await expect(dialog).toHaveCount(0);
+		await page.getByRole('button', { name: 'Set as default' }).click();
+		await expect(page.getByRole('button', { name: 'Clear default' })).toBeVisible();
+		await page.screenshot({ path: info.outputPath('design-systems-settings.png') });
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('button', { name: 'Clear default' })).toHaveCount(0);
+		await commands.runCommand('sessions.artifacts.open.design');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const card = canvas.getByRole('button', { name: 'Harbor', exact: true });
+		await card.click();
+		await expect(canvas.locator('.ash-canvas-world svg[data-shape-id] rect').first()).toHaveAttribute('fill', '#f8f5ec');
+		await page.keyboard.press('ControlOrMeta+z');
+		await expect(card).toBeVisible();
+		await canvas.getByRole('button', { name: 'Manage design systems' }).click();
+		await expect(page.getByRole('button', { name: 'Clear default' })).toBeVisible();
+	});
+
+	test('Design systems import a token file, preview bound artwork and keep the blank frame path available', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const source = await readFile('examples/design-systems/Harbor/tokens.json', 'utf8');
+		await page.evaluate(content => window.ashSessionsIntegration.chooseDesignTokens('Harbor', content), source);
+		await canvas.getByRole('button', { name: 'Import design system' }).click();
+		const sample = canvas.getByRole('button', { name: 'Harbor', exact: true });
+		await expect(sample).toBeFocused();
+		await expect(sample.locator('svg > rect').first()).toHaveAttribute('fill', '#f8f5ec');
+		await canvas.screenshot({ path: info.outputPath('design-system-preview.png') });
+		await canvas.getByRole('button', { name: 'Blank frame' }).click();
+		await expect(canvas.getByRole('button', { name: 'Desktop', exact: true })).toBeFocused();
+		await canvas.getByRole('button', { name: 'Design systems', exact: true }).click();
+		await expect(sample).toBeFocused();
+		await page.keyboard.press('Enter');
+		const frame = canvas.locator('.ash-canvas-world svg[data-shape-id]').first();
+		await expect(frame).toHaveAttribute('width', '640');
+		await expect(frame.locator('rect').first()).toHaveAttribute('fill', '#f8f5ec');
+		await expect(frame).toContainText('Harbor');
+		await expect(canvas.locator('.ash-design-systems')).toHaveCount(0);
+		await canvas.screenshot({ path: info.outputPath('design-system-inserted.png') });
+		await expect(canvas).toBeFocused();
+		await page.keyboard.press('ControlOrMeta+z');
+		await expect(sample).toBeVisible();
+	});
+
+	test('Design system previews stay above the toolbar on a small canvas', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 760, height: 600 });
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const add = canvas.getByRole('button', { name: 'Import design system' });
+		for (const [name, surface] of [['Pine', '#123c33'], ['Sky', '#add0ef'], ['Dune', '#f8deb9'], ['Ink', '#141525']]) {
+			await page.evaluate(({ name, surface }) => window.ashSessionsIntegration.chooseDesignTokens(name, JSON.stringify({
+				version: 1, color: { tokens: [{ name: 'surface', value: surface }] },
+			})), { name, surface });
+			await add.click();
+			await expect(canvas.getByRole('button', { name, exact: true })).toBeVisible();
+		}
+		await canvas.screenshot({ path: info.outputPath('design-systems-narrow.png') });
+		const cards = await canvas.locator('.ash-design-systems .ash-canvas-start-choices button').evaluateAll(elements =>
+			elements.map(element => element.getBoundingClientRect().top));
+		expect(cards[0]).toBe(cards[1]);
+		expect(cards[2]).toBeGreaterThan(cards[0]);
+		expect(cards[3]).toBe(cards[2]);
+		const toolbar = canvas.locator('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)');
+		const footer = (await add.boundingBox())!;
+		expect(footer.y + footer.height).toBeLessThan((await toolbar.boundingBox())!.y);
+		await canvas.getByRole('button', { name: 'Dune', exact: true }).click();
+		await expect(canvas.locator('.ash-canvas-world svg[data-shape-id] rect').first()).toHaveAttribute('fill', '#f8deb9');
+	});
 
 	test('Design comments support free canvas positions and frame selections', async () => {
 		const { page } = browserTests;
@@ -51,7 +333,7 @@ suite('Design workspace', () => {
 		const choices = canvas.locator('.ash-design-frame-choices');
 		const desktop = choices.getByRole('button', { name: 'Desktop' });
 		const phone = choices.getByRole('button', { name: 'Phone' });
-		await expect(choices.getByRole('button')).toHaveCount(4);
+		await expect(choices.getByRole('button')).toHaveCount(6);
 		await desktop.hover();
 		await expect(desktop.locator('.ash-icon-add-large')).toBeVisible();
 		await canvas.screenshot({ path: info.outputPath('design-first-frame.png') });
@@ -72,10 +354,10 @@ suite('Design workspace', () => {
 		await expect(size).toHaveText('390 × 844 px');
 		const hint = (await canvas.locator('.ash-design-start p').boundingBox())!;
 		expect((await size.boundingBox())!.y).toBeGreaterThanOrEqual(hint.y + hint.height);
-		const letter = (await choices.getByRole('button', { name: 'Letter' }).boundingBox())!;
-		const toolbar = canvas.locator('.ash-floating-toolbar');
-		expect(letter.y).toBeGreaterThan((await phone.boundingBox())!.y);
-		expect(letter.y + letter.height).toBeLessThan((await toolbar.boundingBox())!.y);
+		const landscape = (await choices.getByRole('button', { name: 'Landscape' }).boundingBox())!;
+		const toolbar = canvas.locator('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)');
+		expect(landscape.y).toBeGreaterThan((await phone.boundingBox())!.y);
+		expect(landscape.y + landscape.height).toBeLessThan((await toolbar.boundingBox())!.y);
 		await expect(toolbar.getByRole('button', { name: 'More Actions', exact: true })).toHaveCount(1);
 		await expect(toolbar.getByRole('button', { name: 'Select (V)', exact: true })).toBeVisible();
 		expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -101,7 +383,7 @@ suite('Design workspace', () => {
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: '设计画布' });
 		const choices = canvas.getByRole('group', { name: '选择首个画板的尺寸。' });
-		await expect(choices.locator('.ash-button-label')).toHaveText(['桌面端', '手机', '正方形', '美式信纸']);
+		await expect(choices.locator('.ash-button-label')).toHaveText(['桌面端', '手机', '美式信纸', '正方形', '竖版', '横版']);
 		await canvas.screenshot({ path: info.outputPath('design-first-frame-zh.png') });
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 		await page.setViewportSize({ width: 900, height: 400 });

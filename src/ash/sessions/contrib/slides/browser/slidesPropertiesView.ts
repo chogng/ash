@@ -14,7 +14,7 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { toggleArtifactDetails } from '../../artifact/browser/artifactProperties.js';
-import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
+import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import { CanvasLayersWidget } from '../../canvasEditor/browser/canvasLayersView.js';
 import { CanvasPropertiesViewPane } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
@@ -27,7 +27,7 @@ const maxLayerHeight = 480;
 
 export class SlidesPropertiesViewPane extends CanvasPropertiesViewPane {
 	static readonly properties = {
-		kind: ArtifactWorkspaceId.Slides,
+		kind: CanvasWorkspaceId.Slides,
 		title: 'Slide properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.slides.properties' },
 	} as const;
 

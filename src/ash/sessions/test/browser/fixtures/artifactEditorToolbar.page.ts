@@ -1,4 +1,4 @@
-import '../../../contrib/design/browser/code/designCode.contribution.js';
+import '../../../contrib/design/browser/designCode.contribution.js';
 import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../../base/browser/ui/styles.css';
@@ -23,11 +23,12 @@ import { CommandService } from '../../../../workbench/services/commands/common/c
 import { TestNotificationService } from '../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { bindTestColorTheme } from '../../../../../../test/fixtures/browser/themeFixture.js';
 import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
-import { ArtifactContextMenu, artifactDropdownProvider } from '../../../contrib/artifact/browser/widget/artifactContextMenu.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../../contrib/artifact/browser/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import type { CanvasEditorWidget } from '../../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js';
 import { CanvasEditorActions } from '../../../contrib/canvasEditor/browser/canvasEditorActions.js';
-import { CanvasEditorMode, CanvasTool } from '../../../contrib/canvasEditor/common/config/canvasEditorConfiguration.js';
+import { CanvasEditorMode, CanvasTool } from '../../../contrib/canvasEditor/common/canvasKinds.js';
 
 declare global {
 	interface Window {
@@ -73,9 +74,10 @@ const update = (): void => {
 const editorActions = new CanvasEditorActions(services.get(IContextKeyService));
 const origin = {
 	name: 'originating-artifact',
+	canRun: condition => !resources.isDisposed && services.get(IContextKeyService).contextMatchesRules(condition),
 	setTool(selected: CanvasTool) { tool = selected; update(); },
 	setMode(selected: CanvasEditorMode) { mode = selected; update(); },
-};
+} satisfies Pick<CanvasEditorWidget, 'setMode' | 'setTool' | 'canRun'> & { name: string; };
 const contextMenuProvider = artifactDropdownProvider(services.get(IContextMenuService), {
 	getCheckedActionsRepresentation: query.has('document') ? undefined : () => 'radio',
 });

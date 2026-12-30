@@ -1,7 +1,8 @@
+import { clamp } from '../../../../../base/common/numbers.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import type { CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasShape } from './canvasDocument.js';
 
 export const canvasBlendModes = [
@@ -44,7 +45,13 @@ export type CanvasPaint = {
 	/** Three normalized handles map the gradient's origin and two unit axes into the layer. */
 	readonly handles: readonly [CanvasPoint, CanvasPoint, CanvasPoint];
 });
-const color = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value);
+
+type Gradient = Exclude<CanvasPaint, { type: 'solid'; }>;
+export const maxGradientStops = 256;
+
+export function isCanvasColor(value: unknown): value is string {
+	return typeof value === 'string' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value);
+}
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const fail = (): never => {
 	throw new TypeError(localize('sessions.design.invalidPaint', 'Invalid design fill, gradient, or blend mode'));
@@ -76,24 +83,19 @@ export function parseCanvasPaints(value: unknown): readonly CanvasPaint[] {
 			...(paint.blendMode !== undefined ? { blendMode: paint.blendMode as CanvasBlendMode } : {})
 		};
 		if (paint.type === 'solid') {
-			if (!color(paint.color)) {
+			if (!isCanvasColor(paint.color)) {
 				return fail();
 			}
 			return { ...base, type: 'solid', color: paint.color };
 		}
-		if (!Array.isArray(paint.handles) || paint.handles.length !== 3 || !Array.isArray(paint.stops) || paint.stops.length < 2 || paint.stops.length > 256) {
+		if (!Array.isArray(paint.handles) || paint.handles.length !== 3 || !Array.isArray(paint.stops) || paint.stops.length < 2 || paint.stops.length > maxGradientStops) {
 			return fail();
 		}
-		const handles = paint.handles.map(p => {
-			if (!isRecord(p) || Object.keys(p).some(key => !['x', 'y'].includes(key)) || !finite(p.x) || !finite(p.y) || Math.abs(p.x) > 10000 || Math.abs(p.y) > 10000) {
-				return fail();
-			}
+		const handles = Array.from(paint.handles, p => {
+			if (!isRecord(p) || Object.keys(p).some(key => !['x', 'y'].includes(key)) || !finite(p.x) || !finite(p.y)) return fail();
 			return { x: p.x, y: p.y };
-		}) as [CanvasPoint, CanvasPoint, CanvasPoint];
-		const [a, b, c] = handles;
-		if (Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < 1e-8) {
-			return fail();
-		}
+		});
+		if (!validHandles(handles)) return fail();
 		const stopIds = new Set<string>();
 		let position = -1;
 		const stops = paint.stops.map(stop => {
@@ -105,7 +107,7 @@ export function parseCanvasPaints(value: unknown): readonly CanvasPaint[] {
 				stop.position < position ||
 				stop.position < 0 ||
 				stop.position > 1 ||
-				!color(stop.color)) {
+				!isCanvasColor(stop.color)) {
 				return fail();
 			}
 			position = stop.position;
@@ -121,6 +123,20 @@ export function canvasPaints(shape: Pick<CanvasShape, 'fill' | 'fills' | 'id'>):
 	return shape.fills ?? [{ id: shape.id, type: 'solid', color: shape.fill }];
 }
 
+// A library update can replace the selected paint or stop while the inspector stays open.
+export function getCanvasPaint(shape: CanvasShape, id: string | undefined): CanvasPaint | undefined {
+	const paints = canvasPaints(shape);
+	return paints.find(paint => paint.id === id) ?? paints[0];
+}
+
+export function getCanvasGradientStop(paint: Gradient, id: string | undefined): CanvasGradientStop {
+	return paint.stops.find(stop => stop.id === id) ?? paint.stops[0];
+}
+
+export function withCanvasPaint(shape: CanvasShape, paint: CanvasPaint): CanvasShape {
+	return { ...shape, fills: canvasPaints(shape).map(item => item.id === paint.id ? paint : item) };
+}
+
 export function createCanvasPaint(type: CanvasPaint['type'], color = '#808080'): CanvasPaint {
 	const id = generateUuid();
 	return type === 'solid' ? { id, type, color } : {
@@ -131,7 +147,41 @@ export function createCanvasPaint(type: CanvasPaint['type'], color = '#808080'):
 	};
 }
 
-export function canvasGradientPosition(paint: Exclude<CanvasPaint, { type: 'solid'; }>, point: CanvasPoint): number {
+function validHandles(points: readonly CanvasPoint[]): points is Gradient['handles'] {
+	if (points.length !== 3 || !points.every(p => Math.abs(p.x) <= 10000 && Math.abs(p.y) <= 10000)) return false;
+	const [a, b, c] = points;
+	return Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) >= 1e-8;
+}
+
+/** Dragging the origin translates both axes. Numeric fields edit one handle at a time. */
+export function moveCanvasGradientHandle(paint: Gradient, index: number, position: CanvasPoint, translateOrigin = false): Gradient | undefined {
+	if (!Number.isInteger(index) || index < 0 || index >= paint.handles.length) return undefined;
+	const handles = [...paint.handles];
+	if (index === 0 && translateOrigin) {
+		const [origin, x, y] = paint.handles;
+		const translate = (p: CanvasPoint) => ({ x: p.x + position.x - origin.x, y: p.y + position.y - origin.y });
+		handles[1] = translate(x);
+		handles[2] = translate(y);
+	}
+	handles[index] = position;
+	return validHandles(handles) ? { ...paint, handles } : undefined;
+}
+
+export function moveCanvasGradientStop(paint: Gradient, id: string, position: number): Gradient {
+	const stops = paint.stops.map(stop => stop.id === id ? { ...stop, position: clamp(position, 0, 1) } : stop);
+	return { ...paint, stops: stops.sort((a, b) => a.position - b.position) };
+}
+
+export function addCanvasGradientStop(paint: Gradient, position: number) {
+	if (paint.stops.length >= maxGradientStops) return undefined;
+	const value = clamp(position, 0, 1);
+	const color = '#' + sampleCanvasPaint(paint, value).map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('');
+	const stop = { id: generateUuid(), position: value, color };
+	const stops = [...paint.stops, stop].sort((a, b) => a.position - b.position);
+	return { paint: { ...paint, stops }, stop };
+}
+
+export function canvasGradientPosition(paint: Gradient, point: CanvasPoint): number {
 	const [a, b, c] = paint.handles, xx = b.x - a.x, xy = b.y - a.y, yx = c.x - a.x, yy = c.y - a.y, determinant = xx * yy - xy * yx;
 	const x = ((point.x - a.x) * yy - (point.y - a.y) * yx) / determinant, y = ((point.y - a.y) * xx - (point.x - a.x) * xy) / determinant;
 	return paint.type === 'linear' ? x : paint.type === 'radial' ? Math.hypot(x, y) : paint.type === 'diamond' ? Math.abs(x) + Math.abs(y) : ((Math.atan2(y, x) / (2 * Math.PI)) % 1 + 1) % 1;
@@ -178,11 +228,8 @@ export function withCanvasPaintColor(shape: CanvasShape, paintId: string | undef
 	if (!shape.fills.length) {
 		return { ...shape, fills: [createCanvasPaint('solid', color)] };
 	}
-	// A library update may replace paint identities while an inspector selection is still active.
-	const selected = shape.fills.find(paint => paint.id === paintId) ?? shape.fills[0];
-	const selectedStop = selected.type === 'solid' ? undefined : selected.stops.find(stop => stop.id === stopId) ?? selected.stops[0];
-	return {
-		...shape,
-		fills: shape.fills.map(paint => paint.id !== selected.id ? paint : paint.type === 'solid' ? { ...paint, color } : { ...paint, stops: paint.stops.map(stop => stop.id === selectedStop?.id ? { ...stop, color } : stop) })
-	};
+	const selected = getCanvasPaint(shape, paintId)!;
+	if (selected.type === 'solid') return withCanvasPaint(shape, { ...selected, color });
+	const selectedStop = getCanvasGradientStop(selected, stopId);
+	return withCanvasPaint(shape, { ...selected, stops: selected.stops.map(stop => stop === selectedStop ? { ...stop, color } : stop) });
 }

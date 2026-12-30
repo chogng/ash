@@ -71,6 +71,8 @@ export function chatToolDescription(tool: IToolData): string {
 		case 'ash_extension_run': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.ash_extension_run' }, 'Launch an Ash development window. Rust projects run their workspace build task.');
 		case 'create_artifact': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.create_artifact' }, 'Create an editable artifact with its initial content.');
 		case 'search_artifact_assets': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.search_artifact_assets' }, 'Search the folders and assets shared for this artifact.');
+		case 'list_design_systems': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.list_design_systems' }, 'Read the design systems chosen for this chat or enabled in its document.');
+		case 'draft_design_system': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.draft_design_system' }, 'Propose a design system for review before saving it to the personal library.');
 		case 'read_bound_artifact': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.read_bound_artifact' }, 'Read the open artifact and its editing instructions.');
 		case 'complete_attempt_comparison': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.complete_attempt_comparison' }, 'Submit the verdict for a comparison.');
 		case 'create_model_comparison': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.create_model_comparison' }, 'Start a comparison across models. Requires model evaluation tools.');

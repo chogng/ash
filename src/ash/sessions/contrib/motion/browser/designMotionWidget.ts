@@ -5,15 +5,12 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
-import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
 import type { CanvasMotion, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { designMotionDuration, sampleDesignMotion } from '../common/motion.js';
-import type { CanvasScene } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { ICanvasEditor, CanvasScene } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 
 /** The document owns keyframes; this contribution owns only playback time and timeline DOM. */
 export class DesignMotionWidget extends Disposable {
-	public static readonly ID = 'canvas.motion';
 	public readonly domNode: HTMLElement;
 	public get layer(): HTMLElement { return this.domNode; }
 	public get modeProperties() { return this; }
@@ -40,8 +37,9 @@ export class DesignMotionWidget extends Disposable {
 	private isActive = false;
 	private isBusy = false;
 
-	constructor(ownerDocument: Document, private readonly model: CanvasModel, private readonly commands: DocumentCommands) {
+	constructor(protected readonly context: ICanvasEditor) {
 		super();
+		const { ownerDocument } = context;
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-design-motion-widget', attributes: { 'aria-label': localize('sessions.design.motionTimeline', 'Animation timeline') } });
 		const playback = h(ownerDocument, 'div', { className: 'ash-design-motion-row' });
 		const properties = this.properties = h(ownerDocument, 'div', { className: 'ash-design-motion-row' });
@@ -101,7 +99,7 @@ export class DesignMotionWidget extends Disposable {
 			onClick: () => {
 				const { motion, ...shape } = this.shape!;
 				this.stop();
-				this.commands.updateShape(shape);
+				this.context.commands.updateShape(shape);
 			},
 		}));
 		this.domNode.append(hint, playback, properties);
@@ -136,7 +134,7 @@ export class DesignMotionWidget extends Disposable {
 			const geometry = { ...shape, x: frame.x, y: frame.y, rotation: frame.rotation };
 			return geometry.kind === 'group' || geometry.kind === 'frame' ? { ...geometry, children: geometry.children.map(sample) } : geometry;
 		};
-		return { shapes: this.model.value.shapes.map(sample), opacity };
+		return { shapes: this.context.workingCopy.model.value.shapes.map(sample), opacity };
 	}
 
 	public setActive(isActive: boolean): void {
@@ -151,11 +149,11 @@ export class DesignMotionWidget extends Disposable {
 		this.shape = shape;
 		this.isBusy = isBusy;
 		if (isBusy) { this.stop(); }
-		this.timeline.max = `${designMotionDuration(this.model.value.shapes)}`;
+		this.timeline.max = `${designMotionDuration(this.context.workingCopy.model.value.shapes)}`;
 		const motion = shape?.motion;
 		this.addButton.enabled = !!shape && !isBusy;
 		this.clearButton.enabled = !!motion && !isBusy;
-		this.playButton.enabled = this.hasMotion(this.model.value.shapes) && !isBusy;
+		this.playButton.enabled = this.hasMotion(this.context.workingCopy.model.value.shapes) && !isBusy;
 		this.frameIndex = Math.min(this.frameIndex, (motion?.keyframes.length ?? 1) - 1);
 		this.removeButton.enabled = !!motion && this.frameIndex > 0 && this.frameIndex < motion.keyframes.length - 1 && !isBusy;
 		this.durationInput.disabled = this.loopInput.disabled = this.frameSelect.disabled = !motion || isBusy;
@@ -197,7 +195,7 @@ export class DesignMotionWidget extends Disposable {
 
 	private commit(motion: CanvasMotion): void {
 		this.stop();
-		this.commands.updateShape({ ...this.shape!, motion });
+		this.context.commands.updateShape({ ...this.shape!, motion });
 	}
 
 	private setTime(time: number): void {
@@ -211,8 +209,8 @@ export class DesignMotionWidget extends Disposable {
 	private togglePlayback(): void {
 		if (this.animationFrame !== undefined) { this.stop(); return; }
 		const window = getWindow(this.domNode);
-		const duration = designMotionDuration(this.model.value.shapes);
-		const isLooping = this.hasLoop(this.model.value.shapes);
+		const duration = designMotionDuration(this.context.workingCopy.model.value.shapes);
+		const isLooping = this.hasLoop(this.context.workingCopy.model.value.shapes);
 		const start = window.performance.now() - (this.time >= duration ? 0 : this.time);
 		this.playButton.label = localize('sessions.design.pauseMotion', 'Pause');
 		const tick = (timestamp: number): void => {

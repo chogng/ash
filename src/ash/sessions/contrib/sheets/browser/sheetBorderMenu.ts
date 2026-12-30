@@ -7,9 +7,8 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { registerIcon } from '../../../../platform/theme/common/iconRegistry.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import { cellFormatLabels, lineLabels } from './cellFormats.js';
-import { borderLines, CellFormat, type BorderStroke } from '../common/worksheet.js';
-import type { BorderMode } from '../common/sheetBorders.js';
+import { cellFormatLabels, lineLabels } from './sheetLabels.js';
+import { borderLines, CellFormat, type BorderStroke, type BorderMode } from '../common/sheetFormats.js';
 import { sheetColorActions } from './sheetColorMenu.js';
 
 const label = localize({ bundle: 'ash.artifacts', key: 'cellBorders' }, 'Borders');

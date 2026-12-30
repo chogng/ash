@@ -3,7 +3,8 @@ import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
 import { getCanvasResourceCatalog, resolveCanvasVariable, type CanvasLibrary } from '../../common/model/canvasResources.js';
 import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
 

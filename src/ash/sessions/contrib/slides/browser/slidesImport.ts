@@ -1,3 +1,5 @@
+import { subscribeCancellation } from '../../../../base/common/cancellation.js';
+import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import type { PptxElement, PptxImageProperties, PptxSlide } from 'pptx-viewer-core';
 import { office, readOfficePackage } from '../../../../base/browser/officePackage.js';
 import { mainWindow } from '../../../../base/browser/window.js';
@@ -10,10 +12,9 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { IAssetLibraryService, readAssetImage, type SavedFile } from '../../assets/browser/assetLibraryService.js';
-import { openCanvasDocument } from '../../canvasEditor/browser/canvasOpener.js';
+import { openCanvasDocument } from '../../canvasEditor/browser/canvasEditorCommands.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
-import { hashCanvasMedia } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { videoPoster } from '../../canvasEditor/browser/rendering/canvasRaster.js';
+import { videoPoster } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import type { CanvasAsset, CanvasMotion, CanvasMotionCue, CanvasShape, CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
 import { presetMotion } from '../common/slideAnimation.js';
 import type { PptxImportWorker } from './pptxImportWorker.js';
@@ -48,13 +49,8 @@ async function parseSlides(files: ReadonlyMap<string, Uint8Array>, workers: IWeb
 		label: 'ash-pptx-import',
 		createWorker: () => new Worker(new URL('./pptxImportWorkerMain.ts', import.meta.url), { type: 'module', name: 'ash-pptx-import' }),
 	}));
-	const abort = () => worker.dispose();
-	signal.addEventListener('abort', abort, { once: true });
-	try {
-		return await worker.proxy.$parse(archive.buffer.buffer as ArrayBuffer);
-	} finally {
-		signal.removeEventListener('abort', abort);
-	}
+	using cancel = subscribeCancellation(signal, () => worker.dispose());
+	return await worker.proxy.$parse(archive.buffer.buffer as ArrayBuffer);
 }
 
 /** One native target can expand to several editable layers, all sharing its timeline. */
@@ -123,14 +119,14 @@ async function readPresentation(blob: Blob, workers: IWebWorkerService, signal: 
 						image = await readAssetImage(new Blob([new Uint8Array(bytes)]));
 					}
 				}
-				const sha256 = await hashCanvasMedia(clip);
+				const sha256 = await artifactDigest(clip);
 				source = { mediaType, sha256, path: 'assets/' + sha256 };
 				media.set(sha256, clip);
 			} else partial = true;
 		}
 		if (!image || !bytes) return undefined;
 		const { mediaType, width, height } = image;
-		const sha256 = await hashCanvasMedia(bytes);
+		const sha256 = await artifactDigest(bytes);
 		const id = generateUuid();
 		const asset = {
 			id, name: (videoPath ?? path)!.split('/').pop()!,
@@ -231,7 +227,8 @@ async function readPresentation(blob: Blob, workers: IWebWorkerService, signal: 
 export async function openPresentation(services: IInstantiationService, file: SavedFile, signal: AbortSignal): Promise<void> {
 	const copies = services.get(ICanvasWorkingCopyService);
 	// The asset UUID survives renames and keeps identically named imports independent.
-	let copy = await copies.resolveArtifactDocument(file.id);
+	using reference = await copies.acquire(file.id, signal);
+	let copy = reference?.object;
 	signal.throwIfAborted();
 	if (!copy) {
 		const deck = await readPresentation(file.blob, services.get(IWebWorkerService), signal);
@@ -239,7 +236,7 @@ export async function openPresentation(services: IInstantiationService, file: Sa
 		signal.throwIfAborted();
 		if (original?.kind !== 'file') return;
 		const title = original.title.replace(/\.pptx$/iu, '').replace(/[\r\n\u0000]/gu, ' ').trim();
-		copy = copies.createArtifactDocument('slides', deck.frames, title || undefined, deck.assets, deck.media, file.id);
+		copy = copies.createArtifactDocument('slides', deck.frames, title || undefined, { assets: deck.assets, media: deck.media, id: file.id });
 		if (!await copy.flushAutoSave()) {
 			await copies.deleteArtifactDocument(copy);
 			throw new Error(copy.saveStatus);

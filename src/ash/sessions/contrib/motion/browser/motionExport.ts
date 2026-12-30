@@ -3,8 +3,9 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { timeout } from '../../../../base/common/async.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
+import { decodeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { loadCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { MotionTimeline, motionFps, motionVideos } from '../common/motion.js';
 import { encodeMotionAudio } from './motionAudio.js';
 import { createMotionEncoder, gifFps, MotionGif } from './motionEncoder.js';
@@ -46,7 +47,7 @@ export function motionExportActions(copy: CanvasWorkingCopy, scope: MotionExport
 }
 
 /** Offline frame stepping is independent of redraw speed, playback state and the editor's viewport. */
-export async function renderMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, format: Format, signal: AbortSignal, report: (progress: number) => void, sound = false): Promise<Uint8Array> {
+async function renderMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, format: Format, signal: AbortSignal, report: (progress: number) => void, sound = false): Promise<Uint8Array> {
 	const snapshot = copy.model.value;
 	const film = new MotionTimeline(snapshot.shapes);
 	const selected = scope.frameId ? film.shots.find(shot => shot.frame.id === scope.frameId) : undefined;
@@ -92,9 +93,7 @@ export async function renderMotion(copy: CanvasWorkingCopy, scope: MotionExportS
 			}
 			renderer.sample(sourceTime);
 			if (renderer.hasVideo) await renderer.captureVideoFrames(sourceTime, signal);
-			// Like canvasRaster, a self-contained data URL keeps foreignObject text readable on the canvas.
-			image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serializer.serializeToString(renderer.element));
-			await image.decode();
+			await decodeCanvasSvg(image, serializer.serializeToString(renderer.element));
 			signal.throwIfAborted();
 			context.clearRect(0, 0, canvas.width, canvas.height);
 			if (format !== 'png') {

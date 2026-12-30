@@ -245,7 +245,7 @@ function summarizeCalls(calls: IChatToolGroup['calls']): string {
 }
 
 export function isArtifactTool({ call }: IChatToolInvocation): boolean {
-	return ['create_artifact', 'search_artifact_assets', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_sheet', 'read_bound_data', 'edit_bound_data', 'edit_bound_canvas'].includes(call.name)
+	return ['create_artifact', 'search_artifact_assets', 'draft_design_system', 'list_design_systems', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_sheet', 'read_bound_data', 'edit_bound_data', 'edit_bound_canvas'].includes(call.name)
 		&& !!call.binding?.sourceChain.some(source => source.type === 'product' && source.component === 'ash-app-tools');
 }
 
@@ -272,12 +272,20 @@ function groupLabel(tool: IChatToolInvocation): NonNullable<IChatToolInvocation[
 		if (done && result.text.length <= 512 * 1024) {
 			try {
 				const value: unknown = JSON.parse(result.text);
+				if (call.name === 'draft_design_system' && value && typeof value === 'object' && 'status' in value) {
+					if (value.status === 'declined') return { action: localize('chat.tool.declinedSystem', 'Design system declined') };
+					if (value.status === 'saved' && 'name' in value && typeof value.name === 'string') {
+						return { action: localize('chat.tool.savedSystem', 'Saved a design system'), target: value.name };
+					}
+				}
 				if (value && typeof value === 'object' && 'title' in value && typeof value.title === 'string') title = value.title;
 			} catch { /* A truncated result still has a reliable action. */ }
 		}
 		switch (call.name) {
 			case 'create_artifact': return { action: done ? localize('chat.tool.created', 'Created an artifact') : localize('chat.tool.creating', 'Creating an artifact'), target: title };
 			case 'search_artifact_assets': return { action: done ? localize('chat.tool.searchedAssets', 'Searched assets') : localize('chat.tool.searchingAssets', 'Searching assets') };
+			case 'list_design_systems': return { action: done ? localize('chat.tool.readSystems', 'Read design systems') : localize('chat.tool.readingSystems', 'Reading design systems') };
+			case 'draft_design_system': return { action: done ? localize('chat.tool.proposedSystem', 'Proposed a design system') : localize('chat.tool.proposingSystem', 'Proposing a design system') };
 			case 'read_bound_data':
 			case 'read_bound_artifact': return { action: done ? localize('chat.tool.readArtifact', 'Read an artifact') : localize('chat.tool.readingArtifact', 'Reading an artifact'), target: title };
 			case 'edit_bound_document':

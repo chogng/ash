@@ -1,7 +1,8 @@
 import { moveCanvasNetworkVertices, removeCanvasNetworkVertices, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../model/canvasVectorNetwork.js';
 import { mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../model/canvasVectorTopology.js';
 import type { CanvasModel } from '../model/canvasModel.js';
-import { flattenCanvasShapes, type CanvasEndpoint, type CanvasPathNode, type CanvasShape } from '../model/canvasDocument.js';
+import type { CanvasPathNode, CanvasShape } from '../model/canvasDocument.js';
+import type { CanvasEndpoint } from '../model/canvasShapes.js';
 import { canvasWidthLocation, nearestCanvasWidthLocation, supportsCanvasVariableWidth } from '../model/canvasVariableWidth.js';
 import { canvasPathContours, canvasShapeContours, splitCanvasPathSegment, withCanvasPathContours, type CanvasPath, type CanvasPathContour } from '../model/canvasVector.js';
 
@@ -17,7 +18,7 @@ export class VectorCommands {
 		if (shape.kind === 'rectangle' || shape.kind === 'ellipse') { this.replace(shape, canvasShapeContours(shape)); }
 	}
 	public update(path: CanvasPath): void {
-		const before = flattenCanvasShapes(this.model.value.shapes).find(shape => shape.id === path.id);
+		const before = this.model.getShapeEntry(path.id)?.shape;
 		if (path.widthPoints?.length && !supportsCanvasVariableWidth(path)) { path = { ...path, widthPoints: undefined }; }
 		else if (before?.kind === 'path' && before.widthPoints?.length && path.widthPoints === before.widthPoints) {
 			// Topology changes can reorder contours. Keep width points at their geometric positions on the new path.
@@ -31,8 +32,7 @@ export class VectorCommands {
 			const clean = <T extends { readonly endpoint?: CanvasEndpoint; }>(node: T): T => node.endpoint?.includes('arrow') || node.endpoint === 'reverse-triangle' ? { ...node, endpoint: undefined } : node;
 			path = { ...path, strokeAlignment: 'center', nodes: path.nodes.map(clean), ...(path.subpaths ? { subpaths: path.subpaths.map(contour => ({ ...contour, nodes: contour.nodes.map(clean) })) } : {}), ...(path.network ? { network: { ...path.network, vertices: path.network.vertices.map(clean) } } : {}) };
 		}
-		const visit = (shape: CanvasShape): CanvasShape => shape.id === path.id ? path : shape.kind === 'group' || shape.kind === 'frame' ? { ...shape, children: shape.children.map(visit) } : shape;
-		this.model.applyEdit(this.model.value.shapes.map(visit));
+		this.model.replaceShape(path);
 	}
 	public setEndpoints(path: CanvasPath, endpoints: readonly { contour: number; index: number; }[], style: CanvasEndpoint | undefined): void {
 		const selected = (ci: number, index: number) => endpoints.some(endpoint => endpoint.contour === ci && endpoint.index === index);

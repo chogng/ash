@@ -1,8 +1,10 @@
+import { splitCubicBezier, cubicBezierPoint, polygonWinding, type CanvasPoint } from '../canvasGeometry.js';
+import { isCanvasColor } from './canvasPaint.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
-import { canvasEndpointStyles, type CanvasEndpoint, type CanvasPathNode } from './canvasDocument.js';
+import type { CanvasPathNode } from './canvasDocument.js';
+import { canvasEndpointStyles, type CanvasEndpoint } from './canvasShapes.js';
 import type { CanvasPath, CanvasPathContour } from './canvasVector.js';
 
 /** Edges own their handles. A junction is one vertex, regardless of its degree. */
@@ -38,7 +40,7 @@ export function parseCanvasVectorNetwork(value: unknown): CanvasVectorNetwork {
 	});
 	if (value.unfilledRegions !== undefined && (!Array.isArray(value.unfilledRegions) || value.unfilledRegions.length > 10000 || value.unfilledRegions.some(key => typeof key !== 'string' || key.length > 380000 || key.split(',').some(id => !ids.has(id))))) { return fail(); }
 	const regionFills = value.regionFills;
-	if (regionFills !== undefined && (!isRecord(regionFills) || Object.entries(regionFills).some(([key, fill]) => key.split(',').some(id => !ids.has(id)) || typeof fill !== 'string' || !/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(fill)))) { return fail(); }
+	if (regionFills !== undefined && (!isRecord(regionFills) || Object.entries(regionFills).some(([key, fill]) => key.split(',').some(id => !ids.has(id)) || !isCanvasColor(fill)))) { return fail(); }
 	if ([...(value.unfilledRegions as string[] ?? []), ...Object.keys(regionFills ?? {})].reduce((sum, key) => sum + key.length, 0) > edges.length * 150) { return fail(); }
 	return { vertices, edges, ...(value.unfilledRegions ? { unfilledRegions: value.unfilledRegions as string[] } : {}), ...(regionFills ? { regionFills: regionFills as Record<string, string> } : {}) };
 }
@@ -71,25 +73,22 @@ export function toCanvasVectorNetwork(path: CanvasPath): CanvasVectorNetwork {
 }
 /** Re-evaluate the source fill rule on split faces; inserting intersections must not fill compound-path holes. */
 export function paintCanvasNetworkFromPath(path: CanvasPath, network: CanvasVectorNetwork): CanvasVectorNetwork {
-	const source = [{ nodes: path.nodes, closed: path.closed }, ...(path.subpaths ?? [])].filter(contour => contour.closed);
-	const unfilledRegions = canvasNetworkRegions(network).filter(region => {
-		const points = sampleContour(region.contour), a = points[0], b = points[1];
-		const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-		const point = { x: (a.x + b.x) / 2 - (b.y - a.y) / length * 1e-7, y: (a.y + b.y) / 2 + (b.x - a.x) / length * 1e-7 };
-		let crossings = 0, winding = 0;
-		for (const contour of source) {
-			const polygon = sampleContour(contour);
-			for (let i = 0; i < polygon.length; i++) { const a = polygon[i], b = polygon[(i + 1) % polygon.length]; if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) { crossings++; winding += b.y > a.y ? 1 : -1; } }
-		}
-		return path.fillRule === 'evenodd' ? crossings % 2 === 0 : winding === 0;
-	}).map(region => region.key);
+	const source = [{ nodes: path.nodes, closed: path.closed }, ...(path.subpaths ?? [])]
+		.filter(contour => contour.closed)
+		.map(contour => ({ polygon: sampleContour(contour), fill: contour.fill }));
+	const unfilledRegions: string[] = [];
 	const regionFills: Record<string, string> = {};
 	for (const region of canvasNetworkRegions(network)) {
-		if (unfilledRegions.includes(region.key)) { continue; }
-		const points = sampleContour(region.contour), a = points[0], b = points[1], length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-		const point = { x: (a.x + b.x) / 2 - (b.y - a.y) / length * 1e-7, y: (a.y + b.y) / 2 + (b.x - a.x) / length * 1e-7 };
-		const fill = source.filter(contour => contourContains(contour, point)).at(-1)?.fill;
-		if (fill && fill !== path.fill) { regionFills[region.key] = fill; }
+		const point = interiorPoint(region.contour);
+		let winding = 0;
+		let fill: string | undefined;
+		for (const contour of source) {
+			const delta = polygonWinding(contour.polygon, point);
+			winding += delta;
+			if (delta % 2 !== 0) fill = contour.fill;
+		}
+		if (path.fillRule === 'evenodd' ? winding % 2 === 0 : winding === 0) unfilledRegions.push(region.key);
+		else if (fill && fill !== path.fill) regionFills[region.key] = fill;
 	}
 	const { unfilledRegions: _unfilled, regionFills: _colors, ...geometry } = network;
 	return { ...geometry, ...(unfilledRegions.length ? { unfilledRegions } : {}), ...(Object.keys(regionFills).length ? { regionFills } : {}) };
@@ -127,9 +126,7 @@ export function connectCanvasNetwork(network: CanvasVectorNetwork, start: number
 	const unfilledRegions = canvasNetworkRegions(next).filter(region => {
 		if (network.regionFills?.[region.key]) { regionFills[region.key] = network.regionFills[region.key]; }
 		if (network.unfilledRegions?.includes(region.key)) { return true; }
-		const points = sampleContour(region.contour), a = points[0], b = points[1], length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-		const point = { x: (a.x + b.x) / 2 - (b.y - a.y) / length * 1e-7, y: (a.y + b.y) / 2 + (b.x - a.x) / length * 1e-7 };
-		const previous = canvasNetworkRegionAt(network, point);
+		const previous = canvasNetworkRegionAt(network, interiorPoint(region.contour));
 		if (previous && network.regionFills?.[previous.key]) { regionFills[region.key] = network.regionFills[previous.key]; }
 		return previous?.filled === false;
 	}).map(region => region.key);
@@ -137,11 +134,10 @@ export function connectCanvasNetwork(network: CanvasVectorNetwork, start: number
 }
 export function splitCanvasNetworkEdge(network: CanvasVectorNetwork, index: number, t: number): CanvasVectorNetwork {
 	const edge = network.edges[index], a = network.vertices[edge.start], b = network.vertices[edge.end];
-	const lerp = (a: CanvasPoint, b: CanvasPoint): CanvasPoint => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-	const p = lerp(a, edge.outgoing), q = lerp(edge.outgoing, edge.incoming), r = lerp(edge.incoming, b), s = lerp(p, q), u = lerp(q, r), anchor = lerp(s, u);
-	const next = { id: generateUuid(), start: network.vertices.length, end: edge.end, outgoing: u, incoming: r };
+	const [left, right] = splitCubicBezier(a, edge.outgoing, edge.incoming, b, t);
+	const next = { id: generateUuid(), start: network.vertices.length, end: edge.end, outgoing: right[1], incoming: right[2] };
 	const splitKey = (key: string) => key.split(',').includes(edge.id) ? [...key.split(','), next.id].sort().join(',') : key;
-	return { ...network, vertices: [...network.vertices, anchor], edges: [...network.edges.map((value, i) => i === index ? { ...value, end: next.start, outgoing: p, incoming: s } : value), next], unfilledRegions: network.unfilledRegions?.map(splitKey), ...(network.regionFills ? { regionFills: Object.fromEntries(Object.entries(network.regionFills).map(([key, fill]) => [splitKey(key), fill])) } : {}) };
+	return { ...network, vertices: [...network.vertices, left[3]], edges: [...network.edges.map((value, i) => i === index ? { ...value, end: next.start, outgoing: left[1], incoming: left[2] } : value), next], unfilledRegions: network.unfilledRegions?.map(splitKey), ...(network.regionFills ? { regionFills: Object.fromEntries(Object.entries(network.regionFills).map(([key, fill]) => [splitKey(key), fill])) } : {}) };
 }
 export function removeCanvasNetworkVertices(network: CanvasVectorNetwork, indices: ReadonlySet<number>): CanvasVectorNetwork {
 	const remap = new Map<number, number>();
@@ -189,23 +185,27 @@ export function canvasNetworkRegions(network: CanvasVectorNetwork): readonly Can
 	regionsCache.set(network, regions);
 	return regions;
 }
+const samplesPerEdge = 24;
+
 function sampleContour(contour: CanvasPathContour): CanvasPoint[] {
 	return contour.nodes.flatMap((a, i) => {
 		const b = contour.nodes[(i + 1) % contour.nodes.length];
-		return Array.from({ length: 24 }, (_, step) => {
-			const t = step / 24, u = 1 - t;
-			return { x: u ** 3 * a.x + 3 * u * u * t * a.outgoing.x + 3 * u * t * t * b.incoming.x + t ** 3 * b.x, y: u ** 3 * a.y + 3 * u * u * t * a.outgoing.y + 3 * u * t * t * b.incoming.y + t ** 3 * b.y };
-		});
+		return Array.from({ length: samplesPerEdge }, (_, step) => cubicBezierPoint(a, a.outgoing, b.incoming, b, step / samplesPerEdge));
 	});
 }
-function contourContains(contour: CanvasPathContour, point: CanvasPoint): boolean {
-	const polygon = sampleContour(contour); let inside = false;
-	for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-		const a = polygon[i], b = polygon[j];
-		if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) { inside = !inside; }
-	}
-	return inside;
+
+/** Sample just inside the first edge of a positively oriented face. */
+function interiorPoint(contour: CanvasPathContour): CanvasPoint {
+	const [a, next] = contour.nodes;
+	const b = cubicBezierPoint(a, a.outgoing, next.incoming, next, 1 / samplesPerEdge);
+	const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy) || 1;
+	return { x: (a.x + b.x) / 2 - dy / length * 1e-7, y: (a.y + b.y) / 2 + dx / length * 1e-7 };
 }
+
+function contourContains(contour: CanvasPathContour, point: CanvasPoint): boolean {
+	return polygonWinding(sampleContour(contour), point) % 2 !== 0;
+}
+
 export function canvasNetworkRegionAt(network: CanvasVectorNetwork, point: CanvasPoint): CanvasVectorRegion | undefined {
 	return [...canvasNetworkRegions(network)].sort((a, b) => a.area - b.area).find(region => contourContains(region.contour, point));
 }

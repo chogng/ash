@@ -15,7 +15,7 @@ import { getNLSLanguage, localize, localize2 } from '../../../../nls.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -45,10 +45,21 @@ function durations() {
 	]);
 }
 
+/** A catalog item can defer opening its model until the Share command runs. */
+export type ShareTarget = IShareSource | {
+	readonly resource: URI;
+	withSource(run: (source: IShareSource) => Promise<void>): Promise<void>;
+};
+
 export function runShare(accessor: ServicesAccessor, target?: unknown) {
 	if (!target || typeof target !== 'object') return;
-	const source = ('shareSource' in target ? target.shareSource : target) as IShareSource | undefined;
+	const source = ('shareSource' in target ? target.shareSource : target) as ShareTarget | undefined;
 	if (!source || !URI.isUri(source.resource)) return;
+	if ('withSource' in source) {
+		if (typeof source.withSource !== 'function') return;
+		const services = accessor.get(IInstantiationService);
+		return source.withSource(value => services.invokeFunction(share, value));
+	}
 	if (typeof source.render !== 'function') return;
 	return share(accessor, source);
 }

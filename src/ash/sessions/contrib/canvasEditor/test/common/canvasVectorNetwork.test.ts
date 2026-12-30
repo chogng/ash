@@ -6,7 +6,7 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { canvasPathContours, type CanvasPath } from '../../common/model/canvasVector.js';
 import { connectCanvasNetwork, canvasNetworkRegions, moveCanvasNetworkVertices, paintCanvasNetworkFromPath, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, type CanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
-import { cubicBezierPoint } from '../../../canvas/common/canvasGeometry.js';
+import { cubicBezierPoint } from '../../common/canvasGeometry.js';
 import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import { intersectCanvasNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../../common/model/canvasVectorTopology.js';
 

@@ -9,9 +9,10 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { createCanvasColorPicker } from '../../canvasEditor/browser/widget/canvasColorPicker.js';
-import { flattenCanvasShapes, maxSceneDuration, minSceneDuration, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { maxSceneDuration, minSceneDuration, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { withCanvasPaintColor } from '../../canvasEditor/common/model/canvasPaint.js';
 import { editableMotionLayers as editableLayers, motionSizes, type MotionFrame, type MotionRatio, type MotionShot, type MotionTimeline } from '../common/motion.js';
 import { sceneLabel, type MotionCommands } from '../common/motionCommands.js';
@@ -41,7 +42,7 @@ export class MotionInspector extends Disposable {
 	private refresh: (() => void)[] = [];
 
 	constructor(
-		private readonly context: CanvasEditorContributionContext,
+		private readonly context: ICanvasEditor,
 		private readonly services: IInstantiationService,
 		private readonly commands: MotionCommands,
 		private readonly actions: InspectorActions,

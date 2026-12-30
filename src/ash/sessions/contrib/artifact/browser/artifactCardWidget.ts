@@ -8,10 +8,9 @@ import { LibraryItem } from '../../library/browser/libraryWidgets.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { ArtifactCardActions } from './artifactCardActions.js';
-import { artifactCardId, type ArtifactCatalog } from './artifactCatalog.js';
+import { artifactCardId, type ArtifactCatalog, type ArtifactCard } from './artifactCatalog.js';
 import { artifactDate } from './artifactCatalogFilter.js';
 import { folderSearchViewItem } from './artifactFolders.js';
-import type { ArtifactCard } from './artifactWorkspaceRegistry.js';
 import './artifactCardWidget.css';
 
 interface CardPreview {

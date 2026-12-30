@@ -1,20 +1,17 @@
-import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Severity, type INotification } from '../../../../platform/notification/common/notification.js';
 import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { maxImportSize, parseTableText } from '../../../common/delimitedText.js';
 import type { ExcelFormat, ImportedWorksheet } from '../common/excelWorksheet.js';
 import { importExcel, importXls, type ExcelSheetPicker } from './excelImport.js';
+import { showSheetDialog } from './sheetForm.js';
 
 const extensions = { excel: ['xlsx', 'xlsm', 'xls'], csv: ['csv'] } as const;
 export type SheetImportSource = keyof typeof extensions;
@@ -34,34 +31,24 @@ async function chooseWorksheets(accessor: ServicesAccessor, owner: Document, sig
 	const count = h(owner, 'span', { attributes: { role: 'status' } });
 	header.append(count);
 	const boxes = names.map(label => store.add(new Checkbox(list, { ...defaultCheckboxStyles, label, checked: true })));
-	const dialog = store.add(new Dialog(accessor.get(ILayoutService).getContainer(getWindow(owner)),
-		localize({ bundle: 'ash.artifacts', key: 'pickExcelSheets' }, 'Choose worksheets to import'),
-		[localize({ bundle: 'ash.artifacts', key: 'importSelectedSheets' }, 'Import'), localize('dialog.cancel', 'Cancel')],
-		createWorkbenchDialogOptions({
-			form, cancelId: 1,
-		}, accessor.get(IHostService))));
-	const submit = dialog.getButton(0);
-	const update = () => {
-		const selected = boxes.filter(box => box.checked).length;
-		all.checked = selected === names.length;
-		all.input.indeterminate = selected > 0 && !all.checked;
-		count.textContent = localize({ bundle: 'ash.artifacts', key: 'selectedSheetCount' }, '{0} of {1} selected', selected, names.length);
-		submit.enabled = selected > 0;
-	};
-	let result: string[] | undefined;
-	store.add(addDisposableListener(form, 'change', update));
-	store.add(addDisposableListener(form, 'submit', event => {
-		event.preventDefault();
-		if (!submit.enabled) return;
-		result = names.filter((_, index) => boxes[index].checked);
-		dialog.dispose();
-	}));
-	store.add(addDisposableListener(signal, 'abort', () => dialog.dispose()));
-	update();
-	const shown = dialog.show();
-	all.focus();
-	await shown;
-	return result;
+	return await showSheetDialog(accessor, form, {
+		title: localize({ bundle: 'ash.artifacts', key: 'pickExcelSheets' }, 'Choose worksheets to import'),
+		apply: localize({ bundle: 'ash.artifacts', key: 'importSelectedSheets' }, 'Import'),
+		signal,
+		onShow(submit) {
+			const update = () => {
+				const selected = boxes.filter(box => box.checked).length;
+				all.checked = selected === names.length;
+				all.input.indeterminate = selected > 0 && !all.checked;
+				count.textContent = localize({ bundle: 'ash.artifacts', key: 'selectedSheetCount' }, '{0} of {1} selected', selected, names.length);
+				submit.enabled = selected > 0;
+			};
+			store.add(addDisposableListener(form, 'change', update));
+			update();
+			all.focus();
+		},
+		read: () => names.filter((_, index) => boxes[index].checked),
+	});
 }
 
 export async function pickWorksheets(accessor: ServicesAccessor, owner: Document, signal: AbortSignal, source: SheetImportSource) {

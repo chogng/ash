@@ -1,4 +1,7 @@
-import { h } from '../../../../base/browser/dom.js';
+import { GlobalPointerMoveMonitor, isPointerRelease } from '../../../../base/browser/globalPointerMoveMonitor.js';
+import { addDisposableListener, getShadowRoot, isHTMLElement, h } from '../../../../base/browser/dom.js';
+import { isMacintosh } from '../../../../base/common/platform.js';
+import { selectionText, type CellAddress, isNumeric, parseDisplayNumber } from '../common/sheetCells.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
@@ -14,17 +17,16 @@ import type { IConfigurationService } from '../../../../platform/configuration/c
 import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import { WorkbenchList } from '../../../../platform/list/browser/listService.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
-import { ruleNumber } from '../common/conditionalFormats.js';
-import { chartSize, type ChartType, type SheetChart } from '../common/sheetCharts.js';
-import { chartData } from '../common/chartData.js';
+import { SheetRules } from '../common/conditionalFormats.js';
+import { chartSize, type ChartType, type SheetChart, chartData } from '../common/sheetCharts.js';
 import { SheetChartView, type ChartAction } from './sheetChartView.js';
-import { SheetMerges, type SheetRange } from '../common/sheetRanges.js';
-import type { SheetDropdown } from '../common/sheetDropdowns.js';
-import { dropdownValues } from '../common/dropdownValues.js';
-import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, cellProtected, isProtected, columnWidth, defaultFontSize, getColumnName, rowHeight, type CellAddress, type CellBorders } from '../common/worksheet.js';
-import { isNumeric, type SheetCalculation } from '../common/sheetFormula.js';
+import { SheetMerges, type SheetRange, cellName } from '../common/sheetRanges.js';
+import { type SheetDropdown, dropdownValues } from '../common/sheetDropdowns.js';
+import { borderFlags, borderSides, CellFormat, cellFontSize, defaultFontSize, type CellBorders } from '../common/sheetFormats.js';
+import { cellProtected, isProtected, columnWidth, rowHeight } from '../common/worksheet.js';
+import { getColumnName } from '../../../common/delimitedText.js';
+import type { SheetCalculation } from '../common/sheetFormula.js';
 import { SheetNumbers } from '../common/sheetNumbers.js';
-import { SheetRules } from '../common/sheetRules.js';
 import { SheetRowLayout } from './sheetRowLayout.js';
 import { SheetCalculationScheduler } from './sheetCalculationScheduler.js';
 import { SheetResults, type SheetWorkerStartup } from './sheetWorkerClient.js';
@@ -59,6 +61,17 @@ const minRows = 1000;
 const minColumns = 26;
 const rowHeaderIds = new IdGenerator('ash-sheet-row-');
 const noMerges = new SheetMerges(undefined, 0);
+
+export function cellAddress(target: EventTarget | null): CellAddress | undefined {
+	if (!isHTMLElement(target) || target.dataset.row === undefined) return undefined;
+	return { row: Number(target.dataset.row), column: Number(target.dataset.column) };
+}
+
+export function headerAxis(target: HTMLElement): keyof CellAddress | undefined {
+	if (target.dataset.sheetRow !== undefined) return 'row';
+	if (target.dataset.sheetColumn !== undefined) return 'column';
+	return undefined;
+}
 
 interface GridActions {
 	createCommentPin(parent: HTMLElement, key: string): ArtifactCommentPin;
@@ -157,6 +170,10 @@ export class SheetGrid extends Disposable {
 		const spec = sheet.numberFormats?.[key];
 		const base = calculation.display(row, column, !spec && !!(sheet.formats[key] & CellFormat.Percent));
 		return spec ? this.numbers.display(base, spec) ?? base : base;
+	}
+
+	displayText(range: SheetRange = { top: 0, left: 0, bottom: this.rowCount - 1, right: this.columnCount - 1 }): string {
+		return selectionText(range, (row, column) => this.displayCell({ row: this.sourceRow(row), column }));
 	}
 
 	activeValue(): string {
@@ -280,6 +297,50 @@ export class SheetGrid extends Disposable {
 	}
 
 	private get rendered() { return this.background?.view ?? this.calculation; }
+	/** Keep capture on the original control so a click still opens its link or dropdown. */
+	bindSelection(
+		select: (cell: CellAddress, extend: boolean) => void,
+		header: (target: HTMLElement, axis: keyof CellAddress) => void,
+		edit?: { isEditing(): boolean; point(cell: CellAddress, extend: boolean): boolean; fill(): void; },
+	): void {
+		const monitor = this._register(new GlobalPointerMoveMonitor());
+		this._register(addDisposableListener(this.element, 'pointerdown', event => {
+			const target = event.target;
+			if (!isHTMLElement(target) || monitor.isMonitoring()) return;
+			const axis = headerAxis(target);
+			// A secondary click must not focus a different textarea and collapse a range.
+			if (event.button === 2 || isMacintosh && event.ctrlKey && event.button === 0) {
+				if (axis || target.closest('.ash-sheet-cell:not(.editing)')) event.preventDefault();
+				return;
+			}
+			if (event.button !== 0) return;
+			if (axis) {
+				event.preventDefault();
+				header(target, axis);
+				return;
+			}
+			const filling = edit && target === this.handle;
+			let last = cellAddress(target);
+			if (!filling && (!last || edit?.isEditing() && this.activeInput === target)) return;
+			event.preventDefault();
+			const pointing = last && edit?.point(last, event.shiftKey);
+			if (last && !pointing) select(last, event.shiftKey);
+			const root = getShadowRoot(this.element) ?? this.document;
+			// Expanding the range removes the fill handle. Capture on the stable grid for that drag.
+			monitor.startMonitoring(filling ? this.element : target, event.pointerId, event.buttons, move => {
+				const hovered = root.elementFromPoint(move.clientX, move.clientY);
+				if (!this.element.contains(hovered)) return;
+				const cell = cellAddress(hovered);
+				if (!cell || cell.row === last?.row && cell.column === last.column) return;
+				last = cell;
+				if (pointing && edit) edit.point(cell, true);
+				else select(cell, true);
+			}, end => {
+				if (filling && isPointerRelease(end)) edit.fill();
+			}, event.pointerType);
+		}));
+	}
+
 	get rowCount(): number { return this.order?.length ?? Math.max(minRows, this.extraRows, this.rendered.rowCount, this.layout.minimumCount); }
 	get columnCount(): number { return this.order ? this.source.columnCount : Math.max(minColumns, this.extraColumns, this.rendered.columnCount); }
 
@@ -332,7 +393,7 @@ export class SheetGrid extends Disposable {
 	hasNumbers(range: SheetRange): boolean {
 		for (let row = range.top; row <= range.bottom && row < this.source.rows.length; row++) {
 			for (let column = range.left; column <= range.right && column < this.source.columnCount; column++) {
-				if (ruleNumber(this.calculation.display(row, column)) !== undefined) return true;
+				if (parseDisplayNumber(this.calculation.display(row, column)) !== undefined) return true;
 			}
 		}
 		return false;
@@ -626,7 +687,7 @@ export class SheetGrid extends Disposable {
 				}
 				const link = !this.order && this.source.sheet.links?.[key];
 				cell.classList.toggle('linked', !!link);
-				if (link) input.title = link;
+				if (link) input.title = this.source.linkLabel(link);
 				else input.removeAttribute('title');
 				cell.classList.toggle('frozen', c < this.frozenColumns);
 				cell.style.translate = c < this.frozenColumns ? scrollLeft + 'px' : '';

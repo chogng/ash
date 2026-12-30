@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { GlobalPointerMoveMonitor, isPointerRelease } from '../../../../base/browser/globalPointerMoveMonitor.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -6,11 +7,9 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { chartLabels } from './chartLabels.js';
-import { rangeLabel } from './ruleLabels.js';
-import { chartSize, type SheetChart } from '../common/sheetCharts.js';
-import type { ChartData, ChartError } from '../common/chartData.js';
-import { chartErrors } from './sheetChartDialog.js';
+import { chartLabels, chartErrors } from './sheetLabels.js';
+import { rangeLabel } from '../common/sheetRanges.js';
+import { chartSize, type SheetChart, type ChartData, type ChartError } from '../common/sheetCharts.js';
 import { plotChart } from './sheetChartPlot.js';
 
 export type ChartAction = (chart: SheetChart, action: SheetChart | 'edit' | 'remove') => void;
@@ -70,28 +69,18 @@ export class SheetChartView extends Disposable {
 			event.preventDefault();
 			event.stopPropagation();
 		}));
+		const monitor = this._register(new GlobalPointerMoveMonitor());
 		for (const target of [handle, grip]) {
-			let drag: { x: number; y: number; id: number; } | undefined;
-			this._register(addDisposableListener(target, 'pointerdown', e => {
-				if (e.button !== 0) return;
+			this._register(addDisposableListener(target, 'pointerdown', event => {
+				if (event.button !== 0 || monitor.isMonitoring()) return;
 				target.focus({ preventScroll: true });
-				target.setPointerCapture(e.pointerId);
-				drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
-			}));
-			// Preview without saving. A full drag is a single undo step.
-			this._register(addDisposableListener(target, 'pointermove', e => {
-				if (drag?.id === e.pointerId) this.place(this.adjust(target === grip, e.clientX - drag.x, e.clientY - drag.y));
-			}));
-			this._register(addDisposableListener(target, 'pointerup', e => {
-				if (drag?.id !== e.pointerId) return;
-				const next = this.adjust(target === grip, e.clientX - drag.x, e.clientY - drag.y);
-				drag = undefined;
-				if (next.x !== chart.x || next.y !== chart.y || next.width !== chart.width || next.height !== chart.height) change(chart, next);
-				else this.place(chart);
-			}));
-			this._register(addDisposableListener(target, 'lostpointercapture', () => {
-				if (drag) this.place(chart);
-				drag = undefined;
+				const adjust = (point: MouseEvent) => this.adjust(target === grip, point.clientX - event.clientX, point.clientY - event.clientY);
+				// Preview without saving. A full drag is a single undo step.
+				monitor.startMonitoring(target, event.pointerId, event.buttons, move => this.place(adjust(move)), end => {
+					const next = isPointerRelease(end) ? adjust(end) : chart;
+					if (structuralEquals(next, chart)) this.place(chart);
+					else change(chart, next);
+				}, event.pointerType);
 			}));
 		}
 	}

@@ -2,7 +2,7 @@ import './docsDrafts.js';
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { DocsPropertiesViewPane } from './docsPropertiesView.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { IDocsService } from '../common/docsService.js';
+import { IDocsService, DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { DocsService } from './docsService.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -32,7 +32,6 @@ import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/edit
 import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.js';
 import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat/common/model/chatMarkdownRichContent.js';
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
-import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
 import { docsEntry, CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
 import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
@@ -40,7 +39,9 @@ import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } 
 import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifact, importDocumentArtifact, openWritingDraft } from './docsImportExport.js';
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
+import { DocsToolbar } from './docsToolbar.js';
 
+DocsToolbar.registerActions();
 registerArtifactProperties(DocsPropertiesViewPane);
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);

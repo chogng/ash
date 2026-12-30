@@ -1,7 +1,7 @@
 import { Emitter } from '../../../common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import { addDisposableListener, getShadowRoot, getWindow, stopEvent } from '../../dom.js';
-import { GlobalPointerMoveMonitor } from '../../globalPointerMoveMonitor.js';
+import { GlobalPointerMoveMonitor, isPointerRelease } from '../../globalPointerMoveMonitor.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { getWindows, getWindowScreenInfo, onWillUnregisterWindow, suspendWindowDrag } from '../../window.js';
 import { DragPreview, DropFeedback, setPointerCursor, type DragImageOptions, type DropTarget } from './dnd.js';
@@ -41,10 +41,6 @@ interface PointerReorder {
 	resolveDrop(event: MouseEvent): { drop(): void; } | undefined;
 }
 
-function isRelease(event: MouseEvent | KeyboardEvent | undefined): event is MouseEvent {
-	return event?.type === 'pointerup' || event?.type === 'mouseup';
-}
-
 /** Wait for an intentional move before capturing so a click still reaches the original control. */
 export function trackPointerReorder(
 	viewport: HTMLElement,
@@ -68,7 +64,7 @@ export function trackPointerReorder(
 		monitor.startMonitoring(viewport, down.pointerId, 1, move => {
 			if (!active.isDisposed) reorder.move(move);
 		}, release => {
-			const target = !active.isDisposed && isRelease(release) ? reorder.resolveDrop(release) : undefined;
+			const target = !active.isDisposed && isPointerRelease(release) ? reorder.resolveDrop(release) : undefined;
 			gesture.dispose();
 			target?.drop();
 		}, down.pointerType);
@@ -264,7 +260,7 @@ export class PointerDragAndDrop extends Disposable {
 			update(event, false);
 		}, event => {
 			try {
-				if (preview && isRelease(event)) {
+				if (preview && isPointerRelease(event)) {
 					suppressDragClick(this.clickGuard, window, down.pointerId);
 					update(event, true);
 				}

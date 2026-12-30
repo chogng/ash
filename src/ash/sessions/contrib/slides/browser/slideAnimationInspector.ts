@@ -11,7 +11,7 @@ import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { artifactMenuPresentation } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
 import { propertyInput, propertyRow, propertySelect, setPropertySelection } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { canvasMotionEffects, isCanvasTransitionEffect, type CanvasMotion, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -57,7 +57,7 @@ export class SlideAnimationInspector extends Disposable {
 		@IContextMenuService menus: IContextMenuService,
 	) {
 		super();
-		this.tools = editor.getContribution<SlidesTools>(SlidesTools.ID)!;
+		this.tools = editor.getContribution(SlidesTools)!;
 		this._register(toDisposable(() => panel.replaceChildren()));
 		const doc = panel.ownerDocument;
 		const section = (title: string) => {

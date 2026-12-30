@@ -2,8 +2,10 @@
 import { cellAddress } from '../../common/sheetDependencies.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import type { Scalar } from '../../common/sheetFunctionRuntime.js';
-import type { SheetReply, SheetUpdate } from '../../common/sheetWorkerProtocol.js';
-import { cellName, type CellAddress, type Worksheet } from '../../common/worksheet.js';
+import type { SheetReply, SheetUpdate } from '../../common/sheetPacket.js';
+import { cellName } from '../../common/sheetRanges.js';
+import type { CellAddress } from '../../common/sheetCells.js';
+import type { Worksheet } from '../../common/worksheet.js';
 
 interface Output {
 	readonly key: number;

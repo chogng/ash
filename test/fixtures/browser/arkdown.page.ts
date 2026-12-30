@@ -7,7 +7,7 @@ import { DocsWorkingCopy } from '../../../src/ash/sessions/contrib/docs/browser/
 import { DocsLayout } from '../../../src/ash/sessions/contrib/docs/browser/docsLayout.js';
 import { DocsDocument } from '../../../src/ash/sessions/contrib/docs/browser/docsDocument.js';
 import '../../../src/ash/sessions/contrib/docs/browser/docsView.css';
-import { exportDocsDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
+import { exportDocsDocument, renderSharedDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
 import './chatFixtureLocalization.js';
 import '../../../src/ash/sessions/browser/media/style.css';
 import '../../../src/ash/platform/theme/common/sizes/baseSizes.js';
@@ -183,6 +183,12 @@ const fixture = {
 		const complete = editor!.insertImages(() => new Promise(done => { resolve = done; }));
 		return { finish: async () => { resolve([{ source, description: 'Pending' }]); await complete; } };
 	},
+	get selectedImageLink() { return editor!.selectedImageLink; },
+	get selectedTextLink() { return editor!.selectedTextLink; },
+	get headings() { return editor!.headings.entries; },
+	async sharedDocument() {
+		return (await renderSharedDocument(model!.getValue(), document, new AbortController().signal)).innerHTML;
+	},
 	imageActionAfterReplacement(source: string) {
 		const action = editor!.selectedImage?.getActions(false).alignment[1];
 		model!.setValue(source);
@@ -190,7 +196,7 @@ const fixture = {
 	},
 	showImageToolbar() {
 		imageToolbarResources.clear();
-		const toolbar = imageToolbarResources.add(services.createInstance(DocsSelectionToolbar, document.getElementById('root')!, () => editor, () => editor!.selectedImage?.getActions(false).alignment ?? []));
+		const toolbar = imageToolbarResources.add(services.createInstance(DocsSelectionToolbar, document.getElementById('root')!, () => editor, undefined));
 		imageToolbarResources.add(editor!.onDidChangeSelection(() => toolbar.update()));
 		toolbar.update();
 	},

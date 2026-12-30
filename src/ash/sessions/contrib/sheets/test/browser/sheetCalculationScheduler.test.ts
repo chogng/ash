@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { WebWorkerClient } from '../../../../../base/common/worker/webWorker.js';
@@ -132,28 +133,31 @@ test('Small sheets send transferable inputs and recover locally if Wasm initiali
 	using replies = new Emitter<unknown>();
 	let attempts = 0;
 	let transferred = false;
+	const fallback = promiseWithResolvers<void>();
 	let updated = 0;
 	using scheduler = new SheetCalculationScheduler(idle.window, () => calculation, {
-		sheet: () => sheet, updated: () => updated++,
+		sheet: () => sheet,
+		updated() { updated++; fallback.resolve(); },
 		worker: {
 			onWillReleaseWorkers: Event.None,
 			prepare() { },
 			take() {
 				attempts++;
-				return new PackedSheetPort({
+				return new PackedSheetPort(new WebWorkerClient({
 					...Disposable.None, onFailure: Event.None, onMessage: replies.event,
 					send(message, transfer) {
-						const { packet } = message as { packet: ArrayBuffer; };
+						const request = message as { method: string; args: [ArrayBuffer]; };
+						if (request.method === '$start') return;
+						const [packet] = request.args;
 						transferred = packet instanceof ArrayBuffer && transfer?.[0] === packet;
-						replies.fire(null);
+						replies.fire({ ...request, kind: 'failure', error: { name: 'Error', message: 'Wasm initialization failed' } });
 					},
-				});
+				}));
 			},
 		},
 	});
 	scheduler.schedule();
-	await Promise.resolve();
-	await Promise.resolve();
+	await fallback.promise;
 	assert.equal(transferred, true);
 	assert.equal(updated, 1);
 	assert.equal(scheduler.busy, false);

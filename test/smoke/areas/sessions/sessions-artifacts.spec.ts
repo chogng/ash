@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { openArtifactExportMenu } from '../../../automation/artifacts.js';
-import { clickCanvasMenu, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
+import { clickCanvasBackgroundMenu, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
@@ -14,7 +14,7 @@ import { readUserSettings, writeUserSettings } from '../../../automation/setting
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
 import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
-import { ArtifactWorkspaceId } from '../../../../src/ash/sessions/contrib/artifact/common/artifactWorkspace.js';
+import { CanvasWorkspaceId } from '../../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { createSlides } from '../../../../src/ash/sessions/test/browser/fixtures/artifactExampleShapes.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
@@ -588,6 +588,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(creator.locator('[data-artifact-mode="design"] .ash-artifacts-workspace-navigation')).toHaveCount(0);
 	const canvas = page.getByRole('region', { name: '设计画布', exact: true });
 	await canvas.press('r');
+	await canvas.press('Escape');
 	await canvas.press('Shift+F10');
 	for (const label of ['添加画板 (F)', '导入图片', '保存副本', '导出 SVG']) {
 		await expect(page.getByRole('menu').getByRole('menuitem', { name: label, exact: true })).toBeEnabled();
@@ -605,10 +606,17 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(header).toHaveCount(0);
 });
 
-test('Sessions Design vector booleans keep editable operands, holes, history and exported paths', async ({ target, workbench }, testInfo) => {
-	let page = await workbench.openAgentsWindow(target.kind);
+async function openDesignWithProperties(page: Page): Promise<void> {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	// Geometry cases need room for the toolbar and the rightmost control points.
+	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
+}
+
+test('Sessions Design vector booleans keep editable operands, holes, history and exported paths', async ({ target, workbench }, testInfo) => {
+	let page = await workbench.openAgentsWindow(target.kind);
+	await openDesignWithProperties(page);
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	let properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
@@ -648,14 +656,7 @@ test('Sessions Design vector booleans keep editable operands, holes, history and
 	await canvas.press('ControlOrMeta+z'); await expect(anchor).toHaveValue(String(before));
 	await page.screenshot({ path: testInfo.outputPath('design-vector-booleans.png') });
 	if (target.kind === 'browser') {
-		await page.evaluate(async () => { const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(`ash-vector-${crypto.randomUUID()}`, { create: true }); Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => folder }); });
-		await canvas.press('Shift+F10'); await page.getByRole('menuitem', { name: 'Save a copy', exact: true }).click();
-		const dialog = page.getByRole('dialog', { name: 'Save a copy', exact: true });
-		await dialog.getByRole('textbox', { name: 'File name, field 1' }).fill('vectors.ash-design'); await dialog.getByRole('button', { name: 'OK', exact: true }).click();
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved vectors.ash-design');
-		await canvas.press('Escape'); await canvas.press('Shift+F10'); await page.getByRole('menuitem', { name: 'Open design', exact: true }).click();
-		await page.locator('.ash-quick-pick-row-label').filter({ hasText: /^vectors\.ash-design$/u }).click();
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Opened vectors.ash-design');
+		await reopenOutlinedDesign(page, 'vectors.ash-design');
 		await canvas.press('Tab'); await expect(properties.getByRole('combobox', { name: 'Contour', exact: true }).locator('option')).toHaveCount(2);
 	}
 	await canvas.getByRole('button', { name: 'Code', exact: true }).click();
@@ -666,8 +667,7 @@ test('Sessions Design vector booleans keep editable operands, holes, history and
 
 test('Sessions Design edits four gradient types, canvas stops and paint stacks through save and reopen', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
 		const input = properties.getByRole('spinbutton', { name, exact: true });
@@ -705,8 +705,7 @@ test('Sessions Design edits four gradient types, canvas stops and paint stacks t
 
 test('Sessions Design smooths corners and preserves aligned strokes around holes through outlining and reopen', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
 		const input = properties.getByRole('spinbutton', { name, exact: true });
@@ -746,8 +745,7 @@ test('Sessions Design smooths corners and preserves aligned strokes around holes
 
 test('Sessions Design edits independent arrow endpoints, preserves network endpoints and outlines exported tips', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	const field = async (name: string, value: string): Promise<void> => {
 		const input = properties.getByRole('spinbutton', { name, exact: true });
@@ -787,8 +785,7 @@ test('Sessions Design edits independent arrow endpoints, preserves network endpo
 
 test('Sessions Design rounds editable nodes and previews signed offsets with holes and undo', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
 		const input = properties.getByRole('spinbutton', { name, exact: true });
@@ -835,8 +832,7 @@ test('Sessions Design rounds editable nodes and previews signed offsets with hol
 
 test('Sessions Design variable width supports canvas points, numeric editing, outlining and persistence', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	const field = async (name: string, value: string): Promise<void> => {
 		const input = properties.getByRole('spinbutton', { name, exact: true });
@@ -877,8 +873,7 @@ test('Sessions Design variable width supports canvas points, numeric editing, ou
 
 test('Sessions Design branches shared vector nodes and paints network regions', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	await canvas.press('p');
 	for (const position of [{ x: 140, y: 130 }, { x: 300, y: 130 }, { x: 220, y: 270 }, { x: 140, y: 130 }]) { await viewport.click({ position }); }
@@ -912,8 +907,7 @@ test('Sessions Design branches shared vector nodes and paints network regions', 
 
 test('Sessions Design connects crossings, merges anchors and previews simplification with atomic undo', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	await canvas.press('p');
 	for (const position of [{ x: 120, y: 120 }, { x: 320, y: 320 }, { x: 120, y: 320 }, { x: 320, y: 120 }, { x: 120, y: 120 }]) { await viewport.click({ position }); }
@@ -961,7 +955,7 @@ test('Sessions Design connects crossings, merges anchors and previews simplifica
 
 test('Sessions Design resolves overlapping lines, self-crossing cubics and tangent contacts', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click(); await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
 	const nodes = properties.getByRole('combobox', { name: 'Path node', exact: true }), segments = properties.getByRole('combobox', { name: 'Network segment', exact: true });
 	const draw = async (points: { x: number; y: number; }[], closed = false): Promise<void> => {
@@ -1005,9 +999,7 @@ test('Sessions Design resolves overlapping lines, self-crossing cubics and tange
 
 test('Sessions Design converts shaped variable-font text to editable outlines and restores text with undo', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 160, y: 160 } }); await page.keyboard.press('Escape');
 	const content = properties.getByRole('textbox', { name: 'Text content', exact: true }); await content.fill('office AV\nB8'); await content.press('Tab');
@@ -1069,23 +1061,21 @@ async function reopenOutlinedDesign(page: Page, name: string, application?: Play
 	} else {
 		await page.evaluate(async () => { const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(`ash-outline-${crypto.randomUUID()}`, { create: true }); Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => folder }); });
 	}
-	await clickCanvasMenu(canvas, 'Save a copy', application);
+	await clickCanvasBackgroundMenu(canvas, 'Save a copy', application);
 	if (!application || !('windows' in application)) {
 		const dialog = page.getByRole('dialog', { name: 'Save a copy', exact: true });
-		await dialog.getByRole('textbox', { name: 'File name, field 1' }).fill(name);
+		await dialog.getByRole('textbox').fill(name);
 		await dialog.getByRole('button', { name: 'OK', exact: true }).click();
 	}
 	await expect(canvas.locator('.ash-sessions-design-message')).toHaveText(`Saved ${name}`);
-	await canvas.press('Escape');
-	await clickCanvasMenu(canvas, 'Open design', application);
-	if (!application || !('windows' in application)) await page.locator('.ash-quick-pick-row-label').getByText(name, { exact: true }).click();
+	await clickCanvasBackgroundMenu(canvas, 'Open design', application);
+	if (!application || !('windows' in application)) await page.locator('.ash-quick-pick-row-label').filter({ hasText: name }).click();
 	await expect(canvas.locator('.ash-sessions-design-message')).toHaveText(`Opened ${name}`);
 }
 
 test('Sessions Design keeps rich outline colors, truncation and font failures atomic across save and reopen', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	await page.evaluate(() => Object.defineProperty(window, 'queryLocalFonts', { configurable: true, value: async () => { throw new DOMException('Denied', 'NotAllowedError'); } }));
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 160, y: 160 } }); await page.keyboard.press('Escape');
@@ -1112,14 +1102,14 @@ test('Sessions Design keeps rich outline colors, truncation and font failures at
 	await properties.locator('summary').filter({ hasText: /^Type details$/u }).click();
 	await properties.getByRole('checkbox', { name: 'Truncate text', exact: true }).check();
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click();
+	await new QuickAccess(page).runCommand('workbench.sessions.sidebar.designLayers');
 	await expect(page.getByRole('treeitem', { name: '…', exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('design-rich-text-outlines.png') });
 });
 
 test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo and persistence', { tag: ['@browser-ui', '@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await openDesignWithProperties(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	const field = async (name: string, value: string): Promise<void> => {
 		const input = properties.getByRole('spinbutton', { name, exact: true });
@@ -1169,8 +1159,7 @@ test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo 
 for (const type of ['layer-blur', 'background-blur'] as const) {
 	test(`Sessions Design progressive ${type} interpolates pixels and preserves editing, persistence and export`, { tag: ['@browser-ui', '@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		await openDesignWithProperties(page);
 		const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 		const properties = page.locator('[data-part="auxiliarybar"]');
 		const field = async (name: string, value: string): Promise<void> => {
@@ -1238,7 +1227,8 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		await canvas.press('Escape'); await expect(end).toHaveCount(0);
 		await field('Blur start X (%)', '-50'); await field('Blur end X (%)', '-50');
 		await reopenOutlinedDesign(page, `Progressive ${type}.ash-design`, application, join(await realpath(testWorkspace.directory), `Progressive ${type}.ash-design`));
-		await page.getByRole('tree', { name: 'Layers', exact: true }).getByRole('treeitem', { name: 'Progressive blur', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.sessions.sidebar.designLayers');
+		await page.getByRole('tree', { name: 'Layers', exact: true }).getByText('Progressive blur', { exact: true }).click();
 		await expect(properties.getByRole('combobox', { name: 'Blur mode', exact: true })).toHaveValue('progressive');
 		await expect(properties.getByRole('spinbutton', { name: 'Blur start X (%)', exact: true })).toHaveValue('-50');
 		await expect.poll(async () => Math.abs((await pixel(112, 200))[0] - blurred)).toBeLessThanOrEqual(2);
@@ -1249,10 +1239,10 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		}
 		const exportPath = join(await realpath(testWorkspace.directory), 'progressive.svg');
 		if ('windows' in application) await application.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, exportPath);
-		await clickCanvasMenu(canvas, 'Export SVG', application);
+		await clickCanvasBackgroundMenu(canvas, 'Export SVG', application);
 		if (!('windows' in application)) {
 			const exportDialog = page.getByRole('dialog', { name: 'Export SVG', exact: true });
-			await exportDialog.getByRole('textbox', { name: 'File name, field 1' }).fill('progressive.svg');
+			await exportDialog.getByRole('textbox').fill('progressive.svg');
 			await exportDialog.getByRole('button', { name: 'OK', exact: true }).click();
 		}
 		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Exported progressive.svg');
@@ -1261,6 +1251,7 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 			return (await (await folder.getFileHandle('progressive.svg')).getFile()).text();
 		});
 
+		await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Hide Canvas Properties', exact: true }).click();
 		await canvas.getByRole('button', { name: 'Code', exact: true }).click();
 		const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 		let preview: Page;
@@ -1305,7 +1296,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 	const id = randomUUID();
 	const deckDirectory = join(artifactFilesRoot(URI.file(profile)).fsPath, 'slides', `${id}.ash-design`);
 	await mkdir(deckDirectory, { recursive: true });
-	const deck = documentFromShapes(createSlides(), { documentId: id, artifactId: randomUUID(), mode: ArtifactWorkspaceId.Slides });
+	const deck = documentFromShapes(createSlides(), { documentId: id, artifactId: randomUUID(), mode: CanvasWorkspaceId.Slides });
 	await writeFile(join(deckDirectory, 'manifest.json'), serializeCanvasDocument(deck));
 	const original = await application.evaluateHandle(({ dialog }) => dialog.showSaveDialog);
 	try {
@@ -1440,7 +1431,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	await expect(canvas).not.toHaveClass(/\bdirty\b/u);
 	await canvas.press('ControlOrMeta+s');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	const menu = await inspectCanvasMenu(canvas);
+	const menu = await inspectCanvasMenu(canvas, undefined, true);
 	expect(menu).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Save a copy', enabled: true }), expect.objectContaining({ label: 'Export SVG', enabled: true })]));
 	await page.screenshot({ path: testInfo.outputPath('design-autosaved-draft.png') });
 	page = await workbench.reopenAgentsWindow(application, page);
@@ -1471,9 +1462,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 
 test('Sessions Design color widgets edit page backgrounds and fills and restore them after closing', async ({ application, target, workbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
+	await openDesignWithProperties(page);
 	let properties = page.locator('[data-part="auxiliarybar"]');
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await expect(properties.locator('.ash-design-page-name, .ash-design-page-summary')).toHaveCount(0);

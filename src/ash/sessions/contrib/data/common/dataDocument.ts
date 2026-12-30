@@ -1,3 +1,5 @@
+import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
+import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { isCommentThread, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -5,11 +7,31 @@ import { isTableRows, maxTableCells } from '../../../common/delimitedText.js';
 import { aggregations, calendarDate, comparisons, grains, operators, profile, sorts, type DataFilter, type DataProfile, type DataQuery, type DataWidget } from './dataQuery.js';
 import { isSource, type DataSet, type SourceInput } from './dataSources.js';
 
+/** Agent-authored IDs are arbitrary strings. Only the target kind and an opaque ID enter a link. */
+export function dataHref(kind: 'widget' | 'source', id: string): string {
+	return '#data-' + kind + '-' + encodeBase64(VSBuffer.fromString(id), false, true);
+}
+
+export const dashboardHref = '#data-dashboard';
+
+export function dataDestinations(widgets: Iterable<string>, sources: Iterable<string>): ReadonlySet<string> {
+	const destinations = new Set([dashboardHref]);
+	for (const id of widgets) destinations.add(dataHref('widget', id));
+	for (const id of sources) destinations.add(dataHref('source', id));
+	return destinations;
+}
+
+export function validDataLink(href: unknown, destinations: ReadonlySet<string>): href is string {
+	return typeof href === 'string' && (destinations.has(href) || isArtifactWebLink(href));
+}
+
 export const visualTypes = ['metric', 'bar', 'line', 'table', 'text'] as const;
 export interface DataContent {
 	readonly schema: 'data-v1';
 	/** Threads follow a dashboard, source or widget across layout changes. */
 	readonly comments?: Readonly<Record<string, ResourceCommentThread>>;
+	/** Card links survive replacements of the query list and never become part of the source rows. */
+	readonly links?: Readonly<Record<string, string>>;
 	readonly sources: readonly DataSet[];
 	readonly activeSourceId: string;
 	readonly queries: readonly DataQuery[];
@@ -83,6 +105,11 @@ export function isDataContent(value: unknown): value is DataContent {
 		if (widget.type === 'text' ? widget.queryId !== null || !identifier(widget.title)
 			: !identifier(widget.queryId) || scalar.get(widget.queryId) !== (widget.type === 'metric')) return false;
 		ids.add(widget.id);
+	}
+	if (value.links !== undefined) {
+		if (!isRecord(value.links) || Array.isArray(value.links)) return false;
+		const destinations = dataDestinations(ids, widths.keys());
+		if (!Object.entries(value.links).every(([id, href]) => ids.has(id) && validDataLink(href, destinations))) return false;
 	}
 	return value.comments === undefined || isRecord(value.comments) && !Array.isArray(value.comments)
 		&& Object.entries(value.comments).every(([id, thread]) => hasDataTarget(id, ids, widths) && isCommentThread(thread));

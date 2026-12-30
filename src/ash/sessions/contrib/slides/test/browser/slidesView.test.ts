@@ -328,7 +328,7 @@ suite('Slides view', () => {
 		await expect(value).toHaveText(`${initial}%`);
 	});
 
-	async function openSlidesForResize(page: Page, windowWidth: number) {
+	async function openSlidesForResize(page: Page, windowWidth = 1152) {
 		await page.setViewportSize({ width: windowWidth, height: 870 });
 		await openSessionsPage(page, 'artifacts&artifactExamples');
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
@@ -338,8 +338,8 @@ suite('Slides view', () => {
 		const thumbnails = canvas.getByRole('navigation', { name: 'Slide thumbnails' });
 		await expect(canvas).toBeVisible();
 		const outside = windowWidth - (await canvas.boundingBox())!.width;
-		const resize = async (width: number) => {
-			await page.setViewportSize({ width: outside + width, height: 870 });
+		const resize = async (width: number, height = 870) => {
+			await page.setViewportSize({ width: outside + width, height });
 			await expect.poll(async () => (await canvas.boundingBox())!.width).toBe(width);
 		};
 		return { canvas, handle, thumbnails, resize };
@@ -347,7 +347,7 @@ suite('Slides view', () => {
 
 	test('Slides opens compact in a medium editor and remembers explicit thumbnail choices', async () => {
 		const { page, info } = browserTests;
-		const { canvas, handle, thumbnails, resize } = await openSlidesForResize(page, 1512);
+		const { canvas, handle, thumbnails, resize } = await openSlidesForResize(page);
 		await expect(handle).toBeVisible();
 		await resize(1023);
 		await expect(handle).toBeVisible();
@@ -379,7 +379,7 @@ suite('Slides view', () => {
 	test('Slides fits and centers the page in the same frame as the thumbnail layout', async () => {
 		const { page } = browserTests;
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
-		const { canvas, thumbnails, resize } = await openSlidesForResize(page, 1512);
+		const { canvas, thumbnails, resize } = await openSlidesForResize(page);
 		await resize(850);
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const fit = canvas.locator('.ash-canvas-page-fit');
@@ -391,7 +391,7 @@ suite('Slides view', () => {
 		const firstLayout = await fit.evaluateHandle(area => {
 			const stage = area.parentElement!;
 			const page = stage.querySelector('.ash-sessions-design-shapes > svg[data-shape-id]')!;
-			const tools = stage.querySelector('.ash-floating-toolbar:not(.ash-slide-selection-toolbar)')!;
+			const tools = stage.querySelector('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)')!;
 			const notes = stage.querySelector('.ash-slide-notes')!;
 			const initial = area.clientWidth;
 			const changed = new Promise<{ page: DOMRect; tools: DOMRect; notes: DOMRect; }>(resolve => {
@@ -438,8 +438,8 @@ suite('Slides view', () => {
 
 	test('Slides keeps the bottom tools centered beside thumbnails and below speaker notes', async () => {
 		const { page } = browserTests;
-		const { canvas, handle, thumbnails, resize } = await openSlidesForResize(page, 1512);
-		const tools = canvas.locator('.ash-floating-toolbar:not(.ash-slide-selection-toolbar)');
+		const { canvas, handle, thumbnails, resize } = await openSlidesForResize(page);
+		const tools = canvas.locator('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)');
 		const notes = canvas.getByRole('textbox', { name: 'Speaker notes' });
 		const bounds = async () => (await tools.boundingBox())!;
 		const toggle = () => chooseSlidesView(page, 'Slide thumbnails');
@@ -483,7 +483,7 @@ suite('Slides view', () => {
 
 	test('Slides keeps rulers, selection tools and notes aligned through thumbnail changes and zoom', async () => {
 		const { page } = browserTests;
-		const { canvas, thumbnails, handle, resize } = await openSlidesForResize(page, 1512);
+		const { canvas, thumbnails, handle, resize } = await openSlidesForResize(page);
 		await resize(850);
 		await chooseSlidesView(page, 'Speaker notes');
 		await chooseSlidesView(page, 'Rulers');
@@ -493,8 +493,8 @@ suite('Slides view', () => {
 		await notes.fill('Keep this draft while switching layouts.');
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
 		await tools.getByRole('button', { name: 'Rectangle', exact: true }).click();
-		const selection = canvas.locator('.ash-slide-shape-handles');
-		const formatting = canvas.locator('.ash-slide-shape-toolbar');
+		const selection = canvas.locator('.ash-canvas-resize-handles');
+		const formatting = canvas.locator('.ash-canvas-object-toolbar');
 		const horizontal = canvas.locator('[data-ruler="x"]');
 		const vertical = canvas.locator('[data-ruler="y"]');
 		const toggle = () => chooseSlidesView(page, 'Slide thumbnails');
@@ -551,7 +551,7 @@ suite('Slides view', () => {
 
 	test('Slides sizes speaker notes around the projected page without making it move as text wraps', async () => {
 		const { page } = browserTests;
-		const { canvas, handle, thumbnails, resize } = await openSlidesForResize(page, 1512);
+		const { canvas, handle, thumbnails, resize } = await openSlidesForResize(page);
 		const notes = canvas.getByRole('textbox', { name: 'Speaker notes' });
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const toggle = () => chooseSlidesView(page, 'Slide thumbnails');
@@ -595,7 +595,7 @@ suite('Slides view', () => {
 
 	test('Slides keeps zoomed content anchored to the page area when toggling thumbnails', async () => {
 		const { page } = browserTests;
-		const { canvas, thumbnails, resize } = await openSlidesForResize(page, 1512);
+		const { canvas, thumbnails, resize } = await openSlidesForResize(page);
 		await resize(850);
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const bounds = async () => (await slide.boundingBox())!;
@@ -632,7 +632,7 @@ suite('Slides view', () => {
 		await chooseSlidesView(page, '100%');
 		await page.setViewportSize({ width: page.viewportSize()!.width, height: 512 });
 		const editor = (await canvas.boundingBox())!;
-		const tools = canvas.locator('.ash-floating-toolbar:not(.ash-slide-selection-toolbar)');
+		const tools = canvas.locator('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)');
 		const bottom = (await tools.boundingBox())!;
 		await notes.focus();
 		await expect.poll(async () => {
@@ -647,7 +647,7 @@ suite('Slides view', () => {
 
 	test('Slides keeps a narrow sidebar override only for the current editor', async () => {
 		const { page } = browserTests;
-		const { handle, thumbnails, resize } = await openSlidesForResize(page, 1512);
+		const { handle, thumbnails, resize } = await openSlidesForResize(page);
 		await resize(620);
 		await expect(handle).toBeVisible();
 		await chooseSlidesView(page, 'Slide thumbnails');
@@ -807,6 +807,8 @@ suite('Slides view', () => {
 		await library.click();
 		const card = page.locator('.ash-artifacts-card.slides');
 		const preview = card.locator('img');
+		// Library cards only load their cover while it intersects the viewport.
+		await card.hover();
 		const original = await preview.getAttribute('src');
 		await card.click();
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
@@ -832,6 +834,7 @@ suite('Slides view', () => {
 		await expect(setCover).toBeDisabled();
 		await page.keyboard.press('Escape');
 		await library.click();
+		await card.hover();
 		await expect(preview).toBeVisible();
 		await expect.poll(async () => await preview.getAttribute('src') !== original).toBe(true);
 		await card.click();
@@ -988,7 +991,7 @@ suite('Slides view', () => {
 
 	test('Slides waits for hover intent on the marks and keeps the preview across quick returns', async () => {
 		const { page } = browserTests;
-		const { canvas, handle, thumbnails } = await openSlidesForResize(page, 1512);
+		const { canvas, handle, thumbnails } = await openSlidesForResize(page);
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await expect(handle).toBeVisible();
 		const box = (await handle.boundingBox())!;
@@ -1036,14 +1039,9 @@ suite('Slides view', () => {
 
 	test('Slides shares the index rail and previews thumbnails without moving the slide', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1232, height: 870 });
-		await openSessionsPage(page, 'artifacts&artifactExamples');
-		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
-		await page.locator('.ash-artifacts-card.slides').click();
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const { canvas, handle, thumbnails, resize } = await openSlidesForResize(page);
 		const rail = canvas.locator('.ash-index-rail');
 		const marks = rail.locator('.ash-index-rail-marks > span');
-		const thumbnails = canvas.getByRole('navigation', { name: 'Slide thumbnails' });
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const previous = rail.getByRole('button', { name: 'Previous page' });
 		const next = rail.getByRole('button', { name: 'Next page' });
@@ -1062,7 +1060,6 @@ suite('Slides view', () => {
 			await page.keyboard.type(title);
 		}
 		await expect(marks).toHaveCount(5);
-		const handle = rail.locator('summary');
 		await handle.click();
 		await expect(thumbnails).toBeVisible();
 		await expect(thumbnails.getByRole('button').last()).toHaveAttribute('aria-current', 'page');
@@ -1215,12 +1212,12 @@ suite('Slides view', () => {
 		await expect(last).toHaveAttribute('aria-current', 'page');
 		await expect(last).toBeInViewport({ ratio: 1 });
 		await last.focus();
-		await page.setViewportSize({ width: 1960, height: 870 });
+		await resize(1320);
 		await expect.poll(columns).toBeGreaterThan(2);
 		const wide = await columns();
 		await expect(last).toBeFocused();
 		await canvas.screenshot({ path: info.outputPath('slides-grid-wide.png') });
-		await page.setViewportSize({ width: 1100, height: 520 });
+		await resize(520, 520);
 		await expect.poll(columns).toBeLessThan(wide);
 		await expect.poll(() => rows.count()).toBeLessThan(14);
 		await expect(last).toBeFocused();
@@ -1233,7 +1230,7 @@ suite('Slides view', () => {
 		await expect(rows.first()).toHaveAccessibleName(/^Slide 1\b/);
 		await expect(rows.first()).toBeFocused();
 		await canvas.screenshot({ path: info.outputPath('slides-grid.png') });
-		await page.setViewportSize({ width: 1232, height: 870 });
+		await resize(850);
 		await rows.first().click();
 		await handle.press('Enter');
 		await expect(rows.first()).toBeFocused();
@@ -1340,11 +1337,17 @@ suite('Slides view', () => {
 		await expect(comments).toBeFocused();
 		await detached.getByRole('button', { name: 'Add slide', exact: true }).click();
 		await detachedTools.getByRole('button', { name: 'Table', exact: true }).click();
+		await expect(popup.getByRole('toolbar', { name: 'Object formatting' })).toBeVisible();
 		await detached.getByRole('button', { name: 'Return to main window', exact: true }).click();
 		await expect.poll(() => popup.isClosed()).toBe(true);
 		await expect(add).toBeVisible();
 		await expect(header.getByRole('button', { name: 'Comment options' })).toBeVisible();
 		await expect(header.locator('.ash-toolbar')).toHaveCount(1);
+		// The inserted table stays selected when the editor moves back to the main window.
+		const formatting = canvas.getByRole('toolbar', { name: 'Object formatting' });
+		await expect(formatting).toBeVisible();
+		await canvas.press('Escape');
+		await expect(formatting).toBeHidden();
 		await expect(page.locator('.ash-floating-toolbar')).toHaveCount(toolbarCount);
 		await expect(canvas.locator('.ash-floating-toolbar')).toHaveCount(1);
 		const pages = canvas.getByRole('navigation', { name: 'Slide thumbnails' }).getByRole('button');
@@ -1508,7 +1511,10 @@ suite('Slides view', () => {
 		const menuHover = await gridOption.evaluate(element => getComputedStyle(element).backgroundColor);
 		await page.keyboard.press('Escape');
 		await button('Insert media').click();
-		await expect(page.locator('.ash-artifact-menu').getByRole('menuitem')).toHaveText(['Image', 'Video', 'Embed a video link', 'Artifact', 'From library']);
+		const media = page.locator('.ash-artifact-menu').getByRole('menuitem');
+		await expect(media.locator('.ash-button-label')).toHaveText(['Image', 'Video', 'Embed a video link', 'Artifact', 'From library']);
+		await expect(media.first()).toHaveAccessibleName('Image');
+		await expect(media.first().locator('.ash-menu-keybinding')).toHaveText('I');
 		await canvas.screenshot({ path: info.outputPath('slides-media.png') });
 		await page.keyboard.press('Escape');
 		await button('Rectangle').hover();
@@ -1626,7 +1632,7 @@ suite('Slides view', () => {
 		await expect(selection).toHaveCount(1);
 
 		await tools.getByRole('button', { name: 'Text', exact: true }).click();
-		await expect(canvas.locator('.ash-slide-shape-toolbar')).toBeHidden();
+		await expect(canvas.locator('.ash-canvas-object-toolbar')).toBeHidden();
 		await page.mouse.click(x, outside);
 		await expect(objects).toHaveCount(3);
 		await page.mouse.move(frame.x + 30, frame.y + 40);
@@ -1661,7 +1667,7 @@ suite('Slides view', () => {
 			await expect(button(menu).locator('.ash-dropdown-menu-indicator > .ash-icon')).toHaveCSS('font-size', '8px');
 		}
 		const box = (await text.boundingBox())!;
-		const toolbar = (await canvas.locator('.ash-slide-text-toolbar').boundingBox())!;
+		const toolbar = (await canvas.locator('.ash-canvas-text-toolbar').boundingBox())!;
 		expect(toolbar.x + toolbar.width / 2).toBeCloseTo(box.x + box.width / 2, -1);
 		expect(toolbar.y - box.y - box.height).toBeCloseTo(8, -1);
 		await page.keyboard.type('Hello');
@@ -1758,6 +1764,41 @@ suite('Slides view', () => {
 		await expect(bar).toBeHidden();
 	});
 
+	test('Slides inline links keep their target in properties and jump directly from presentation text', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1540, height: 940 });
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const blank = canvas.getByRole('button', { name: 'Blank', exact: true });
+		await blank.click();
+		await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+		await blank.click();
+		await canvas.press('t');
+		await canvas.locator('.ash-canvas-viewport').click();
+		await page.keyboard.type('See home');
+		for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
+		await page.keyboard.press('ControlOrMeta+k');
+		const picker = page.getByRole('combobox', { name: /Insert link|Edit link/ });
+		await picker.fill('First slide');
+		await picker.press('Enter');
+		const text = canvas.getByRole('textbox', { name: 'Edit text' });
+		await expect(text.locator('[data-canvas-text-link="#slide-first"]')).toHaveText('home');
+		const bar = canvas.getByRole('toolbar', { name: 'Text formatting' });
+		const properties = page.locator('.ash-sessions-design-properties:visible');
+		if (!await properties.isVisible()) await bar.getByRole('button', { name: 'Text properties' }).click();
+		await expect(properties.getByText('First slide', { exact: true })).toBeVisible();
+		await properties.getByRole('button', { name: 'Edit link', exact: true }).click();
+		await picker.fill('Slide 1');
+		await picker.press('Enter');
+		await expect(properties.getByText('Slide 1', { exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'Present', exact: true }).click();
+		const preview = page.getByRole('region', { name: 'Presentation preview' });
+		await preview.getByRole('link', { name: 'home', exact: true }).click();
+		await expect(preview.getByRole('status')).toHaveText('1 of 2');
+		await preview.press('Escape');
+	});
+
 	test('Slides text links can be inserted, edited, removed and presented', async () => {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -1772,7 +1813,7 @@ suite('Slides view', () => {
 		await page.keyboard.type('See here');
 		for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
 		await bar.getByRole('button', { name: 'Insert link' }).click();
-		const url = page.getByRole('textbox', { name: /Insert link|Edit link/ });
+		const url = page.getByRole('combobox', { name: /Insert link|Edit link/ });
 		await url.fill('javascript:alert(1)');
 		await url.press('Enter');
 		await expect(page.getByText('Enter an HTTP or HTTPS URL.')).toBeVisible();
@@ -1867,12 +1908,16 @@ suite('Slides view', () => {
 		await canvas.press('Alt+F1');
 		const help = page.locator('.ash-accessible-view-content');
 		await expect(help).toHaveValue(/Add slide/u);
+		await expect(help).toHaveValue(/Choose Add comment from the context menu/u);
 		await expect(help).not.toHaveValue(/Vector editing|Components reuse|Design resources|Publish library|Shift\+A/u);
 		await page.keyboard.press('Escape');
 		await canvas.press('Shift+F10');
 		const menu = page.locator('.ash-artifact-menu:visible');
 		await expect(menu.getByRole('menuitem', { name: 'Move slide earlier' })).toBeVisible();
-		await expect(menu.getByRole('menuitem', { name: 'Import image' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Import image' })).toBeEnabled();
+		await expect(menu.getByRole('menuitem', { name: 'Export editable copy' })).toBeEnabled();
+		await expect(menu.getByRole('menuitem', { name: 'Export SVG' })).toBeEnabled();
+		await expect(menu.getByRole('menuitem', { name: 'Select all' })).toBeDisabled();
 		await expect(menu).not.toContainText(/Add frame|Create component|Detach instance|Add auto layout|Open design/u);
 		await page.keyboard.press('Escape');
 		const viewport = canvas.locator('.ash-canvas-viewport');
@@ -1913,6 +1958,15 @@ suite('Slides view', () => {
 		await canvas.locator('.ash-canvas-viewport').click();
 		await expect(canvas.getByRole('textbox', { name: 'Edit text' })).toBeFocused();
 		await page.keyboard.type('Selection');
+		// Text shortcuts act on the range without creating an object clipboard snapshot.
+		const text = canvas.getByRole('textbox', { name: 'Edit text' });
+		await text.press('Shift+ArrowLeft');
+		await text.press('ControlOrMeta+c');
+		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('n');
+		await text.press('ControlOrMeta+x');
+		await expect(text).toHaveText('Selectio');
+		await text.press('ControlOrMeta+v');
+		await expect(text).toHaveText('Selection');
 		await page.keyboard.press('Escape');
 		const selection = canvas.locator('.ash-canvas-selection.visible rect');
 		const handles = canvas.locator('[data-canvas-resize]:visible');
@@ -1925,8 +1979,9 @@ suite('Slides view', () => {
 		await open();
 		await expect(menu).toBeVisible();
 		await page.screenshot({ path: info.outputPath('slides-object-menu.png') });
-		await expect(menu.getByRole('menuitem')).toHaveCount(12);
-		for (const [index, name] of ['Cut', 'Copy', 'Copy link to slide', 'Paste', 'Paste to replace', 'Duplicate', 'Lock', 'Copy properties', 'Bring to front', 'Send to back', 'Scale…', 'Delete'].entries()) {
+		const labels = ['Save to library', 'Add comment', 'Ask Ash', 'Insert link', 'Lock', 'Layers', 'Align', 'Scale…', 'Cut', 'Copy', 'Copy link to slide', 'Paste', 'Paste to replace', 'Duplicate', 'Copy properties', 'Delete'];
+		await expect(menu.getByRole('menuitem')).toHaveCount(labels.length);
+		for (const [index, name] of labels.entries()) {
 			await expect(menu.getByRole('menuitem').nth(index)).toHaveAccessibleName(name);
 		}
 		await expect(item('Paste')).toBeDisabled();
@@ -1970,7 +2025,7 @@ suite('Slides view', () => {
 		await expect.poll(() => selection.evaluateAll(rects => rects[0]?.getBoundingClientRect().width ?? 0)).toBeCloseTo(original.width, 0);
 		await open();
 		await item('Paste properties').click();
-		await expect(canvas.locator('.ash-slide-text-toolbar')).toContainText('45');
+		await expect(canvas.locator('.ash-canvas-text-toolbar')).toContainText('45');
 		await expect(selection).toHaveAttribute('width', '540');
 		await canvas.press('ControlOrMeta+x');
 		await expect(handles).toHaveCount(0);
@@ -2008,13 +2063,13 @@ suite('Slides view', () => {
 		await canvas.press('ControlOrMeta+v');
 		await expect(objects).toHaveCount(1);
 		expect(await objects.first().getAttribute('data-shape-id')).not.toEqual(id);
-		await expect(canvas.locator('.ash-slide-shape-toolbar')).toBeVisible();
+		await expect(canvas.locator('.ash-canvas-object-toolbar')).toBeVisible();
 		expect((await selection.boundingBox())!.x).toBeCloseTo(x, 0);
 		await page.evaluate(() => navigator.clipboard.writeText('External text'));
 		await canvas.press('ControlOrMeta+v');
 		await expect(objects).toHaveCount(2);
 		await expect(objects.last()).toContainText('External text');
-		await expect(canvas.locator('.ash-slide-text-toolbar')).toBeVisible();
+		await expect(canvas.locator('.ash-canvas-text-toolbar')).toBeVisible();
 	});
 
 	test('Slides resizes text from its selection corners and preserves the text toolbar and undo', async () => {
@@ -2026,7 +2081,7 @@ suite('Slides view', () => {
 		const handles = canvas.locator('[data-canvas-resize]:visible');
 		const selection = canvas.locator('.ash-canvas-selection.visible rect');
 		const text = canvas.getByRole('textbox', { name: 'Edit text' });
-		const bar = canvas.locator('.ash-slide-text-toolbar');
+		const bar = canvas.locator('.ash-canvas-text-toolbar');
 		const viewport = canvas.locator('.ash-canvas-viewport');
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.press('t');
@@ -2043,7 +2098,7 @@ suite('Slides view', () => {
 		expect(after.width).toBeCloseTo(before.width + 36, 0);
 		expect(after.height).toBeCloseTo(before.height + 22, 0);
 		await expect(bar.getByRole('button', { name: 'Body 30' })).toBeVisible();
-		await expect(canvas.locator('.ash-slide-shape-toolbar')).toBeHidden();
+		await expect(canvas.locator('.ash-canvas-object-toolbar')).toBeHidden();
 		await canvas.press('ControlOrMeta+z');
 		await expect.poll(() => selection.boundingBox()).toEqual(before);
 		await canvas.press('ControlOrMeta+Shift+z');
@@ -2107,7 +2162,7 @@ suite('Slides view', () => {
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
-		const bar = canvas.locator('.ash-slide-shape-toolbar');
+		const bar = canvas.locator('.ash-canvas-object-toolbar');
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const objects = slide.locator(':scope > [data-shape-id]');
 		const blank = canvas.getByRole('button', { name: 'Blank', exact: true });
@@ -2178,6 +2233,57 @@ suite('Slides view', () => {
 		await expect(bar).toBeVisible();
 		await tools.getByRole('button', { name: 'Ask Ash', exact: true }).click();
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor')).toContainText('#336699');
+	});
+
+	test('Slides context commands target the slide background, selected text box and shape', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 940 });
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+		const input = page.getByRole('textbox', { name: 'Comment text' });
+		const location = page.locator('.ash-comment-location:visible');
+		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
+		const viewport = canvas.locator('.ash-canvas-viewport');
+		await viewport.click({ button: 'right' });
+		await expect(item('Ask Ash')).toBeEnabled();
+		await item('Add comment').click();
+		await expect(input).toBeFocused();
+		await expect(location).toContainText('Page 1');
+		await input.fill('Review the slide');
+		await input.press('Escape');
+		await canvas.press('ControlOrMeta+Alt+m');
+		await expect(input).toHaveValue('Review the slide');
+		await input.press('Escape');
+		await canvas.press('t');
+		await viewport.click();
+		const text = canvas.getByRole('textbox', { name: 'Edit text' });
+		await expect(text).toBeFocused();
+		await page.keyboard.type('Slide heading');
+		await text.press('ControlOrMeta+Alt+m');
+		await expect(input).toBeFocused();
+		await expect(location).toContainText('Text');
+		await input.fill('Review the heading');
+		await input.press('Escape');
+		await canvas.locator('.ash-canvas-text-toolbar').getByRole('button', { name: 'Add comment', exact: true }).click();
+		await expect(input).toHaveValue('Review the heading');
+		await input.press('Escape');
+		await canvas.press('Shift+F10');
+		await item('Add comment').click();
+		await expect(input).toHaveValue('Review the heading');
+		await input.press('Escape');
+		await canvas.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await expect(canvas.getByRole('toolbar', { name: 'Shape formatting' })).toBeVisible();
+		await canvas.press('Shift+F10');
+		await expect(item('Copy')).toBeEnabled();
+		await item('Ask Ash').click();
+		const draft = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
+		await expect(draft).toContainText('Rectangle');
+		await expect(draft).not.toContainText('Slide heading');
+		await viewport.click({ button: 'right', position: { x: 15, y: 15 } });
+		await item('Ask Ash').click();
+		await expect(draft).toContainText('Slide heading');
 	});
 
 	test('Slides posts comments on the selected shape without opening Ask Ash', async () => {

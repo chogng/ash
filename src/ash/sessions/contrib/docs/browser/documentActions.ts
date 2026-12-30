@@ -1,11 +1,11 @@
 import { registerUntitledArtifact, rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
-import { activeDocsKey, getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { activeDocsKey, artifactDraftHome, managedArtifactId } from '../../artifact/common/artifactStorage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import type { Event } from '../../../../base/common/event.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
-import { basename, dirname, extUri } from '../../../../base/common/resources.js';
+import { basename, extUri } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -17,7 +17,7 @@ import { artifactDetailEntry, artifactPropertiesContainerId } from '../../artifa
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsPackage } from './docsWriter.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { isBoundDocsDraft, isDocsResource } from '../common/docs.js';
+import { isDocsResource } from '../common/docs.js';
 import { artifactChatEntry, sessionEntryForBinding } from '../../artifact/browser/artifactSessionEntry.js';
 import { readArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 
@@ -44,7 +44,7 @@ export function newDocsResource(name: string): URI {
 export async function createDocsDraftFile(accessor: ServicesAccessor, filename: string, content: string | Uint8Array = ''): Promise<URI> {
 	const files = accessor.get(IFileService);
 	const profiles = accessor.get(IUserDataProfileService);
-	const home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'docs', generateUuid());
+	const home = artifactDraftHome(profiles.currentProfile.location, 'docs').joinPathSegment(generateUuid());
 	const resource = URI.joinPath(home, filename);
 	if (typeof content === 'string' && !content.trim() && /\.docx$/iu.test(filename)) {
 		registerUntitledArtifact(accessor.get(IStorageService), resource, () => true);
@@ -100,13 +100,18 @@ export function resolveDocsInput(storage: IStorageService, source: IResourceEdit
 	return { binding, editorInput };
 }
 
+export function docsChatTarget(accessor: ServicesAccessor, resource: URI) {
+	const profile = accessor.getOptional(IUserDataProfileService)?.currentProfile.location;
+	const documentId = profile && managedArtifactId('docs', resource, profile);
+	return documentId ? { kind: 'docs' as const, resource, documentId } : undefined;
+}
+
 export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInput): IAgentWindowEntry {
 	const storage = accessor.get(IStorageService);
 	const { binding, editorInput } = resolveDocsInput(storage, source);
 	const remember = (resource: URI) => rememberArtifact(storage, activeDocsKey, resource);
-	const profile = !binding && accessor.getOptional(IUserDataProfileService)?.currentProfile.location;
-	const chat = profile && isBoundDocsDraft(profile, source.resource)
-		? artifactChatEntry(accessor, { kind: 'docs', resource: source.resource, documentId: basename(dirname(source.resource)) })
+	const target = !binding && docsChatTarget(accessor, source.resource);
+	const chat = target ? artifactChatEntry(accessor, target)
 		: sessionEntryForBinding(accessor, binding);
 	return {
 		...artifactDetailEntry, ...chat, id: 'docs',

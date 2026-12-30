@@ -5,7 +5,7 @@ import { artifactProjectsChannel, type ArtifactProject } from '../../../../platf
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
 import { localize } from '../../../../nls.js';
-import type { ArtifactCard, ArtifactCatalogSource } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import type { ArtifactCard, ArtifactCatalogSource } from '../../artifact/browser/artifactCatalog.js';
 
 export interface IArtifactProjectService extends ArtifactCatalogSource {
 	save(folder: URI, mode: 'link' | 'copy'): Promise<boolean>;

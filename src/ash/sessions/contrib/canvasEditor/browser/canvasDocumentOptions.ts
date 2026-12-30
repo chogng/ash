@@ -1,21 +1,36 @@
 import type { IAction } from '../../../../base/common/actions.js';
+import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
+import type { CanvasWorkspace } from './canvasWorkspace.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { localize, type ILocalizedString } from '../../../../nls.js';
-import type { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
-import type { CanvasKind } from '../common/canvasKinds.js';
-import type { CanvasEditorMode } from '../common/config/canvasEditorConfiguration.js';
+import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import type { CanvasKind, CanvasEditorMode } from '../common/canvasKinds.js';
 import type { CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
 import type { CanvasImageSource } from './rendering/canvasMedia.js';
 
 export type CanvasShareLayout = 'pages' | 'presentation' | 'board' | 'motion';
 
-interface CanvasDocumentOptions {
+export interface CanvasWorkspaceDescriptor {
+	readonly ctor: Constructor<CanvasWorkspace>;
+	readonly help: string;
+	readonly detail?: (document: CanvasWorkingCopy) => string;
+}
+
+export interface CanvasDocumentOptions {
+	/** Omitted when this kind uses the workspace of another mode, as Motion does with Design. */
+	readonly workspace?: CanvasWorkspaceDescriptor;
 	/** A page workspace owns its tools and edits one frame at a time. */
 	readonly pageView?: {
 		readonly textPresets: readonly { readonly label: string; readonly fontSize: number; readonly fontWeight: number; }[];
 		backgroundLabels(): { color: string; value: string; opacity: string; };
 		propertiesHelp(): string;
 	};
+	/** Offer linked text styles from this document alongside font sizes. */
+	readonly textStyles?: boolean;
+	/** Object hyperlinks are optional even when the workspace supports rich text. */
+	readonly objectLinks?: 'objects' | 'images';
+	/** Return the paintable body when a compound object has a separate text label. */
+	labeledShapeBody?(shape: CanvasShape): CanvasShape | undefined;
 	readonly standaloneFileAction?: 'open' | 'saveCopy';
 	readonly openTitle?: ILocalizedString;
 	readonly saveTitle?: ILocalizedString;
@@ -39,15 +54,26 @@ interface CanvasDocumentOptions {
 	suggestTitle?(document: CanvasDocument): string | undefined;
 }
 
-const documentOptions = new Map<ArtifactWorkspaceId | CanvasKind, CanvasDocumentOptions>();
+const documentOptions = new Map<CanvasKind, CanvasDocumentOptions>();
 
-export function registerCanvasDocumentOptions(kind: ArtifactWorkspaceId | CanvasKind, options: CanvasDocumentOptions): void {
+export function registerCanvasDocumentOptions(kind: CanvasKind, options: CanvasDocumentOptions): void {
 	if (documentOptions.has(kind)) throw new Error(`Duplicate canvas document options: ${kind}`);
 	documentOptions.set(kind, options);
 }
 
-export function getCanvasDocumentOptions(kind: ArtifactWorkspaceId | CanvasKind): CanvasDocumentOptions | undefined {
+export function getCanvasDocumentOptions(kind: CanvasKind): CanvasDocumentOptions | undefined {
 	return documentOptions.get(kind);
+}
+
+export function canvasDocumentName(document: CanvasDocument, kind?: CanvasKind, filename?: string): string {
+	const options = kind && getCanvasDocumentOptions(kind);
+	return document.title || options?.suggestTitle?.(document) || options?.untitled?.value || filename
+		|| getCanvasDocumentOptions(document.mode)?.untitled?.value
+		|| localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(document.mode));
+}
+
+export function canvasFillTarget(kind: CanvasKind, shape: CanvasShape): CanvasShape {
+	return getCanvasDocumentOptions(kind)?.labeledShapeBody?.(shape) ?? shape;
 }
 
 export function offersCanvasCopy(document: CanvasWorkingCopy): boolean {

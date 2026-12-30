@@ -1,11 +1,62 @@
 import { isRecord } from '../../../../base/common/types.js';
-import type { CellAddress } from './worksheet.js';
+import { getColumnName, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
+import type { CellAddress } from './sheetCells.js';
+import type { Worksheet } from './worksheet.js';
 
 export interface SheetRange {
 	readonly top: number;
 	readonly left: number;
 	readonly bottom: number;
 	readonly right: number;
+}
+
+export function cellName({ row, column }: CellAddress): string {
+	return getColumnName(column) + (row + 1);
+}
+
+export function parseAddress(value: string): CellAddress | undefined {
+	const match = /^([A-Z]{1,4})([1-9]\d{0,5})$/u.exec(value.trim().toUpperCase());
+	if (!match) return undefined;
+	let col = 0;
+	for (const letter of match[1]) col = col * 26 + letter.charCodeAt(0) - 64;
+	return { row: Number(match[2]) - 1, column: col - 1 };
+}
+
+export function cellRange(start: CellAddress, end = start): SheetRange {
+	return {
+		top: Math.min(start.row, end.row), bottom: Math.max(start.row, end.row),
+		left: Math.min(start.column, end.column), right: Math.max(start.column, end.column),
+	};
+}
+
+export function containsCell(range: SheetRange, row: number, column: number): boolean {
+	return row >= range.top && row <= range.bottom && column >= range.left && column <= range.right;
+}
+
+export function parseSheetRange(input: string): SheetRange | undefined {
+	const parts = input.split(':');
+	const start = parseAddress(parts[0]);
+	const end = parts.length === 1 ? start : parseAddress(parts[1]);
+	if (parts.length > 2 || !start || !end) return undefined;
+	const range = cellRange(start, end);
+	return (range.bottom + 1) * (range.right + 1) <= maxSheetCells ? range : undefined;
+}
+
+export function rangeLabel({ top, left, bottom, right }: SheetRange): string {
+	const from = cellName({ row: top, column: left });
+	return top === bottom && left === right ? from : from + ':' + cellName({ row: bottom, column: right });
+}
+
+export function fitsSheet(sheet: Worksheet, row: number, column: number): boolean {
+	return Math.max(row + 1, sheet.rows.length) * Math.max(column + 1, sheet.rows[0].length) <= maxSheetCells;
+}
+
+/** Both ends move before a range. Inside it only the far edge moves. */
+export function insertRangeLine(range: SheetRange, axis: keyof CellAddress, index: number): SheetRange {
+	const start = axis === 'row' ? 'top' : 'left';
+	const end = axis === 'row' ? 'bottom' : 'right';
+	if (index > range[end]) return range;
+	return { ...range, [start]: range[start] + (index <= range[start] ? 1 : 0), [end]: range[end] + 1 };
 }
 
 export function validSheetRange(value: unknown, limit: number): value is SheetRange {
@@ -34,28 +85,28 @@ export function subtractRange(range: SheetRange, selection: SheetRange): SheetRa
 	return result;
 }
 
-function multiple(range: SheetRange): boolean {
+export function isMultiCell(range: SheetRange): boolean {
 	return range.top !== range.bottom || range.left !== range.right;
+}
+
+/** Merges and dropdowns each require disjoint ranges with a bounded total size. */
+export function reserveRange(cells: Set<number>, { top, left, bottom, right }: SheetRange, width: number, limit: number): boolean {
+	if (cells.size + (bottom - top + 1) * (right - left + 1) > limit) return false;
+	for (let row = top; row <= bottom; row++) {
+		for (let column = left; column <= right; column++) {
+			const key = row * width + column;
+			if (cells.has(key)) return false;
+			cells.add(key);
+		}
+	}
+	return true;
 }
 
 export function validMerges(value: unknown, height: number, width: number): value is SheetRange[] {
 	if (!Array.isArray(value)) return false;
 	const occupied = new Set<number>();
-	return value.every((range: unknown) => {
-		if (!isRecord(range)) return false;
-		const { top, left, bottom, right } = range;
-		if (typeof top !== 'number' || typeof left !== 'number' || typeof bottom !== 'number' || typeof right !== 'number'
-			|| ![top, left, bottom, right].every(Number.isInteger) || top < 0 || left < 0 || bottom >= height || right >= width
-			|| bottom < top || right < left || top === bottom && left === right) return false;
-		for (let row = top; row <= bottom; row++) {
-			for (let column = left; column <= right; column++) {
-				const key = row * width + column;
-				if (occupied.has(key)) return false;
-				occupied.add(key);
-			}
-		}
-		return true;
-	});
+	return value.every((range: unknown) => validSheetRange(range, height * width) && range.bottom < height && range.right < width
+		&& isMultiCell(range) && reserveRange(occupied, range, width, height * width));
 }
 
 /** Maps visible coordinates to the same anchor even when it is outside the viewport. */
@@ -92,7 +143,7 @@ export class SheetMerges {
 	/** Include whole merged cells when a drag intersects only part of one. */
 	expand(range: SheetRange): SheetRange {
 		if (!this.ranges?.length) return range;
-		if (!multiple(range)) return this.at(range.top, range.left) ?? range;
+		if (!isMultiCell(range)) return this.at(range.top, range.left) ?? range;
 		const result = { ...range };
 		let changed: boolean;
 		do {
@@ -112,7 +163,7 @@ export class SheetMerges {
 	withMerge(selection: SheetRange, mode: MergeMode): SheetRange[] {
 		const range = this.expand(selection);
 		const next = this.ranges?.filter(merge => !intersects(range, merge)) ?? [];
-		if (mode === 'all' && multiple(range)) next.push(range);
+		if (mode === 'all' && isMultiCell(range)) next.push(range);
 		if (mode === 'horizontal' && range.left < range.right) {
 			for (let row = range.top; row <= range.bottom; row++) next.push({ ...range, top: row, bottom: row });
 		}
@@ -126,7 +177,7 @@ export class SheetMerges {
 export function deleteMergedLines(ranges: readonly SheetRange[], axis: keyof CellAddress, index: number, count: number): SheetRange[] {
 	return ranges.flatMap(range => {
 		const next = deleteRangeLines(range, axis, index, count);
-		return next && multiple(next) ? [next] : [];
+		return next && isMultiCell(next) ? [next] : [];
 	});
 }
 

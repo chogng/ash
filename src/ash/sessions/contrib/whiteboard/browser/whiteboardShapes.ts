@@ -2,7 +2,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
 import { connectorGeometry } from '../../canvasEditor/common/model/canvasConnectors.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import { createCanvasTable, pathNode as node, roundedRectangle, tableLines } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasPathNode, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasPathContour } from '../../canvasEditor/common/model/canvasVector.js';

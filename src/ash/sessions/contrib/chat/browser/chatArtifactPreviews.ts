@@ -8,8 +8,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sess
 import type { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { artifactBindingKey, artifactSelectionKey, getActiveArtifactBinding, onDidChangeDraftArtifactBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { ArtifactCardPreview } from '../../artifact/browser/artifactCardWidget.js';
-import type { ArtifactCatalog } from '../../artifact/browser/artifactCatalog.js';
-import type { ArtifactCard } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import type { ArtifactCatalog, ArtifactCard } from '../../artifact/browser/artifactCatalog.js';
 
 /** Resolve the same document that opening the conversation would select. */
 export function chatArtifactPreviews(catalog: ArtifactCatalog, storage: IStorageService, files: IArtifactCatalogService) {

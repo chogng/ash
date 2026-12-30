@@ -3,7 +3,8 @@ import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
 import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
@@ -27,6 +28,29 @@ test('Design comments are local to a component or its instance', () => {
 	commands.updateShape({ ...instance, comments: [response], commentsResolved: true });
 	assert.deepEqual(find(model, source.id).comments, [message]);
 	assert.deepEqual(find(model, id).comments, [response]);
+	roundTrip(model);
+});
+
+test('Nested text edits share a single undo group and preserve instance ownership', () => {
+	using model = new CanvasModel();
+	const commands = new DocumentCommands(model);
+	const { component: _component, ...container } = main();
+	const source = main([container]);
+	model.applyEdit([source]);
+	const id = commands.components.createInstance(source.id)!;
+	const childId = (find(model, id).children[0] as Frame).children[0].id;
+	const group = {};
+	commands.replaceText(childId, 0, 7, 'A', undefined, group);
+	commands.replaceText(childId, 1, 1, 'B', undefined, group);
+	assert.equal(commands.components.getInstance(childId)?.id, id);
+	assert.equal(commands.components.isInstanceChild(id), false);
+	assert.equal(commands.components.isInstanceChild(childId), true);
+	assert.equal(commands.getTextShape(childId)?.text, 'AB');
+	assert.equal(commands.getTextShape(container.children[0].id)?.text, 'Default');
+	model.undo();
+	assert.equal(commands.getTextShape(childId)?.text, 'Default');
+	model.redo();
+	assert.equal(commands.getTextShape(childId)?.text, 'AB');
 	roundTrip(model);
 });
 

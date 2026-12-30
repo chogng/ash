@@ -1,3 +1,4 @@
+import { ArtifactTitleActions, type ArtifactTitleTarget } from './artifactTitleActions.js';
 import type { IShareSource } from '../../share/browser/shareService.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { MenuEntryActionViewItem, SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -24,11 +25,19 @@ import { IHoverService } from '../../../../platform/hover/browser/hoverService.j
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import type { IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
-import { artifactMenuPresentation } from './widget/artifactContextMenu.js';
+import type { ArtifactComments } from './artifactComments.js';
+import { artifactMenuPresentation } from './artifactContextMenu.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import './artifactComments.js';
+
+export type ArtifactEditorToolbarOptions = Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'responsiveBehavior'>;
+
+interface ArtifactToolbarContext {
+	readonly shareSource?: IShareSource;
+	readonly comments?: ArtifactComments;
+	readonly editorToolbarOptions?: ArtifactEditorToolbarOptions;
+}
 
 const hasShare = new RawContextKey<boolean>('sessions.artifacts.canShare', false);
 const startChat = 'sessions.artifacts.startChat';
@@ -58,7 +67,6 @@ type RenameArtifact = (name: string) => Promise<void>;
 
 export class ArtifactEditorToolbar extends Disposable {
 	readonly domNode: HTMLElement;
-	private readonly titleIcon: HTMLElement;
 	private readonly titleText: HTMLElement;
 	private titleMenu: SubmenuEntryActionViewItem | undefined;
 	readonly scope: IContextKeyService;
@@ -67,6 +75,7 @@ export class ArtifactEditorToolbar extends Disposable {
 	private detached = false;
 	private readonly heading: HTMLElement;
 	private readonly edit = this._register(new MutableDisposable<InlineEditInputBox>());
+	private readonly titleActions: ArtifactTitleActions;
 	private getTitleActions: (() => readonly IAction[]) | undefined;
 	private getRename: (() => RenameArtifact | undefined) | undefined;
 	private hasTitleActions = false;
@@ -76,8 +85,8 @@ export class ArtifactEditorToolbar extends Disposable {
 
 	constructor(
 		document: Document,
-		{ ariaLabel, workspace, kind = workspace?.artifactKind, toolbarOptions = workspace?.editorToolbarOptions }: {
-			ariaLabel: string; workspace?: IArtifactWorkspace; kind?: ChatCreationKind; toolbarOptions?: IArtifactWorkspace['editorToolbarOptions'];
+		{ ariaLabel, workspace, kind, container, toolbarOptions = workspace?.editorToolbarOptions }: {
+			ariaLabel: string; container?: HTMLElement; workspace?: ArtifactToolbarContext; kind: ChatCreationKind; toolbarOptions?: ArtifactEditorToolbarOptions;
 		},
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IContextMenuService contextMenus: IContextMenuService,
@@ -86,19 +95,21 @@ export class ArtifactEditorToolbar extends Disposable {
 		@IHoverService hoverService: IHoverService,
 	) {
 		super();
-		this.domNode = h(document, 'header', { className: 'ash-editor-pane-toolbar ash-artifact-editor-header' });
-		this._register(toDisposable(() => this.domNode.remove()));
+		this.domNode = container ?? h(document, 'header');
+		this.domNode.classList.add('ash-editor-pane-toolbar', 'ash-artifact-editor-header');
+		this._register(toDisposable(() => container ? container.replaceChildren() : this.domNode.remove()));
 		const heading = this.heading = h(document, 'div', { className: 'ash-artifact-title' });
-		this.titleIcon = h(document, 'span', { className: 'ash-artifact-type', properties: { hidden: true }, attributes: { 'aria-hidden': 'true' } });
+		const titleIcon = h(document, 'span', { className: 'ash-artifact-type', attributes: { 'aria-hidden': 'true', 'data-artifact-kind': kind } });
+		appendArtifactIcon(kind, titleIcon);
 		this.titleText = h(document, 'h1', { className: 'ash-artifact-title-text' });
-		heading.append(this.titleIcon, this.titleText);
+		heading.append(titleIcon, this.titleText);
 		const responsiveBehavior = toolbarOptions?.responsiveBehavior;
 		const getTitleActions = () => this.getTitleActions?.() ?? [];
 		this._register(addDisposableListener(this.titleText, 'dblclick', () => this.beginRename()));
 		this._register(hoverService.setupDelayedHover(this.titleText, () => ({ content: this.title }), { appearance: { compact: true } }));
 		this.domNode.append(heading);
 		const actionsHost = this.actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
-		if (kind) actionsHost.dataset.toolbarKind = kind;
+		actionsHost.dataset.toolbarKind = kind;
 		this.domNode.append(actionsHost);
 		const scope = this.scope = toolbarOptions?.contextKeyService ?? this._register(contextKeys.createScoped(actionsHost));
 		if (!toolbarOptions?.contextKeyService) ArtifactKindContext.bindTo(scope).set(kind);
@@ -152,6 +163,11 @@ export class ArtifactEditorToolbar extends Disposable {
 			},
 		};
 		this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactEditorToolbar, options));
+		this.titleActions = instantiationService.createInstance(ArtifactTitleActions);
+		this._register(this.titleActions.onDidChangeHandoffAvailability(() => {
+			this.closeTitleMenu();
+			this.refreshTitleActions();
+		}));
 		workspace?.comments?.bindToolbar(this);
 	}
 
@@ -178,25 +194,18 @@ export class ArtifactEditorToolbar extends Disposable {
 		});
 	}
 
-	setTitle(title: string, kind: ChatCreationKind | undefined): void {
-		if (this.titleIcon.dataset.artifactKind !== kind) {
-			this.titleIcon.replaceChildren();
-			this.titleIcon.hidden = !kind;
-			if (kind) {
-				this.titleIcon.dataset.artifactKind = kind;
-				appendArtifactIcon(kind, this.titleIcon);
-			} else {
-				delete this.titleIcon.dataset.artifactKind;
-			}
-		}
+	setTitle(title: string): void {
 		if (this.title === title) return;
 		this.title = title;
 		this.updateTitle();
 	}
 
-	setTitleActions(getActions: (() => readonly IAction[]) | undefined, getRename?: () => RenameArtifact | undefined): void {
+	setTitleActions(getTarget: () => ArtifactTitleTarget | undefined, getRename?: () => RenameArtifact | undefined): void {
 		this.resetTitleInteraction();
-		this.getTitleActions = getActions;
+		this.getTitleActions = () => {
+			const target = getTarget();
+			return target ? this.titleActions.getActions(target, getRename?.() ? () => this.beginRename() : undefined) : [];
+		};
 		this.getRename = getRename;
 		this.refreshTitleActions();
 	}

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { dynamicSnapshot, sliderRange } from '../../common/dynamicSheet.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
-import { createWorksheet, isWorkbook, parseSheetRange } from '../../common/worksheet.js';
+import { createWorksheet, isWorkbook, worksheetEdits } from '../../common/worksheet.js';
+import { parseSheetRange } from '../../common/sheetRanges.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { worksheetEdits } from '../../browser/tools/worksheetEdits.js';
 
 test('Dynamic sheets relocate local formulas and freeze references outside the selection', () => {
 	const sheet = createWorksheet([['20', 'Units', 'Price', 'Sales', 'Other'], ['', '4', '10', '=C2*B2', '=A1+D2']]);
@@ -23,7 +23,7 @@ test('Dynamic sheets relocate local formulas and freeze references outside the s
 	model.restore(JSON.parse(JSON.stringify(model.content)));
 	model.resetDynamic();
 	assert.equal(model.rows[2][1], '4');
-	model.deleteColumn(2);
+	model.deleteLine('column', 2);
 	assert.ok(!model.sheet.dynamic?.inputs.C3);
 	assert.ok(isWorkbook(model.content));
 });
@@ -35,10 +35,10 @@ test('Dynamic sheets keep local named inputs and freeze outside names, including
 	assert.deepEqual(copy.rows[0], ['2', '3', '=SUM(价格)', '13']);
 	assert.deepEqual(copy.dynamic?.inputs, { A1: '2', B1: '3' });
 	const book = new WorkbookModel('book', 'sheet', { sheets: [copy], activeSheet: 0 }, undefined, () => { });
-	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }], true));
+	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }]));
 	assert.deepEqual(copy.namedRanges, [{ name: '价格', range: parseSheetRange('A1') }]);
 	assert.deepEqual(copy.dynamic?.inputs, { A1: '3' });
-	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }], true));
+	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }]));
 	assert.equal(copy.namedRanges, undefined);
 	assert.deepEqual(copy.dynamic?.inputs, {});
 });
@@ -51,7 +51,7 @@ test('Agent edits to an empty dynamic sheet discover direct, nested and range in
 		type: 'cells', row: 1, column: 1, rows: [
 			['Net', '=B2*B3', '', ''], ['Total', '=SUM(C2:D2)', '10', '5'], ['Rate', '0.5', '', ''],
 		]
-	}], true));
+	}]));
 	assert.deepEqual(book.sheet.dynamic, { result: 'B1', inputs: { C2: '10', D2: '5', B3: '0.5' } });
 	book.setCell(1, 2, '12');
 	book.setDynamicResult({ row: 1, column: 1 });
@@ -62,7 +62,7 @@ test('Agent edits to an empty dynamic sheet discover direct, nested and range in
 	book.toggleProtection(book.sheet);
 	book.resetDynamic();
 	assert.equal(book.rows[1][2], '10');
-	book.replaceSheet(worksheetEdits(book.sheet, [{ type: 'deleteRows', row: 1, count: 1 }], true));
+	book.replaceSheet(worksheetEdits(book.sheet, [{ type: 'deleteRows', row: 1, count: 1 }]));
 	assert.deepEqual(book.sheet.dynamic, { result: 'B1', inputs: { C1: '10', D1: '5' } });
 	const saved = JSON.parse(JSON.stringify(book.content));
 	saved.sheets[1].dynamic.inputs.Z999 = '1';

@@ -1,14 +1,17 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { Separator } from '../../../../base/common/actions.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
+import { textToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../nls.js';
 import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { getDocsMenuActionViewItem, type DocsSelectionAction } from './docsToolbar.js';
+import { getDocsMenuActionViewItem, type DocsToolbar, type DocsSelectionAction } from './docsToolbar.js';
 
 /** Places shared toolbar controls beside the editor-owned selection without taking its focus. */
 export class DocsSelectionToolbar extends Disposable {
@@ -24,7 +27,7 @@ export class DocsSelectionToolbar extends Disposable {
 	constructor(
 		private readonly container: HTMLElement,
 		private readonly getEditor: () => ArkdownEditor | undefined,
-		private readonly getActions: () => readonly IAction[],
+		private readonly docsToolbar: DocsToolbar | undefined,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
@@ -52,7 +55,7 @@ export class DocsSelectionToolbar extends Disposable {
 		this.toolbar = this._register(instantiation.createInstance(FloatingToolbar, container, {
 			menuId: Menus.DocsSelectionToolbar,
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'selectionFormatting' }, 'Selection formatting'),
-			horizontalInset: 8, contextMenuProvider: menus,
+			...textToolbarOptions(menus, { docsToolbar }, menu => docsToolbar?.selectionControl(menu)),
 		}));
 		this.domNode = this.toolbar.element;
 		this.domNode.classList.add('ash-docs-selection-toolbar');
@@ -66,7 +69,8 @@ export class DocsSelectionToolbar extends Disposable {
 			this.selecting = event.button === 0 && !!this.getEditor()?.domNode.contains(event.target as Node);
 			this.hide();
 		}, true));
-		this._register(addDisposableListener(document, 'pointerup', () => {
+		this._register(addDisposableListener(document, 'pointerup', event => {
+			if (event.button !== 0) return;
 			this.selecting = false;
 			this.dismissed = false;
 			this.update();
@@ -107,19 +111,23 @@ export class DocsSelectionToolbar extends Disposable {
 			this.hide();
 			return;
 		}
-		const actions = this.getActions();
-		const image = editor?.selectedImage?.domNode;
-		const state = JSON.stringify(actions.map(action => [
-			action.id, action.enabled, action.checked,
-			action instanceof SubmenuAction ? action.actions.map(item => [item.id, item.enabled, item.checked]) : undefined,
-		]));
+		const image = editor?.selectedImage;
+		const state = image ? String(editor?.isPageWide) : this.docsToolbar?.paletteState;
 		const wasHidden = this.domNode.hidden;
 		this.domNode.hidden = false;
-		if (editor !== this.renderedEditor || image !== this.renderedImage || state !== this.renderedState) {
-			this.toolbar.setActions(actions);
+		if (editor !== this.renderedEditor || image?.domNode !== this.renderedImage || state !== this.renderedState) {
+			if (image && editor) {
+				const actions = image.getActions(editor.isPageWide);
+				this.toolbar.setActions([...actions.alignment, new Separator(), ...(actions.primary ? [actions.primary] : []), new ToolBarMenu('sessions.docs.imageMore',
+					localize({ bundle: 'ash.docs', key: 'more' }, 'More'), actions.more, Lxicon.ellipsisLarge)]);
+			} else if (this.renderedImage) {
+				this.toolbar.setActions([]);
+			} else {
+				this.toolbar.actions.refresh();
+			}
 			this.renderedState = state;
 			this.renderedEditor = editor;
-			this.renderedImage = image;
+			this.renderedImage = image?.domNode;
 		} else if (wasHidden) {
 			this.toolbar.actions.relayout();
 		}
@@ -130,16 +138,6 @@ export class DocsSelectionToolbar extends Disposable {
 		const top = above >= 8 ? above : Math.min(bounds.bottom - parent.top + 8, parent.height - size.height - 8);
 		this.domNode.style.left = `${left}px`;
 		this.domNode.style.top = `${Math.max(8, top)}px`;
-	}
-
-	/** Explicit entry for right-click and the keyboard context-menu shortcut. */
-	show(focus = false): boolean {
-		this.dismissed = false;
-		this.selecting = false;
-		this.update();
-		if (this.domNode.hidden) return false;
-		if (focus) this.toolbar.actions.focus();
-		return true;
 	}
 
 	private hide(): void {
@@ -154,5 +152,6 @@ export class DocsSelectionToolbar extends Disposable {
 		this.toolbar.setActions([]);
 		this.renderedState = undefined;
 		this.renderedEditor = undefined;
+		this.renderedImage = undefined;
 	}
 }

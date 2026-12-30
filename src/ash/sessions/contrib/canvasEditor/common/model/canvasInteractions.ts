@@ -1,10 +1,14 @@
+import { canvasLinkHref, frameIdFromHref, isRelativePage, type RelativePage } from './canvasPageLinks.js';
+import { isCanvasColor } from './canvasPaint.js';
+import { findLast } from '../../../../../base/common/arraysFind.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
-import { readInteractionExpression, interactionExpressionType, type InteractionExpression } from './canvasInteractionExpression.js';
-import { getCanvasResourceCatalog, type CanvasResources } from './canvasResources.js';
+import { getCanvasResourceCatalog, type CanvasResources, type CanvasVariable, type CanvasVariableType } from './canvasResources.js';
 import { localize } from '../../../../../nls.js';
-import { flattenCanvasShapes, type CanvasShape, type CanvasShapeGeometry } from './canvasDocument.js';
+import type { CanvasShape, CanvasShapeGeometry } from './canvasDocument.js';
+import { flattenCanvasShapes, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
 
+export const maxCanvasInteractions = 100;
 export type InteractionTrigger = 'click' | 'hover' | 'press' | 'drag' | 'enter' | 'leave' | 'down' | 'up' | 'key' | 'delay';
 export type InteractionAction = 'navigate' | 'back' | 'overlay' | 'swap' | 'close' | 'url' | 'changeTo' | 'setVariable' | 'setMode' | 'conditional' | 'scrollTo';
 export interface InteractionTransition {
@@ -18,6 +22,7 @@ export interface InteractionSpring { readonly mass: number; readonly stiffness: 
 export interface InteractionStep {
 	readonly action: InteractionAction;
 	readonly destination?: string;
+	readonly relative?: RelativePage;
 	readonly url?: string;
 	readonly resetScroll?: boolean;
 	readonly transition: InteractionTransition;
@@ -50,20 +55,35 @@ export function interactionFrames(shapes: readonly CanvasShape[]): readonly Inte
 	return shapes.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && !shape.component);
 }
 export function interactionOwner(shapes: readonly CanvasShape[], id: string): InteractionFrame | undefined {
-	return interactionFrames(shapes).find(frame => flattenCanvasShapes([frame]).some(shape => shape.id === id));
+	const [root] = getCanvasShapePath(shapes, id);
+	return root?.kind === 'frame' && !root.component ? root : undefined;
 }
+
 /** A hotspot switches its nearest containing instance, including nested interactive components. */
 export function interactionComponent(shapes: readonly CanvasShape[], id: string): InteractionFrame | undefined {
-	const path = (shape: CanvasShape): readonly CanvasShape[] | undefined => {
-		if (shape.id === id) { return [shape]; }
-		if (shape.kind === 'frame' || shape.kind === 'group') { for (const child of shape.children) { const found = path(child); if (found) { return [shape, ...found]; } } }
-		return;
-	};
-	const chain = shapes.map(path).find(Boolean);
-	return chain && [...chain].reverse().find((shape): shape is InteractionFrame => shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main'));
+	return findLast(getCanvasShapePath(shapes, id), (shape): shape is InteractionFrame => shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main'));
 }
+
+export function interactionVariants(shapes: readonly CanvasShape[], id: string): readonly InteractionFrame[] {
+	const component = interactionComponent(shapes, id);
+	const mainId = component?.instance?.componentId ?? component?.id;
+	const set = flattenCanvasShapes(shapes).find(shape => shape.kind === 'frame' && shape.component?.kind === 'set' && shape.children.some(child => child.id === mainId));
+	return set?.kind === 'frame' ? set.children.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && shape.component?.kind === 'main' && shape.id !== mainId) : [];
+}
+
 /** Scroll actions stay within one screen, or within their reusable component definition. */
 export function interactionScrollScope(shapes: readonly CanvasShape[], id: string): InteractionFrame | undefined { return interactionOwner(shapes, id) ?? interactionComponent(shapes, id); }
+
+/** Leave conditional, multi-action and animated prototype interactions to the interaction editor. */
+export function canvasObjectLink(shape: CanvasShape): { href?: string; } | undefined {
+	const clicks = shape.interactions?.filter(item => item.trigger === 'click');
+	if (!clicks?.length) return (shape.interactions?.length ?? 0) < maxCanvasInteractions ? {} : undefined;
+	const [step] = clicks[0].actions;
+	if (clicks.length !== 1 || clicks[0].actions.length !== 1 || step.branches || step.transition.type !== 'instant' ||
+		step.resetScroll !== undefined || step.overlay || step.variableId || step.collectionId || step.modeId || step.value) return undefined;
+	const href = canvasLinkHref(step);
+	return href ? { href } : undefined;
+}
 
 export function isInteractionUrl(value: string): boolean {
 	if (/[\r\n\u0000]/u.test(value)) { return false; }
@@ -82,9 +102,13 @@ export function parseInteractionProperties(value: Record<string, unknown>): Pick
 	const parseActions = (value: unknown, depth: number): readonly InteractionStep[] => {
 		if (!Array.isArray(value) || depth > 16 || value.length > 1000) { return invalid(); }
 		return value.map(raw => {
-			if (++actionCount > 1000 || !isRecord(raw) || !only(raw, ['action', 'destination', 'url', 'transition', 'overlay', 'variableId', 'value', 'collectionId', 'modeId', 'branches', 'resetScroll']) || !['navigate', 'back', 'overlay', 'swap', 'close', 'url', 'changeTo', 'setVariable', 'setMode', 'conditional', 'scrollTo'].includes(String(raw.action))) { return invalid(); }
+			if (++actionCount > 1000 || !isRecord(raw) || !only(raw, ['action', 'destination', 'relative', 'url', 'transition', 'overlay', 'variableId', 'value', 'collectionId', 'modeId', 'branches', 'resetScroll']) || !['navigate', 'back', 'overlay', 'swap', 'close', 'url', 'changeTo', 'setVariable', 'setMode', 'conditional', 'scrollTo'].includes(String(raw.action))) { return invalid(); }
 			const { transition, overlay } = raw;
-			if (raw.destination !== undefined && (typeof raw.destination !== 'string' || !isUUID(raw.destination)) || ['navigate', 'overlay', 'swap', 'changeTo', 'scrollTo'].includes(String(raw.action)) && (typeof raw.destination !== 'string' || !isUUID(raw.destination))) { invalid(); }
+			if (raw.relative !== undefined) {
+				if (raw.action !== 'navigate' || !isRelativePage(raw.relative) || raw.destination !== undefined || raw.url !== undefined) invalid();
+			} else if (raw.destination !== undefined || ['navigate', 'overlay', 'swap', 'changeTo', 'scrollTo'].includes(String(raw.action))) {
+				if (typeof raw.destination !== 'string' || !isUUID(raw.destination)) invalid();
+			}
 			if (raw.url !== undefined && (typeof raw.url !== 'string' || raw.url.length > 2048 || raw.url !== '' && !isInteractionUrl(raw.url)) || raw.action === 'url' && raw.url === undefined) { invalid(); }
 			if (!isRecord(transition) || !only(transition, ['type', 'duration', 'easing', 'direction', 'spring']) || !['instant', 'dissolve', 'smart', 'moveIn', 'moveOut', 'push', 'slideIn', 'slideOut', 'scroll'].includes(String(transition.type)) || !finite(transition.duration, 1, transition.easing === 'spring' ? 60000 : 10000) || !['linear', 'easeIn', 'easeOut', 'easeInOut', 'spring'].includes(String(transition.easing)) || !['left', 'right', 'top', 'bottom'].includes(String(transition.direction))) { return invalid(); }
 			if (raw.resetScroll !== undefined && (typeof raw.resetScroll !== 'boolean' || !['navigate', 'overlay', 'swap'].includes(String(raw.action))) || (raw.action === 'scrollTo' ? !['instant', 'scroll'].includes(String(transition.type)) : transition.type === 'scroll')) { invalid(); }
@@ -107,7 +131,7 @@ export function parseInteractionProperties(value: Record<string, unknown>): Pick
 	};
 	let interactions: CanvasInteraction[] | undefined;
 	if (value.interactions !== undefined) {
-		if (!Array.isArray(value.interactions) || value.interactions.length > 100) { return invalid(); }
+		if (!Array.isArray(value.interactions) || value.interactions.length > maxCanvasInteractions) { return invalid(); }
 		const ids = new Set<string>();
 		interactions = value.interactions.map(raw => {
 			if (!isRecord(raw) || !only(raw, ['id', 'trigger', 'actions', 'action', 'destination', 'delay', 'key', 'url', 'transition', 'overlay'])) { return invalid(); }
@@ -134,7 +158,7 @@ export function validateInteractionExpressions(shapes: readonly CanvasShape[], r
 				const invalid = (): never => { throw new TypeError(localize('sessions.design.interactions.invalidExpression', 'Enter a valid expression with compatible values and operators.')); };
 				if (action.action === 'setVariable') {
 					const type = interactionExpressionType(action.value!, catalog.variables), variable = catalog.variables.find(item => item.id === action.variableId);
-					if (type && variable && type !== variable.type && !(variable.type === 'color' && type === 'string' && action.value!.kind === 'literal' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(String(action.value!.value)))) { invalid(); }
+					if (type && variable && type !== variable.type && !(variable.type === 'color' && type === 'string' && action.value!.kind === 'literal' && isCanvasColor(action.value!.value))) { invalid(); }
 				}
 				for (const branch of action.branches ?? []) { if (branch.condition) { const type = interactionExpressionType(branch.condition, catalog.variables); if (type && type !== 'boolean') { invalid(); } } }
 			}
@@ -144,12 +168,13 @@ export function validateInteractionExpressions(shapes: readonly CanvasShape[], r
 
 /** Deleting a target removes its wires in the same undo entry. Missing library targets stay inert. */
 export function reconcileInteractionLinks(shapes: readonly CanvasShape[], previous: readonly CanvasShape[]): readonly CanvasShape[] {
+	const currentShapes = flattenCanvasShapes(shapes), previousShapes = flattenCanvasShapes(previous);
 	const roots = new Set(interactionFrames(shapes).map(shape => shape.id));
-	const targets = new Set([...roots, ...flattenCanvasShapes(shapes).filter(shape => shape.kind === 'frame' && shape.component?.kind === 'main').map(shape => shape.id)]);
-	const removed = new Set(flattenCanvasShapes(previous).filter(shape => shape.kind === 'frame' && (!shape.component || shape.component.kind === 'main') && !targets.has(shape.id)).map(shape => shape.id));
-	const currentIds = new Set(flattenCanvasShapes(shapes).map(shape => shape.id));
-	const removedLayers = new Set(flattenCanvasShapes(previous).filter(shape => !currentIds.has(shape.id)).map(shape => shape.id));
-	const update = (shape: CanvasShape): CanvasShape => {
+	const targets = new Set([...roots, ...currentShapes.filter(shape => shape.kind === 'frame' && shape.component?.kind === 'main').map(shape => shape.id)]);
+	const removed = new Set(previousShapes.filter(shape => shape.kind === 'frame' && (!shape.component || shape.component.kind === 'main') && !targets.has(shape.id)).map(shape => shape.id));
+	const currentIds = new Set(currentShapes.map(shape => shape.id));
+	const removedLayers = new Set(previousShapes.filter(shape => !currentIds.has(shape.id)).map(shape => shape.id));
+	return mapCanvasShapes(shapes, shape => {
 		let result = shape;
 		if (shape.interactions) {
 			const scope = interactionScrollScope(shapes, shape.id), allowed = new Set(scope ? flattenCanvasShapes([scope]).flatMap(shape => [shape.id, shape.sourceId]) : []);
@@ -164,8 +189,55 @@ export function reconcileInteractionLinks(shapes: readonly CanvasShape[], previo
 				})).filter(interaction => interaction.actions.length)
 			};
 		}
+		if (shape.kind === 'text' && shape.textRuns && removed.size) {
+			const textRuns = shape.textRuns.map(run => {
+				const id = run.style.textLink && frameIdFromHref(run.style.textLink);
+				if (!id || !removed.has(id)) return run;
+				const { textLink: _link, ...style } = run.style;
+				return { ...run, style };
+			});
+			if (result.kind === 'text') result = { ...result, textRuns };
+		}
 		if (shape.flowStart && !roots.has(shape.id)) { const { flowStart: _flowStart, ...rest } = result; result = rest; }
-		return result.kind === 'frame' || result.kind === 'group' ? { ...result, children: result.children.map(update) } : result;
+		return result;
+	});
+}
+
+export type InteractionValue = string | number | boolean;
+export type InteractionOperator = '+' | '-' | '*' | '/' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or';
+export type InteractionExpression =
+	| { readonly kind: 'literal'; readonly value: InteractionValue; }
+	| { readonly kind: 'variable'; readonly id: string; }
+	| { readonly kind: 'unary'; readonly operator: '-' | 'not'; readonly operand: InteractionExpression; }
+	| { readonly kind: 'binary'; readonly operator: InteractionOperator; readonly left: InteractionExpression; readonly right: InteractionExpression; };
+export const interactionOperatorPrecedence: Readonly<Record<InteractionOperator, number>> = { or: 1, and: 2, '==': 3, '!=': 3, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6 };
+export function invalidInteractionExpression(): never { throw new TypeError(localize('sessions.design.interactions.invalidExpression', 'Enter a valid expression with compatible values and operators.')); }
+
+/** Persist identities, not variable names. Neither imported expressions nor typed input execute JavaScript. */
+export function readInteractionExpression(value: unknown): InteractionExpression {
+	let count = 0;
+	const visit = (raw: unknown, depth: number): InteractionExpression => {
+		if (!isRecord(raw) || ++count > 256 || depth > 32) { return invalidInteractionExpression(); }
+		const only = (keys: readonly string[]): boolean => Object.keys(raw).every(key => keys.includes(key));
+		if (raw.kind === 'literal' && only(['kind', 'value']) && (typeof raw.value === 'boolean' || typeof raw.value === 'number' && Number.isFinite(raw.value) || typeof raw.value === 'string' && raw.value.length <= 4096)) { return { kind: 'literal', value: raw.value as InteractionValue }; }
+		if (raw.kind === 'variable' && only(['kind', 'id']) && typeof raw.id === 'string' && isUUID(raw.id)) { return { kind: 'variable', id: raw.id }; }
+		if (raw.kind === 'unary' && only(['kind', 'operator', 'operand']) && (raw.operator === '-' || raw.operator === 'not')) { return { kind: 'unary', operator: raw.operator, operand: visit(raw.operand, depth + 1) }; }
+		if (raw.kind === 'binary' && only(['kind', 'operator', 'left', 'right']) && typeof raw.operator === 'string' && Object.hasOwn(interactionOperatorPrecedence, raw.operator)) { return { kind: 'binary', operator: raw.operator as InteractionOperator, left: visit(raw.left, depth + 1), right: visit(raw.right, depth + 1) }; }
+		return invalidInteractionExpression();
 	};
-	return shapes.map(update);
+	return visit(value, 0);
+}
+
+/** Missing library variables are unresolved; known type errors are rejected at the input boundary. */
+export function interactionExpressionType(expression: InteractionExpression, variables: readonly CanvasVariable[]): CanvasVariableType | undefined {
+	if (expression.kind === 'literal') { return typeof expression.value as 'string' | 'number' | 'boolean'; }
+	if (expression.kind === 'variable') { return variables.find(variable => variable.id === expression.id)?.type; }
+	if (expression.kind === 'unary') { const type = interactionExpressionType(expression.operand, variables); const expected = expression.operator === 'not' ? 'boolean' : 'number'; if (type && type !== expected) { invalidInteractionExpression(); } return expected; }
+	const a = interactionExpressionType(expression.left, variables), b = interactionExpressionType(expression.right, variables);
+	const requireTypes = (allowed: readonly CanvasVariableType[]): void => { if (a && !allowed.includes(a) || b && !allowed.includes(b)) { invalidInteractionExpression(); } };
+	if (expression.operator === 'and' || expression.operator === 'or') { requireTypes(['boolean']); return 'boolean'; }
+	if (expression.operator === '==' || expression.operator === '!=') { if (a && b && a !== b) { invalidInteractionExpression(); } return 'boolean'; }
+	if (['<', '<=', '>', '>='].includes(expression.operator)) { requireTypes(['number']); return 'boolean'; }
+	if (expression.operator === '+') { requireTypes(['number', 'string']); return a === 'string' || b === 'string' ? 'string' : a && b ? 'number' : undefined; }
+	requireTypes(['number']); return 'number';
 }

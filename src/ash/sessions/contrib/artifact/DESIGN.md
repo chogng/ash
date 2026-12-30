@@ -12,38 +12,35 @@ Design 结合精确编辑、Agent 创作协作和可重复执行的媒体工作�
 
 ### 画布入口的官方定位
 
-以下定位依据 2026-10-06 核对的 Figma 官方产品页和帮助文档，属于公开资料核对，未登录验证全部产品。Whiteboard 对应 FigJam，Brand 对应 Figma Buzz；这两个名称是 Ash 的入口名称。Figma 将 Design、FigJam、Slides、Buzz、Sites 和 Make 作为面向不同任务的创作产品；[Prototype](https://www.figma.com/prototyping/) 属于 Design 的原型能力。Drafts 是文件存放位置。
+These comparisons use public product pages and help articles reviewed on 2026-10-06. The review did not cover signed-in workflows. Whiteboard corresponds to FigJam. [Prototyping](https://www.figma.com/prototyping/) belongs to Design. Drafts is a storage location.
 
 | Ash 入口   | Figma 官方定位与依据                                                                            | 主要成果                             | Ash 的目标职责                                         |
 | ---------- | ----------------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------ |
 | Design     | [Figma Design](https://www.figma.com/design/)：团队协作设计数字产品，设计与原型制作在同一处完成 | 界面、组件、布局、设计系统和交互原型 | 精确对象编辑、组件与样式复用、布局、交互验证及设计协作 |
 | Whiteboard | [FigJam](https://www.figma.com/figjam/)：共同梳理想法、达成决定并推进工作                       | 便签、流程图、系统图、研究和计划     | 空间组织、对象连线、讨论与整理；服务构思和决策         |
 | Slides     | [Figma Slides](https://www.figma.com/slides/)：设计师及团队共同制作和演示交互式演示文稿         | 有顺序的演示文稿、讲稿及演示中的交互 | 页面顺序、模板、讲稿、转场和演示；支持作品与原型展示   |
-| Brand      | [Figma Buzz](https://www.figma.com/buzz/)：让品牌设计师和营销团队批量生产符合品牌规范的素材     | 社媒图片、广告、活动物料和宣传单页   | 品牌模板发布、可编辑范围、内容替换、多尺寸与批量生产   |
 
-Brand focuses on producing assets within template constraints. Design owns website output derived from its frames. A prototype expresses interactions between objects. Make uses code to implement behavior in a runnable application.
+Design owns frame presets, size variants and website output derived from its frames. A prototype expresses interactions between objects. Make uses code to implement behavior in a runnable application.
 
 ### Agent 在各项工作中的作用
 
 下表区分 Figma 已公开的能力与 Ash 的目标约定。测试状态只代表核对日期的公开说明；后续实现前应重新核对，不能将尚未开放的能力写成已经普遍可用。
 
-| 入口       | 官方 AI / Agent 角色与依据                                                                                                                                                                                 | Ash 的目标约定                                                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Design     | [Design Agent](https://help.figma.com/hc/en-us/articles/37998629035799-Work-with-the-Figma-agent-in-design-files) 在画布内生成、修改设计、应用设计系统和提供反馈；支持选区对话与持续聊天侧栏，处于公开测试 | 提供完整设计对话，用户按需打开；请求携带文档、选区、素材及版本，精确属性编辑仍直接提交     |
-| Whiteboard | FigJam 有生成图表、整理便签等 AI 工具；[FigJam Agent](https://help.figma.com/hc/en-us/articles/4406787442711-What-Figma-features-are-in-beta) 处于封闭测试，帮助团队梳理系统、形成行动项和转为演示         | 对话围绕白板思考与整理，按需打开；输入明确当前区域或选中内容                               |
-| Slides     | [Slides Agent](https://help.figma.com/hc/en-us/articles/4406787442711-What-Figma-features-are-in-beta) 处于封闭测试，帮助团队组织并表达讨论成果                                                            | 支持讨论大纲和修改页面内容；范围区分当前页、选中页与整套演示，演示时以作品为主             |
-| Brand      | [Buzz](https://www.figma.com/buzz/) 强调模板、批量生产，以及图片生成、图片处理和文案修改等 AI 工具，未将持续 Agent 对话定义为主要工作方式                                                                  | 优先提供当前素材和批量任务中的 AI 操作；完整对话有具体创作需求时再展开，不据此要求常驻聊天 |
+| 入口       | 官方 AI / Agent 角色与依据                                                                                                                                                                                 | Ash 的目标约定                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Design     | [Design Agent](https://help.figma.com/hc/en-us/articles/37998629035799-Work-with-the-Figma-agent-in-design-files) 在画布内生成、修改设计、应用设计系统和提供反馈；支持选区对话与持续聊天侧栏，处于公开测试 | 提供完整设计对话，用户按需打开；请求携带文档、选区、素材及版本，精确属性编辑仍直接提交 |
+| Whiteboard | FigJam 有生成图表、整理便签等 AI 工具；[FigJam Agent](https://help.figma.com/hc/en-us/articles/4406787442711-What-Figma-features-are-in-beta) 处于封闭测试，帮助团队梳理系统、形成行动项和转为演示         | 对话围绕白板思考与整理，按需打开；输入明确当前区域或选中内容                           |
+| Slides     | [Slides Agent](https://help.figma.com/hc/en-us/articles/4406787442711-What-Figma-features-are-in-beta) 处于封闭测试，帮助团队组织并表达讨论成果                                                            | 支持讨论大纲和修改页面内容；范围区分当前页、选中页与整套演示，演示时以作品为主         |
 
 ### 画布工作区的 Part 分工
 
 以下是 Ash 的目标布局约定。窗口复用现有 `SidebarPart`、`EditorPart`、`AuxiliaryBarPart` 和 `SessionsPart`，各工作区贡献自己的内容和显示要求。共享宿主与生命周期契约以 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition) 为准。
 
-| 入口       | `SidebarPart` 可显式打开的工具视图 | `EditorPart`               | `AuxiliaryBarPart`             | `SessionsPart`             |
-| ---------- | ---------------------------------- | -------------------------- | ------------------------------ | -------------------------- |
-| Design     | 图层、组件与资源                   | 设计画布、交互连线与播放   | 设计属性、交互条件和转场       | 讨论和修改设计             |
-| Whiteboard | 页面、区域与模板                   | 白板与对象工具             | 按需显示对象设置               | 讨论与整理白板             |
-| Slides     | 幻灯片列表与模板                   | 当前页、讲稿与演示         | 属性与转场                     | 处理大纲、当前页或整套内容 |
-| Brand      | 品牌模板与素材                     | 单张、整批素材与批量内容表 | 模板允许修改的内容、尺寸与导出 | 讨论品牌素材与批量变体     |
+| 入口       | `SidebarPart` 可显式打开的工具视图 | `EditorPart`             | `AuxiliaryBarPart`       | `SessionsPart`             |
+| ---------- | ---------------------------------- | ------------------------ | ------------------------ | -------------------------- |
+| Design     | 图层、组件与资源                   | 设计画布、交互连线与播放 | 设计属性、交互条件和转场 | 讨论和修改设计             |
+| Whiteboard | 页面、区域与模板                   | 白板与对象工具           | 按需显示对象设置         | 讨论与整理白板             |
+| Slides     | 幻灯片列表与模板                   | 当前页、讲稿与演示       | 属性与转场               | 处理大纲、当前页或整套内容 |
 
 完整 Agent 对话只由 `SessionsPart` 承载。页面保留 Chat 侧栏，表中的 Layers 等工具视图由用户显式打开，遵循 [Sessions 布局契约](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。图片生成提示词、文案调整等单项 AI 控件可以随对应编辑内容出现；需要持续对话时打开同一个 `SessionsPart`，不在侧栏或编辑器内再创建一套聊天状态。
 
@@ -62,7 +59,6 @@ Brand focuses on producing assets within template constraints. Design owns websi
 | Design     | 画布为主，图层与资源、设计属性辅助；Agent 按需打开                 | 编辑界面和组件，应用共享样式，保存重开，撤销选区修改，验证交互分支和转场 |
 | Whiteboard | 大白板与对象工具为主，页面或区域导航按需显示；不强制常驻形状属性栏 | 梳理想法、连接对象并整理为图；移动对象后连线保持对象关系                 |
 | Slides     | 页面列表、当前幻灯片、属性与转场；讲稿和演示属于演示文稿本身       | 排序页面、调整内容、编写讲稿并完整演示；退出播放恢复编辑位置             |
-| Brand      | 模板与品牌素材、单张或整批素材、允许修改的内容及批量导出           | 发布有编辑约束的模板，替换批量内容并生成多尺寸素材，保持品牌要求         |
 
 实现涉及 Sessions 同级 contribution 的工作区、Artifacts 页面与视图装配、设计文档和文件契约，以及 Agent / Thread 接入；各项成果的内容规则由所属能力定义，共享空间几何、素材引用和文件设施不能代替这些规则。实现时同步覆盖对应真实任务、内容保存、撤销及视图生命周期；用 Playwright 验证 Browser、Electron UI 和 Electron 的编辑、对话、预览切换与键盘操作。Part 组合验收还需覆盖对话与编辑器并排显示、Artifacts 入口保持选中、导航和属性的独立显示、尺寸与焦点恢复，以及切换后草稿、附件、任务和未保存设计仍保留。当前具备的操作和限制见 [README](README.md#画布工作区)，通过验收后再更新能力说明。
 
@@ -81,7 +77,6 @@ Ash 的新建入口围绕用户要完成的工作组织，创建后允许继续�
 
 - [Figma 文件类型与 Drafts](https://help.figma.com/hc/en-us/articles/360038511153-Create-a-new-file)：说明不同产品的文件类型与任务边界。
 - [Figma Slides 界面](https://help.figma.com/hc/en-us/articles/24170630629911-Explore-Figma-Slides)：默认简化编辑，深入调整时展开设计能力。
-- [Figma Buzz 界面](https://help.figma.com/hc/en-us/articles/31194937548951-Explore-Figma-Buzz)：模板、品牌资源、批量内容与导出。
 - [Figma Make 编辑](https://help.figma.com/hc/en-us/articles/42009840449175-Edit-a-Figma-Make-file)：选区、属性、标注、对话与代码修改。
 - [Figma Motion](https://www.figma.com/blog/introducing-figma-motion/)：同一设计文件中的关键帧、时间线与动画交付。
 - [Figma Weave 视频工作流](https://www.figma.com/solutions/ai-video-animation/)：模型节点、结果比较、后续处理与可复用流程。
@@ -297,7 +292,7 @@ Agent 请求固定版本令牌、目标对象身份、选区或裁切范围、�
 
 ## 当前实现与能力缺口
 
-The [canvas workspace contract](README.md#画布工作区) describes the available operations. Design can attach a snapshot of the document, model version and selection to a shared Agent conversation. Automatic application of Agent edits remains open. Design supports interaction links, branches, in-frame playback, code inspection, HTML preview, static website export and public website publishing. All artifact editors use the same public link workflow from the toolbar and library. The first share publishes the visible content. Later shares reuse the link, and **Update shared copy** uploads edits. The owner can set an expiration or unpublish while keeping the original. The Agent button prepares an unsent HTML draft while keeping the design open. Brand supports size variants. Responsive web publishing and production from brand templates remain future work.
+The [canvas workspace contract](README.md#画布工作区) describes the available operations. Design can attach a snapshot of the document, model version and selection to a shared Agent conversation. Automatic application of Agent edits remains open. Design supports interaction links, branches, in-frame playback, code inspection, HTML preview, static website export and public website publishing. All artifact editors use the same public link workflow from the toolbar and library. The first share publishes the visible content. Later shares reuse the link, and **Update shared copy** uploads edits. The owner can set an expiration or unpublish while keeping the original. The Agent button prepares an unsent HTML draft while keeping the design open. Responsive web publishing remains future work.
 
 | 能力        | 当前状态与源码依据                                                                                                                                     | 目标需要补齐                                                                     |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
@@ -306,7 +301,7 @@ The [canvas workspace contract](README.md#画布工作区) describes the availab
 | 编辑与文件  | [README](README.md) 描述统一历史、素材包保存重开、图片备份、保存冲突与实例生命周期                                                                     | Library 接入、素材版本替换及多成果编辑                                           |
 | Library     | [Artifacts README](README.md#依赖与状态归属) 说明已提供图片目录、导入、搜索、收藏、集合与采用入口                                                      | Design 内的素材选择器、版本替换与删除回收；不复制 Design 编辑模型                |
 | Motion      | [Scene editing and playback](../motion/README.md), source video sound, keyframes and local film export                                                 | Independent audio tracks, mixing and narration editing                           |
-| Code        | [designCodeGenerator.ts](../design/browser/code/designCodeGenerator.ts) 从设计对象生成 HTML/CSS/SVG                                                    | 组件映射、应用行为与运行预览；当前导出不支持代码反向修改设计                     |
+| Code        | [designCodeGenerator.ts](../design/browser/designCodeGenerator.ts) 从设计对象生成 HTML/CSS/SVG                                                         | 组件映射、应用行为与运行预览；当前导出不支持代码反向修改设计                     |
 | 图片生成    | [图片服务](../../../../../crates/docs/extensions.md#图片服务与署名策略) 支持生成、图片编辑和产物保存                                                   | 设计素材版本、选区和引用生命周期                                                 |
 | workflows   | [Team 工作流](../../../../../docs/workflows.md#team-workflow) 服务于 `/team`                                                                           | 媒体节点定义、类型校验、依赖执行与局部重跑                                       |
 

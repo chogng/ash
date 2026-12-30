@@ -1,18 +1,20 @@
-import { toCsv } from '../../../common/delimitedText.js';
+import { localize } from '../../../../nls.js';
+import { toCsv, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
 import type { DraftSaveReason } from '../../artifact/common/artifactDraftService.js';
 import { findFirst, findLast } from '../../../../base/common/arraysFind.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import type { ConditionalFormat } from './conditionalFormats.js';
 import type { SheetChart } from './sheetCharts.js';
-import type { NumberSettings } from './numberFormats.js';
-import { SheetMerges, subtractRange, validSheetRange, type MergeMode, type SheetRange } from './sheetRanges.js';
-import { asWorkbook, canDeleteLines, canInsertLine, cellProtected, fitsSheet, isProtected, validCellLink, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, parseAddress, cellName, rangeLabel, rowHeight, validNamedRanges, type CellAddress, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
-import { isNumeric, replaceFormulaNames, SheetCalculation, type OrderedColumns } from './sheetFormula.js';
+import { type NumberSettings, isColor } from './sheetFormats.js';
+import { SheetMerges, subtractRange, validSheetRange, type MergeMode, type SheetRange, fitsSheet, parseAddress, cellName, rangeLabel } from './sheetRanges.js';
+import { asWorkbook, deletionProblem, canInsertLine, cellProtected, isProtected, columnWidth, createWorksheet, deleteLines, insertLine, rowHeight, validNamedRanges, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { validCellLink, adjustSheetLinks, remapCopiedSheet, resolveSheetLocation, saveSheetLocation, sheetLocationLabel, type SheetLineChange } from './sheetLinks.js';
+import { type CellAddress, isNumeric, growTable, setTableCells, type InputChanges } from './sheetCells.js';
+import { replaceFormulaNames, SheetCalculation, type OrderedColumns } from './sheetFormula.js';
 import { isResult, updateDynamic } from './dynamicSheet.js';
 import { maxJournalEdits, WorkbookJournal } from './workbookJournal.js';
 import { SheetBlock, SheetTsv } from './sheetFill.js';
-import { growTable, setTableCells, type InputChanges } from './sheetCells.js';
 
 const defaults = Intl.DateTimeFormat().resolvedOptions();
 
@@ -113,7 +115,7 @@ export class WorkbookModel {
 	}
 
 	private get isPlainSheet(): boolean {
-		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected && !this.sheet.dynamic
+		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.id && !this.sheet.tabColor && !this.sheet.protected && !this.sheet.dynamic
 			&& !this.sheet.protectedRanges?.length && !this.sheet.frozen && !Object.keys(this.sheet.links ?? {}).length
 			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length && !this.sheet.namedRanges?.length
 			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
@@ -132,7 +134,7 @@ export class WorkbookModel {
 		this.changed('commit');
 	}
 
-	public replaceSheet(sheet: Worksheet): void {
+	public replaceSheet(sheet: Worksheet, changes: readonly SheetLineChange[] = []): void {
 		if (this.sheet.protected) return;
 		const calculation = this.calculations.get(this.sheet);
 		if (calculation && sheet.rows.length === this.cells.length && sheet.rows[0].length === this.columnCount
@@ -172,11 +174,12 @@ export class WorkbookModel {
 		if (sheet.merges?.length) this.sheet.merges = sheet.merges;
 		else delete this.sheet.merges;
 		if (this.sheet.dynamic) updateDynamic(this.sheet);
+		adjustSheetLinks(this.sheets, this.sheet, changes);
 		this.changed();
 	}
 
 	public merge(range: SheetRange, mode: MergeMode): void {
-		if (isProtected(this.sheet, this.merges.expand(range)) || Math.max(this.cells.length, range.bottom + 1) * Math.max(this.columnCount, range.right + 1) > maxSheetCells) return;
+		if (isProtected(this.sheet, this.merges.expand(range)) || !fitsSheet(this.sheet, range.bottom, range.right)) return;
 		const merges = this.merges.withMerge(range, mode);
 		if (mode !== 'unmerge' && this.cells[range.bottom]?.[range.right] === undefined) {
 			setTableCells(this.cells, range.bottom, range.right, [['']]);
@@ -213,7 +216,7 @@ export class WorkbookModel {
 		const names = [...this.sheet.namedRanges ?? []];
 		const index = current ? names.indexOf(current) : names.length;
 		if (index < 0) return;
-		if (next) names[index] = next;
+		if (next) names[index] = current?.id ? { ...next, id: current.id } : next;
 		else names.splice(index, 1);
 		if (!validNamedRanges(names)) return;
 		if (current && current.name !== next?.name) {
@@ -327,6 +330,7 @@ export class WorkbookModel {
 		if (index < 0) return;
 		this.journal = undefined;
 		const copy = structuredClone(sheet);
+		remapCopiedSheet(copy);
 		copy.name = this.uniqueName(sheet.name);
 		delete copy.hidden;
 		delete copy.comments;
@@ -358,18 +362,34 @@ export class WorkbookModel {
 		this.changed();
 	}
 
+	public linkLabel(href: string): string {
+		if (!href.startsWith('#') && validCellLink(href)) return href;
+		const target = resolveSheetLocation(this.sheets, href);
+		return target ? sheetLocationLabel(target) : localize('sessions.artifacts.links.missing', 'Destination unavailable');
+	}
+
+	public saveLocation(href: string): void {
+		const target = resolveSheetLocation(this.sheets, href);
+		if (target && saveSheetLocation(target)) this.changed();
+	}
+
 	public setLink(at: CellAddress, url?: string): void {
 		if (![at.row, at.column].every(n => Number.isInteger(n) && n >= 0) || cellProtected(this.sheet, at)) return;
 		if (url !== undefined && (!validCellLink(url) || !fitsSheet(this.sheet, at.row, at.column))) return;
 		const key = cellName(at);
 		const links = { ...this.sheet.links };
 		if (links[key] === url) return;
+		const target = url?.startsWith('#') ? resolveSheetLocation(this.sheets, url) : undefined;
+		if (url?.startsWith('#') && !target) return;
+		if (target) saveSheetLocation(target);
 		if (url) links[key] = url;
 		else delete links[key];
 		if (Object.keys(links).length) this.sheet.links = links;
 		else delete this.sheet.links;
-		if (url && !this.cells[at.row]?.[at.column]) this.setCell(at.row, at.column, url);
-		else this.changed();
+		if (url && !this.cells[at.row]?.[at.column]) {
+			const text = target ? sheetLocationLabel(target) : url;
+			this.setCell(at.row, at.column, text.startsWith('=') ? "'" + text : text);
+		} else this.changed();
 	}
 
 	public toggleProtection(sheet: Worksheet): void {
@@ -504,19 +524,19 @@ export class WorkbookModel {
 
 	public insertLine(axis: keyof CellAddress, index: number): void {
 		if (!this.canInsertLine(axis, index)) return;
-		insertLine(this.sheet, axis, index, true);
+		insertLine(this.sheet, axis, index);
+		adjustSheetLinks(this.sheets, this.sheet, [{ axis, index, removed: 0 }]);
 		this.cellsChanged();
 	}
 
-	public deleteRow(row: number): void {
-		if (!canDeleteLines(this.sheet, 'row', row, 1) || this.cells.length === 1) return;
-		deleteLines(this.sheet, 'row', row, 1, true);
-		this.cellsChanged();
+	public canDeleteLine(axis: keyof CellAddress, index: number): boolean {
+		return !deletionProblem(this.sheet, axis, index, 1);
 	}
 
-	public deleteColumn(column: number): void {
-		if (!canDeleteLines(this.sheet, 'column', column, 1) || this.columnCount === 1) return;
-		deleteLines(this.sheet, 'column', column, 1, true);
+	public deleteLine(axis: keyof CellAddress, index: number): void {
+		if (!this.canDeleteLine(axis, index)) return;
+		deleteLines(this.sheet, axis, index, 1);
+		adjustSheetLinks(this.sheets, this.sheet, [{ axis, index, removed: 1 }]);
 		this.cellsChanged();
 	}
 

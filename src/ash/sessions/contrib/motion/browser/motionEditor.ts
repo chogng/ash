@@ -8,17 +8,18 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import { defaultButtonStyles, defaultProgressBarStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/editorFooterControl.js';
 import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
-import { ArtifactContextMenu } from '../../artifact/browser/widget/artifactContextMenu.js';
-import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
+import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasMediaPreview, type CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { getCanvasRenderBounds } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { CanvasEditorMode } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
-import { flattenCanvasShapes, minSceneDuration, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
+import { type CanvasShape, minSceneDuration, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { isMotionFrame, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
 import { MotionCommands, sceneLabel } from '../common/motionCommands.js';
 import { DesignMotionWidget } from './designMotionWidget.js';
@@ -57,9 +58,9 @@ export class MotionEditor extends DesignMotionWidget {
 	private previewTime: number | undefined;
 	private viewGeneration = 0;
 
-	constructor(private readonly context: CanvasEditorContributionContext, private readonly services: IInstantiationService) {
+	constructor(context: ICanvasEditor, @IInstantiationService private readonly services: IInstantiationService) {
 		const { ownerDocument: owner, workingCopy, commands } = context;
-		super(owner, workingCopy.model, commands);
+		super(context);
 		this.edits = new MotionCommands(workingCopy.model, commands);
 		this.contextMenu = this._register(services.createInstance(ArtifactContextMenu, { getActionsContext: () => this }));
 		this.overlay = h(owner, 'section', {
@@ -96,7 +97,7 @@ export class MotionEditor extends DesignMotionWidget {
 			tweaks: () => this.togglePanel(),
 			comment: (anchor: HTMLElement) => {
 				this.pause();
-				if (this.current) context.comment(this.current.frame.id, anchor);
+				if (this.current) context.comments.open(this.current.frame.id, anchor);
 			},
 			chat: () => this.chat(),
 			addActions: () => this.addActions(),
@@ -145,7 +146,7 @@ export class MotionEditor extends DesignMotionWidget {
 		this._register(workingCopy.onDidChange(event => { if (!event.autoSave) this.updateControls(); }));
 		this._register(toDisposable(() => {
 			this.cancelAnimation();
-			context.editorDomNode.classList.remove('ash-motion-showing');
+			context.domNode.classList.remove('ash-motion-showing');
 		}));
 		this.readDocument(true);
 	}
@@ -203,7 +204,7 @@ export class MotionEditor extends DesignMotionWidget {
 
 	private syncMode(): void {
 		const showing = this.active && !this.editing;
-		this.context.editorDomNode.classList.toggle('ash-motion-showing', showing);
+		this.context.domNode.classList.toggle('ash-motion-showing', showing);
 		this.overlay.hidden = !showing;
 		this.back.label = this.legacy ? localize('sessions.motion.convert', 'Make a film from this canvas') : localize('sessions.motion.return', 'Back to film');
 		super.setActive(this.active && this.editing);
@@ -287,9 +288,9 @@ export class MotionEditor extends DesignMotionWidget {
 			const thread = shapeCommentThread(shot.frame);
 			if (thread && !thread.resolved) {
 				if (!this.commentPin) {
-					this.commentPin = this._register(this.context.createCommentPin(this.stage, anchor => {
+					this.commentPin = this._register(this.context.comments.view.createPin(this.stage, anchor => {
 						this.pause();
-						if (this.current) this.context.comment(this.current.frame.id, anchor);
+						if (this.current) this.context.comments.open(this.current.frame.id, anchor);
 					}));
 					this.commentPin.element.classList.add('ash-motion-comment-pin');
 				}
@@ -409,12 +410,24 @@ export class MotionEditor extends DesignMotionWidget {
 		this.togglePanel('name');
 	}
 
+	private describeShot(shot: MotionShot): string {
+		const time = this.current === shot ? this.cursor : shot.start;
+		return localize('sessions.motion.draft', 'Scene {0} “{1}” at {2} ({3})', shot.index + 1, shot.frame.name || sceneLabel(shot.index), motionClock(time), sceneLength(shot.frame.scene.duration));
+	}
+
+	describeSelection(selected: readonly CanvasShape[]): string | undefined {
+		if (!selected.length) return this.current && this.describeShot(this.current);
+		const ids = new Set(selected.map(shape => shape.id));
+		return this.film.shots.filter(shot => flattenCanvasShapes([shot.frame]).some(shape => ids.has(shape.id)))
+			.map(shot => this.describeShot(shot)).join('\n');
+	}
+
 	private chat(): void {
 		this.pause();
 		const shot = this.current;
 		if (!shot) return;
 		const generation = this.viewGeneration;
-		const text = localize('sessions.motion.draft', 'Scene {0} “{1}” at {2} ({3})', shot.index + 1, shot.frame.name || sceneLabel(shot.index), motionClock(this.cursor), sceneLength(shot.frame.scene.duration));
+		const text = this.describeShot(shot);
 		const copy = this.context.workingCopy;
 		const current = () => !this.isDisposed && this.active && this.current === shot && this.viewGeneration === generation;
 		void this.services.invokeFunction(appendArtifactToChatDraft, text + '\n', current, {
@@ -446,6 +459,13 @@ export class MotionEditor extends DesignMotionWidget {
 		event.preventDefault();
 	}
 
+	/** Keep the selected artwork layer when entering the keyframe editor from the canvas. */
+	editSelectedKeyframes(): void {
+		this.editing = true;
+		this.context.setMode(CanvasEditorMode.Motion);
+		this.context.focus();
+	}
+
 	private editArtwork(frame: MotionFrame, keyframes: boolean): void {
 		this.pause();
 		this.hover(undefined);
@@ -459,7 +479,7 @@ export class MotionEditor extends DesignMotionWidget {
 		}
 		this.context.revealShape(frame.id);
 		if (keyframes) this.context.selectShape(flattenCanvasShapes(frame.children).find(shape => shape.motion)?.id ?? frame.children[0]?.id ?? frame.id);
-		this.context.focusCanvas();
+		this.context.focus();
 	}
 
 	private returnToFilm(): void {
@@ -526,7 +546,7 @@ export class MotionEditor extends DesignMotionWidget {
 			new Separator(),
 			this.action('canvas', localize('sessions.motion.artwork', 'Edit on canvas'), () => this.editArtwork(frame, false), true, Lxicon.layout),
 			this.action('keyframes', localize('sessions.motion.keyframes', 'Edit keyframes'), () => this.editArtwork(frame, true), true, Lxicon.motionLarge),
-			this.action('comment', localize('sessions.motion.comment', 'Comment on scene'), () => this.context.comment(frame.id, anchor), true, Lxicon.comment),
+			this.action('comment', localize('sessions.motion.comment', 'Comment on scene'), () => this.context.comments.open(frame.id, anchor), true, Lxicon.comment),
 			this.action('chat', localize('sessions.motion.chat', 'Chat'), () => this.chat(), true, Lxicon.chat),
 			new SubmenuAction('sessions.motion.exportScene', localize('sessions.motion.exportScene', 'Export scene'), this.exports(frame), Lxicon.download),
 			new Separator(),

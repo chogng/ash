@@ -1,7 +1,7 @@
 import { svg } from '../../../../base/browser/dom.js';
 import { localize } from '../../../../nls.js';
-import { chartLabels } from './chartLabels.js';
-import type { ChartData, ChartSeries } from '../common/chartData.js';
+import { chartLabels } from './sheetLabels.js';
+import type { ChartData, ChartSeries } from '../common/sheetCharts.js';
 
 const colors = [
 	'var(--ash-sheet-series-blue, var(--ash-charts-blue))',

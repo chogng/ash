@@ -7,6 +7,7 @@ import type { OperatingSystem } from '../../../base/common/platform.js';
 
 export type { ArtifactCanvasEdit, ArtifactDataEdit, ArtifactDataFilter, ArtifactDataQuery, ArtifactDataWidget, ArtifactDocumentEdit, ArtifactHostResult, ArtifactInitialContent, ArtifactSheetEdit } from '../../../../../.build/protocol/typescript/index.js';
 
+export type DesignSystemOperation = Extract<AppHostOperation, { type: 'listDesignSystems' | 'draftDesignSystem'; }>;
 export type ArtifactHostOperation = Extract<AppHostOperation, { type: 'createArtifact' | 'readBoundArtifact' | 'readBoundData' | 'editBoundData' | 'editBoundDocument' | 'editBoundSheet' | 'editBoundCanvas'; }>;
 export type CreateArtifactOperation = Extract<ArtifactHostOperation, { type: 'createArtifact'; }>;
 

@@ -1,3 +1,5 @@
+import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { IAction } from '../../../../../base/common/actions.js';
 import { ColorPicker, type ColorPickerInputOptions } from '../../../../../base/browser/ui/colorPicker/colorPicker.js';
 import { ContextViewFocusRestore, ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
 import type { Color } from '../../../../../base/common/color.js';
@@ -30,4 +32,11 @@ export function createCanvasColorPicker(instantiation: IInstantiationService, do
 			},
 		});
 	});
+}
+
+export class CanvasColorItem extends ActionViewItem {
+	constructor(action: IAction, private readonly picker: ColorPicker) { super(action); }
+	override render(container: HTMLElement): void { container.append(this.picker.domNode); }
+	override setTabbable(tabbable: boolean): void { this.picker.domNode.querySelector('button')!.tabIndex = tabbable ? 0 : -1; }
+	override focus(): void { this.picker.focus(); }
 }

@@ -1,5 +1,8 @@
 import { localize } from '../../../../nls.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
+import { matchesResolvedChord } from '../../../../base/common/keybindings.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { commentKey, registerArtifactCommentActions } from '../../artifact/browser/artifactContextActions.js';
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import { dataShareSource } from './dataShare.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
@@ -11,7 +14,7 @@ import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionView
 import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { type MenuActionViewItemOptions, SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
-import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { addDisposableListener, getWindow, getWindowId, h, stopEvent } from '../../../../base/browser/dom.js';
@@ -21,15 +24,19 @@ import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/s
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun } from '../../../../base/common/observable.js';
+import { autorun, observableValue } from '../../../../base/common/observable.js';
+import type { ArtifactLinkSelection, ArtifactLocation } from '../../artifact/browser/artifactLinkCommands.js';
+import { dashboardHref, dataHref } from '../common/dataDocument.js';
+import { canRedoLink, canUndoLink, cardLinked, dataLinkFocus, registerDataLinkActions, dataLinkTargets } from './dataLinkActions.js';
 import { dirname } from '../../../../base/common/resources.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextKeyService, type IScopedContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
-import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { draftActionRegistrar } from '../../artifact/browser/artifactDraftEditor.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
@@ -37,7 +44,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { parseTableText } from '../../../common/delimitedText.js';
 import type { DataModel } from '../common/dataModel.js';
@@ -48,7 +55,7 @@ import { DataSourcePreview } from './dataSourcePreview.js';
 import { fileDataset, refreshData } from './dataRefresh.js';
 import { refreshContent, type SourceInput } from '../common/dataSources.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { dataVersions } from './dataVersions.js';
+import { dataVersions } from './dataDraft.js';
 
 type View = 'dashboard' | 'source';
 
@@ -78,6 +85,8 @@ const canMoveDown = new RawContextKey<boolean>('sessions.data.canMoveDown', fals
 const canReset = new RawContextKey<boolean>('sessions.data.canReset', false);
 const query = hasQuery.isEqualTo(true);
 const group = grouped.isEqualTo(true);
+const cardTarget = ContextKeyExpr.and(data, preview.isEqualTo(false), hasCard)!;
+const commentCommand = 'data.comment';
 const visualMenus = [
 	['add', labels.add, Lxicon.addLarge, 'navigation_1', 0, undefined],
 	['type', labels.type, Lxicon.chart, 'navigation_2', 0, query],
@@ -95,6 +104,10 @@ const visualMenus = [
 const visualItems = visualMenus.map(([name, title, icon, group, order, condition]) => {
 	const submenu = new MenuId('data.' + name);
 	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu, title, icon, group, order, when: ContextKeyExpr.and(data, condition) });
+	if (name !== 'add') MenusRegistry.appendMenuItem(Menus.DataCardContext, {
+		submenu, title, icon, group: group === 'navigation_2' ? '1_state' : '2_organize', order,
+		when: ContextKeyExpr.and(cardTarget, condition),
+	});
 	return { name, submenu };
 });
 
@@ -132,19 +145,21 @@ export class DataEditorWidget extends Disposable {
 	private refreshing = false;
 	private readonly dashboard: HTMLElement;
 	private readonly preview = this._register(new MutableDisposable<DataSourcePreview>());
+	private readonly previewScope = this._register(new MutableDisposable<IScopedContextKeyService>());
 	private readonly content = this._register(new DisposableStore());
 	private readonly toolbar: FloatingToolbar;
 	private readonly dropdown: IContextMenuProvider;
-	private readonly scope: IContextKeyService;
+	readonly scope: IContextKeyService;
 	private visuals?: ReturnType<typeof visualActions>;
 	private readonly menu: ArtifactContextMenu;
 	private readonly pages = new Map<number, { groups: number; series: number; }>();
 	private selected = -1;
+	readonly linkLabel = observableValue<string | undefined>(this, undefined);
 
 	constructor(
 		private readonly doc: Document, title: string, public readonly source: DataModel,
 		private readonly editorToolbar: ArtifactEditorToolbar,
-		@IInstantiationService instantiation: IInstantiationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@IFileDialogService private readonly fileDialog: IFileDialogService,
@@ -164,7 +179,8 @@ export class DataEditorWidget extends Disposable {
 		ArtifactKindContext.bindTo(scope).set('data');
 		const scoped = this._register(instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 		this.menu = this._register(scoped.createInstance(ArtifactContextMenu, { getActionsContext: () => this }));
-		this.dashboard = h(doc, 'div', { className: 'ash-data-dashboard', attributes: { 'aria-label': labels.dashboard, role: 'region' } });
+		this.dashboard = h(doc, 'div', { className: 'ash-data-dashboard', attributes: { 'aria-label': labels.dashboard, role: 'region', tabindex: '-1' } });
+		dataLinkFocus.bindTo(this._register(scope.createScoped(this.dashboard))).set(true);
 		this.dropdown = artifactDropdownProvider(contextMenus, {
 			getMenuActionViewItem: (item, options) => {
 				if (!(item instanceof SubmenuItemAction)) return undefined;
@@ -185,18 +201,30 @@ export class DataEditorWidget extends Disposable {
 		this.comments = this._register(new ArtifactComments(this.domNode, {
 			title: () => this.domNode.getAttribute('aria-label') ?? '',
 			surface: () => this.preview.value?.domNode ?? this.dashboard,
-			commentAt: event => {
-				const card = event ? (event.target as Element).closest<HTMLElement>('[data-widget-id]') : this.dashboard.querySelector<HTMLElement>('.ash-data-card.selected');
-				const id = this.preview.value ? 'source:' + source.current.id : card ? 'widget:' + card.dataset.widgetId : 'dashboard';
-				this.comments.open(this.commentTarget(id), card ?? this.preview.value?.domNode ?? this.comments.element);
-			},
+			commentAt: event => this.commentAt(event),
 			list: () => Object.keys(source.content.comments ?? {}).map(id => this.commentTarget(id)),
-			reveal: target => this.revealComment(target.id),
+			reveal: target => this.revealTarget(target.id),
 			write: (target, thread) => source.setComment(target.id, thread),
 			togglePins: visible => this.domNode.classList.toggle('hide-comment-pins', !visible),
 			focus: () => this.focus(),
 		}, instantiation));
 		this.comments.bindToolbar(editorToolbar);
+		this._register(addDisposableListener(this.domNode, 'keydown', event => {
+			const surface = this.preview.value?.domNode ?? this.dashboard;
+			if (event.target !== surface || event.defaultPrevented || event.isComposing) return;
+			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+			stopEvent(event);
+			if (!this.preview.value) this.select(-1);
+			this.openCardMenu(surface);
+		}));
+		this._register(addDisposableListener(this.domNode, 'contextmenu', event => {
+			const surface = this.preview.value?.domNode ?? this.dashboard;
+			if (event.defaultPrevented || !surface.contains(event.target as Node) || (event.target as Element).closest('button, input, textarea, [data-widget-id]')) return;
+			stopEvent(event);
+			if (!this.preview.value) this.select(-1);
+			surface.focus({ preventScroll: true });
+			this.openCardMenu(surface, event);
+		}));
 		this._register(addDisposableListener(this.domNode, 'paste', event => {
 			if (this.comments.contains(event.target as Node)) return;
 			const text = event.clipboardData?.getData('text/plain');
@@ -223,15 +251,68 @@ export class DataEditorWidget extends Disposable {
 		return { id, label, thread: this.source.content.comments?.[id] };
 	}
 
-	private revealComment(id: string): HTMLElement | undefined {
+	private get selectedCard(): HTMLElement | undefined {
+		return this.dashboard.querySelector<HTMLElement>('.ash-data-card.selected') ?? undefined;
+	}
+
+	private captureLocation() {
+		const { source, selected, preview } = this;
+		const surface = preview.value;
+		const version = source.version.get();
+		const heading = this.selectedCard?.querySelector('.ash-data-card-heading');
+		return {
+			identity: { id: source.id, type: source.kind },
+			anchor: heading?.getBoundingClientRect() ?? (surface?.domNode ?? this.dashboard).querySelector<HTMLElement>('.ash-data-summary') ?? undefined,
+			isCurrent: () => !this.isDisposed && this.domNode.isConnected && preview.value === surface &&
+				this.selected === selected && source.version.get() === version,
+			focus: () => this.focus(),
+		};
+	}
+
+	location(): ArtifactLocation {
+		const card = this.selectedCard?.dataset.widgetId;
+		return {
+			...this.captureLocation(), current: this.preview.value ? dataHref('source', this.source.current.id)
+				: card ? dataHref('widget', card) : dashboardHref,
+			placeholder: localize('sessions.artifacts.links.goToData', 'Search dashboard items and sources'),
+		};
+	}
+
+	linkSelection(): ArtifactLinkSelection | undefined {
+		const id = this.selectedCard?.dataset.widgetId;
+		if (!id || this.preview.value) return;
+		return {
+			...this.captureLocation(), href: this.source.cardLink(id),
+			setLink: href => this.source.setCardLink(id, href),
+		};
+	}
+
+	revealLocation(href: string): boolean {
+		if (this.isDisposed) return false;
+		const destination = dataLinkTargets(this).find(href);
+		if (!destination) return false;
+		destination.open();
+		return true;
+	}
+
+	navigate(id: string): void {
+		this.revealTarget(id)?.focus({ preventScroll: true });
+	}
+
+	private revealTarget(id: string): HTMLElement | undefined {
 		if (id.startsWith('source:')) {
-			if (this.source.current.id !== id.slice(7)) this.source.selectSource(id.slice(7));
+			if (this.source.current.id !== id.slice(7) && !this.source.selectSource(id.slice(7))) return;
 			this.switchTo('source');
 			return this.preview.value?.domNode;
 		}
 		this.switchTo('dashboard');
 		const index = this.source.dashboard.widgets.findIndex(item => 'widget:' + item.id === id);
-		if (index < 0) { this.dashboard.scrollTop = 0; return undefined; }
+		if (id === 'dashboard') {
+			this.select(-1);
+			this.dashboard.scrollTop = 0;
+			return this.dashboard;
+		}
+		if (index < 0) return;
 		this.select(index);
 		const card = this.dashboard.querySelector<HTMLElement>('.ash-data-card.selected');
 		card?.scrollIntoView({ block: 'nearest' });
@@ -250,6 +331,11 @@ export class DataEditorWidget extends Disposable {
 	private updateEditorToolbar(): void {
 		const { scope, toolbar } = this.editorToolbar;
 		const link = this.source.current.source;
+		this.scope.bufferChangeEvents(() => {
+			this.scope.setContext(preview.key, !!this.preview.value);
+			this.scope.setContext(canUndoLink.key, !this.preview.value && this.source.canUndoLink);
+			this.scope.setContext(canRedoLink.key, !this.preview.value && this.source.canRedoLink);
+		});
 		toolbar.hideDropdown();
 		scope.bufferChangeEvents(() => {
 			scope.setContext(preview.key, !!this.preview.value);
@@ -281,15 +367,8 @@ export class DataEditorWidget extends Disposable {
 			}
 			return store;
 		});
-		function register(desc: IAction2Options, run: (widget: DataEditorWidget) => unknown): void {
-			registerAction2(class extends Action2 {
-				constructor() { super(desc); }
-				override run(_accessor: ServicesAccessor, widget?: DataEditorWidget) {
-					if (widget instanceof DataEditorWidget && !widget.isDisposed) return run(widget);
-					return undefined;
-				}
-			});
-		}
+		const register = draftActionRegistrar(DataEditorWidget);
+		registerDataLinkActions(register, cardTarget, sourceOptions);
 		for (const view of ['dashboard', 'source'] as const) {
 			register({
 				id: 'data.' + view, title: labels[view], toggled: preview.isEqualTo(view === 'source'),
@@ -323,16 +402,32 @@ export class DataEditorWidget extends Disposable {
 			menu: { id: sourceOptions, group: '4_remove', when: multipleSources.isEqualTo(true) }
 		}, widget => widget.removeSource());
 
-		const placement = (condition: ContextKeyExpression | undefined, order: number, group = 'more_2') => ({
-			id: Menus.ArtifactFloatingToolbar, group, order, when: ContextKeyExpr.and(data, condition),
-		});
-		register({ id: 'data.limit', title: labels.top, icon: Lxicon.listOrdered, menu: placement(group, 5, 'more_1') }, widget => widget.visuals?.limit?.run());
-		register({ id: 'data.rename', title: labels.rename, icon: Lxicon.edit, menu: placement(ContextKeyExpr.and(hasCard, ContextKeyExpr.notEquals(selectedType.key, 'text')), 0) }, widget => widget.visuals?.rename?.run());
-		register({ id: 'data.editText', title: labels.editText, icon: Lxicon.edit, menu: placement(selectedType.isEqualTo('text'), 0) }, widget => widget.visuals?.rename?.run());
-		register({ id: 'data.up', title: labels.up, icon: Lxicon.arrowUp, menu: placement(canMoveUp.isEqualTo(true), 1) }, widget => widget.visuals?.up?.run());
-		register({ id: 'data.down', title: labels.down, icon: Lxicon.arrowDown, menu: placement(canMoveDown.isEqualTo(true), 2) }, widget => widget.visuals?.down?.run());
-		register({ id: 'data.remove', title: labels.remove, icon: Lxicon.trash, destructive: true, menu: placement(hasCard, 3) }, widget => widget.visuals?.remove?.run());
-		register({ id: 'data.reset', title: labels.reset, icon: Lxicon.refresh, menu: placement(canReset.isEqualTo(true), 4) }, widget => widget.visuals?.reset?.run());
+		const comment = { id: commentCommand, title: localize('comments.comment', 'Comment'), icon: Lxicon.shapeComment, precondition: cardTarget };
+		registerArtifactCommentActions({ menu: Menus.DataCardContext, when: cardTarget }, comment);
+		register(comment, widget => widget.commentAt());
+		const cardAction = (condition: ContextKeyExpression | undefined, order: number, contextOrder: number, contextGroup = '4_manage', group = 'more_2') => {
+			const when = ContextKeyExpr.and(cardTarget, condition);
+			return {
+				precondition: when, menu: [
+					{ id: Menus.ArtifactFloatingToolbar, group, order, when },
+					{ id: Menus.DataCardContext, group: contextGroup, order: contextOrder, when },
+				],
+			};
+		};
+		register({ id: 'data.limit', title: labels.top, icon: Lxicon.listOrdered, ...cardAction(group, 5, 5, '2_organize', 'more_1') }, widget => widget.visuals?.limit?.());
+		register({ id: 'data.rename', title: labels.rename, icon: Lxicon.edit, ...cardAction(ContextKeyExpr.notEquals(selectedType.key, 'text'), 0, 0) }, widget => widget.visuals?.rename?.());
+		register({ id: 'data.editText', title: labels.editText, icon: Lxicon.edit, ...cardAction(selectedType.isEqualTo('text'), 0, 0) }, widget => widget.visuals?.rename?.());
+		register({ id: 'data.up', title: labels.up, icon: Lxicon.arrowUp, ...cardAction(canMoveUp.isEqualTo(true), 1, 8, '2_organize') }, widget => widget.visuals?.up?.());
+		register({ id: 'data.down', title: labels.down, icon: Lxicon.arrowDown, ...cardAction(canMoveDown.isEqualTo(true), 2, 9, '2_organize') }, widget => widget.visuals?.down?.());
+		register({ id: 'data.remove', title: labels.remove, icon: Lxicon.trash, destructive: true, ...cardAction(undefined, 3, 2) }, widget => widget.visuals?.remove?.());
+		const reset = canReset.isEqualTo(true);
+		register({
+			id: 'data.reset', title: labels.reset, icon: Lxicon.refresh, precondition: ContextKeyExpr.and(data, reset, preview.isEqualTo(false)),
+			menu: [
+				{ id: Menus.ArtifactFloatingToolbar, group: 'more_2', order: 4, when: ContextKeyExpr.and(data, reset) },
+				{ id: Menus.DataCardContext, group: '4_manage', order: 1, when: ContextKeyExpr.and(cardTarget, reset) },
+			],
+		}, widget => widget.visuals?.reset?.());
 	}
 
 	sourcePicker(addActions: readonly IAction[]): ToolBarMenu {
@@ -356,8 +451,12 @@ export class DataEditorWidget extends Disposable {
 			this.dashboard.replaceChildren();
 			const preview = this.preview.value = new DataSourcePreview(this.doc, this.source,
 				(header, lifetime) => this.renderCommentPin(header, 'source:' + this.source.current.id, lifetime));
+			this.linkLabel.set(undefined, undefined);
 			this.domNode.append(preview.domNode);
+			this.previewScope.value = this.scope.createScoped(preview.domNode);
+			dataLinkFocus.bindTo(this.previewScope.value).set(true);
 		} else {
+			this.previewScope.clear();
 			this.preview.clear();
 			this.render();
 		}
@@ -365,10 +464,22 @@ export class DataEditorWidget extends Disposable {
 		this.updateEditorToolbar();
 	}
 
-	private openMenu(owner: HTMLElement, actions: readonly IAction[], event?: MouseEvent): void {
+	private commentAt(event?: MouseEvent): void {
+		const card = event ? (event.target as Element).closest<HTMLElement>('[data-widget-id]') : this.dashboard.querySelector<HTMLElement>('.ash-data-card.selected');
+		const id = this.preview.value ? 'source:' + this.source.current.id : card ? 'widget:' + card.dataset.widgetId : 'dashboard';
+		this.comments.open(this.commentTarget(id), card ?? this.preview.value?.domNode ?? this.comments.element);
+	}
+
+	private openCardMenu(owner: HTMLElement, event?: MouseEvent): void {
+		const controls = this.visuals;
 		this.menu.show({
+			menuId: Menus.DataCardContext,
 			anchor: event ? { x: event.clientX, y: event.clientY, targetWindow: this.doc.defaultView! } : owner,
-			actions, autoSelectFirstItem: !event,
+			resolveSubmenu: item => {
+				const entry = visualItems.find(({ submenu }) => submenu === item.item.submenu);
+				return entry && controls?.[entry.name];
+			},
+			autoSelectFirstItem: !event,
 			restoreFocus: () => owner.focus({ preventScroll: true }),
 		});
 	}
@@ -477,7 +588,7 @@ export class DataEditorWidget extends Disposable {
 		dashboard.replaceChildren();
 		this.toolbar.element.style.display = this.empty ? 'none' : '';
 		if (this.empty) {
-			this.source.selectedWidgetId = undefined;
+			this.select(-1);
 			const welcome = h(doc, 'div', { className: 'ash-data-welcome' });
 			appendIcon(Lxicon.chartColumn, welcome);
 			const buttons = h(doc, 'div', { className: 'ash-data-buttons' });
@@ -497,7 +608,10 @@ export class DataEditorWidget extends Disposable {
 		const filterButton = this.content.add(new Button(summary, {
 			...defaultButtonStyles, presentation: filter ? 'secondary' : 'quiet', icon: Lxicon.listFilter,
 			label: filterLabel(analysis),
-			onClick: () => this.openMenu(filterButton.element, filterActions(source, this.quickInput)),
+			onClick: () => this.menu.show({
+				anchor: filterButton.element, actions: filterActions(source, this.quickInput), autoSelectFirstItem: true,
+				restoreFocus: () => filterButton.element.focus({ preventScroll: true }),
+			}),
 		}));
 		filterButton.element.setAttribute('aria-haspopup', 'menu');
 		const body = h(doc, 'div', { className: 'ash-data-body' }, summary);
@@ -523,9 +637,24 @@ export class DataEditorWidget extends Disposable {
 				const heading = h(doc, 'div', { className: 'ash-data-card-heading' }, h(doc, 'h3', {}, title));
 				const show = (owner: HTMLElement, event?: MouseEvent) => {
 					this.select(index);
-					if (this.visuals) this.openMenu(owner, this.visuals.menu, event);
+					this.openCardMenu(owner, event);
 				};
 				this.renderCommentPin(heading, 'widget:' + item.id);
+				const openLink = () => {
+					this.select(index);
+					void this.instantiation.get(ICommandService).executeCommand('data.openLink', this);
+				};
+				if (source.cardLink(item.id)) {
+					const label = localize({ bundle: 'ash.artifacts', key: 'sheetOpenLink' }, 'Open link');
+					this.content.add(new Button(heading, {
+						...defaultButtonStyles, label, title: label, icon: Lxicon.link, iconOnly: true, presentation: 'quiet', onClick: openLink,
+					}));
+					this.content.add(addDisposableListener(card, 'click', event => {
+						if (!(event.ctrlKey || event.metaKey) || (event.target as Element).closest('button, a, input')) return;
+						stopEvent(event);
+						openLink();
+					}));
+				}
 				const edit = this.content.add(new Button(heading, {
 					...defaultButtonStyles, label: labels.edit, title: labels.edit, icon: Lxicon.ellipsisLarge, iconOnly: true, presentation: 'quiet',
 					onClick: () => show(edit.element),
@@ -539,7 +668,11 @@ export class DataEditorWidget extends Disposable {
 					show(card, event);
 				}));
 				this.content.add(addDisposableListener(card, 'keydown', event => {
-					if (event.target === card && (event.key === 'Enter' || event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) {
+					if (event.target !== card || event.isComposing || event.defaultPrevented) return;
+					if (matchesResolvedChord(commentKey.chords[0], event)) {
+						stopEvent(event);
+						if (!event.repeat) void this.instantiation.get(ICommandService).executeCommand(commentCommand, this);
+					} else if (event.key === 'Enter' || event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) {
 						stopEvent(event);
 						show(card);
 					}
@@ -585,8 +718,9 @@ export class DataEditorWidget extends Disposable {
 
 	private commands() {
 		const version = this.source.version.get();
+		const selected = this.selected;
 		return visualActions(this.source, this.selected, this.quickInput, (widgets, queries, index, sourceId) => {
-			if (this.isDisposed || this.source.version.get() !== version) return;
+			if (this.isDisposed || this.preview.value || !this.domNode.isConnected || this.selected !== selected || this.source.version.get() !== version) return;
 			this.selected = index;
 			this.source.selectedWidgetId = widgets[index]?.id;
 			this.source.setDashboard(queries, widgets, sourceId);
@@ -596,13 +730,17 @@ export class DataEditorWidget extends Disposable {
 
 	private select(index: number): void {
 		if (this.selected === index && this.dashboard.querySelector('.selected')) return;
+		this.menu.hide();
 		this.selected = index;
 		const card = this.dashboard.querySelectorAll('.ash-data-card')[index];
 		this.source.selectedWidgetId = card ? this.source.dashboard.widgets[index]?.id : undefined;
 		this.dashboard.querySelector('.selected')?.classList.remove('selected');
 		card?.classList.add('selected');
+		const href = card && this.source.cardLink(this.source.dashboard.widgets[index].id);
+		this.linkLabel.set(href ? dataLinkTargets(this).label(href) : undefined, undefined);
 		const visuals = this.visuals = this.commands();
 		this.scope.bufferChangeEvents(() => {
+			this.scope.setContext(cardLinked.key, !!href);
 			this.scope.setContext(selectedType.key, this.source.dashboard.widgets[index]?.type ?? '');
 			this.scope.setContext(hasQuery.key, !!visuals.query);
 			this.scope.setContext(grouped.key, visuals.query?.group != null);
@@ -625,9 +763,11 @@ export class DataEditorWidget extends Disposable {
 	}
 	public focus(): void {
 		if (this.preview.value) this.preview.value.domNode.focus();
-		else (this.dashboard.querySelector<HTMLElement>('.ash-data-card.selected') ?? this.dashboard.querySelector('button'))?.focus();
+		else (this.selectedCard ?? (this.empty ? this.dashboard.querySelector('button') : this.dashboard))?.focus();
 	}
-	public getAccessibilityHelp(): string { return labels.help; }
+	public getAccessibilityHelp(): string {
+		return labels.help + '\n' + localize('sessions.artifacts.links.dataHelp', 'Use <keybinding:data.goToLocation> to go to the dashboard, a card or a source. Use <keybinding:data.copyLocationLink> to copy a link to the current location. On a card, press <keybinding:data.link> to add or edit a link. Press Enter to choose a destination or Escape to cancel.');
+	}
 	public getAccessibleContent(): string {
 		if (this.preview.value) return this.preview.value.getAccessibleContent();
 		if (this.empty) return labels.hint;
@@ -640,5 +780,3 @@ export class DataEditorWidget extends Disposable {
 		}).join('\n\n');
 	}
 }
-
-DataEditorWidget.registerActions();

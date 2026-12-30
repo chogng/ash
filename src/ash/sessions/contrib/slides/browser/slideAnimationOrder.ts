@@ -1,5 +1,5 @@
 import { addDisposableListener, getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
-import { GlobalPointerMoveMonitor } from '../../../../base/browser/globalPointerMoveMonitor.js';
+import { GlobalPointerMoveMonitor, isPointerRelease } from '../../../../base/browser/globalPointerMoveMonitor.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { clamp } from '../../../../base/common/numbers.js';
 import { localize } from '../../../../nls.js';
@@ -121,7 +121,7 @@ export class SlideAnimationOrder extends Disposable {
 			bar.style[css] = value / this.scale * 100 + '%';
 		}, end => {
 			bar.style[css] = original / this.scale * 100 + '%';
-			if (value !== original && (end?.type === 'pointerup' || end?.type === 'mouseup')) this.actions.time(row, key, value);
+			if (value !== original && isPointerRelease(end)) this.actions.time(row, key, value);
 		}, event.pointerType);
 	}
 }

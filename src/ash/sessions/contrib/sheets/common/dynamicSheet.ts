@@ -1,7 +1,7 @@
-import { formulaReference } from './sheetCells.js';
-import { isNumeric, replaceFormulaNames, SheetCalculation, translateFormula } from './sheetFormula.js';
-import type { SheetRange } from './sheetRanges.js';
-import { cellName, createWorksheet, parseAddress, rangeLabel, type CellAddress, type Worksheet } from './worksheet.js';
+import { formulaReference, isNumeric, type CellAddress } from './sheetCells.js';
+import { replaceFormulaNames, SheetCalculation, translateFormula } from './sheetFormula.js';
+import { type SheetRange, cellName, parseAddress, rangeLabel } from './sheetRanges.js';
+import { createWorksheet, type Worksheet } from './worksheet.js';
 
 export function isResult(sheet: Worksheet, at: CellAddress): boolean {
 	return !!sheet.rows[at.row]?.[at.column]?.startsWith('=') && sheet.numberFormats?.[cellName(at)]?.kind !== 'text';

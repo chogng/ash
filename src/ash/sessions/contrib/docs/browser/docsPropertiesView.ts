@@ -4,11 +4,10 @@ import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { localize } from '../../../../nls.js';
 import type { IEditorPane } from '../../../../workbench/common/editor.js';
-import type { DocsTypography } from '../../../../workbench/contrib/markdown/common/arkdownTypography.js';
-import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactPropertiesView.js';
+import { type DocsTypography, DocsFontFamily } from '../../../../workbench/contrib/markdown/common/arkdownTypography.js';
+import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactProperties.js';
 import { DOCS_EDITOR_ID } from '../common/docs.js';
 import type { DocsEditorPane } from './docsEditorPane.js';
-import { docsFontOptions, docsPageWidthLabel, docsTypographyLabel } from './docsPropertyOptions.js';
 
 export class DocsPropertiesViewPane extends ArtifactPropertiesViewPane {
 	public static readonly properties = {
@@ -16,7 +15,7 @@ export class DocsPropertiesViewPane extends ArtifactPropertiesViewPane {
 		title: 'Document properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.docs.properties' },
 	} as const;
 
-	public static getHelp(): string {
+	public getPropertiesHelp(): string {
 		return localize('sessions.artifacts.docs.propertiesHelp', 'Use Tab to reach the heading font, text font and page width. Open a font list with Enter and use the arrow keys to select a font. Press Enter to apply it or Escape to cancel.');
 	}
 
@@ -38,8 +37,13 @@ export class DocsPropertiesViewPane extends ArtifactPropertiesViewPane {
 		};
 		const headings = fonts('headings');
 		const text = fonts('text');
-		const widthLabel = () => docsPageWidthLabel(editor.isPageWide);
+		const widthLabel = () => editor.isPageWide
+			? localize({ bundle: 'ash.docs', key: 'makePageNarrow' }, 'Make page narrow')
+			: localize({ bundle: 'ash.docs', key: 'makePageWide' }, 'Make page wide');
 		const width = store.add(new Button(this.contentElement, { label: widthLabel(), presentation: 'secondary', onClick: () => editor.togglePageWidth() }));
+		const title = localize({ bundle: 'ash.artifacts', key: 'sheetLink' }, 'Link');
+		const links = this.section(title);
+		const controls = store.add(docs.docsToolbar.createLinkProperties(links, title));
 		const updateFonts = () => {
 			const typography = editor.getTypography();
 			if (headings.value !== typography.headings) headings.value = typography.headings;
@@ -51,6 +55,9 @@ export class DocsPropertiesViewPane extends ArtifactPropertiesViewPane {
 			const rich = editor.getMode() === 'rich';
 			if (width.enabled !== rich) width.enabled = rich;
 			const editable = rich && !docs.isReadonly;
+			const link = docs.docsToolbar.selectedLink;
+			links.hidden = !link || (!editable && !link.label);
+			controls.update(link?.label);
 			if (headings.enabled !== editable) headings.enabled = text.enabled = editable;
 		};
 		store.add(docs.onDidChangeEditorState(updateState));
@@ -58,4 +65,16 @@ export class DocsPropertiesViewPane extends ArtifactPropertiesViewPane {
 		updateState();
 		updateFonts();
 	}
+}
+
+/** The document toolbar and properties view expose the same typography choices. */
+export function docsTypographyLabel(part: keyof DocsTypography): string {
+	return part === 'headings' ? localize({ bundle: 'ash.docs', key: 'headings' }, 'Headings') : localize({ bundle: 'ash.docs', key: 'typographyText' }, 'Text');
+}
+
+export function docsFontOptions() {
+	return [
+		{ value: DocsFontFamily.Serif, label: localize({ bundle: 'ash.docs', key: 'serif' }, 'Serif') },
+		{ value: DocsFontFamily.Sans, label: localize({ bundle: 'ash.docs', key: 'sans' }, 'Sans') },
+	];
 }

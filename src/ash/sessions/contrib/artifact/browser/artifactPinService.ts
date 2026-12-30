@@ -12,7 +12,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { parseArtifactKey, type ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { openArtifactCommands } from '../common/artifactWorkspace.js';
 import { getArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { createArtifactCatalogSources, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
+import { createArtifactCatalogSources } from './artifactCatalog.js';
 
 export interface IArtifactPinService {
 	has(identity: ArtifactIdentity, reader?: IReader): boolean;
@@ -38,14 +38,14 @@ export class ArtifactPinService extends Disposable implements IArtifactPinServic
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.WORKSPACE && event.key === storageKey) this.readPins();
 		}));
-		let sources: readonly ArtifactCatalogSource[] | undefined;
+		const sources = this.keys.map(keys => createArtifactCatalogSources(instantiation,
+			[...keys].map(parseArtifactKey).filter(identity => identity !== undefined)));
 		const items = this._register(new DisposableStore());
 		this._register(autorun(reader => {
 			const keys = this.keys.read(reader);
 			items.clear();
 			if (!keys.size) return;
-			sources ??= createArtifactCatalogSources(instantiation);
-			const cards = sources.flatMap(source => source.cards.read(reader));
+			const cards = sources.read(reader).flatMap(source => source.cards.read(reader));
 			for (const card of cards) {
 				const key = card.workspaceKey;
 				if (!key || !keys.has(key)) continue;

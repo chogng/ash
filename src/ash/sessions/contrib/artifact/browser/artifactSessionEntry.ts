@@ -1,8 +1,9 @@
+import type { IDisposable } from '../../../../base/common/lifecycle.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -138,4 +139,32 @@ export function sessionEntryForBinding(accessor: ServicesAccessor, binding: Arti
 			return CHAT_SELECTED_CONTEXT;
 		},
 	};
+}
+
+/** A draft can offer a content-specific starting point before it has an editor or a saved resource. */
+export interface ArtifactStarter extends IDisposable {
+	readonly element: HTMLElement;
+	readonly instruction: string;
+	/** Only a document actually edited in this draft becomes a bound target. */
+	readonly resource?: URI;
+	/** Resolves after looking up an existing local document on window restore. */
+	readonly ready?: Promise<void>;
+	openPreview?(): Promise<void>;
+}
+
+export interface ArtifactStarterDraft {
+	readonly documentId?: string;
+	rememberDocument(id: string | undefined): void;
+}
+
+type CreateArtifactStarter = (owner: Document, services: IInstantiationService, prompt: (next: string, prefixes: readonly string[]) => void, draft?: ArtifactStarterDraft) => ArtifactStarter;
+const starters = new Map<ChatCreationKind, CreateArtifactStarter>();
+
+export function registerArtifactStarter(kind: ChatCreationKind, create: CreateArtifactStarter): void {
+	if (starters.has(kind)) throw new Error(`Duplicate artifact starter: ${kind}`);
+	starters.set(kind, create);
+}
+
+export function getArtifactStarter(kind: ChatCreationKind): CreateArtifactStarter | undefined {
+	return starters.get(kind);
 }

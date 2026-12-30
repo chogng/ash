@@ -11,7 +11,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
-import { ICanvasEditorService } from './canvasEditorService.js';
+import { ICanvasEditorService, registerCanvasEditorTarget } from './canvasEditorService.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
 interface CanvasLayer { readonly element: CanvasShape; readonly children?: readonly CanvasLayer[]; }
@@ -78,17 +78,17 @@ export class CanvasLayersWidget extends Disposable {
 			},
 		}));
 		this._register(addDisposableListener(treeContainer, 'keydown', event => {
-			const editor = editorSource.get();
 			if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
 				event.preventDefault(); event.stopPropagation();
-				editor?.showContextMenu(treeContainer, () => this.focus());
-			} else if (editor?.handleLayerKeyDown(event)) { this.focus(); }
+				editorSource.get()?.showContextMenu(treeContainer, () => this.focus());
+			}
 		}));
 		this._register(this.tree.onDidChangeSelection(event => {
 			if (event.browserEvent) editorSource.get()?.selectShapes(event.elements.map(shape => shape.id));
 		}));
 		this._register(autorunWithStore((reader, store) => {
 			const editor = editorSource.read(reader);
+			if (editor) store.add(registerCanvasEditorTarget(treeContainer, editor));
 			let renderedShapes: readonly CanvasShape[] | undefined = [];
 			let active: string | undefined;
 			const refresh = (): void => {

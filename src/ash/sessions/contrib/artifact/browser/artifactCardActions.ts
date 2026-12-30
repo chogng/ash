@@ -11,28 +11,26 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { ContextKeyExpr, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { readArtifactSessionBindings, removeArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactNameMaxLength, isArtifactName } from '../common/artifactWorkspace.js';
 import { shareCommand } from '../../share/browser/shareActions.js';
-import type { IShareSource } from '../../share/browser/shareService.js';
 import { registerLibraryItemMenu } from '../../library/browser/libraryActions.js';
-import { artifactCardId } from './artifactCatalog.js';
+import { artifactCardId, type ArtifactCard } from './artifactCatalog.js';
 import { ArtifactFolders } from './artifactFolders.js';
 import { IArtifactPinService } from './artifactPinService.js';
-import { activeCanvasKey, activeDocsKey, activeDraftKey } from './artifactStorage.js';
+import { clearActiveArtifact } from '../common/artifactStorage.js';
 import { artifactCommands, ArtifactTitleActions } from './artifactTitleActions.js';
-import type { ArtifactCard } from './artifactWorkspaceRegistry.js';
 
 const cardCommands = {
 	...artifactCommands,
 	duplicate: { id: 'sessions.artifacts.duplicate', title: localize2('sessions.artifacts.duplicate', 'Duplicate'), icon: Lxicon.copyLarge },
 };
 
-type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>> & { shareSource?: IShareSource; };
+type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>> & { shareSource?: ArtifactCard['shareSource']; };
 
 export function registerArtifactCardActions(): void {
 	MenusRegistry.appendMenuItem(Menus.ChatArtifactCardToolbar, {
@@ -123,9 +121,7 @@ export class ArtifactCardActions {
 				for (const binding of readArtifactSessionBindings(this.storage)) {
 					if (extUri.isEqual(binding.resource, resource)) removeArtifactSessionBindings(this.storage, binding.sessionId, removed);
 				}
-				const activeKey = identity?.type === 'canvas' ? activeCanvasKey : identity?.type === 'sheet' || identity?.type === 'data' ? activeDraftKey(identity.type) : activeDocsKey;
-				const value = identity?.type === 'canvas' ? identity.id : resource.toString();
-				if (this.storage.get(activeKey, StorageScope.WORKSPACE) === value) this.storage.remove(activeKey, StorageScope.WORKSPACE);
+				clearActiveArtifact(this.storage, resource, identity?.type ?? 'docs', identity?.id);
 			}
 			this.folders.move(artifactCardId(card));
 		}, card.shareSource?.resource);

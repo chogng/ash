@@ -37,6 +37,10 @@ pub enum ArtifactOrigin {
 pub enum ArtifactIntent {
     Create {
         kind: ArtifactKind,
+        /// Renderer-owned selection of immutable design system snapshots for this turn.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        design_system_grant: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[serde(alias = "slideAssets")]
         #[ts(optional)]
@@ -75,6 +79,23 @@ impl ArtifactIntent {
     }
 
     pub fn is_valid(&self) -> bool {
+        if let Self::Create {
+            kind,
+            design_system_grant: Some(grant),
+            ..
+        } = self
+            && (!matches!(kind, ArtifactKind::Design | ArtifactKind::Slides)
+                || grant.len() != 36
+                || !grant.bytes().enumerate().all(|(index, byte)| {
+                    if matches!(index, 8 | 13 | 18 | 23) {
+                        byte == b'-'
+                    } else {
+                        byte.is_ascii_hexdigit()
+                    }
+                }))
+        {
+            return false;
+        }
         if let Some(grant) = self.asset_grant()
             && (!matches!(
                 self,

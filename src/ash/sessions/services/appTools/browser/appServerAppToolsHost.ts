@@ -34,6 +34,10 @@ export class AppServerAppToolsHost extends Disposable {
 			case 'ashExtensionCheck':
 			case 'ashExtensionRun':
 				throw new Error('Extension development requires a local IDE');
+			case 'draftDesignSystem':
+			case 'listDesignSystems':
+				if (!caller.artifact || caller.artifact.type === 'external' || !this.host.artifacts.designSystems) throw new Error('Missing design system target for this Turn');
+				return this.host.artifacts.designSystems({ ...caller, artifact: caller.artifact }, operation, signal);
 			case 'searchArtifactAssets':
 				if (!caller.artifact || caller.artifact.type === 'external' || !this.host.artifacts.searchArtifactAssets) throw new Error('Missing artifact target for this Turn');
 				return this.host.artifacts.searchArtifactAssets({ ...caller, artifact: caller.artifact }, operation.query, operation.offset, signal);

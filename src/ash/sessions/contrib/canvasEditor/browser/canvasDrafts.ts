@@ -1,12 +1,15 @@
+import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import type { ArtifactCaller, ArtifactCanvasEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
-import { hashCanvasMedia } from './rendering/canvasMedia.js';
-import { canvasEdits } from './tools/canvasEdits.js';
+import { IDesignSystemContextService } from './designSystemContext.js';
+import { withDesignSystems } from '../common/model/canvasDesignTokens.js';
+import type { CanvasResources } from '../common/model/canvasResources.js';
+import { canvasEdits } from '../common/commands/canvasEdits.js';
 import { type CanvasAsset, documentFromShapes, serializeCanvasDocument } from '../common/model/canvasDocument.js';
 import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
-import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
+import { canvasKinds, type CanvasKind } from '../common/canvasKinds.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { createCanvasShareSource } from './canvasShare.js';
@@ -22,7 +25,7 @@ async function prepareEdits(assetContext: IArtifactAssetContextService | undefin
 		const originals = await assetContext.resolveImages(caller, ids);
 		for (const image of originals) {
 			const bytes = new Uint8Array(await image.blob.arrayBuffer());
-			const sha256 = await hashCanvasMedia(bytes);
+			const sha256 = await artifactDigest(bytes);
 			media.set(sha256, bytes);
 			images.set(image.id, {
 				id: image.id, name: image.title, versions: [{
@@ -34,16 +37,33 @@ async function prepareEdits(assetContext: IArtifactAssetContextService | undefin
 	return { next: canvasEdits(kind, content, edits, images), media };
 }
 
-for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
+function designView(content: string, resources?: CanvasResources) {
+	if (!resources?.libraries.length) return;
+	return (objectId?: string) => {
+		if (objectId !== undefined) throw mismatchedEdit();
+		// Keep native object IDs for edits. The separately paged systems tool omits private paths and disabled libraries.
+		const view = JSON.parse(content);
+		view.resources.libraries = resources.libraries.filter(item => item.enabled).map(({ id, name, version }) => ({ id, name, version }));
+		return JSON.stringify(view);
+	};
+}
+
+for (const kind of canvasKinds) {
 	registerArtifactDraftProvider(kind, {
 		async create(accessor, content, title, caller) {
 			const canvases = accessor.get(ICanvasWorkingCopyService);
 			if (content.type !== 'blank' && content.type !== 'canvas') throw new Error('Expected canvas edits.');
 			const assetContext = caller?.artifact.assetGrant ? accessor.get(IArtifactAssetContextService) : undefined;
-			const prepared = content.type === 'canvas' ? await prepareEdits(assetContext, kind, serializeCanvasDocument(documentFromShapes([])), content.edits, caller) : undefined;
+			if (caller && (caller.artifact.type !== 'create' || caller.artifact.kind !== kind)) throw mismatchedEdit();
+			const context = caller && (kind === 'design' || kind === 'slides') ? accessor.getOptional(IDesignSystemContextService) : undefined;
+			if (!context && caller?.artifact.type === 'create' && caller.artifact.designSystemGrant) throw artifactUnavailable();
+			const libraries = caller && context?.resolve(caller);
+			const resources = libraries?.length ? withDesignSystems(undefined, libraries) : undefined;
+			const empty = documentFromShapes([]);
+			const prepared = content.type === 'canvas' ? await prepareEdits(assetContext, kind, serializeCanvasDocument({ ...empty, resources }), content.edits, caller) : undefined;
 			const shapes = prepared?.next.shapes ?? [];
 			if (!shapes.length && content.type !== 'blank') throw new Error('Expected a nonempty canvas.');
-			const document = canvases.createArtifactDocument(kind, shapes, title, prepared?.next.assets, prepared?.media);
+			const document = canvases.createArtifactDocument(kind, shapes, title, { assets: prepared?.next.assets, media: prepared?.media, resources });
 			const discard = () => canvases.deleteArtifactDocument(document);
 			try {
 				if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
@@ -55,23 +75,31 @@ for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 		},
 		async withContent(accessor, { resource, caller, signal, recordBefore, recordSaved }, run) {
 			const assetContext = caller?.artifact.assetGrant ? accessor.get(IArtifactAssetContextService) : undefined;
-			const document = await accessor.get(ICanvasWorkingCopyService).resolve(resource);
+			const designContext = caller && (kind === 'design' || kind === 'slides') ? accessor.getOptional(IDesignSystemContextService) : undefined;
+			using reference = await accessor.get(ICanvasWorkingCopyService).acquire(resource, signal);
+			const document = reference?.object;
 			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
 			await document.ready;
 			const current = document.model.value;
 			const content = serializeCanvasDocument(current);
-			return run({
-				content, format: 'ash-canvas-json', ...getCanvasDocumentOptions(kind)?.toolView?.(current),
+			return await run({
+				content, format: 'ash-canvas-json', inspect: kind === 'design' || kind === 'slides' ? designView(content, current.resources) : undefined,
+				...getCanvasDocumentOptions(kind)?.toolView?.(current),
 				commit: async edit => {
 					if (edit.type !== 'editBoundCanvas') throw mismatchedEdit();
 					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
-					const { next, media } = await prepareEdits(assetContext, kind, content, edit.edits, caller);
+					const requested = new Set(edit.edits.flatMap(item => item.type === 'bindDesign' ? [item.system] : []));
+					const additions = caller && requested.size ? designContext?.approvedFor(caller).filter(system =>
+						requested.has(system.id) && !current.resources?.libraries.some(item => item.id === system.id)) : undefined;
+					const resources = additions?.length ? withDesignSystems(current.resources, additions) : current.resources;
+					const input = resources === current.resources ? content : serializeCanvasDocument({ ...current, resources });
+					const { next, media } = await prepareEdits(assetContext, kind, input, edit.edits, caller);
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
 					await recordBefore(content);
 					signal.throwIfAborted();
 					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
 					if (media.size) document.installMedia(media);
-					document.model.applyEdit(next.shapes, next.assets, current.resources);
+					document.model.applyEdit(next.shapes, next.assets, resources);
 					const saved = serializeCanvasDocument(document.model.value);
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
 					await recordSaved(saved);
@@ -82,7 +110,8 @@ for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 		open: (commands, resource) => commands.executeCommand(openArtifactCommands.canvas, basename(resource)),
 		async share(accessor, resource, _title, isCurrent) {
 			const commands = accessor.get(ICommandService);
-			const document = await accessor.get(ICanvasWorkingCopyService).resolve(resource);
+			using reference = await accessor.get(ICanvasWorkingCopyService).acquire(resource);
+			const document = reference?.object;
 			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
 			await document.ready;
 			const source = createCanvasShareSource(document, isCurrent);

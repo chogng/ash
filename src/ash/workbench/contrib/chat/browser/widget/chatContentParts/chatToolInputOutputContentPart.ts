@@ -22,7 +22,9 @@ function requestFields(document: Document, text: string, invocation: IChatToolIn
 		if (!value || typeof value !== 'object') return undefined;
 		const entries = Object.entries(value);
 		if (isArtifactTool(invocation)) {
-			const action = invocation.call.name === 'create_artifact' ? 'create' : invocation.call.name === 'search_artifact_assets' || invocation.call.name === 'read_bound_artifact' || invocation.call.name === 'read_bound_data' ? 'read' : 'edit';
+			const { name } = invocation.call;
+			const action = name === 'create_artifact' ? 'create' : name === 'draft_design_system' ? 'propose'
+				: ['search_artifact_assets', 'list_design_systems', 'read_bound_artifact', 'read_bound_data'].includes(name) ? 'read' : 'edit';
 			entries.unshift([localize('chat.tool.action', 'Action'), action]);
 		}
 		if (!entries.length || entries.length > 32) return undefined;

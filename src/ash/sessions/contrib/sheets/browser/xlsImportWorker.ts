@@ -1,8 +1,8 @@
 import { read, utils, type CellObject, type WorkBook, type WorkSheet } from '@e965/xlsx';
 import { excelWorksheet, type ExcelCell, type ExcelFormat, type ExcelResult } from '../common/excelWorksheet.js';
-import type { CellNumberFormat } from '../common/numberFormats.js';
+import type { CellNumberFormat } from '../common/sheetFormats.js';
 import { validPattern } from '../common/sheetNumbers.js';
-import { parseAddress } from '../common/worksheet.js';
+import { parseAddress } from '../common/sheetRanges.js';
 
 function* cells(sheet: WorkSheet, omitted: Set<ExcelFormat>): Iterable<ExcelCell> {
 	const formats = new Map<string, CellNumberFormat | undefined>();

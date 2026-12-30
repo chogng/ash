@@ -76,10 +76,6 @@
 	overflow: auto;
 }
 
-.ash-canvas-page-properties[hidden] {
-	display: none;
-}
-
 @container canvas-page-properties (height < 360px) {
 	.ash-canvas-page-properties,
 	.ash-slide-animation {

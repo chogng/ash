@@ -1,5 +1,5 @@
 import type { CellAddress } from './sheetCells.js';
-import type { SheetRange } from './sheetRanges.js';
+import { containsCell, isMultiCell, type SheetRange } from './sheetRanges.js';
 
 // Keep keys stable when the sheet grows. Even ZZZZ fits in this stride.
 const stride = 2 ** 20;
@@ -44,7 +44,7 @@ class RangeIndex {
 		const tile = this.tiles.get(cellKey(Math.floor(row / this.height), Math.floor(column / this.width)));
 		if (!tile) return;
 		for (const { range, formula } of tile) {
-			if (range.top <= row && row <= range.bottom && range.left <= column && column <= range.right && isCached(formula)) result.add(formula);
+			if (containsCell(range, row, column) && isCached(formula)) result.add(formula);
 		}
 	}
 }
@@ -80,7 +80,7 @@ export class SheetDependencies {
 
 	private update(edge: Dependency, add: boolean): void {
 		const { top, bottom, left, right } = edge.range;
-		if (top === bottom && left === right) {
+		if (!isMultiCell(edge.range)) {
 			const key = cellKey(top, left);
 			const readers = this.points.get(key);
 			if (add) {

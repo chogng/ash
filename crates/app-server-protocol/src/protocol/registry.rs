@@ -7465,6 +7465,8 @@ typescript_bindings! {
     crate::protocol::app_tools::ArtifactCanvasFields,
     crate::protocol::app_tools::ArtifactCanvasKeyframe,
     crate::protocol::app_tools::ArtifactCanvasShape,
+    crate::protocol::app_tools::ArtifactDesignMeasurement,
+    crate::protocol::app_tools::ArtifactDesignProperty,
     crate::protocol::app_tools::ArtifactDataEdit,
     crate::protocol::app_tools::ArtifactDataQuery,
     crate::protocol::app_tools::ArtifactDataWidget,

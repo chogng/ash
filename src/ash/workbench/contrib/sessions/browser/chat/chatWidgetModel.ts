@@ -12,12 +12,11 @@ import { ChatInteractivity, isInlineFollowUp } from '../../../../services/sessio
 import { findLast, findLastIdx } from '../../../../../base/common/arraysFind.js';
 import { equals } from '../../../../../base/common/arrays.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
-import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, isTaskSlashCommand } from '../../../../services/chat/common/chatService.js';
+import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, isTaskSlashCommand, type ChatContextUsage, type AgentInteractionDecision, type ChatAgent, type ChatSubmissionOptions, type IChatService, type ModelCatalogEntry, type SkillSelectorDefinition, type SlashCommandDefinition, type TaskSlashCommandName, type Thread, type ThreadGoal, type ThreadTranscriptEntry, type ThreadTranscriptUpdateEnvelope, type ThreadUpdateEnvelope, type Turn, type TurnInteraction, type ApprovalMode, type ThreadHistoryBoundary, type ThreadRead, type ThreadSnapshotHistory } from '../../../../services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../../chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../../../services/chat/common/advisor.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { commitSessionRequest, prepareSessionRequest, sendNewSessionRequest } from './sessionRequests.js';
-import type { ChatContextUsage } from '../../../../services/chat/common/chatService.js';
 import { SessionResourceProtection } from './sessionResourceProtection.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
@@ -29,7 +28,6 @@ import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import type { AgentInteractionDecision, ChatAgent, ChatSubmissionOptions, IChatService, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TaskSlashCommandName, Thread, ThreadGoal, ThreadTranscriptEntry, ThreadTranscriptUpdateEnvelope, ThreadUpdateEnvelope, Turn, TurnInteraction } from '../../../../services/chat/common/chatService.js';
 import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { localize } from '../../../../../nls.js';
 import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
@@ -40,14 +38,12 @@ import {
 	type IActiveSessionThread, type ISession, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId,
 } from '../../../../services/sessions/common/session.js';
 import { persistentProgress } from '../../../chat/common/model/chatPersistent.js';
-import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, inlineFollowUpItemId, type ChatStreamingResponseUpdate, type IChatListItem } from '../../../chat/common/model/chatViewModel.js';
+import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, inlineFollowUpItemId, type ChatStreamingResponseUpdate, type IChatListItem, type IChatToolGroup } from '../../../chat/common/model/chatViewModel.js';
 import { ChatActivityTitles } from './chatActivityTitles.js';
-import type { IChatToolGroup } from '../../../chat/common/model/chatViewModel.js';
 import { withSessionSubagentActivities } from './sessionSubagentActivity.js';
 import { ChatHistoryRedoModel } from '../../../chat/common/model/chatHistoryRedoModel.js';
 import type { ChatInputState } from '../../../chat/browser/widget/input/chatInput.js';
 import { modelRefIdentity, type ModelReasoningEffort } from '../../../../services/chat/common/modelCatalog.js';
-import type { ApprovalMode } from '../../../../services/chat/common/chatService.js';
 import { isModelReasoningEffort, type AgentModelDefaults, type ModelExecutionAvailability, type ModelSelectionAvailability } from '../../../../../platform/models/common/agentModels.js';
 import { derived, observableValue } from '../../../../../base/common/observable.js';
 import type { IChatSessionHistoryStatus } from '../../../../../platform/chat/common/chatSessionHistory.js';
@@ -55,7 +51,6 @@ import { configuredChatToolScope } from '../../../../services/chat/common/chatTo
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import type { IBackgroundShellSource } from '../../../../../platform/terminal/common/terminal.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import type { ThreadHistoryBoundary, ThreadRead, ThreadSnapshotHistory } from '../../../../services/chat/common/chatService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, lastCodeConversationModelKey, readLastCodeConversationModel, resolveCodeConversationModel, type CodeConversationDefaults, type CodeConversationModel } from '../../common/codeConversationDefaults.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../common/agentHostSessionsProvider.js';
@@ -1097,6 +1092,7 @@ export class ChatWidgetModel extends Disposable {
 		const signal = options?.signal ? AbortSignal.any([sendSignal, options.signal]) : sendSignal;
 		const operation = this.captureOperation({ ...options, signal });
 		const creationKind = this.creationKind;
+		const prepareSystems = (creationKind === 'design' || creationKind === 'slides') ? this.captureDesignSystems?.() : undefined;
 		let starter = creationKind && !this.items.length ? this.captureArtifactDraft() : undefined;
 		let provisional: ReturnType<typeof prepareArtifactSessionBinding>;
 		const captured = this.activeSession && this.captureArtifact(this.activeSession, creationKind);
@@ -1203,16 +1199,21 @@ export class ChatWidgetModel extends Disposable {
 			const assets = intent && intent.type !== 'external' && (intent.type === 'create' || intent.origin === 'chat')
 				? this.prepareArtifactAssets?.(active.session.sessionId, active.threadId, intent.kind, question ? '' : text, assetIds, operation.signal, boundArtifact) : undefined;
 			const assetGrant = assets && await this.awaitOperationPreparation(assets, operation);
+			const designSystemGrant = intent?.type === 'create' && prepareSystems
+				? await this.awaitOperationPreparation(prepareSystems(active.session.sessionId, active.threadId, operation.signal), operation) : undefined;
 			if (!boundArtifact && !pending && local) {
 				const preparation = this.prepareLocalChat?.(active.session.sessionId, active.threadId);
 				if (preparation) await this.awaitOperationPreparation(preparation, operation);
 			}
 			// Resolve the installed revision in this session. Custom skills with the same name never substitute for the bundled guide.
-			if ((boundArtifact?.kind ?? pending) === 'data' && thread.origin.type === 'root' && !skills?.length
+			const nativeChatKind = intent?.type === 'create' || intent?.type === 'bound' && intent.origin === 'chat' ? intent.kind : undefined;
+			const guideName = (boundArtifact?.kind ?? pending) === 'data' ? 'ash-data-dashboard'
+				: nativeChatKind === 'design' || nativeChatKind === 'slides' && (designSystemGrant || boundArtifact) ? 'ash-design-systems' : undefined;
+			if (guideName && thread.origin.type === 'root' && !skills?.length
 				&& (!turn || options?.queue === ChatRequestQueueKind.Queued)) {
 				const catalog = await this.awaitOperationPreparation(this.skills.findAgentSkills(CancellationToken.None, active.session.sessionId).catch(() => []), operation);
 				const guide = catalog.find(skill => skill.id.source === 'builtin:skill-source:ash-release'
-					&& skill.id.name === 'ash-data-dashboard' && skill.enabled && skill.compatible);
+					&& skill.id.name === guideName && skill.enabled && skill.compatible);
 				if (guide) skills = [{ id: guide.id, version: { type: 'pinnedDigest', digest: guide.contentDigest } }];
 			}
 			const artifactContext = thread.turns.length === 0 && creationKind && (!local || starter?.instruction)
@@ -1225,7 +1226,7 @@ export class ChatWidgetModel extends Disposable {
 			// Explicit steering, answers to questions and wake-ups still target that turn.
 			const leaveDeepSearch = turn?.deepSearch && !question && options?.queue === undefined
 				&& persistentProgress(turn, this.transcriptEntries)?.kind !== 'sleeping';
-			const startsSeparateTurn = deepSearch || leaveDeepSearch || !!assetGrant || taskCommand
+			const startsSeparateTurn = deepSearch || leaveDeepSearch || !!assetGrant || !!designSystemGrant || taskCommand
 				|| interpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
 			const chat = active.session.getChat(active.threadId);
 			if (!chat) throw canceled();
@@ -1241,7 +1242,9 @@ export class ChatWidgetModel extends Disposable {
 				reasoningEffort,
 				contexts: artifactContext ? [...(contexts ?? []), artifactContext] : contexts,
 				...(deepSearch && { deepSearch: true }),
-				toolScope: assetGrant && intent && intent.type !== 'external' ? { ...toolScope, artifact: { ...intent, assetGrant } } : toolScope,
+				toolScope: (assetGrant || designSystemGrant) && intent && intent.type !== 'external' ? {
+					...toolScope, artifact: { ...intent, ...(assetGrant && { assetGrant }), ...(designSystemGrant && { designSystemGrant }) },
+				} : toolScope,
 				signal: operation.signal,
 				commandId: options?.commandId,
 				source: options?.source,
@@ -2269,6 +2272,8 @@ export class ChatWidgetModel extends Disposable {
 	protected prepareArtifactAssets?: (sessionId: string, threadId: string, kind: ChatCreationKind, text: string, assetIds: readonly string[], signal: AbortSignal | undefined, binding?: { bindingId: string; resource: URI; }) => Promise<string | undefined> | undefined;
 
 	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
+
+	protected captureDesignSystems?: () => ((sessionId: string, threadId: string, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
 
 	/** Snapshot the visible template and preferences before any asynchronous materialization. */
 	protected captureArtifactDraft(): { readonly instruction: string; readonly resource?: URI; readonly ready?: Promise<void>; } | undefined { return undefined; }

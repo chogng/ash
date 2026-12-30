@@ -1,7 +1,8 @@
+import { managedArtifactId } from '../../artifact/common/artifactStorage.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { DOCS_EDITOR_ID, isBoundDocsDraft, isLocalDocx } from '../common/docs.js';
+import { DOCS_EDITOR_ID, isLocalDocx } from '../common/docs.js';
 import { DocsWorkingCopy } from './docsWorkingCopy.js';
 import { resolveUntitledArtifact, isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -26,13 +27,14 @@ registerArtifactDraftProvider('docs', {
 	async withContent(accessor, { resource, signal, createdThisTurn, recordBefore, recordSaved }, run) {
 		const location = accessor.get(IUserDataProfileService).currentProfile.location;
 		const copies = accessor.get(IWorkingCopyService);
-		if (!isLocalDocx(resource) && !isBoundDocsDraft(location, resource)) {
+		const managed = managedArtifactId('docs', resource, location);
+		if (!isLocalDocx(resource) && !managed) {
 			throw artifactUnavailable();
 		}
 		// Only this host's creating turn may lease a managed draft without an editor.
 		// A persisted path or an arbitrary local DOCX is never enough to grant access.
 		const connected = () => copies.get({ resource, typeId: DOCS_EDITOR_ID });
-		const owned = createdThisTurn && isBoundDocsDraft(location, resource);
+		const owned = createdThisTurn && !!managed;
 		const editor = connected();
 		using background = !editor && owned ? await DocsWorkingCopy.open(resource, accessor.get(IFileService),
 			accessor.get(IEditorPart).domNode.ownerDocument, signal, true, accessor.get(IStorageService)) : undefined;
@@ -58,7 +60,7 @@ registerArtifactDraftProvider('docs', {
 	},
 	open: (commands, resource, title) => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title),
 	async share(accessor, resource, title, isCurrent) {
-		if (!isBoundDocsDraft(accessor.get(IUserDataProfileService).currentProfile.location, resource)) throw artifactUnavailable();
+		if (!managedArtifactId('docs', resource, accessor.get(IUserDataProfileService).currentProfile.location)) throw artifactUnavailable();
 		const source = docsCardShareSource(accessor.get(IInstantiationService), resource, title, isCurrent);
 		await accessor.get(ICommandService).executeCommand(shareCommand.id, source);
 	},

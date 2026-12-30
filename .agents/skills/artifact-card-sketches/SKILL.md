@@ -42,7 +42,7 @@ Use the [Agent Window drawing guidelines](../svg-icon-font/references/agent-wind
 
 ### 彩铅底纹
 
-- 在 [sketches.svg](../../../src/ash/sessions/contrib/artifact/browser/media/creation/sketches.svg) 的 `pencil` 滤镜组内为新类型画一条带唯一 `id` 的 `path`。用多个 `M` 表达断开的笔画。文件用 `path:not(:target)` 隐藏其他路径，直接打开不带片段的 SVG 会是空白。沿用现有圆头描边和纸张颗粒。SVG 的 104 × 88 坐标系会铺满横向色块，图标中心在 (52, 44)。按最终显示比例检查线条疏密。
+- 在 [sketches.svg](../../../src/ash/sessions/contrib/artifact/browser/media/sketches.svg) 的 `pencil` 滤镜组内为新类型画一条带唯一 `id` 的 `path`。用多个 `M` 表达断开的笔画。文件用 `path:not(:target)` 隐藏其他路径，直接打开不带片段的 SVG 会是空白。沿用现有圆头描边和纸张颗粒。SVG 的 104 × 88 坐标系会铺满横向色块，图标中心在 (52, 44)。按最终显示比例检查线条疏密。
 - 在 [newArtifactWidget.css](../../../src/ash/sessions/contrib/artifact/browser/newArtifactWidget.css) 给插图的 `::before` 指向同名片段。复用现有 `currentColor`、透明度、圆角和层叠顺序。底纹过重时先减笔、移动交点或拉开间距，避免为了单张卡片改整组滤镜或透明度。
 
 ### 试画一个音频入口
@@ -62,7 +62,7 @@ Use the [Agent Window drawing guidelines](../svg-icon-font/references/agent-wind
 
 ```css
 .ash-new-artifact-illustration[data-artifact-kind="audio"]::before {
-	mask-image: url("./media/creation/sketches.svg#audio");
+	mask-image: url("./media/sketches.svg#audio");
 }
 ```
 

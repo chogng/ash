@@ -2756,6 +2756,8 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
         "edit_bound_document",
         "read_bound_artifact",
         "search_artifact_assets",
+        "list_design_systems",
+        "draft_design_system",
         "edit_bound_canvas",
         "edit_bound_sheet",
         "read_bound_data",
@@ -2841,6 +2843,7 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
     check(None, &["read_file", "reader_0", "reader_1", "reader_2"]);
     check(
         Some(ArtifactIntent::Create {
+            design_system_grant: None,
             asset_grant: None,
             kind: ArtifactKind::Docs,
         }),
@@ -2894,6 +2897,20 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
             }),
             &[edit, read],
         );
+        let mut expected = vec![
+            edit,
+            read,
+            "read_file",
+            "reader_0",
+            "search_artifact_assets",
+        ];
+        if matches!(kind, ArtifactKind::Design | ArtifactKind::Slides) {
+            expected.push("list_design_systems");
+        }
+        if kind == ArtifactKind::Design {
+            expected.push("draft_design_system");
+        }
+        expected.sort_unstable();
         check(
             Some(ArtifactIntent::Bound {
                 asset_grant: Some("ac844ba1-afd4-4178-b8bc-06b64ed47758".into()),
@@ -2901,13 +2918,7 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
                 binding_id: "tab-b".into(),
                 origin: ArtifactOrigin::Chat,
             }),
-            &[
-                edit,
-                read,
-                "read_file",
-                "reader_0",
-                "search_artifact_assets",
-            ],
+            &expected,
         );
     }
     check(
@@ -2918,7 +2929,9 @@ async fn artifact_picker_and_admission_share_host_authorized_membership() {
             origin: ArtifactOrigin::Chat,
         }),
         &[
+            "draft_design_system",
             "edit_bound_canvas",
+            "list_design_systems",
             "read_bound_artifact",
             "read_file",
             "reader_0",

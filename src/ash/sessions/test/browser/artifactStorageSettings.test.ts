@@ -77,7 +77,9 @@ test('Storage shows the active Artifact directory and switches it from the local
 	selected = true;
 	await field('chat-folder').run();
 	assert.equal(field('chat-folder').label, '默认工作目录');
-	assert.match(field('chat-folder').description ?? '', /未指定项目文件夹/);
+	const description = chinese.bundles['ash.sessions']?.['sessions.storage.chatFolderDescription'];
+	assert.ok(description);
+	assert.equal(field('chat-folder').description, description);
 	assert.equal(field('chat-folder').valueLabel, '/chats');
 	selected = false;
 	await field('chat-folder').run();

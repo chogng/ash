@@ -1,7 +1,49 @@
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import type { CanvasBounds } from '../../../canvas/common/canvasGeometry.js';
-import type { CanvasPathNode, CanvasShape } from './canvasDocument.js';
+import type { CanvasBounds } from '../canvasGeometry.js';
+import type { CanvasDocument, CanvasPathNode, CanvasShape } from './canvasDocument.js';
 import type { CanvasPathContour } from './canvasVector.js';
+
+export const canvasEndpointStyles = ['butt', 'round', 'square', 'line-arrow', 'triangle-arrow', 'reverse-triangle', 'diamond-arrow', 'circle-arrow'] as const;
+export type CanvasEndpoint = typeof canvasEndpointStyles[number];
+
+/** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
+export function flattenCanvasShapes(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
+	return shapes.flatMap(shape => [shape, ...(shape.kind === 'group' || shape.kind === 'frame' ? flattenCanvasShapes(shape.children) : [])]);
+}
+
+/** Apply an immutable edit in tree order. Returning undefined leaves the whole subtree untouched. */
+export function mapCanvasShapes(shapes: readonly CanvasShape[], edit: (shape: CanvasShape) => CanvasShape | undefined): readonly CanvasShape[] {
+	let result: CanvasShape[] | undefined;
+	for (let i = 0; i < shapes.length; i++) {
+		let next = edit(shapes[i]);
+		if (!next) continue;
+		if (next.kind === 'frame' || next.kind === 'group') {
+			const children = mapCanvasShapes(next.children, edit);
+			if (children !== next.children) next = { ...next, children };
+		}
+		if (next !== shapes[i]) (result ??= shapes.slice())[i] = next;
+	}
+	return result ?? shapes;
+}
+
+/** Path from the outermost container through the requested shape, or empty if it is absent. */
+export function getCanvasShapePath(shapes: readonly CanvasShape[], id: string): readonly CanvasShape[] {
+	for (const shape of shapes) {
+		if (shape.id === id) return [shape];
+		if (shape.kind !== 'frame' && shape.kind !== 'group') continue;
+		const path = getCanvasShapePath(shape.children, id);
+		if (path.length) return [shape, ...path];
+	}
+	return [];
+}
+
+/** Resolve the version pinned by the shape, including versions older than the library head. */
+export function getCanvasImage(document: CanvasDocument, shape: CanvasShape) {
+	if (shape.kind !== 'image') return undefined;
+	const asset = document.assets.find(item => item.id === shape.assetId);
+	const version = asset?.versions.find(item => item.id === shape.assetVersionId);
+	return asset && version ? { asset, version } : undefined;
+}
 
 export function pathNode(x: number, y: number, inX = x, inY = y, outX = x, outY = y): CanvasPathNode {
 	return { x, y, incoming: { x: inX, y: inY }, outgoing: { x: outX, y: outY } };

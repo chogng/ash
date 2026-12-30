@@ -5,7 +5,8 @@ import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { canAddCanvasEffect, createCanvasEffect, canvasEffectPadding, canvasEffects, parseCanvasEffects, supportsCanvasShadowSpread, type CanvasEffect } from '../../common/model/canvasEffects.js';
 import { createCanvasPaint } from '../../common/model/canvasPaint.js';
-import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
 
 const rectangle = (): CanvasShape => ({ id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#3366ff' });
 const progressive = { startBlur: 32, start: { x: -.25, y: .1 }, end: { x: 1.25, y: .9 } };

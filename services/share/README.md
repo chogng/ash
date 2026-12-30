@@ -8,7 +8,7 @@ The [Share command](../../src/ash/sessions/contrib/share/browser/shareActions.ts
 - **Docs** exports the current document body, formatting, tables and embedded images. It excludes review threads and replaces remote images with their descriptions. Connected Word files use the editor's text projection.
 - **Sheets** includes all non-hidden worksheets with calculated values, merged cells and charts. Temporary filter views are local to the editor. Check all visible sheets before sharing.
 - **Data** renders the entire dashboard with its applied filters, including paginated query results. The source preview, file paths and connection settings stay local.
-- **Motion** plays the exported keyframes in browsers with motion enabled. **Brand** exports visible frames.
+- **Motion** plays the exported keyframes in browsers with motion enabled.
 - **Design** uses the first visible top-level frame as its home page. Other frames get separate paths. Navigation and HTTP(S) click links work in the browser.
 - **Slides** exports visible slides in order with links to the adjacent pages. Speaker notes are omitted.
 - **Whiteboard** renders one scene with visible frames, loose notes and connectors.

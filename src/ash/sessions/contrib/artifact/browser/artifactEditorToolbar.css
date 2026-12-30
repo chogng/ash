@@ -19,7 +19,7 @@
 	font-weight: var(--ash-fontWeight-regular);
 }
 
-.ash-artifact-title > .ash-artifact-type:not([hidden]) {
+.ash-artifact-title > .ash-artifact-type {
 	display: inline-flex;
 	background-color: transparent;
 	flex: none;
@@ -39,11 +39,11 @@
 
 /* The group tab keeps the name even when the actions move to a popout. */
 .ash-editor-title-control:not(.ash-editor-title-toolbar-only) {
-	.ash-artifact-title:has(> [data-artifact-kind]):not(:has(input)) {
+	.ash-artifact-title:not(:has(input)) {
 		display: none;
 	}
 
-	.ash-artifact-title-actions[data-toolbar-kind] .ash-artifact-title-menu {
+	.ash-artifact-title-actions .ash-artifact-title-menu {
 		margin-inline: auto 0;
 	}
 }

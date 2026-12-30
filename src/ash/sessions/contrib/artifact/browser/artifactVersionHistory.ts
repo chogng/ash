@@ -1,3 +1,4 @@
+import { artifactDigest } from '../common/artifactStorage.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { FileKind, FileNotFoundError, type IFileService } from '../../../../platform/files/common/files.js';
@@ -21,11 +22,6 @@ export interface ArtifactVersionTarget {
 	};
 }
 
-async function digest(value: string): Promise<string> {
-	const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-	return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
 export function versionConflict(): Error {
 	return new Error(localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.conflict' }, 'The artifact changed. Reopen version history to see the latest content.'));
 }
@@ -39,11 +35,11 @@ export class ArtifactVersionHistory {
 	private readonly folder: Promise<URI>;
 
 	constructor(private readonly files: IFileService, home: URI, resource: URI) {
-		this.folder = digest(resource.toString()).then(id => URI.joinPath(home, 'history', id));
+		this.folder = artifactDigest(resource.toString()).then(id => URI.joinPath(home, 'history', id));
 	}
 
 	async matches(content: string, entry: ArtifactVersion): Promise<boolean> {
-		return 'hash' in entry && entry.hash === await digest(content);
+		return 'hash' in entry && entry.hash === await artifactDigest(content);
 	}
 
 	async list(): Promise<readonly (ArtifactVersion & { readonly hash: string; })[]> {
@@ -60,7 +56,7 @@ export class ArtifactVersionHistory {
 				time: Number(time), origin: origin as Origin, hash,
 				read: async () => {
 					const { content } = await this.files.readFile(entry.resource);
-					if (await digest(content) !== hash) throw invalidVersion();
+					if (await artifactDigest(content) !== hash) throw invalidVersion();
 					return content;
 				},
 			}];
@@ -68,7 +64,7 @@ export class ArtifactVersionHistory {
 	}
 
 	async record(content: string, origin: Origin): Promise<void> {
-		const [versions, hash, directory] = await Promise.all([this.list(), digest(content), this.folder]);
+		const [versions, hash, directory] = await Promise.all([this.list(), artifactDigest(content), this.folder]);
 		// Publication receipts may be replayed after an interrupted catalog registration.
 		if (origin === 'published' && versions.some(version => version.origin === origin)) return;
 		const latest = versions[0];
