@@ -26,7 +26,7 @@ export class EditorService extends Disposable implements IEditorService {
 	readonly onDidVisibleEditorsChange = this.visibleEditorsChangeEmitter.event;
 
 	constructor(
-		private readonly editorPart: IEditorPart & Partial<Pick<IEditorPartsService, 'parts' | 'activeWindowId'>>,
+		private readonly editorPart: IEditorPart & Partial<Pick<IEditorPartsService, 'mainPart' | 'parts' | 'activeWindowId'>>,
 		private readonly startupRestoration?: Promise<void>,
 		private readonly prepareUserOpen?: (input: IResourceEditorInput, options: EditorOpenOptions) => string | Promise<void> | undefined,
 		private readonly openStartupEditor?: (input: IResourceEditorInput, options: EditorOpenOptions, target?: EditorOpenTarget) => Promise<boolean>,
@@ -79,7 +79,11 @@ export class EditorService extends Disposable implements IEditorService {
 	}
 
 	async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<void> {
-		if (options?.onlyWhenEmpty && (this.pendingOpens > 0 || this.visibleEditors.length > 0)) return;
+		if (options?.onlyWhenEmpty) {
+			// Embedded parts such as Chat have their own startup content.
+			const main = this.editorPart.mainPart ?? this.editorPart;
+			if (this.pendingOpens > 0 || main.isModalEditorVisible || main.groups.some(group => group.activeInput && main.isGroupVisible(group.id))) return;
+		}
 		this.pendingOpens++;
 		try {
 			if (options?.source === EditorOpenSource.USER && this.startupRestoration) {

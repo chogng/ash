@@ -113,6 +113,18 @@ export class ChatViewTitleControl extends Disposable {
 		return { content: this.titleElement, actions: this.actionsElement };
 	}
 
+	/** A single editor group can lend its live tab strip to the Chat title. */
+	setEditorTabsVisible(visible: boolean): HTMLElement | undefined {
+		if (visible && !this.tabsHost) {
+			this.tabsHost = h(this.titleElement.ownerDocument, 'div', { className: 'ash-chat-view-tabs' });
+			this.titleElement.prepend(this.tabsHost);
+		}
+		this.titleButton.hidden = visible;
+		this.titleElement.classList.toggle('has-session-tabs', visible);
+		if (this.tabsHost) this.tabsHost.hidden = !visible;
+		return visible ? this.tabsHost : undefined;
+	}
+
 	private openHistory(anchor: HTMLElement): void {
 		if (anchor.getAttribute('aria-expanded') === 'true') return;
 		anchor.setAttribute('aria-expanded', 'true');
@@ -126,19 +138,15 @@ export class ChatViewTitleControl extends Disposable {
 	/** Shares editor tab presentation while the caller retains conversation identity and lifetime. */
 	setTabs(items: readonly TabListItem<string>[], activeId: string | undefined, options: TabListOptions<string> | undefined, getActions?: (id: string) => readonly IAction[]): void {
 		this.getTabActions = options ? getActions : undefined;
-		if (options && !this.tabs) {
-			this.tabsHost = h(this.titleElement.ownerDocument, 'div', { className: 'ash-chat-view-tabs' });
-			this.titleElement.prepend(this.tabsHost);
-			this.tabs = this._register(this.instantiationService.createInstance(WorkbenchTabsControl<string>, this.tabsHost, {
+		const focusInTitle = this.titleElement.contains(this.titleElement.ownerDocument.activeElement);
+		const host = this.setEditorTabsVisible(!!options);
+		if (options && host && !this.tabs) {
+			this.tabs = this._register(this.instantiationService.createInstance(WorkbenchTabsControl<string>, host, {
 				...options,
 				onTabContextMenu: (id, event, tab, button) => this.showTabContextMenu(id, event, tab, button),
 			} satisfies WorkbenchTabsOptions<string>));
 			this.tabs.setInputModality(this.titleElement.classList.contains('pointer-navigation') ? 'pointer' : 'keyboard');
 		}
-		const focusInTitle = this.titleElement.contains(this.titleElement.ownerDocument.activeElement);
-		this.titleButton.hidden = options !== undefined;
-		this.titleElement.classList.toggle('has-session-tabs', options !== undefined);
-		if (this.tabsHost) this.tabsHost.hidden = options === undefined;
 		this.tabs?.setTabs(items, activeId);
 		if (focusInTitle) {
 			if (options === undefined) this.titleButton.focus();

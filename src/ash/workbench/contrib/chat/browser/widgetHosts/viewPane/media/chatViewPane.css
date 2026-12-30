@@ -105,13 +105,13 @@
 
 .ash-chat-body.sessions-sidebar-visible:not(.sessions-side-by-side)
 	> .ash-chat-pane-host
-	> .ash-chat {
+	.ash-chat {
 	height: auto;
 }
 
 .ash-chat-body.sessions-sidebar-visible:not(.sessions-side-by-side)
 	> .ash-chat-pane-host
-	> .ash-chat
+	.ash-chat
 	> .ash-chat-list-widget {
 	/* The Sessions list takes the transcript's space; the retained Chat keeps its input. */
 	flex: 0 0 0;

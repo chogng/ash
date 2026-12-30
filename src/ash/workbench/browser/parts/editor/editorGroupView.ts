@@ -224,6 +224,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.titleActions = options.titleActions;
 		const showBreadcrumbPicker = options.showBreadcrumbPicker;
 		const titleDelegate: EditorTabsDelegate = {
+			tabListLabel: options.tabListLabel,
 			overflowMenu: options.tabOverflow === 'menu' ? this.titleActions?.contextMenuProvider : undefined,
 			activate: input => this.activateEntry(this.requireEntry(input), { focus: true }),
 			preview: input => this.activateEntry(this.requireEntry(input)),

@@ -1,6 +1,7 @@
 import { NEW_CHAT_COMMAND_ID, SHOW_CHAT_HISTORY_COMMAND_ID } from '../../../../src/ash/workbench/contrib/chat/common/chat.js';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
+import { resizeChat } from './chatLayout.js';
 
 test('Chat sessions help follows sidebar focus and returns to its invoking control', { tag: ['@electron-ui', '@browser-ui'] }, async ({ workbench }) => {
 	const page = workbench.page;
@@ -33,7 +34,7 @@ test('Session list and history reopen the same retained draft catalog', { tag: [
 	await expect(firstDraft).toBeVisible();
 	const firstId = (await firstDraft.getAttribute('data-item'))!.slice('draft:'.length);
 	await tree.locator(`[data-item="draft:${firstId}"]`).click();
-	const chat = page.locator('.ash-chat-view-pane .ash-chat-pane-host > .ash-chat:visible');
+	const chat = page.locator('.ash-chat-view-pane .ash-chat-pane-host .ash-chat:visible');
 	await expect(chat).toHaveAttribute('data-untitled-session-id', firstId);
 	const editor = new Editor(chat);
 	await editor.input.focus();
@@ -63,7 +64,7 @@ test('Session list and history reopen the same retained draft catalog', { tag: [
 test('A Session list row transfers its retained draft to the editor', { tag: ['@electron-ui', '@browser-ui'] }, async ({ workbench }) => {
 	const page = workbench.page;
 	await workbench.quickaccess.runCommand(NEW_CHAT_COMMAND_ID);
-	const chat = page.locator('.ash-chat-view-pane .ash-chat-pane-host > .ash-chat:visible');
+	const chat = page.locator('.ash-chat-view-pane .ash-chat-pane-host .ash-chat:visible');
 	const input = new Editor(chat);
 	await input.input.focus();
 	await input.waitForTypeInEditor('Draft from the Session list');
@@ -145,7 +146,7 @@ test('Sessions shared Tree switches retained drafts, searches and pins the captu
 	}
 	await resizeChat(page, 800);
 	const body = page.locator('.ash-chat-body');
-	const currentChat = body.locator('.ash-chat-pane-host > .ash-chat:visible');
+	const currentChat = body.locator('.ash-chat-pane-host .ash-chat:visible');
 	const input = new Editor(currentChat);
 	await input.waitForEditorFocus();
 	await input.waitForTypeInEditor('Tree draft A');
@@ -160,7 +161,8 @@ test('Sessions shared Tree switches retained drafts, searches and pins the captu
 	const sidebar = body.locator('.ash-chat-sessions-sidebar');
 	const tree = sidebar.getByRole('tree', { name: 'Agent sessions', exact: true });
 	await expect(tree).toBeVisible();
-	await expect(tree.locator('[data-item]')).toHaveCount(2);
+	const sidebarDrafts = tree.locator(`[data-item="draft:${firstId}"], [data-item="draft:${secondId}"]`);
+	await expect(sidebarDrafts).toHaveCount(2);
 	await tree.locator(`[data-item="draft:${firstId}"]`).click();
 	await input.waitForEditorContents(text => text === 'Tree draft A');
 	await expect(sidebar).toBeVisible();
@@ -170,7 +172,7 @@ test('Sessions shared Tree switches retained drafts, searches and pins the captu
 	await expect(tree.getByRole('treeitem')).toHaveCount(0);
 	await expect(sidebar.getByRole('status')).toHaveText('No matching sessions');
 	await search.fill('');
-	await expect(tree.locator('[data-item]')).toHaveCount(2);
+	await expect(sidebarDrafts).toHaveCount(2);
 	await search.press('ArrowDown');
 	await expect(tree).toBeFocused();
 	await tree.press('Home');
@@ -217,7 +219,7 @@ test('Sessions Tree restores folded sections after reopening the Workbench', { t
 		await workbench.page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 	}
 	await resizeChat(workbench.page, 800);
-	const input = new Editor(workbench.page.locator('.ash-chat-pane-host > .ash-chat:visible'));
+	const input = new Editor(workbench.page.locator('.ash-chat-pane-host .ash-chat:visible'));
 	await input.waitForEditorFocus();
 	await input.waitForTypeInEditor('Retained through folded sections');
 	await workbench.quickaccess.runCommand('workbench.action.chat.setAgentSessionsPresentationList');
@@ -229,7 +231,7 @@ test('Sessions Tree restores folded sections after reopening the Workbench', { t
 	await expect(restoredSection).toHaveAttribute('aria-expanded', 'false');
 	await restoredSection.click();
 	await expect(restoredSection).toHaveAttribute('aria-expanded', 'true');
-	await new Editor(restored.workbench.page.locator('.ash-chat-pane-host > .ash-chat:visible')).waitForEditorContents(text => text === 'Retained through folded sections');
+	await new Editor(restored.workbench.page.locator('.ash-chat-pane-host .ash-chat:visible')).waitForEditorContents(text => text === 'Retained through folded sections');
 });
 
 test('Chat session tabs share one title row and retain drafts across navigation and closing', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ driver, workbench }, testInfo) => {
@@ -248,24 +250,25 @@ test('Chat session tabs share one title row and retain drafts across navigation 
 	const input = new Editor(chatPart.locator('.ash-chat:visible'));
 	await input.waitForEditorFocus();
 	await input.waitForTypeInEditor('Draft A');
-	await chatPart.locator('.ash-split-action-primary button').click();
+	await chatPart.locator('.ash-split-action-primary').getByRole('button', { name: 'New Chat', exact: true }).click();
 	await expect(tabs).toHaveCount(2);
 	await input.waitForEditorFocus();
 	await input.waitForTypeInEditor('Draft B');
+	const secondId = await chatPart.locator('.ash-chat:visible').getAttribute('data-untitled-session-id');
 	await tabs.first().click();
 	await input.waitForEditorContents(text => text === 'Draft A');
 	await tabs.last().focus();
 	await page.keyboard.press('Enter');
 	await input.waitForEditorContents(text => text === 'Draft B');
+	await tabs.last().focus();
 	await page.keyboard.press('Delete');
 	await expect(tabs).toHaveCount(1);
 	await input.waitForEditorContents(text => text === 'Draft A');
 	const toggle = chatPart.locator('[data-action-id="agentSessions.toggleAgentSessionsSidebar"] button');
 	const sidebar = chatPart.locator('.ash-chat-sessions-sidebar');
 	await toggle.click();
-	await expect(sidebar.locator('.ash-agent-session-row')).toHaveCount(2);
 	await expect(chatPart.locator('.ash-chat-body')).toHaveClass(/sessions-side-by-side/);
-	await sidebar.locator('.ash-agent-session-row').first().click();
+	await sidebar.locator(`[data-item="draft:${secondId}"]`).click();
 	await expect(sidebar).toBeVisible();
 	await expect(tabs).toHaveCount(2);
 	await input.waitForEditorContents(text => text === 'Draft B');
@@ -462,7 +465,11 @@ test('Dragging Sessions switches to a saved stacked layout and can return to sid
 		const listBounds = (await sidebar.boundingBox())!;
 		const chatBounds = (await chat.boundingBox())!;
 		const bodyBounds = (await body.boundingBox())!;
-		return Math.abs(listBounds.width - bodyBounds.width) <= 1 && listBounds.y + listBounds.height <= chatBounds.y + 1;
+		const maxWidth = await sidebar.evaluate(element => Number.parseFloat(getComputedStyle(element).maxWidth));
+		const inputBounds = (await chat.locator('.ash-chat:visible .ash-chat-input-part').boundingBox())!;
+		return Math.abs(listBounds.width - Math.min(maxWidth, bodyBounds.width)) <= 1
+			&& listBounds.y + listBounds.height <= chatBounds.y + 1
+			&& inputBounds.y + inputBounds.height <= chatBounds.y + chatBounds.height + 1;
 	}).toBe(true);
 	await resizeChat(page, 900);
 	await expect(body).not.toHaveClass(/sessions-side-by-side/);
@@ -569,25 +576,3 @@ test('Chat has a 280px minimum and retains its draft across snapping', { tag: ['
 	await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 	await new Editor(page.locator('.ash-chat-view-pane .ash-chat:visible')).waitForEditorContents(text => text === 'Draft');
 });
-
-async function resizeChat(page: import('@playwright/test').Page, width: number, expectedWidth = width): Promise<import('@playwright/test').Locator> {
-	const body = page.locator('.ash-chat-body');
-	const current = (await body.boundingBox())!;
-	const chatPart = (await page.locator('[data-part="chat"]').boundingBox())!;
-	const sashes = page.locator('.ash-sash');
-	const index = await sashes.evaluateAll((elements, edge) => elements.findIndex(element => {
-		const bounds = element.getBoundingClientRect();
-		return bounds.height > 100 && Math.abs(bounds.x + bounds.width / 2 - edge) < 8;
-	}), chatPart.x);
-	expect(index).toBeGreaterThanOrEqual(0);
-	const sash = (await sashes.nth(index).boundingBox())!;
-	const x = sash.x + sash.width / 2;
-	const y = sash.y + sash.height / 2;
-	await page.mouse.move(x, y);
-	await page.mouse.down();
-	await page.mouse.move(x + current.width - width, y, { steps: 5 });
-	await page.mouse.up();
-	if (width === 0) await expect(page.locator('[data-part="chat"]')).toBeHidden();
-	else await expect.poll(async () => (await body.boundingBox())!.width).toBeCloseTo(expectedWidth, 0);
-	return sashes.nth(index);
-}

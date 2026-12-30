@@ -73,7 +73,7 @@ export interface IChatViewPaneEntry<TModel extends IChatWidgetModel> {
 export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidgetModel> extends ViewPane implements IChatViewPane, IChatContextTarget {
 	protected static readonly SESSIONS_SIDEBAR_MIN_WIDTH = 200;
 	protected activePane: ChatWidget<TModel> | undefined;
-	private readonly titleControl: ChatViewTitleControl;
+	protected readonly titleControl: ChatViewTitleControl;
 	protected readonly paneHost: HTMLDivElement;
 	private readonly body: HTMLDivElement;
 	private readonly sessionsSidebar: HTMLElement;
@@ -85,7 +85,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	private readonly sessionsViewerOrientationContext: IContextKey<number | undefined>;
 	private readonly lastDimensionsPerOrientation = new Map<AgentSessionsViewerOrientation, { height: number; width: number; }>();
 	private readonly sessionsPresentationContext: IContextKey<AgentSessionsPresentation>;
-	private sessionsPresentation = AgentSessionsPresentation.Tabs;
+	protected sessionsPresentation = AgentSessionsPresentation.Tabs;
 	protected sessionsSideBySide = false;
 	private sessionsSidebarManualVisibility: boolean | undefined;
 	private chatBodyWidth = 0;
@@ -104,7 +104,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 	private renderedPanes: readonly IChatViewPaneEntry<TModel>[] = [];
 	protected sidebarPane: ChatWidget<TModel> | undefined;
 	private readonly editorTransfer = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>();
-	private readonly sessionEditors = new Map<ChatWidget<TModel>, { readonly input: ChatEditorInput; visible: boolean; readonly lease: IDisposable; }>();
+	protected readonly sessionEditors = new Map<ChatWidget<TModel>, { readonly input: ChatEditorInput; visible: boolean; readonly lease: IDisposable; }>();
 	private onNewSession!: () => void;
 
 	constructor(
@@ -274,7 +274,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		const createNewSession = () => {
 			onNewSession();
 			this.hideSessionsAfterSelection();
-			this.activePane?.focus();
+			this.focusInput();
 		};
 		// Welcome borrows the composer without showing the sessions list.
 		this.sessionsControl = new Lazy(() => {
@@ -348,7 +348,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		this.syncSessions();
 		this.saveViewState();
 		await this.viewsService.openViewContainer(CHAT_VIEW_CONTAINER_ID);
-		pane.focus();
+		if (this.activePane === pane) this.focusInput();
 	}
 
 	/** Borrows the original widget; selection, draft storage and execution remain with the product adapter. */
@@ -672,6 +672,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		this.sidebarPane = activePane;
 		const grouped = this.renderEditorGroups(sidebarEntries, activeEntry);
 		const orderedNodes = grouped ? [] : [...sidebarEntries.map(entry => entry.detached?.placeholder ?? entry.pane.element), this.empty];
+		if (grouped && !this.empty.parentNode) this.paneHost.append(this.empty);
 		for (let index = 0; index < orderedNodes.length; index += 1) {
 			const node = orderedNodes[index]!;
 			// Retained editors stay attached while the product's session metadata refreshes.
@@ -686,6 +687,9 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			const visible = mount?.visible ?? entry.embedded?.visible
 				?? (entry.detached ? entry.detached.visible !== false : entry.pane === activePane && (!this.editorMount || this.editorVisible));
 			if (!grouped || mount || entry.embedded || entry.detached) entry.pane.setVisible(visible);
+			if (grouped && !mount && !entry.embedded && !entry.detached) {
+				entry.pane.setTabId(this.sessionsPresentation === AgentSessionsPresentation.List && entry === activeEntry ? this.titleControl.titleId : undefined);
+			}
 			if (entry.embedded) {
 				entry.pane.element.setAttribute('role', 'region');
 				entry.pane.setTabId(entry.embedded.titleId);
@@ -702,7 +706,8 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		}
 		this.empty.hidden = sidebarEntries.length > 0;
 		this.titleControl.update(activeEntry?.label, activeEntry ? activeEntry.detached?.placeholder.id ?? activeEntry.pane.element.id : undefined);
-		this.updateSessionTabs(grouped ? [] : sidebarEntries, grouped);
+		this.body.classList.toggle('has-session-tabs', this.sessionsPresentation === AgentSessionsPresentation.Tabs);
+		if (!grouped) this.updateSessionTabs(sidebarEntries);
 		if (restoreFocus && activePane?.element.contains(focusedElement)) {
 			focusedElement.focus();
 		}
@@ -722,9 +727,8 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		return this.renderedPanes.filter(entry => this.isSidebarEntry(entry) && (!entry.detached || entry.pane === includeDetached));
 	}
 
-	private updateSessionTabs(entries: readonly IChatViewPaneEntry<TModel>[], grouped: boolean): void {
-		const tabs = !grouped && this.sessionsPresentation === AgentSessionsPresentation.Tabs;
-		this.body.classList.toggle('has-session-tabs', tabs);
+	private updateSessionTabs(entries: readonly IChatViewPaneEntry<TModel>[]): void {
+		const tabs = this.sessionsPresentation === AgentSessionsPresentation.Tabs;
 		this.titleControl.setTabs(entries.map(entry => ({
 			id: entry.pane.element.id,
 			value: entry.id,
@@ -733,7 +737,7 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 			tabId: `${entry.pane.element.id}-tab`,
 			panelId: entry.detached?.placeholder.id ?? entry.pane.element.id,
 			closeActionTooltip: localize('chat.sessions.closeTab', 'Close session tab'),
-		})), grouped ? undefined : this.sidebarPane?.element.id, tabs ? this.tabsOptions : undefined, id => this.getTabActions(id));
+		})), this.sidebarPane?.element.id, tabs ? this.tabsOptions : undefined, id => this.getTabActions(id));
 		for (const entry of entries) {
 			entry.pane.element.setAttribute('role', tabs ? 'tabpanel' : 'region');
 			entry.pane.setTabId(entry.detached?.titleId

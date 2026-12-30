@@ -100,14 +100,15 @@ opens conversations and composers and binds the selected Chat tab to the window'
 main session host. Reading the selection or capturing a draft leaves an unopened
 view unloaded. The Chat area service controls its local tabs and split groups.
 
-Split Chat Right and Split Chat Down open a new composer beside the current chat.
-The tab menu can move an existing conversation into a split. On the first split,
 [AgentsChatPartEditors](../workbench/contrib/sessions/browser/agentsView/agentsChatPartEditors.ts)
-creates an embedded `EditorPart` with its own groups, tabs and sashes. File editors
-keep their own layout. Moving a chat between groups reuses its widget. Returning
-to one group restores the regular Chat tab row or list.
+owns one embedded `EditorPart` for the lifetime of the mounted Chat view. Its first
+group lends its tab strip to the Chat title. Split Chat Right and Split Chat Down
+open a new composer alongside the current chat. The tab menu can move an existing
+conversation into a split. Each group then displays its own tabs. When one group
+remains, its tab strip returns to the title. The editor part and retained widgets
+survive these changes. File editors keep their own layout.
 
-Workbench `ChatViewPane` owns the active-widget projection, single-group tab order, draft
+Workbench `ChatViewPane` owns the active-widget projection, draft
 capture on close, session-list layout and editor mount. Closing the last local
 tab hides the area and keeps the draft for the next reveal. Closing all local
 tabs leaves chats in editors, Quick Chat and separate windows open.
@@ -217,17 +218,15 @@ Its background draft leaves foreground selection unchanged; hiding the overlay
 retains the composer and live response. Opening in Chat View reparents that same
 widget and selects its existing identity without replaying messages.
 
-Regular Workbench Chat presents opened Sessions through the shared Workbench tab
-control by default, with a List alternative in Chat More Actions. The host owns
-opened-tab order. The Sessions adapter persists it alongside per-session Thread
-selection in `chat.viewState` version 2. Its optional `groups` working set stores
-the layout, tab order and selection of each group by Chat tab ID. Restore skips
+Chat More Actions switches between Tabs and List without replacing the Chat
+editor groups. The file editor's `workbench.editor.showTabs` setting leaves Chat
+unchanged. List hides the tab strips and uses the sessions list for navigation.
+The Sessions adapter saves per-session Thread selection in `chat.viewState` version 2.
+Its `groups` working set stores the layout, tab order and selection of every group
+by Chat tab ID, including a single group. Restore skips
 missing conversations and falls back to a single group if the layout is invalid.
-Session and execution state remain with
-the existing services. Closing a tab
-captures its draft and releases its view without archiving or interrupting the
-Session. The Chat title projects into AuxiliaryBarPart's single header, which
-suppresses redundant container navigation when Chat is its only visible container.
+Closing a tab captures its draft and releases its view without archiving or
+interrupting the Session. The Chat area projects its title into `ChatHostPart`.
 
 ## Web embedding
 
@@ -378,7 +377,7 @@ See [Automation ownership and lifecycle](../../../crates/docs/automation.md).
 | Frontend Session model                | `../workbench/services/sessions/common/session.ts`                                                                                                                                                                                        | owns `ISession`, `IChat`, workspace summary, and untitled identity types                                                                                                                                                                                                                                                                                                                                                   |
 | Shared Chat contract                  | `workbench/services/chat/common/chatService.ts`                                                                                                                                                                                           | owns Thread and Turn operations plus shared Session/Thread IDs, model references, and approval modes used by both renderers                                                                                                                                                                                                                                                                                                |
 | Provider and management               | `../workbench/contrib/sessions/providers/agentHost/browser/editorWindowAgentHost.contribution.ts`, `../workbench/contrib/sessions/common/sessionsManagement.ts`, and `../workbench/contrib/sessions/browser/sessionsManagementService.ts` | the App Server provider adapts transport data; management owns catalog, drafts, and operations; the contribution registers and starts it in the regular Workbench                                                                                                                                                                                                                                                          |
-| Regular Workbench Chat                | `../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.ts`, `../workbench/contrib/sessions/browser/agentsView/`, and `../workbench/contrib/sessions/browser/chat/chatWidgetModel.ts`                       | `AgentsChatPartService` manages the Chat area and its selection. `AgentsChatPartEditors` manages split groups. `SessionChatViewPane` retains the widgets. Workbench `contrib/chat/browser/actions/chatNewActions.ts` routes New Chat through navigation. The lists share item commands and profile pin/group state. Each `ChatWidgetModel` owns draft materialization and Thread subscriptions for one widget.             |
+| Regular Workbench Chat                | `../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.ts`, `../workbench/contrib/sessions/browser/agentsView/`, and `../workbench/contrib/sessions/browser/chat/chatWidgetModel.ts`                       | `AgentsChatPartService` manages the Chat area and its selection. `AgentsChatPartEditors` owns all Chat groups. `SessionChatViewPane` retains the widgets. Workbench `contrib/chat/browser/actions/chatNewActions.ts` routes New Chat through navigation. The lists share item commands and profile pin/group state. Each `ChatWidgetModel` owns draft materialization and Thread subscriptions for one widget.             |
 | Main conversation                     | `../workbench/contrib/sessions/browser/parts/sessionsGridContent.ts`, `sessionView.ts`, and [Workbench SessionGridLayout](../workbench/browser/parts/sessions/sessionGridLayout.ts)                                                       | one shared conversation grid with a retained SessionView per slot; Chat/Code switch only the renderer inside each view                                                                                                                                                                                                                                                                                                     |
 | Code composer                         | `../workbench/contrib/sessions/browser/chat/sharedChatInputComposer.ts` and `media/chatInput.css`                                                                                                                                         | retain the existing Code welcome input, attachments and permission menu                                                                                                                                                                                                                                                                                                                                                    |
 | Native Chat                           | `contrib/chat/browser/nativeChatPaneFactory.ts`, `ashChatModel.ts` and `../workbench/contrib/sessions/browser/chat/replyChatInput.ts`                                                                                                     | compose Chat and Collaboration layouts and model preferences over the native Chat model, shared transcript renderer, input operations and draft binding                                                                                                                                                                                                                                                                    |

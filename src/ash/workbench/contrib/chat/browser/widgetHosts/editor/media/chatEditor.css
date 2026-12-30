@@ -18,6 +18,6 @@
 	flex: 1 1 auto;
 }
 
-.ash-chat-editor .ash-chat-pane-host > .ash-chat {
+.ash-chat-editor .ash-chat-pane-host .ash-chat {
 	background: var(--ash-editor-background);
 }

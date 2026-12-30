@@ -1,10 +1,14 @@
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { expect, test } from '../../../automation/test.js';
+import { resizeChat } from './chatLayout.js';
 
 test('Chat keeps independent nested editor groups and drafts after reload', { tag: ['@electron-ui', '@browser-ui'] }, async ({ workbench, reloadWorkbench }) => {
 	let page = workbench.page;
 	await workbench.quickaccess.runCommand('workbench.action.chat.newChat');
 	const chat = page.locator('[data-part="chat"]');
+	const part = chat.locator('[data-part="chatEditor"]');
+	await expect(part.locator('.ash-editor-group')).toHaveCount(1);
+	const initialPart = await part.elementHandle();
 	const original = chat.locator('.ash-chat:visible .stanza-editor-input');
 	await original.focus();
 	await page.keyboard.insertText('Left composer');
@@ -12,6 +16,8 @@ test('Chat keeps independent nested editor groups and drafts after reload', { ta
 	await workbench.quickaccess.runCommand('workbench.action.agentsView.splitChatRight');
 	const editors = chat.locator('.ash-agents-chat-part .ash-editor-group');
 	await expect(editors).toHaveCount(2);
+	expect(await part.evaluate((element, prior) => element === prior, initialPart)).toBe(true);
+	await initialPart?.dispose();
 	await expect(editors.first().locator('.stanza-editor-line-text:visible')).toHaveText('Left composer');
 	expect(await editors.first().locator('.ash-chat:visible .stanza-editor-input').evaluate((element, prior) => element === prior, retained)).toBe(true);
 	await retained?.dispose();
@@ -86,16 +92,20 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`Chat tab transfers
 		const sidebar = page.locator('[data-part="chat"]');
 		const first = sidebar.locator('.ash-chat:visible');
 		const firstId = await first.getAttribute('id');
+		const firstPanel = await first.evaluate(element => element.closest('[role="tabpanel"]')!.id);
 		const original = await first.locator('.stanza-editor-input').elementHandle();
 		await first.locator('.stanza-editor-input').focus();
 		await page.keyboard.insertText('First independent Chat draft');
 		await workbench.quickaccess.runCommand('workbench.action.chat.newChat');
 		const second = sidebar.locator('.ash-chat:visible');
 		const secondId = await second.getAttribute('id');
+		const secondPanel = await second.evaluate(element => element.closest('[role="tabpanel"]')!.id);
 		await second.locator('.stanza-editor-input').focus();
 		await page.keyboard.insertText('Second sidebar draft');
 		const tabs = sidebar.locator('.ash-chat-view-tabs');
-		const source = tabs.locator('.ash-tab').filter({ has: page.locator(`[aria-controls="${firstId}"]`) });
+		const source = tabs.locator('.ash-tab').filter({ has: page.locator(`[aria-controls="${firstPanel}"]`) });
+		// A narrow window keeps background tabs in the editor overflow menu.
+		if (!await source.isVisible()) await resizeChat(page, 600);
 		await source.dragTo(page.locator('[data-part="editor"] .ash-tab').first(), { targetPosition: { x: 8, y: 12 } });
 		const editorChat = page.locator(`.ash-chat-editor #${firstId}`);
 		await expect(editorChat).toBeVisible();
@@ -110,7 +120,7 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`Chat tab transfers
 		await help.press('Escape');
 		await expect(editorChat.locator('.stanza-editor-input')).toBeFocused();
 		await testInfo.attach('independent-chat-beside-sidebar', { body: await page.screenshot(), contentType: 'image/png' });
-		await tabs.locator('.ash-tab').filter({ has: page.locator(`[aria-controls="${secondId}"]`) }).dragTo(editorChat);
+		await tabs.locator('.ash-tab').filter({ has: page.locator(`[aria-controls="${secondPanel}"]`) }).dragTo(editorChat);
 		const secondEditorChat = page.locator(`.ash-chat-editor #${secondId}`);
 		await expect(secondEditorChat).toBeVisible();
 		await expect(secondEditorChat.locator('.stanza-editor-line-text')).toHaveText('Second sidebar draft');

@@ -220,8 +220,9 @@ The [window registry](../workbench/contrib/sessions/browser/sessionHostService.t
 tracks the main window and mounted chat surfaces. The
 [Chat area service](../workbench/contrib/sessions/browser/agentsView/agentsChatPart.ts)
 registers the [editor window host](../workbench/contrib/sessions/browser/agentsView/editorWindowMainSessionHost.ts)
-while the Chat view is mounted. In a [split Chat area](../workbench/contrib/sessions/browser/agentsView/agentsChatPartEditors.ts),
-the host follows the selected tab of the active Chat group. Moving focus to a
+while the Chat view is mounted. The host follows the selected tab in the active
+group of the [Chat editor part](../workbench/contrib/sessions/browser/agentsView/agentsChatPartEditors.ts)
+whether the area has one group or several. Moving focus to a
 file editor leaves that selection intact. A placeholder for a detached chat
 has no command target in the main window. Each dedicated chat window registers
 a host that follows its active tab until the window closes. Commands targeting

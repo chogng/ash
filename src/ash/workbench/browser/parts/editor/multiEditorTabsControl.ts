@@ -74,7 +74,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		this._register(workspaceContextService.onDidChangeWorkspace(() => this.setEditors(this.editors, this.activeInput, this.selectedIds)));
 		this._register(labelService.onDidChangeFormatters(() => this.setEditors(this.editors, this.activeInput, this.selectedIds)));
 		this.tabs = this._register(instantiationService.createInstance(WorkbenchTabsControl<EditorTabDescriptor>, this.domNode, {
-			ariaLabel: localize({ bundle: 'ash.regions', key: 'openEditors' }, 'Open editors'),
+			ariaLabel: delegate.tabListLabel ?? localize({ bundle: 'ash.regions', key: 'openEditors' }, 'Open editors'),
 			overflowMenu: delegate.overflowMenu && {
 				provider: delegate.overflowMenu,
 				resizeTargets: delegate.overflowResizeTargets,

@@ -14,6 +14,25 @@
 	height: 100%;
 }
 
+.ash-agents-chat-part[hidden],
 .ash-agents-chat-slot > .ash-chat[hidden] {
 	display: none;
+}
+
+.ash-chat-body.sessions-sidebar-visible:not(.sessions-side-by-side)
+	.ash-agents-chat-part.single-group {
+	height: var(--ash-chat-stacked-height, auto);
+}
+
+.ash-chat-body.sessions-sidebar-visible:not(.sessions-side-by-side)
+	.ash-agents-chat-part.single-group
+	.ash-agents-chat-slot
+	> .ash-chat {
+	align-self: flex-start;
+	height: auto;
+}
+
+.ash-chat-body.sessions-sidebar-visible:not(.sessions-side-by-side)
+	> .ash-chat-pane-host:has(.ash-agents-chat-part:not(.single-group)) {
+	flex-basis: 50%;
 }

@@ -226,7 +226,7 @@ test('New Chat starts with the last model chosen in the picker', { tag: ['@brows
 	if (!await page.locator('.ash-chat-view-pane').isVisible()) {
 		await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 	}
-	const selector = page.locator('.ash-chat-pane-host > .ash-chat:not([hidden]) .ash-chat-input-model-action');
+	const selector = page.locator('.ash-chat-pane-host .ash-chat:not([hidden]) .ash-chat-input-model-action');
 	await expect(selector).toBeEnabled();
 	await selector.click();
 	const auto = page.getByRole('dialog', { name: 'Choose a chat model' }).getByRole('switch', { name: 'Auto' });

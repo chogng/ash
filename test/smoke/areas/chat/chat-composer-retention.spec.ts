@@ -27,7 +27,7 @@ test('creating another Chat keeps the existing composer and draft mounted', { ta
 			.getByRole('button', { name: 'New Chat', exact: true })
 			.and(page.locator('button:not([aria-haspopup="menu"])'));
 		await newChat.click();
-		await expect(view.locator('.ash-chat-pane-host > .ash-chat')).toHaveCount(2);
+		await expect(view.locator('.ash-chat-pane-host .ash-chat')).toHaveCount(2);
 		const activeComposer = view.locator('.ash-chat:visible .ash-chat-input-part');
 		await expect(activeComposer.locator('.stanza-editor-input')).toBeFocused();
 		await expect(activeComposer.locator('.stanza-editor-line-text')).toHaveText('');

@@ -160,6 +160,9 @@ export interface IEditorPartOptions {
 	readonly paneToolbarHeight?: IObservable<number>;
 	/** Restricts which tabs can be transferred into an independently routed editor part. */
 	readonly canDropEditor?: (input: IResourceEditorInput) => boolean;
+	/** Transfer a host-owned tab across parts without transferring ownership of its pane. */
+	readonly getExternalDragInput?: (input: IResourceEditorInput) => IResourceEditorInput | undefined;
+	readonly handleEditorDrop?: (event: EditorTabDropEvent) => boolean;
 	/** Whether interactive operations can split the editor into additional groups. */
 	readonly supportsGroupSplitting?: boolean | ContextKeyExpression;
 	/** Hosts modal editors outside an editor region that can be hidden independently. */
@@ -318,7 +321,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.inputSerializers = options.inputSerializers ?? EditorInputSerializers;
 		this.dialogService = options.dialogService;
 		this.fileDialogService = options.fileDialogService;
-		this.tabDragAndDrop = new EditorTabDragAndDropController(event => this.dropEditor(event), () => this.dragOverlays.clear(), inputs => this.acceptsEditors(inputs));
+		this.tabDragAndDrop = new EditorTabDragAndDropController(event => this.dropEditor(event), () => this.dragOverlays.clear(),
+			inputs => this.acceptsEditors(inputs), group => this.getGroup(group.id) === group, options.getExternalDragInput);
 		this._register(editorTabPointerDrag.onDidStart(lifetime => {
 			// The source already exposed its panes. Native views in other parts and
 			// auxiliary windows also need hit surfaces while capture stays at the source.
@@ -1410,6 +1414,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		// Reject transfers the receiving host does not own or cannot render before moving the source input.
 		const inputs = source && event.wholeGroup ? [...source.inputs] : event.inputs ?? [event.input];
 		if (!this.acceptsEditors(inputs) || (source && inputs.some(input => !source.inputs.includes(input)))) return;
+		if (this.options.handleEditorDrop?.(event)) return;
 		if (source && event.splitDirection !== undefined) {
 			if (!event.copy && this.groupOptions.editorLimit === 1 && this.groupHosts.get(source.id)?.group === source) {
 				// A single-content tab represents its whole group. Move that group

@@ -2,6 +2,7 @@ import type { EditorCloseDiscards, IResourceEditorInput, IEditorPane, IEditorIde
 import type { IDimension } from '../../../../base/browser/dom.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
+import type { EditorTabsMode } from '../../../services/editor/common/editorConfiguration.js';
 import type { EditorOpenOptions } from '../../../services/editor/common/editorService.js';
 import type { EditorGroupId, EditorIdentifier, EditorInstanceId } from '../../../services/editor/common/editorState.js';
 import type { SerializedEditorViewState } from '../../../services/editor/common/editorWorkingSet.js';
@@ -39,6 +40,9 @@ export interface IEditorGroupViewOptions {
 	/** Minimum width of a leaf in the editor grid, before its outer insets. */
 	readonly minimumWidth?: number;
 	readonly menuIds?: IEditorGroupMenuIds;
+	readonly tabListLabel?: string;
+	/** A host may manage tab visibility independently of the file editor's tab setting. */
+	readonly tabsMode?: EditorTabsMode;
 	/** Embedded parts can reuse their host's tab actions for the clicked input. */
 	readonly getTabActions?: (input: IResourceEditorInput) => readonly IAction[];
 	/** Lets the host supply a control in place of the watermark for an empty group with title actions. */

@@ -955,6 +955,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	assert.equal(sessions.active?.session.sessionId, 'session-2');
 	assert.equal(sessionsSidebar?.hidden, true);
 	assert.equal(pane.element.querySelector<HTMLElement>('.ash-chat-pane-host')?.hidden, false);
+	await nextTask();
 	assert.equal(pane.element.querySelector('.ash-chat:where(:not([hidden]))')?.contains(dom.window.document.activeElement), true);
 	layoutToolbar?.querySelector<HTMLButtonElement>('button')?.focus();
 	await commands.executeCommand(TOGGLE_AGENT_SESSIONS_SIDEBAR_COMMAND_ID);
@@ -1060,7 +1061,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	assert.equal(preferencesOptions?.section, 'chat-appearance');
 	assert.equal(preferencesOptions?.jsonEditor, false);
 	assert.ok(!chatTitleContent(pane).querySelector('[role=tab]') || chatTitleContent(pane).querySelector<HTMLElement>('.ash-chat-view-tabs')?.hidden);
-	const panel = pane.element.querySelector('[role=region]');
+	const panel = pane.element.querySelector('.ash-chat:not([hidden])');
 	assert.equal(panel?.id, titleButton.getAttribute('aria-controls'));
 	assert.equal(panel?.getAttribute('aria-labelledby'), titleButton.querySelector('span')?.id);
 	assert.equal(
@@ -1069,7 +1070,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 		)?.getAttribute('data-scroll-direction'),
 		'vertical',
 	);
-	const chatPanes = pane.element.querySelectorAll<HTMLElement>('.ash-chat-pane-host > .ash-chat');
+	const chatPanes = pane.element.querySelectorAll<HTMLElement>('.ash-chat-pane-host .ash-chat');
 	assert.equal(chatPanes.length, 2);
 	for (const chatPane of chatPanes) {
 		assert.equal(chatPane.classList.contains('empty'), true);
@@ -1169,6 +1170,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	assert.equal(title.querySelector<HTMLElement>('.ash-chat-view-tabs')?.hidden, true);
 	assert.deepEqual(fake.stopRequests, []);
 	const pendingDraft = sessions.createNewSession().composer!;
+	await waitFor(() => pane.element.querySelector('.ash-chat:not([hidden])')?.getAttribute('data-untitled-session-id') === pendingDraft.untitledSessionId);
 	const draftInput = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) textarea')!;
 	typeChatText(dom.window, draftInput, 'Unsent draft');
 	pane.addContext({ id: 'unsent-context', kind: 'file', name: 'draft.txt', resolve: async () => ({ name: 'draft.txt', content: 'Draft context' }) });
@@ -2335,7 +2337,7 @@ test('an empty Session list opens an untitled session and persists it on its fir
 	assert.equal(fake.createThreadRequests.length, 0);
 	assert.equal(sessions.sessions.length, 0);
 	assert.equal(sessions.untitledSessions.length, 1);
-	const untitledPane = pane.element.querySelector<HTMLElement>("[role='tabpanel']");
+	const untitledPane = pane.element.querySelector<HTMLElement>("[role='tabpanel'] .ash-chat");
 	assert.ok(untitledPane?.dataset.untitledSessionId);
 	const input = untitledPane.querySelector<HTMLTextAreaElement>('.ash-chat-textarea-input');
 	assert.ok(input);
@@ -2388,7 +2390,7 @@ test('an empty Session list opens an untitled session and persists it on its fir
 	assert.equal(sessions.active?.threadId, 'thread-1');
 
 	assert.equal(
-		pane.element.querySelector<HTMLElement>("[role='tabpanel']")?.dataset.sessionId,
+		pane.element.querySelector<HTMLElement>("[role='tabpanel'] .ash-chat")?.dataset.sessionId,
 		'session-1',
 	);
 	assert.equal(
@@ -2561,9 +2563,10 @@ test('first Turn rejection keeps the prepared session as an input draft', async 
 	assert.equal(sessions.untitledSessions.length, 1);
 	assert.equal(pane.element.querySelector('.ash-chat-input-attachments'), null);
 	assert.equal(input.value, 'failed commit Keep this draft');
-	assert.equal(pane.element.querySelector<HTMLElement>("[role='tabpanel']")?.dataset.untitledSessionId, sessions.untitledSessions[0]?.untitledSessionId);
-	assert.equal(pane.element.querySelector<HTMLElement>("[role='tabpanel']")?.classList.contains('empty'), true);
-	assert.equal(pane.element.querySelector<HTMLElement>("[role='tabpanel']")?.classList.contains('has-conversation'), false);
+	const draftPane = pane.element.querySelector<HTMLElement>("[role='tabpanel'] .ash-chat");
+	assert.equal(draftPane?.dataset.untitledSessionId, sessions.untitledSessions[0]?.untitledSessionId);
+	assert.equal(draftPane?.classList.contains('empty'), true);
+	assert.equal(draftPane?.classList.contains('has-conversation'), false);
 	assert.equal(pane.element.querySelector<HTMLElement>('.ash-chat-welcome')?.hidden, false);
 	assert.match(pane.element.querySelector<HTMLElement>('.ash-chat-input-notification-message')?.textContent ?? '', /First request rejected/);
 
@@ -2633,7 +2636,7 @@ test('one Session retains one Chat pane while its selected Thread changes', asyn
 	await nextTask();
 
 	assert.equal(chatTitleContent(pane).querySelectorAll('.ash-chat-view-title-label').length, 1);
-	const chatPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat');
+	const chatPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host .ash-chat');
 	assert.ok(chatPane);
 	assert.equal(chatPane.dataset.sessionId, 'session-1');
 	assert.equal(chatPane.dataset.threadId, 'thread-1');
@@ -2650,7 +2653,7 @@ test('one Session retains one Chat pane while its selected Thread changes', asyn
 	await nextTask();
 
 	assert.strictEqual(
-		pane.element.querySelector('.ash-chat-pane-host > .ash-chat'),
+		pane.element.querySelector('.ash-chat-pane-host .ash-chat'),
 		chatPane,
 	);
 	assert.equal(chatTitleContent(pane).querySelectorAll('.ash-chat-view-title-label').length, 1);
@@ -6618,6 +6621,42 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	return { resources, dom, fake, pane, sessions, chatPane, input, configuration, commands, inputServices, storage, layout, commandServices, contextMenus, auxiliaryWindows, chatWindows: viewServices.get(IChatWindowService), hosts: viewServices.get(ISessionHostService), get editorParts() { return viewServices.get(IEditorPartsService); } };
 }
 
+test('Chat keeps its single editor group across display modes and restores its tab order', async () => {
+	using storage = createTestStorage();
+	const f = await createNavigationInputPane('{"workbench.editor.showTabs":"none"}', undefined, {}, storage);
+	using lifetime = f.resources;
+	const part = f.pane.chatEditorPart;
+	const group = part.activeGroup;
+	const first = group.activeInput!;
+	f.sessions.createNewSession();
+	await waitFor(() => group.inputs.length === 2);
+	const second = group.activeInput!;
+	await group.moveEditorTo(second, group, 0);
+	const title = chatTitleContent(f.pane);
+	assert.equal(title.querySelectorAll('[role=tab]').length, 2);
+	await f.configuration.updateValue(AGENT_SESSIONS_PRESENTATION_SETTING, AgentSessionsPresentation.List);
+	assert.equal(group.tabsHosted, false);
+	assert.equal(title.querySelector('[role=tablist]'), null);
+	assert.equal(part.activeInput, second);
+	assert.equal(group.domNode.contains(f.input), true);
+	await f.configuration.updateValue(AGENT_SESSIONS_PRESENTATION_SETTING, AgentSessionsPresentation.Tabs);
+	assert.equal(f.pane.chatEditorPart.activeGroup, group);
+	assert.equal(group.tabsHosted, true);
+	assert.equal(title.querySelectorAll('[role=tab]').length, 2);
+	assert.deepEqual(group.inputs, [second, first]);
+	const order = group.inputs.map(input => input.resource.toString());
+	await storage.flush();
+	f.resources.dispose();
+
+	const restored = await createNavigationInputPane('{}', undefined, {}, storage);
+	using restoredLifetime = restored.resources;
+	const current = restored.pane.chatEditorPart;
+	await waitFor(() => current.activeGroup.inputs.length === 2);
+	assert.equal(current.count, 1);
+	assert.deepEqual(current.activeGroup.inputs.map(input => input.resource.toString()), order);
+	assert.equal(current.activeInput, current.activeGroup.inputs[0]);
+});
+
 test('Chat groups split independently of files and restore nested groups with the original drafts', async () => {
 	using storage = createTestStorage();
 	const f = await createNavigationInputPane('{}', undefined, {}, storage);
@@ -6625,10 +6664,14 @@ test('Chat groups split independently of files and restore nested groups with th
 	const service = f.commandServices.get(IAgentsChatPartService);
 	const main = f.editorParts.mainPart;
 	const first = f.chatPane;
+	const part = service.editorPart!;
+	assert.equal(part.count, 1);
+	assert.equal(part.activeGroup.domNode.contains(first), true);
+	assert.equal(part.activeGroup.tabsHosted, true);
 	typeChatText(f.dom.window, f.input, 'First conversation');
 	await f.pane.captureActiveDraft();
 	await f.commands.executeCommand('workbench.action.agentsView.splitChatRight');
-	const part = service.editorPart!;
+	assert.equal(service.editorPart, part);
 	assert.notEqual(part, main);
 	assert.equal(part.count, 2);
 	assert.equal(main.count, 1);
@@ -6667,12 +6710,14 @@ test('Chat groups split independently of files and restore nested groups with th
 	assert.equal(restoredPart.groups.flatMap(group => group.inputs).length, 2);
 	await restoredPart.activeGroup.closeEditor(restoredPart.activeInput!);
 	await nextTask();
-	assert.equal(restored.pane.chatEditorPart, undefined);
-	assert.equal(restored.editorParts.parts.length, 1);
+	assert.equal(restored.pane.chatEditorPart, restoredPart);
+	assert.equal(restoredPart.count, 1);
+	assert.equal(restoredPart.activeGroup.tabsHosted, true);
+	assert.equal(restored.editorParts.parts.length, 2);
 	assert.equal(restored.pane.element.querySelectorAll('.ash-chat-pane-host .ash-chat').length, 1);
 });
 
-test('Chat restores the regular tab row when a saved split references a missing conversation', async () => {
+test('Chat keeps a single editor group when a saved split references a missing conversation', async () => {
 	using storage = createTestStorage();
 	const f = await createNavigationInputPane('{}', undefined, {}, storage);
 	using lifetime = f.resources;
@@ -6684,18 +6729,18 @@ test('Chat restores the regular tab row when a saved split references a missing 
 	storage.store('chat.viewState', JSON.stringify(saved), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	const restored = await createNavigationInputPane('{}', undefined, {}, storage);
 	using restoredLifetime = restored.resources;
-	await waitFor(() => !restored.pane.chatEditorPart);
+	await waitFor(() => restored.pane.chatEditorPart.activeGroup.inputs.length === 2);
 	assert.equal(restored.sessions.activeUntitledSession?.untitledSessionId, draftId);
 	assert.equal(restored.pane.chatTabs.length, 2);
-	assert.equal(restored.editorParts.parts.length, 1);
-	assert.equal(JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!).groups, undefined);
+	assert.equal(restored.editorParts.parts.length, 2);
+	assert.equal(JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!).groups.groups.length, 1);
 });
 
 test('Chat group commands target the clicked group and preserve the widget across group moves', async () => {
 	const f = await createNavigationInputPane();
 	using lifetime = f.resources;
 	await f.commands.executeCommand('workbench.action.agentsView.splitChatRight');
-	const part = f.pane.chatEditorPart!;
+	const part = f.pane.chatEditorPart;
 	const [left, right] = part.groups;
 	const welcome = f.pane.createEmbeddedChat(f.dom.window.document.body, 'welcome');
 	welcome.dispose();
@@ -7113,8 +7158,9 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 		assert.ok(firstTab);
 		firstTab.dispatchEvent(new dom.window.MouseEvent('dragstart', { bubbles: true }));
 		const dragged = transfer.getData(DraggedEditorIdentifier.prototype)?.[0];
-		assert.ok(dragged?.input instanceof ChatEditorInput);
-		const editorInput = dragged.input;
+		assert.equal(dragged?.source, pane.chatEditorPart.activeGroup);
+		const editorInput = dragged?.external?.[0]?.input;
+		assert.ok(editorInput instanceof ChatEditorInput);
 		assert.equal(editorInput.paneId, 'session:session-1');
 		let host = dom.window.document.createElement('div');
 		dom.window.document.body.append(host);
@@ -7129,7 +7175,7 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 		assert.equal(pane.element.querySelectorAll('.ash-chat-view-tabs [role=tab]').length, 0);
 		sessions.createNewSession();
 		await nextTask();
-		const otherInput = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat-pane-host > .ash-chat:not([hidden]) textarea')!;
+		const otherInput = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat-pane-host .ash-chat:not([hidden]) textarea')!;
 		assert.ok(otherInput);
 		typeChatText(dom.window, otherInput, 'A separate sidebar draft');
 		assert.equal(host.querySelector('textarea'), input);
@@ -7171,15 +7217,15 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 		assert.equal(editorInput.closeHandler, targetHandler);
 		assert.equal(oldHost.querySelector('textarea'), null);
 		assert.equal(host.querySelector('textarea'), input);
+		const target = pane.element.querySelector('.ash-chat-view-tabs [role=tablist]');
+		assert.ok(target);
 		await configuration.updateValue(AGENT_SESSIONS_PRESENTATION_SETTING, AgentSessionsPresentation.List);
-		transfer.setData([new DraggedEditorIdentifier(group as unknown as DraggedEditorIdentifier['source'], editorInput)], DraggedEditorIdentifier.prototype);
-		const target = pane.element.querySelector<HTMLElement>('.ash-chat-view-tabs [role=tablist]')!;
-		target.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true }));
+		assert.equal(pane.element.querySelector('.ash-chat-view-tabs [role=tablist]'), null);
 		await pane.returnSessionToChatView(editorInput.resource);
 		assert.equal(host.querySelector('textarea'), null);
 		assert.equal(input.value, 'Keep the running conversation draft');
 		await configuration.updateValue(AGENT_SESSIONS_PRESENTATION_SETTING, AgentSessionsPresentation.Tabs);
-		target.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true }));
+		assert.equal(pane.element.querySelector('.ash-chat-view-tabs [role=tablist]'), target);
 		await waitFor(() => pane.element.contains(input) && dom.window.document.activeElement === input);
 		assert.equal(host.querySelector('textarea'), null);
 		assert.equal(editorInput.closeHandler, undefined);
@@ -7325,6 +7371,7 @@ test('an independent draft editor keeps its widget when the first submission mat
 	assert.equal(fake.turnStartRequests[0]?.threadId, 'created-thread');
 	typeChatText(dom.window, composer, 'Keep the next unsent draft');
 	editor.clearInput();
+	await nextTask();
 	assert.equal(pane.element.querySelector('.ash-chat:not([hidden])'), original);
 	assert.equal(composer.value, 'Keep the next unsent draft');
 	assert.equal(input.paneId, 'session:created');
@@ -7385,7 +7432,8 @@ test('Chat welcome follows draft navigation in Chinese', async () => {
 		using fixture = resources;
 		assert.equal(chatPane.querySelector<HTMLElement>('.ash-chat-welcome')?.hidden, true);
 		const draft = sessions.createNewSession().composer!;
-		const draftPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat:not([hidden])')!;
+		await nextTask();
+		const draftPane = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host .ash-chat:not([hidden])')!;
 		const welcome = draftPane.querySelector<HTMLElement>('.ash-chat-welcome')!;
 		assert.equal(draftPane.dataset.untitledSessionId, draft.untitledSessionId);
 		assert.equal(welcome.hidden, false);
@@ -7547,6 +7595,7 @@ test('Chat tabs retain independent drafts and closing only removes the opened pr
 	typeChatText(dom.window, input, 'Keep the first draft');
 	await pane.captureActiveDraft();
 	const draft = sessions.createNewSession().composer!;
+	await nextTask();
 	const second = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
 	typeChatText(dom.window, second, 'Keep the second draft');
 	await pane.captureActiveDraft();
@@ -7563,7 +7612,7 @@ test('Chat tabs retain independent drafts and closing only removes the opened pr
 	sessions.selectUntitledSession(draft.untitledSessionId);
 	await waitFor(() => pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')?.value === 'Keep the second draft');
 	assert.equal(title.querySelectorAll('[role=tab]').length, 2);
-	assert.equal(pane.element.querySelector('.ash-chat:not([hidden])')?.getAttribute('aria-labelledby'), title.querySelector('[role=tab][aria-selected=true]')?.id);
+	assert.equal(pane.element.querySelector('.ash-chat:not([hidden])')?.closest('[role=tabpanel]')?.getAttribute('aria-labelledby'), title.querySelector('[role=tab][aria-selected=true]')?.id);
 });
 
 for (const locale of ['en', 'zh-CN']) {
@@ -7575,6 +7624,7 @@ for (const locale of ['en', 'zh-CN']) {
 			f.sessions.selectThread('session-1', 'thread-2');
 			await nextTask();
 			const draft = f.sessions.createNewSession().composer!;
+			await nextTask();
 			const title = chatTitleContent(f.pane);
 			const document = f.dom.window.document;
 			document.body.append(title);
@@ -7634,6 +7684,7 @@ for (const command of ['chat.closeTab', 'chat.closeOtherTabs', 'chat.closeTabsTo
 		typeChatText(f.dom.window, f.input, 'Keep original draft');
 		await f.pane.captureActiveDraft();
 		const drafts = [f.sessions.createNewSession('Middle').composer!, f.sessions.createNewSession('Right').composer!];
+		await nextTask();
 		const input = f.pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
 		typeChatText(f.dom.window, input, 'Keep right draft');
 		const title = chatTitleContent(f.pane);
@@ -7680,6 +7731,7 @@ for (const kind of ['session', 'untitled'] as const) {
 			const title = chatTitleContent(pane);
 			if (kind === 'untitled') {
 				sessions.createNewSession();
+				await nextTask();
 				title.querySelector<HTMLButtonElement>('.ash-tab-label')!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
 				await waitFor(() => title.querySelectorAll('[role=tab]').length === 1);
 			}
@@ -7718,6 +7770,7 @@ test('Chat restores opened tabs and leaves closed sessions available in the cata
 	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	const { pane, sessions, dom } = fixture;
 	const draft = sessions.createNewSession().composer!;
+	await nextTask();
 	const input = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
 	typeChatText(dom.window, input, 'Restore this open draft');
 	await pane.captureActiveDraft();
@@ -7733,6 +7786,7 @@ test('Chat restores opened tabs and leaves closed sessions available in the cata
 	assert.equal(chatTitleContent(reopened.pane).querySelectorAll('[role=tab]').length, 1);
 	assert.equal(reopened.sessions.sessions[0]?.sessionId, 'session-1');
 	reopened.sessions.selectThread('session-1', 'thread-1');
+	await nextTask();
 	assert.equal(chatTitleContent(reopened.pane).querySelectorAll('[role=tab]').length, 2);
 });
 
@@ -8162,7 +8216,7 @@ for (const text of ['', 'Private request for A']) {
 			sessions.selectThread('session-1', 'thread-2');
 			await nextTask();
 			if (aba) { sessions.selectThread('session-1', 'thread-1'); await nextTask(); }
-			assert.strictEqual(pane.element.querySelector('.ash-chat-pane-host > .ash-chat'), chatPane);
+			assert.strictEqual(pane.element.querySelector('.ash-chat-pane-host .ash-chat'), chatPane);
 			assert.equal(chatPane.hidden, false);
 			const selected = aba ? 'thread-1' : 'thread-2';
 			assert.equal(chatPane.dataset.threadId, selected);
@@ -8298,7 +8352,7 @@ for (const aba of [false, true]) {
 		await previous;
 		assert.equal(fake.turnStartRequests.length, 0);
 		assert.equal(input.value, 'Current unsent draft');
-		assert.strictEqual(pane.element.querySelector('.ash-chat-pane-host > .ash-chat'), chatPane);
+		assert.strictEqual(pane.element.querySelector('.ash-chat-pane-host .ash-chat'), chatPane);
 	});
 }
 
@@ -8400,7 +8454,7 @@ for (const navigate of [false, true]) {
 			createInputServices(contextView, chat, menu, contextMenus), inputResources.add(new WorkbenchConfigurationService()), inputResources.add(createTestStorage()), testLifecycle, unavailableAuxiliaryWindows, contextKeys, emptyEditorGroupsService));
 		dom.window.document.body.append(pane.element);
 		await nextTask();
-		const original = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat')!;
+		const original = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host .ash-chat')!;
 		assert.ok(original);
 		let contextResolutions = 0;
 		typeChatText(dom.window, original.querySelector<HTMLTextAreaElement>('textarea')!, 'Original first request');
@@ -8410,12 +8464,12 @@ for (const navigate of [false, true]) {
 			assert.ok(isCancellationError(error));
 		});
 		await waitFor(() => sessions.sessions.some(session => session.sessionId === created.sessionId));
-		assert.equal(pane.element.querySelectorAll('.ash-chat-pane-host > .ash-chat').length, 1);
+		assert.equal(pane.element.querySelectorAll('.ash-chat-pane-host .ash-chat').length, 1);
 		let target = original;
 		if (navigate) {
 			sessions.selectThread(created.sessionId, 'thread-1');
 			await nextTask();
-			target = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat:not([hidden])')!;
+			target = pane.element.querySelector<HTMLElement>('.ash-chat-pane-host .ash-chat:not([hidden])')!;
 			assert.notStrictEqual(target, original);
 			const input = target.querySelector<HTMLTextAreaElement>('.ash-chat-textarea-input')!;
 			input.value = 'Keep my chosen durable draft';
@@ -8424,7 +8478,7 @@ for (const navigate of [false, true]) {
 		await reply.complete();
 		await sending;
 		await nextTask();
-		assert.strictEqual(pane.element.querySelector('.ash-chat-pane-host > .ash-chat:not([hidden])'), target);
+		assert.strictEqual(pane.element.querySelector('.ash-chat-pane-host .ash-chat:not([hidden])'), target);
 		assert.equal(target.hidden, false);
 		if (navigate) {
 			assert.equal(fake.turnStartRequests.length, 0);
@@ -8724,7 +8778,7 @@ test('IDE item organization retains the background composer and never submits it
 	f.commandServices.registerInstance(IStorageService, f.storage);
 	const draft = f.sessions.createNewSession('Organize before sending').composer!;
 	await nextTask();
-	const original = f.pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat:not([hidden])')!;
+	const original = f.pane.element.querySelector<HTMLElement>('.ash-chat-pane-host .ash-chat:not([hidden])')!;
 	typeChatText(f.dom.window, original.querySelector<HTMLTextAreaElement>('textarea')!, 'Retained unsent text');
 	f.pane.addContext({ id: 'file', kind: 'file', name: 'unsent.txt', resolve: async () => ({ name: 'unsent.txt', content: 'Retained attachment' }) });
 	const originalInput = original.querySelector<HTMLTextAreaElement>('textarea')!.value;
@@ -8741,7 +8795,7 @@ test('IDE item organization retains the background composer and never submits it
 	await f.commands.executeCommand('sessions.list.togglePin', { untitledSessionId: draft.untitledSessionId });
 	await nextTask();
 	assert.equal(f.sessions.active?.session.sessionId, 'session-1');
-	assert.equal(f.pane.element.querySelectorAll('.ash-chat-pane-host > .ash-chat').length, 2);
+	assert.equal(f.pane.element.querySelectorAll('.ash-chat-pane-host .ash-chat').length, 2);
 	assert.ok(original.isConnected);
 	assert.equal(original.querySelector<HTMLTextAreaElement>('textarea')!.value, originalInput);
 	assert.equal(f.fake.turnStartRequests.length, 0);
@@ -8755,7 +8809,7 @@ test('IDE item organization retains the background composer and never submits it
 	assert.equal(popup.window.document.title, f.sessions.active!.session.title.get());
 	assert.deepEqual((await f.pane.captureActiveDraft())!.draft, originalDraft);
 	popup.window.close();
-	assert.equal(f.pane.element.querySelector('.ash-chat-pane-host > .ash-chat:not([hidden])'), original);
+	assert.equal(f.pane.element.querySelector('.ash-chat-pane-host .ash-chat:not([hidden])'), original);
 });
 
 test('IDE background item retains its composer in one light Agent auxiliary window and returns without sending', async () => {
@@ -8763,7 +8817,7 @@ test('IDE background item retains its composer in one light Agent auxiliary wind
 	using resources = f.resources;
 	const draft = f.sessions.createNewSession('Open this draft').composer!;
 	await nextTask();
-	const draftPane = f.pane.element.querySelector<HTMLElement>('.ash-chat-pane-host > .ash-chat:not([hidden])')!;
+	const draftPane = f.pane.element.querySelector<HTMLElement>('.ash-chat-pane-host .ash-chat:not([hidden])')!;
 	const draftInput = draftPane.querySelector<HTMLTextAreaElement>('textarea')!;
 	typeChatText(f.dom.window, draftInput, 'Background draft');
 	f.pane.addContext({ id: 'popup-file', kind: 'file', name: 'unsent.txt', resolve: async () => ({ name: 'unsent.txt', content: 'Retained attachment' }) });
@@ -8794,7 +8848,7 @@ test('IDE background item retains its composer in one light Agent auxiliary wind
 	assert.equal(draftInput.value, originalDraft.text);
 	assert.equal(f.sessions.active?.session.sessionId, 'session-1');
 	assert.equal(draftPane.hidden, false);
-	assert.equal(f.pane.element.querySelector<HTMLElement>('.ash-chat-detached-chat')!.hidden, true);
+	assert.equal(f.pane.element.querySelector<HTMLElement>('.ash-chat-detached-chat')!.closest<HTMLElement>('[role=tabpanel]')!.hidden, true);
 	const focusCount = popup.focusCount;
 	await f.pane.openInNewWindow({ kind: 'untitled', session: draft });
 	assert.equal(f.auxiliaryWindows.openCount, 1);
@@ -8807,7 +8861,7 @@ test('IDE background item retains its composer in one light Agent auxiliary wind
 	await waitFor(() => f.chatWindows.getWindow(popup.id) === undefined);
 	assert.equal(f.chatWindows.getWindow(popup.id), undefined);
 	assert.equal(f.sessions.activeUntitledSession?.untitledSessionId, draft.untitledSessionId);
-	assert.equal(f.pane.element.querySelector('.ash-chat-pane-host > .ash-chat:not([hidden])'), draftPane);
+	assert.equal(f.pane.element.querySelector('.ash-chat-pane-host .ash-chat:not([hidden])'), draftPane);
 	assert.equal(draftInput.value, originalDraft.text + ' Edited in popup');
 	assert.deepEqual((await f.pane.captureActiveDraft())!.draft.contexts, originalDraft.contexts);
 	assert.equal(f.pane.element.querySelector('.ash-chat-detached-chat'), null);

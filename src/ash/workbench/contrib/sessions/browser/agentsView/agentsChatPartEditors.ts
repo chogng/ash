@@ -1,12 +1,14 @@
 import './media/agentsChatPart.css';
-import { Dimension, h } from '../../../../../base/browser/dom.js';
+import { Dimension, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { TaskQueue } from '../../../../../base/common/async.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
+import { IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { IEditorGroupView } from '../../../../browser/parts/editor/editor.js';
 import type { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
@@ -16,6 +18,7 @@ import { EditorInputSerializerRegistry } from '../../../../services/editor/commo
 import type { EditorPartChangeEvent } from '../../../../services/editor/common/editorState.js';
 import type { EditorWorkingSet } from '../../../../services/editor/common/editorWorkingSet.js';
 import type { IChatViewPaneEntry } from '../../../chat/browser/widgetHosts/viewPane/chatViewPane.js';
+import { ChatEditorInput } from '../../../chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { ChatWindowEditorInput } from '../../../chatWindow/browser/chatWindowParts.js';
 import type { ChatWidgetModel } from '../chat/chatWidgetModel.js';
 import { Menus } from '../menus.js';
@@ -37,7 +40,10 @@ interface ChatEditorDelegate {
 	closed(tab: Tab, nextId: string | undefined, record: boolean): void;
 	actions(id: string, order: readonly string[]): readonly IAction[];
 	changed(): void;
-	collapse(order: readonly string[]): void;
+	hide(): void;
+	canTransfer(input?: ChatEditorInput): boolean;
+	returnToChat(input: ChatEditorInput): Promise<void>;
+	tabsHost(visible: boolean): HTMLElement | undefined;
 }
 
 /** Owns only group geometry and editor inputs. Each input borrows a retained conversation. */
@@ -46,7 +52,10 @@ export class AgentsChatPartEditors extends Disposable {
 	private readonly editors = new Map<Tab['pane'], ChatEditor>();
 	private readonly queue = new TaskQueue();
 	private readonly container: HTMLElement;
+	private readonly contentSize = this._register(new MutableDisposable());
+	private readonly contentFrame = this._register(new MutableDisposable());
 	private updating = false;
+	private showTabs = true;
 	private selected: Tab | undefined;
 	private restoring: EditorWorkingSet | undefined;
 
@@ -56,6 +65,8 @@ export class AgentsChatPartEditors extends Disposable {
 		restored: EditorWorkingSet | undefined,
 		@IEditorPartsService parts: IEditorPartsService,
 		@IContextKeyService keys: IContextKeyService,
+		@IMenuService menuService: IMenuService,
+		@IContextMenuService contextMenuProvider: IContextMenuService,
 	) {
 		super();
 		this.restoring = restored;
@@ -79,8 +90,11 @@ export class AgentsChatPartEditors extends Disposable {
 		const accepts = (input: IResourceEditorInput) => !!this.lookup(input);
 		this.part = this._register(parts.createEditorPart(this.container, {
 			contextKeyService: context,
+			titleActions: { menuService, contextMenuProvider },
 			groupViewOptions: {
 				minimumWidth: 200, tabOverflow: 'menu',
+				tabsMode: 'multiple', tabListLabel: localize('chat.sessions.tabs', 'Opened sessions'),
+				showHeader: true, showHeaderFor: () => false,
 				menuIds: { editorActions: Menus.AgentsChatGroup },
 				getTabActions: input => {
 					const editor = this.lookup(input);
@@ -89,7 +103,25 @@ export class AgentsChatPartEditors extends Disposable {
 				},
 			},
 			supportsGroupSplitting: true,
-			canDropEditor: accepts,
+			getExternalDragInput: input => {
+				const tab = this.lookup(input)?.tab;
+				return tab && !tab.detached && delegate.canTransfer() ? new ChatEditorInput(tab.id, tab.label) : undefined;
+			},
+			canDropEditor: input => accepts(input) || (input instanceof ChatEditorInput && delegate.canTransfer(input)),
+			handleEditorDrop: ({ input, target, targetInput, position, inputs, wholeGroup }) => {
+				if (!(input instanceof ChatEditorInput)) return false;
+				if (wholeGroup || (inputs && inputs.length > 1)) return true;
+				this.part.activateGroup(target.id);
+				void delegate.returnToChat(input).then(async () => {
+					await this.whenReady();
+					const returned = [...this.editors.values()].find(editor => editor.tab.id === input.paneId);
+					if (returned && target.inputs.includes(returned.input)) {
+						target.moveEditor(returned.input, target.getEditorInsertionIndex(targetInput, position));
+						target.focus();
+					}
+				}).catch(onUnexpectedError);
+				return true;
+			},
 			inputSerializers: serializers,
 			preserveSplitWeights: true,
 			// Opening a local chat must not reveal the main editor or restore a file input.
@@ -98,6 +130,11 @@ export class AgentsChatPartEditors extends Disposable {
 			beforeCloseEditor: async resource => {
 				const editor = [...this.editors.values()].find(editor => editor.input.resource.toString() === resource.toString());
 				if (editor && !editor.tab.detached) await editor.tab.pane.captureDraft();
+				if (editor && !this.isDisposed && this.editors.get(editor.tab.pane) === editor &&
+					![...this.editors.values()].some(other => other !== editor && !other.tab.detached && !other.closing)) {
+					this.delegate.hide();
+					return false;
+				}
 				return true;
 			},
 		}));
@@ -143,9 +180,23 @@ export class AgentsChatPartEditors extends Disposable {
 	}
 
 	/** Reconcile the catalog without recreating widgets or moving tabs on metadata updates. */
-	update(tabs: readonly Tab[], selected: Tab | undefined): void {
+	update(tabs: readonly Tab[], selected: Tab | undefined, showTabs: boolean, initializing: boolean): void {
+		this.showTabs = showTabs;
+		this.container.hidden = !tabs.length;
 		const changedSelection = selected?.pane !== this.selected?.pane;
 		this.selected = selected;
+		if (changedSelection) {
+			// The editor grid positions its panes absolutely. In stacked mode the host
+			// still needs the widget's intrinsic height as the composer grows.
+			this.contentFrame.clear();
+			this.contentSize.value = selected && observeElementSize(selected.pane.element, size => {
+				if (!size.height) return;
+				// Resizing the grid can deliver another observation of the same pane.
+				this.contentFrame.value = scheduleAtNextAnimationFrame(getWindow(this.container), () => {
+					this.container.style.setProperty('--ash-chat-stacked-height', `${Math.ceil(size.height)}px`);
+				});
+			});
+		}
 		const current = new Set(tabs.map(tab => tab.pane));
 		let changed = false;
 		for (const [pane, editor] of this.editors) {
@@ -153,7 +204,9 @@ export class AgentsChatPartEditors extends Disposable {
 			this.editors.delete(pane);
 			const group = this.groupOf(editor.input);
 			if (group) void group.closeEditor(editor.input, { reason: 'move', skipConfirmation: true }).catch(onUnexpectedError);
-			editor.input.dispose();
+			// A pending open still needs its input's label listener until the group commits.
+			if (!group && this.updating) void this.whenReady().then(() => editor.input.dispose());
+			else editor.input.dispose();
 			changed = true;
 		}
 		for (const tab of tabs) {
@@ -172,11 +225,27 @@ export class AgentsChatPartEditors extends Disposable {
 				tab.pane.setTabId(tab.detached?.titleId);
 				if (!tab.detached) {
 					tab.pane.element.setAttribute('role', 'region');
-					tab.pane.setVisible(this.groupOf(editor.input)?.activeInput === editor.input);
+					const group = this.groupOf(editor.input);
+					tab.pane.setVisible(group ? group.activeInput === editor.input : selected?.pane === tab.pane);
 				}
 			}
 		}
-		if (changed || changedSelection) void this.queue.scheduleSkipIfCleared(() => this.reconcile()).catch(onUnexpectedError);
+		this.updateHeaders();
+		if (this.restoring && initializing) return;
+		if (changed || changedSelection || this.restoring) void this.queue.scheduleSkipIfCleared(() => this.reconcile()).catch(onUnexpectedError);
+	}
+
+	private updateHeaders(): void {
+		this.container.classList.toggle('single-group', this.part.count === 1);
+		const host = this.delegate.tabsHost(this.showTabs && this.part.count === 1 && !!this.editors.size);
+		for (const group of this.part.groups) {
+			group.setTabStripHost(host);
+			group.setTitleVisible(this.showTabs);
+		}
+	}
+
+	async whenReady(): Promise<void> {
+		await this.queue.scheduleSkipIfCleared(() => undefined);
 	}
 
 	private async reconcile(): Promise<void> {
@@ -194,17 +263,13 @@ export class AgentsChatPartEditors extends Disposable {
 				await this.part.applyWorkingSet({ ...saved, groups }, { allocateNewGroupIds: true, preserveFocus: true, excludeEmptyGroups: true });
 				this.restoring = undefined;
 				if (this.isDisposed) return;
-				if (this.part.count === 1) {
-					this.delegate.collapse(this.order);
-					return;
-				}
-				this.delegate.changed();
+				this.updateHeaders();
 			}
-			for (const { input, closing } of this.editors.values()) {
+			for (const { input, closing, tab } of this.editors.values()) {
 				if (this.isDisposed) return;
 				if (closing || this.groupOf(input)) continue;
 				const group = this.part.activeGroup;
-				await group.openEditor(input, { pinned: true, inactive: true, preserveFocus: true });
+				await group.openEditor(input, { pinned: true, inactive: tab.pane !== this.selected?.pane, preserveFocus: true });
 				// A widget can move to another host while the pane is opening.
 				if (!this.isDisposed && !this.lookup(input) && group.inputs.includes(input)) {
 					await group.closeEditor(input, { reason: 'move', skipConfirmation: true });
@@ -217,12 +282,14 @@ export class AgentsChatPartEditors extends Disposable {
 				if (group.activeInput !== input) group.activateEditor(input);
 				if (this.part.activeGroup !== group) this.part.activateGroup(group.id);
 			}
+			this.delegate.changed();
 		} finally {
 			this.updating = false;
 		}
 	}
 
 	async close(tab: Tab, record: boolean): Promise<void> {
+		await this.whenReady();
 		const editor = this.editors.get(tab.pane);
 		const group = editor && this.groupOf(editor.input);
 		if (!editor || !group || editor.closing) return;
@@ -273,9 +340,7 @@ export class AgentsChatPartEditors extends Disposable {
 			const active = this.lookup(this.part.activeInput);
 			if (active && active.tab.pane !== this.selected?.pane) this.delegate.select(active.tab.id);
 		}
-		if (event.kind === 'groupRemoved') queueMicrotask(() => {
-			if (!this.isDisposed && this.part.count === 1) this.delegate.collapse(this.order);
-		});
+		if (event.kind === 'groupRemoved' || event.kind === 'groupAdded') this.updateHeaders();
 		this.delegate.changed();
 	}
 
@@ -286,11 +351,7 @@ export class AgentsChatPartEditors extends Disposable {
 		});
 	}
 
-	private get order(): readonly string[] {
-		return this.part.groups.flatMap(group => this.tabOrder(group));
-	}
-
 	save(): EditorWorkingSet | undefined {
-		return this.restoring ?? (this.part.count > 1 ? this.part.saveWorkingSet('chat') : undefined);
+		return this.restoring ?? (this.editors.size ? this.part.saveWorkingSet('chat') : undefined);
 	}
 }

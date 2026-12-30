@@ -53,7 +53,9 @@ import { IAccessibleViewService } from '../../../platform/accessibility/browser/
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { Emitter, Event } from '../../../base/common/event.js';
-import { toDisposable } from '../../../base/common/lifecycle.js';
+import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
+import { registerTestChatWindowParts } from '../../../workbench/contrib/chatWindow/test/browser/chatWindowTestServices.js';
+import type { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { type IMenu, IMenuService } from '../../../platform/actions/common/actions.js';
 import { IContextViewService, IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { Position, IWorkbenchLayoutService, type WorkbenchPartId, type WorkbenchPartVisibilityChangeEvent } from '../../../workbench/services/layout/browser/layoutService.js';
@@ -148,6 +150,8 @@ test('opens a local Chat conversation before the backend session request settles
 	viewServices.registerInstance(IChatService, chat);
 	viewServices.registerInstance(ISessionsManagementService, sessionService);
 	registerTestEditorWindowChatPart(viewServices);
+	using parts = new DisposableStore();
+	registerTestChatWindowParts(parts, viewServices, document.body, {} as IAuxiliaryWindowService);
 	viewServices.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	if (!viewServices.has(IDocsService)) viewServices.registerInstance(IDocsService, createTestDocsService());
 	viewServices.registerInstance(IWorkbenchLayoutService, layoutService);

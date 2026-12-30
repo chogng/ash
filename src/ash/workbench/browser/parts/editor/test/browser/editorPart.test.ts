@@ -4263,8 +4263,12 @@ test('embedded editor cards route reviews separately and retain document tabs in
 	using parts = services.createInstance(EditorParts, main, windows, undefined);
 	let reveals = 0;
 	using registration = parts.registerEditorPart(review, input => input.resource.scheme === 'ash-session-changes', () => reveals++);
+	using service = new EditorService(parts);
+	await review.openEditor({ resource: URI.parse('ash-session-changes:/initial.ts') }, { preserveFocus: true });
 	const file = input('/project/source.ts');
-	const pane = await parts.openEditor(file, { pinned: true });
+	await service.openEditor(file, { pinned: true, onlyWhenEmpty: true });
+	const pane = main.activePane;
+	assert.ok(pane, 'embedded editors leave the main editor area available for startup content');
 	const group = main.activeGroup;
 	const titleHeight = main.getTabsHeight();
 	assert.equal(group.domNode.querySelector('[role="tab"]')?.textContent?.includes('source.ts'), true);

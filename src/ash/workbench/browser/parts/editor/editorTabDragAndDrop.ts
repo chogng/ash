@@ -48,6 +48,8 @@ export class DraggedEditorIdentifier {
 		readonly input: IResourceEditorInput,
 		readonly wholeGroup = false,
 		readonly sourceIndex = -1,
+		/** A retained pane can lend a different input to another editor part. */
+		readonly external?: readonly DraggedEditorIdentifier[],
 	) { }
 }
 
@@ -81,17 +83,28 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 		private readonly onDrop: (event: EditorTabDropEvent) => void,
 		private readonly onEnd: () => void,
 		private readonly accepts: (inputs: readonly IResourceEditorInput[]) => boolean,
+		private readonly ownsGroup?: (source: EditorGroupView) => boolean,
+		private readonly getExternalInput?: (input: IResourceEditorInput) => IResourceEditorInput | undefined,
 	) { }
 
+	private get selection(): readonly DraggedEditorIdentifier[] | undefined {
+		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
+		const first = data?.[0];
+		if (first?.external && first.source && this.ownsGroup && !this.ownsGroup(first.source)) return first.external;
+		return data;
+	}
+
 	get source(): EditorGroupView | undefined {
-		return this.transfer.getData(DraggedEditorIdentifier.prototype)?.[0]?.source;
+		return this.selection?.[0]?.source;
 	}
 
 	start(source: EditorGroupView, input: IResourceEditorInput): void {
 		const inputs = source.selectedInputs.includes(input) ? source.selectedInputs : [input];
 		const primaryFirst = [input, ...inputs.filter(selected => selected !== input)];
+		const external = inputs.length === 1 ? this.getExternalInput?.(input) : undefined;
 		this.transfer.setData(
-			primaryFirst.map(selected => new DraggedEditorIdentifier(source, selected, false, source.inputs.indexOf(selected))),
+			primaryFirst.map(selected => new DraggedEditorIdentifier(source, selected, false, source.inputs.indexOf(selected),
+				external && [new DraggedEditorIdentifier(undefined, external)])),
 			DraggedEditorIdentifier.prototype,
 		);
 	}
@@ -107,7 +120,7 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 
 	/** Resolve editor support once per incoming selection. EditorPart checks again before committing. */
 	canReceive(): boolean {
-		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
+		const data = this.selection;
 		const first = data?.[0];
 		if (!data || !first) return false;
 		let accepted = this.accepted.get(data);
@@ -123,7 +136,7 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 	}
 
 	private operation(target: EditorGroupView, copyRequested: boolean): Omit<EditorGroupDropOperation, 'centerAction'> | undefined {
-		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
+		const data = this.selection;
 		const first = data?.[0];
 		if (!first || !this.canReceive()) return undefined;
 		const { source, wholeGroup } = first;
@@ -151,7 +164,7 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 	}
 
 	drop(target: EditorGroupView, targetInput: IResourceEditorInput | undefined, position: EditorTabDropPosition, splitDirection?: Direction, copyRequested = false, targetArea: 'tabs' | 'content' = 'tabs'): void {
-		const data = this.transfer.getData(DraggedEditorIdentifier.prototype);
+		const data = this.selection;
 		const dragged = data?.[0];
 		const effect = this.getOperation(target, copyRequested, splitDirection);
 		this.end();

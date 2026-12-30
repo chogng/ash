@@ -79,7 +79,7 @@ export class EditorTitleControl extends Disposable {
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
 		super();
-		this.tabsMode = model.editorLimit === 1 ? 'single' : configurationService?.getValue<EditorTabsMode>(EditorTabsModeConfiguration) ?? configurationDefault<EditorTabsMode>(EditorTabsModeConfiguration);
+		this.tabsMode = model.editorLimit === 1 ? 'single' : viewOptions.tabsMode ?? configurationService?.getValue<EditorTabsMode>(EditorTabsModeConfiguration) ?? configurationDefault<EditorTabsMode>(EditorTabsModeConfiguration);
 		const ownerDocument = container.ownerDocument;
 		this.domNode = h(ownerDocument, 'div');
 		this.domNode.className = 'ash-editor-title-control';
@@ -139,7 +139,7 @@ export class EditorTitleControl extends Disposable {
 		}
 		if (configurationService) {
 			this._register(configurationService.onDidChangeConfiguration(event => {
-				if (model.editorLimit !== 1 && event.affectsConfiguration(EditorTabsModeConfiguration)) {
+				if (!viewOptions.tabsMode && model.editorLimit !== 1 && event.affectsConfiguration(EditorTabsModeConfiguration)) {
 					this.tabsMode = configurationService.getValue<EditorTabsMode>(EditorTabsModeConfiguration);
 					this.tabsSlot.value = this.createTabsControl(this.tabsMode);
 					this.tabs.setEditors(this.editors, this.activeInput, this.selectedIds);
