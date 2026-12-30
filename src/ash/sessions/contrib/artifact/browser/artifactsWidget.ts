@@ -10,7 +10,7 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Iterable } from '../../../../base/common/iterator.js';
-import { Disposable, DisposableMap, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
