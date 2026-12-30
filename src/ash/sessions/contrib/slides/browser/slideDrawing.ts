@@ -27,7 +27,12 @@ function powerPointEffect(shape: AnimatedShape, cue: CanvasMotionCue, target: Sl
 	const { effect, exit } = cue;
 	const { scale, scroll } = target;
 	switch (effect) {
-		case 'scroll': return scroll && { motionPath: `M 0 0 L 0 ${-scroll.distance * scale / page.height} E` };
+		case 'scroll': {
+			if (!scroll) return undefined;
+			const angle = shape.rotation * Math.PI / 180;
+			const distance = scroll.distance * scale;
+			return { motionPath: `M 0 0 L ${Math.sin(angle) * distance / page.width} ${-Math.cos(angle) * distance / page.height} E` };
+		}
 		case 'fade': return exit ? { exit: 'fadeOut' } : { entrance: 'fadeIn' };
 		case 'grow': return exit ? { exit: 'zoomOut', direction: 'outSlightly' } : { entrance: 'zoomIn', direction: 'inSlightly' };
 		case 'pop': return exit ? { exit: 'bounceOut' } : { entrance: 'bounceIn' };
@@ -42,7 +47,7 @@ function powerPointEffect(shape: AnimatedShape, cue: CanvasMotionCue, target: Sl
 			if (frames.some(point => point.x !== shape.x || point.y !== shape.y)) {
 				// DrawingML uses fractions of the entire slide, relative to the object's resting position.
 				const path = frames.map(({ x, y }, index) => `${index ? 'L' : 'M'} ${(x - shape.x) * scale / page.width} ${(y - shape.y) * scale / page.height}`);
-				return { motionPath: path.join(' ') + ' E' };
+				return { motionPath: path.join(' ') + ' E', offsets: frames.length > 2 ? frames.map(frame => frame.offset) : undefined };
 			}
 			if (frames.some(point => point.rotation !== shape.rotation)) return { emphasis: 'spin' };
 			if (frames[0].opacity !== frames.at(-1)!.opacity) return frames[0].opacity ? { exit: 'fadeOut' } : { entrance: 'fadeIn' };
@@ -67,7 +72,7 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 				animations.push({
 					...effect, layer, trigger, durationMs: Math.max(1, Math.round(shape.motion.duration)), delayMs: Math.round(cue.delay),
 					timingCurve: cue.easing === 'ease-in-out' ? 'ease' : cue.easing,
-					easing: cue.easing,
+					easing: cue.easing ?? (effect.motionPath ? 'ease-in-out' : undefined),
 					repeatMode: shape.motion.loop ? 'untilEndOfSlide' : undefined,
 				});
 				trigger = 'withPrevious';
@@ -105,7 +110,7 @@ function pathOffsets(path: string | undefined, page: SlideSize) {
 	for (let i = 0; i < parts.length - 1; i += 3) {
 		const x = Number(parts[i + 1]) * page.width, y = Number(parts[i + 2]) * page.height;
 		if (i && parts[i] !== 'L' || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
-		offsets.push({ x, y });
+		offsets.push({ x, y, offset: i / (parts.length - 4) });
 	}
 	return offsets;
 }
@@ -113,23 +118,29 @@ function pathOffsets(path: string | undefined, page: SlideSize) {
 function sampledMotion(item: NativeAnimation, page: SlideSize) {
 	const tracks = item.attributeAnimations;
 	if (!tracks?.length || tracks.length > 2) return undefined;
-	for (const [easing, samples] of slideCurves) {
-		const end = { x: 0, y: 0 };
-		const matches = tracks.every(({ attrName, keyframes }) => {
-			if (!keyframes || keyframes.length !== samples.length || (attrName !== 'ppt_x' && attrName !== 'ppt_y')) return false;
-			const prefix = '#' + attrName;
-			const delta = Number(String(keyframes.at(-1)!.value).slice(prefix.length));
-			if (!Number.isFinite(delta)) return false;
-			if (attrName === 'ppt_x') end.x = page.width * delta;
-			else end.y = page.height * delta;
-			return samples.every(({ tm, progress }, i) => {
-				const value = String(keyframes[i].value);
-				return keyframes[i].tm === tm && value.startsWith(prefix) && Math.abs(Number(value.slice(prefix.length)) - delta * progress) < 1e-8;
-			});
-		});
-		if (matches) return { easing, offsets: [{ x: 0, y: 0 }, end] };
+	const keys = tracks[0].keyframes;
+	if (!keys || keys.length < 2 || keys[0].tm !== 0 || keys.at(-1)!.tm !== 100000) return undefined;
+	const offsets = keys.map(({ tm }) => ({ x: 0, y: 0, offset: Number(tm) / 100000 }));
+	for (const { attrName, keyframes } of tracks) {
+		if (!keyframes || keyframes.length !== keys.length || (attrName !== 'ppt_x' && attrName !== 'ppt_y')) return undefined;
+		const axis = attrName === 'ppt_x' ? 'x' : 'y';
+		for (const [i, { tm, value }] of keyframes.entries()) {
+			if (typeof tm !== 'number' || tm !== keys[i].tm || i && tm <= Number(keys[i - 1].tm) || typeof value !== 'string' || !value.startsWith('#' + attrName)) return undefined;
+			const delta = Number(value.slice(attrName.length + 1));
+			if (!Number.isFinite(delta)) return undefined;
+			offsets[i][axis] = delta * (axis === 'x' ? page.width : page.height);
+		}
 	}
-	return undefined;
+	const end = offsets.at(-1)!;
+	for (const [easing, samples] of slideCurves) {
+		if (keys.length === samples.length && samples.every(({ tm, progress }, i) =>
+			keys[i].tm === tm && Math.abs(offsets[i].x - end.x * progress) < page.width * 1e-8
+			&& Math.abs(offsets[i].y - end.y * progress) < page.height * 1e-8)) {
+			return { easing, offsets: [offsets[0], end] };
+		}
+	}
+	// Multi-segment tracks already include easing in their shared timestamps.
+	return { easing: 'linear' as const, offsets };
 }
 
 /** One native target can expand to several editable layers, all sharing its timeline. */
@@ -162,8 +173,8 @@ export function drawAnimations(slide: Pick<PptxSlide, 'nativeAnimations'>, page:
 		for (let index = first; index < shapes.length; index++) {
 			const shape = shapes[index];
 			const motion = presetMotion(shape, cue.effect!, !!cue.exit, cue);
-			const keyframes = offsets?.map(({ x, y }, i) => ({
-				...motion.keyframes[0], offset: i / (offsets.length - 1), x: shape.x + x, y: shape.y + y,
+			const keyframes = offsets?.map(({ x, y, offset }) => ({
+				...motion.keyframes[0], offset, x: shape.x + x, y: shape.y + y,
 			})) ?? motion.keyframes;
 			shapes[index] = { ...shape, motion: { ...motion, cue, keyframes, duration, ...(out && { out }) } };
 		}

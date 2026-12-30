@@ -25,6 +25,7 @@ import { loadCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/c
 import { documentFromShapes, type CanvasAsset, type CanvasDocument, type CanvasShape, type CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasObjectLink } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { canvasLinkFrames, resolveCanvasPage } from '../../canvasEditor/common/model/canvasPageLinks.js';
+import { toCanvasLocal } from '../../canvasEditor/common/canvasGeometry.js';
 import { flattenCanvasShapes, getCanvasShapePath } from '../../canvasEditor/common/model/canvasShapes.js';
 import { canvasTextSegments, type CanvasTextShape, type CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { canvasPathData, canvasPathStrokeContours } from '../../canvasEditor/common/model/canvasVector.js';
@@ -398,13 +399,16 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 		signal.throwIfAborted();
 		const start = layers.length;
 		const cue = shape.motion?.cue;
-		if (shape.kind === 'frame' && !shape.rotation && cue?.effect === 'scroll') {
+		if (shape.kind === 'frame' && cue?.effect === 'scroll') {
 			const distance = scrollDistance(shape) * (cue.scroll ?? 100) / 100;
 			if (distance > 0) {
 				await paint({ ...shape, kind: 'rectangle' }, x, y, scale);
 				const scroll = { layer: layers.length, distance };
 				const content = { ...shape, fill: '#00000000', fills: undefined, effects: undefined };
-				await paint({ ...content, height: shape.height + distance, children: shape.children.filter(child => child.scrollPosition !== 'fixed') }, x, y, scale);
+				// Extend along the local Y axis while keeping the rotated top edge in place.
+				const angle = shape.rotation * Math.PI / 180;
+				const dx = -Math.sin(angle) * distance / 2, dy = (Math.cos(angle) - 1) * distance / 2;
+				await paint({ ...content, x: shape.x + dx, y: shape.y + dy, height: shape.height + distance, children: shape.children.filter(child => child.scrollPosition !== 'fixed') }, x, y, scale);
 				const fixed = shape.children.filter(child => child.scrollPosition === 'fixed');
 				if (fixed.length) await paint({ ...content, children: fixed }, x, y, scale);
 				targets.set(shape.id, { start, end: layers.length, scale, scroll });
@@ -427,13 +431,23 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 			if (behind) children.push(behind);
 			behind = { ...parent, children };
 		}
-		const sx = x + shape.x * scale, sy = y + shape.y * scale, bottom = sy + shape.height * scale;
-		for (const [from, to] of [[Math.max(0, sy - distance * scale), sy], [bottom, Math.min(frame.height, bottom + distance * scale)]]) {
-			if (to <= from) continue;
+		const width = shape.width * scale, height = distance * scale;
+		const cx = x + (shape.x + shape.width / 2) * scale, cy = y + (shape.y + shape.height / 2) * scale;
+		const angle = shape.rotation * Math.PI / 180;
+		for (const side of [-1, 1]) {
 			signal.throwIfAborted();
+			const offset = side * (shape.height * scale + height) / 2;
+			const strip = {
+				x: cx - Math.sin(angle) * offset - width / 2, y: cy + Math.cos(angle) * offset - height / 2,
+				width, height, rotation: shape.rotation,
+			};
+			const bounds = canvasExportBounds([{ ...shape, ...strip }]);
+			if (bounds.x >= frame.width || bounds.y >= frame.height || bounds.x + bounds.width <= 0 || bounds.y + bounds.height <= 0) continue;
+			// Counter-rotate the underlying artwork inside the clip so its page position stays unchanged.
+			const center = toCanvasLocal(strip, { x: frame.width / 2, y: frame.height / 2 });
 			const cover: SlideFrame = {
-				kind: 'frame', id: generateUuid(), x: sx, y: from, width: shape.width * scale, height: to - from, rotation: 0,
-				clip: true, fill: snapshot.background ?? '#ffffff', children: [{ ...behind!, x: -sx, y: -from }],
+				kind: 'frame', id: generateUuid(), ...strip, clip: true, fill: snapshot.background ?? '#ffffff',
+				children: [{ ...behind!, rotation: -shape.rotation, x: center.x - frame.width / 2, y: center.y - frame.height / 2 }],
 			};
 			await paint(cover, left, top, ratio);
 		}

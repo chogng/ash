@@ -103,6 +103,43 @@ test('PowerPoint keeps CSS timing distinct for simultaneous moves and a clipped 
 	assert.equal(slide.nativeAnimations?.[1].attributeAnimations?.[0].keyframes?.[16].tm, 50000);
 });
 
+test('PowerPoint preserves path offsets and scrolls along the rotated local axis', async () => {
+	const page = { width: 1280, height: 720 };
+	const motion = presetMotion(bounds, 'move', false, { step: 1, index: 0, after: false, delay: 0 });
+	const first = motion.keyframes[0];
+	const shapes: CanvasShape[] = [
+		{
+			...bounds, id: 'arc', kind: 'rectangle', fill: '#0000ff', motion: {
+				...motion, keyframes: [first, { ...first, offset: .5, x: 90, y: -170 }, { ...first, offset: 1, x: 330 }],
+			}
+		},
+		{
+			...bounds, id: 'scroll', rotation: 30, kind: 'frame', fill: '#ffffff', clip: true, children: [],
+			motion: presetMotion(bounds, 'scroll', false, { step: 1, index: 1, after: false, delay: 0 })
+		},
+	];
+	const animations = powerPointAnimations(shapes, new Map([
+		['arc', { start: 0, end: 1, scale: 1 }],
+		['scroll', { start: 1, end: 2, scale: 1, scroll: { layer: 1, distance: 240 } }],
+	]), page);
+	const worker = new PptxWorker({ $readXml: async () => assert.fail() });
+	const data = await worker.$export('Arc', page.width * emuPerPixel, page.height * emuPerPixel, [{
+		background: '#ffffff', layers: shapes.map(() => ({ kind: 'addShape', args: ['rect', bounds] })), animations,
+	}]);
+	const [slide] = (await new PptxHandler().load(data)).slides;
+	const animate = drawAnimations(slide, page, () => assert.fail('Unrecognized path'));
+	const restored: CanvasShape[] = [];
+	for (const element of slide.elements) {
+		restored.push({ ...bounds, id: element.id, kind: 'rectangle', fill: '#abcdef' });
+		animate(element.id, restored, restored.length - 1);
+	}
+	const peak = restored[0].motion!.keyframes.find(frame => frame.offset === .5)!;
+	assert.deepEqual([peak.x, peak.y], [90, -170]);
+	const end = restored[1].motion!.keyframes.at(-1)!;
+	assert.ok(Math.abs(end.x - bounds.x - 120) < .001);
+	assert.ok(Math.abs(end.y - bounds.y + 120 * Math.sqrt(3)) < .001);
+});
+
 test('expanded groups share a trigger, scroll only moves the content and a reversed cue suppresses its later exit', () => {
 	const group = presetMotion(bounds, 'pop', true, { step: 1, index: 0, delay: 0, after: false });
 	const shapes: CanvasShape[] = [
