@@ -12,7 +12,7 @@ The Library keeps search, filters and scroll position when its editor is inactiv
 
 The [asset editor](browser/assetEditor.ts) routes files by their original name and content type. Resource editors such as the PDF reader read the original through a [read-only file provider](browser/assetFileSystemProvider.ts). The card menu always offers **Save as** for the original file, including after a failed import.
 
-In grid view, visible cards and folder covers show the PowerPoint cover. Slides uses the embedded thumbnail when available and otherwise renders the first slide in presentation order. Previewing a PPT or PPTX creates no editable copy. Legacy PPT files support previews and saving the original. Files without a usable preview keep their icons.
+In grid view, visible cards and folder covers show the first PDF page or the PowerPoint cover. Slides uses the embedded thumbnail when available and otherwise renders the first slide in presentation order. Previewing a PPT or PPTX creates no editable copy. Legacy PPT files support previews and saving the original. Files without a usable preview keep their icons.
 
 Slides reads the ZIP directory and requests the embedded cover directly from the original PPTX. The presentation worker receives a list of XML paths and requests individual parts from the host. The host validates the XML, strips external relationships and reads referenced media separately. Each operation allows up to 128 MiB of compressed parts and 128 MiB of expanded data. Unused parts do not count toward these limits.
 

@@ -261,6 +261,46 @@ suite('Library file editors', () => {
 		await expect(preview).toContainText('Closing notes');
 	});
 
+	test('shows the first page and slide on file cards and folder covers before opening either file', async () => {
+		const { page } = browser;
+		await openSessionsPage(page, 'projectCreation&projectPdfPreview');
+		const library = await openLibrary(page);
+		const button = (name: string) => library.getByRole('button', { name, exact: true });
+		await library.locator('input[type=file]').setInputFiles([
+			{ name: 'Report.PDF', mimeType: 'application/octet-stream', buffer: Buffer.from('%PDF-1.7\nLibrary test') },
+			{ name: 'Trip.PPTX', mimeType: 'application/octet-stream', buffer: presentation() },
+		]);
+		const pdf = button('Open Report.PDF').locator('.ash-library-cover img');
+		const slide = button('Open Trip.PPTX').locator('.ash-library-cover img');
+		await expect(pdf).toHaveJSProperty('naturalWidth', 1);
+		await expect(slide).toBeVisible();
+		// Only the first slide in presentation order (slide2.xml) has a red picture.
+		const pixel = await slide.evaluate(async (image: HTMLImageElement) => {
+			await image.decode();
+			const context = document.createElement('canvas').getContext('2d')!;
+			context.drawImage(image, 0, 0, 160, 90);
+			return Array.from(context.getImageData(16, 36, 1, 1).data);
+		});
+		expect(pixel[0]).toBeGreaterThan(pixel[1]);
+		await library.screenshot({ path: browser.info.outputPath('asset-file-covers.png') });
+		await library.getByRole('tab', { name: 'Artifacts', exact: true }).click();
+		await expect(library.locator('.ash-artifacts-card.slides').filter({ hasText: 'Trip' })).toHaveCount(0);
+		await library.getByRole('tab', { name: 'Assets', exact: true }).click();
+		await button('List view').click();
+		await expect(slide).toBeHidden();
+		await button('Grid view').click();
+		await expect(slide).toBeVisible();
+		await library.getByRole('checkbox', { name: 'Select all results' }).check();
+		await button('New folder').click();
+		await page.getByPlaceholder('Folder name').fill('Travel');
+		await page.getByRole('button', { name: 'Create', exact: true }).click();
+		await button('Back to assets').click();
+		await expect(button('Travel').locator('.ash-library-folder-preview img')).toHaveCount(2);
+		await page.reload();
+		await openLibrary(page);
+		await expect(button('Travel').locator('.ash-library-folder-preview img')).toHaveCount(2);
+	});
+
 	test('PowerPoint checks every part name but only reads the cover, XML and referenced media', async () => {
 		const { page } = browser;
 		await openSessionsPage(page, 'multiHost');
@@ -333,7 +373,9 @@ suite('Library file editors', () => {
 		const chunks: Buffer[] = [];
 		for await (const chunk of await copy.createReadStream()) chunks.push(chunk);
 		expect(Buffer.concat(chunks)).toEqual(buffer);
-		await library.getByRole('button', { name: 'Edit Trip.csv', exact: true }).click();
+		const csv = library.getByRole('button', { name: 'Edit Trip.csv', exact: true });
+		await expect(csv.locator('.ash-library-cover')).toHaveCount(0);
+		await csv.click();
 		await expect(page.locator('.ash-asset-editor:visible').getByRole('button', { name: 'Save as…' })).toBeVisible();
 	});
 });

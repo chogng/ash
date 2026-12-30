@@ -1,4 +1,5 @@
 import { addDisposableListener, h, stopEvent, type IDimension } from '../../../../base/browser/dom.js';
+import { imageDataUrl } from '../../../../base/browser/image.js';
 import { Emitter } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -9,6 +10,7 @@ import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IPdfService } from '../../../../platform/pdf/common/pdfService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPanes, registerEditorPane } from '../../../../workbench/browser/editor.js';
@@ -62,8 +64,20 @@ function fileContentType(file: SavedFile): string {
 	return getMediaOrTextMime(file.fileName) ?? file.blob.type;
 }
 
+const pdfPreview: AssetFilePreview = {
+	layout: 'page',
+	async render(services, file, _owner, signal) {
+		if (!file.blob.size || file.blob.size > 64 * 1024 * 1024) return undefined;
+		const bytes = new Uint8Array(await file.blob.arrayBuffer());
+		signal.throwIfAborted();
+		using document = await services.get(IPdfService).open(bytes, signal);
+		const page = await (document.pageImage?.(1, 640, signal) ?? document.page(1, 640, signal));
+		return imageDataUrl(await document.image(page, signal), 'image/png');
+	},
+};
+
 export function assetFilePreview(file: SavedFile): AssetFilePreview | undefined {
-	return fileHandler(file)?.preview;
+	return fileHandler(file)?.preview ?? (fileContentType(file) === 'application/pdf' ? pdfPreview : undefined);
 }
 
 function previewInput(file: SavedFile): IResourceEditorInput | undefined {
