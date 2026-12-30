@@ -307,8 +307,6 @@
     "extensions.clientEditor.profileMismatch": "编辑器配置与扩展声明不匹配。",
     "error.defaultMessage": "发生未知错误。请查阅日志了解详情。",
     "error.moreErrors": "{0}（共 {1} 个错误）",
-    "window.reuseAgentWindow.title": "复用 Agent 窗口",
-    "window.reuseAgentWindow.description": "关闭 Agent 窗口后，在内存中最多保留两分钟，以便在同一工作区中快速重新打开。有未保存更改的窗口会正常关闭。",
     "window.rendererGone": "窗口意外关闭。",
     "window.unresponsive": "窗口没有响应。",
     "window.recoveryDetail": "重新打开窗口以继续，或关闭窗口。",
