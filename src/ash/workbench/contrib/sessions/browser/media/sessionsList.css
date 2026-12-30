@@ -237,22 +237,23 @@
 	mask-position: var(--sessions-row-title-mask-start, right);
 }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-	:is(.ash-sessions-list-row, .ash-sessions-list-project-row):hover:not(
-			.ash-context-menu-target,
-			.ash-dnd-dragging *,
-			.ash-reduce-motion *,
-			.ash-high-contrast *
-		)
-		.ash-sessions-list-title-overflows {
-		animation: ash-sessions-row-title-mask
-			var(--sessions-row-title-duration) linear 350ms forwards;
+@media (hover: hover) and (forced-colors: none) {
+	@container not style(--ash-motion: reduced) {
+		:is(.ash-sessions-list-row, .ash-sessions-list-project-row):hover:not(
+				.ash-context-menu-target,
+				.ash-dnd-dragging *,
+				.ash-high-contrast *
+			)
+			.ash-sessions-list-title-overflows {
+			animation: ash-sessions-row-title-mask
+				var(--sessions-row-title-duration) linear 350ms forwards;
 
-		> span {
-			display: inline-block;
-			animation: ash-sessions-row-title-scroll
-				var(--sessions-row-title-duration) ease-in-out forwards;
-			animation-delay: inherit;
+			> span {
+				display: inline-block;
+				animation: ash-sessions-row-title-scroll
+					var(--sessions-row-title-duration) ease-in-out forwards;
+				animation-delay: inherit;
+			}
 		}
 	}
 }
@@ -627,9 +628,11 @@
 	margin-inline-end: var(--ash-sessions-sidebar-item-inset);
 }
 
-.ash-sessions-list-detail,
-.ash-sessions-list-actions {
-	transition: opacity var(--ash-animation-durationFast) ease-out;
+@container not style(--ash-motion: reduced) {
+	.ash-sessions-list-detail,
+	.ash-sessions-list-actions {
+		transition: opacity var(--ash-animation-durationFast) ease-out;
+	}
 }
 
 .ash-sessions-list-row:has(
@@ -700,16 +703,8 @@
 }
 
 :is(.ash-sessions-list-row, .ash-sessions-list-project-row):focus-within
-	:is(.ash-sessions-list-actions, .ash-sessions-list-detail),
-.ash-reduce-motion :is(.ash-sessions-list-actions, .ash-sessions-list-detail) {
+	:is(.ash-sessions-list-actions, .ash-sessions-list-detail) {
 	transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.ash-sessions-list-actions,
-	.ash-sessions-list-detail {
-		transition: none;
-	}
 }
 
 @media (hover: none) {

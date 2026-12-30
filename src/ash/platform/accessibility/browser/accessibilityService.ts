@@ -1,3 +1,4 @@
+import '../../../base/browser/ui/animations/motion.css';
 import { alert, setARIAContainer, status } from '../../../base/browser/ui/aria/aria.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
@@ -61,8 +62,10 @@ export class AccessibilityService extends Disposable implements IAccessibilitySe
 		if (motionMatcher) {
 			this._register(listenToMediaQuery(motionMatcher, () => {
 				this.systemMotionReduced = motionMatcher.matches;
-				if (this.configMotionReduced === 'auto') this.onDidChangeReducedMotionEmitter.fire();
-				this.updateMotionClasses();
+				if (this.configMotionReduced === 'auto') {
+					this.updateMotionClasses();
+					this.onDidChangeReducedMotionEmitter.fire();
+				}
 			}));
 		}
 		if (transparencyMatcher) {

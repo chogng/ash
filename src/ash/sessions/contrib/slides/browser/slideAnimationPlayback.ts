@@ -1,5 +1,5 @@
-import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import type { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { canvasAnimationKeyframes } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import type { CanvasMotionCue, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -83,16 +83,15 @@ export function previewSlideAnimations(scene: Element, steps: readonly SlideStep
 	});
 }
 
-export function presentSlideAnimations(pages: CanvasFrameNavigator, scene: SVGSVGElement, shapes: readonly CanvasShape[], backwards: boolean, store: DisposableStore): void {
+export function presentSlideAnimations(pages: CanvasFrameNavigator, scene: SVGSVGElement, shapes: readonly CanvasShape[], backwards: boolean, store: DisposableStore, accessibility: IAccessibilityService): void {
 	const steps = slideSteps(shapes);
-	const media = getWindow(scene).matchMedia?.('(prefers-reduced-motion: reduce)');
 	const playing = store.add(new DisposableStore());
 	let current = 0;
 	const render = (step: number, animate: boolean) => {
 		current = step;
 		playing.clear();
-		if (steps.length > 1 || steps[0].shapes.length) play(scene, steps, playing, step, animate && !media?.matches);
+		if (steps.length > 1 || steps[0].shapes.length) play(scene, steps, playing, step, animate && !accessibility.isMotionReduced());
 	};
-	if (media) store.add(addDisposableListener(media, 'change', () => render(current, false)));
+	store.add(accessibility.onDidChangeReducedMotion(() => render(current, false)));
 	pages.setPreviewSteps(steps.filter(step => step.start === 'click').length, render, backwards);
 }

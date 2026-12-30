@@ -148,7 +148,7 @@
 	}
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container not style(--ash-motion: reduced) {
 	.ash-sessions-window .ash-chat-message-actions {
 		> .ash-chat-message-toolbar,
 		> .ash-chat-message-time {

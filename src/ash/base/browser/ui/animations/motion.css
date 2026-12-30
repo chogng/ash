@@ -1,0 +1,15 @@
+/* Standalone controls follow the OS. Inside Ash the nearest accessibility
+   service supplies the effective preference, including an explicit Full. */
+@media (prefers-reduced-motion: reduce) {
+	:where(:root) {
+		--ash-motion: reduced;
+	}
+}
+
+.ash-enable-motion {
+	--ash-motion: full;
+}
+
+.ash-reduce-motion {
+	--ash-motion: reduced;
+}

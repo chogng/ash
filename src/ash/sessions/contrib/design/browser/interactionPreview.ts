@@ -2,6 +2,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { interactionScrollRange, type InteractionScrollPositions } from '../common/interactionScroll.js';
 import { canvasBounds, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
+import { isReducedMotion } from '../../../../base/browser/ui/animations/animations.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -234,13 +235,13 @@ export class InteractionPreview extends Disposable {
 			const effect = next.value;
 			if (effect.failed) { this.failure = localize('sessions.design.interactions.actionFailed', 'An action could not run. Check its variable references and expression values.'); continue; }
 			if (effect.url) { this.openExternal(effect.url); continue; }
-			if (effect.transition.type !== 'instant' && !this.context.ownerDocument.defaultView!.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { this.animate(effect.from, effect.transition, () => this.advance(), effect.scroll); return; }
+			if (effect.transition.type !== 'instant' && !isReducedMotion(this.domNode)) { this.animate(effect.from, effect.transition, () => this.advance(), effect.scroll); return; }
 		}
 	}
 	private animate(from: InteractionFrame, transition: InteractionTransition, complete: () => void = () => this.finish(), scroll?: InteractionEffect['scroll']): void {
 		this.pending.clear();
 		const window = this.context.ownerDocument.defaultView!;
-		if (transition.type === 'instant' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { complete(); return; }
+		if (transition.type === 'instant' || isReducedMotion(this.domNode)) { complete(); return; }
 		this.animating = true;
 		// The first animation frame replaces the hotspot that received the click.
 		if (this.scene.contains(this.context.ownerDocument.activeElement)) this.focus();

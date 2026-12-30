@@ -74,7 +74,7 @@
 	border-radius: inherit;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container not style(--ash-motion: reduced) {
 	.ash-dictation-level-fill {
 		transition: inline-size 75ms ease-out;
 	}

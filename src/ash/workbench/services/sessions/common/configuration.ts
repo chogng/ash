@@ -122,13 +122,13 @@ export const SessionsConfiguration = Object.freeze({
 		setting: {
 			included: false,
 			valueType: 'select',
-			get title() { return localize({ bundle: 'ash.settings', key: 'reduceMotion.title' }, 'Reduce motion'); },
-			get description() { return localize({ bundle: 'ash.settings', key: 'reduceMotion.description' }, 'Reduce unnecessary animations.'); },
+			get title() { return localize({ bundle: 'ash.settings', key: 'reduceMotion.title' }, 'Motion'); },
+			description: '',
 			get options() {
 				return [
 					{ value: 'auto', label: localize({ bundle: 'ash.settings', key: 'reduceMotion.auto' }, 'System') },
-					{ value: 'on', label: localize({ bundle: 'ash.settings', key: 'section.on' }, 'On') },
-					{ value: 'off', label: localize({ bundle: 'ash.settings', key: 'section.off' }, 'Off') },
+					{ value: 'on', label: localize({ bundle: 'ash.settings', key: 'reduceMotion.reduced' }, 'Reduced') },
+					{ value: 'off', label: localize({ bundle: 'ash.settings', key: 'reduceMotion.full' }, 'Full') },
 				] as const;
 			},
 		},

@@ -110,9 +110,13 @@ test('UI animations respect an explicit motion preference over the system', () =
 	dom.window.document.body.append(element);
 	Object.defineProperty(dom.window, 'matchMedia', { value: () => ({ matches: true }) });
 	assert.equal(isReducedMotion(element), true);
+	const shadow = dom.window.document.body.appendChild(h(dom.window.document, 'div')).attachShadow({ mode: 'open' });
+	const embedded = shadow.appendChild(h(dom.window.document, 'button'));
 	dom.window.document.body.classList.add('ash-enable-motion');
 	assert.equal(isReducedMotion(element), false);
+	assert.equal(isReducedMotion(embedded), false);
 	dom.window.document.body.classList.replace('ash-enable-motion', 'ash-reduce-motion');
 	assert.equal(isReducedMotion(element), true);
+	assert.equal(isReducedMotion(embedded), true);
 	dom.window.close();
 });

@@ -666,7 +666,7 @@
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-scm-commit-spinning .ash-icon-label-icon {
 		animation: none;
 	}
@@ -907,7 +907,7 @@
 	transition: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-scm-section-actions,
 	.ash-scm-change-actions,
 	.ash-scm-graph-actions,

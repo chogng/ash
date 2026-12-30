@@ -92,9 +92,11 @@
 	color: var(--ash-foreground);
 }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-	.ash-index-rail-marks:not(.ash-reduce-motion *) > span::before {
-		transition: inline-size var(--ash-animation-durationFast) ease-out;
+@media (hover: hover) {
+	@container not style(--ash-motion: reduced) {
+		.ash-index-rail-marks > span::before {
+			transition: inline-size var(--ash-animation-durationFast) ease-out;
+		}
 	}
 }
 
@@ -331,8 +333,8 @@
 	}
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-index-rail.overlay:not(.ash-reduce-motion *) > .ash-button {
+@container not style(--ash-motion: reduced) {
+	.ash-index-rail.overlay > .ash-button {
 		transition:
 			opacity var(--ash-animation-durationFast)
 				cubic-bezier(0.4, 0, 0.2, 1),

@@ -310,12 +310,12 @@
 	height: 100%;
 	object-fit: cover;
 }
-@media (prefers-reduced-motion: no-preference) {
-	.ash-library-cover:not([data-layout="full"], .ash-reduce-motion *) {
+@container not style(--ash-motion: reduced) {
+	.ash-library-cover:not([data-layout="full"]) {
 		transition: transform var(--ash-animation-durationFast) ease-out;
 	}
 	.ash-library-item:is(:hover, :focus-within, .ash-context-menu-target)
-		.ash-library-cover:not([data-layout="full"], .ash-reduce-motion *) {
+		.ash-library-cover:not([data-layout="full"]) {
 		transform: translateY(-4px);
 	}
 }

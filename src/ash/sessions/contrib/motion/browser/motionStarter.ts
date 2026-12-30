@@ -6,6 +6,7 @@ import { SubmenuAction, type IAction } from '../../../../base/common/actions.js'
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
+import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
@@ -42,7 +43,8 @@ export class MotionStarter extends Disposable {
 		this.element = h(doc, 'section', { className: 'ash-motion-starter' });
 		this.menu = this._register(services.createInstance(ArtifactContextMenu, { getActionsContext: () => this }));
 		const win = getWindow(this.element);
-		this.paused = win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+		const accessibility = services.get(IAccessibilityService);
+		this.paused = accessibility.isMotionReduced();
 		const heading = h(doc, 'h2', {}, localize('sessions.motion.question', 'What do you want to make?'));
 		const fan = h(doc, 'div', { className: 'ash-motion-fan', attributes: { role: 'group', 'aria-label': localize('sessions.motion.ideas', 'Video ideas') } });
 		const dots = h(doc, 'div', { className: 'ash-motion-dots' });
@@ -70,9 +72,18 @@ export class MotionStarter extends Disposable {
 			this.choose(this.front + (event.key === 'ArrowRight' ? 1 : -1), false);
 			this.cards[this.front].button.focus({ preventScroll: true });
 		}));
+		let manuallyPaused = false;
 		this.pause = this._register(new Button(dots, {
 			...defaultButtonStyles, presentation: 'quiet', size: 'small', iconOnly: true, label: '',
-			onClick: () => { this.paused = !this.paused; this.updateAnimation(); },
+			onClick: () => {
+				manuallyPaused = !this.paused;
+				this.paused = manuallyPaused;
+				this.updateAnimation();
+			},
+		}));
+		this._register(accessibility.onDidChangeReducedMotion(() => {
+			this.paused = manuallyPaused || accessibility.isMotionReduced();
+			this.updateAnimation();
 		}));
 		const controls = h(doc, 'div', { className: 'ash-motion-brief' });
 		this.element.append(controls);

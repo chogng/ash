@@ -47,7 +47,7 @@
 	display: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container not style(--ash-motion: reduced) {
 	.ash-artifact-comment-pin::before {
 		transition: scale 100ms ease-out;
 	}

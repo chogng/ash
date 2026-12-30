@@ -97,7 +97,7 @@
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-explorer-tree-loading {
 		animation: ash-explorer-tree-loading-reveal 1ms linear 500ms both;
 	}

@@ -1,3 +1,5 @@
+@import "../animations/motion.css";
+
 .ash-pixel-spinner {
 	display: inline-grid;
 	grid-template-columns: repeat(2, 4px);
@@ -44,7 +46,7 @@
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-pixel-spinner i {
 		animation: none;
 	}

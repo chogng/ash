@@ -78,10 +78,10 @@
 	.ash-automation-run-status {
 	background: var(--ash-charts-orange);
 }
-@media (prefers-reduced-motion: no-preference) {
+@container not style(--ash-motion: reduced) {
 	.ash-sessions-window
 		.ash-automation-run[data-status="running"]
-		.ash-automation-run-status:not(.ash-reduce-motion *) {
+		.ash-automation-run-status {
 		animation: ash-automation-breathe 1.8s ease-in-out infinite;
 	}
 }

@@ -937,26 +937,32 @@ suite('Sessions settings', () => {
 		const settings = page.locator('.ash-sessions-settings');
 		const navigation = sessionsSettingsNavigation(settings);
 		await navigation.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
-		const motion = settings.getByRole('combobox', { name: chinese ? '减少动态效果' : 'Reduce motion', exact: true });
+		const motion = settings.getByRole('combobox', { name: chinese ? '动效' : 'Motion', exact: true });
 		const root = page.locator('.ash-sessions-window');
-		await expect(motion).toHaveText(chinese ? '系统' : 'System');
+		const searchField = navigation.locator('.ash-sessions-settings-search > .ash-input-box-search');
+		await expect(motion).toHaveText(chinese ? '跟随系统' : 'System');
+		await expect(searchField).toHaveCSS('transition-property', 'box-shadow');
 		await motion.click();
-		await page.getByRole('option', { name: chinese ? '开启' : 'On', exact: true }).click();
+		await page.getByRole('option', { name: chinese ? '减少' : 'Reduced', exact: true }).click();
 		await expect(root).toHaveClass(/ash-reduce-motion/);
+		await expect(searchField).not.toHaveCSS('transition-property', 'box-shadow');
 		const duration = await motion.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration));
 		expect(duration).toBeCloseTo(0.00001, 7);
 		await navigation.getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
 		await navigation.getByRole('searchbox').fill('@id:sessions.reduceMotion');
-		await expect(motion).toHaveText(chinese ? '开启' : 'On');
+		await expect(motion).toHaveText(chinese ? '减少' : 'Reduced');
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await motion.click();
-		await page.getByRole('option', { name: chinese ? '关闭' : 'Off', exact: true }).click();
+		await page.getByRole('option', { name: chinese ? '完整' : 'Full', exact: true }).click();
 		await expect(root).toHaveClass(/ash-enable-motion/);
+		await expect(searchField).toHaveCSS('transition-property', 'box-shadow');
 		await motion.click();
-		await page.getByRole('option', { name: chinese ? '系统' : 'System', exact: true }).click();
+		await page.getByRole('option', { name: chinese ? '跟随系统' : 'System', exact: true }).click();
 		await expect(root).toHaveClass(/ash-reduce-motion/);
+		await expect(searchField).not.toHaveCSS('transition-property', 'box-shadow');
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await expect(root).toHaveClass(/ash-enable-motion/);
+		await expect(searchField).toHaveCSS('transition-property', 'box-shadow');
 	});
 
 	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance switches theme presets with an icon segmented control (${locale})`, async () => {

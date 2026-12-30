@@ -66,7 +66,7 @@
 	background-color: var(--ash-minimapSlider-activeBackground);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.stanza-editor .minimap.stanza-editor-minimap-autohide,
 	.stanza-editor
 		.stanza-editor-minimap-hover-slider

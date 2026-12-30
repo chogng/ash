@@ -1,3 +1,5 @@
+@import "../animations/motion.css";
+
 .ash-toggle {
 	display: inline-flex;
 	align-items: center;
@@ -161,9 +163,8 @@
 	);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-switch:active:not(.disabled, .busy, .ash-reduce-motion *)
-		> .ash-switch-track::after {
+@container not style(--ash-motion: reduced) {
+	.ash-switch:active:not(.disabled, .busy) > .ash-switch-track::after {
 		transform: translateX(var(--ash-switch-press-offset, 12.5%))
 			scale(1.25, 0.94);
 	}
@@ -173,7 +174,7 @@
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-switch-track,
 	.ash-switch-track::after {
 		transition: none;

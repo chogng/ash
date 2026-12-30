@@ -224,26 +224,26 @@
 	content: "";
 }
 
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-	.ash-chat-image-attachment-thumbnail.loaded:not(.ash-reduce-motion *)
-		> .ash-chat-image-attachment-source
-		> img {
-		transition: opacity var(--ash-animation-durationNormal) ease-out;
-	}
+@media (forced-colors: none) {
+	@container not style(--ash-motion: reduced) {
+		.ash-chat-image-attachment-thumbnail.loaded
+			> .ash-chat-image-attachment-source
+			> img {
+			transition: opacity var(--ash-animation-durationNormal) ease-out;
+		}
 
-	.ash-chat-image-attachment-thumbnail.loaded.pending:not(
-			.ash-reduce-motion *
-		)
-		> .ash-chat-image-attachment-source::after {
-		background-image: linear-gradient(
-			90deg,
-			transparent,
-			color-mix(in srgb, var(--ash-foreground) 8%, transparent),
-			transparent
-		);
-		background-repeat: no-repeat;
-		background-size: 60% 100%;
-		animation: ash-chat-staged-image-sweep 2s linear infinite;
+		.ash-chat-image-attachment-thumbnail.loaded.pending
+			> .ash-chat-image-attachment-source::after {
+			background-image: linear-gradient(
+				90deg,
+				transparent,
+				color-mix(in srgb, var(--ash-foreground) 8%, transparent),
+				transparent
+			);
+			background-repeat: no-repeat;
+			background-size: 60% 100%;
+			animation: ash-chat-staged-image-sweep 2s linear infinite;
+		}
 	}
 }
 

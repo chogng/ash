@@ -1,3 +1,5 @@
+@import "../animations/motion.css";
+
 .ash-segmented-control {
 	--ash-segmented-control-count: 2;
 	--ash-segmented-control-option-size: var(--ash-spacing-size280);
@@ -187,10 +189,9 @@
 	outline-color: var(--ash-editor-background);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container not style(--ash-motion: reduced) {
 	.ash-segmented-control:not(
 			.ash-segmented-control-content,
-			.ash-reduce-motion *,
 			.hc-black *,
 			.hc-light *
 		)::before {
@@ -203,7 +204,6 @@
 	}
 
 	.ash-segmented-control-content.ash-segmented-control-animated:not(
-			.ash-reduce-motion *,
 			.hc-black *,
 			.hc-light *
 		)::before {

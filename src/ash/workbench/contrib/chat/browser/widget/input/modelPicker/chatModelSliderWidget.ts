@@ -250,9 +250,7 @@ export class ChatModelSliderWidget extends Disposable {
 		const transition = lifetime.add(new DisposableStore());
 		const canAnimateViewSwitch = (): boolean => {
 			if (delegate.menuOnly || !container.isConnected || typeof container.animate !== 'function') return false;
-			if (!container.closest('.ash-enable-motion')) return false;
-			const win = getWindow(container);
-			return !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+			return !!container.closest('.ash-enable-motion');
 		};
 		const animateViewSwitch = (
 			before: { readonly top: number; readonly bottom: number; readonly height: number; readonly above: boolean; } | undefined,

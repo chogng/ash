@@ -211,10 +211,8 @@
 				animation: none;
 			}
 
-			@media (prefers-reduced-motion: no-preference) {
-				&:not(.ash-reduce-motion *) {
-					animation: ash-loading-spinner-spin 1s linear infinite;
-				}
+			@container not style(--ash-motion: reduced) {
+				animation: ash-loading-spinner-spin 1s linear infinite;
 
 				&.paused {
 					animation-play-state: paused;
@@ -223,17 +221,12 @@
 		}
 	}
 
-	@media (prefers-reduced-motion: no-preference) {
+	@container not style(--ash-motion: reduced) {
 		/* Keep the tree's delayed reveal for short folder reads. */
 		.ash-sessions-window .ash-explorer-tree-loading {
 			animation-duration: 1s;
 		}
 	}
-}
-
-.ash-sessions-window.ash-reduce-motion .ash-explorer-tree-loading,
-.ash-reduce-motion .ash-sessions-window .ash-explorer-tree-loading {
-	animation: ash-explorer-tree-loading-reveal 1ms linear 500ms both;
 }
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
@@ -1137,13 +1130,11 @@
 			var(--ash-error-foreground);
 	}
 
-	@media (prefers-reduced-motion: no-preference) {
-		&:not(.ash-reduce-motion *) {
-			--ash-field-transition: box-shadow 60ms cubic-bezier(0.4, 0, 0.2, 1);
+	@container not style(--ash-motion: reduced) {
+		--ash-field-transition: box-shadow 60ms cubic-bezier(0.4, 0, 0.2, 1);
 
-			&:not(.ash-toolbar-search-field) {
-				transition: var(--ash-field-transition);
-			}
+		&:not(.ash-toolbar-search-field) {
+			transition: var(--ash-field-transition);
 		}
 	}
 

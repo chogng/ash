@@ -132,7 +132,7 @@
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-sessions-settings-scrolled-title {
 		animation: none;
 	}

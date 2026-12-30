@@ -1,5 +1,5 @@
 import './animations.css';
-import { addDisposableListener, h } from '../../dom.js';
+import { addDisposableListener, closestAcrossShadowRoots, h } from '../../dom.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import type { Icon } from '../../../common/icon.js';
 import { appendIcon } from '../lxicons/lxicon.js';
@@ -33,8 +33,8 @@ export interface BounceElementOptions {
 
 /** Returns whether a UI animation should be suppressed for the element. */
 export function isReducedMotion(element: Element): boolean {
-	if (element.closest('.ash-reduce-motion')) return true;
-	if (element.closest('.ash-enable-motion')) return false;
+	const root = closestAcrossShadowRoots(element, '.ash-reduce-motion, .ash-enable-motion');
+	if (root) return root.classList.contains('ash-reduce-motion');
 	return element.ownerDocument.defaultView?.matchMedia?.(
 		'(prefers-reduced-motion: reduce)',
 	)?.matches ?? false;

@@ -365,7 +365,7 @@
 	box-shadow: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-chat-input-container.floating-card {
 		transition: none;
 	}
@@ -671,7 +671,7 @@
 	background: currentColor;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@container not style(--ash-motion: reduced) {
 	.ash-chat-input-voice-connecting-dots > span {
 		animation: ash-chat-input-voice-dot 1s ease-in-out infinite;
 	}

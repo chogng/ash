@@ -129,7 +129,7 @@
 	visibility: visible;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-model-context-values > span {
 		transition: none;
 	}

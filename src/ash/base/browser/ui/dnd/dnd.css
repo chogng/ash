@@ -1,3 +1,5 @@
+@import "../animations/motion.css";
+
 .ash-dnd-draggable {
 	cursor: grab;
 }
@@ -28,9 +30,9 @@
 	opacity: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-list-reordering:not(.ash-reduce-motion *) .ash-list-row,
-	.ash-dnd-gap-content:not(.ash-reduce-motion *) {
+@container not style(--ash-motion: reduced) {
+	.ash-list-reordering .ash-list-row,
+	.ash-dnd-gap-content {
 		transition: translate var(--ash-animation-durationFast) ease-out;
 	}
 }

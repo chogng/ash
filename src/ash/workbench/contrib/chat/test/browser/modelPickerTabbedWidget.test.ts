@@ -38,9 +38,10 @@ suite('model picker browser component', () => {
 
 	test('the Chat slider animates view switches only when motion is enabled', async () => {
 		const { page } = browserTests;
+		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await page.goto('/chatInput.html?chatModelSlider&locale=zh-CN');
-		await page.evaluate(() => {
-			document.body.classList.add('ash-enable-motion');
+		await page.evaluate(async () => {
+			await window.ashChatInputIntegration.setReduceMotion('off');
 			document.body.style.paddingTop = '420px';
 			window.ashChatInputIntegration.showModels();
 		});
@@ -95,7 +96,8 @@ suite('model picker browser component', () => {
 		expect(collapse.maxDrift).toBeLessThan(1);
 		expect(collapse.hostHeightStyle).toBe('');
 
-		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.evaluate(() => window.ashChatInputIntegration.setReduceMotion('on'));
 		await summary.click();
 		await expect(drawer).toBeVisible();
 		expect(await drawer.evaluate(element => element.getAnimations().length)).toBe(0);

@@ -1,13 +1,17 @@
+@import "../../../../base/browser/ui/animations/motion.css";
+
 .ash-icon-ash-titlebar-mark {
 	--ash-mark-duration: 780ms;
 	--ash-mark-easing: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-:where(button:is(:hover, :focus-visible))
-	.ash-icon-ash-titlebar-mark
-	.ash-icon-font-layer {
-	animation: ash-titlebar-mark-bloom var(--ash-mark-duration)
-		var(--ash-mark-easing) var(--ash-mark-delay) both;
+@container not style(--ash-motion: reduced) {
+	:where(button:is(:hover, :focus-visible))
+		.ash-icon-ash-titlebar-mark
+		.ash-icon-font-layer {
+		animation: ash-titlebar-mark-bloom var(--ash-mark-duration)
+			var(--ash-mark-easing) var(--ash-mark-delay) both;
+	}
 }
 
 .ash-icon-ash-titlebar-mark [data-ash-icon-layer="petal-center"] {
@@ -86,17 +90,5 @@
 		translate: 0 0;
 		scale: 1;
 		rotate: 0deg;
-	}
-}
-
-.ash-workbench.ash-reduce-motion
-	.ash-icon-ash-titlebar-mark
-	.ash-icon-font-layer {
-	animation: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.ash-icon-ash-titlebar-mark .ash-icon-font-layer {
-		animation: none !important;
 	}
 }

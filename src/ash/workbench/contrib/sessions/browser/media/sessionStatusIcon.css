@@ -37,11 +37,11 @@
 	}
 }
 
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-	.ash-session-state[data-session-state="working"]:not(
-			.ash-reduce-motion *
-		)::before {
-		animation: ash-session-working 1.2s ease-in-out infinite;
+@media (forced-colors: none) {
+	@container not style(--ash-motion: reduced) {
+		.ash-session-state[data-session-state="working"]::before {
+			animation: ash-session-working 1.2s ease-in-out infinite;
+		}
 	}
 }
 

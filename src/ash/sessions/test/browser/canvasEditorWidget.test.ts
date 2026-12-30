@@ -75,7 +75,7 @@ import type { ChatContextAttachment } from '../../../workbench/services/chat/com
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
-import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
+import { AccessibilityConfiguration, IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { BrowserClipboardService } from '../../../platform/clipboard/browser/clipboardService.js';
 import { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import { HoverService, IHoverService } from '../../../platform/hover/browser/hoverService.js';
@@ -1379,15 +1379,27 @@ test('Motion shares only visible timed scenes, resumes split animations and omit
 	assert.deepEqual(await share.render(), []);
 });
 
-test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', () => {
+test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', async () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
 	using editors = child.createInstance(CanvasEditorService);
 	child.registerInstance(ICanvasEditorService, editors);
 	const host = browser.window.document.createElement('section');
+	using preferences = new WorkbenchConfigurationService();
+	using accessibility = new AccessibilityService({ root: host, configurationService: preferences, contextKeyService: contextKeys });
+	child.registerInstance(IAccessibilityService, accessibility);
 	using pane = createPropertiesPane(child, host, 'motion');
 	using canvas = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('motion', []));
 	canvas.create(host);
+	const samples = canvas.domNode.querySelector<HTMLButtonElement>('.ash-motion-dots .ash-button')!;
+	assert.equal(samples.getAttribute('aria-label'), 'Pause samples');
+	await preferences.updateValue(AccessibilityConfiguration.reduceMotion, 'on');
+	assert.equal(samples.getAttribute('aria-label'), 'Play samples');
+	await preferences.updateValue(AccessibilityConfiguration.reduceMotion, 'off');
+	assert.equal(samples.getAttribute('aria-label'), 'Pause samples');
+	samples.click();
+	await preferences.updateValue(AccessibilityConfiguration.reduceMotion, 'auto');
+	assert.equal(samples.getAttribute('aria-label'), 'Play samples');
 	const keyframe = canvas.domNode.querySelector('input[aria-label="Keyframe X"]')!;
 	assert.ok(keyframe);
 	canvas.setVisible(true);

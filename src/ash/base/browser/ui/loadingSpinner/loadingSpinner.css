@@ -1,3 +1,5 @@
+@import "../animations/motion.css";
+
 .ash-loading-spinner:not([hidden]) {
 	display: inline-block;
 	flex-shrink: 0;
@@ -14,8 +16,8 @@
 	font-size: var(--ash-lxiconFontSize-large);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-loading-spinner:not([hidden], .ash-reduce-motion *) {
+@container not style(--ash-motion: reduced) {
+	.ash-loading-spinner:not([hidden]) {
 		animation: ash-loading-spinner-spin 1s linear infinite;
 	}
 }

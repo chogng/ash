@@ -39,12 +39,8 @@
 	background: var(--ash-editorGroup-dropBackground);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-editor-drop-indicator:not(
-		.ash-reduce-motion *,
-		.hc-black *,
-		.hc-light *
-	) {
+@container not style(--ash-motion: reduced) {
+	.ash-editor-drop-indicator:not(.hc-black *, .hc-light *) {
 		transition:
 			inset 70ms ease-out,
 			opacity 120ms ease-out;

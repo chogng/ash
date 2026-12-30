@@ -35,7 +35,7 @@
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-language-server-summary.is-busy > .ash-menu-leading-slot .ash-icon {
 		animation: none;
 	}

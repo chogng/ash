@@ -123,16 +123,16 @@
 	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 	box-sizing: border-box;
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-	.ash-new-artifact .ash-new-artifact-button:not(.ash-reduce-motion *) {
-		--ash-button-hoverBackground: transparent;
-	}
-	.ash-new-artifact-button:not(.ash-reduce-motion *)
-		> .ash-new-artifact-illustration {
-		transition: transform var(--ash-animation-durationFast) ease-out;
-	}
-	.ash-new-artifact-button:hover:not(.ash-reduce-motion *)
-		> .ash-new-artifact-illustration {
-		transform: scale(1.04);
+@media (hover: hover) {
+	@container not style(--ash-motion: reduced) {
+		.ash-new-artifact .ash-new-artifact-button {
+			--ash-button-hoverBackground: transparent;
+		}
+		.ash-new-artifact-button > .ash-new-artifact-illustration {
+			transition: transform var(--ash-animation-durationFast) ease-out;
+		}
+		.ash-new-artifact-button:hover > .ash-new-artifact-illustration {
+			transform: scale(1.04);
+		}
 	}
 }

@@ -184,9 +184,8 @@
 	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-customize-skeleton:not(.ash-reduce-motion *, .hc-black *, .hc-light *)
-		> span {
+@container not style(--ash-motion: reduced) {
+	.ash-customize-skeleton:not(.hc-black *, .hc-light *) > span {
 		animation: ash-customize-pulse 1.6s ease-in-out infinite;
 	}
 }

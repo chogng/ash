@@ -284,7 +284,7 @@ button.ash-getting-started-recent-content:focus-visible {
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.ash-getting-started-card,
 	.ash-getting-started-recent-actions {
 		transition: none;

@@ -211,9 +211,8 @@
 	box-shadow: 0 1px 4px color-mix(in srgb, #000000 22%, transparent);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-setting-percentage-controls
-		input[type="range"]:not(.ash-reduce-motion *)::-webkit-slider-thumb {
+@container not style(--ash-motion: reduced) {
+	.ash-setting-percentage-controls input[type="range"]::-webkit-slider-thumb {
 		transition:
 			transform 120ms ease-out,
 			box-shadow 120ms ease-out,
@@ -221,10 +220,7 @@
 	}
 
 	.ash-setting-percentage-controls
-		input[type="range"]:active:not(
-			:disabled,
-			.ash-reduce-motion *
-		)::-webkit-slider-thumb {
+		input[type="range"]:active:not(:disabled)::-webkit-slider-thumb {
 		transform: scale(1.06);
 	}
 }

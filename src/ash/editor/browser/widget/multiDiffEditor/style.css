@@ -206,7 +206,7 @@
 	position: relative;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.stanza-multi-diff-editor-file-actions {
 		transition: none;
 	}

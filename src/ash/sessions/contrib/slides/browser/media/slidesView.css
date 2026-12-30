@@ -129,10 +129,8 @@
 					}
 				}
 
-				@media (prefers-reduced-motion: no-preference) {
-					&:not(.ash-reduce-motion *) {
-						transition: opacity 150ms ease-out;
-					}
+				@container not style(--ash-motion: reduced) {
+					transition: opacity 150ms ease-out;
 				}
 			}
 

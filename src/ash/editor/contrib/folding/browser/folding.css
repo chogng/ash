@@ -36,7 +36,7 @@
 	background: var(--ash-editor-foldBackground);
 }
 
-@media (prefers-reduced-motion: reduce) {
+@container style(--ash-motion: reduced) {
 	.stanza-editor .stanza-editor-line-decoration.ash-icon {
 		transition: none;
 	}
