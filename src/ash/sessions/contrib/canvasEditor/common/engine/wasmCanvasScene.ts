@@ -60,10 +60,10 @@ function regions(shape: CanvasShape, curves: number[], resolve?: Contours) {
 	return undefined;
 }
 
-function properties(shape: CanvasShape, curves: number[], resolve?: Contours) {
+function properties(shape: CanvasShape, curves: number[], resolve?: Contours, sharedPath = false) {
 	const clip = shape.kind === 'frame' && shape.clip;
 	const atomic = shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main');
-	const contours = regions(shape, curves, resolve);
+	const contours = sharedPath ? undefined : regions(shape, curves, resolve);
 	if (!shape.locked && shape.visible !== false && !clip && !atomic && !contours) return undefined;
 	return { locked: shape.locked, hidden: shape.visible === false, clip, atomic, regions: contours };
 }
@@ -127,7 +127,7 @@ export class WasmCanvasScene extends Disposable {
 			const extras = [];
 			for (let i = 0; i < flat.length; i++) {
 				const shape = flat[i];
-				const extra = properties(shape, curves, resolve);
+				const extra = properties(shape, curves, resolve, shape.kind === 'path' && shared?.hasPath(i));
 				if (extra) extras.push([i, extra]);
 			}
 			this.slots = shared?.byId ?? canvasSlotIndex(flat);

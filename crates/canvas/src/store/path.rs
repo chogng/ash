@@ -1,0 +1,149 @@
+//! Packed, ordered path records shared by file output and pane construction.
+
+use serde::Serialize;
+use serde::Serializer;
+use serde::ser::SerializeMap;
+use serde_json::Value;
+
+use super::codec::Coordinate;
+use super::invalid;
+use crate::Error;
+use crate::scene::Region;
+
+// Normalized coordinates retain both handles, including the unused ends of
+// open paths. Only the scene scales and closes contours for hit testing.
+#[derive(PartialEq, Serialize)]
+struct Anchor {
+    x: Coordinate,
+    y: Coordinate,
+    incoming: Point,
+    outgoing: Point,
+}
+
+#[derive(PartialEq, Serialize)]
+struct Point {
+    x: Coordinate,
+    y: Coordinate,
+}
+
+fn read_anchors(fields: &Value, controls: &mut &[f64]) -> Result<Vec<Anchor>, Error> {
+    let count = fields["nodes"]
+        .as_u64()
+        .filter(|n| (2..=10000).contains(n))
+        .ok_or_else(invalid)?;
+    let values = controls
+        .split_off(..count as usize * 6)
+        .ok_or_else(invalid)?;
+    if !values.iter().all(|v| v.is_finite()) {
+        return Err(invalid());
+    }
+    Ok(values
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .map(|&[x, y, ix, iy, ox, oy]| Anchor {
+            x: Coordinate(x),
+            y: Coordinate(y),
+            incoming: Point {
+                x: Coordinate(ix),
+                y: Coordinate(iy),
+            },
+            outgoing: Point {
+                x: Coordinate(ox),
+                y: Coordinate(oy),
+            },
+        })
+        .collect())
+}
+
+#[derive(PartialEq)]
+pub(super) struct PackedPath {
+    pub(super) fields: Value,
+    nodes: Vec<Anchor>,
+    subpaths: Vec<PackedPath>,
+}
+
+impl PackedPath {
+    pub(super) fn read(mut fields: Value, controls: &mut &[f64]) -> Result<Self, Error> {
+        if fields.get("network").is_some()
+            || !fields["closed"].is_boolean()
+            || fields["strokeWidth"].as_f64().is_none_or(|v| v < 0.)
+        {
+            return Err(invalid());
+        }
+        let nodes = read_anchors(&fields, controls)?;
+        let mut count = nodes.len();
+        let mut subpaths = Vec::new();
+        if let Some(items) = fields.get_mut("subpaths") {
+            for item in items.as_array_mut().ok_or_else(invalid)?.drain(..) {
+                if !item["closed"].is_boolean() || item.get("subpaths").is_some() {
+                    return Err(invalid());
+                }
+                let nodes = read_anchors(&item, controls)?;
+                count += nodes.len();
+                if count > 10000 {
+                    return Err(invalid());
+                }
+                subpaths.push(Self {
+                    fields: item,
+                    nodes,
+                    subpaths: Vec::new(),
+                });
+            }
+        }
+        Ok(Self {
+            fields,
+            nodes,
+            subpaths,
+        })
+    }
+
+    /// End caps, variable widths and offset strokes need host-resolved outlines.
+    pub(super) fn region(&self) -> Option<Region> {
+        let fields = &self.fields;
+        if fields.get("widthPoints").is_some()
+            || fields.get("strokeAlignment").is_some_and(|v| v != "center")
+            || fields.get("strokeCap").is_some_and(|v| v != "butt")
+        {
+            return None;
+        }
+        let width = fields["width"].as_f64()?;
+        let height = fields["height"].as_f64()?;
+        let stroke = fields["strokeWidth"].as_f64()?;
+        let contours = std::iter::once(self).chain(&self.subpaths).map(|path| {
+            let nodes = &path.nodes;
+            let closed = path.fields["closed"] == true;
+            let mut points = Vec::with_capacity(1 + nodes.len() * 3);
+            points.push([nodes[0].x.0 * width, nodes[0].y.0 * height]);
+            for i in 0..nodes.len() - usize::from(!closed) {
+                let a = &nodes[i];
+                let b = &nodes[(i + 1) % nodes.len()];
+                points.push([a.outgoing.x.0 * width, a.outgoing.y.0 * height]);
+                points.push([b.incoming.x.0 * width, b.incoming.y.0 * height]);
+                points.push([b.x.0 * width, b.y.0 * height]);
+            }
+            (closed, points)
+        });
+        Some(Region::centered(
+            fields["fillRule"] == "evenodd",
+            stroke,
+            contours,
+        ))
+    }
+}
+
+/// Replace counts in place so key order stays identical to the full projection.
+impl Serialize for PackedPath {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let fields = self.fields.as_object().unwrap();
+        let mut map = serializer.serialize_map(Some(fields.len()))?;
+        for (key, field) in fields {
+            match key.as_str() {
+                "nodes" => map.serialize_entry(key, &self.nodes)?,
+                "subpaths" => map.serialize_entry(key, &self.subpaths)?,
+                _ => map.serialize_entry(key, field)?,
+            }
+        }
+        map.end()
+    }
+}

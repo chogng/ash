@@ -80,6 +80,7 @@ impl Formatter for &mut CanvasFormat {
 
 pub(super) const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
+#[derive(PartialEq)]
 pub(super) struct Coordinate(pub f64);
 
 impl Serialize for Coordinate {
@@ -135,8 +136,28 @@ impl Writer {
             .unwrap();
     }
 
-    pub fn field(&mut self, key: &str, value: &impl Serialize) -> &[u8] {
+    pub fn field(&mut self, key: &str, value: &impl Serialize) {
         self.key(key);
+        self.value(value);
+    }
+
+    // Live layers have validated UUIDs. Standalone exports can have arbitrary
+    // keys and continue to use the JSON string serializer.
+    fn layer_key(&mut self, id: &str) {
+        self.format
+            .line(&mut self.output, !self.format.nonempty)
+            .unwrap();
+        self.output.push(b'"');
+        self.output.extend_from_slice(id.as_bytes());
+        self.output.extend_from_slice(b"\": ");
+    }
+
+    pub fn layer(&mut self, id: &str, value: &impl Serialize) -> &[u8] {
+        self.layer_key(id);
+        self.value(value)
+    }
+
+    fn value(&mut self, value: &impl Serialize) -> &[u8] {
         let start = self.output.len();
         value
             .serialize(&mut serde_json::Serializer::with_formatter(
@@ -149,7 +170,7 @@ impl Writer {
     }
 
     pub fn reuse(&mut self, key: &str, bytes: &[u8]) {
-        self.key(key);
+        self.layer_key(key);
         self.output.extend_from_slice(bytes);
         self.format.nonempty = true;
     }

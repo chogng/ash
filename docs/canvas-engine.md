@@ -96,7 +96,7 @@ It has no dependency on Sessions, App Server, a DOM or a GPU.
 | [wasm](../crates/canvas/src/wasm.rs)                                                                                | Expose owned handles, checked arrays and the same geometry functions for detached queries.           |
 
 The browser supplies [text measurements](../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts),
-feature resolution, sampled paths and SVG presentation. A renderer can resolve
+feature resolution, specialized stroke outlines and SVG presentation. A renderer can resolve
 world frames without building a second index for every model query.
 
 ### Feature policies
@@ -282,9 +282,17 @@ edit discards the gesture.
 On replacement the model transfers local frames in preorder as a numeric
 buffer plus layer kinds. The Rust frame tree computes world coordinates once.
 A pane opening that exact tree borrows those coordinates and the ID lookup.
-It supplies extra picking properties and a numeric buffer of cubic control
-points in design pixels. Fill and stroke can share a contour. The pane
-indexes bounds that enclose the controls and stroke tolerance. Rust samples
+For ordinary paths the writer builds the picking contours from the same
+normalized anchors used to persist the file. The frame tree retains these
+immutable regions by slot. Panes share the contours and their first-hit
+samples while each owns its spatial index and drag state. A patch replaces
+the affected pane's regions without mutating the shared data.
+
+The adapter still supplies visibility and lock flags. It sends separate
+control polygons in design pixels for detached trees, edited contours and
+shapes requiring host stroke or corner geometry. Fill and stroke can share
+a contour. The pane indexes bounds that enclose the controls and stroke
+tolerance. Rust samples
 curves at the first precise hit test for a candidate, using the same
 subdivision routine as the editor's geometry helpers. A changed contour
 gets a new sample cache. A different slide or sampled tree uses a temporary
@@ -293,7 +301,9 @@ frame handle. Weak references let shared world entries expire independently
 of document history.
 
 Structural changes rebuild the pane index. A stable topology sends changed
-nodes and receives affected world frames. The adapter still scans shape
+nodes and receives affected world frames. Rust binds control ranges in
+wire order, sorts edits into preorder and resolves overlapping subtrees
+once. The entire patch is checked before publication. The adapter scans shape
 references when the root array changes. The SVG renderer preserves unchanged
 subtrees by ID and reference, and refreshes dependent paint, media, text,
 boolean and animation layers conservatively. See the
@@ -389,7 +399,13 @@ their indices, with an ID lookup for reordered or inserted children.
 
 On replacement plain rectangles and ellipses send their ID and fill alongside
 the shared frame tree. Rust validates ownership and stores typed coordinates.
-Optional fields, containers and embedded resources retain ordered records.
+The reader recognizes immutable contours with canonical anchor and handle
+fields during validation. These travel in a single buffer of doubles, six per
+anchor in point, incoming and outgoing order. The ordered record supplies
+the counts for the primary contour and each subpath. The [path writer](../crates/canvas/src/store/path.rs)
+checks lengths and finite values, retains both open ends and writes the
+same v2 fields in place. Noncanonical vertex order, corner and endpoint
+properties, vector networks and embedded libraries keep the full JSON route.
 The store checks that rich layers agree with the corresponding local frames
 before publishing the new root. The compact representation is internal.
 

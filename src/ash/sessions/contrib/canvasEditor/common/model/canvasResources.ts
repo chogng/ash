@@ -263,7 +263,12 @@ export function parseCanvasResourceProperties(value: Record<string, unknown>): P
 	if (value.bindings !== undefined && (!isRecord(value.bindings) || Object.entries(value.bindings).some(([property, id]) => !Object.hasOwn(canvasPropertyTypes, property) || typeof id !== 'string' || !isUUID(id) || !supportsCanvasProperty(value as unknown as CanvasShape, property as CanvasBindableProperty)))) { fail(); }
 	if (value.styleBindings !== undefined && (!isRecord(value.styleBindings) || Object.entries(value.styleBindings).some(([kind, id]) => !Object.hasOwn(canvasStyleFields, kind) || typeof id !== 'string' || !isUUID(id) || (kind === 'text' && value.kind !== 'text') || (kind === 'grid' && value.kind !== 'frame')))) { fail(); }
 	if (value.variableModes !== undefined && (!isRecord(value.variableModes) || Object.entries(value.variableModes).some(([id, mode]) => !isUUID(id) || typeof mode !== 'string' || !isUUID(mode)))) { fail(); }
-	return Object.fromEntries(Object.entries(value).filter(([key]) => resourceShapeKeys.includes(key))) as Partial<CanvasShape>;
+	// Preserve the source order without allocating entries for geometry and text.
+	const result: Record<string, unknown> = {};
+	for (const key of Object.keys(value)) {
+		if (resourceShapeKeys.includes(key)) result[key] = value[key];
+	}
+	return result as Partial<CanvasShape>;
 }
 export const resourceShapeKeys = ['opacity', 'visible', 'locked', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'effects', 'layoutGuide', 'bindings', 'styleBindings', 'variableModes'];
 

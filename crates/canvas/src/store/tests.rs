@@ -448,3 +448,54 @@ fn shared_rich_layers_keep_exact_saved_bytes_across_reordering_and_history() {
         .unwrap();
     assert_eq!(store.serialized(), FIXTURE);
 }
+
+#[test]
+fn packed_paths_preserve_handle_order_and_validate_before_publication() {
+    let mut input = projection(30);
+    let path = &mut input["shapes"][0]["children"][0];
+    path["kind"] = json!("path");
+    path["strokeWidth"] = json!(2);
+    path["closed"] = json!(false);
+    path["nodes"] = json!([
+        {"x":0,"y":0,"incoming":{"x":-1,"y":1},"outgoing":{"x":0.25,"y":0.5}},
+        {"x":1,"y":1,"incoming":{"x":0.75,"y":0.5},"outgoing":{"x":1,"y":2}}
+    ]);
+    path["subpaths"] = json!([{"nodes":path["nodes"],"closed":true,"fill":"#f0e0d0"}]);
+    let expected = super::encode_projection(&input.to_string()).unwrap();
+    let mut packed = input.clone();
+    let path = &mut packed["shapes"][0]["children"][0];
+    path["nodes"] = json!(2);
+    path["subpaths"][0]["nodes"] = json!(2);
+    let values = [0., 0., -1., 1., 0.25, 0.5, 1., 1., 0.75, 0.5, 1., 2.].repeat(2);
+    let rows = [
+        [-1., 0., 0., 240., 180., 90., 0.],
+        [0., 20., 30., 12., 12., 0., 0.],
+    ];
+    let mut frames = FrameTree::new(rows.as_flattened(), r#"["frame","path"]"#).unwrap();
+    let mut store = Store::open(&projection(30).to_string(), ()).unwrap();
+    store
+        .replace_geometry(
+            &store.version(),
+            &packed.to_string(),
+            &mut frames,
+            &values,
+            (),
+        )
+        .unwrap();
+    let base = store.version();
+    assert_eq!(store.serialized(), expected);
+    let edit = store.prepare(&base, &input.to_string(), ()).unwrap();
+    assert!(!store.commit(edit, None).unwrap());
+    let mut extra = values.clone();
+    extra.push(0.);
+    for bad in [&values[..23], &extra[..], &[f64::NAN; 24]] {
+        assert!(
+            store
+                .replace_geometry(&base, &packed.to_string(), &mut frames, bad, ())
+                .is_err()
+        );
+        assert_eq!(store.version(), base);
+        assert_eq!(store.serialized(), expected);
+        assert_eq!(frames.paths.len(), 1);
+    }
+}

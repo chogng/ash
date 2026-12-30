@@ -1,8 +1,14 @@
-use std::collections::HashMap;
+use std::fmt;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
 use serde::Deserialize;
+use serde::Deserializer;
+use serde::de::MapAccess;
+use serde::de::SeqAccess;
+use serde::de::Visitor;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::value::SeqAccessDeserializer;
 
 use super::SceneError;
 
@@ -11,16 +17,42 @@ pub(super) type Point = [f64; 2];
 /// Native scenes accept sampled points. The browser sends ranges into a shared
 /// buffer of cubic control polygons, with one anchor followed by triples of
 /// outgoing control, incoming control and end anchor.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 enum Points {
-    Range {
-        start: usize,
-        end: usize,
-    },
+    Range { start: usize, end: usize },
     Sampled(Vec<Point>),
-    #[serde(skip)]
     Curve(Arc<Curve>),
+}
+
+// Dispatch on the JSON token. An untagged enum buffers every range as a
+// generic value and retries the alternatives before binding its controls.
+impl<'de> Deserialize<'de> for Points {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        struct ContourVisitor;
+
+        impl<'de> Visitor<'de> for ContourVisitor {
+            type Value = Points;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a control range or sampled points")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Points, M::Error> {
+                #[derive(Deserialize)]
+                struct Range {
+                    start: usize,
+                    end: usize,
+                }
+                let Range { start, end } = Range::deserialize(MapAccessDeserializer::new(map))?;
+                Ok(Points::Range { start, end })
+            }
+
+            fn visit_seq<S: SeqAccess<'de>>(self, seq: S) -> Result<Points, S::Error> {
+                Vec::deserialize(SeqAccessDeserializer::new(seq)).map(Points::Sampled)
+            }
+        }
+        input.deserialize_any(ContourVisitor)
+    }
 }
 
 #[derive(Debug)]
@@ -32,7 +64,7 @@ struct Curve {
 #[derive(Default)]
 pub(super) struct Curves<'a> {
     data: &'a [f64],
-    shared: HashMap<(usize, usize), Arc<Curve>>,
+    shared: Vec<(usize, Arc<Curve>)>,
     next: usize,
 }
 
@@ -56,7 +88,16 @@ impl<'a> Curves<'a> {
         let Points::Range { start, end } = *points else {
             return Ok(());
         };
-        if let Some(curve) = self.shared.get(&(start, end)) {
+        // New ranges are contiguous. Reuse only a complete previous range.
+        if start < self.next {
+            let i = self
+                .shared
+                .binary_search_by_key(&start, |item| item.0)
+                .map_err(|_| SceneError::InvalidScene)?;
+            let curve = &self.shared[i].1;
+            if end != start + curve.controls.len() * 2 {
+                return Err(SceneError::InvalidScene);
+            }
             *points = Points::Curve(Arc::clone(curve));
             return Ok(());
         }
@@ -73,7 +114,7 @@ impl<'a> Curves<'a> {
             samples: OnceLock::new(),
         });
         self.next = end;
-        self.shared.insert((start, end), Arc::clone(&curve));
+        self.shared.push((start, Arc::clone(&curve)));
         *points = Points::Curve(curve);
         Ok(())
     }
@@ -139,7 +180,7 @@ fn flatten([a, b, c, d]: [Point; 4], tolerance: f64, depth: u8, output: &mut Vec
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Region {
+pub(crate) struct Region {
     #[serde(default)]
     even_odd: bool,
     fill: Vec<Points>,
@@ -187,6 +228,40 @@ fn near(points: &[Point], [x, y]: Point, tolerance: f64) -> bool {
 }
 
 impl Region {
+    /// The writer has both handles for each anchor, in normalized coordinates.
+    /// Centered strokes can share the same curves as the closed fill contours.
+    pub(crate) fn centered(
+        even_odd: bool,
+        width: f64,
+        contours: impl Iterator<Item = (bool, Vec<Point>)>,
+    ) -> Self {
+        let mut fill = Vec::new();
+        let contours = contours
+            .map(|(closed, controls)| {
+                let curve = Arc::new(Curve {
+                    controls,
+                    samples: OnceLock::new(),
+                });
+                if closed {
+                    fill.push(Points::Curve(Arc::clone(&curve)));
+                }
+                Contour {
+                    closed,
+                    points: Points::Curve(curve),
+                }
+            })
+            .collect();
+        Self {
+            even_odd,
+            fill,
+            strokes: vec![Stroke {
+                alignment: Alignment::Center,
+                tolerance: width / 2.0 + 3.0,
+                contours,
+            }],
+        }
+    }
+
     pub(super) fn bind(&mut self, curves: &mut Curves<'_>) -> Result<(), SceneError> {
         for points in &mut self.fill {
             curves.bind(points)?;

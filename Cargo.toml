@@ -752,8 +752,9 @@ split-debuginfo = "off"
 strip = false
 
 [profile.canvas-wasm]
-# Deduplicate the browser writer and scene without disabling hot-path inlining.
+# Keep hot-path inlining without the extra code expansion of level 3.
 inherits = "release"
+opt-level = 2
 lto = "fat"
 codegen-units = 1
 

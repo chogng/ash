@@ -365,3 +365,36 @@ test('Packed and rich siblings preserve precision, optional fields and history t
 	assert.equal(model.serialized, canonical);
 	assert.deepEqual(scene.update(model.value.shapes, model.version), before);
 });
+
+test('Reopened curves share picking geometry and keep exact bytes through a tool edit', () => {
+	const node = (x: number, y: number) => ({ x, y, incoming: { x, y }, outgoing: { x, y } });
+	const square = (a: number, b: number) => [node(a, a), node(a, b), node(b, b), node(b, a)];
+	const path = {
+		id: child, x: 0, y: 0, width: 100, height: 100, rotation: 0, fill: '#000000', fillRule: 'evenodd',
+		subpaths: [{ nodes: square(.25, .75), closed: true }], kind: 'path', nodes: square(0, 1), closed: true, strokeWidth: 2,
+	} as const;
+	const outside = { ...path, id: added, x: 120, strokeAlignment: 'outside' } as const;
+	const corner = { ...path, id: frame, x: 240, nodes: [{ x: 0, y: 0, cornerRadius: 8, incoming: { x: 0, y: 0 }, outgoing: { x: 0, y: 0 } }, ...path.nodes.slice(1)] };
+	const input = serializeCanvasDocument(documentFromShapes([path, outside, corner]));
+	using model = open('design', input);
+	const initial = model.snapshot();
+	assert.equal(initial.content, serializeCanvasDocument(model.value));
+	using shared = new WasmCanvasScene();
+	using detached = new WasmCanvasScene();
+	shared.update(model.value.shapes, initial.version);
+	detached.update([...model.value.shapes], initial.version);
+	for (let x = -5; x <= 350; x += 2) {
+		for (const y of [0, 5, 25, 50, 104]) {
+			assert.equal(shared.hit({ x, y }, false, false), detached.hit({ x, y }, false, false));
+		}
+	}
+	assert.equal(shared.hit({ x: 50, y: 50 }, false, false), undefined);
+	assert.equal(shared.hit({ x: 10, y: 50 }, false, false)?.id, child);
+	apply(model, initial.version, [{ type: 'update', id: child, fields: { y: 180 } }]);
+	shared.update(model.value.shapes, model.version);
+	assert.equal(shared.hit({ x: 10, y: 50 }, false, false), undefined);
+	assert.equal(shared.hit({ x: 10, y: 230 }, false, false)?.id, child);
+	assert.equal(model.serialized, serializeCanvasDocument(model.value));
+	model.undo();
+	assert.equal(model.serialized, initial.content);
+});

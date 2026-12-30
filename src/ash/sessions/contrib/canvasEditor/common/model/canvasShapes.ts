@@ -135,7 +135,14 @@ export class CanvasFrameSet {
 		this.frames = new (canvasRuntime().CanvasFrames)(rows, JSON.stringify(flat.map(shape => shape.kind)));
 	}
 
-	attach(): void { CanvasFrameSet.active.set(this.shapes, this); }
+	private pathSlots?: ReadonlySet<number>;
+
+	hasPath(slot: number): boolean { return this.pathSlots?.has(slot) ?? false; }
+
+	attach(paths: Uint32Array): void {
+		if (paths.length) this.pathSlots = new Set(paths);
+		CanvasFrameSet.active.set(this.shapes, this);
+	}
 
 	dispose(): void {
 		if (CanvasFrameSet.get(this.shapes) === this) CanvasFrameSet.active.delete(this.shapes);

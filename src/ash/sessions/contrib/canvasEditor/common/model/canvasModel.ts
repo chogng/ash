@@ -9,7 +9,7 @@ import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { documentFromShapes, getChangedCanvasOverrides, snapshotCanvasValue, snapshotShapeEntries, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
+import { documentFromShapes, getChangedCanvasOverrides, canPackCanvasPath, snapshotCanvasValue, snapshotShapeEntries, type CanvasAsset, type CanvasDocument, type CanvasPathNode, type CanvasShape } from './canvasDocument.js';
 import { resolveCanvasComponents } from './components.js';
 import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
@@ -33,15 +33,40 @@ function changedLayers(before: readonly CanvasShape[], after: readonly CanvasSha
 	return true;
 }
 
-// Only plain leaves can omit geometry. Preserve the full ordered record for
-// optional fields, embedded libraries and host-resolved feature data.
-function packLayer(shape: CanvasShape): object {
-	if ((shape.kind === 'rectangle' || shape.kind === 'ellipse') && Object.keys(shape).length === 8
-		&& [shape.x, shape.y, shape.width, shape.height, shape.rotation].every(value => Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER)) {
-		return [shape.id, shape.fill];
+// One normalized buffer for both persistence and scene construction. Optional
+// vertex fields and custom order remain in the ordinary JSON representation.
+function packLayers(frames: CanvasFrameSet) {
+	let size = 0;
+	for (const shape of frames.slots.flat) {
+		if (!canPackCanvasPath(shape)) continue;
+		size += shape.nodes.length;
+		for (const contour of shape.subpaths ?? []) size += contour.nodes.length;
 	}
-	if (shape.kind === 'frame' || shape.kind === 'group') return { ...shape, children: shape.children.map(packLayer) };
-	return shape;
+	const controls = new Float64Array(size * 6);
+	let offset = 0;
+	const pack = (nodes: readonly CanvasPathNode[]) => {
+		for (const { x, y, incoming, outgoing } of nodes) {
+			controls[offset++] = x;
+			controls[offset++] = y;
+			controls[offset++] = incoming.x;
+			controls[offset++] = incoming.y;
+			controls[offset++] = outgoing.x;
+			controls[offset++] = outgoing.y;
+		}
+		return nodes.length;
+	};
+	const packLayer = (shape: CanvasShape): object => {
+		if ((shape.kind === 'rectangle' || shape.kind === 'ellipse') && Object.keys(shape).length === 8
+			&& [shape.x, shape.y, shape.width, shape.height, shape.rotation].every(value => Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER)) {
+			return [shape.id, shape.fill];
+		}
+		if (shape.kind === 'frame' || shape.kind === 'group') return { ...shape, children: shape.children.map(packLayer) };
+		if (canPackCanvasPath(shape)) {
+			return { ...shape, nodes: pack(shape.nodes), subpaths: shape.subpaths?.map(contour => ({ ...contour, nodes: pack(contour.nodes) })) };
+		}
+		return shape;
+	};
+	return { shapes: frames.shapes.map(packLayer), controls };
 }
 
 /** Read projection and command adapter for the working copy's single Rust writer. */
@@ -153,13 +178,14 @@ export class CanvasModel extends Disposable {
 		const next = documentFromShapes(this.resolveComponents(source, resources), document, document.assets);
 		const frames = new CanvasFrameSet(next.shapes);
 		try {
-			this.store.replace(base, canvasInput({ ...next, shapes: next.shapes.map(packLayer) }), next, frames.frames);
+			const { shapes, controls } = packLayers(frames);
+			const paths = this.store.replace(base, canvasInput({ ...next, shapes }), next, frames.frames, controls);
+			frames.attach(paths);
 		} catch (error) {
 			frames.dispose();
 			throw error;
 		}
 		this.frames.value = frames;
-		frames.attach();
 		this.publish('replace', beforeNotify);
 	}
 
@@ -216,9 +242,10 @@ export class CanvasModel extends Disposable {
 	}
 
 	/** Capture literal edits before layout. Explicit reset and swap commands set their own overrides. */
-	private recordEdits(shapes: readonly CanvasShape[], inherited = false): readonly CanvasShape[] {
-		return shapes.map(shape => {
-			const old = this.getShapeEntry(shape.id)?.shape;
+	private recordEdits(shapes: readonly CanvasShape[], inherited = false, previous = this.document.shapes): readonly CanvasShape[] {
+		return shapes.map((shape, index) => {
+			const sibling = previous[index];
+			const old = shape.id === sibling?.id ? sibling : this.getShapeEntry(shape.id)?.shape;
 			if (old === shape) return shape;
 			const instance = inherited || shape.kind === 'frame' && !!shape.instance;
 			let next = old ? detachEditedBindings(shape, old) : shape;
@@ -226,7 +253,7 @@ export class CanvasModel extends Disposable {
 				const changed = getChangedCanvasOverrides(next, old);
 				if (changed.length) next = { ...next, overrides: [...new Set([...(shape.overrides ?? []), ...changed])] };
 			}
-			return next.kind === 'frame' || next.kind === 'group' ? { ...next, children: this.recordEdits(next.children, instance) } : next;
+			return next.kind === 'frame' || next.kind === 'group' ? { ...next, children: this.recordEdits(next.children, instance, old && 'children' in old ? old.children : []) } : next;
 		});
 	}
 

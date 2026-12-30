@@ -103,9 +103,17 @@ impl CanvasStore {
         base: &str,
         input: &str,
         projection: JsValue,
-        frames: &CanvasFrames,
-    ) -> Result<(), JsError> {
-        Ok(self.0.replace_frames(base, input, &frames.0, projection)?)
+        frames: &mut CanvasFrames,
+        controls: &[f64],
+    ) -> Result<Vec<u32>, JsError> {
+        self.0
+            .replace_geometry(base, input, &mut frames.0, controls, projection)?;
+        Ok(frames
+            .0
+            .paths
+            .iter()
+            .map(|(slot, _)| *slot as u32)
+            .collect())
     }
 
     pub fn undo(&mut self, base: &str) -> Result<bool, JsError> {

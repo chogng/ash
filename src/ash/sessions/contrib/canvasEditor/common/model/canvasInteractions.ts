@@ -154,6 +154,8 @@ function invalid(): never {
 
 /** File boundary: legacy single actions are migrated once; the model only owns action arrays. */
 export function parseInteractionProperties(value: Record<string, unknown>): Pick<CanvasShapeGeometry, 'interactions' | 'flowStart' | 'overflowDirection' | 'scrollPosition' | 'layoutPositioning'> {
+	if (value.interactions === undefined && value.flowStart === undefined && value.overflowDirection === undefined
+		&& value.scrollPosition === undefined && value.layoutPositioning === undefined) return {};
 	const only = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key));
 	const finite = (value: unknown, min: number, max: number): boolean => isFiniteNumber(value) && value >= min && value <= max;
 	if (value.flowStart !== undefined && (value.kind !== 'frame' || typeof value.flowStart !== 'string' || !value.flowStart.trim() || value.flowStart.length > 1024)) { invalid(); }
@@ -251,6 +253,12 @@ export function validateCanvasInteractions(shapes: readonly CanvasShape[], ids: 
 
 /** Deleting a target removes its wires in the same undo entry. Missing library targets stay inert. */
 export function reconcileInteractionLinks(shapes: readonly CanvasShape[], previous: readonly CanvasShape[]): readonly CanvasShape[] {
+	// Only surviving links and flow starts can require cleanup. Avoid building
+	// both ID sets on each edit of a drawing without any references.
+	const hasLinks = (shape: CanvasShape): boolean => !!shape.interactions || !!shape.flowStart
+		|| (shape.kind === 'text' && !!shape.textRuns?.some(run => run.style.textLink))
+		|| ((shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(hasLinks));
+	if (!shapes.some(hasLinks)) return shapes;
 	const currentShapes = flattenCanvasShapes(shapes), previousShapes = flattenCanvasShapes(previous);
 	const roots = new Set(interactionFrames(shapes).map(shape => shape.id));
 	const targets = new Set([...roots, ...currentShapes.filter(shape => shape.kind === 'frame' && shape.component?.kind === 'main').map(shape => shape.id)]);

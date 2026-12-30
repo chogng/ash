@@ -266,3 +266,30 @@ fn control_polygons_enclose_overflow_and_invalid_ranges_cannot_replace_the_index
     assert_eq!(scene.hit([20., 90.], false, false), None);
     assert_eq!(scene.hit([70., 90.], false, false), Some(0));
 }
+
+#[test]
+fn overlapping_out_of_order_patches_resolve_once_and_fail_atomically() {
+    let mut nodes = [
+        node("frame", 0, None),
+        node("group", 10, Some(0)),
+        node("rectangle", 20, Some(1)),
+        node("ellipse", 30, Some(0)),
+        node("rectangle", 40, None),
+    ];
+    nodes[1]["contentWidth"] = json!(40);
+    let mut view = scene(&nodes);
+    nodes[0]["frame"][4] = json!(90);
+    nodes[1]["contentWidth"] = json!(80);
+    nodes[2]["frame"][0] = json!(24);
+    nodes[4]["frame"][0] = json!(60);
+    let edits = json!([[4, nodes[4]], [2, nodes[2]], [0, nodes[0]], [1, nodes[1]]]);
+    let result = view.patch(&edits.to_string()).unwrap();
+    assert_eq!(result, scene(&nodes).geometry());
+    let bad = json!([
+        [4, nodes[4]],
+        [0, nodes[0]],
+        [4, node("rectangle", 0, None)]
+    ]);
+    assert_eq!(view.patch(&bad.to_string()), Err(SceneError::InvalidScene));
+    assert_eq!(view.geometry(), result);
+}

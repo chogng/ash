@@ -77,6 +77,134 @@ position. It excludes host authorization, media, archival and disk writes.
 The timings measure individual operations in headless Chromium. Desktop
 input-to-paint latency and frame rates require separate measurements.
 
+### Shared path geometry and rectangle commits
+
+These results compare `7885a2afcf` with the updated engine on macOS,
+Apple M5, Chromium 149.0.7827.55. Both builds ran the unchanged
+`node test/benchmarks/canvas/run.mjs --baseline` after a smoke pass.
+Three pairs ran in alternating order, with the middle pair reversed.
+Each cell is the median of three run medians in milliseconds, with one
+warmup and nine samples per run. Arrows show Rust before and after.
+P0 TS is the control from the updated runs. The [workload definitions](#paths-rich-text-and-nested-layout)
+and timing boundaries are unchanged. Separate checks compared hashes of
+the feature inputs at both sizes and the two Whiteboard controls. All
+matched. The harness verified saved bytes and undo in every run. All
+12 SVG probes reported 24 mutations and zero unrelated changes.
+
+| Workload      | Leaves | Engine |            Open |    Drag ×1000 |    Projection |        Commit |          Undo |
+| ------------- | -----: | ------ | --------------: | ------------: | ------------: | ------------: | ------------: |
+| paths         |    100 | P0 TS  |           1.335 |         0.050 |         0.020 |         1.035 |         0.425 |
+| paths         |    100 | Rust   |   3.395 → 1.335 | 0.045 → 0.045 | 0.030 → 0.045 | 0.750 → 0.730 | 0.080 → 0.075 |
+| rich text     |    100 | P0 TS  |           6.220 |         0.050 |         0.025 |         0.730 |         0.095 |
+| rich text     |    100 | Rust   |   6.050 → 5.900 | 0.045 → 0.045 | 0.025 → 0.020 | 0.185 → 0.170 | 0.030 → 0.025 |
+| nested layout |    100 | P0 TS  |           4.195 |         0.050 |         0.035 |         4.735 |         0.080 |
+| nested layout |    100 | Rust   |   1.235 → 1.195 | 0.050 → 0.050 | 0.025 → 0.025 | 0.200 → 0.180 | 0.025 → 0.025 |
+| paths         |    500 | P0 TS  |           6.355 |         0.045 |         0.115 |         5.100 |         2.225 |
+| paths         |    500 | Rust   |  15.905 → 6.400 | 0.045 → 0.045 | 0.060 → 0.060 | 3.650 → 3.460 | 0.430 → 0.445 |
+| rich text     |    500 | P0 TS  |          56.260 |         0.080 |         0.110 |        80.005 |         0.450 |
+| rich text     |    500 | Rust   | 28.570 → 28.365 | 0.055 → 0.055 | 0.060 → 0.060 | 0.825 → 0.800 | 0.120 → 0.120 |
+| nested layout |    500 | P0 TS  |          17.445 |         0.045 |         0.155 |        20.155 |         0.380 |
+| nested layout |    500 | Rust   |   4.835 → 4.825 | 0.045 → 0.040 | 0.040 → 0.045 | 0.645 → 0.560 | 0.100 → 0.090 |
+
+At 500 paths, opening fell by 59.8%. The prior 2.62× gap was 2.50× in
+this repeat using the same TS control. The updated ratio was 1.007×.
+The three updated Rust medians ranged from 6.295 to 6.465 ms, and P0
+ranged from 6.140 to 6.665 ms. The difference is smaller than the
+run-to-run variation. The first precise hit stayed at 0.115 ms. Rust
+undo rose by 0.015 ms at 500 paths, and projection rose by 0.015 ms at
+100 paths.
+
+#### Where opening time went
+
+A separate instrumented probe of the 500-path input used seven warmups
+and 23 samples. Each phase has its own median. These measurements exclude
+model construction and should not be added to reproduce the full run.
+
+| Phase                                          | Before | After |
+| ---------------------------------------------- | -----: | ----: |
+| Parse and validate the host document           |  4.365 | 4.050 |
+| Resolve and pack on the host                   |  2.990 | 0.580 |
+| Replace the Rust root, including the WASM call |  5.735 | 1.005 |
+| Read world entries                             |  0.090 | 0.065 |
+| Build the pane                                 |  2.470 | 0.175 |
+
+P0 builds one host model. Rust also needs an ordered writer and an indexed
+scene. The old adapter formatted every anchor and both handles as decimal
+JSON for the writer. Rust parsed those numbers into nested maps. The
+pane then transferred the controls again in pixels. For this ASCII input,
+the writer and pane together received 862,899 and 155,557 bytes of JSON
+plus 400,000 bytes of doubles. The new transfer uses 117,015 and 49 bytes
+of JSON plus 384,000 bytes of normalized doubles, down 64.7% excluding
+the unchanged frames and kinds. The writer uses typed anchors. Each pane
+can borrow immutable picking regions while keeping its own spatial index.
+
+The frame tree now retains those regions until its model releases the
+frames, even when no pane has opened. Sampling is still lazy. Decorated
+vertices, vector networks and noncanonical records keep ordered JSON.
+Special stroke outlines and detached scenes still transfer pixel controls.
+These timings describe the measured cubic paths with holes.
+
+#### Rectangle controls
+
+| Kind       | Rectangles | TS commit |   Rust commit |            Open |          Undo |          Tool |      Hit ×100 |    Drag ×1000 |    Projection |
+| ---------- | ---------: | --------: | ------------: | --------------: | ------------: | ------------: | ------------: | ------------: | ------------: |
+| slides     |       1000 |     1.390 | 0.620 → 0.490 |   2.020 → 1.965 | 0.220 → 0.220 | 0.690 → 0.600 | 0.050 → 0.050 | 0.045 → 0.045 | 0.060 → 0.055 |
+| design     |       1000 |     1.160 | 0.500 → 0.400 |   1.520 → 1.520 | 0.220 → 0.215 | 0.580 → 0.500 | 0.040 → 0.035 | 0.040 → 0.040 | 0.050 → 0.045 |
+| whiteboard |       1000 |     1.180 | 0.535 → 0.475 |   1.535 → 1.670 | 0.215 → 0.210 | 0.610 → 0.540 | 0.035 → 0.035 | 0.045 → 0.045 | 0.055 → 0.075 |
+| motion     |       1000 |     1.075 | 0.480 → 0.395 |   1.375 → 1.420 | 0.210 → 0.210 | 0.565 → 0.475 | 0.035 → 0.030 | 0.040 → 0.040 | 0.045 → 0.040 |
+| slides     |      10000 |    13.460 | 4.820 → 3.880 | 14.150 → 15.055 | 2.260 → 2.140 | 5.430 → 4.560 | 0.040 → 0.040 | 0.045 → 0.040 | 0.360 → 0.385 |
+| design     |      10000 |    13.025 | 5.005 → 3.970 | 13.525 → 13.985 | 2.300 → 2.145 | 5.620 → 4.575 | 0.040 → 0.040 | 0.045 → 0.045 | 0.380 → 0.355 |
+| whiteboard |      10000 |    12.945 | 4.910 → 3.960 | 13.700 → 13.905 | 2.255 → 2.170 | 5.705 → 4.615 | 0.040 → 0.040 | 0.040 → 0.040 | 0.365 → 0.365 |
+| motion     |      10000 |    12.915 | 4.865 → 3.935 | 13.445 → 13.390 | 2.270 → 2.180 | 5.315 → 4.440 | 0.040 → 0.040 | 0.035 → 0.040 | 0.300 → 0.340 |
+
+All eight commit medians fell by 11.2–21.0%. Open times varied. The
+largest absolute increase was 0.905 ms for 10,000 Slides rectangles.
+The Whiteboard commit at 10,000 was 4.910 ms before this change, below
+the previous 5.420 ms observation. The earlier slowdown was not fully
+reproducible.
+
+A Whiteboard probe with six warmups and 25 samples separated the edit
+from reading the file. At 10,000 rectangles the edit took 2.340 → 1.435 ms
+and the full read took 2.450 → 2.400 ms. An isolated comparison against
+`ba529dfeec` measured 2.340 → 2.430 ms for the read when the rich table
+cache landed. The cache helps unchanged rich records on subsequent writes.
+On the first write it also copies the frame's child list and the writer
+still scans every table key. Live keys are validated UUIDs, so the writer
+can now emit them directly. Standalone exports retain JSON escaping.
+Most of the current improvement came from skipping interaction target
+sets for drawings without links and reusing unchanged siblings during
+edit resolution. The full file still crosses WASM on each measured write.
+
+#### Browser module attribution
+
+The first three rows rebuild the previous change in two stages, applying
+the scene and geometry bindings first, then the store. The last two use
+identical updated sources with different Canvas-only optimization levels.
+All use one code generation unit, full LTO and the same web binding step.
+Section sizes are payload bytes. gzip uses level 9.
+
+| Build                                 |    Code |   Data | Total bytes |    gzip |
+| ------------------------------------- | ------: | -----: | ----------: | ------: |
+| `ba529dfeec`                          | 538,645 | 64,256 |     606,561 | 232,201 |
+| Add curve scene and geometry bindings | 551,181 | 64,896 |     619,801 | 236,105 |
+| Add rich table writer (`7885a2afcf`)  | 554,483 | 66,152 |     624,389 | 238,108 |
+| Updated sources at level 3            | 554,034 | 65,528 |     623,345 | 238,085 |
+| Updated sources at level 2            | 537,000 | 65,612 |     606,382 | 233,712 |
+
+Of the previous 17,828-byte increase, 13,240 bytes came from the curve
+scene and 4,588 from the writer in this build order. Isolated changes to
+dispatch on the contour token, look up ordered ranges and reuse rotation
+terms reduced the module to 621,112 bytes. Replacing tree collections
+with sorted slots and contiguous subtree spans brought it to 608,734
+bytes before adding the typed path writer and shared regions.
+
+The final module is 18,007 bytes smaller than `7885a2afcf`. Level 2
+accounts for 16,963 bytes of that reduction. The raw size is 179 bytes
+below `ba529dfeec`, while gzip remains 1,511 bytes above it. A trial
+with size-oriented optimization on an intermediate build reduced the
+binary further but raised the 10,000-rectangle Whiteboard read from
+2.305 to 3.810 ms. The production profile keeps level 2.
+
 ### Paths, rich text and nested layout
 
 [The Design workloads](../../test/benchmarks/canvas/workloads.mjs) use a
@@ -221,7 +349,7 @@ The gzip column uses Python 3.12 with compression level 9.
 | LTO and updated writer       | 538,645 | 123,805 |     730,370 | 246,596 |
 | Browser module without names | 538,645 |       0 |     606,561 | 232,201 |
 
-The Canvas-only Cargo profile uses one code generation unit and full
+The earlier Canvas-only profile used one code generation unit and full
 link-time optimization at release speed. A separate `opt-level = "z"`
 trial reduced code to 435,192 bytes but raised Design undo to 0.780 ms
 at 1,000 rectangles. The [binding step](../../build/browser_wasm.py)

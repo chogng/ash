@@ -14,9 +14,11 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::codec;
+use super::path::PackedPath;
 use super::validate_id;
 use crate::Error;
 use crate::scene::FrameTree;
+use crate::scene::Region;
 
 use super::invalid;
 
@@ -31,6 +33,7 @@ pub(super) enum Layer {
         frame: [f64; 5],
     },
     Rich(Value),
+    Path(PackedPath),
 }
 
 impl Layer {
@@ -38,6 +41,7 @@ impl Layer {
         match self {
             Self::Primitive { id, .. } => id,
             Self::Rich(shape) => shape["id"].as_str().unwrap(),
+            Self::Path(path) => path.fields["id"].as_str().unwrap(),
         }
     }
 
@@ -45,6 +49,7 @@ impl Layer {
         match self {
             Self::Primitive { kind, .. } => kind,
             Self::Rich(shape) => shape["kind"].as_str().unwrap(),
+            Self::Path(_) => "path",
         }
     }
 
@@ -52,12 +57,15 @@ impl Layer {
         match self {
             Self::Primitive { .. } => None,
             Self::Rich(shape) => Some(shape),
+            Self::Path(path) => Some(&path.fields),
         }
     }
 
     pub(super) fn materialize(&self) -> Value {
         match self {
-            Self::Primitive { .. } => serde_json::to_value(self).expect("finite canvas geometry"),
+            Self::Primitive { .. } | Self::Path(_) => {
+                serde_json::to_value(self).expect("finite canvas geometry")
+            }
             Self::Rich(shape) => shape.clone(),
         }
     }
@@ -67,6 +75,7 @@ impl Serialize for Layer {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Self::Rich(shape) => shape.serialize(serializer),
+            Self::Path(path) => path.serialize(serializer),
             Self::Primitive {
                 id,
                 kind,
@@ -130,7 +139,7 @@ impl TableCache {
         let mut slot = 0;
         for layer in layers {
             if matches!(layer.as_ref(), Layer::Primitive { .. }) {
-                writer.field(layer.id(), layer);
+                writer.layer(layer.id(), layer);
                 continue;
             }
             if slot == self.entries.len() {
@@ -142,7 +151,7 @@ impl TableCache {
                 writer.reuse(layer.id(), bytes);
             } else {
                 *saved = current;
-                *bytes = writer.field(layer.id(), layer).into();
+                *bytes = writer.layer(layer.id(), layer).into();
             }
             slot += 1;
         }
@@ -151,6 +160,19 @@ impl TableCache {
 }
 
 impl Root {
+    pub(super) fn shared_paths(&self) -> Vec<(usize, Arc<[Region]>)> {
+        self.layers
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, layer)| {
+                let Layer::Path(path) = layer.as_ref() else {
+                    return None;
+                };
+                Some((slot, Arc::from([path.region()?])))
+            })
+            .collect()
+    }
+
     pub fn id(&self) -> &str {
         self.header["documentId"].as_str().unwrap()
     }
@@ -257,7 +279,7 @@ impl Root {
         {
             for library in libraries {
                 let nested = library.get_mut("document").ok_or_else(invalid)?;
-                *nested = Self::resolve(nested.take(), None, validate, None)?.manifest();
+                *nested = Self::resolve(nested.take(), None, validate, None, &[])?.manifest();
             }
         }
         Ok(())
@@ -294,12 +316,16 @@ impl Root {
 
     pub fn new(input: &str, previous: Option<&Self>) -> Result<Self, Error> {
         let data = serde_json::from_str(input).map_err(|_| invalid())?;
-        Self::resolve(data, previous, true, None)
+        Self::resolve(data, previous, true, None, &[])
     }
 
-    pub(super) fn from_frames(input: &str, frames: &FrameTree) -> Result<Self, Error> {
+    pub(super) fn from_frames(
+        input: &str,
+        frames: &FrameTree,
+        controls: &[f64],
+    ) -> Result<Self, Error> {
         let data = serde_json::from_str(input).map_err(|_| invalid())?;
-        Self::resolve(data, None, true, Some(frames))
+        Self::resolve(data, None, true, Some(frames), controls)
     }
 
     fn resolve(
@@ -307,6 +333,7 @@ impl Root {
         previous: Option<&Self>,
         validate: bool,
         frames: Option<&FrameTree>,
+        mut controls: &[f64],
     ) -> Result<Self, Error> {
         let doc = data.as_object_mut().ok_or_else(invalid)?;
         let document_id = doc
@@ -437,10 +464,17 @@ impl Root {
             } else if validate && shape.get("children").is_some() {
                 return Err(Error::InvalidOwnership);
             }
+            if frames.is_some() && shape["kind"] == "path" && shape["nodes"].is_number() {
+                layers.push(Arc::new(Layer::Path(PackedPath::read(
+                    shape,
+                    &mut controls,
+                )?)));
+                continue;
+            }
             let old = previous.and_then(|root| root.layers.get(layers.len()));
             layers.push(layer(old, shape));
         }
-        if frames.is_some() && count != layers.len() {
+        if !controls.is_empty() || (frames.is_some() && count != layers.len()) {
             return Err(invalid());
         }
         file["artifactOrder"] = json!([artifact]);
@@ -564,6 +598,13 @@ fn layer(previous: Option<&Arc<Layer>>, mut shape: Value) -> Arc<Layer> {
         record.shift_remove("nodes");
         record.shift_remove("closed");
     }
+    // A full projection or sparse edit may re-submit the packed path unchanged.
+    if let Some(old) = previous
+        && matches!(old.as_ref(), Layer::Path(_))
+        && old.materialize() == shape
+    {
+        return Arc::clone(old);
+    }
     share(previous, Layer::Rich(shape))
 }
 
@@ -596,7 +637,7 @@ fn share<T: PartialEq>(previous: Option<&Arc<T>>, value: T) -> Arc<T> {
 /// Standalone codec for export, Save As and compatibility checks. Live writes use a checked root.
 pub fn encode_projection(input: &str) -> Result<String, Error> {
     let data = serde_json::from_str(input).map_err(|_| invalid())?;
-    Ok(Root::resolve(data, None, false, None)?.encode(None))
+    Ok(Root::resolve(data, None, false, None, &[])?.encode(None))
 }
 
 pub(super) fn valid_color(color: &str) -> bool {

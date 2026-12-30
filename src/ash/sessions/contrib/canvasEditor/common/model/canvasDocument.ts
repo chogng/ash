@@ -297,6 +297,14 @@ export interface CanvasDocument {
 // Only reuse values copied here. A frozen caller-owned object can still contain mutable children.
 const snapshots = new WeakSet<object>();
 
+// The packed writer can reproduce these ordered fields exactly. Record this
+// while validating immutable nodes so opening a document never rescans keys.
+const plainContours = new WeakSet<readonly CanvasPathNode[]>();
+export function canPackCanvasPath(shape: CanvasShape): shape is Extract<CanvasShape, { kind: 'path'; }> {
+	return shape.kind === 'path' && !shape.network && plainContours.has(shape.nodes)
+		&& !shape.subpaths?.some(contour => !plainContours.has(contour.nodes));
+}
+
 /** Canvas documents and published design systems contain only plain data. */
 export function snapshotCanvasValue<T>(value: T): T {
 	if (!value || typeof value !== 'object' || snapshots.has(value)) return value;
@@ -525,12 +533,21 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 				if (!Array.isArray(value) || value.length < 2 || value.length > 10000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
 				// Parsing owns these new records. Freeze them here so the immutable
 				// projection can share both the primary contour and its subpaths.
+				let plain = true;
 				const nodes = value.map((node: unknown): CanvasPathNode => {
 					if (!isRecord(node)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
+					// The common anchor has no optional vertex fields. Avoid copying it
+					// through a rest object, while preserving noncanonical key order.
+					const keys = Object.keys(node);
+					if (keys.length === 4 && keys[0] === 'x' && keys[1] === 'y' && isFiniteNumber(node.x) && isFiniteNumber(node.y)) {
+						return Object.freeze({ x: node.x, y: node.y, incoming: Object.freeze(parsePoint(node.incoming)), outgoing: Object.freeze(parsePoint(node.outgoing)) });
+					}
+					plain = false;
 					const { incoming, outgoing, ...vertex } = node;
 					if (!isCanvasVertex(vertex)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
 					return Object.freeze({ ...vertex, incoming: Object.freeze(parsePoint(incoming)), outgoing: Object.freeze(parsePoint(outgoing)) });
 				});
+				if (plain) plainContours.add(nodes);
 				snapshots.add(nodes);
 				return Object.freeze(nodes);
 			};

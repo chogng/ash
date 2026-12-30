@@ -3,12 +3,12 @@
 
 mod codec;
 mod file;
+mod path;
 mod properties;
 #[cfg(test)]
 mod tests;
 mod tools;
 
-use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -136,7 +136,26 @@ impl<T> Store<T> {
         projection: T,
     ) -> Result<(), Error> {
         self.check(base)?;
-        *self = Self::from_root(Root::from_frames(input, frames)?, projection);
+        *self = Self::from_root(Root::from_frames(input, frames, &[])?, projection);
+        Ok(())
+    }
+
+    pub fn replace_geometry(
+        &mut self,
+        base: &str,
+        input: &str,
+        frames: &mut FrameTree,
+        controls: &[f64],
+        projection: T,
+    ) -> Result<(), Error> {
+        self.check(base)?;
+        let root = Root::from_frames(input, frames, controls)?;
+        frames.paths = if controls.is_empty() {
+            Vec::new()
+        } else {
+            root.shared_paths()
+        };
+        *self = Self::from_root(root, projection);
         Ok(())
     }
 
@@ -222,12 +241,14 @@ impl<T> Store<T> {
     }
 
     pub fn pending_pages(&self, history: bool) -> Vec<u32> {
-        self.states()
+        let mut pages: Vec<_> = self
+            .states()
             .take(if history { usize::MAX } else { 1 })
             .flat_map(|s| s.root.pages())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect()
+            .collect();
+        pages.sort_unstable();
+        pages.dedup();
+        pages
     }
 
     /// Stage font reflow, page hydration or Save As for all affected roots before publishing any.

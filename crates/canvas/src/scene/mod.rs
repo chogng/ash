@@ -6,8 +6,7 @@ mod path;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use rstar::AABB;
 use rstar::RTree;
@@ -19,7 +18,7 @@ use drag::Drag;
 pub use drag::parent_delta;
 use path::Curves;
 use path::Point;
-use path::Region;
+pub(crate) use path::Region;
 pub use path::{flatten_cubic, project_segment, winding};
 
 #[derive(Debug, Error, PartialEq)]
@@ -181,13 +180,16 @@ struct Node {
     clip: bool,
     #[serde(default)]
     atomic: bool,
-    regions: Option<Vec<Region>>,
+    regions: Option<Arc<[Region]>>,
 }
 
 impl Node {
     fn bind(&mut self, curves: &mut Curves<'_>) -> Result<(), SceneError> {
-        for region in self.regions.iter_mut().flatten() {
-            region.bind(curves)?;
+        if let Some(regions) = &mut self.regions {
+            // Only newly decoded regions still need their control ranges bound.
+            for region in Arc::get_mut(regions).ok_or(SceneError::InvalidScene)? {
+                region.bind(curves)?;
+            }
         }
         Ok(())
     }
@@ -244,9 +246,11 @@ impl Placement {
     fn resolved(slot: usize, node: &Node, world: Frame, scale: f64) -> Result<Self, SceneError> {
         let (w, h) = (world.width / 2.0, world.height / 2.0);
         let (center, mut half) = world.bounds();
-        for region in node.regions.iter().flatten() {
+        for region in node.regions.as_deref().unwrap_or_default() {
+            let (sin, cos) = sin_cos(world.rotation);
             region.bounds(|[x, y], pad| {
-                let offset = rotate([x * scale - w, y * scale - h], world.rotation);
+                let (x, y) = (x * scale - w, y * scale - h);
+                let offset = [x * cos - y * sin, x * sin + y * cos];
                 for axis in 0..2 {
                     half[axis] = half[axis].max(offset[axis].abs() + pad * scale);
                 }
@@ -321,18 +325,20 @@ impl Scene {
             locked: bool,
             clip: bool,
             atomic: bool,
-            regions: Option<Vec<Region>>,
+            regions: Option<Arc<[Region]>>,
         }
 
         let extras: Vec<(usize, Properties)> =
             serde_json::from_str(extras).map_err(|_| SceneError::InvalidScene)?;
         let mut extras = extras.into_iter().peekable();
+        let mut paths = frames.paths.iter().peekable();
         let mut nodes = Vec::with_capacity(frames.len());
         for (slot, frame) in frames.rows.iter().enumerate() {
             let properties = extras
                 .next_if(|(i, _)| *i == slot)
                 .map(|(_, p)| p)
                 .unwrap_or_default();
+            let shared_path = paths.next_if(|(i, _)| *i == slot);
             let mut node = Node {
                 parent: frame.parent,
                 frame: frame.local,
@@ -345,6 +351,9 @@ impl Scene {
                 regions: properties.regions,
             };
             node.bind(&mut curves)?;
+            if node.regions.is_none() {
+                node.regions = shared_path.map(|(_, regions)| Arc::clone(regions));
+            }
             nodes.push(node);
         }
         if extras.next().is_some() {
@@ -404,43 +413,57 @@ impl Scene {
 
     pub fn patch_curves(&mut self, input: &str, data: &[f64]) -> Result<Vec<f64>, SceneError> {
         let mut curves = Curves::new(data);
-        let edits: Vec<(usize, Node)> =
+        let mut edits: Vec<(usize, Node)> =
             serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
-        let mut dirty = BTreeSet::new();
-        let mut replacements = BTreeMap::new();
-        for (slot, mut node) in edits {
+        for (slot, node) in &mut edits {
             node.bind(&mut curves)?;
-            let old = self.nodes.get(slot).ok_or(SceneError::InvalidScene)?;
+            let old = self.nodes.get(*slot).ok_or(SceneError::InvalidScene)?;
             if !node.valid() || old.kind != node.kind || old.parent != node.parent {
-                return Err(SceneError::InvalidScene);
-            }
-            if old.frame != node.frame || old.content_width != node.content_width {
-                dirty.extend(slot..self.ends[slot]);
-            } else {
-                dirty.insert(slot);
-            }
-            if replacements.insert(slot, node).is_some() {
                 return Err(SceneError::InvalidScene);
             }
         }
         curves.finish()?;
-        let node_at = |i: usize| replacements.get(&i).unwrap_or(&self.nodes[i]);
-        let mut pending = BTreeMap::new();
-        for slot in dirty {
-            let node = node_at(slot);
-            let parent = node.parent.map(|i| {
-                (
-                    *pending.get(&i).unwrap_or(&self.placements[i]),
-                    node_at(i).scale(),
-                )
-            });
-            pending.insert(slot, Placement::new(slot, node, parent)?);
+
+        // Slots are preorder, so a transformed subtree is one contiguous span.
+        // Bind the wire data first. Native callers may supply edits out of order.
+        edits.sort_unstable_by_key(|edit| edit.0);
+        if edits.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err(SceneError::InvalidScene);
         }
-        for (slot, node) in replacements {
+        let node_at = |i: usize| match edits.binary_search_by_key(&i, |edit| edit.0) {
+            Ok(index) => &edits[index].1,
+            Err(_) => &self.nodes[i],
+        };
+        let mut pending: Vec<Placement> = Vec::with_capacity(edits.len());
+        let mut end = 0;
+        for &(start, ref node) in &edits {
+            if start < end {
+                continue;
+            }
+            let old = &self.nodes[start];
+            end = if old.frame != node.frame || old.content_width != node.content_width {
+                self.ends[start]
+            } else {
+                start + 1
+            };
+            for slot in start..end {
+                let node = node_at(slot);
+                let parent = node.parent.map(|i| {
+                    let placement = match pending.binary_search_by_key(&i, |p| p.bounds.slot) {
+                        Ok(index) => pending[index],
+                        Err(_) => self.placements[i],
+                    };
+                    (placement, node_at(i).scale())
+                });
+                pending.push(Placement::new(slot, node, parent)?);
+            }
+        }
+        for (slot, node) in edits {
             self.nodes[slot] = node;
         }
         let mut output = Vec::with_capacity(pending.len() * 7);
-        for (slot, placement) in pending {
+        for placement in pending {
+            let slot = placement.bounds.slot;
             let previous = &mut self.placements[slot];
             if previous.bounds != placement.bounds {
                 self.index.remove(&previous.bounds);
@@ -493,7 +516,12 @@ impl Scene {
         if node.kind == Kind::Path
             || (node.kind == Kind::Group && !deep && contours && node.regions.is_some())
         {
-            return node.regions.iter().flatten().any(|r| r.hit(local));
+            return node
+                .regions
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .any(|r| r.hit(local));
         }
         node.inside(local)
     }
@@ -511,6 +539,7 @@ struct ResolvedFrame {
 pub struct FrameTree {
     rows: Vec<ResolvedFrame>,
     kinds: Vec<Kind>,
+    pub(crate) paths: Vec<(usize, Arc<[Region]>)>,
 }
 
 impl FrameTree {
@@ -526,7 +555,11 @@ impl FrameTree {
         {
             return Err(SceneError::InvalidScene);
         }
-        Ok(Self { rows, kinds })
+        Ok(Self {
+            rows,
+            kinds,
+            paths: Vec::new(),
+        })
     }
 
     fn resolve(rows: &[f64]) -> Result<Vec<ResolvedFrame>, SceneError> {
