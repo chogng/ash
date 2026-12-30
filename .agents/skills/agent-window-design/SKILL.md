@@ -132,6 +132,8 @@ Use precise verbs to distinguish closing, stopping, archiving, and deleting. Sta
 
 ### Color and motion
 
+Before choosing or reviewing colors, consult the [Agent Window color tokens](../../../docs/design-tokens.md#agent-window-color-tokens). Use the existing semantic token for each role. Check text, borders, hover and selection over both solid backgrounds and scene artwork.
+
 Preserve hierarchy across themes and background materials. In dark themes, increase lightness from the content area to the sidebar to raised surfaces. In light themes, darken supporting text on gray backgrounds to maintain legibility. Use explicit outlines in high contrast. Reinforce color with text or shape.
 
 Use motion to explain changes in position or state. Let the next interaction interrupt a transition. Keep content still on hover and focus. With reduced motion, the final state should communicate the full result.
