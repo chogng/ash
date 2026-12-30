@@ -21,7 +21,7 @@ interface Site {
 	name: string;
 	url: string;
 	active: number | null;
-	versions: { version: number; createdAt: number; files: number }[];
+	versions: { version: number; createdAt: number; files: number; }[];
 }
 
 interface CloudFile {
@@ -222,14 +222,19 @@ class CloudActions {
 }
 
 export const cloudCommands = { sites: 'ashCloud.sites', files: 'ashCloud.files' };
-for (const area of ['sites', 'files'] as const) registerAction2(class extends Action2 {
-	constructor() {
-		super({
-			id: cloudCommands[area], f1: true,
-			title: area === 'sites' ? localize2('sessions.cloud.sitesCommand', 'Ash Cloud: Manage Sites') : localize2('sessions.cloud.filesCommand', 'Ash Cloud: Manage Files'),
+
+export function registerAshCloudActions(): void {
+	for (const area of ['sites', 'files'] as const) {
+		registerAction2(class extends Action2 {
+			constructor() {
+				super({
+					id: cloudCommands[area], f1: true,
+					title: area === 'sites' ? localize2('sessions.cloud.sitesCommand', 'Ash Cloud: Manage Sites') : localize2('sessions.cloud.filesCommand', 'Ash Cloud: Manage Files'),
+				});
+			}
+			override run(accessor: ServicesAccessor) {
+				return accessor.get(IInstantiationService).createInstance(CloudActions).run(area);
+			}
 		});
 	}
-	override run(accessor: ServicesAccessor) {
-		return accessor.get(IInstantiationService).createInstance(CloudActions).run(area);
-	}
-});
+}

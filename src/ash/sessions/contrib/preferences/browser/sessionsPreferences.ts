@@ -1062,8 +1062,8 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
-				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
 				{ id: 'ash-cloud', title: 'Ash Cloud', icon: Lxicon.global, settings: [] },
+				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: registeredSettings.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
 		}, {

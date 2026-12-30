@@ -50,7 +50,7 @@ import { RendererWorkspaceHost } from '../../platform/workspaces/electron-main/r
 import { AppServerBrowserHost } from '../../platform/agentHost/electron-main/appServerBrowserHost.js';
 import { rendererSystemHostRoutes } from '../../platform/native/electron-main/rendererSystemHostRoutes.js';
 import { nativeImage, nativeTheme, shell, systemPreferences } from 'electron';
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, Menu, Tray, powerMonitor, safeStorage, type BrowserWindowConstructorOptions, type Event as ElectronEvent, type MenuItemConstructorOptions } from 'electron/main';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, Menu, Tray, powerMonitor, safeStorage, type BrowserWindowConstructorOptions, type Certificate, type Event as ElectronEvent, type MenuItemConstructorOptions, type WebContents } from 'electron/main';
 import { IEncryptionMainService } from '../../platform/encryption/common/encryptionService.js';
 import { IBrowserPasswordMainService, BrowserPasswordMainService, browserPasswordChannel } from '../../platform/browserView/electron-main/browserPasswordMainService.js';
 import { EncryptionMainService } from '../../platform/encryption/electron-main/encryptionMainService.js';
@@ -762,9 +762,19 @@ export class AshApplication extends Disposable {
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		this.windowServices.registerInstance(IApplicationStorageMainService, storage);
 		this.windowServices.registerInstance(IEncryptionMainService, new EncryptionMainService(safeStorage));
-		this.mainProcessIpcServer.registerChannel(ashCloudChannel, this.windowServices.createInstance(
+		const cloud = this.windowServices.createInstance(
 			AshCloudChannel, (context: string) => this.isSessionsWindowContext(context), !!launch.useInMemorySecretStorage,
-		));
+		);
+		this.mainProcessIpcServer.registerChannel(ashCloudChannel, cloud);
+		const verifyCloud = (event: ElectronEvent, contents: WebContents, url: string, error: string, certificate: Certificate, callback: (trusted: boolean) => void) => {
+			const window = this.sessionsWindow.value?.windowState?.window;
+			if (window && !window.isDestroyed() && window.webContents === contents && cloud.trusts(url, error, certificate.data)) {
+				event.preventDefault();
+				callback(true);
+			}
+		};
+		app.on('certificate-error', verifyCloud);
+		this._register(toDisposable(() => app.off('certificate-error', verifyCloud)));
 		const browserPasswords = this._register(this.windowServices.createInstance(BrowserPasswordMainService, !!launch.useInMemorySecretStorage));
 		this.windowServices.registerInstance(IBrowserPasswordMainService, browserPasswords);
 		this.mainProcessIpcServer.registerChannel('browserPasswords', browserPasswordChannel(browserPasswords));
@@ -773,6 +783,7 @@ export class AshApplication extends Disposable {
 		const [catalog, invitationSnapshot] = await Promise.all([
 			loadProductLanguagePackCatalog(localeValue),
 			storage.getItems(invitationStorage),
+			cloud.restore().catch(() => this.logService.warn('Ash Cloud', 'Could not restore the saved connection')),
 			browserDownloads.initialize().catch(error => this.logService.error('browserDownloads', error)),
 		]);
 		throwIfCancelled(token);

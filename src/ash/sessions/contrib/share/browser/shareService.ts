@@ -56,12 +56,6 @@ export interface IShareService {
 	revoke(saved: SavedShare): Promise<void>;
 }
 
-export function configuredOrigin(value: unknown): string {
-	const origin = cloudOrigin(value);
-	if (!origin) throw new TypeError(localize('sessions.share.invalidOrigin', 'Enter an HTTPS service origin or an HTTP loopback origin for local testing.'));
-	return origin;
-}
-
 const store = 'shares';
 const encoder = new TextEncoder();
 
@@ -173,10 +167,10 @@ export class ShareService extends Disposable implements IShareService {
 		};
 		try {
 			if (handle.private && body) headers.set(shareReaderHeader, await shareCredential(handle, 'reader'));
-			const response = await fetch(url, { ...options, method, headers, body: body?.content });
-			if (response.headers.get('X-Ash-Share-Protocol') !== '1' || (response.headers.get(shareModeHeader) === 'private') !== handle.private) throw unavailable();
 			const server = this.server;
 			if (!server || handle.origin !== (handle.private ? privateChatOrigin(server) : server)) throw conflict();
+			const response = await fetch(url, { ...options, method, headers, body: body?.content });
+			if (response.headers.get('X-Ash-Share-Protocol') !== '1' || (response.headers.get(shareModeHeader) === 'private') !== handle.private) throw unavailable();
 			return response;
 		} catch { throw unavailable(); }
 	}
@@ -264,10 +258,10 @@ export class ShareService extends Disposable implements IShareService {
 	}
 
 	async listShares(scheme: string): Promise<SavedShare[]> {
-		const db = await this.storage.open();
-		const records: Handle[] = await db.runInTransaction(store, 'readonly', entries => entries.getAll());
 		const server = this.server;
 		if (!server) return [];
+		const db = await this.storage.open();
+		const records: Handle[] = await db.runInTransaction(store, 'readonly', entries => entries.getAll());
 		return records.flatMap(({ id, resource, title, private: restricted, origin }) => {
 			if (origin !== (restricted ? privateChatOrigin(server) : server)) return [];
 			const uri = URI.parse(resource);

@@ -266,6 +266,9 @@ importers:
       jsdom:
         specifier: ^29.1.1
         version: 29.1.1
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       katex:
         specifier: 0.18.2
         version: 0.18.2
@@ -1935,6 +1938,9 @@ packages:
 
   jsonc-parser@3.3.1:
     resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
 
   jstat@1.9.6:
     resolution: {integrity: sha512-rPBkJbK2TnA8pzs93QcDDPlKcrtZWuuCo2dVR0TFLOJSxhqfWOVCSp8aV3/oSbn+4uY4yw1URtLpHQedtmXfug==}
@@ -4251,6 +4257,8 @@ snapshots:
       - '@noble/hashes'
 
   jsonc-parser@3.3.1: {}
+
+  jsqr@1.4.0: {}
 
   jstat@1.9.6: {}
 

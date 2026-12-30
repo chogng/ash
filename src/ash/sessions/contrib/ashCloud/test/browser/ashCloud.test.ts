@@ -19,10 +19,12 @@ suite('Ash Cloud settings', () => {
 			const url = new URL(request.url());
 			if (url.pathname === '/health') {
 				expect(request.headers().authorization).toBeUndefined();
-				return route.fulfill({ status: 204, headers: {
-					'X-Ash-Share-Protocol': '1', 'X-Ash-Cloud-Protocol': '1',
-					'Access-Control-Expose-Headers': 'X-Ash-Share-Protocol, X-Ash-Cloud-Protocol',
-				} });
+				return route.fulfill({
+					status: 204, headers: {
+						'X-Ash-Share-Protocol': '1', 'X-Ash-Cloud-Protocol': '1',
+						'Access-Control-Expose-Headers': 'X-Ash-Share-Protocol, X-Ash-Cloud-Protocol',
+					}
+				});
 			}
 			expect(request.headers().authorization).toBe('Bearer ' + key);
 			if (url.pathname === '/v1/info') return route.fulfill({ json: { protocol: 1, capabilities: ['share', 'sites', 'files'] } });

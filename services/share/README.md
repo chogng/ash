@@ -25,7 +25,9 @@ Open **Settings → Ash Cloud** in the Agent Window. Select a trusted LAN server
 
 ## Deployment
 
-Install Ash Cloud on one trusted host and run `ash-cloud start --data-dir /path/to/private-data --lan 192.168.1.10` with its actual private IPv4 address. Keep that directory private across restarts. Desktop discovery uses local IPv4 multicast on UDP 48876. Verify the address and trust the installation's `ash-cloud-ca.crt` on each participating device. Share uses the base HTTPS port (8876 by default). Add the server admin key through Settings for Sites and Files. Keep the key out of settings JSON.
+Run `ash-cloud up` on the host. The CLI selects a private LAN IPv4 address. In Ash Desktop, open **Settings → Ash Cloud**, choose **Pair with QR code** to scan the terminal with a camera or open a QR image. Confirm the address and administrator access. Alternatively, select the discovered address and enter the one-time code shown in the terminal. If multicast discovery on UDP 48876 is unavailable, enter the printed LAN URL manually. Run `ash-cloud pair` on the server to replace the code after five minutes or to pair another trusted administrator.
+
+Pairing verifies the server and stores its certificate authority and a separate device credential in encrypted machine storage. Keep the server data directory private and the address stable. Ash uses HTTPS on port 8876 by default. External browsers need their own certificate trust. Link recipients should never receive a pairing code.
 
 For private chat links, enable `ashCloud.privateChat`. The publisher checks the private listener on the next port for `X-Ash-Share-Mode: private` before uploading.
 

@@ -95,6 +95,7 @@ import './contrib/canvasEditor/browser/canvasEditor.contribution.js';
 import './contrib/library/browser/library.contribution.js';
 import './contrib/learning/browser/learning.contribution.js';
 import './contrib/assets/browser/assets.contribution.js';
+import './contrib/ashCloud/browser/ashCloud.contribution.js';
 import './contrib/share/browser/share.contribution.js';
 import './contrib/artifact/browser/artifact.contribution.js';
 import './contrib/documentControl/browser/documentControl.contribution.js';

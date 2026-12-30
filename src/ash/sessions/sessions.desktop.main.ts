@@ -10,6 +10,7 @@ import { ISessionsWorkspaceContextService } from '../workbench/contrib/sessions/
 import './contrib/terminal/electron-browser/projectTasks.contribution.js';
 import './contrib/artifactProjects/electron-browser/artifactProjects.contribution.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
+import '../platform/ashCloud/electron-browser/ashCloudHost.js';
 import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import './contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../workbench/contrib/splash/electron-browser/nativeSplashStorageService.js';

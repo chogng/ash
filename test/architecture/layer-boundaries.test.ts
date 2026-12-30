@@ -470,13 +470,17 @@ test('The Artifacts catalog, documents, spreadsheets and dashboards are independ
 	assert.deepEqual(violations, []);
 });
 
-test('Share consumes sources without importing their contributions', () => {
-	const root = join(sourceRoot, 'sessions/contrib/share');
+test('Share and Ash Cloud load independently of each other and their content sources', () => {
+	const entry = localImports(join(sourceRoot, 'sessions/sessions.common.main.ts'));
 	const violations: string[] = [];
-	for (const file of productionTypeScriptFiles(root)) {
-		for (const target of localImports(file).map(sourceName)) {
-			if (target.startsWith('sessions/contrib/') && !target.startsWith('sessions/contrib/share/')) {
-				violations.push(sourceName(file) + ' -> ' + target);
+	for (const name of ['share', 'ashCloud']) {
+		const root = join(sourceRoot, 'sessions/contrib', name);
+		assert.ok(entry.includes(join(root, 'browser', `${name}.contribution.ts`)), `Missing ${name} entry point`);
+		for (const file of productionTypeScriptFiles(root)) {
+			for (const target of localImports(file).map(sourceName)) {
+				if (target.startsWith('sessions/contrib/') && !target.startsWith(`sessions/contrib/${name}/`)) {
+					violations.push(sourceName(file) + ' -> ' + target);
+				}
 			}
 		}
 	}
