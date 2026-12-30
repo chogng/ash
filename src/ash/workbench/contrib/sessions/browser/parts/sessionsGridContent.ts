@@ -1,4 +1,3 @@
-import { ISessionDraftsService } from '../sessionDraftsService.js';
 import { getActiveSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { IsNewChatSessionContext } from '../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -24,7 +23,7 @@ import type { ISessionsPartContent, ISessionsPartContentHost } from '../../../..
 import { type SessionsViewSelection, sessionViewSelectionKey } from '../../../../services/sessions/browser/visibleSessions.js';
 import type { SessionRecencyEntry } from '../../../../services/sessions/browser/sessionsRecencyHistory.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../chatWindow/browser/chatWindow.js';
-import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../sessionsChatWindowProvider.js';
+import { getSessionChatResource } from '../sessionsChatWindowProvider.js';
 import { ISessionPaneFactory, SessionView, type ISessionPane, type ISessionsConversationPane } from './sessionView.js';
 import { SessionGridLayout } from '../../../../browser/parts/sessions/sessionGridLayout.js';
 import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../../browser/parts/sessions/sessionGridState.js';
@@ -63,7 +62,7 @@ export interface SessionsGridContentOptions {
 	readonly createSessionActivityBar?: (container: HTMLElement) => IDisposable;
 }
 
-type AgentSessionView = SessionView<SessionsViewSelection, ISessionsConversationPane>;
+export type AgentSessionView = SessionView<SessionsViewSelection, ISessionsConversationPane>;
 
 const sessionInfoAvailable = new RawContextKey<boolean>('sessions.infoAvailable', false);
 const sessionInfoVisible = new RawContextKey<boolean>('sessions.infoVisible', false);
@@ -184,25 +183,6 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		);
 		this.grid = this._register(new SessionGridLayout(this.content, this.empty, loadSessionGridLayout(storageService)));
 		this._register(bindSessionGridLayoutStorage(storageService, this.grid, lifecycle));
-		this._register(this.chatWindows.registerProvider(new SessionsChatWindowProvider(
-			this.sessionService, this.entries, view => view.currentSelection, view => this.getChatWindowContent(view),
-			async resource => {
-				const target = readSessionChatResource(resource);
-				if (!target || this.isDisposed) return;
-				if ('draftId' in target) {
-					const draft = this.sessionService.untitledSessions.find(session => session.untitledSessionId === target.draftId);
-					if (draft) this.getOrCreateView({ kind: 'untitled', session: draft });
-				} else {
-					const session = getActiveSessionById(this.sessionService, target.sessionId);
-					if (session?.chats.get().some(chat => chat.threadId === target.threadId && chat.isArchived.get() === false)) {
-						this.getOrCreateView({ kind: 'session', active: { session, threadId: target.threadId }, sideThread: target.sideThread });
-					}
-				}
-			},
-			// Detached grid views cannot restore the compact Chat input scope.
-			() => getSessionChatWindowChoices(this.sessionService, true, services.get(ISessionDraftsService).drafts.get()
-				.map(item => item.draft).filter(draft => draft.mode !== 'chat')),
-		)));
 		if (options.createComparisonControls) {
 			this._register(options.createComparisonControls(host.contentArea));
 		}
@@ -309,20 +289,22 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	async openInNewWindow(selection: SessionsViewSelection): Promise<void> {
 		await this.switching;
 		if (this.isDisposed) return;
-		let view = this.entries.get(sessionViewSelectionKey(selection));
-		if (selection.kind === 'session' && getSessionWindowMode(selection.active.session) === 'chat') {
-			// Detached windows use their own views, independent of the compact Chat grid.
+		await this.chatWindows.open(getSessionChatResource(selection));
+	}
+
+	get chatWindowViews(): ReadonlyMap<string, AgentSessionView> { return this.entries; }
+
+	/** The main slot is keyed by session. Another thread needs its own retained view. */
+	getChatWindowView(selection: SessionsViewSelection): AgentSessionView {
+		if (selection.kind === 'session' && !selection.sideThread) {
 			const side = { ...selection, sideThread: true } as const;
-			const current = view?.currentSelection;
-			const otherVersion = current?.kind === 'session' && current.active.threadId !== selection.active.threadId;
-			view = this.entries.get(sessionViewSelectionKey(side)) ?? this.getOrCreateView(otherVersion ? side : selection);
+			const current = this.entries.get(sessionViewSelectionKey(selection))?.currentSelection;
+			if (current?.kind === 'session' && current.active.threadId !== selection.active.threadId) {
+				return this.getOrCreateView(side);
+			}
+			if (!current && this.entries.has(sessionViewSelectionKey(side))) return this.getOrCreateView(side);
 		}
-		if (!view) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
-		try {
-			await this.chatWindows.open(getSessionChatResource(view.currentSelection));
-		} finally {
-			this.releaseWindowView(view);
-		}
+		return this.getOrCreateView(selection);
 	}
 
 	private releaseWindowView(view: AgentSessionView): void {
@@ -332,13 +314,14 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		view.dispose();
 	}
 
-	private getChatWindowContent(view: AgentSessionView): IChatWindowContent {
+	getChatWindowContent(view: AgentSessionView): IChatWindowContent {
 		const selection = view.currentSelection;
 		return {
 			element: view.element,
 			title: selection.kind === 'session' ? selection.active.session.title.get() : selection.session.title,
 			isAvailable: () => !this.isDisposed && !view.isDisposed,
 			getResource: () => getSessionChatResource(view.currentSelection),
+			release: () => this.releaseWindowView(view),
 			didReturn: () => {
 				if (view.currentSelection.kind === 'untitled' || this.canRetainView(view)) this.options.returnToGrid(view.currentSelection);
 			},
@@ -391,7 +374,6 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		}));
 		view.setSplit(false);
 		this.reconcileGrid();
-		window.container.classList.add('ash-sessions-window');
 		const document = window.window.document;
 		const markViewed = () => this.markDetachedViewViewed(view, document);
 		resources.add(addDisposableListener(window.window, 'focus', markViewed));
@@ -400,7 +382,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	}
 
 	private markDetachedViewViewed(view: AgentSessionView, document: Document): void {
-		if (!this.detachedViews.has(view) || document.hidden || !document.hasFocus()) return;
+		const mount = this.detachedViews.get(view)?.mount;
+		if (!mount || document.hidden || !document.hasFocus() || !mount.isActive()) return;
 		const selection = view.currentSelection;
 		if (selection.kind === 'session') {
 			const { session, threadId } = selection.active;
@@ -688,8 +671,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const id = sessionViewSelectionKey(selection);
 		const existing = this.entries.get(id);
 		if (existing) return existing;
-		const kind = !this.mountedPanes.has(id) && selection.kind === 'session' && getSessionWindowMode(selection.active.session) === 'chat'
-			? 'chat' : this.kind;
+		const kind = this.mountedPanes.has(id) ? this.kind : selection.kind === 'session' ? getSessionWindowMode(selection.active.session) : 'code';
 		const recent = this.recentViews.get(id);
 		if (recent) {
 			this.recentViews.delete(id);

@@ -18,7 +18,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsSidebarCustomizationContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext, getAgentWindowMode } from '../../common/sessionContextKeys.js';
+import { SessionsEditorToolContext, SessionsSettingsVisibleContext, SessionsSidebarCustomizationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, getAgentWindowMode } from '../../common/sessionContextKeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -33,14 +33,13 @@ import { getSessionGroupSectionId, ISessionGroupsService, type SessionGroupDesti
 import { SessionsListStateStorage } from './sessionsListStateStorage.js';
 import { pickSessionGroup } from './sessionGroupDialog.js';
 import { createSessionGroup } from './sessionsListActions.js';
-import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
 import { ITerminalProcessService } from '../../../../../platform/terminal/common/terminal.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { getSessionWindowMode, hasUnsavedSessionFiles, sessionWorkspaceUri, type ISession } from '../../../../services/sessions/common/session.js';
+import { hasUnsavedSessionFiles, sessionWorkspaceUri, type ISession } from '../../../../services/sessions/common/session.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
@@ -140,8 +139,6 @@ async function updateWorkspace(sessions: ISessionsManagementService, services: R
 		if (!isCancellationError(error)) throw error;
 	}
 }
-
-const canOpenCodeConversationInNewWindow = ContextKeyExpr.and(canCloseSession, CodeConversationPageContext.isEqualTo(true));
 
 export function registerSessionsViewActions(): void {
 	// Swipe navigation uses the relative commands. Editors retain Alt+Up/Down.
@@ -408,44 +405,4 @@ export function registerSessionsViewActions(): void {
 	});
 
 	registerAction2(ContinueInPrimaryFolderAction);
-
-	registerAction2(class OpenSessionInNewWindowAction extends Action2 {
-		constructor() {
-			super({
-				id: 'sessions.openInNewWindow', title: localize2('sessions.list.openWindow', 'Open in new window'), icon: Lxicon.openInWindow,
-				menu: [
-					{ id: MenuId.CommandPalette, when: canOpenCodeConversationInNewWindow },
-					{ id: Menus.SidebarChatSessionContext, group: 'navigation', order: 1, menuShortcut: 'O', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
-					{ id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 1, menuShortcut: 'O', when: ContextKeyExpr.or(SessionsMenuActiveConversationContext.isEqualTo(true), SessionsMenuDraftContext.isEqualTo(true)) },
-				],
-			});
-		}
-
-		override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
-			if (argument === undefined && !accessor.get(IContextKeyService).contextMatchesRules(canOpenCodeConversationInNewWindow)) return;
-			const sessions = accessor.get(ISessionsManagementService);
-			const view = accessor.get(ISessionsService);
-			const conversations = accessor.get(ISessionsConversationService);
-			let selection = view.codeHost.selection.get();
-			if (argument !== undefined) {
-				if (!argument || typeof argument !== 'object') throw new TypeError(localize('chatSession.target.invalid', 'Choose a valid session.'));
-				if ('untitledSessionId' in argument || Reflect.get(argument, 'kind') === 'untitled') {
-					const id = 'untitledSessionId' in argument ? argument.untitledSessionId : Reflect.get(Reflect.get(argument, 'session') ?? {}, 'untitledSessionId');
-					const session = sessions.untitledSessions.find(candidate => candidate.untitledSessionId === id);
-					selection = session ? { kind: 'untitled', session } : undefined;
-				} else if (Reflect.get(argument, 'kind') === 'session') {
-					const active = Reflect.get(argument, 'active');
-					const id = active && Reflect.get(Reflect.get(active, 'session') ?? {}, 'sessionId');
-					const threadId = active && Reflect.get(active, 'threadId');
-					const session = getActiveSessionById(sessions, id);
-					selection = session?.chats.get().some(chat => chat.threadId === threadId && chat.isArchived.get() === false) ? { kind: 'session', active: { session, threadId } } : undefined;
-				} else selection = resolveSessionThreadSelection(sessions, argument);
-			}
-			if (!selection) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
-			if (selection.kind === 'untitled' || getSessionWindowMode(selection.active.session) === 'code') {
-				view.activateSelection(selection);
-			}
-			await conversations.openInNewWindow(selection);
-		}
-	});
 }

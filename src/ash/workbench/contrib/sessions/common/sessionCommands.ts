@@ -1,5 +1,8 @@
 /** Opens the managed Files tab through the window's existing layout queue. */
 export const NEW_FILE_TAB_COMMAND_ID = 'workbench.action.agentSessions.newFileTab';
+export const CHAT_WINDOW_OPEN_CHANGES_COMMAND_ID = 'sessions.chatWindow.openChanges';
+export const CHAT_WINDOW_OPEN_FILES_COMMAND_ID = 'sessions.chatWindow.openFiles';
+export const CHAT_WINDOW_OPEN_BROWSER_COMMAND_ID = 'sessions.chatWindow.openBrowser';
 
 export const TOGGLE_SIDE_PANEL_COMMAND_ID = 'workbench.action.agentToggleSidePanel';
 export const TOGGLE_SESSION_PART_COMMAND_ID = 'sessions.toggleSessionPart';

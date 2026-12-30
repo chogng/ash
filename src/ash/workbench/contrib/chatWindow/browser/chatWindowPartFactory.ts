@@ -4,6 +4,7 @@ import type { IContextKeyService } from '../../../../platform/contextkey/browser
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import type { IEditorPartsService } from '../../../browser/parts/editor/editorParts.js';
+import type { IChatWindowProvider } from './chatWindow.js';
 import type { IPartGridPartFactory, PartGrid } from '../../../browser/parts/partGrid/partGrid.js';
 
 export class ChatWindowPartFactory extends Disposable implements IPartGridPartFactory {
@@ -18,6 +19,7 @@ export class ChatWindowPartFactory extends Disposable implements IPartGridPartFa
 		private readonly canRemove: () => boolean,
 		private readonly onEmpty: () => void,
 		readonly reportError: (error: unknown) => void,
+		private readonly editorOptions?: NonNullable<IChatWindowProvider['editorOptions']>['main'],
 	) {
 		super();
 	}
@@ -26,6 +28,7 @@ export class ChatWindowPartFactory extends Disposable implements IPartGridPartFa
 		const lifetime = new DisposableStore();
 		const container = h(this.grid.element.ownerDocument, 'div');
 		const part = this.editors.createEditorPart(container, {
+			...this.editorOptions,
 			contextKeyService: this.context,
 			modalContainer: this.grid.element.parentElement!,
 			headerRowHeight: undefined,

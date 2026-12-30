@@ -86,6 +86,7 @@ import type { IAgentWindowService } from '../../../workbench/services/sessions/c
 import { ASH_CHAT_SELECTED_CONTEXT } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import '../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
+import '../../contrib/chatWindow/browser/chatWindow.contribution.js';
 
 
 const projectStatus = (button: HTMLButtonElement) => button.ownerDocument.getElementById(button.getAttribute('aria-describedby')!)?.textContent;

@@ -44,6 +44,8 @@ import { renderSessionWorkspaceTitle } from '../../../../workbench/services/sess
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
+import { fillChatReferenceDragData } from '../../../../workbench/contrib/sessions/browser/dnd.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { getSelectedChatListEntry, IChatListCatalog, type ChatListEntry } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
@@ -194,6 +196,21 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		button.element.setAttribute('aria-haspopup', 'dialog');
 		const conversationTitle = renderSessionWorkspaceTitle(titleContainer, this._store);
 		conversationTitle.classList.add('ash-sessions-titlebar-conversation-title', 'ash-titlebar-interactive-region');
+		const drag = this._register(new MutableDisposable());
+		const dragResource = derived(reader => {
+			const { entry, selection, hidden } = presentation.read(reader);
+			const shown = entry ? sessions.compactPane.selection.read(reader) : selection;
+			if (hidden || shown?.kind !== 'session' || (entry && entry.sessionId !== shown.active.session.sessionId)) return;
+			return LocalChatSessionUri.forSession(shown.active.session.sessionId, shown.active.threadId);
+		});
+		this._register(autorun(reader => { conversationTitle.draggable = !!dragResource.read(reader); }));
+		this._register(addDisposableListener(conversationTitle, 'dragstart', event => {
+			const resource = dragResource.get();
+			if (!resource || !event.dataTransfer) return;
+			drag.value = fillChatReferenceDragData(event.dataTransfer, resource);
+			event.dataTransfer.effectAllowed = 'copyMove';
+		}));
+		this._register(addDisposableListener(conversationTitle, 'dragend', () => drag.clear()));
 		const buttonHover = this._register(hovers.setupHover({ target: button.element, content: undefined }));
 		const edit = this._register(new MutableDisposable<InlineEditInputBox>());
 		let editKey: string | undefined;

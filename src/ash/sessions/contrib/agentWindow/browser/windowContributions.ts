@@ -10,6 +10,7 @@ import { ConversationScenes } from '../../mods/browser/conversationScenes.js';
 import { IModSurfaceService } from '../../../../workbench/services/extensions/browser/modSurface.js';
 import { IChatQuestionPreviews } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatQuestionPreview.js';
 import { IChatThemePreview } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.js';
+import { registerSessionsChatWindows } from '../../chatWindow/browser/chatWindow.contribution.js';
 import { registerConversationNavigation } from '../../sessions/browser/conversationNavigation.js';
 import { createSessionsEditorEmptyState, registerAddFileAsContextAction } from '../../editor/browser/editor.contribution.js';
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
@@ -73,6 +74,7 @@ class WindowContributions implements IWindowContributions {
 		services.registerInstance(IChatQuestionPreviews, new Map([['mods.theme', scenes.renderThemeOption.bind(scenes)]]));
 		services.registerInstance(IModSurfaceService, scenes);
 		registerConversationCommands(services, lifetime, host);
+		lifetime.add(registerSessionsChatWindows(services, host.sessionsPart.content, host.sessionsPart.domNode.ownerDocument));
 		registerConversationNavigation(services, lifetime, primaryProviderId, host);
 	}
 

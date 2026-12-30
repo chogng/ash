@@ -160,6 +160,7 @@ test('opens a local Chat conversation before the backend session request settles
 		open: async () => { throw new Error('Unexpected chat window'); },
 		moveEditorGroup: async () => { throw new Error('Unexpected editor window'); },
 		getWindow: () => undefined,
+		windows: constObservable([]),
 		activeWindow: undefined,
 		hasWindowsToRestore: false,
 		openNewChat: async () => { throw new Error('Unexpected chat window'); },

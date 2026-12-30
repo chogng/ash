@@ -291,8 +291,16 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 		if (!restored.isClosed()) throw error;
 	});
 	await closed;
-	await expect(main.getByRole('tab', { name: /chat-window\.txt/ }).first()).toBeVisible();
 	await expect(main.locator(terminalRows)).toContainText(prompt);
+	// On a narrow Code title bar the live terminal can leave the returned file in More Tabs.
+	const returnedFile = main.getByRole('tab', { name: /chat-window\.txt/ }).first();
+	if (await returnedFile.isVisible()) {
+		await returnedFile.click();
+	} else {
+		await main.getByRole('button', { name: '更多标签页', exact: true }).click();
+		await main.getByRole('menuitem', { name: /chat-window\.txt/ }).first().click();
+	}
+	await expect(main.getByRole('tab', { name: /chat-window\.txt/, selected: true })).toBeVisible();
 });
 
 test('restores the detached window after its last chat tab closes', { tag: ['@electron-app-server'] }, async ({ application, workbench, target, testWorkspace, restartWorkbench }) => {

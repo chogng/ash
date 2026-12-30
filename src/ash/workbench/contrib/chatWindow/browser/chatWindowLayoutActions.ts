@@ -39,6 +39,21 @@ export function getChatWindowActions() {
 	};
 }
 
+/** A menu can belong to a window or a group that has not received focus yet. */
+export function resolveChatWindow(accessor: ServicesAccessor, args: readonly unknown[]): IChatWindow | undefined {
+	const windows = accessor.get(IChatWindowService);
+	const explicit = args.find(isWindowCommandContext);
+	if (explicit) return windows.getWindow(explicit.windowId);
+	for (const arg of args) {
+		if (arg && typeof arg === 'object' && 'groupId' in arg && typeof arg.groupId === 'number') {
+			const id = arg.groupId;
+			return windows.windows.get().find(window => window.getEditorGroup(id) || window.chatPart.getGroup(id) || window.terminalsPart.getGroup(id));
+		}
+	}
+	const id = getWindowId(getWindowCommandTarget(accessor));
+	return id === undefined ? windows.activeWindow : windows.getWindow(id);
+}
+
 export function registerChatWindowLayoutActions(): void {
 	const actions = getChatWindowActions();
 	const register = (
@@ -49,10 +64,7 @@ export function registerChatWindowLayoutActions(): void {
 		registerAction2(class extends Action2 {
 			constructor() { super({ ...action, f1: true, precondition: ContextKeyExpr.and(InChatWindowContext.isEqualTo(true), when) }); }
 			override run(accessor: ServicesAccessor, ...args: unknown[]): void | Promise<void> {
-				const windows = accessor.get(IChatWindowService);
-				const explicit = args.find(isWindowCommandContext);
-				const id = explicit?.windowId ?? getWindowId(getWindowCommandTarget(accessor));
-				const window = id === undefined ? windows.activeWindow : windows.getWindow(id);
+				const window = resolveChatWindow(accessor, args);
 				if (window) return run(accessor, window);
 			}
 		});

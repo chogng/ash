@@ -1,4 +1,5 @@
 import './media/dnd.css';
+import { getWindows } from '../../base/browser/window.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { applyDragImage } from '../../base/browser/ui/dnd/dnd.js';
 import { Disposable } from '../../base/common/lifecycle.js';
@@ -188,4 +189,14 @@ export class ViewDragAndDropController extends Disposable {
 		this.clear();
 		super.dispose();
 	}
+}
+
+/** A cancelled native drag can end over any registered window, including its non-client frame. */
+export function getNewWindowBoundsAtDragEnd(event: DragEvent, source: Window): { left: number; top: number; } | undefined {
+	const { screenX: x, screenY: y } = event;
+	if (!Number.isFinite(x) || !Number.isFinite(y) || (!x && !y)) return;
+	const contains = (window: Window) => !window.closed && x >= window.screenX && y >= window.screenY
+		&& x < window.screenX + window.outerWidth && y < window.screenY + window.outerHeight;
+	if (contains(source) || getWindows().some(({ window }) => contains(window))) return;
+	return { left: Math.round(x - 100), top: Math.round(y - 20) };
 }

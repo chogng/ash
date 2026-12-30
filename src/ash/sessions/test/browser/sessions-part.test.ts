@@ -87,6 +87,9 @@ import { IChatService, type ThreadUpdateEnvelope } from '../../../workbench/serv
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession, ISessionComposerState } from '../../../workbench/services/sessions/common/session.js';
 import { type IAuxiliaryWindow, IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
+import { LocalChatSessionUri } from '../../../workbench/contrib/chat/common/model/chatUri.js';
+import { fillChatReferenceDragData } from '../../../workbench/contrib/sessions/browser/dnd.js';
+import { readSessionChatResource } from '../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
 import { IChatWindowService } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { registerTestChatWindowParts } from '../../../workbench/contrib/chatWindow/test/browser/chatWindowTestServices.js';
 import { getSingletonServiceDescriptors } from '../../../platform/instantiation/common/extensions.js';
@@ -145,7 +148,7 @@ const { SessionsGridContent } = await import('../../../workbench/contrib/session
 const { registerTitleService } = await import('../../browser/titleService.js');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.shared.contribution.js');
-await import('../../../workbench/contrib/chatWindow/browser/chatWindow.contribution.js');
+const { registerSessionsChatWindows } = await import('../../contrib/chatWindow/browser/chatWindow.contribution.js');
 await import('../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js');
 const { NewChatWidget } = await import('../../../workbench/contrib/sessions/browser/chat/newChatWidget.js');
 const { NativeChatPaneFactory } = await import('../../contrib/chat/browser/nativeChatPaneFactory.js');
@@ -546,7 +549,13 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(dom.window.document.title, 'Ash Sessions');
 	paneServices.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
 	paneServices.registerInstance(IRemoteConnectionService, resources.add(new RemoteConnectionService(UnavailableRemoteConnectionApi)));
-	paneServices.registerInstance(ISessionChangesService, {} as ISessionChangesService);
+	const openedChanges: { resource: string; groupId: number | undefined; }[] = [];
+	paneServices.registerInstance(ISessionChangesService, {
+		openChangesEditor: async (resource: URI, _options: unknown, group?: { groupId: number; }) => {
+			openedChanges.push({ resource: resource.toString(), groupId: group?.groupId });
+			return undefined;
+		},
+	} as ISessionChangesService);
 	paneServices.registerInstance(ILocalGitService, createDisconnectedLocalGitService(unavailableOperation));
 	paneServices.registerInstance(ISessionFolderTrustRetryService, new SessionFolderTrustRetryService());
 	paneServices.registerInstance(ISessionFolderAuthorizationService, { isTrusted: async () => true, authorize: async () => true });
@@ -594,6 +603,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		contentOptions,
 	);
 	const { content } = part;
+	using chatWindowRegistrationLifetime = registerSessionsChatWindows(paneServices, content, part.domNode.ownerDocument);
 	paneServices.registerInstance(ISessionsConversationService, content);
 	using commands = new CommandService(paneServices);
 	paneServices.registerInstance(ISessionsPartService, content);
@@ -869,6 +879,38 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const openChat = (threadId: string) => commands.executeCommand('sessions.openInNewWindow', { sessionId: chat.sessionId, threadId });
 	await openChat('original');
 	const originalWindow = openedPopups.at(-1)!;
+	const chatWindows = paneServices.get(IChatWindowService);
+	const original = chatWindows.windows.get().at(-1)!;
+	assert.equal(chatWindows.windows.get().length, 1);
+	const types: string[] = [];
+	const dataTransfer = { types, setData: (type: string) => types.push(type) } as unknown as DataTransfer;
+	const drag = (type: string, element: Element) => {
+		const event = new originalWindow.window.Event(type, { bubbles: true, cancelable: true });
+		Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+		element.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	const chatArea = original.chatPart.domNode;
+	using reference = fillChatReferenceDragData(dataTransfer, LocalChatSessionUri.forSession(chat.sessionId, 'version'));
+	assert.equal(drag('dragover', chatArea), true);
+	assert.ok(originalWindow.document.body.classList.contains('chat-window-drop-target'));
+	drag('dragover', chatArea.querySelector('.ash-chat-input-part')!);
+	assert.equal(originalWindow.document.body.classList.contains('chat-window-drop-target'), false);
+	assert.equal(drag('drop', chatArea), true);
+	// The drop resolves in the receiving window even when another thread of the session owns the main slot.
+	await commands.executeCommand('sessions.chatWindow.openChat', { session: chat, chat: chat.getChat('version') });
+	assert.equal(chatWindows.windows.get().length, 1);
+	assert.equal(original.chats.get().length, 2);
+	assert.deepEqual(readSessionChatResource(original.chat.get()!), { sessionId: chat.sessionId, threadId: 'version', sideThread: true });
+	assert.equal(drag('dragover', chatArea), false);
+	const groupId = original.mainPart.activeGroup.id;
+	await commands.executeCommand('sessions.chatWindow.openChanges', { groupId });
+	assert.deepEqual(openedChanges, [{ resource: URI.from({ scheme: 'ash-session', path: '/compact', query: 'thread=version' }).toString(), groupId }]);
+	reference.dispose();
+	const versionTab = original.chatPart.activeInput!;
+	await original.chatPart.activeGroup.closeEditor(versionTab);
+	assert.equal(original.chats.get().length, 1);
+	assert.equal(viewService.codeHost.selection.get(), retainedSelection);
 	await openChat('version');
 	const versionWindow = openedPopups.at(-1)!;
 	assert.notEqual(versionWindow, originalWindow);
@@ -876,10 +918,12 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(originalWindow.document.querySelector('.ash-native-chat')?.getAttribute('data-thread-id'), 'original');
 	assert.equal(versionWindow.document.querySelector('.ash-native-chat')?.getAttribute('data-thread-id'), 'version');
 	originalWindow.close();
+	await commands.executeCommand('sessions.chatWindow.openChanges', { groupId });
+	assert.equal(openedChanges.length, 1, 'a closed group cannot redirect the request to a different popup');
 	const focusCount = versionWindow.focusCount;
 	await openChat('version');
 	assert.equal(versionWindow.focusCount, focusCount + 1);
-	const chatWindows = paneServices.get(IChatWindowService);
+	assert.equal(chatWindows.windows.get().length, 1);
 	const standalone = chatWindows.getWindow(100 + openedPopups.length)!;
 	const modalId = 'test.chatWindow.preview';
 	let confirmations = 0;
@@ -900,7 +944,9 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	});
 	const preview = await standalone.mainPart.openEditor({ resource: URI.parse('test-chat-window:/draft') }, { ignoreError: true }, 'modalGroup');
 	const beforeReturn = viewService.codeHost.selection.get();
-	await chatWindows.moveToMainWindow(standalone);
+	await commands.executeCommand('sessions.chatWindow.moveToMainWindow', { windowId: original.windowId });
+	assert.equal(confirmations, 0);
+	await commands.executeCommand('sessions.chatWindow.moveToMainWindow', { windowId: standalone.windowId });
 	assert.equal(confirmations, 1);
 	assert.equal(standalone.mainPart.activePane, preview);
 	assert.equal(viewService.codeHost.selection.get(), beforeReturn);

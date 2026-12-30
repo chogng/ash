@@ -1,0 +1,4 @@
+.ash-chat-auxiliary-window.chat-window-drop-target {
+	outline: 2px solid var(--ash-focusBorder);
+	outline-offset: -2px;
+}

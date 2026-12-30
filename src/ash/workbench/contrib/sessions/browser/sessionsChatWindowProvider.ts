@@ -11,7 +11,7 @@ export class SessionsChatWindowProvider<TView> implements IChatWindowProvider {
 		private readonly views: ReadonlyMap<string, TView>,
 		private readonly getSelection: (view: TView) => SessionsViewSelection,
 		private readonly createContent: (view: TView) => IChatWindowContent,
-		readonly prepareChat: (chat: URI) => Promise<void>,
+		readonly prepareChat: IChatWindowProvider['prepareChat'],
 		readonly getChats?: IChatWindowProvider['getChats'],
 	) { }
 

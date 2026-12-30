@@ -1,7 +1,8 @@
 import { Keybinding, physicalKey } from '../../../../base/common/keybindings.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
-import { NEW_SESSION_ACTION_ID } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
+import { resolveChatWindow } from '../../../../workbench/contrib/chatWindow/browser/chatWindowLayoutActions.js';
+import { NEW_SESSION_ACTION_ID, NEW_SESSION_IN_CHAT_WINDOW_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2 } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -43,6 +44,11 @@ export class NewSessionFromNavigationAction extends Action2 {
 
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const commands = accessor.get(ICommandService);
+		const popup = resolveChatWindow(accessor, []);
+		if (popup) {
+			await commands.executeCommand(NEW_SESSION_IN_CHAT_WINDOW_COMMAND_ID, { windowId: popup.windowId });
+			return;
+		}
 		const contextKeys = accessor.get(IContextKeyService);
 		const mode = contextKeys.getValue(AgentWindowModeContext.key);
 		const entryCommand = accessor.get(IAgentWindowService).newSessionCommand;

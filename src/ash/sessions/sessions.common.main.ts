@@ -10,7 +10,7 @@ import './contrib/workspace/browser/workspace.contribution.js';
 import '../workbench/services/artifactCatalog/browser/artifactCatalog.contribution.js';
 import '../workbench/contrib/sessions/browser/artifactAutoSave.contribution.js';
 export { sessionsChatContributionIds } from './contrib/chat/browser/chat.contribution.js';
-import '../workbench/contrib/chatWindow/browser/chatWindow.contribution.js';
+import './contrib/chatWindow/browser/chatWindow.contribution.js';
 import './contrib/sessionComparison/browser/sessionComparison.contribution.js';
 import './contrib/chat/browser/sharedChatInputComposer.contribution.js';
 import './contrib/github/browser/github.contribution.js';
