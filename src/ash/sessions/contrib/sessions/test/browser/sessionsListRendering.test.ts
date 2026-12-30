@@ -55,7 +55,7 @@ suite('Sessions list rendering', () => {
 			await expect(middle.locator('.ash-sessions-list-item')).toHaveAttribute('aria-current', 'page');
 		});
 
-		test(`${mode} toggles indented conversations with a 16px chevron on the parent`, async () => {
+		test(`${mode} toggles branches independently with a compact chevron next to the parent title`, async () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&sideThreads&sessionMode=${mode.toLowerCase()}&locale=en`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -67,24 +67,41 @@ suite('Sessions list rendering', () => {
 			const children = tree.locator('.ash-tree-row:has([data-thread-depth])');
 			await expect(children).toHaveCount(2);
 			await expect(children.locator('.ash-tree-indent-guide:visible, .ash-tree-twistie:visible, .ash-sessions-list-branch-toggle:visible')).toHaveCount(0);
-			await expect(toggle.locator('[data-ash-icon-id="chevron-down"]')).toBeVisible();
-			await expect(toggle.locator('.ash-icon')).toHaveCSS('font-size', '16px');
+			const icon = toggle.locator('.ash-icon');
+			await expect(icon).toHaveAttribute('data-ash-icon-id', 'chevron-down-compact');
+			await expect(icon).toHaveCSS('font-size', '12px');
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			const text = title.locator('.ash-sessions-list-title-viewport > span');
+			const bounds = (await text.boundingBox())!;
+			const hitArea = (await toggle.boundingBox())!;
+			expect(hitArea).toMatchObject({ width: 24, height: 24 });
+			expect(hitArea.x).toBeCloseTo(bounds.x + bounds.width, 0);
+			expect((await icon.boundingBox())!.x - (bounds.x + bounds.width)).toBeCloseTo(6, 0);
 			const parentTitle = parent.locator('.ash-sessions-list-label');
 			const childTitle = children.first().locator('.ash-sessions-list-label');
-			expect((await childTitle.boundingBox())!.x).toBeGreaterThan((await parentTitle.boundingBox())!.x);
+			const parentStatus = parent.locator('.ash-sessions-list-leading > .ash-sessions-list-status');
+			const childStatus = children.first().locator('.ash-sessions-list-leading > .ash-sessions-list-status');
+			const indent = (await childTitle.boundingBox())!.x - (await parentTitle.boundingBox())!.x;
+			expect(indent).toBeGreaterThan(0);
+			expect((await childStatus.boundingBox())!.x - (await parentStatus.boundingBox())!.x).toBeCloseTo(indent, 0);
 			const other = tree.getByRole('button', { name: 'Task from Host B', exact: true });
 			await other.click();
 			await expect(other).toHaveAttribute('aria-current', 'page');
 			await toggle.click();
 			await expect(children).toHaveCount(1);
 			await expect(title).toHaveAttribute('aria-expanded', 'false');
-			await expect(toggle.locator('[data-ash-icon-id="chevron-right"]')).toBeVisible();
-			await expect(toggle.locator('.ash-icon')).toHaveCSS('font-size', '16px');
-			await toggle.click();
+			await parent.hover();
+			await expect(parentStatus).toBeVisible();
+			await expect(parent.locator('.ash-sessions-list-actions')).toHaveCSS('opacity', '1');
+			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+			await expect(icon).toHaveAttribute('data-ash-icon-id', 'chevron-right-compact');
+			await expect(icon).toHaveCSS('font-size', '12px');
+			expect(await toggle.boundingBox()).toEqual(hitArea);
+			await toggle.press('Enter');
 			await expect(children).toHaveCount(2);
 			await expect(title).toHaveAttribute('aria-expanded', 'true');
 			await expect(other).toHaveAttribute('aria-current', 'page');
-			await title.click();
+			await text.click();
 			await expect(title).toHaveAttribute('aria-current', 'page');
 			await expect(children).toHaveCount(2);
 		});
@@ -193,7 +210,7 @@ suite('Sessions list rendering', () => {
 			if (!chat) await project.click();
 			const child = tree.locator('.ash-sessions-list-row[data-parent-project-id]');
 			await expect(child).toBeVisible();
-			await expect(child.locator('.ash-sessions-list-trailing > .ash-sessions-list-status[data-session-state]')).toBeVisible();
+			await expect(child.locator('.ash-sessions-list-leading > .ash-sessions-list-status[data-session-state]')).toBeVisible();
 			const start = (await tree.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
 			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
 			expect(childStart).toBeGreaterThan(start);

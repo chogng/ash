@@ -399,8 +399,12 @@ their indices, with an ID lookup for reordered or inserted children.
 
 On replacement plain rectangles and ellipses send their ID and fill alongside
 the shared frame tree. Rust validates ownership and stores typed coordinates.
-The reader recognizes immutable contours with canonical anchor and handle
-fields during validation. These travel in a single buffer of doubles, six per
+The path reader validates styles, anchors, handles and subpaths once.
+It freezes records containing only scalar properties and owned contours
+directly. Paths with bindings, comments or other nested data still use
+the general snapshot pass. The reader recognizes immutable contours
+with canonical anchor and handle fields during validation. These travel
+in a single buffer of doubles, six per
 anchor in point, incoming and outgoing order. The ordered record supplies
 the counts for the primary contour and each subpath. The [path writer](../crates/canvas/src/store/path.rs)
 checks lengths and finite values, retains both open ends and writes the
@@ -408,6 +412,18 @@ same v2 fields in place. Noncanonical vertex order, corner and endpoint
 properties, vector networks and embedded libraries keep the full JSON route.
 The store checks that rich layers agree with the corresponding local frames
 before publishing the new root. The compact representation is internal.
+
+A child edit replaces each ancestor in the read projection. Only send an
+ancestor to the writer if its own fields changed. This preserves the
+ordered child list and avoids comparing it again on commit.
+
+When a sparse edit retains both immutable contour arrays, the adapter
+sends null placeholders for the existing node and subpath fields. Rust
+checks the base revision, ID, kind and presence of subpaths. A packed
+layer then shares its geometry with the previous root while replacing its
+ordered fields. An ordinary JSON layer takes the contours from its previous
+record. Changed anchors or subpaths take the full layer route. None of
+these placeholders are written to disk.
 
 The reader accepts legacy `version: 1` inputs. The [Rust writer](../crates/canvas/src/store/file.rs)
 emits `schemaVersion: 2`. Preserve document, artifact, node and version IDs, root
@@ -422,9 +438,20 @@ by the writer as the reference order with fixed ID and time inputs. Compare
 typed persisted values before allocating history. Retain the current snapshot
 and its bytes for a no-op. On open, establish the saved baseline from the same
 normalized snapshot used for tool reads. Opening alone must never rewrite
-the file. Preserve exact bytes for unchanged canonical input. Compare saved
-content with the current root on save completion. An edit during an await
-stays dirty unless it returns to the saved content.
+the file. Preserve exact bytes for unchanged canonical input.
+
+The working copy holds one disposable checkpoint with the immutable
+projection and the corresponding Rust root. A dirty check first compares
+identities. For different roots, compare only changed records using the
+v2 formatter, including field order. Paths sharing the same geometry
+need only compare their ordered metadata. Cache the result per revision.
+Revert installs the saved projection and clears history. Neither opening
+nor querying the dirty state requires exporting the entire manifest.
+
+Save completion must describe the document that reached disk. If a
+pinned write finishes after a later edit or Save As changes the identity,
+retain the bytes actually written when the current projection differs.
+An edit during an await stays dirty unless it returns to the saved content.
 
 Verify and write media before publishing the manifest. A first managed save
 uses exclusive creation. Save a Copy generates a new document ID and leaves

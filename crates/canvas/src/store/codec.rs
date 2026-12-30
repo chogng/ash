@@ -101,14 +101,26 @@ pub(super) struct Writer {
 }
 
 impl Writer {
-    pub fn encode(fields: impl FnOnce(&mut Self)) -> String {
-        let mut writer = Self {
+    fn new() -> Self {
+        Self {
             format: CanvasFormat {
                 prefix: b",\n".to_vec(),
                 nonempty: false,
             },
             output: Vec::new(),
-        };
+        }
+    }
+
+    pub fn same_value(left: &impl Serialize, right: &impl Serialize) -> bool {
+        let mut writer = Self::new();
+        let split = writer.value(left).len();
+        writer.value(right);
+        let (a, b) = writer.output.split_at(split);
+        a == b
+    }
+
+    pub fn encode(fields: impl FnOnce(&mut Self)) -> String {
+        let mut writer = Self::new();
         writer.object(fields);
         writer.output.push(b'\n');
         String::from_utf8(writer.output).expect("JSON is UTF-8")

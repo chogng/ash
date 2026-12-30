@@ -13,6 +13,9 @@ use crate::store::Store;
 pub struct CanvasStore(Store<JsValue>);
 
 #[wasm_bindgen]
+pub struct CanvasCheckpoint(store::Checkpoint);
+
+#[wasm_bindgen]
 pub struct CanvasWrite(Option<Prepared<JsValue>>);
 
 #[wasm_bindgen]
@@ -25,6 +28,14 @@ impl CanvasStore {
     #[wasm_bindgen(getter)]
     pub fn version(&self) -> String {
         self.0.version()
+    }
+
+    pub fn checkpoint(&self) -> CanvasCheckpoint {
+        CanvasCheckpoint(self.0.checkpoint())
+    }
+
+    pub fn matches(&self, saved: &CanvasCheckpoint) -> bool {
+        self.0.matches(&saved.0)
     }
 
     #[wasm_bindgen(getter)]

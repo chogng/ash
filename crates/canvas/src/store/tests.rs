@@ -74,6 +74,41 @@ fn one_commit_boundary_groups_gestures_and_rejects_late_and_foreign_writes() {
 }
 
 #[test]
+fn saved_roots_match_persisted_bytes_across_edits_and_replacements() {
+    let mut store = Store::open(&projection(30).to_string(), 30).unwrap();
+    let saved = store.checkpoint();
+    assert!(store.matches(&saved));
+    edit(&mut store, 31, Some("drag"));
+    let during = store.checkpoint();
+    edit(&mut store, 32, Some("drag"));
+    assert!(!store.matches(&during));
+    assert!(!store.matches(&saved));
+    store.undo(&store.version()).unwrap();
+    assert!(store.matches(&saved));
+    store.redo(&store.version()).unwrap();
+    assert!(!store.matches(&saved));
+    edit(&mut store, 31, None);
+    assert!(store.matches(&during));
+    edit(&mut store, 30, None);
+    assert!(store.matches(&saved));
+
+    let mut data = projection(30);
+    let leaf = &mut data["shapes"][0]["children"][0];
+    leaf["extra"] = json!({"one":1,"two":2});
+    store
+        .replace(&store.version(), &data.to_string(), 30)
+        .unwrap();
+    let ordered = store.checkpoint();
+    let bytes = store.serialized();
+    data["shapes"][0]["children"][0]["extra"] = json!({"two":2,"one":1});
+    store
+        .replace(&store.version(), &data.to_string(), 30)
+        .unwrap();
+    assert_ne!(store.serialized(), bytes);
+    assert!(!store.matches(&ordered));
+}
+
+#[test]
 fn invalid_ownership_and_incomplete_maintenance_leave_every_root_untouched() {
     let mut store = Store::open(&projection(30).to_string(), 30).unwrap();
     edit(&mut store, 18, None);
@@ -498,4 +533,32 @@ fn packed_paths_preserve_handle_order_and_validate_before_publication() {
         assert_eq!(store.serialized(), expected);
         assert_eq!(frames.paths.len(), 1);
     }
+    let saved = store.checkpoint();
+    let mut delta = input["shapes"][0]["children"][0].clone();
+    delta["nodes"] = Value::Null;
+    delta["subpaths"] = Value::Null;
+    delta["y"] = json!(42);
+    let mut invalid = delta.clone();
+    invalid["subpaths"] = json!([]);
+    assert!(
+        store
+            .prepare_layers(&base, &json!([invalid]).to_string(), ())
+            .is_err()
+    );
+    let moved = store
+        .prepare_layers(&base, &json!([delta]).to_string(), ())
+        .unwrap();
+    assert!(store.commit(moved, None).unwrap());
+    assert_eq!(
+        store.serialized(),
+        expected.replace("\"y\": 30", "\"y\": 42")
+    );
+    assert!(!store.matches(&saved));
+    store.undo(&store.version()).unwrap();
+    assert!(store.matches(&saved));
+    store
+        .replace(&store.version(), &input.to_string(), ())
+        .unwrap();
+    assert_eq!(store.serialized(), expected);
+    assert!(store.matches(&saved));
 }

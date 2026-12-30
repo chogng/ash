@@ -24,8 +24,16 @@ function changedLayers(before: readonly CanvasShape[], after: readonly CanvasSha
 		if (previous === shape) continue;
 		if (previous.id !== shape.id || previous.kind !== shape.kind) return false;
 		if (shape.kind === 'frame' || shape.kind === 'group') {
-			result.push({ ...shape, children: null });
-			if (!('children' in previous) || !changedLayers(previous.children, shape.children, result)) return false;
+			if (!('children' in previous)) return false;
+			// A changed child replaces each ancestor in the projection. Sending
+			// the ancestor as well would clone its entire ordered ID list in Rust.
+			const fields = { ...shape, children: null };
+			if (!structuralEquals(fields, { ...previous, children: null })) result.push(fields);
+			if (!changedLayers(previous.children, shape.children, result)) return false;
+		} else if (shape.kind === 'path' && previous.kind === 'path' && !shape.network && !previous.network
+			&& previous.nodes === shape.nodes && previous.subpaths === shape.subpaths) {
+			// Keep the original field positions while borrowing this revision's contours.
+			result.push({ ...shape, nodes: null, subpaths: shape.subpaths ? null : undefined });
 		} else {
 			result.push(shape);
 		}
@@ -130,6 +138,28 @@ export class CanvasModel extends Disposable {
 	}
 
 	public snapshot() { return { version: this.version, content: this.serialized } as const; }
+	/** Retain the immutable file root without exporting a manifest just to check for changes. */
+	public checkpoint(written?: { readonly document: CanvasDocument; readonly content: string; }) {
+		const document = written?.document ?? this.document;
+		// A pinned tool write or Save As can finish after a newer edit. Only
+		// the bytes of that write can serve as its baseline in that case.
+		const root = document === this.document ? this.store.checkpoint() : undefined;
+		const fallback = root ? undefined : written?.content;
+		let checked: string | undefined;
+		let clean = false;
+		return Object.assign(toDisposable(() => root?.free()), {
+			document,
+			matches: () => {
+				if (this.document === document) return true;
+				if (checked !== this.version) {
+					clean = root ? this.store.matches(root) : this.serialized === fallback;
+					checked = this.version;
+				}
+				return clean;
+			},
+		});
+	}
+
 	public get serialized(): string { return this.content ??= this.store.serialized; }
 	public get value(): CanvasDocument { return this.document; }
 	public get version(): string {

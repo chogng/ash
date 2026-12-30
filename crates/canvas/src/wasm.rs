@@ -36,6 +36,16 @@ impl CanvasScene {
     pub fn patch(&mut self, input: &str, curves: &[f64]) -> Result<Vec<f64>, JsError> {
         Ok(self.0.patch_curves(input, curves)?)
     }
+
+    #[wasm_bindgen(js_name = coveredBy)]
+    pub fn covered_by(&self, left: f64, top: f64, right: f64, bottom: f64) -> bool {
+        self.0.covered_by([left, top], [right, bottom])
+    }
+
+    pub fn viewport(&mut self, left: f64, top: f64, right: f64, bottom: f64) -> Option<Vec<u32>> {
+        self.0.viewport([left, top], [right, bottom])
+    }
+
     pub fn hit(&self, x: f64, y: f64, deep: bool, contours: bool) -> Option<usize> {
         self.0.hit([x, y], deep, contours)
     }

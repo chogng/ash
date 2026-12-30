@@ -9,6 +9,7 @@ mod properties;
 mod tests;
 mod tools;
 
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -39,9 +40,13 @@ fn epoch() -> usize {
 }
 
 struct State<T> {
-    root: Root,
+    root: Arc<Root>,
     projection: T,
 }
+
+/// A saved file owns one immutable root, independent of undo grouping,
+/// asynchronous saves and replacements of the live working copy.
+pub struct Checkpoint(Arc<Root>);
 
 pub struct Prepared<T> {
     base: String,
@@ -66,7 +71,10 @@ impl<T> Store<T> {
     fn from_root(root: Root, projection: T) -> Self {
         Self {
             encoded: Mutex::default(),
-            current: State { root, projection },
+            current: State {
+                root: Arc::new(root),
+                projection,
+            },
             undo: Vec::new(),
             redo: Vec::new(),
             epoch: epoch(),
@@ -108,6 +116,14 @@ impl<T> Store<T> {
     ) -> Result<String, Error> {
         self.check(base)?;
         tools::plan_live(&self.current.root, kind, edits, images, resources)
+    }
+
+    pub fn checkpoint(&self) -> Checkpoint {
+        Checkpoint(Arc::clone(&self.current.root))
+    }
+
+    pub fn matches(&self, saved: &Checkpoint) -> bool {
+        Arc::ptr_eq(&self.current.root, &saved.0) || self.current.root.same_file(&saved.0)
     }
 
     pub fn serialized(&self) -> String {
@@ -169,7 +185,10 @@ impl<T> Store<T> {
         }
         Ok(Prepared {
             base: base.into(),
-            next: State { root, projection },
+            next: State {
+                root: Arc::new(root),
+                projection,
+            },
         })
     }
 
@@ -183,7 +202,10 @@ impl<T> Store<T> {
         let root = self.current.root.with_layers(input)?;
         Ok(Prepared {
             base: base.into(),
-            next: State { root, projection },
+            next: State {
+                root: Arc::new(root),
+                projection,
+            },
         })
     }
 
@@ -270,7 +292,10 @@ impl<T> Store<T> {
                 {
                     return Err(invalid());
                 }
-                staged.push((root != state.root).then_some(State { root, projection }));
+                staged.push((root != *state.root).then_some(State {
+                    root: Arc::new(root),
+                    projection,
+                }));
             } else if identity.is_some() {
                 return Err(invalid());
             } else {

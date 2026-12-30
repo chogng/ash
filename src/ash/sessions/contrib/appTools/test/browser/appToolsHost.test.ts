@@ -29,6 +29,8 @@ suite('appTools browser component', () => {
 				const toolbar = row.locator('.ash-sessions-list-actions');
 				await expect(label).toHaveCSS('text-overflow', 'clip');
 				await expect(label).toHaveCSS('mask-image', /^linear-gradient/);
+				const toggle = row.locator('.ash-sessions-list-branch-toggle');
+				const before = title === rootTitle ? await toggle.boundingBox() : undefined;
 				await button.hover();
 				await expect(toolbar).toHaveCSS('opacity', '1');
 				await expect(text).toHaveCSS('animation-name', 'ash-sessions-row-title-scroll');
@@ -39,6 +41,12 @@ suite('appTools browser component', () => {
 				})).toBeCloseTo(0, 0);
 				const viewport = (await label.boundingBox())!;
 				expect(viewport.x + viewport.width).toBeLessThan((await toolbar.boundingBox())!.x);
+				if (title === rootTitle) {
+					const after = (await toggle.boundingBox())!;
+					expect(after).toEqual(before);
+					expect(after.x).toBeCloseTo(viewport.x + viewport.width, 0);
+					expect(after.x + after.width).toBeLessThanOrEqual((await toolbar.boundingBox())!.x);
+				}
 				await short.hover();
 				await expect(text).toHaveCSS('transform', 'none');
 				await expect(short.locator('.ash-sessions-list-title-viewport')).toHaveCSS('mask-image', 'none');
@@ -56,56 +64,64 @@ suite('appTools browser component', () => {
 			await page.goto(`/appTools.html?leadingIcons&legacyIcon&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
 			const row = page.locator('[data-item="session:session-1"]');
 			await expect(row.getByRole('button', { name: 'Task 1', exact: true })).toBeVisible();
-			await expect(row.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'idle');
+			await expect(row.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'idle');
 		}
 	});
 
 	for (const mode of ['Code', 'Chat']) {
-		test(`${mode} shares the More position with artifacts and branches without shifting the title`, async () => {
+		test(`${mode} keeps branch toggles beside titles and artifacts beside More`, async () => {
 			const { page } = browserTests;
 			await page.goto(`/appTools.html?leadingIcons&nested&artifacts&locale=en${mode === 'Chat' ? '&chatMode' : ''}`);
 			const list = page.locator('.ash-sessions-list');
 			await list.evaluate(node => { node.style.inlineSize = '260px'; });
 			const start = (await list.locator('[data-item="session:session-1"] .ash-sessions-list-label').boundingBox())!.x;
-			for (const [name, icon] of [['Task 1', 'sheet-large'], ['Task 2', 'chevron-down'], ['Follow-up', 'docs-large']] as const) {
+			for (const [name, icon] of [['Task 1', 'sheet-large'], ['Task 2', 'chevron-down-compact'], ['Follow-up', 'docs-large']] as const) {
 				const button = page.getByRole('button', { name, exact: true });
 				const row = list.locator('.ash-sessions-list-row').filter({ has: button });
 				const title = button.locator('.ash-sessions-list-label');
 				const trailing = row.locator('.ash-sessions-list-trailing');
 				const branch = name === 'Task 2';
-				const indicator = trailing.locator(branch ? '.ash-sessions-list-branch-toggle' : '.ash-sessions-list-detail');
+				const indicator = branch ? row.locator('> .ash-sessions-list-branch-toggle') : trailing.locator('.ash-sessions-list-detail');
 				await expect(indicator).toHaveCSS('opacity', '1');
 				await expect(indicator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', icon);
-				await expect(indicator.locator('.ash-icon')).toHaveCSS('font-size', branch ? '16px' : '20px');
+				await expect(indicator.locator('.ash-icon')).toHaveCSS('font-size', branch ? '12px' : '20px');
 				await expect(button.locator('[data-ash-icon-id]')).toHaveCount(0);
 				const left = (await title.boundingBox())!.x;
 				expect(left).toBeCloseTo(start + (name === 'Follow-up' ? 12 : 0), 0);
 				const bounds = (await indicator.boundingBox())!;
 				const group = (await trailing.boundingBox())!;
-				expect(group.width).toBeCloseTo(bounds.width * (branch ? 2 : 1), 0);
+				expect(group.width).toBeCloseTo(bounds.width * (branch ? 1 : 2), 0);
 				await button.hover();
-				await expect(indicator).toHaveCSS('opacity', branch ? '1' : '0');
+				await expect(indicator).toHaveCSS('opacity', '1');
 				await expect(row.locator('.ash-sessions-list-actions button')).toHaveCount(1);
 				const moreButton = row.getByRole('button', { name: 'More actions', exact: true });
 				await expect(moreButton.locator('.ash-icon:visible')).toHaveAttribute('data-ash-icon-id', 'ellipsis-large');
 				const more = (await moreButton.boundingBox())!;
-				expect(bounds.x + (branch ? bounds.width : 0)).toBeCloseTo(more.x, 0);
+				if (branch) {
+					const text = (await title.locator('.ash-sessions-list-title-viewport > span').boundingBox())!;
+					expect(bounds.x).toBeCloseTo(text.x + text.width, 0);
+					expect(bounds.x + bounds.width).toBeLessThan(more.x);
+				} else {
+					expect(bounds.x + bounds.width).toBeCloseTo(more.x, 0);
+				}
 				expect(bounds.y + bounds.height / 2).toBeCloseTo(more.y + more.height / 2, 0);
 				expect((await title.boundingBox())!.x).toBeCloseTo(left, 0);
 			}
 		});
 
-		test(`${mode} keeps the working dot visible alongside artifacts and More`, async () => {
+		test(`${mode} keeps the working dot and artifact visible when More appears`, async () => {
 			const { page } = browserTests;
 			await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
 			await page.goto(`/appTools.html?leadingIcons&working&artifacts&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
 			const row = page.locator('[data-item="session:session-1"]');
-			const item = row.locator('.ash-sessions-list-item');
+			const status = row.locator('.ash-sessions-list-leading > .ash-sessions-list-status');
 			const detail = row.locator('.ash-sessions-list-detail');
 			const more = row.locator('[data-action-id="sessions.list.more"] button');
-			await expect(item).toHaveAttribute('data-session-state', 'working');
-			const animation = () => item.evaluate(node => getComputedStyle(node, '::before').animationName);
+			await expect(status).toHaveAttribute('data-session-state', 'working');
+			const animation = () => status.evaluate(node => getComputedStyle(node, '::before').animationName);
+			const visibility = () => status.evaluate(node => getComputedStyle(node, '::before').visibility);
 			await expect.poll(animation).toBe('ash-session-working');
+			await expect.poll(visibility).toBe('visible');
 			await expect(detail.locator('[data-ash-icon-id="sheet-large"]')).toBeVisible();
 			await expect(detail).toHaveCSS('pointer-events', 'none');
 			await expect(detail).toHaveJSProperty('inert', true);
@@ -114,10 +130,13 @@ suite('appTools browser component', () => {
 			const viewport = (await title.boundingBox())!;
 			expect(viewport.x + viewport.width).toBeLessThan(bounds.x);
 			await row.hover();
-			await expect(detail).toHaveCSS('opacity', '0');
+			await expect.poll(visibility).toBe('visible');
+			await expect(detail).toHaveCSS('opacity', '1');
 			await expect(more).toBeVisible();
-			expect((await more.boundingBox())!.x).toBeCloseTo(bounds.x, 0);
+			expect((await more.boundingBox())!.x).toBeCloseTo(bounds.x + bounds.width, 0);
 			expect(await title.boundingBox()).toEqual(viewport);
+			await page.mouse.move(0, 0);
+			await expect.poll(visibility).toBe('visible');
 			await expect.poll(animation).toBe('ash-session-working');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
 			await expect.poll(animation).toBe('none');

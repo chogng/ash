@@ -265,6 +265,17 @@ fn control_polygons_enclose_overflow_and_invalid_ranges_cannot_replace_the_index
     scene.patch_curves(&edit, &controls).unwrap();
     assert_eq!(scene.hit([20., 90.], false, false), None);
     assert_eq!(scene.hit([70., 90.], false, false), Some(0));
+    let resize = json!([[0,{"kind":"path","frame":[80.,0.,80.,40.,0.],"reuseRegions":true}]]);
+    assert_eq!(
+        scene.patch(&resize.to_string()),
+        Err(SceneError::InvalidScene)
+    );
+    assert_eq!(scene.hit([70., 90.], false, false), Some(0));
+    let moved = json!([[0,{"kind":"path","frame":[80.,0.,40.,40.,0.],"reuseRegions":true}]]);
+    scene.patch(&moved.to_string()).unwrap();
+    assert_eq!(scene.hit([100., 90.], false, false), Some(0));
+    assert!(!scene.covered_by([0., 0.], [130., 70.]));
+    assert!(scene.covered_by([-5., -100.], [130., 130.]));
 }
 
 #[test]
@@ -292,4 +303,29 @@ fn overlapping_out_of_order_patches_resolve_once_and_fail_atomically() {
     ]);
     assert_eq!(view.patch(&bad.to_string()), Err(SceneError::InvalidScene));
     assert_eq!(view.geometry(), result);
+}
+
+#[test]
+fn viewport_preserves_order_ancestors_overflow_and_offscreen_hits() {
+    let nodes = [
+        node("rectangle", 300, None),
+        node("frame", 200, None),
+        node("rectangle", -200, Some(1)),
+        node("rectangle", 0, None),
+        node("text", 500, None),
+    ];
+    let mut board = scene(&nodes);
+    assert_eq!(board.viewport([-10., -10.], [600., 60.]), None);
+    assert_eq!(board.viewport([2., 2.], [8., 8.]), Some(vec![1, 2, 3, 4]));
+    assert_eq!(board.hit([310., 10.], true, false), Some(0));
+    board
+        .patch(&json!([[1, node("frame", 400, None)]]).to_string())
+        .unwrap();
+    assert_eq!(board.viewport([2., 2.], [8., 8.]), Some(vec![3, 4]));
+    assert_eq!(board.viewport([201., 1.], [210., 10.]), Some(vec![1, 2, 4]));
+    assert_eq!(board.viewport([900., 900.], [990., 990.]), Some(vec![4]));
+    assert_eq!(
+        scene(&nodes[..1]).viewport([0., 0.], [1., 1.]),
+        Some(vec![])
+    );
 }

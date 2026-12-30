@@ -1,9 +1,9 @@
 import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
-import type { CanvasPoint } from '../canvasGeometry.js';
+import type { CanvasBounds, CanvasPoint } from '../canvasGeometry.js';
 import { snapshotShapeEntries, type CanvasShape } from '../model/canvasDocument.js';
 import { CanvasFrameSet, canvasShapeEntries, canvasSlotIndex, canvasSlots, type ShapeEntry } from '../model/canvasShapes.js';
-import { canvasPathFillContours, type CanvasPathContour } from '../model/canvasVector.js';
+import { canvasPathFillContours, sameCanvasPathGeometry, type CanvasPathContour } from '../model/canvasVector.js';
 import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from '../model/canvasVectorStroke.js';
 
 
@@ -68,12 +68,16 @@ function properties(shape: CanvasShape, curves: number[], resolve?: Contours, sh
 	return { locked: shape.locked, hidden: shape.visible === false, clip, atomic, regions: contours };
 }
 
-function project(shape: CanvasShape, parent: number | undefined, curves: number[], resolve?: Contours) {
+function project(shape: CanvasShape, previous: CanvasShape, parent: number | undefined, curves: number[], resolve?: Contours) {
 	const { kind, x, y, width, height, rotation } = shape;
+	const reuseRegions = kind === 'path' && previous.kind === 'path' && sameCanvasPathGeometry(shape, previous)
+		&& shape.fillRule === previous.fillRule && shape.strokeWidth === previous.strokeWidth && shape.widthPoints === previous.widthPoints
+		&& shape.strokeCap === previous.strokeCap && shape.strokeAlignment === previous.strokeAlignment && shape.strokeJoin === previous.strokeJoin;
 	return {
 		kind, parent, frame: [x, y, width, height, rotation],
 		contentWidth: shape.kind === 'group' ? shape.contentWidth : undefined,
-		...properties(shape, curves, resolve),
+		reuseRegions: reuseRegions || undefined,
+		...properties(shape, curves, resolve, reuseRegions),
 	};
 }
 
@@ -87,6 +91,47 @@ export class WasmCanvasScene extends Disposable {
 	private version?: string;
 	private contours?: Contours;
 	private transforms?: Float64Array;
+	private readonly external = new Set<number>();
+	private readonly composited = new Set<number>();
+
+	// Boolean operands, effects and backdrop snapshots can depend on offscreen siblings.
+	private trackComposite(i: number, shape: CanvasShape): void {
+		if (shape.kind === 'text' || shape.kind === 'image') this.external.add(i);
+		else this.external.delete(i);
+		if (shape.effects || shape.blendMode || shape.kind === 'group' && shape.booleanOperation) this.composited.add(i);
+		else this.composited.delete(i);
+	}
+
+	get hasExternalContent(): boolean { return this.external.size !== 0; }
+
+	get requiresFullSvg(): boolean { return this.composited.size !== 0; }
+
+	entry(id: string): ShapeEntry { return this.entries[this.slots.get(id)!]; }
+
+	coveredBy({ x, y, width, height }: CanvasBounds): boolean {
+		return !!this.scene?.coveredBy(x, y, x + width, y + height);
+	}
+
+	/** Project only the paint tree. Editing and picking always see the original slots. */
+	paintShapes({ x, y, width, height }: CanvasBounds): readonly CanvasShape[] {
+		const slots = this.requiresFullSvg ? undefined : this.scene?.viewport(x, y, x + width, y + height);
+		if (!slots) return this.roots ?? [];
+		const roots: CanvasShape[] = [];
+		const groups = new Map<number, CanvasShape[]>();
+		for (const slot of slots) {
+			const parent = this.parents[slot];
+			const siblings = parent === undefined ? roots : groups.get(parent)!;
+			const { shape } = this.entries[slot];
+			if (shape.kind === 'frame' || shape.kind === 'group') {
+				const children: CanvasShape[] = [];
+				groups.set(slot, children);
+				siblings.push({ ...shape, children });
+			} else {
+				siblings.push(shape);
+			}
+		}
+		return roots;
+	}
 
 	override dispose(): void {
 		this.reset();
@@ -97,6 +142,8 @@ export class WasmCanvasScene extends Disposable {
 		this.transforms = undefined;
 		this.scene?.free();
 		this.scene = undefined;
+		this.composited.clear();
+		this.external.clear();
 		this.entries = [];
 		this.roots = undefined;
 		this.parents = [];
@@ -127,6 +174,7 @@ export class WasmCanvasScene extends Disposable {
 			const extras = [];
 			for (let i = 0; i < flat.length; i++) {
 				const shape = flat[i];
+				this.trackComposite(i, shape);
 				const extra = properties(shape, curves, resolve, shape.kind === 'path' && shared?.hasPath(i));
 				if (extra) extras.push([i, extra]);
 			}
@@ -135,8 +183,9 @@ export class WasmCanvasScene extends Disposable {
 			entries = snapshotShapeEntries(shapes, () => canvasShapeEntries(slots, frames.geometry()));
 		} else {
 			if (version !== this.version) this.cancelDrag();
-			const patches = changed.map(i => [i, project(flat[i], parents[i], curves, resolve)]);
+			const patches = changed.map(i => [i, project(flat[i], this.entries[i].shape, parents[i], curves, resolve)]);
 			const geometry = patches.length ? this.scene!.patch(JSON.stringify(patches), Float64Array.from(curves)) : undefined;
+			for (const i of changed) this.trackComposite(i, flat[i]);
 			entries = snapshotShapeEntries(shapes, () => geometry ? canvasShapeEntries(slots, geometry, this.entries) : this.entries);
 		}
 		this.roots = shapes;

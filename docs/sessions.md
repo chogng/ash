@@ -66,11 +66,19 @@ Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。
 
 ### Session status in the sidebar
 
-In both Chat and Code, every saved conversation has a small status dot to the left of its title. The dot stays in place when a conversation is pinned, moved into a project, or grouped by another field. A hollow dot means idle. A gray dot pulses during work unless motion is reduced. An accent dot marks a reply or review to check. Warning and error colors distinguish a request for input from a failure. Files, pull requests and scheduled messages keep their own indicators on the right.
+In Chat and Code, each conversation's status dot sits to the left of its title. The dot follows the title's indentation and stays visible when More appears. A collapsed parent conversation shows its branch summary in the same position. Project Recents uses the same status icons.
 
-Chat and Code share [status grouping and placement rules](../src/ash/sessions/SESSIONS_LIST.md#sidebar-grouping). Choose **Group and sort → Group by → Status** to see Needs Attention, Working, Ready and Idle. The list combines alerts with actionable session states in a single section. Each mode keeps its grouping preference.
+The parent title opens the conversation. The adjacent chevron toggles its children without changing the active conversation. The [sidebar guide](https://github.com/chogng/ash-docs/blob/main/docs/agents/sessions.md#展开或收起子会话) shows both actions in Chat and Code.
 
-Project Recents uses the same dots as the sidebar. A collapsed project shows the most urgent status among its hidden conversations, with requests for input taking priority over failures and ongoing work. Expanding the project clears the summary dot and shows each conversation’s status beside its title.
+Collapsed projects, sections and custom groups show their summary at the right edge. On hover or keyboard focus, the toolbar covers that dot without moving the heading. The accessible status remains available. See the [Chat and Code screenshots](../.components/sessions-list-status.md#conversation-rows).
+
+A hollow dot means idle. A gray dot pulses during work unless motion is reduced. An accent dot marks a reply or review to check. Warning and error colors distinguish requests for input from failures. Files, pull requests and scheduled messages keep their own indicators.
+
+**Group and sort → Group by → Status** arranges conversations under Needs Attention, Working, Ready and Idle. Each mode remembers its [grouping choice](../src/ash/sessions/SESSIONS_LIST.md#sidebar-grouping).
+
+Collapsed sections, groups, projects and conversation branches use a separate [status priority](../src/ash/sessions/SESSIONS_LIST.md#collapsed-status-priority). For example, a project with one running task and one unread reply shows the unread dot. Reading the reply reveals the working dot if the task is still running. An idle project has no summary dot. Expanding a project shows individual conversation states and stops computing the project summary.
+
+Selecting a project row toggles its conversations. The project icon becomes an arrow on hover. Open project details from **Projects** or a project result in **Global Search**.
 
 [SessionsGridContent](../src/ash/workbench/contrib/sessions/browser/parts/sessionsGridContent.ts) records which thread the focused window displays. Reading a reply updates the sidebar even when system notifications are off. [SessionsWindowNotifier](../src/ash/sessions/contrib/sessions/browser/sessionsWindowNotifier.ts) opens the corresponding conversation when a notification is clicked. Scheduled tasks follow their [own notification preference](../crates/docs/automation.md).
 

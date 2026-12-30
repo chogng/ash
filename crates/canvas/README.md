@@ -77,6 +77,126 @@ position. It excludes host authorization, media, archival and disk writes.
 The timings measure individual operations in headless Chromium. Desktop
 input-to-paint latency and frame rates require separate measurements.
 
+### Saved roots and sparse path edits
+
+The previous 500-path open (6.400 ms Rust, 6.355 ms TS) stopped at
+a ready model and scene. Opening the same file in the working copy
+also exported a full v2 manifest to establish a clean state. Every new
+revision queried for changes paid for another export, including undo.
+The path reader also copied validated records through a general snapshot
+pass. Moving a path then sent every anchor back to the writer.
+
+The reader now freezes paths with scalar styles and owned contours as it
+validates them. Moves share immutable geometry across history. A disposable
+checkpoint pins the saved projection and Rust root. Comparing a changed
+layer checks its ordered v2 fields, skipping identical geometry.
+[Persistence and save races](../../docs/canvas-engine.md) describe how
+pinned saves, replacements and reverting to the original values work.
+
+#### Unchanged engine comparison
+
+Both builds used the same Chromium harness and P0 TS control. The before
+build is `2cec392414`. The host was an Apple M5 running macOS with
+Chromium 149.0.7827.55. Each value is the median of three run medians
+in milliseconds, one warmup and nine measured iterations per run.
+The builds alternated with the middle pair reversed. Arrows show Rust
+before and after. TS comes from the updated runs. The input hashes at
+both sizes matched for all three feature workloads and Whiteboard.
+The harness checked the exact edited and restored bytes in every run.
+All 12 SVG probes reported 24 mutations and zero unrelated changes.
+
+`node test/benchmarks/canvas/run.mjs --baseline` retains the original
+timing boundaries. Commit and undo include exporting the manifest.
+
+| Workload      | Leaves | Engine |            Open |    Drag ×1000 |    Projection |        Commit |          Undo |
+| ------------- | -----: | ------ | --------------: | ------------: | ------------: | ------------: | ------------: |
+| paths         |    100 | P0 TS  |           1.345 |         0.050 |         0.020 |         1.040 |         0.425 |
+| paths         |    100 | Rust   |   1.405 → 1.220 | 0.045 → 0.050 | 0.045 → 0.040 | 0.725 → 0.690 | 0.075 → 0.080 |
+| rich text     |    100 | P0 TS  |           6.585 |         0.050 |         0.025 |         0.740 |         0.095 |
+| rich text     |    100 | Rust   |   6.380 → 6.130 | 0.050 → 0.045 | 0.025 → 0.020 | 0.190 → 0.175 | 0.030 → 0.030 |
+| nested layout |    100 | P0 TS  |           4.250 |         0.050 |         0.040 |         4.630 |         0.080 |
+| nested layout |    100 | Rust   |   1.240 → 1.220 | 0.050 → 0.045 | 0.025 → 0.020 | 0.185 → 0.160 | 0.025 → 0.025 |
+| paths         |    500 | P0 TS  |           5.885 |         0.045 |         0.110 |         5.045 |         2.235 |
+| paths         |    500 | Rust   |   6.610 → 5.610 | 0.045 → 0.040 | 0.065 → 0.055 | 3.475 → 3.445 | 0.475 → 0.440 |
+| rich text     |    500 | P0 TS  |          55.925 |         0.080 |         0.110 |        78.055 |         0.460 |
+| rich text     |    500 | Rust   | 29.140 → 28.925 | 0.055 → 0.055 | 0.060 → 0.055 | 0.815 → 0.785 | 0.120 → 0.120 |
+| nested layout |    500 | P0 TS  |          17.505 |         0.045 |         0.140 |        20.040 |         0.370 |
+| nested layout |    500 | Rust   |   4.850 → 4.905 | 0.045 → 0.045 | 0.045 → 0.045 | 0.560 → 0.540 | 0.090 → 0.095 |
+
+| Kind       | Rectangles | TS commit |   Rust commit |            Open |          Undo |          Tool |      Hit ×100 |    Drag ×1000 |    Projection |
+| ---------- | ---------: | --------: | ------------: | --------------: | ------------: | ------------: | ------------: | ------------: | ------------: |
+| slides     |       1000 |     1.405 | 0.515 → 0.450 |   2.135 → 2.195 | 0.220 → 0.225 | 0.605 → 0.580 | 0.050 → 0.050 | 0.045 → 0.050 | 0.055 → 0.055 |
+| design     |       1000 |     1.255 | 0.410 → 0.370 |   1.570 → 1.685 | 0.210 → 0.210 | 0.515 → 0.460 | 0.035 → 0.035 | 0.045 → 0.040 | 0.045 → 0.050 |
+| whiteboard |       1000 |     1.265 | 0.480 → 0.435 |   1.700 → 1.660 | 0.210 → 0.215 | 0.545 → 0.500 | 0.035 → 0.035 | 0.040 → 0.045 | 0.080 → 0.075 |
+| motion     |       1000 |     1.105 | 0.405 → 0.370 |   1.445 → 1.440 | 0.205 → 0.215 | 0.480 → 0.460 | 0.035 → 0.035 | 0.035 → 0.040 | 0.045 → 0.045 |
+| slides     |      10000 |    13.400 | 4.000 → 3.640 | 15.015 → 15.455 | 2.215 → 2.210 | 4.750 → 4.320 | 0.040 → 0.045 | 0.045 → 0.045 | 0.425 → 0.435 |
+| design     |      10000 |    13.290 | 3.920 → 3.695 | 13.890 → 13.815 | 2.185 → 2.245 | 4.645 → 4.410 | 0.040 → 0.040 | 0.045 → 0.045 | 0.370 → 0.365 |
+| whiteboard |      10000 |    13.265 | 3.950 → 3.655 | 13.945 → 14.000 | 2.145 → 2.255 | 4.615 → 4.370 | 0.040 → 0.040 | 0.040 → 0.040 | 0.340 → 0.325 |
+| motion     |      10000 |    13.035 | 3.965 → 3.620 | 14.000 → 13.780 | 2.220 → 2.245 | 4.625 → 4.275 | 0.040 → 0.040 | 0.045 → 0.040 | 0.355 → 0.345 |
+
+Separate probes on 500 paths measured JSON parsing at 2.000 →
+2.000 ms and the rest of the reader at 1.975 → 1.345 ms.
+Rust replacement took 1.000 → 1.110 ms. The writer received
+117,015 bytes of metadata on both opens. The move payload fell from
+1,780 to 210 bytes. Applying the move before export took 0.140 →
+0.080 ms. The first full export still took 3.275 → 3.275 ms.
+A child move also used to submit all ancestor records. Replacing the
+container's child IDs in Rust duplicated the entire list. Skipping
+unchanged parent fields reduced the Whiteboard edit from 292 to 133
+bytes. The 10,000-rectangle edit before export fell from 1.410 to
+1.060 ms. All eight rectangle commit times improved. Open times were
+mixed. Design at 1,000 rectangles rose from 1.570 to 1.685 ms.
+
+The probes collect independent medians and do not sum to the end-to-end
+timings. Shared parsing and the full manifest export limit the speedup.
+
+#### Saved-state comparison
+
+`node test/benchmarks/canvas/run.mjs --baseline --saved` uses the same
+feature inputs. It reproduces the working copy's clean check on open,
+moves the same leaf, checks for changes, reads the first edited manifest,
+then undoes and checks for a clean state. Both previous engines used a
+saved string. The updated model uses its checkpoint. The total through
+export is timed directly. Media, disk I/O, painting and desktop startup
+are outside these measurements. A displayed zero is below the timer's
+resolution.
+
+| Workload      | Leaves | Engine |    Open + check |  Edit + check |  First export |  Through export |  Undo + check |
+| ------------- | -----: | ------ | --------------: | ------------: | ------------: | --------------: | ------------: |
+| paths         |    100 | P0 TS  |           1.930 |         0.580 |         0.000 |           2.585 |         0.450 |
+| paths         |    100 | Rust   |   2.415 → 1.595 | 0.175 → 0.060 | 0.000 → 0.665 |   2.585 → 2.330 | 0.075 → 0.005 |
+| rich text     |    100 | P0 TS  |           6.500 |         0.665 |         0.000 |           7.165 |         0.100 |
+| rich text     |    100 | Rust   |   6.035 → 5.995 | 0.105 → 0.080 | 0.000 → 0.100 |   6.150 → 6.185 | 0.025 → 0.000 |
+| nested layout |    100 | P0 TS  |           4.120 |         4.530 |         0.000 |           9.000 |         0.085 |
+| nested layout |    100 | Rust   |   1.270 → 1.260 | 0.110 → 0.075 | 0.000 → 0.085 |   1.385 → 1.420 | 0.020 → 0.000 |
+| paths         |    500 | P0 TS  |           8.710 |         2.780 |         0.000 |          12.115 |         2.350 |
+| paths         |    500 | Rust   |   9.770 → 5.485 | 0.635 → 0.135 | 0.000 → 3.315 |  10.460 → 8.950 | 0.410 → 0.005 |
+| rich text     |    500 | P0 TS  |          54.685 |        78.670 |         0.000 |         133.750 |         0.495 |
+| rich text     |    500 | Rust   | 28.145 → 28.240 | 0.430 → 0.280 | 0.000 → 0.475 | 28.610 → 28.975 | 0.120 → 0.000 |
+| nested layout |    500 | P0 TS  |          17.025 |        18.565 |         0.000 |          35.565 |         0.420 |
+| nested layout |    500 | Rust   |   5.130 → 4.850 | 0.245 → 0.145 | 0.000 → 0.380 |   5.385 → 5.365 | 0.085 → 0.000 |
+
+For 500 paths the original open fell by 15.1%.
+Including saved-state tracking reduced open time by 43.9%.
+Previously the dirty check populated the export cache. The first explicit
+read now pays for the encoder. The total through the first edited export
+fell by 14.4% and was 26.1% lower than P0 TS.
+
+The two open columns come from independent runs. The smaller difference
+between them after the change is within normal run-to-run variation.
+For 500 rich text leaves, time through export increased from 28.610 to
+28.975 ms. The checkpoint does not remove browser text measurement.
+
+#### Browser size
+
+Keeping the original level 2 across all crates grew the raw module from
+606,382 to 609,151 bytes (gzip level 9 from 233,712 to 234,540).
+Optimizing only `serde_json` for size in the Canvas WASM profile
+brought it to 602,607 bytes (233,815 gzip). This saves 3,775 raw bytes
+against the previous build. Compressed output grew by 103 bytes.
+The scene and writer remain at level 2. All updated timings above use
+the final profile.
+
 ### Shared path geometry and rectangle commits
 
 These results compare `7885a2afcf` with the updated engine on macOS,

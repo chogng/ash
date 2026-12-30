@@ -272,6 +272,30 @@ suite('Canvas object toolbar', () => {
 		await expect(objects).toHaveCount(2);
 	});
 
+	test('Pen drawings use a numeric layer and redo restores the original ink', async () => {
+		const { canvas } = await open(browserTests.page, 'design');
+		const viewport = canvas.locator('.ash-canvas-viewport');
+		const surface = viewport.locator('.ash-sessions-design-shapes canvas');
+		await canvas.press('p');
+		for (const [x, y] of [[150, 150], [250, 150], [250, 250], [150, 150]]) {
+			await viewport.click({ position: { x, y } });
+		}
+		await expect(surface).toHaveCount(1);
+		const sample = () => surface.evaluate((node: HTMLCanvasElement) => {
+			const rect = node.getBoundingClientRect();
+			const origin = node.closest('.ash-canvas-viewport')!.getBoundingClientRect();
+			const x = (origin.left + 220 - rect.left) * node.width / rect.width;
+			const y = (origin.top + 180 - rect.top) * node.height / rect.height;
+			return node.getContext('2d')!.getImageData(x, y, 1, 1).data[3];
+		});
+		expect(await sample()).toBe(255);
+		await canvas.press('ControlOrMeta+z');
+		await expect(surface).toHaveCount(0);
+		await canvas.press('ControlOrMeta+Shift+z');
+		await expect(surface).toHaveCount(1);
+		expect(await sample()).toBe(255);
+	});
+
 	test('Design offers variants only on eligible frames and keeps the canvas commands local', async () => {
 		const { page } = browserTests;
 		const { canvas, button } = await open(page, 'design');
@@ -281,9 +305,13 @@ suite('Canvas object toolbar', () => {
 		await expect(page.getByRole('menuitem', { name: 'Add note' })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await button('Create size variants').click();
-		await expect(canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]')).toHaveCount(4);
+		const frames = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
+		// Revealing the first variant leaves the last one outside the viewport.
+		await expect.poll(() => frames.count()).toBeLessThan(4);
+		for (let i = 0; i < 6; i++) await canvas.press('-');
+		await expect(frames).toHaveCount(4);
 		await canvas.press('ControlOrMeta+z');
-		await expect(canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]')).toHaveCount(1);
+		await expect(frames).toHaveCount(1);
 		await canvas.press('r');
 		await expect(button('Fill')).toBeVisible();
 		await expect(button('Create size variants')).toHaveCount(0);

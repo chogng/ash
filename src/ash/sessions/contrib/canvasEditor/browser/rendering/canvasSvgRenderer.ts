@@ -4,7 +4,8 @@ import { applyCanvasEffects, canvasEffectGeometry, canvasChildBackdrop } from '.
 import { canvasEffects, canvasEffectPadding } from '../../common/model/canvasEffects.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from '../../common/model/canvasVectorStroke.js';
-import { canvasControlPoints, canvasPathStrokeContours, canvasPathFillContours, canvasPathData } from '../../common/model/canvasVector.js';
+import type { CanvasPathLayers } from './canvasPathLayers.js';
+import { needsCanvasPathGroup, canvasControlPoints, canvasPathStrokeContours, canvasPathFillContours, canvasPathData } from '../../common/model/canvasVector.js';
 import { getCanvasVectorContours } from './canvasVectorGeometry.js';
 import { measureCanvasText, renderCanvasTextFrame } from './canvasTextRendering.js';
 import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
@@ -46,10 +47,10 @@ function paintShape(element: SVGGraphicsElement, shape: CanvasShape, images: Rea
 }
 
 /** Canvas and export share SVG construction; user text never becomes markup. */
-export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElement, images: ReadonlyMap<string, CanvasImageSource> = new Map(), backdrop: readonly SVGGraphicsElement[] = [], retained?: WeakMap<Element, CanvasShape>): SVGGraphicsElement {
+export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElement, images: ReadonlyMap<string, CanvasImageSource> = new Map(), backdrop: readonly SVGGraphicsElement[] = [], retained?: WeakMap<Element, CanvasShape>, layers?: CanvasPathLayers): SVGGraphicsElement {
 	if (previous && retained?.get(previous) === shape) return previous;
 	if (previous) retained?.delete(previous);
-	const element = renderShape(shape, previous, images, backdrop, retained);
+	const element = renderShape(shape, previous, images, backdrop, retained, layers);
 	// External media, text editing, filter inputs and boolean geometry can change without a model edit.
 	// Retain a container only when every child is also independent of these inputs.
 	if (retained && !shape.effects && !shape.fills && !shape.blendMode && shape.kind !== 'image' && shape.kind !== 'text'
@@ -60,8 +61,8 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 	return element;
 }
 
-function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefined, images: ReadonlyMap<string, CanvasImageSource>, backdrop: readonly SVGGraphicsElement[], retained?: WeakMap<Element, CanvasShape>): SVGGraphicsElement {
-	const tag = shape.kind === 'path' && (shape.network || shape.strokeAlignment && shape.strokeAlignment !== 'center' || shape.nodes.some(node => node.endpoint) || shape.widthPoints?.length || shape.subpaths?.some(contour => contour.closed !== shape.closed || contour.fill || contour.nodes.some(node => node.endpoint))) ? 'g' : ({ rectangle: 'rect', ellipse: 'ellipse', path: 'path', text: 'svg', group: 'svg', frame: 'svg', image: 'svg' } as const)[shape.kind];
+function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefined, images: ReadonlyMap<string, CanvasImageSource>, backdrop: readonly SVGGraphicsElement[], retained?: WeakMap<Element, CanvasShape>, layers?: CanvasPathLayers): SVGGraphicsElement {
+	const tag = shape.kind === 'path' && needsCanvasPathGroup(shape) ? 'g' : ({ rectangle: 'rect', ellipse: 'ellipse', path: 'path', text: 'svg', group: 'svg', frame: 'svg', image: 'svg' } as const)[shape.kind];
 	// The plus-darker filter reparents its source into a temporary SVG during serialization.
 	const element = shape.fills === undefined && !shape.effects && shape.blendMode !== 'plus-darker' && previous?.tagName === tag ? previous : createSvg(mainWindow.document, tag);
 	element.dataset.shapeId = shape.id;
@@ -139,7 +140,7 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 				path.setAttribute('fill', shape.fill); path.setAttribute('fill-rule', 'nonzero');
 				children.push(path);
 			} else {
-				const needsBackdrop = flattenCanvasShapes(shape.children).some(child => canvasEffects(child).some(effect => effect.visible !== false && effect.type === 'background-blur'));
+				const needsBackdrop = !layers && flattenCanvasShapes(shape.children).some(child => canvasEffects(child).some(effect => effect.visible !== false && effect.type === 'background-blur'));
 				const behind = needsBackdrop ? canvasChildBackdrop(shape, backdrop, element.ownerDocument) : [];
 				if (needsBackdrop && shape.kind === 'frame') {
 					const background = createSvg(mainWindow.document, 'rect');
@@ -147,9 +148,16 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 					behind.push(applyCanvasPaints(background, { ...shape, kind: 'rectangle', x: 0, y: 0, rotation: 0, effects: undefined }));
 				}
 				const byId = retained ? new Map(Array.from(element.children, child => [child.getAttribute('data-shape-id'), child as SVGGraphicsElement])) : undefined;
-				for (const [index, child] of shape.children.entries()) {
+				for (let index = 0; index < shape.children.length; index++) {
+					const batch = layers?.batch(shape.children, index, shape);
+					if (batch) {
+						children.push(batch.element);
+						index += batch.count - 1;
+						continue;
+					}
+					const child = shape.children[index];
 					const prior = byId ? byId.get(child.id) : element.children[index + (shape.kind === 'frame' ? 1 : 0)] as SVGGraphicsElement | undefined;
-					const rendered = renderCanvasShape(child, prior, images, behind, retained);
+					const rendered = renderCanvasShape(child, prior, images, behind, retained, layers);
 					children.push(rendered); behind.push(rendered);
 				}
 			}

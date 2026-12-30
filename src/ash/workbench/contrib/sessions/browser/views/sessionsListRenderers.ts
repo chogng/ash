@@ -147,14 +147,16 @@ class SessionListRowLayout {
 	readonly leading: HTMLElement;
 	readonly content: HTMLElement;
 	readonly trailing: HTMLElement;
+	private readonly statusHost: HTMLElement;
 	private statusIcon?: SessionStatusIcon;
 
-	constructor(row: HTMLElement, button: HTMLButtonElement, title: SessionListTitle) {
+	constructor(row: HTMLElement, button: HTMLButtonElement, title: SessionListTitle, statusSlot: 'leading' | 'trailing') {
 		const document = row.ownerDocument;
 		this.leading = h(document, 'span', { className: 'ash-sessions-list-leading', attributes: { 'aria-hidden': 'true' } });
 		this.content = h(document, 'span', { className: 'ash-sessions-list-content' });
 		this.content.append(title.element);
 		this.trailing = h(document, 'div', { className: 'ash-sessions-list-trailing' });
+		this.statusHost = this[statusSlot];
 		button.append(this.leading, this.content);
 		row.append(this.trailing);
 		title.observeActions(this.trailing);
@@ -166,11 +168,11 @@ class SessionListRowLayout {
 			this.statusIcon?.container.remove();
 			return;
 		}
-		this.statusIcon ??= new SessionStatusIcon(h(this.trailing.ownerDocument, 'span', {
+		this.statusIcon ??= new SessionStatusIcon(h(this.statusHost.ownerDocument, 'span', {
 			className: 'ash-sessions-list-status', attributes: { 'aria-hidden': 'true' },
 		}));
 		this.statusIcon.setStatus(state);
-		if (!this.statusIcon.container.parentElement) this.trailing.prepend(this.statusIcon.container);
+		if (!this.statusIcon.container.parentElement) this.statusHost.prepend(this.statusIcon.container);
 	}
 }
 
@@ -188,7 +190,7 @@ export class SessionListRowRenderer extends Disposable {
 		this.button = h(document, 'button', { className: 'ash-sessions-list-item', attributes: { type: 'button' } });
 		this.element.append(this.button);
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-label', 'fade'));
-		this.layout = new SessionListRowLayout(this.element, this.button, this.label);
+		this.layout = new SessionListRowLayout(this.element, this.button, this.label, 'leading');
 		// The tree owns navigation between rows. Embedded controls own activation within a row.
 		this._register(addDisposableListener(this.element, 'click', event => event.stopPropagation()));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
@@ -509,7 +511,7 @@ export class SessionHeaderTemplate extends Disposable {
 		appendIcon(kind === 'project' ? Lxicon.chevronDown : Lxicon.chevronDownCompact, this.icon).classList.add('ash-sessions-list-section-chevron-expanded');
 		this.heading.append(this.button);
 		this.domNode.append(this.heading);
-		this.layout = new SessionListRowLayout(this.domNode, this.button, this.label);
+		this.layout = new SessionListRowLayout(this.domNode, this.button, this.label, 'trailing');
 		this.statusDescription = h(document, 'span');
 		this.statusDescription.id = `ash-section-status-${++SessionHeaderTemplate.nextStatusId}`;
 		this.statusDescription.hidden = true;
@@ -858,15 +860,15 @@ export class SessionItemTemplate extends AbstractDisposable {
 			this.branchToggle = undefined;
 		} else {
 			if (!this.branchToggle) {
-				this.branchToggle = new Button(this.trailing, {
+				this.branchToggle = new Button(this.domNode, {
 					label: '', iconOnly: true,
 					onClick: () => { if (this.element) this.onToggleBranches(this.element.id); },
 				});
 				this.branchToggle.element.classList.add('ash-sessions-list-branch-toggle');
-				this.actions.element.before(this.branchToggle.element);
+				this.button.after(this.branchToggle.element);
 			}
 			this.branchToggle.label = collapsed ? localize('sessions.list.expandBranches', 'Expand branches') : localize('sessions.list.collapseBranches', 'Collapse branches');
-			this.branchToggle.icon = collapsed ? Lxicon.chevronRight : Lxicon.chevronDown;
+			this.branchToggle.icon = collapsed ? Lxicon.chevronRightCompact : Lxicon.chevronDownCompact;
 			setAriaAttribute(this.branchToggle.element, 'expanded', !collapsed);
 		}
 	}
