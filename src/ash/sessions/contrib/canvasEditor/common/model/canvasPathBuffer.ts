@@ -34,7 +34,17 @@ function unpack(values: Float64Array, start: number, count: number): readonly Ca
  * records. Editing a contour materializes just that contour, once. */
 class BufferedPath {
 	private nodes?: readonly CanvasPathNode[];
-	readonly packed;
+	// Only the legacy writer path needs a second, numeric object. Native
+	// opens already have a checkpoint. Do not touch the lazy nodes getter.
+	get packed(): object {
+		const packed: Record<string, unknown> = {};
+		for (const key of Object.keys(this.shape) as (keyof CanvasPath)[]) {
+			if (key === 'nodes') packed.nodes = this.counts[0];
+			else if (key === 'subpaths') packed.subpaths = this.counts.slice(1).map(nodes => ({ nodes, closed: this.shape.closed }));
+			else packed[key] = this.shape[key];
+		}
+		return packed;
+	}
 	readonly shape: CanvasPath;
 
 	// A common accessor keeps path objects on the same hidden class in V8.
@@ -55,7 +65,6 @@ class BufferedPath {
 				return Object.freeze({ get nodes() { return nodes ??= unpack(values, start, count); }, closed });
 			}));
 		}
-		this.packed = { ...style, ...(hasSubpaths && { subpaths: counts.slice(1).map(nodes => ({ nodes, closed })) }), kind: 'path', nodes: counts[0], closed, strokeWidth };
 		const result = { ...style, ...(subpaths && { subpaths }), kind: 'path' as const };
 		Object.defineProperty(result, 'nodes', BufferedPath.descriptor);
 		this.shape = Object.freeze(Object.assign(result, { closed, strokeWidth })) as CanvasPath;
@@ -104,7 +113,10 @@ export class CanvasPathReader {
 	private offset = 0;
 	private readonly blocks: BufferedPath[] = [];
 
-	constructor(private readonly cached?: Float64Array) { }
+	private segment = 0;
+	private segmentOffset = 0;
+
+	constructor(private readonly cached?: Float64Array | readonly Float64Array[]) { }
 
 	read(value: Record<string, unknown>, fields: Fields): CanvasPath | undefined {
 		if (value.subpaths !== undefined && (!Array.isArray(value.subpaths) || value.subpaths.length > 1000
@@ -119,8 +131,14 @@ export class CanvasPathReader {
 		}
 		let values: Float64Array;
 		if (this.cached) {
-			values = this.cached.subarray(this.offset, this.offset + size * 6);
-			if (values.length !== size * 6) throw new Error('Truncated canvas controls');
+			const group = this.cached instanceof Float64Array ? this.cached : this.cached[this.segment];
+			if (!group || group.length < this.segmentOffset + size * 6) throw new Error('Truncated canvas controls');
+			values = group.subarray(this.segmentOffset, this.segmentOffset + size * 6);
+			this.segmentOffset += values.length;
+			if (this.segmentOffset === group.length && !(this.cached instanceof Float64Array)) {
+				this.segment++;
+				this.segmentOffset = 0;
+			}
 		} else {
 			values = new Float64Array(size * 6);
 			let start = 0;

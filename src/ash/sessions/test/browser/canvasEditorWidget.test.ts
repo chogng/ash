@@ -6177,6 +6177,57 @@ test('Viewport reads preserve offscreen paint order, sparse edits, exact picking
 	assert.equal(copy.isDirty, false);
 });
 
+test('Panning evicts cold ranges but keeps selection, edits, undo and redo across saves', async () => {
+	using fixture = new AutoSaveFixture();
+	const id = generateUuid();
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const shapes = Array.from({ length: 640 }, (_, n) => ({
+		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
+	}));
+	using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource, shapes });
+	assert.ok(await owner.flushAutoSave());
+	const manifest = owner.savedResource!;
+	const directory = canvasDirectory((await fixture.files.readFile(manifest)).content)!;
+	owner.dispose();
+	const reads: string[] = [];
+	fixture.beforeRead = async file => { if (file.path.includes('/blocks/')) reads.push(file.path.split('/').at(-1)!); };
+	using copy = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource });
+	const view = (slot: number) => ({ x: slot * 6400 + 10, y: 0, width: 300, height: 250 });
+	const pinned = new Set([shapes[0].id]);
+	copy.setViewport(view(0), pinned);
+	await copy.ready;
+	const initial = copy.model.value.shapes[0];
+	const pan = async (slot: number) => {
+		const bounds = view(slot);
+		copy.setViewport(bounds, pinned);
+		await copy.loadBoard(bounds);
+		assert.ok(copy.model.value.shapes.length <= 256);
+		assert.ok(copy.model.getShapeEntry(shapes[slot * 64].id));
+	};
+	await pan(1);
+	assert.equal(copy.model.value.shapes[0], initial);
+	new DocumentCommands(copy.model).updateShape({ ...shapes[64], y: 5 });
+	assert.ok(await copy.flushAutoSave());
+	for (let i = 2; i < 8; i++) await pan(i);
+	assert.equal(copy.model.getShapeEntry(shapes[64].id)?.shape.y, 5);
+	assert.equal(copy.model.value.shapes[0].id, shapes[0].id);
+	assert.ok(!copy.model.getShapeEntry(shapes[128].id));
+	assert.ok(!copy.isDirty);
+	copy.model.undo();
+	await pan(8);
+	assert.equal(copy.model.getShapeEntry(shapes[64].id)?.shape.y, 0);
+	copy.model.redo();
+	assert.ok(!copy.isDirty);
+	await pan(2);
+	assert.equal(reads.filter(hash => hash === directory.blocks[3][0]).length, 2);
+	pinned.clear();
+	await pan(9);
+	assert.ok(!copy.model.getShapeEntry(shapes[0].id));
+	await copy.loadBoard();
+	assert.deepEqual(copy.model.value.shapes, shapes.map((s, n) => n === 64 ? { ...s, y: 5 } : s));
+	assert.ok(!copy.isDirty);
+});
+
 test('Recovery uses the edited ranges from the backup even when the camera moved', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();

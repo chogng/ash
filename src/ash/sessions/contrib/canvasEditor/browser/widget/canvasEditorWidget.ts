@@ -833,7 +833,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			this.workingCopy.setViewport({
 				...this.camera.toWorld({ x: -48, y: -48 }),
 				width: (this.canvasSize.width + 96) / scale, height: (this.canvasSize.height + 96) / scale
-			});
+			}, this.selection.ids);
 		}
 		const scene = this.activeContribution?.getScene?.();
 		const { preview } = this.input;

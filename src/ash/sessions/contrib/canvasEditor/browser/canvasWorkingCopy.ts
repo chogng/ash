@@ -146,6 +146,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	private tiles?: CanvasTiles;
 	private savingTiles = false;
 	private viewport?: CanvasBounds;
+	private selected?: ReadonlySet<string>;
 	private autoSavePromise: Promise<boolean> | undefined;
 	private autoSaveRunning = false;
 	private restoring = false;
@@ -267,14 +268,19 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	/** The current camera and an exact point query use the same block index.
 	 * Serialize expansion so a late pan cannot replace a newer document. */
-	public setViewport(view: CanvasBounds): void {
-		this.viewport = view;
-		if (!this.isFileOperationRunning && this.tiles?.needs(view)) void this.loadBoard(view, true).catch(error => {
+	public setViewport(view: CanvasBounds, selected?: ReadonlySet<string>): void {
+		const old = this.viewport;
+		const moved = !old || old.x !== view.x || old.y !== view.y || old.width !== view.width || old.height !== view.height;
+		if (moved) this.viewport = view;
+		this.selected = selected;
+		if (this.isFileOperationRunning || !this.tiles) return;
+		if (moved) this.tiles.touch(view);
+		if (this.tiles.needs(view) || moved && this.tiles.overBudget) void this.loadBoard(this.viewport, true).catch(error => {
 			if (!this.isDisposed) this.services.get(INotificationService).error(error);
 		});
 	}
 
-	public get hasPendingTiles(): boolean { return !!this.tiles; }
+	public get hasPendingTiles(): boolean { return !!this.tiles && !this.tiles.complete; }
 
 	public needsPoint(point: CanvasPoint): boolean {
 		return !!this.tiles?.needs({ ...point, width: 0, height: 0 });
@@ -287,22 +293,31 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const tiles = this.tiles;
 		if (!tiles) return Promise.resolve();
 		return this.pageReads.schedule(async () => {
-			if (this.isDisposed || tiles !== this.tiles || camera && this.viewport !== view || !tiles.needs(view)) return;
-			const before = this.saved.value?.document;
-			if (!before) throw versionConflict();
+			if (this.isDisposed || tiles !== this.tiles || camera && this.viewport !== view || !tiles.needs(view) && !(view && tiles.overBudget)) return;
+			const baseline = this.saved.value;
+			if (!baseline?.root) throw versionConflict();
+			// I/O can outlive the editor or lose the write lease.
+			using root = baseline.root.duplicate();
+			const saved = { document: baseline.document, root };
+			const check = () => {
+				if (this.isDisposed || tiles !== this.tiles || baseline !== this.saved.value) throw versionConflict();
+			};
 			await tiles.expand(view, (after, complete) => {
-				if (this.isDisposed || tiles !== this.tiles) throw versionConflict();
+				check();
 				if (this.isDirty || this.model.canUndo || this.model.canRedo) {
-					this.model.expandBoard(before, after, root => {
-						if (complete) this.tiles = undefined;
+					this.model.expandBoard(saved, after, root => {
+						if (complete && !tiles.overBudget) this.tiles = undefined;
 						this.saved.value = this.model.checkpoint({ document: after, root });
 					});
 				} else {
 					this.model.replace(after, () => {
-						if (complete) this.tiles = undefined;
+						if (complete && !tiles.overBudget) this.tiles = undefined;
 						this.saved.value = this.model.checkpoint();
 					}, 'hydrate');
 				}
+			}, undefined, {
+				saved, camera: camera ? undefined : this.viewport,
+				pins: () => { check(); return this.model.boardPins(saved.document, this.selected); },
 			});
 		});
 	}
@@ -416,7 +431,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 				media[version.sha256] = encodeBase64(VSBuffer.wrap(this.readMedia(version)));
 			}
 		}
-		return JSON.stringify({ manifest: this.model.serialized, baseRevision: this.file?.revision, slots: this.tiles?.slots, media });
+		return JSON.stringify({ manifest: this.model.serialized, baseRevision: this.file?.revision, slots: this.hasPendingTiles ? this.tiles?.slots : undefined, media });
 	}
 	public restoreBackup(content: string): void | Promise<void> {
 		if (this.isReadOnly) throw canvasWriteConflict();
@@ -453,7 +468,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 					this.saved.value = this.model.checkpoint();
 				}, 'hydrate');
 				this.model.replace(document, () => this.installMedia(media));
-				if (this.viewport) this.setViewport(this.viewport);
+				if (this.viewport) this.setViewport(this.viewport, this.selected);
 			});
 		}
 		// The persisted baseline and its media remain available to Revert after backup recovery.
@@ -880,7 +895,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			else if (isCopy) await this.loadAllPages();
 			const snapshot = isCopy ? documentFromShapes(this.model.value.shapes, { ...this.model.value, documentId: generateUuid() }, this.model.value.assets) : pinned?.document ?? this.model.value;
 			const root = owned ??= this.model.nativeSnapshot().root;
-			const previous = !isCopy && this.directory ? { index: this.directory, root: this.saved.value?.root, slots: this.tiles?.slots } : undefined;
+			const previous = !isCopy && this.directory ? { index: this.directory, root: this.saved.value?.root, slots: this.hasPendingTiles ? this.tiles?.slots : undefined } : undefined;
 			const encoded = { document: snapshot, root };
 			reserved.check();
 			await this.files.createDirectory(resource);
@@ -913,7 +928,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			await this.rememberDocument();
 			if (this.isDisposed) { return false; }
 			this.directory = result.index;
-			if (previous?.slots && this.tiles) this.tiles = this.tiles.committed(result.index, result.revision);
+			if (this.tiles) {
+				const sameFile = !isCopy && result.index.tiles && result.index.blocks.length === this.tiles.index.blocks.length;
+				this.tiles = sameFile ? this.tiles.committed(result.index, result.revision) : undefined;
+			}
 			this.saved.value = isCopy ? this.model.checkpoint() : this.model.checkpoint({ document: snapshot, root });
 			if (!isCopy) owned = undefined;
 			this.autoSaveError = false;
@@ -932,7 +950,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			owned?.free();
 			this.savingTiles = false;
 			this.isFileOperationRunning = false;
-			if (!this.isDisposed && this.viewport) this.setViewport(this.viewport);
+			if (!this.isDisposed && this.viewport) this.setViewport(this.viewport, this.selected);
 			if (!this.isDisposed) { this.changeEmitter.fire({ autoSave: automatic }); }
 		}
 	}

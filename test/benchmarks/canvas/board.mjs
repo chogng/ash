@@ -292,7 +292,7 @@ export async function verifyDocumentCache() {
 // Both revisions use real OPFS reads and identical files for media. The
 // digest models the file service's exact-content revision. Fixture creation,
 // media encoding, cache flushing and correctness checks are outside timing.
-async function packageFixture(withMedia) {
+async function packageFixture(withMedia, count = 500) {
 	const folder = await navigator.storage.getDirectory();
 	const root = URI.file(withMedia ? '/media.ash-design' : '/paths.ash-design');
 	const directory = await folder.getDirectoryHandle(root.path.slice(1), { create: true });
@@ -305,6 +305,10 @@ async function packageFixture(withMedia) {
 		await writer.close();
 	};
 	let content = text, movie;
+	if (count !== 500) {
+		const doc = parseCanvasDocument(featureInput('paths', count, parseCanvasDocument(JSON.stringify(fixture))));
+		content = serializeCanvasDocument({ ...doc, shapes: [{ ...doc.shapes[0], height: (Math.ceil(count / 10) + 1) * 180 }] });
+	}
 	if (withMedia) {
 		const doc = parseCanvasDocument(text);
 		const [frame] = doc.shapes;
@@ -388,6 +392,82 @@ async function packageFixture(withMedia) {
 	const signal = new AbortController().signal;
 	return {
 		manifest, content,
+		async projectionBytes() {
+			const { canvasRuntime } = await import('../../../src/ash/sessions/contrib/canvasEditor/common/engine/canvasRuntime.ts');
+			const bytes = new Uint8Array(encoded.index.blocks.reduce((n, [, size]) => n + size, 0));
+			let offset = 0;
+			for (const [hash, size] of encoded.index.blocks) {
+				bytes.set(encoded.blocks.get(hash), offset);
+				offset += size;
+			}
+			const archive = new (canvasRuntime().CanvasArchive)(bytes, false);
+			try {
+				const projection = archive.projection();
+				const utf8 = text => new TextEncoder().encode(text).byteLength;
+				const fields = typeof projection === 'string' ? utf8(projection) : projection.byteLength + utf8(archive.strings());
+				return { phase: 'projection', fields, controls: archive.controls?.().byteLength ?? 0 };
+			} finally { archive.free(); }
+		},
+		async measurePan(rounds) {
+			// The frame is rotated by 90 degrees. Move along its local Y axis
+			// one paint range at a time, then jump back to the first view.
+			const reference = new WasmCanvasScene();
+			reference.update(original.shapes, 'full');
+			const views = Array.from({ length: count / 64 }, (_, slot) => ({
+				...view, x: view.x + frame.height / 2 - (Math.floor((slot * 64 + 32) / 10) * 180 + 90),
+			}));
+			const visible = bounds => reference.paintShapes(bounds)[0].children.map(shape => shape.id).join(',');
+			const expected = views.map(visible);
+			reference.dispose();
+			if (expected.some(ids => !ids)) throw new Error('Empty pan fixture');
+			const samples = [];
+			for (let n = 0; n <= rounds; n++) {
+				const cache = new Cache(false), model = new CanvasModel(), scene = new WasmCanvasScene();
+				const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+				const board = new Board(svg, scene);
+				document.body.append(svg);
+				try {
+					const read = await files.readFile(manifest);
+					const { document: initial, tiles } = await storage.readCanvasPackage(files, cache, read, signal, views[0]);
+					if (!tiles) throw new Error('Expected a paged board');
+					model.replace(initial);
+					const draw = bounds => {
+						scene.update(model.value.shapes, model.version);
+						board.render(model.value.shapes, new Map(), bounds, 1);
+						svg.getBBox();
+					};
+					draw(views[0]);
+					size = 0;
+					let layers = 0, controls = 0, sweep = 0, revisit = 0;
+					for (let i = 1; i <= views.length; i++) {
+						const slot = i % views.length, bounds = views[slot];
+						const start = performance.now();
+						tiles.touch?.(bounds);
+						if (tiles.needs(bounds) || tiles.overBudget) {
+							const saved = model.nativeSnapshot();
+							try {
+								await tiles.expand(bounds, doc => model.replace(doc), undefined, { saved, pins: () => model.boardPins(saved.document) });
+							} finally { saved.root.free(); }
+						}
+						draw(bounds);
+						const elapsed = performance.now() - start;
+						if (slot) sweep += elapsed;
+						else revisit = elapsed;
+						const ids = scene.paintShapes(bounds)[0].children.map(shape => shape.id).join(',');
+						if (ids !== expected[slot] || model.canUndo) throw new Error('Incorrect resident range');
+						const paths = model.value.shapes[0].children;
+						layers = Math.max(layers, paths.length);
+						const storage = new Set(paths.map(path => buffers.bufferedPath(path).span(1).buffer));
+						controls = Math.max(controls, [...storage].reduce((sum, buffer) => sum + buffer.byteLength, 0));
+					}
+					if (n) samples.push({ sweep, revisit, layers, controls, bytes: size });
+				} finally { svg.remove(); scene.dispose(); model.dispose(); cache.dispose(); }
+			}
+			return {
+				phase: 'pan', ...Object.fromEntries(Object.keys(samples[0]).map(key =>
+					[key, +samples.map(sample => sample[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3)]))
+			};
+		},
 		async measureSave(rounds) {
 			const model = new CanvasModel();
 			model.replace(original);
@@ -447,7 +527,7 @@ async function packageFixture(withMedia) {
 				document, size, preview: new CanvasMediaPreview(version => map.get(version.sha256)),
 				async verify(model) {
 					let expected = content;
-					if (result.tiles) {
+					if (result.tiles && !result.tiles.complete) {
 						const ids = new Set(model.value.shapes[0].children.map(s => s.id));
 						const children = frame.children.filter(s => ids.has(s.id));
 						expected = serializeCanvasDocument({ ...original, shapes: [{ ...frame, children }] });
@@ -511,7 +591,11 @@ export async function comparePackages(rounds) {
 				rows.push({ media, fit, phase, ...Object.fromEntries(Object.keys(list[0]).map(key => [key, median(key)])) });
 			}
 		}
-		if (!media) rows.push(...await fixture.measureSave(rounds));
+		if (!media) {
+			if (codec.encodeNativePackage) rows.push(await fixture.projectionBytes());
+			rows.push(...await fixture.measureSave(rounds));
+		}
 	}
+	if (storage && codec.encodeNativePackage) rows.push(await (await packageFixture(false, 1536)).measurePan(rounds));
 	return rows;
 }

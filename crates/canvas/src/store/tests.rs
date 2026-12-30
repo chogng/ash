@@ -615,6 +615,16 @@ fn native_ranges_and_sparse_views_keep_the_original_file_intact() {
     assert!(super::Archive::read(&bytes, false).is_err());
     let view = super::Archive::read(&bytes, true).unwrap();
     assert_eq!(view.checkpoint.0.encode(None), FIXTURE);
+    let incoming = super::Archive::leaves(&b, &view.checkpoint).unwrap();
+    let joined = view
+        .checkpoint
+        .window(&incoming.checkpoint, &[0, 1, !1])
+        .unwrap();
+    assert!(store.matches(&joined));
+    let trimmed = joined.window(&joined, &[0, 1]).unwrap();
+    assert_eq!(trimmed.0.encode(None), FIXTURE);
+    assert!(joined.window(&joined, &[0, 2, 1]).is_err());
+    assert!(super::Archive::leaves(&bytes, &saved).is_err());
     bytes.extend(&b);
     let full = super::Archive::read(&bytes, false).unwrap();
     assert!(store.matches(&full.checkpoint));
@@ -627,6 +637,23 @@ fn native_ranges_and_sparse_views_keep_the_original_file_intact() {
     let next = store.checkpoint();
     assert!(!next.unchanged(&saved, 1, 2));
     assert!(next.unchanged(&saved, 2, 3));
+    // Neither a live edit nor one in redo can be evicted by a stale plan.
+    let other = saved.window(&saved, &[0, 2]).unwrap();
+    let plan = &[2, 0, 2, 2, 0, 2];
+    let version = store.version();
+    assert!(
+        store
+            .expand(&version, &other, &saved, plan, vec![(), ()])
+            .is_err()
+    );
+    assert_eq!(store.version(), version);
+    store.undo(&version).unwrap();
+    assert!(
+        store
+            .expand(&store.version(), &other, &saved, plan, vec![(), ()])
+            .is_err()
+    );
+    assert!(store.matches(&saved));
     for i in [0, 1, 4, 8, 12, 16, bytes.len() - 1] {
         assert!(super::Archive::read(&bytes[..i], false).is_err());
     }

@@ -393,17 +393,21 @@ export function readCanvasFile(content: string) {
 	return readCanvasHeader(JSON.parse(content));
 }
 
-export function readCanvasHeader(value: unknown, controls?: Float64Array) {
+export function readCanvasHeader(value: unknown, controls?: Float64Array | readonly Float64Array[], rows?: readonly unknown[]) {
 	const reader = new CanvasPathReader(controls);
-	const document = readDocument(value, true, reader);
+	const document = readDocument(value, true, reader, rows);
 	if (controls) {
-		if (reader.length !== controls.length) throw new Error('Invalid cached canvas size');
-		for (let i = 0; i < controls.length; i++) if (!Number.isFinite(controls[i])) throw new Error('Invalid cached canvas controls');
+		let length = 0;
+		for (const segment of controls instanceof Float64Array ? [controls] : controls) {
+			length += segment.length;
+			for (let i = 0; i < segment.length; i++) if (!Number.isFinite(segment[i])) throw new Error('Invalid cached canvas controls');
+		}
+		if (reader.length !== length) throw new Error('Invalid cached canvas size');
 	}
 	return { document, header: value, reader, cacheable: isRecord(value) && value.schemaVersion === 2 };
 }
 
-function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader): CanvasDocument {
+function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader, rows?: readonly unknown[]): CanvasDocument {
 	if (!isRecord(value)) { throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document')); }
 	const ids = new Set<string>();
 	if (value.version === 1) {
@@ -437,11 +441,14 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 	const mode = artifact.mode === undefined || artifact.mode === 'make' || artifact.mode === legacySitesResource ? CanvasWorkspaceId.Design : artifact.mode;
 	if (!Object.values(CanvasWorkspaceId).includes(mode as CanvasWorkspaceId)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
 	const objects = artifact.objects;
+	// Native records have already been checked for preorder by Rust. Keep
+	// checking each edge without rebuilding a second UUID lookup table.
+	let cursor = 0;
 	// Resolve each edge as it is parsed. Register the owner before descending so
 	// a back edge fails without first constructing a second, nested object tree.
 	function readObject(id: unknown): CanvasShape {
 		if (typeof id !== 'string' || !isUUID(id) || ids.has(id)) { throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership')); }
-		const object = objects[id];
+		const object = rows ? rows[cursor++] : objects[id];
 		if (!isRecord(object) || object.id !== id) { throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference')); }
 		if ((object.kind === 'group' || object.kind === 'frame') && !Array.isArray(object.children)) { throw new TypeError(localize('sessions.design.invalidContainer', 'Invalid design container')); }
 		return parseShape(object, ids, readObject, reader);
@@ -451,7 +458,7 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 	if (coverFrameId !== undefined && (mode !== CanvasWorkspaceId.Slides || typeof coverFrameId !== 'string' || !shapes.some(shape => shape.kind === 'frame' && shape.id === coverFrameId))) {
 		throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference'));
 	}
-	if (ids.size !== Object.keys(objects).length) { throw new TypeError(localize('sessions.design.invalidUnownedDesignObject', 'Unowned design object')); }
+	if (ids.size !== (rows?.length ?? Object.keys(objects).length)) { throw new TypeError(localize('sessions.design.invalidUnownedDesignObject', 'Unowned design object')); }
 	const versionIds = new Set<string>();
 	const assets = Object.entries(value.assets).map(([id, asset]): CanvasAsset => {
 		if (!isUUID(id) || !isRecord(asset) || asset.id !== id || typeof asset.name !== 'string' || !Array.isArray(asset.versions) || asset.versions.length === 0 || Object.keys(asset).some(key => !['id', 'name', 'versions'].includes(key))) { throw new TypeError(localize('sessions.design.invalidAsset', 'Invalid design asset')); }

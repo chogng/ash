@@ -17,9 +17,15 @@ with the magic, total length, control offset and row count (little-endian u32).
 It contains a document header or null, ordered typed rows with a local field
 dictionary, zero padding and aligned little-endian f64 path controls. The
 first group owns the ordered IDs. On read, Rust reconstructs the ownership
-index and immutable layers. The browser still validates a compact JSON
-projection and receives packed controls for rendering. It can reopen the
-already constructed checkpoint. The native save path does not serialize
+index and immutable layers. The reader emits 32-bit field descriptors and
+a UTF-8 string pool during validation. The high four bits identify the
+field type and the low 28 bits carry a small integer, length, string index
+or byte offset. Strings containing a NUL reference the original bytes.
+The browser consumes rows in preorder, validates the schema and takes
+packed controls from the verified input. Each group owns its control buffer
+so a retained path cannot pin every other group's coordinates. These field
+descriptors are private to the WASM boundary. The on-disk format is unchanged.
+The editor reopens the constructed checkpoint. The native save path does not serialize
 the object tree to JSON. Independent slide bodies and nonspatial documents
 use physical chunks up to 512 KiB.
 
@@ -35,11 +41,17 @@ use physical chunks up to 512 KiB.
 - [Viewport and point queries](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)
   fetch the header and intersecting ranges, verify lengths and digests, then
   use the existing Rust scene for exact picking. The renderer overscans by
-  48 CSS pixels. Additional ranges accumulate for this working copy. Expansion
-  can decode the union again but reuses resident block bytes. The model merges
-  newly visible leaves into the working tree and undo/redo roots. Recovery
-  uses the saved revision and original range selection even if the new camera
-  starts elsewhere.
+  48 CSS pixels. Panning decodes only missing groups against the pinned
+  header. The working copy merges them into the saved tree, current tree
+  and undo/redo roots in paint order. It releases the old cached projection.
+  Recovery uses the saved revision and original range selection even if
+  the new camera starts elsewhere.
+- The working copy evicts least recently viewed ranges until at most four
+  remain with at most 2 MiB of encoded geometry. Both are soft limits. Visible
+  and selected objects and leaves changed in any history state stay resident.
+  A topology mismatch conservatively keeps the resident set. Rust checks each
+  skipped leaf against the saved checkpoint before publishing any history
+  changes. Explicit whole-document operations may still read every range.
 - Stable leaf edits reuse untouched block references, even outside the loaded
   ranges. A save writes new immutable blocks before the conditional manifest
   commit. The directory retains hashes retired by that commit for one generation.
@@ -111,6 +123,65 @@ The block count excludes it.
 The initial v4 save trades more parallel writes for smaller independent
 ranges. A stable move writes one range without rereading unchanged controls.
 Collection adds a directory reread and removes the first superseded range.
+
+### Native projection and viewport residency
+
+The [package benchmark](../../test/benchmarks/canvas/board.mjs) ran in both
+the `a7dd67bf88` tree and the new tree with separate WASM builds. The machine, browser, cache states
+and measurement boundaries are described in the preceding benchmark. These
+are new measurements of both revisions. Each had a smoke run, then five
+alternating pairs. Each run discarded a warmup and measured nine iterations.
+The tables give medians of run medians, in milliseconds. Small differences
+around zero should be treated as noise.
+
+| Fixture | View   | Cache   | Read          | Ready         | Ready change |
+| ------- | ------ | ------- | ------------- | ------------- | ------------ |
+| paths   | center | first   | 1.340 → 1.330 | 1.960 → 1.965 | 0.3%         |
+| paths   | center | memory  | 0.330 → 0.325 | 0.980 → 0.935 | -4.6%        |
+| paths   | center | restart | 1.335 → 1.325 | 1.960 → 1.950 | -0.5%        |
+| paths   | fit    | first   | 3.120 → 2.980 | 4.520 → 4.380 | -3.1%        |
+| paths   | fit    | memory  | 0.310 → 0.315 | 1.690 → 1.690 | 0.0%         |
+| paths   | fit    | restart | 3.050 → 2.890 | 4.380 → 4.245 | -3.1%        |
+| media   | center | first   | 1.920 → 1.860 | 5.160 → 5.115 | -0.9%        |
+| media   | center | memory  | 0.650 → 0.650 | 3.900 → 3.970 | 1.8%         |
+| media   | center | restart | 1.930 → 1.875 | 5.165 → 5.105 | -1.2%        |
+| media   | fit    | first   | 3.430 → 3.210 | 8.710 → 8.600 | -1.3%        |
+| media   | fit    | memory  | 0.630 → 0.625 | 5.755 → 5.775 | 0.3%         |
+| media   | fit    | restart | 3.420 → 3.220 | 8.730 → 8.695 | -0.4%        |
+
+| Save        | Time          | Change |
+| ----------- | ------------- | ------ |
+| save        | 3.740 → 3.720 | -0.5%  |
+| incremental | 1.305 → 1.285 | -1.5%  |
+| collection  | 1.600 → 1.620 | 1.3%   |
+
+The additional pan workload uses 1,536 compound paths in a rotated frame.
+After the first view, 23 consecutive moves advance one paint range each.
+One last jump returns to the initial view. Each move includes missing OPFS
+reads, validation, projection, model replacement, scene update, drawing
+and forced layout. Checks outside the timer compare the ordered visible
+IDs against a full reference scene and verify that navigation creates no
+undo step.
+
+| Pan metric                    |  Before |   After |
+| ----------------------------- | ------: | ------: |
+| Sweep (ms)                    | 155.610 |  64.235 |
+| Return to start (ms)          |   0.060 |   2.985 |
+| Peak resident leaves          |    1536 |     256 |
+| Peak control bytes            | 1179648 |  196608 |
+| Bytes read after initial view | 1398496 | 1525632 |
+
+The sweep took 58.7% less time. The return jump now pays for reloading
+the two evicted ranges. Peak control bytes count distinct backing buffers
+reachable from the active path projection. The counts exclude process memory,
+allocator capacity, undo history and other JS heap allocations.
+
+For the full 500-path fixture, the original WASM result contained 136,622
+UTF-8 JSON bytes and 384,000 bytes of path controls. The new field words and
+string pool total 114,804 bytes (−77.9%). This counts the archive projection
+returned to JS, excluding the original file upload and runtime overhead.
+WASM grew from 635,141 to 639,083 bytes (+0.6%), or 246,598 to 247,753 bytes
+with gzip -9 (+0.5%).
 
 ## Earlier v3 package reads
 

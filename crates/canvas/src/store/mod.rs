@@ -297,6 +297,7 @@ impl<T> Store<T> {
         &mut self,
         base: &str,
         disk: &Checkpoint,
+        saved: &Checkpoint,
         mut order: &[u32],
         views: Vec<T>,
     ) -> Result<(), Error> {
@@ -305,7 +306,7 @@ impl<T> Store<T> {
         for state in self.states() {
             let count = *order.split_off_first().ok_or_else(invalid)? as usize;
             let plan = order.split_off(..count).ok_or_else(invalid)?;
-            roots.push(Arc::new(state.root.expand(&disk.0, plan)?));
+            roots.push(Arc::new(state.root.expand(&disk.0, plan, &saved.0)?));
         }
         if !order.is_empty() || roots.len() != views.len() {
             return Err(invalid());

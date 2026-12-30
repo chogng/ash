@@ -17,6 +17,7 @@ const format = 1;
 type Parsed = ReturnType<typeof readCanvasFile>;
 interface RecordData { readonly key: string; readonly revision: string; readonly bytes: Uint8Array; readonly digest: string; }
 interface Entry {
+	readonly selection?: string;
 	readonly revision: string;
 	readonly document: CanvasDocument;
 	readonly root: IDisposable;
@@ -96,10 +97,17 @@ export class CanvasDocumentCache extends Disposable {
 		super.dispose();
 	}
 
+	/** Retire the cached projection once its working copy starts streaming.
+	 * The working copy has its own checkpoint, independent of the cache. */
+	releaseView(file: IFileContent): void {
+		const key = file.resource.toString();
+		if (this.recent.peek(key)?.revision === file.revision) this.evict(key);
+	}
+
 	async read({ resource, content, revision }: IFileContent, native?: { index: CanvasDirectory; read: CanvasBlockReader; slots?: readonly number[]; }): Promise<CanvasDocument> {
-		const key = resource.toString() + (native?.slots ? '#tiles=' + native.slots.join(',') : '');
+		const key = resource.toString(), selection = native?.slots?.join(',');
 		const previous = this.recent.get(key);
-		if (revision && previous?.revision === revision) return previous.document;
+		if (revision && previous?.revision === revision && previous.selection === selection) return previous.document;
 		if (previous) this.evict(key);
 		const index = native?.index;
 		const cacheable = !!revision && (index ? index.blocks.reduce((size, block) => size + block[1], 0) : content.length) <= maxBytes;
@@ -119,10 +127,11 @@ export class CanvasDocumentCache extends Disposable {
 		const { document } = parsed;
 		if (!cacheable || !parsed.cacheable || this.isDisposed) return document;
 		// A concurrent catalog read can finish while the editor waits for storage.
-		if (this.recent.peek(key)?.revision === revision) return this.recent.get(key)!.document;
+		const concurrent = this.recent.peek(key);
+		if (concurrent?.revision === revision && concurrent.selection === selection) return this.recent.get(key)!.document;
 		this.evict(key);
 		if (this.recent.size >= maxEntries) this.evict(this.recent.keys().next().value!);
-		const entry: Entry = { revision, document, root: retainCanvasFile(document) };
+		const entry: Entry = { revision, selection, document, root: retainCanvasFile(document) };
 		this.recent.set(key, entry);
 		if (disk && !cached && parsed.reader.length) {
 			entry.write = () => {

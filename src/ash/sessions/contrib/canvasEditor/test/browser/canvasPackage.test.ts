@@ -63,6 +63,45 @@ test('Large native controls survive unaligned reads and reach the Rust writer wi
 	assert.deepEqual(document, parseCanvasDocument(source));
 });
 
+test('Rust field offsets preserve Unicode, a leading BOM, wide integers and nested styles', async () => {
+	const label = '\uFEFFnotes · 𝄞 🖌';
+	const shape = {
+		id: generateUuid(), kind: 'text' as const, text: label, fontSize: 16, x: -3000000000,
+		y: 4000000000, width: 230.5, height: 72, rotation: -14.5, fill: '#114422',
+		textRuns: [{ start: 0, end: 3, style: { fontWeight: 700, fontStyle: 'italic' as const } }]
+	};
+	const { index, blocks, source } = await fixture([shape, { ...shape, id: generateUuid(), text: 'head\0tail' }, path(5)]);
+	const { document } = await decodeCanvasPackage(index, async hash => blocks.get(hash)!);
+	assert.equal(serializeCanvasDocument(document), source);
+	using model = new CanvasModel();
+	model.replace(document);
+	assert.equal(model.serialized, source);
+});
+
+test('A full board shrinks to the viewport without retaining a full control buffer', async () => {
+	const shapes = Array.from({ length: 512 }, (_, i) => ({ ...path(5), x: i * 500 }));
+	const { file, files, calls } = await fixture(shapes);
+	using cache = new CanvasDocumentCache(false);
+	const { document, tiles } = await readCanvasPackage(files, cache, file, signal, { x: -100, y: -100, width: 300000, height: 500 });
+	assert.ok(tiles?.complete);
+	using model = new CanvasModel();
+	model.replace(document);
+	const saved = model.nativeSnapshot();
+	using pin = saved.root;
+	calls.length = 0;
+	const view = { x: 350, y: -50, width: 250, height: 300 };
+	const next = await tiles.expand(view, undefined, undefined, { saved, pins: () => new Set() });
+	assert.equal(calls.length, 0);
+	assert.equal(tiles.slots.length, 5);
+	assert.equal(next.shapes.length, 256);
+	assert.equal(next.shapes[0], document.shapes[0]);
+	const first = next.shapes[0];
+	assert.ok(first.kind === 'path');
+	assert.equal(bufferedPath(first)!.span(1).buffer.byteLength, 64 * 5 * 6 * 8);
+	model.replace(next);
+	assert.equal(model.serialized, serializeCanvasDocument(next));
+});
+
 test('An ASH3 object table with aligned frames opens and migrates to ASH4 on save', async () => {
 	const shape = { id: generateUuid(), kind: 'rectangle' as const, x: 7, y: 15, width: 60, height: 23, rotation: 42, fill: '#112233' };
 	const { source, index } = await fixture([shape]);

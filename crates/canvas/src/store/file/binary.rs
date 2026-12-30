@@ -89,12 +89,28 @@ impl Writer {
     }
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    keys: Vec<String>,
+// Emit field locations while validating. The browser already owns the
+// input. A word carries the type in the high four bits and either an
+// immediate value, collection length or byte offset in the low 28 bits.
+#[derive(Default)]
+struct Strings {
+    text: String,
+    count: u32,
 }
 
-impl Reader<'_> {
+struct Reader<'a, 'p> {
+    bytes: &'a [u8],
+    end: usize,
+    keys: Vec<(&'a str, u32)>,
+    fields: &'p mut Vec<u32>,
+    strings: &'p mut Strings,
+}
+
+impl<'a> Reader<'a, '_> {
+    fn offset(&self) -> u32 {
+        (self.end - self.bytes.len()) as u32
+    }
+
     fn take<const N: usize>(&mut self) -> Result<[u8; N], Error> {
         self.bytes
             .split_off(..N)
@@ -107,32 +123,63 @@ impl Reader<'_> {
         Ok(u32::from_le_bytes(self.take()?) as usize)
     }
 
-    fn text(&mut self) -> Result<String, Error> {
+    // Decode a single UTF-8 pool at the boundary. Text containing the
+    // delimiter keeps a direct reference to the original length prefix.
+    fn text(&mut self) -> Result<(&'a str, u32), Error> {
+        let offset = self.offset();
         let len = self.count()?;
-        let s = self.bytes.split_off(..len).ok_or_else(invalid)?;
-        Ok(std::str::from_utf8(s).map_err(|_| invalid())?.to_owned())
+        let bytes = self.bytes.split_off(..len).ok_or_else(invalid)?;
+        let s = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+        if bytes.contains(&0) {
+            return Ok((s, (10 << 28) | offset));
+        }
+        self.strings.text.push('\0');
+        self.strings.text.push_str(s);
+        self.strings.count += 1;
+        Ok((s, (6 << 28) | self.strings.count))
     }
 
     fn value(&mut self, depth: u8) -> Result<Value, Error> {
         if depth > 96 {
             return Err(invalid());
         }
-        Ok(match self.take::<1>()?[0] {
+        let tag = self.take::<1>()?[0];
+        let pos = self.fields.len();
+        self.fields.push(u32::from(tag) << 28);
+        Ok(match tag {
             0 => Value::Null,
             1 => Value::Bool(false),
             2 => Value::Bool(true),
-            3 => Value::from(u64::from_le_bytes(self.take()?)),
-            4 => Value::from(i64::from_le_bytes(self.take()?)),
+            3 => {
+                let offset = self.offset();
+                let n = u64::from_le_bytes(self.take()?);
+                if n < LIMIT as u64 {
+                    self.fields[pos] |= n as u32;
+                } else {
+                    self.fields[pos] = (9 << 28) | offset;
+                }
+                Value::from(n)
+            }
+            4 => {
+                self.fields[pos] |= self.offset();
+                Value::from(i64::from_le_bytes(self.take()?))
+            }
             5 => {
+                self.fields[pos] |= self.offset();
                 let v = f64::from_le_bytes(self.take()?);
                 if !v.is_finite() {
                     return Err(invalid());
                 }
                 Value::from(v)
             }
-            6 => Value::from(self.text()?),
+            6 => {
+                let (s, field) = self.text()?;
+                self.fields[pos] = field;
+                Value::from(s)
+            }
             7 => {
                 let len = self.count()?;
+                self.fields[pos] |= len as u32;
                 if len > self.bytes.len() {
                     return Err(invalid());
                 }
@@ -144,20 +191,22 @@ impl Reader<'_> {
             }
             8 => {
                 let count = self.count()?;
+                self.fields[pos] |= count as u32;
                 if count > self.bytes.len() / 5 {
                     return Err(invalid());
                 }
                 let mut o = Map::with_capacity(count.min(1024));
                 for _ in 0..count {
                     let i = self.count()?;
-                    let key = if i == 0 {
-                        let k = self.text()?;
-                        self.keys.push(k.clone());
-                        k
+                    let (key, field) = if i == 0 {
+                        let key = self.text()?;
+                        self.keys.push(key);
+                        key
                     } else {
-                        self.keys.get(i - 1).ok_or_else(invalid)?.clone()
+                        *self.keys.get(i - 1).ok_or_else(invalid)?
                     };
-                    if o.insert(key, self.value(depth + 1)?).is_some() {
+                    self.fields.push(field);
+                    if o.insert(key.to_owned(), self.value(depth + 1)?).is_some() {
                         return Err(invalid());
                     }
                 }
@@ -312,6 +361,16 @@ impl Checkpoint {
         Ok(writer.bytes)
     }
 
+    /// Reuse complete native layers when the viewport moves. Only new
+    /// ranges have gone through the ASH4 reader.
+    pub fn window(&self, incoming: &Self, order: &[u32]) -> Result<Self, Error> {
+        Ok(Self(Arc::new(self.0.expand(
+            &incoming.0,
+            order,
+            &self.0,
+        )?)))
+    }
+
     /// Sparse saves can retain the original header only when every loaded
     /// slot still belongs to the same ordered frame and all references agree.
     pub fn same_order(&self, previous: &Self) -> bool {
@@ -333,22 +392,45 @@ impl Checkpoint {
 /// A decoded root and its compact browser projection share one validation pass.
 pub struct Archive {
     pub checkpoint: Checkpoint,
-    pub projection: String,
-    pub controls: Vec<f64>,
+    pub projection: Vec<u32>,
+    pub strings: String,
 }
 
 impl Archive {
-    pub fn read(mut input: &[u8], partial: bool) -> Result<Self, Error> {
-        if input.len() > LIMIT {
+    pub fn read(input: &[u8], partial: bool) -> Result<Self, Error> {
+        Self::decode(input, partial, None)
+    }
+
+    /// Additional ranges share the validated header of the exact saved
+    /// revision. Never parse or transfer the full sibling ID array again.
+    pub fn leaves(input: &[u8], saved: &Checkpoint) -> Result<Self, Error> {
+        Self::decode(input, true, Some(&saved.0))
+    }
+
+    fn decode(mut input: &[u8], partial: bool, saved: Option<&Root>) -> Result<Self, Error> {
+        if input.is_empty() || input.len() > LIMIT {
             return Err(invalid());
         }
-        let mut header = Value::Null;
+        let mut header = saved.map_or(Value::Null, |root| root.header.as_ref().clone());
         let mut rows = Vec::new();
+        if let Some(frame) = saved
+            .and_then(|root| root.layers.first())
+            .filter(|layer| layer.kind() == "frame")
+        {
+            rows.push(frame.materialize());
+        }
+        let mut strings = Strings::default();
         let mut controls = Vec::new();
+        let mut projection = vec![0];
+        let length = input.len();
         while !input.is_empty() {
+            let start = length - input.len();
             let mut prefix = Reader {
                 bytes: input,
+                end: length,
                 keys: Vec::new(),
+                fields: &mut projection,
+                strings: &mut strings,
             };
             if prefix.take::<4>()? != MAGIC {
                 return Err(invalid());
@@ -357,9 +439,18 @@ impl Archive {
             let offset = prefix.count()?;
             let count = prefix.count()?;
             let chunk = input.split_off(..size).ok_or_else(invalid)?;
+            let metadata = chunk.get(16..offset).ok_or_else(invalid)?;
+            projection.extend([
+                count as u32,
+                (start + offset) as u32,
+                (size - offset) as u32,
+            ]);
             let mut r = Reader {
-                bytes: chunk.get(16..offset).ok_or_else(invalid)?,
+                bytes: metadata,
+                end: start + offset,
                 keys: Vec::new(),
+                fields: &mut projection,
+                strings: &mut strings,
             };
             let value = r.value(0)?;
             if header.is_null() {
@@ -371,7 +462,16 @@ impl Archive {
                 return Err(invalid());
             }
             for _ in 0..count {
-                rows.push(r.value(0)?);
+                let row = r.value(0)?;
+                if saved.is_some()
+                    && !matches!(
+                        row["kind"].as_str(),
+                        Some("rectangle" | "ellipse" | "image" | "path")
+                    )
+                {
+                    return Err(invalid());
+                }
+                rows.push(row);
             }
             if r.bytes.len() >= 8
                 || r.bytes.iter().any(|b| *b != 0)
@@ -412,9 +512,7 @@ impl Archive {
                 composition["roots"] = Value::Array(ids);
             }
         }
-        // Transfer compact fields to the browser schema validator before
-        // moving the same ordered records into the immutable native layers.
-        let projection = serde_json::to_string(&(&header, &rows)).map_err(|_| invalid())?;
+        projection[0] = controls.len() as u32;
         let assets = header["assets"].as_object().ok_or_else(invalid)?;
         let mut index = Index {
             slots: HashMap::with_capacity(rows.len()),
@@ -473,7 +571,7 @@ impl Archive {
                 index: Arc::new(index),
             })),
             projection,
-            controls,
+            strings: strings.text,
         })
     }
 }
@@ -481,7 +579,12 @@ impl Archive {
 impl Root {
     /// Original slots arrive in order. A high bit borrows a newly visible
     /// leaf from the validated disk table. No path or metadata is re-encoded.
-    pub(in crate::store) fn expand(&self, disk: &Self, order: &[u32]) -> Result<Self, Error> {
+    pub(in crate::store) fn expand(
+        &self,
+        disk: &Self,
+        order: &[u32],
+        saved: &Self,
+    ) -> Result<Self, Error> {
         if self.id() != disk.id() || self.artifact() != disk.artifact() {
             return Err(invalid());
         }
@@ -490,7 +593,24 @@ impl Root {
             parents: Vec::with_capacity(order.len()),
         };
         let mut layers = Vec::with_capacity(order.len());
+        // A skipped slot is an eviction. Every history root must still
+        // match its saved leaf. Reject any plan that would lose an edit.
+        let can_skip = |start: usize, end: usize| -> Result<(), Error> {
+            if start == end {
+                return Ok(());
+            }
+            let skipped = self.layers.get(start..end).ok_or_else(invalid)?;
+            let baseline = saved.layers.get(start..end).ok_or_else(invalid)?;
+            if !skipped.iter().zip(baseline).all(|(a, b)| {
+                !matches!(a.kind(), "group" | "frame")
+                    && (Arc::ptr_eq(a, b) || super::same_layer_bytes(a, b))
+            }) {
+                return Err(invalid());
+            }
+            Ok(())
+        };
         let mut original = 0;
+        let mut kept = 0;
         let mut siblings = Vec::new();
         let owner = disk
             .layers
@@ -500,10 +620,9 @@ impl Root {
         let mut branch = Vec::new();
         for &key in order {
             let (source, slot) = if key & (1 << 31) == 0 {
-                if key as usize != original {
-                    return Err(invalid());
-                }
-                original += 1;
+                can_skip(original, key as usize)?;
+                original = key as usize + 1;
+                kept += 1;
                 (self, key as usize)
             } else {
                 (disk, (!key) as usize)
@@ -529,10 +648,8 @@ impl Root {
             index.register(item.id(), parent_slot)?;
             layers.push(Arc::clone(item));
         }
-        if original != self.layers.len() {
-            return Err(invalid());
-        }
-        if layers.len() == original {
+        can_skip(original, self.layers.len())?;
+        if layers.len() == kept && kept == self.layers.len() {
             return Ok(self.clone());
         }
         let mut header = Arc::clone(&self.header);

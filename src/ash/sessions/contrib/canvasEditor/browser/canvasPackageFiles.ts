@@ -6,19 +6,39 @@ import { FileNotFoundError, type IFileContent, type IFileService } from '../../.
 import { localize } from '../../../../nls.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import type { CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
-import { canvasDirectory, canvasBlockHashes, canvasTileIndices, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
+import { canvasDirectory, canvasBlockHashes, canvasTileIndices, readCanvasLeaves, takeNativeRoot, windowCanvasTiles, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
 import type { CanvasDocumentCache } from './canvasDocumentCache.js';
 
 type Reader = Pick<IFileService, 'readFileBytes'>;
 
+// Count the encoded payload as a stable proxy for geometry cost. Visible,
+// selected and modified ranges can exceed both limits.
+const maxRanges = 4;
+const maxRangeBytes = 2 * 1024 * 1024;
+
+interface ResidentBoard {
+	readonly saved: NativeSnapshot;
+	readonly camera?: CanvasBounds;
+	/** Recheck edits and selections after I/O. Undefined pins the whole graph. */
+	readonly pins: () => ReadonlySet<string> | undefined;
+}
+
 export class CanvasTiles {
-	private readonly loaded = new Set<number>();
+	// Iteration order is least to most recently visible. Always publish and
+	// encode in sorted paint order, even after a backwards pan.
+	private loaded = new Set<number>();
 	private readonly bytes = new Map<string, Uint8Array>();
 
 	constructor(readonly index: CanvasDirectory, private readonly cache: CanvasDocumentCache, private readonly file: IFileContent, private readonly read: CanvasBlockReader) { }
 
 	get complete(): boolean { return this.loaded.size === this.index.blocks.length; }
 	get slots(): number[] { return [...this.loaded].sort((a, b) => a - b); }
+	get overBudget(): boolean {
+		if (this.loaded.size > maxRanges + 1) return true;
+		let size = 0;
+		for (const slot of this.loaded) if (slot && (size += this.index.blocks[slot][1]) > maxRangeBytes) return true;
+		return false;
+	}
 
 	committed(index: CanvasDirectory, revision: string): CanvasTiles {
 		const next = new CanvasTiles(index, this.cache, { ...this.file, revision }, this.read);
@@ -35,27 +55,87 @@ export class CanvasTiles {
 		return !this.complete && canvasTileIndices(this.index, view).some(i => !this.loaded.has(i));
 	}
 
-	async expand(view?: CanvasBounds, publish?: (document: CanvasDocument, complete: boolean) => void, restore?: readonly number[]) {
-		const slots = restore ?? [...new Set([...this.loaded, ...canvasTileIndices(this.index, view)])].sort((a, b) => a - b);
-		if (slots[0] !== 0 || slots.some((slot, i) => !Number.isInteger(slot) || slot >= this.index.blocks.length || i > 0 && slot <= slots[i - 1])) {
+	touch(view: CanvasBounds): void {
+		for (const i of canvasTileIndices(this.index, view)) {
+			if (i && this.loaded.delete(i)) this.loaded.add(i);
+		}
+	}
+
+	private retain(wanted: readonly number[], board?: ResidentBoard): Set<number> {
+		const next = new Set(this.loaded);
+		for (const i of wanted) { next.delete(i); next.add(i); }
+		let total = 0;
+		for (const i of next) if (i) total += this.index.blocks[i][1];
+		if (next.size <= maxRanges + 1 && total <= maxRangeBytes) return next;
+		const pins = board?.pins();
+		if (board && !pins) return next;
+		const required = new Set(wanted);
+		if (board?.camera) for (const i of canvasTileIndices(this.index, board.camera)) required.add(i);
+		if (pins?.size && board) {
+			const shapes = board.saved.document.shapes;
+			const leaves = shapes[0]?.kind === 'frame' ? shapes[0].children : shapes;
+			let cursor = 0;
+			for (const i of this.slots) {
+				if (!i) continue;
+				const [start, end] = this.index.tiles![i - 1];
+				for (let j = start; j < end; j++) if (pins.has(leaves[cursor++].id)) required.add(i);
+			}
+		}
+		for (const i of next) {
+			if (next.size <= maxRanges + 1 && total <= maxRangeBytes) break;
+			if (required.has(i)) continue;
+			next.delete(i);
+			total -= this.index.blocks[i][1];
+		}
+		return next;
+	}
+
+	async expand(view?: CanvasBounds, publish?: (document: CanvasDocument, complete: boolean) => void, restore?: readonly number[], board?: ResidentBoard) {
+		const wanted = restore ?? canvasTileIndices(this.index, view);
+		if (wanted[0] !== 0 || wanted.some((slot, i) => !Number.isInteger(slot) || slot >= this.index.blocks.length || i > 0 && slot <= wanted[i - 1])) {
 			throw new TypeError('Invalid canvas block selection');
 		}
-		const document = await this.cache.read(this.file, {
-			index: this.index, slots: slots.length === this.index.blocks.length ? undefined : slots,
-			read: async (hash, size) => {
-				const cached = this.bytes.get(hash);
-				if (cached) return cached;
-				const bytes = await this.read(hash, size);
-				this.bytes.set(hash, bytes);
-				return bytes;
-			},
-		}).catch(error => { this.bytes.clear(); throw error; });
-		// Publish only after validation. A failed history merge must leave
-		// these ranges eligible for retry and block a partial full save.
-		publish?.(document, slots.length === this.index.blocks.length);
-		for (const slot of slots) this.loaded.add(slot);
-		if (this.complete) this.bytes.clear();
-		return document;
+		const read: CanvasBlockReader = async (hash, size) => {
+			const cached = this.bytes.get(hash);
+			if (cached) return cached;
+			const bytes = await this.read(hash, size);
+			this.bytes.set(hash, bytes);
+			return bytes;
+		};
+		const previous = this.loaded;
+		let incoming: CanvasDocument | undefined;
+		try {
+			const stream = view && board && wanted.length < this.index.blocks.length;
+			const added = wanted.filter(i => !previous.has(i));
+			if (stream && added.length) {
+				incoming = await readCanvasLeaves(this.index, read, added, board.saved);
+			}
+			const next = restore ? new Set(restore) : this.retain(wanted, board);
+			if (stream && !added.length && previous.size === next.size) {
+				this.loaded = next;
+				return board.saved.document;
+			}
+			const complete = next.size === this.index.blocks.length;
+			const slots = [...next].sort((a, b) => a - b);
+			const document = stream
+				? windowCanvasTiles(this.index, slots, board.saved, this.slots, added, incoming)
+				: await this.cache.read(this.file, { index: this.index, slots: complete ? undefined : slots, read });
+			if (stream) this.cache.releaseView(this.file);
+			this.loaded = next;
+			try { publish?.(document, complete); }
+			catch (error) { takeNativeRoot(document)?.free(); throw error; }
+			// A streaming checkpoint now owns the geometry and header.
+			if (stream || complete || this.overBudget) this.bytes.clear();
+			else {
+				const live = new Set(slots.map(i => this.index.blocks[i][0]));
+				for (const hash of this.bytes.keys()) if (!live.has(hash)) this.bytes.delete(hash);
+			}
+			return document;
+		} catch (error) {
+			this.loaded = previous;
+			this.bytes.clear();
+			throw error;
+		} finally { if (incoming) takeNativeRoot(incoming)?.free(); }
 	}
 }
 
@@ -68,9 +148,9 @@ export async function readCanvasPackage(files: Reader, cache: CanvasDocumentCach
 	};
 	const directory = canvasDirectory(read.content);
 	const page = directory?.pages ? (index: number) => readCanvasPage(directory, readBlock, index) : undefined;
-	const tiles = directory?.tiles && (view || restore) ? new CanvasTiles(directory, cache, read, readBlock) : undefined;
+	const tiles = directory?.tiles ? new CanvasTiles(directory, cache, read, readBlock) : undefined;
 	const document = tiles ? await tiles.expand(view, undefined, restore) : await cache.read(read, directory && { index: directory, read: readBlock });
-	return { document, page, directory, tiles: tiles?.complete ? undefined : tiles };
+	return { document, page, directory, tiles: tiles?.complete && !tiles.overBudget ? undefined : tiles };
 }
 
 /** A checkpoint owns its layer identities until the conditional commit. */

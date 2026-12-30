@@ -265,10 +265,32 @@ export class CanvasModel extends Disposable {
 		this.publish(kind, beforeNotify);
 	}
 
+	/** Only unchanged leaves can leave the resident window. A structural
+	 * change keeps all resident ranges until the ownership graph is saved. */
+	public boardPins(before: CanvasDocument, selection?: ReadonlySet<string>): ReadonlySet<string> | undefined {
+		const pins = new Set(selection);
+		const frame = before.shapes[0]?.kind === 'frame' ? before.shapes[0] : undefined;
+		const saved = frame?.children ?? before.shapes;
+		for (let i = 0; ; i++) {
+			const doc: CanvasDocument | undefined = this.store.projection(i);
+			if (!doc) return pins;
+			if (doc.shapes === before.shapes) continue;
+			const first = doc.shapes[0];
+			if (frame && (doc.shapes.length !== 1 || first.kind !== 'frame' || first.id !== frame.id)) return;
+			const leaves = frame && first.kind === 'frame' ? first.children : doc.shapes;
+			if (leaves.length !== saved.length) return;
+			for (let j = 0; j < leaves.length; j++) {
+				if (leaves[j].id !== saved[j].id) return;
+				if (leaves[j] !== saved[j]) pins.add(leaves[j].id);
+			}
+		}
+	}
+
 	/** Newly visible leaves are inserted before their next loaded sibling in
 	 * each history root. Keep moves, deletions and user-created layers intact. */
-	public expandBoard(before: CanvasDocument, after: CanvasDocument, ready: (root: NativeSnapshot['root']) => void): void {
+	public expandBoard(saved: NativeSnapshot, after: CanvasDocument, ready: (root: NativeSnapshot['root']) => void): void {
 		const base = this.version;
+		const before = saved.document;
 		const frame = before.shapes.length === 1 && before.shapes[0].kind === 'frame' ? before.shapes[0] : undefined;
 		const previous = new Set((frame?.children ?? before.shapes).map(shape => shape.id));
 		const all = frame && after.shapes[0].kind === 'frame' ? after.shapes[0].children : after.shapes;
@@ -280,7 +302,8 @@ export class CanvasModel extends Disposable {
 				if (!previous.has(shape.id)) pending.push(shape);
 				else if (pending.length && present.has(shape.id)) { additions.set(shape.id, pending); pending = []; }
 			}
-			return [...current.flatMap(shape => [...additions.get(shape.id) ?? [], shape]), ...pending];
+			const kept = current.filter(shape => !previous.has(shape.id) || disk.has(shape.id));
+			return [...kept.flatMap(shape => [...additions.get(shape.id) ?? [], shape]), ...pending];
 		};
 		const disk = canvasSlotIndex(flattenCanvasShapes(after.shapes));
 		const plan: number[] = [], views: CanvasDocument[] = [];
@@ -298,7 +321,7 @@ export class CanvasModel extends Disposable {
 		}
 		const root = takeNativeRoot(after) ?? openRoots.get(after)?.checkpoint?.duplicate();
 		if (!root) throw new Error('Missing native canvas root');
-		try { this.store.expand(base, root, Uint32Array.from(plan), views); }
+		try { this.store.expand(base, root, saved.root, Uint32Array.from(plan), views); }
 		catch (error) { root.free(); throw error; }
 		this.publish('hydrate', () => ready(root));
 	}

@@ -6,7 +6,7 @@ import { canvasRuntime } from '../engine/canvasRuntime.js';
 import type { CanvasBounds } from '../canvasGeometry.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import { flattenCanvasShapes, getCanvasShapeEntries, type ShapeEntry } from './canvasShapes.js';
-import { readCanvasFile, readCanvasHeader, serializeCanvasDocument, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
+import { documentFromShapes, readCanvasFile, readCanvasHeader, serializeCanvasDocument, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 
 // The small commit record is also the catalog projection. Object geometry
 // and path controls are binary, never duplicated in the commit record.
@@ -93,6 +93,89 @@ function swap(bytes: Uint8Array): void {
 	for (let i = 0; i < bytes.length; i += 8) bytes.subarray(i, i + 8).reverse();
 }
 
+// Rust validates ASH4 and resolves dictionary references once. Each field
+// word describes a value in the original verified buffer. Nothing here
+// points into growable WASM memory or needs a JSON round trip.
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument) {
+	const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const controls: Float64Array[] = [];
+	let next = 1, cursor = 0;
+	const text = (offset: number) => utf8.decode(bytes.subarray(offset + 4, offset + 4 + data.getUint32(offset, true)));
+	function value(): unknown {
+		const field = fields[next++], n = field & 0x0fffffff;
+		switch (field >>> 28) {
+			case 0: return null;
+			case 1: return false;
+			case 2: return true;
+			case 3: return n;
+			case 4: return Number(data.getBigInt64(n, true));
+			case 5: return data.getFloat64(n, true);
+			case 6: return strings[n];
+			case 10: return text(n);
+			case 7: {
+				const items = new Array<unknown>(n);
+				for (let i = 0; i < n; i++) items[i] = value();
+				return items;
+			}
+			case 8: {
+				const record: Record<string, unknown> = {};
+				for (let i = 0; i < n; i++) {
+					const field = fields[next++];
+					const key = (field >>> 28) === 6 ? strings[field & 0x0fffffff] : text(field & 0x0fffffff);
+					const item = value();
+					if (key === '__proto__') Object.defineProperty(record, key, { value: item, enumerable: true, writable: true, configurable: true });
+					else record[key] = item;
+				}
+				return record;
+			}
+			case 9: return Number(data.getBigUint64(n, true));
+			default: throw new TypeError('Invalid canvas field');
+		}
+	}
+	let header: unknown, first: Record<string, unknown> | undefined;
+	const rows: Record<string, unknown>[] = [];
+	const ids: string[] = [];
+	while (next < fields.length) {
+		const count = fields[next++], start = fields[next++], size = fields[next++];
+		const group = value();
+		if (group !== null) header = group;
+		for (let i = 0; i < count; i++) {
+			const row = value();
+			check(isRecord(row) && typeof row.id === 'string');
+			rows.push(row);
+			first ??= row;
+			if (partial && (row !== first || row.kind !== 'frame')) ids.push(row.id);
+		}
+		// A single retained leaf must not pin the entire file or an IPC slab.
+		if (size) {
+			const segment = new Uint8Array(bytes.subarray(start, start + size));
+			if (!littleEndian) swap(segment);
+			controls.push(new Float64Array(segment.buffer));
+			cursor += size;
+		}
+	}
+	check(cursor === fields[0] * 8);
+	if (saved) {
+		// Validate the new leaves in isolation against the same media set.
+		const { documentId, artifactId, mode, createdAt, assets } = saved;
+		return readCanvasHeader({
+			schemaVersion: 2, documentId, createdAt, artifactOrder: [artifactId],
+			artifacts: { [artifactId]: { kind: 'composition', mode, roots: ids, objects: {} } },
+			assets: Object.fromEntries(assets.map(a => [a.id, a])),
+		}, controls, rows);
+	}
+	check(isRecord(header) && isRecord(header.artifacts) && Array.isArray(header.artifactOrder));
+	const artifact = header.artifacts[header.artifactOrder[0]];
+	check(isRecord(artifact));
+	artifact.objects = {};
+	if (partial) {
+		if (first?.kind === 'frame') first.children = ids;
+		else artifact.roots = ids;
+	}
+	return readCanvasHeader(header, controls, rows);
+}
+
 function independentPages(document: CanvasDocument): boolean {
 	if (document.mode !== CanvasWorkspaceId.Slides || document.resources || document.assets.length || document.shapes.length < 2
 		|| document.shapes.length > 129 || document.shapes.some(frame => frame.kind !== 'frame' || frame.sourcePage !== undefined || frame.autoLayout)) return false;
@@ -104,7 +187,7 @@ export type CanvasBlockReader = (digest: string, size: number) => Promise<Uint8A
 
 /** Decode verified ranges in paint order. A sparse projection needs only
  * the header and candidate blocks. Catalog reads stop at the directory. */
-async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, blocks: readonly Chunk[], partial = false) {
+async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, blocks: readonly Chunk[], partial = false, saved?: NativeSnapshot) {
 	const fetch = async ([hash, size]: Chunk) => {
 		const bytes = await read(hash, size);
 		check(bytes.length === size && await artifactDigest(bytes) === hash);
@@ -117,12 +200,10 @@ async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, block
 			const parts = await Promise.all(blocks.slice(i, i + 16).map(fetch));
 			for (const part of parts) { bytes.set(part, offset); offset += part.length; }
 		}
-		const archive = new (canvasRuntime().CanvasArchive)(bytes, partial);
+		const { CanvasArchive } = canvasRuntime();
+		const archive = saved ? CanvasArchive.leaves(bytes, saved.root) : new CanvasArchive(bytes, partial);
 		try {
-			const [header, records] = JSON.parse(archive.projection());
-			const table = header.artifacts[header.artifactOrder[0]].objects = Object.create(null);
-			for (const record of records) table[record.id] = record;
-			const parsed = readCanvasHeader(header, archive.controls());
+			const parsed = readProjection(bytes, archive.projection(), archive.strings().split('\0'), partial, saved?.document);
 			const doc = parsed.document;
 			check(parsed.cacheable && doc.documentId === index.documentId && doc.mode === index.mode && doc.createdAt === index.createdAt
 				&& (partial || !!doc.shapes.length === index.hasContent));
@@ -179,6 +260,11 @@ export async function readCanvasPage(index: CanvasDirectory, read: CanvasBlockRe
 	return frame;
 }
 
+export async function readCanvasLeaves(index: CanvasDirectory, read: CanvasBlockReader, added: readonly number[], saved: NativeSnapshot) {
+	check(index.tiles && index.schemaVersion === 4 && added.length);
+	return (await decodeBody(index, read, added.map(i => index.blocks[i]), true, saved)).document;
+}
+
 export async function decodeCanvasPackage(index: CanvasDirectory, read: CanvasBlockReader, deferPages = false, blocks = index.blocks) {
 	const main = await decodeBody(index, read, blocks, blocks.length !== index.blocks.length);
 	if (!index.pages) return main;
@@ -202,6 +288,40 @@ export function takeNativeRoot(document: CanvasDocument): NativeRoot | undefined
 	const root = nativeRoots.get(document);
 	nativeRoots.delete(document);
 	return root;
+}
+
+/** Compose validated leaf runs in original paint order. The native root
+ * and the immutable projection borrow exactly the same retained slots. */
+export function windowCanvasTiles(index: CanvasDirectory, slots: readonly number[], saved: NativeSnapshot,
+	oldSlots: readonly number[], added: readonly number[], incoming?: CanvasDocument): CanvasDocument {
+	using source = incoming && takeNativeRoot(incoming);
+	check(index.tiles && (!incoming || source));
+	const start = index.tiles[0][0];
+	const frame = start ? saved.document.shapes[0] : undefined;
+	check(!start || frame?.kind === 'frame');
+	const kept = frame?.kind === 'frame' ? frame.children : saved.document.shapes;
+	const first = incoming?.shapes[0];
+	const fresh = start && first?.kind === 'frame' ? first.children : incoming?.shapes ?? [];
+	const selected = new Set(slots), old = new Set(oldSlots), extra = new Set(added);
+	const leaves: CanvasShape[] = [], order: number[] = start ? [0] : [];
+	let a = 0, b = 0;
+	for (const [i, [begin, end]] of index.tiles.entries()) {
+		const slot = i + 1, size = end - begin;
+		if (selected.has(slot)) {
+			check(old.has(slot) !== extra.has(slot));
+			for (let j = 0; j < size; j++) {
+				if (old.has(slot)) { leaves.push(kept[a + j]); order.push(start + a + j); }
+				else { leaves.push(fresh[b + j]); order.push(~(start + b + j)); }
+			}
+		}
+		if (old.has(slot)) a += size;
+		if (extra.has(slot)) b += size;
+	}
+	check(a === kept.length && b === fresh.length);
+	const shapes = frame?.kind === 'frame' ? [{ ...frame, children: leaves }] : leaves;
+	const doc = documentFromShapes(shapes, saved.document, saved.document.assets);
+	nativeRoots.set(doc, saved.root.window(source ?? saved.root, Uint32Array.from(order)));
+	return doc;
 }
 
 /** A block covers a contiguous paint range. Include the hull of all control
