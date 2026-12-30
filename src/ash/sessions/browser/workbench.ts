@@ -298,6 +298,7 @@ import type { BrowserStorageServiceOptions } from '../../workbench/services/stor
 import { IHostService } from '../../workbench/services/host/browser/host.js';
 import { IWorkbenchHostService } from '../../workbench/services/host/common/workbenchHostService.js';
 import { WorkbenchThemeService } from '../../workbench/services/themes/browser/workbenchThemeService.js';
+import { getCustomizedColorIds } from '../../workbench/services/themes/common/themeConfiguration.js';
 import { IHostColorSchemeService } from '../../workbench/services/themes/common/hostColorSchemeService.js';
 import type { SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../common/windowNavigation.js';
@@ -648,7 +649,10 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IThemeService, themeService);
 		themeService.initialize({
 			settings: [SessionsConfiguration.backgroundColor],
-			resolve: theme => getSessionsWindowColorOverrides(theme, configurationService.getValue<SessionsBackgroundColor>(SessionsConfiguration.backgroundColor)),
+			resolve: theme => getSessionsWindowColorOverrides(
+				theme, configurationService.getValue<SessionsBackgroundColor>(SessionsConfiguration.backgroundColor),
+				getCustomizedColorIds(theme, configurationService),
+			),
 		});
 		services.registerInstance(IAuxiliaryWindowService, this._register(options.createAuxiliaryWindowService ? options.createAuxiliaryWindowService(ownerWindow, options.container, services) : services.createInstance(BrowserAuxiliaryWindowService, ownerWindow, options.container)));
 		const workbenchWindow = this._register(services.createInstance(WorkbenchWindow, {

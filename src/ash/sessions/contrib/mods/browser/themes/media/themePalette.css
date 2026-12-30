@@ -1,82 +1,30 @@
-/* Menus and dialogs are siblings of the layout. Keep these colors inside the selected surface. */
+/* Scene tokens live on the layout or the covered chat pane. Only flat themes paint a solid backing. */
 .ash-sessions-window.ash-has-palette > .ash-sessions-workbench-layout,
 .ash-sessions-chat-slot.ash-has-palette {
-	--ash-sessions-surface-background: var(--ash-palette-sidebar);
-	--ash-sessions-divider: color-mix(
-		in srgb,
-		var(--ash-palette-text) 14%,
-		transparent
-	);
-	--ash-sessions-raisedBorder: color-mix(
-		in srgb,
-		var(--ash-palette-text) 20%,
-		transparent
-	);
-	--ash-sessions-conversation-background: var(--ash-palette-surface);
-	--ash-editor-background: var(--ash-palette-surface);
-	--ash-editor-foreground: var(--ash-palette-text);
-	--ash-editorCursor-foreground: var(--ash-palette-text);
-	--ash-workbench-background: var(--ash-palette-surface);
-	--ash-auxiliaryBar-background: var(--ash-palette-surface);
-	--ash-titleBar-background: var(--ash-palette-surface);
-	--ash-titleBar-foreground: var(--ash-palette-text);
-	--ash-titleBar-actionForeground: var(--ash-palette-text);
-	--ash-sideBar-background: var(--ash-palette-sidebar);
-	--ash-activityBar-background: var(--ash-palette-sidebar);
-	--ash-panel-background: var(--ash-palette-sidebar);
-	--ash-foreground: var(--ash-palette-text);
-	--ash-button-foreground: var(--ash-palette-text);
-	--ash-toolbar-iconForeground: var(--ash-palette-text);
-	--ash-button-primaryForeground: var(--ash-palette-surface);
-	--ash-button-primaryBackground: var(--ash-palette-text);
-	--ash-button-primaryHoverBackground: var(--ash-palette-text);
-	--ash-sessions-page-foreground: var(--ash-palette-text);
-	--ash-description-foreground: color-mix(
-		in srgb,
-		var(--ash-palette-text) 78%,
-		var(--ash-palette-surface)
-	);
-	--ash-muted-foreground: var(--ash-description-foreground);
-	--ash-sessions-page-descriptionForeground: var(
-		--ash-description-foreground
-	);
-	--ash-accent-foreground: var(--ash-palette-accent);
-	--ash-focusBorder: var(--ash-palette-accent);
-	--ash-textLink-foreground: var(--ash-palette-accent);
-	--ash-sessions-raisedBackground: color-mix(
-		in srgb,
-		var(--ash-palette-text) 8%,
-		var(--ash-palette-surface)
-	);
-	--ash-input-background: var(--ash-sessions-raisedBackground);
-	--ash-input-foreground: var(--ash-palette-text);
-	--ash-input-placeholderForeground: var(--ash-description-foreground);
-	--ash-sessions-selectionBackground: color-mix(
-		in srgb,
-		var(--ash-palette-accent) 18%,
-		var(--ash-palette-surface)
-	);
-	--ash-list-activeSelectionBackground: var(
-		--ash-sessions-selectionBackground
-	);
-	--ash-list-inactiveSelectionBackground: var(
-		--ash-sessions-selectionBackground
-	);
-	--ash-list-activeSelectionForeground: var(--ash-palette-text);
-	--ash-list-hoverBackground: color-mix(
-		in srgb,
-		var(--ash-palette-text) 10%,
-		transparent
-	);
-	--ash-toolbar-hoverBackground: var(--ash-list-hoverBackground);
-	--ash-border: var(--ash-sessions-divider);
-	--ash-editorGroup-border: var(--ash-border);
+	--ash-sessions-description-on-gray: var(--ash-description-foreground);
 	color: var(--ash-foreground);
-	background-color: var(--ash-palette-surface);
+	color-scheme: light;
 }
 
-/* The native material otherwise supplies a light or dark backing independently of the palette. */
-.ash-sessions-window.ash-has-palette
+.ash-sessions-window.ash-scene-dark > .ash-sessions-workbench-layout,
+.ash-sessions-chat-slot.ash-scene-dark {
+	color-scheme: dark;
+}
+
+/* Select menus inside the gallery keep the base window's menu surface. */
+.ash-has-palette .ash-select-box-list {
+	--ash-description-foreground: var(
+		--ash-sessions-page-highlight-description
+	);
+}
+
+.ash-sessions-window.ash-has-palette:not(.ash-has-scene)
+	> .ash-sessions-workbench-layout,
+.ash-sessions-chat-slot.ash-has-palette:not(.ash-has-scene) {
+	background-color: var(--ash-sessions-conversation-background);
+}
+
+.ash-sessions-window.ash-has-palette:not(.ash-has-scene)
 	.ash-sessions-workbench-layout
 	> .ash-grid
 	[data-window-material-sidebar] {
@@ -92,13 +40,11 @@
 	--ash-toolbar-iconForeground: var(--ash-foreground);
 	--ash-sidebar-selection-background: color-mix(
 		in srgb,
-		var(--ash-foreground) 12%,
+		var(--ash-foreground) 10%,
 		transparent
 	);
-	--ash-description-foreground: color-mix(
-		in srgb,
-		var(--ash-foreground) 78%,
-		var(--ash-palette-sidebar)
+	--ash-description-foreground: var(
+		--ash-sessions-page-descriptionForeground
 	);
 	color: var(--ash-foreground);
 }

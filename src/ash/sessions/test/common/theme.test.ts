@@ -3,6 +3,7 @@ import '../../../workbench/contrib/preferences/common/settingsEditorColorRegistr
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Color } from '../../../base/common/color.js';
+import { mixColor } from '../../../platform/theme/common/colorRegistry.js';
 import { createColorTheme, darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme, lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { border, contrastBorder, descriptionForeground, foreground, mutedForeground, widgetBorder, widgetShadow } from '../../../platform/theme/common/colors/baseColors.js';
 import { dialogBackground, dialogShadow, hoverBackground, hoverShadow, textCodeBlockBackground } from '../../../platform/theme/common/colors/componentColors.js';
@@ -11,11 +12,12 @@ import { inputBackground, inputBorder } from '../../../platform/theme/common/col
 import { menuBackground, menuForeground } from '../../../platform/theme/common/colors/menuColors.js';
 import { quickInputBackground } from '../../../platform/theme/common/colors/quickpickColors.js';
 import { ColorScheme } from '../../../platform/theme/common/theme.js';
-import { getSessionsWindowColorOverrides, sessionsConversationBackground } from '../../../workbench/contrib/sessions/common/theme.js';
+import { deriveSessionsPalette, getSessionsWindowColorOverrides, sessionsConversationBackground } from '../../../workbench/contrib/sessions/common/theme.js';
 
 function applyWindowOverrides(base = darkColorTheme, backgroundColor: 'warm' | 'cool' = 'warm') {
 	const overrides = getSessionsWindowColorOverrides(base, backgroundColor);
 	return createColorTheme({
+		baseTheme: base,
 		id: base.id,
 		label: base.label,
 		colorScheme: base.colorScheme,
@@ -40,17 +42,47 @@ test('Agent Window Ash Dark layers content, sidebar, and raised surfaces without
 	}
 	assert.equal(resolved.getColorCss(foreground), '#ececeb');
 	assert.equal(resolved.getColorCss(menuForeground), '#ececeb');
-	assert.equal(resolved.getColorCss(descriptionForeground), '#a6a6a3');
-	assert.equal(resolved.getColorCss(mutedForeground), '#888885');
-	assert.equal(resolved.getColorCss('sessions.selectionBackground'), '#2c2c2a');
-	assert.equal(resolved.getColorCss(border), Color.Format.CSS.formatHexA(Color.white.transparent(0.08), true));
-	assert.equal(resolved.getColorCss(inputBorder), Color.Format.CSS.formatHexA(Color.white.transparent(0.1), true));
-	assert.equal(resolved.getColorCss(widgetBorder), Color.Format.CSS.formatHexA(Color.white.transparent(0.12), true));
+	const ink = resolved.getColor(foreground)!;
+	assert.equal(resolved.getColorCss(descriptionForeground), '#a5a5a4');
+	assert.equal(resolved.getColorCss(mutedForeground), '#878786');
+	for (const [id, opacity] of [['sessions.selectionBackground', 0.13], [border, 0.086], [inputBorder, 0.11], [widgetBorder, 0.13]] as const) {
+		assert.ok(resolved.getColor(id)!.equals(ink.transparent(opacity)), id);
+	}
 	assert.equal(resolved.getColorCss('sessions.raisedHighlight'), Color.Format.CSS.formatHexA(Color.white.transparent(0.09), true));
 	assert.equal(resolved.getColorCss(widgetShadow), Color.Format.CSS.formatHexA(Color.black.transparent(0.65), true));
 	assert.equal(resolved.getColorCss(dialogShadow), Color.Format.CSS.formatHexA(Color.black.transparent(0.72), true));
 	assert.equal(resolved.getColorCss(hoverShadow), Color.Format.CSS.formatHexA(Color.black.transparent(0.55), true));
 	assert.equal(resolved.getColorCss('sessions.inputShadow'), '#000000');
+});
+
+test('Agent Window interaction colors preserve the stock appearance while compositing over artwork', () => {
+	for (const [theme, hover, selection] of [
+		[lightColorTheme, '#f2f2f2', '#d4d4d4'],
+		[darkColorTheme, '#222221', '#2c2c2a'],
+	] as const) {
+		const resolved = applyWindowOverrides(theme);
+		const background = resolved.getColor(sessionsConversationBackground)!;
+		for (const [id, reference] of [['list.hoverBackground', hover], ['tabList.activeBackground', selection], ['list.activeSelectionBackground', selection]]) {
+			const overlay = resolved.getColor(id)!;
+			assert.ok(overlay.rgba.a > 0 && overlay.rgba.a < 1);
+			const actual = mixColor(background, overlay, overlay.rgba.a).rgba;
+			const expected = Color.fromHex(reference).rgba;
+			for (const channel of ['r', 'g', 'b'] as const) assert.ok(Math.abs(actual[channel] - expected[channel]) <= 2, id);
+		}
+	}
+});
+
+test('changing either seed derives every neutral surface and explicit overrides remain authoritative', () => {
+	const colors = { foreground: '#152245', 'editor.background': '#e1f6ff', 'list.hoverBackground': '#12345678', 'sessions.selectionBackground': '#abcdef40' };
+	const base = createColorTheme({ ...lightColorTheme, colorOverrides: colors });
+	const resolved = applyWindowOverrides(base);
+	const palette = deriveSessionsPalette(Color.fromHex(colors['editor.background']), Color.fromHex(colors.foreground));
+	for (const id of ['sessions.surface.background', 'sessions.raisedBackground', 'sessions.divider', 'sessions.raisedBorder', 'description.foreground', 'muted.foreground']) {
+		assert.ok(resolved.getColor(id)!.equals(palette[id]), id);
+	}
+	assert.equal(resolved.getColorCss('list.hoverBackground'), '#12345678');
+	assert.equal(resolved.getColorCss('tabList.activeBackground'), '#abcdef40');
+	assert.equal(resolved.getColorCss('sessions.page.foreground'), colors.foreground);
 });
 
 test('Agent Window Ash Dark preserves user color customizations and third-party dark themes', () => {
@@ -69,7 +101,10 @@ test('Agent Window Ash Dark preserves user color customizations and third-party 
 	assert.equal(overrides['sideBar.background'], undefined);
 	assert.equal(overrides[descriptionForeground], undefined);
 	assert.equal(overrides['sessions.page.descriptionForeground'], descriptionForeground);
-	assert.equal(overrides[menuBackground], '#1f1f1e');
+	const resolved = applyWindowOverrides(customized);
+	assert.equal(resolved.getColorCss(menuBackground), '#222323');
+	assert.equal(resolved.getColorCss(sessionsConversationBackground), '#121314');
+	assert.equal(resolved.getColorCss('sessions.surface.background'), '#202122');
 
 	const thirdParty = createColorTheme({
 		id: 'custom-dark-theme',

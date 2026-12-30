@@ -17,6 +17,12 @@ Applying a draft saves the chosen scene. **Add all to themes** saves the pack
 without applying it. The picker can select themes named `off` or `inherit`.
 The slash command reserves those words for disabling or resetting a background.
 
+Ash Light, Ash Dark and scenes share [one palette function](../../src/ash/workbench/contrib/sessions/common/theme.ts).
+Each built-in scene supplies a fixed foreground and background. The
+[scene renderer](../../src/ash/sessions/contrib/mods/browser/themes/sceneBackdrop.ts)
+applies derived colors to the covered pane or window layout and restores
+the previous values when the preview ends.
+
 For packaged images, the host decodes the still before previewing or saving.
 If decoding fails, the previous preference remains in effect and the picker
 allows another attempt. A broken optional layer leaves the other layers visible.
@@ -83,6 +89,7 @@ window-wide background. Content-only backgrounds stay inside their panes.
 | `id`、`label` | Mod 和场景 ID 以小写字母或数字开头，允许短横线，最长 64 字符。场景名称最长 100 字符，可使用 `package.nls.json` 和 `package.nls.zh-CN.json`。                                                                       |
 | `gallery`     | 可选的 `{command, title}`。命令不带斜杠，使用小写英文、数字和中间短横线。命令已被占用时保留原命令，场景仍可从 `/theme` 访问。卸载或重新加载扩展时同步释放注册。                                                    |
 | `coverage`    | 必填，和 `label` 同级。指定场景的默认覆盖范围，只接受 `content` 或 `window`。内联绘制和 PNG 均支持。宿主决定挂载位置。                                                                                             |
+| `colors`      | Optional [scene colors](../../sdk/typescript/README.md#scene-colors). Supply both `foreground` and `background` as opaque `#RRGGBB` values. Omit the pair to follow the active window theme.                       |
 | `art`         | 内联绘制参数。直接复用[绘制校验](../../src/ash/workbench/services/extensions/common/modArtwork.ts)，可在 1200 × 720 坐标系中叠加最多六条独立移动的矢量路径，含填色、透明度、移动距离和周期。与 PNG 字段互斥。      |
 | `still`       | 选择 PNG 模式时必填的包内静态 PNG 相对路径。单文件最多 4 MiB，每边最多 4096 像素，场景各不同图片合计最多 8,388,608 像素。                                                                                          |
 | `motion`      | 可选。指定 `kind: "drift"` 和横向无缝重复的 `layer` 图片。                                                                                                                                                         |

@@ -171,6 +171,7 @@ In an Ash Agent Window reply, give a short description in the user's language an
       "id": "swell",
       "label": "Rolling Tide",
       "coverage": "window",
+      "colors": { "foreground": "#20324A", "background": "#EDF5FA" },
       "art": {
         "palette": ["#759ED7", "#FFDAB1", "#FFE5BC", "#FFFFFF"],
         "effect": "gradient", "particles": "none", "speed": "slow",
@@ -196,7 +197,8 @@ In an Ash Agent Window reply, give a short description in the user's language an
 - Every scene requires `coverage` alongside `label`, for both inline artwork and PNGs. Use `"content"` for the main conversation pane, leaving the title bar and sidebars unchanged. Use `"window"` for the full Agent Window. Only these two values are valid. The host owns placement. Keep selectors, slots and coverage out of `art`.
 - In `/theme`, **Apply to** selects the mode or project, and **Background coverage** overrides the scene default for that selection. Choose **Theme default** to follow the scene again. For example, `/theme "Blue Hour" --mode code --coverage window` changes Code only. The command also accepts `--coverage content` and `--coverage default`. Omit this option with `off` or `inherit`.
 - The optional `gallery` names a slash command without the slash, with no trailing hyphen. Pick a distinctive unclaimed name. Its title is 1–80 characters. The installed command opens this Mod's scenes. A name or ID argument opens a matching preview. The host owns confirmation, reduced motion, storage and teardown.
-- Supply four #RRGGBB colors for sky, horizon, glow and particles. Pick one effect from `gradient`, `ocean`, `dusk`, `mist`, `aurora`. Pick one of `none`, `snow`, `rain`, `petals`, `stars`, `fireflies` and one speed from `slow`, `gentle`, `lively`. Optional pixel `motif` accepts 3–12 equal rows of 3–12 characters using dots and palette indices 0–3.
+- For fixed interface colors, add `"colors": {"foreground":"#20324A","background":"#EDF5FA"}` next to `coverage`. Supply both six-digit hex values and choose a readable pair. Ash derives the interface tokens. Omit `colors` to follow the window theme.
+- For inline artwork supply four #RRGGBB colors for sky, horizon, glow and particles. Pick one effect from `gradient`, `ocean`, `dusk`, `mist`, `aurora`. Pick one of `none`, `snow`, `rain`, `petals`, `stars`, `fireflies` and one speed from `slow`, `gentle`, `lively`. Optional pixel `motif` accepts 3–12 equal rows of 3–12 characters using dots and palette indices 0–3.
 - Compose up to six optional `layers` back to front on a 1200 × 720 canvas. Place detail near the sides. Each layer has a hex `fill`, optional `opacity` from 0 to 1, and a `path` of up to 1024 characters. Start with M. Separate all commands and coordinates by spaces. Use explicit absolute M x y, L x y, Q cx cy x y, C cx cy cx cy x y and Z. Coordinate magnitude is at most 2400, with up to two decimals. Optional motion translates x and y from −30 to 30 percent of the canvas over an integer 10000–300000 ms, then reverses. Extend moving paths past the edges.
 - Do not add scripts, raw SVG, shaders, network URLs, unknown properties or tools. Where a request needs unsupported capabilities, describe the approximation. Preserve identifiers and unaffected fields across revisions.
 

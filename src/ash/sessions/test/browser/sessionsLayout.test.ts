@@ -252,25 +252,18 @@ suite('Sessions window layout', () => {
 		const editorHost = page.locator('.ash-desktop-editor');
 		const modes = page.locator('.ash-window-mode-control');
 		const titlebar = page.locator('[data-part="titlebar"]');
-		const assertSurface = async (selector: string, theme: string) => {
-			const pageSurface = editorHost.locator(selector);
-			await expect(pageSurface).toBeVisible();
-			const backgroundOwner = await pageSurface.evaluate(element => {
-				for (let current: Element | null = element; current; current = current.parentElement) {
-					if (getComputedStyle(current).backgroundColor !== 'rgba(0, 0, 0, 0)') {
-						return current.classList.contains('ash-desktop-editor');
-					}
-				}
-				return false;
-			});
-			expect(backgroundOwner, `${selector} uses the editor area background in ${theme}`).toBe(true);
-			await expect(pageSurface).not.toHaveCSS('color', await editorHost.evaluate(element => getComputedStyle(element).backgroundColor));
-		};
+		const catalog = page.locator('[data-part="customview"]');
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			for (const [label, selector] of [['Projects', '.ash-projects'], ['Your library', '.ash-library'], ['Customize', '.ash-customize']]) {
 				await navigation.getByRole('button', { name: label, exact: true }).click();
-				await assertSurface(selector, theme);
+				const pageSurface = catalog.locator(selector);
+				await expect(pageSurface).toBeVisible();
+				const background = await editorHost.evaluate(element => getComputedStyle(element).backgroundColor);
+				expect(background).not.toBe('rgba(0, 0, 0, 0)');
+				await expect(catalog).toHaveCSS('background-color', background);
+				await expect(pageSurface).toHaveCSS('background-color', background);
+				await expect(pageSurface).not.toHaveCSS('color', background);
 			}
 			await modes.getByRole('button', { name: 'Code', exact: true }).click();
 			await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
@@ -572,15 +565,15 @@ suite('Sessions window layout', () => {
 		await setTheme('ash-light');
 		await expect.poll(shellBackground).toBe('#ffffff');
 		await expectBackground('#fdfcfb');
-		await expectCheckedTools('rgb(212, 212, 212)');
+		await expectCheckedTools('rgba(26, 26, 26, 0.18)');
 		await setBackground('cool');
 		await expectBackground('#ffffff');
-		await expectCheckedTools('rgb(212, 212, 212)');
+		await expectCheckedTools('rgba(26, 26, 26, 0.18)');
 		for (const theme of ['ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await setTheme(theme);
 			if (theme === 'ash-dark') {
 				await expect.poll(shellBackground).toBe('#0f0f0e');
-				await expectCheckedTools('rgb(44, 44, 42)');
+				await expectCheckedTools('rgba(236, 236, 235, 0.13)');
 			}
 			const readColors = () => page.evaluate(() => ({
 				conversation: getComputedStyle(document.querySelector('[data-part="sessions"]')!).backgroundColor,
@@ -601,9 +594,10 @@ suite('Sessions window layout', () => {
 
 	for (const locale of ['en', 'zh-CN']) test(`Edge-to-edge content tracks the sidebar through resizing and hiding (${locale})`, async function () {
 		const { page } = browserTests;
-		await openSessionsPage(page, `locale=${locale}`);
+		await openSessionsPage(page, `projectCreation&chatProject&locale=${locale}`);
 		await page.locator('[data-action-id="sessions.open.projects"]').click();
-		await expect(page.locator('.ash-projects')).toBeVisible();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Chat project', exact: true }).click();
+		await expect(page.locator('[data-part="editor"] .ash-projects')).toBeVisible();
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const editor = page.locator('[data-part="editor"]');

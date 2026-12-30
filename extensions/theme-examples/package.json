@@ -30,6 +30,10 @@
             "label": "%lagoon%",
             "shortLabel": "%lagoonShort%",
             "coverage": "content",
+            "colors": {
+              "foreground": "#103443",
+              "background": "#DEF6F9"
+            },
             "still": "media/shoals.png",
             "motion": {
               "kind": "drift",
@@ -61,6 +65,10 @@
             "id": "windward",
             "label": "%windward%",
             "coverage": "content",
+            "colors": {
+              "foreground": "#1C3354",
+              "background": "#FFF2DE"
+            },
             "art": {
               "palette": [
                 "#739FEB",
@@ -129,6 +137,10 @@
             "id": "polar-night",
             "label": "%polar-night%",
             "coverage": "content",
+            "colors": {
+              "foreground": "#D6F9EF",
+              "background": "#081F32"
+            },
             "art": {
               "palette": [
                 "#091836",
@@ -158,6 +170,10 @@
             "label": "%blossom%",
             "shortLabel": "%blossomShort%",
             "coverage": "content",
+            "colors": {
+              "foreground": "#48263E",
+              "background": "#FFF0F5"
+            },
             "art": {
               "palette": [
                 "#7772B2",
@@ -175,6 +191,10 @@
             "label": "%lanterns%",
             "shortLabel": "%lanternsShort%",
             "coverage": "content",
+            "colors": {
+              "foreground": "#FFE8BF",
+              "background": "#301725"
+            },
             "art": {
               "palette": [
                 "#321D43",
@@ -192,6 +212,10 @@
             "label": "%rain%",
             "shortLabel": "%rainShort%",
             "coverage": "content",
+            "colors": {
+              "foreground": "#133932",
+              "background": "#E7F4E9"
+            },
             "art": {
               "palette": [
                 "#6C9F98",
@@ -230,6 +254,10 @@
             "id": "moonrise",
             "label": "%moonrise%",
             "coverage": "content",
+            "colors": {
+              "foreground": "#E6EBFF",
+              "background": "#121736"
+            },
             "art": {
               "palette": [
                 "#070F2E",

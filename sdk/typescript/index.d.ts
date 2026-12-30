@@ -23,6 +23,12 @@ export interface ModPathLayer {
 	readonly motion?: { readonly x: number; readonly y: number; readonly periodMs: number; };
 }
 
+/** Fixed interface colors, independent of artwork and animation. Both values are #RRGGBB. */
+export interface ModSceneColors {
+	readonly foreground: string;
+	readonly background: string;
+}
+
 /** A scene in contributes.mods. Paths are relative to the extension package. */
 export type ModScene = {
 	readonly id: string;
@@ -31,6 +37,8 @@ export type ModScene = {
 	readonly shortLabel?: string;
 	/** Scene's default backdrop area. Users can override it in /theme. */
 	readonly coverage: 'content' | 'window';
+	/** Omit to follow the active window theme with a tint from the still or gradient. */
+	readonly colors?: ModSceneColors;
 } & (
 	| { readonly art: ModArtwork; readonly still?: never; readonly motion?: never; readonly sprites?: never; }
 	| {

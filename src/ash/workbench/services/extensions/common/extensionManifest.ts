@@ -4,7 +4,7 @@ import { parseKeybinding } from '../../../../base/common/keybindingParser.js';
 import { isMacintosh, isLinux } from '../../../../base/common/platform.js';
 import type { IKeybindingRule } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ExtensionsRegistry } from './extensionsRegistry.js';
-import { isSceneCoverage, parseModArtwork, type ModArtwork } from './modArtwork.js';
+import { isSceneCoverage, parseModArtwork, parseSceneColors, type ModArtwork } from './modArtwork.js';
 import { localize } from '../../../../nls.js';
 import { validateJsonValue } from '../../../../base/common/jsonValue.js';
 import { ConfigurationScope, type IConfigurationDefaults, type IConfigurationNode, type IConfigurationPropertySchema } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -43,7 +43,7 @@ export interface ExtensionSnippetContribution {
 	readonly path: string;
 }
 
-type SceneIdentity = Pick<ModScene, 'id' | 'label' | 'shortLabel' | 'coverage'>;
+type SceneIdentity = Pick<ModScene, 'id' | 'label' | 'shortLabel' | 'coverage' | 'colors'>;
 
 // The manifest reader normalizes missing sprite lists to an empty array.
 export type ExtensionScene = Extract<ModScene, { art: ModArtwork; }>
@@ -741,14 +741,15 @@ function parseMods(value: unknown): readonly ExtensionModContribution[] {
 		const sceneIds = new Set<string>();
 		const scenes = entries.map((input: unknown): ExtensionScene => {
 			const scene = fields(input, record(input, 'contributes.mods').art !== undefined
-				? ['id', 'label', 'shortLabel', 'coverage', 'art']
-				: ['id', 'label', 'shortLabel', 'coverage', 'still', 'motion', 'sprites']);
+				? ['id', 'label', 'shortLabel', 'coverage', 'colors', 'art']
+				: ['id', 'label', 'shortLabel', 'coverage', 'colors', 'still', 'motion', 'sprites']);
 			const { coverage } = scene;
-			if (!isSceneCoverage(coverage)) invalid();
+			const colors = parseSceneColors(scene.colors);
+			if (!isSceneCoverage(coverage) || (scene.colors !== undefined && !colors)) invalid();
 			const identity: SceneIdentity = {
 				id: unique(scene.id, sceneIds), label: requiredString(scene.label, 'contributes.mods.label', 100),
 				...(scene.shortLabel !== undefined && { shortLabel: requiredString(scene.shortLabel, 'contributes.mods.shortLabel', 100) }),
-				coverage,
+				coverage, ...(colors && { colors }),
 			};
 			if (scene.art !== undefined) {
 				const art = parseModArtwork(scene.art);

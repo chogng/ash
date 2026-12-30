@@ -77,16 +77,16 @@
 	--ash-scene-conversation-opacity: 66%;
 }
 
-[data-color-scheme="dark"] .ash-has-scene {
+.ash-scene-dark.ash-has-scene {
 	--ash-scene-surface-opacity: 71%;
 	--ash-scene-conversation-opacity: 83%;
 }
 
-[data-color-scheme="dark"] .ash-scene-backdrop {
+.ash-scene-dark > .ash-scene-backdrop {
 	filter: brightness(0.6) saturate(1.2);
 }
 
-[data-color-scheme="dark"] .ash-scene-backdrop.ash-theme-deep {
+.ash-scene-dark > .ash-scene-backdrop.ash-theme-deep {
 	filter: brightness(0.88);
 }
 
@@ -104,17 +104,6 @@
 	);
 }
 
-.ash-sessions-window.ash-has-scene
-	:is(
-		.ash-window-mode-control,
-		.ash-inherit-window-scene,
-		.ash-session-side-chat-editor
-	),
-.ash-sessions-chat-slot.ash-has-scene {
-	--ash-sessions-raisedBackground: var(--ash-scene-raised-background);
-	--ash-input-placeholderForeground: var(--ash-scene-placeholder);
-}
-
 .ash-sessions-window.ash-has-scene [data-editor-tool="chat"] {
 	--ash-editor-group-header-surface: transparent;
 	--ash-chat-transcript-surface: transparent;
@@ -124,7 +113,7 @@
 	.ash-editor-tab-strip
 	.ash-workbench-tabs-control {
 	--ash-tab-list-default-active-background: var(
-		--ash-scene-raised-background
+		--ash-sessions-raisedBackground
 	);
 	--ash-tab-list-item-checked-shadow: inset 0 0 0 var(--ash-strokeThickness)
 		var(--ash-sessions-raisedBorder);
@@ -146,6 +135,7 @@
 
 /* Floating navigation, real editors and context views retain their own backgrounds. */
 .ash-sessions-window.ash-has-scene > .ash-sessions-workbench-layout,
+.ash-sessions-window.ash-has-scene .ash-custom-view-page,
 .ash-sessions-window.ash-has-scene .ash-code-editor-groups .ash-editor-group,
 .ash-sessions-window.ash-has-scene
 	.ash-sessions-auxiliarybar-frame
@@ -157,6 +147,7 @@
 	:is(
 		[data-window-material-sidebar],
 		.ash-workbench-editor.ash-desktop-editor,
+		.ash-workbench-customview,
 		.ash-sessions-auxiliarybar-frame
 	) {
 		background: color-mix(

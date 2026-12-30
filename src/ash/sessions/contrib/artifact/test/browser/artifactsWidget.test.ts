@@ -195,7 +195,7 @@ suite('Artifacts catalog', () => {
 		await expect(sheet).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(toolbar).toHaveCSS('opacity', '1');
 		await expect(more).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-		await expect(more).toHaveCSS('border-top', '1px solid rgb(212, 212, 212)');
+		await expect(more).toHaveCSS('border-top', '1px solid rgba(26, 26, 26, 0.19)');
 		const illustration = sheet.locator('.ash-library-illustration');
 		await expectLibraryItem(sheet, more, 'grid');
 		await more.click();

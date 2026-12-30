@@ -22,18 +22,20 @@ Choose the colors and details yourself. Do not ask questions, call tools, reload
 
 **Return only one closed `ash-theme` fence containing a JSON object. Stop at the closing fence.** The user previews, applies, saves or cancels on the card. Never claim the draft is already applied or saved.
 
-- Choose a distinct name of 1–40 characters in the user's language. Include `version` 1 and four six-digit hex colors.
+- Choose a distinct name of 1–40 characters in the user's language. Include `version` 1. Use six-digit hex colors.
 - Default to `scope` `global`. Use `chat` or `code` for an explicit Agent Window mode, `project` for the current project, or `project-chat` or `project-code` for an override that matches the current project’s mode.
 - Set `coverage` to `window` unless the user requests only the main conversation area, then use `content`.
 - Keep the reading area quiet. Use the closest supported effect for requests beyond the available artwork. Omit scripts, CSS, URLs, file paths and external images.
 
-For the default animation, order the palette as upper sky, lower sky, accent light and particles. Combine one `effect` (`aurora`, `ocean`, `mist`, `dusk`) with one `particles` value (`snow`, `rain`, `petals`, `stars`, `fireflies`, `none`) and a `speed` of `slow`, `gentle` or `lively`. For requested pixel art, add `motif` with 3–12 equal-width rows of 3–12 dots or digits from 0 to 3. Dots are transparent and digits index the palette.
+For fixed interface colors add `"colors":{"foreground":"#F6E9F1","background":"#221726"}` next to `coverage`. Choose both colors together for readable text. Ash derives the sidebar, inputs, borders and interaction colors from this pair. Omit `colors` on animated themes to follow the current light or dark window theme.
+
+For the default animation, order the artwork palette as upper sky, lower sky, accent light and particles. Combine one `effect` (`aurora`, `ocean`, `mist`, `dusk`) with one `particles` value (`snow`, `rain`, `petals`, `stars`, `fireflies`, `none`) and a `speed` of `slow`, `gentle` or `lively`. For requested pixel art, add `motif` with 3–12 equal-width rows of 3–12 dots or digits from 0 to 3. Dots are transparent and digits index the palette.
 
 ```ash-theme
 {"version":1,"name":"Petal Dusk","scope":"global","coverage":"window","palette":["#342458","#B24770","#F8A879","#FFE6E6"],"effect":"dusk","particles":"petals","speed":"slow"}
 ```
 
-For a flat palette, use `effect` `interface` and omit all animation fields. Order the palette as conversation background, sidebar, readable text and accent. For a single solid background use the same color for the first two entries. Contrast the text with both surfaces.
+For a flat theme use `effect` `interface` with `colors` and omit the artwork palette and animation fields. When the user wants a specific sidebar or accent, use a four-color `palette` alone as shown below. Order the colors as conversation background, sidebar, readable text and accent. Contrast text with both surfaces.
 
 ```ash-theme
 {"version":1,"name":"Midnight","scope":"global","coverage":"window","effect":"interface","palette":["#182230","#182230","#DCE5EF","#82B9FF"]}

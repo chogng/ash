@@ -1,9 +1,12 @@
 import { svg } from '../../../../../base/browser/dom.js';
-import { isPalette, isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from '../../../../../workbench/services/extensions/common/modArtwork.js';
+import { isPalette, isSceneCoverage, parseModArtwork, parseSceneColors, type ModArtwork, type ModSceneColors, type SceneCoverage } from '../../../../../workbench/services/extensions/common/modArtwork.js';
 
 export type ThemeScope = 'global' | 'chat' | 'code' | 'project' | 'project-chat' | 'project-code';
 
-export type ThemeArtwork = ModArtwork | { readonly effect: 'interface'; readonly palette: ModArtwork['palette']; };
+export type ThemeArtwork =
+	| (ModArtwork & { readonly colors?: ModSceneColors; })
+	| { readonly effect: 'interface'; readonly colors: ModSceneColors; readonly palette?: never; }
+	| { readonly effect: 'interface'; readonly palette: ModArtwork['palette']; readonly colors?: never; };
 
 export type ThemeRecipe = ThemeArtwork & {
 	readonly version: 1;
@@ -21,15 +24,20 @@ export function parseThemeRecipe(text: string): ThemeRecipe | undefined {
 	let value: unknown;
 	try { value = JSON.parse(text); } catch { return undefined; }
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-	const { version, name, scope, coverage, ...fields } = value as Record<string, unknown>;
+	const { version, name, scope, coverage, colors: rawColors, ...fields } = value as Record<string, unknown>;
 	if (version !== 1 || typeof name !== 'string' || !validThemeName(name) || !isSceneCoverage(coverage)
 		|| (scope !== 'global' && scope !== 'project' && scope !== 'chat' && scope !== 'code' && scope !== 'project-chat' && scope !== 'project-code')) return undefined;
+	const colors = parseSceneColors(rawColors);
+	if (rawColors !== undefined && !colors) return undefined;
+	const identity = { version, name: name.trim(), scope, coverage } as const;
 	if (fields.effect === 'interface') {
-		if (Object.keys(fields).length !== 2 || !isPalette(fields.palette)) return undefined;
-		return { version, name: name.trim(), scope, coverage, effect: 'interface', palette: fields.palette };
+		if (colors && Object.keys(fields).length === 1) return { ...identity, effect: 'interface', colors };
+		// Keep the original four-color interface recipe and its saved library ID intact.
+		if (colors || Object.keys(fields).length !== 2 || !isPalette(fields.palette)) return undefined;
+		return { ...identity, effect: 'interface', palette: fields.palette };
 	}
 	const art = parseModArtwork(fields);
-	return art && { version, name: name.trim(), scope, coverage, ...art };
+	return art && { ...identity, ...art, ...(colors && { colors }) };
 }
 
 // Rasterize a few bounded layers once. Only their transforms and opacity change over time.

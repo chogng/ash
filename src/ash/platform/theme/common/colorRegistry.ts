@@ -140,7 +140,7 @@ function resolveColorValue(value: ColorValue, resolveIdentifier: (id: string) =>
 	}
 }
 
-function mixColor(source: Color, other: Color, factor: number): Color {
+export function mixColor(source: Color, other: Color, factor: number): Color {
 	const amount = Math.min(Math.max(factor, 0), 1);
 	const start = source.rgba;
 	const end = other.rgba;

@@ -235,6 +235,12 @@ function themeSpecificValues(theme: IColorTheme, value: Record<string, unknown>)
 	return result;
 }
 
+/** Distinguish user preferences from the colors supplied by a packaged theme. */
+export function getCustomizedColorIds(theme: IColorTheme, configuration: IConfigurationService): ReadonlySet<string> {
+	const colors = themeSpecificValues(theme, configuration.getValue(ThemeConfigurationSettings.colorCustomizations));
+	return new Set(Object.keys(colors).filter(id => colors[id] !== 'default'));
+}
+
 export function applyThemeCustomizations(theme: IColorTheme, configuration: IConfigurationService): IColorTheme {
 	const colors = themeSpecificValues(theme, configuration.getValue(ThemeConfigurationSettings.colorCustomizations));
 	const tokens = themeSpecificValues(theme, configuration.getValue(ThemeConfigurationSettings.tokenColorCustomizations));

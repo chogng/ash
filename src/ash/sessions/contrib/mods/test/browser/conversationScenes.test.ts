@@ -6,10 +6,11 @@ import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
 import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { Color } from '../../../../../base/common/color.js';
 import { modsExtensionPoint, parseExtensionManifest } from '../../../../../workbench/services/extensions/common/extensionManifest.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { parseSlashParameters, suggestSlashParameters } from '../../../../../workbench/contrib/chat/common/slashCommandParameters.js';
-import { encodeScene, recipeId, resolveScene, resolveThemeCommand, selectScene, storedScene, ThemeLibrary, themeParameters } from '../../browser/themes/themeCatalog.js';
+import { encodeScene, recipeId, resolveScene, resolveThemeCommand, selectScene, storedRecipe, storedScene, ThemeLibrary, themeParameters } from '../../browser/themes/themeCatalog.js';
 import { sceneImageSize } from '../../browser/themes/sceneBackdrop.js';
 import { parseThemeRecipe } from '../../browser/themes/themeRecipe.js';
 
@@ -22,7 +23,7 @@ async function themeExample(kind: 'dynamic' | 'interface' = 'dynamic'): Promise<
 
 test('the bundled creator example parses without accepting executable content or unbounded art', async () => {
 	const example = parseThemeRecipe((await themeExample()).split(/\r?\n/).slice(1, -1).join('\n'));
-	assert.ok(example);
+	assert.ok(example && example.effect !== 'interface');
 	assert.equal(example.scope, 'global');
 	const recipe = (changes: object) => parseThemeRecipe(JSON.stringify({ ...example, ...changes }));
 	assert.equal(recipe({ script: 'run()' }), undefined);
@@ -41,15 +42,30 @@ test('the bundled creator example parses without accepting executable content or
 	assert.equal(parseThemeRecipe(' '.repeat(2049)), undefined);
 });
 
-test('interface recipes accept only four literal colors and no artwork or style fields', async () => {
+test('legacy interface recipes accept four literal colors and no artwork or style fields', async () => {
 	const example = parseThemeRecipe((await themeExample('interface')).split(/\r?\n/).slice(1, -1).join('\n'));
-	assert.ok(example && example.effect === 'interface');
+	assert.ok(example && example.effect === 'interface' && example.palette);
 	const recipe = (changes: object) => parseThemeRecipe(JSON.stringify({ ...example, ...changes }));
 	assert.equal(recipe({ palette: ['#aaaaaa'] }), undefined);
 	assert.equal(recipe({ palette: ['var(--ash-border)', ...example.palette.slice(1)] }), undefined);
 	assert.equal(recipe({ particles: 'stars' }), undefined);
 	assert.equal(recipe({ style: 'display:none' }), undefined);
 	assert.equal(recipe({ layers: [] }), undefined);
+});
+
+test('fixed interface colors survive recipe storage independently of artwork', async () => {
+	const animated = parseThemeRecipe((await themeExample()).split(/\r?\n/).slice(1, -1).join('\n'))!;
+	const colors = { foreground: '#e2f2fe', background: '#102335' };
+	const flat = { version: 1, name: 'Night', scope: 'chat', coverage: 'content', effect: 'interface' };
+	for (const source of [animated, flat]) {
+		const recipe = parseThemeRecipe(JSON.stringify({ ...source, colors }));
+		assert.ok(recipe);
+		assert.deepEqual(storedRecipe(recipeId(recipe))?.colors, colors);
+		for (const invalid of [null, {}, { foreground: '#112233' }, { ...colors, script: true }, { ...colors, background: 'var(--ash-border)' }]) {
+			assert.equal(parseThemeRecipe(JSON.stringify({ ...source, colors: invalid })), undefined);
+		}
+	}
+	assert.equal(parseThemeRecipe(JSON.stringify({ ...flat, colors, palette: animated.palette })), undefined);
 });
 
 test('scene coverage persists separately from artwork and requires a valid choice', async () => {
@@ -176,7 +192,13 @@ test('built-in themes default to the content area and contribute bounded artwork
 	assert.equal(mod.gallery, undefined);
 	assert.equal(mod.commands, undefined);
 	assert.equal(mod.scenes.length, 7);
-	for (const scene of mod.scenes) assert.equal(scene.coverage, 'content', scene.id);
+	for (const scene of mod.scenes) {
+		assert.equal(scene.coverage, 'content', scene.id);
+		assert.ok(scene.colors, scene.id);
+		const foreground = Color.fromHex(scene.colors.foreground);
+		const background = Color.fromHex(scene.colors.background);
+		assert.ok(foreground.getContrastRatio(background) >= 4.5, scene.id);
+	}
 	const scene = mod.scenes[0]!;
 	assert.ok(!scene.art);
 	assert.equal(scene.sprites.length, 2);
@@ -196,6 +218,11 @@ test('scene manifests reject unsafe resources, unsupported code, excessive motio
 		name: 'demo', publisher: 'ash', version: '1', contributes: { mods: [{ id: 'ocean', apiVersion: 1, scenes }] },
 	}), { id: 'ash.demo', publisher: 'ash', name: 'demo', version: '1' });
 	assert.equal(parse([scene]).contributes.mods[0]!.scenes[0]!.still, 'art/reef.png');
+	const colors = { foreground: '#102030', background: '#deefff' };
+	assert.deepEqual(parse([{ ...scene, colors }]).contributes.mods[0]!.scenes[0]!.colors, colors);
+	for (const invalid of [null, {}, { ...colors, foreground: '#123' }, { ...colors, background: 'url(still.png)' }, { ...colors, style: 'x' }]) {
+		assert.throws(() => parse([{ ...scene, colors: invalid }]));
+	}
 	assert.equal(parse([{ ...scene, coverage: 'content' }]).contributes.mods[0]!.scenes[0]!.coverage, 'content');
 	assert.equal(parse([{ ...scene, shortLabel: 'Sea' }]).contributes.mods[0]!.scenes[0]!.shortLabel, 'Sea');
 	assert.throws(() => parse([{ ...scene, shortLabel: 123 }]));
@@ -319,10 +346,13 @@ suite('Agent Window conversation scenes', () => {
 		await expect(control).toHaveCSS('background-color', original, { pseudo: 'before' });
 	});
 
-	test('Side Chat follows window coverage and the model picker always uses the base theme', async () => {
+	test('Side Chat without fixed scene colors follows the window theme and the model picker keeps the base theme', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?scenes&multiHost&sideChatHostSwitch&locale=en');
-		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await openThemeExamples((_resources, pack) => {
+			const manifest = JSON.parse(pack.manifestJson);
+			delete manifest.contributes.mods[0].scenes[0].colors;
+			pack.manifestJson = JSON.stringify(manifest);
+		}, '&multiHost&sideChatHostSwitch');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code' }).click();
 		await page.evaluate(async () => {
 			await window.ashSessionsIntegration.setTheme('ash-light');
@@ -462,6 +492,8 @@ suite('Agent Window conversation scenes', () => {
 		await expect(strip.locator('.ash-scene-tile')).toHaveCount(3);
 		await strip.getByRole('button', { name: 'Rolling Tide' }).hover();
 		await expect(background.locator('.ash-theme-drawing path')).toHaveCount(2);
+		const layout = page.locator('.ash-sessions-workbench-layout');
+		await expect(layout).toHaveCSS('--ash-foreground', '#20324a');
 		await page.keyboard.press('ArrowRight');
 		await expect(background).toHaveCount(0);
 		await expect(page.locator('.ash-sessions-chat-slot.active > .ash-scene-backdrop .ash-theme-sky')).toBeVisible();
@@ -472,6 +504,7 @@ suite('Agent Window conversation scenes', () => {
 		await page.keyboard.press('Enter');
 		await expect(strip).toHaveCount(0);
 		await expect(background.locator('.ash-theme-drawing path')).toHaveCount(2);
+		await expect(layout).toHaveCSS('--ash-foreground', '#20324a');
 		await open.click();
 		await strip.getByRole('button', { name: 'Blue Hour' }).hover();
 		await expect(background).toHaveCount(0);
@@ -660,7 +693,7 @@ suite('Agent Window conversation scenes', () => {
 		await expect(background).toHaveCount(0);
 	});
 
-	async function openThemeExamples(change: (resources: Record<string, string>, pack: { manifestJson: string; }) => void) {
+	async function openThemeExamples(change: (resources: Record<string, string>, pack: { manifestJson: string; }) => void, options = '') {
 		const { page } = browser;
 		await page.route(/\/fixture(?:-[^/]+)?\.json$/, async route => {
 			const response = await route.fetch();
@@ -670,12 +703,59 @@ suite('Agent Window conversation scenes', () => {
 			pack.manifestSha256 = 'sha256:' + createHash('sha256').update(pack.manifestJson).digest('hex');
 			await route.fulfill({ response, json: fixture });
 		});
-		await page.goto('/sessions.html?scenes&locale=en');
+		await page.goto('/sessions.html?scenes&locale=en' + options);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		return page.locator('.ash-sessions-chat-slot.active > .ash-scene-backdrop');
 	}
 
 	const savedBackground = () => browser.page.evaluate(() => window.ashSessionsIntegration.getConfiguration('sessions.conversationScene'));
+
+	test('a fixed PNG palette follows coverage and paints project interactions over the scene', async () => {
+		const { page } = browser;
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await openThemeExamples((_resources, pack) => {
+			const manifest = JSON.parse(pack.manifestJson);
+			manifest.contributes.mods[0].scenes[0].colors = { foreground: '#102030', background: '#def5fc' };
+			pack.manifestJson = JSON.stringify(manifest);
+		}, '&projectCreation&projectRecents=local');
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		const layout = page.locator('.ash-sessions-workbench-layout');
+		const pane = page.locator('.ash-sessions-chat-slot.active');
+		await enter('/theme lagoon --coverage content');
+		await expect(pane).toHaveCSS('--ash-foreground', '#102030');
+		await expect(pane).toHaveCSS('--ash-sessions-conversation-background', '#def5fc');
+		await expect(layout).toHaveCSS('--ash-foreground', '#ececeb');
+		await enter('/theme lagoon --coverage window');
+		await expect(layout).toHaveCSS('--ash-foreground', '#102030');
+		await expect(layout).toHaveCSS('color-scheme', 'light');
+		const fixedColors = () => layout.evaluate(element => {
+			const style = getComputedStyle(element);
+			return ['widget-border', 'sessions-inputShadow', 'sessions-raised-highlight', 'sessions-raisedBackground', 'list-hoverBackground',
+				'settings-itemSeparator', 'sessions-settings-searchBackground', 'textLink-foreground']
+				.map(key => style.getPropertyValue('--ash-' + key));
+		});
+		const beforeSwitch = await fixedColors();
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		assert.deepEqual(await fixedColors(), beforeSwitch);
+		await expect(layout).toHaveCSS('--ash-sessions-conversation-background', '#def5fc');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true }).click();
+		await expect(page.locator('[data-part="customview"]')).toHaveCSS('background-color', /0\.58\)/);
+		await expect(page.locator('.ash-projects-view')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Local research', exact: true }).click();
+		const recent = page.locator('.ash-project-recent').first();
+		await recent.hover();
+		await expect(recent).toHaveCSS('background-color', 'rgba(16, 32, 48, 0.05)');
+		await expect(page.locator('.ash-projects-page-tabs .ash-tab.checked')).toHaveCSS('background-color', 'rgba(16, 32, 48, 0.18)');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', {
+			'list.hoverBackground': '#875533', 'sessions.selectionBackground': '#abcdef', 'sideBar.border': '#123456',
+		}));
+		await expect(recent).toHaveCSS('background-color', 'rgb(135, 85, 51)');
+		await expect(page.locator('.ash-projects-page-tabs .ash-tab.checked')).toHaveCSS('background-color', 'rgb(171, 205, 239)');
+		await expect(layout).toHaveCSS('--ash-sessions-divider', '#123456');
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+		await expect(layout).toHaveCSS('--ash-foreground', '#ffffff');
+		await expect(page.locator('.ash-sessions-window > .ash-scene-backdrop')).toHaveCount(0);
+	});
 
 	test('a packaged scene keeps its still when a motion resource is missing and a sprite has invalid frames', async () => {
 		const { page } = browser;
@@ -890,6 +970,23 @@ suite('Agent Window conversation scenes', () => {
 		const gallery = page.locator('.ash-scene-gallery');
 		await expect(gallery).toBeVisible();
 		await expect(gallery.getByRole('button', { name: 'Petal Dusk' })).toHaveCount(0);
+	});
+
+	test('a dark scene on Ash Light pairs chat tips with the scene and menu descriptions with the window', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?scenes&multiHost&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		const base = await page.locator('.ash-sessions-window').evaluate(el => getComputedStyle(el).getPropertyValue('--ash-description-foreground'));
+		await enter('/theme polar-night --coverage window');
+		const layout = page.locator('.ash-sessions-workbench-layout');
+		await expect(layout).toHaveCSS('color-scheme', 'dark');
+		const raised = await layout.locator('.ash-sessions-chat-slot.active .ash-sessions-chat-input-card').evaluate(el => getComputedStyle(el).backgroundColor);
+		await expect(layout.locator('.ash-chat-input-tip').first()).toHaveCSS('background-color', raised);
+		await enter('/theme');
+		const gallery = page.locator('.ash-scene-gallery');
+		await gallery.getByRole('combobox', { name: 'Background coverage' }).click();
+		await expect(gallery.locator('.ash-select-box-option-description').first()).toHaveCSS('--ash-description-foreground', base);
 	});
 
 	test('the localized gallery overrides the built-in content default and can restore it', async () => {

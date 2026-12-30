@@ -31,7 +31,7 @@ const prefix = 'sessions.scene.';
 const defaults = SessionsConfiguration.conversationScene;
 
 function draftId(scene: ExtensionScene): string {
-	return recipeId({ version: 1, name: scene.label.trim(), scope: 'global', coverage: scene.coverage, ...scene.art! });
+	return recipeId({ version: 1, name: scene.label.trim(), scope: 'global', coverage: scene.coverage, ...scene.art!, colors: scene.colors });
 }
 
 interface InstalledScene {
@@ -332,7 +332,7 @@ export class ConversationScenes extends Disposable {
 		for (const [slot, scene] of desired) {
 			let entry = this.mounted.get(slot);
 			if (!entry) {
-				const backdrop = new SceneBackdrop(slot, this.themes);
+				const backdrop = new SceneBackdrop(slot, this.themes, this.configuration);
 				entry = { scene, backdrop };
 				this.mounted.set(slot, entry);
 				if (typeof scene === 'string') {

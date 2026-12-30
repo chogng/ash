@@ -1,6 +1,6 @@
-import type { ModArtwork, ModPathLayer, ModScene } from '@ash/sdk';
+import type { ModArtwork, ModPathLayer, ModScene, ModSceneColors } from '@ash/sdk';
 
-export type { ModArtwork, ModPathLayer } from '@ash/sdk';
+export type { ModArtwork, ModPathLayer, ModSceneColors } from '@ash/sdk';
 export type SceneCoverage = ModScene['coverage'];
 
 export function isSceneCoverage(value: unknown): value is SceneCoverage {
@@ -30,6 +30,11 @@ function only(value: unknown, fields: string[]): value is Record<string, unknown
 
 function color(value: unknown): value is string {
 	return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+export function parseSceneColors(value: unknown): ModSceneColors | undefined {
+	if (!only(value, ['foreground', 'background']) || !color(value.foreground) || !color(value.background)) return undefined;
+	return Object.freeze({ foreground: value.foreground, background: value.background });
 }
 
 export function isPalette(value: unknown): value is ModArtwork['palette'] {

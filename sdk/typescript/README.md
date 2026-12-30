@@ -57,6 +57,32 @@ access to Ash services.
 
 New SDK capabilities follow the [capability opening principles](../../docs/editor-extensions.md#sdk-能力开放原则): start with a concrete need in an existing extension, reuse the owning host service, and expose only the operations needed for that scenario. Unsupported API lists and differences between language bindings are not implementation queues; validate additions through the consuming extension.
 
+## Scene colors
+
+Set `colors` on a scene alongside `coverage` and either `still` or `art`. Both
+interface colors are opaque `#RRGGBB` values. The artwork palette only paints
+the illustration. A PNG can use the same interface colors as a gradient.
+
+```json
+{
+  "id": "lagoon",
+  "label": "Lagoon",
+  "coverage": "content",
+  "colors": { "foreground": "#103443", "background": "#DEF6F9" },
+  "still": "media/shoals.png",
+  "motion": { "kind": "drift", "layer": "media/sunlight.png", "periodMs": 85000 }
+}
+```
+
+Ash derives the sidebar tint, input surface, text and borders from the pair.
+Hover and selection use translucent foreground overlays so the artwork stays visible.
+Ash adjusts low-contrast text for readability. Omitting `colors` follows the
+window theme with a tint sampled once from the still or gradient. Animation
+never changes the interface colors. Explicit workbench color customizations
+take priority. High contrast disables the scene. A content scene affects
+only its pane. Window coverage includes the layout and navigation. Menus
+and dialogs keep the window theme.
+
 ## Extension development
 
 In a trusted local folder in Ash Desktop, run **Extensions: Create Ash Extension**

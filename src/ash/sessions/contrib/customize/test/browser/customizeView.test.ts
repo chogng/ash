@@ -1193,7 +1193,7 @@ suite('Customize page', () => {
 		const active = tabs.locator('.ash-tab.checked');
 		for (const [theme, primary, description] of [
 			['ash-light', 'rgb(26, 26, 26)', 'rgb(113, 113, 113)'],
-			['ash-dark', 'rgb(250, 250, 250)', 'rgb(144, 144, 141)'],
+			['ash-dark', 'rgb(250, 250, 250)', 'rgb(143, 143, 142)'],
 			['ash-high-contrast-light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)'],
 			['ash-high-contrast-dark', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'],
 		] as const) {

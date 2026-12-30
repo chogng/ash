@@ -1,6 +1,6 @@
 import { Color } from '../../../../base/common/color.js';
 import { darkColorTheme, lightColorTheme } from '../../../../platform/theme/common/colorTheme.js';
-import type { ColorDefaults, ColorValue } from '../../../../platform/theme/common/colorRegistry.js';
+import { mixColor, type ColorDefaults, type ColorValue } from '../../../../platform/theme/common/colorRegistry.js';
 import { mix, registerColor, transparent } from '../../../../platform/theme/common/colorUtils.js';
 import { inputBackground, inputBorder, primaryButtonBackground } from '../../../../platform/theme/common/colors/inputColors.js';
 import { actionBarToggledBackground, dialogBackground, dialogShadow, hoverBackground, hoverBorder, hoverShadow, tabListActiveBackground, textCodeBlockBackground, toolbarHoverBackground } from '../../../../platform/theme/common/colors/componentColors.js';
@@ -9,7 +9,7 @@ import { editorBackground, widgetBackground as editorWidgetBackground } from '..
 import { menuBackground, menuForeground, menuHoverBackground } from '../../../../platform/theme/common/colors/menuColors.js';
 import { quickInputBackground } from '../../../../platform/theme/common/colors/quickpickColors.js';
 import { chartsBlue, chartsGreen, chartsOrange, chartsPurple, chartsRed, chartsYellow } from '../../../../platform/theme/common/colors/chartsColors.js';
-import { listActiveSelectionBackground, listActiveSelectionForeground, listInactiveSelectionBackground } from '../../../../platform/theme/common/colors/listColors.js';
+import { listActiveSelectionBackground, listActiveSelectionForeground, listHoverBackground, listInactiveSelectionBackground } from '../../../../platform/theme/common/colors/listColors.js';
 import { ColorScheme } from '../../../../platform/theme/common/theme.js';
 import type { IColorTheme } from '../../../../platform/theme/common/themeService.js';
 import { localize } from '../../../../nls.js';
@@ -41,98 +41,116 @@ const sessionsDivider = registerColor('sessions.divider', {
 	owner: 'sessions',
 });
 
+const selectionControls = [actionBarToggledBackground, tabListActiveBackground, listActiveSelectionBackground, listInactiveSelectionBackground];
+
+/** Surfaces are opaque mixes of the two base colors. Interaction states composite over their actual host. */
+export function deriveSessionsPalette(
+	background: Color, ink: Color, overrides: { sidebar?: Color; raised?: Color; selection?: Color; } = {},
+): Record<string, Color> {
+	const dark = ink.isLighterThan(background);
+	const tone = (amount: number) => mixColor(background, ink, amount);
+	const sidebar = overrides.sidebar ?? tone(dark ? 0.036 : 0.04);
+	const raised = overrides.raised ?? (dark ? tone(0.072) : mixColor(background, Color.white, 0.35));
+	const description = dark ? tone(0.68) : mixColor(raised, ink, 0.69);
+	const muted = dark ? tone(0.545) : mixColor(raised, ink, 0.6);
+	const hover = ink.transparent(dark ? 0.086 : 0.05);
+	const selection = overrides.selection ?? ink.transparent(dark ? 0.13 : 0.18);
+	const palette: Record<string, Color> = {
+		[foreground]: ink,
+		[descriptionForeground]: description,
+		[mutedForeground]: muted,
+		[sessionsConversationBackground]: background,
+		[editorBackground]: background,
+		'auxiliaryBar.background': background,
+		'sideBar.background': sidebar,
+		'sessions.surface.background': sidebar,
+		[inputBackground]: raised,
+		[sessionsRaisedBackground]: raised,
+		[sessionsDivider]: ink.transparent(0.14),
+		[pageSeparator]: ink.transparent(dark ? 0.09 : 0.085),
+		'sessions.settings.searchBackground': mixColor(sidebar, ink, dark ? 0.043 : 0.028),
+		'sessions.settings.searchHoverBackground': mixColor(sidebar, ink, dark ? 0.065 : 0.045),
+		[sessionsInputShadow]: dark ? Color.black : Color.black.transparent(0.16),
+		[widgetBorder]: ink.transparent(dark ? 0.13 : 0.19),
+		'sessions.raisedBorder': ink.transparent(0.2),
+		[border]: ink.transparent(dark ? 0.086 : 0.115),
+		[inputBorder]: ink.transparent(dark ? 0.11 : 0.21),
+		[listHoverBackground]: hover,
+		[toolbarHoverBackground]: hover,
+		'titleBar.hoverBackground': hover,
+		[sessionsSelectionBackground]: selection,
+		[listActiveSelectionForeground]: ink,
+	};
+	for (const id of selectionControls) palette[id] = selection;
+	return palette;
+}
+
 /** Keep shared Workbench controls on the Agent Window palette without changing IDE defaults. */
-export function getSessionsWindowColorOverrides(theme: IColorTheme, backgroundColor: SessionsBackgroundColor): Readonly<Record<string, ColorValue>> | undefined {
+export function getSessionsWindowColorOverrides(
+	theme: IColorTheme, backgroundColor: SessionsBackgroundColor, customizations?: ReadonlySet<string>,
+): Readonly<Record<string, ColorValue>> | undefined {
 	const scheme = theme.colorScheme;
 	if (scheme !== ColorScheme.Light && scheme !== ColorScheme.Dark) return undefined;
-	const overrides: Record<string, ColorValue> = {
-		[actionBarToggledBackground]: sessionsSelectionBackground,
-		[tabListActiveBackground]: sessionsSelectionBackground,
-		[listActiveSelectionBackground]: sessionsSelectionBackground,
-		[listInactiveSelectionBackground]: sessionsSelectionBackground,
-		[listActiveSelectionForeground]: foreground,
-		'settings.headerForeground': pageForeground,
-		'settings.itemSeparator': pageSeparator,
-	};
-	if (theme.defines('sideBar.border') && !theme.defines(sessionsDivider)) overrides[sessionsDivider] = 'sideBar.border';
-	if (scheme === ColorScheme.Light) {
-		// Window overrides run after customization. Only replace the stock Ash Light values.
-		if (theme.id === lightColorTheme.id) {
-			if (theme.getColorCss(foreground) === lightColorTheme.getColorCss(foreground)) {
-				// Resolve the page color once so pages don't darken the window foreground again.
-				overrides[foreground] = lightColorTheme.getColor(pageForeground)!;
-				if (!theme.defines(pageForeground)) overrides[pageForeground] = foreground;
-			}
-			if (theme.defines(descriptionForeground) && !theme.defines(pageDescriptionForeground)) {
-				overrides[pageDescriptionForeground] = descriptionForeground;
-			}
-			if (theme.getColorCss('sideBar.background') === lightColorTheme.getColorCss('sideBar.background')) {
-				overrides['sideBar.background'] = backgroundColor === 'warm' ? '#f5f3f0' : '#fafafa';
-			}
-			if (theme.getColorCss(menuForeground) === lightColorTheme.getColorCss(menuForeground)) {
-				overrides[menuForeground] = '#1a1a1a';
-			}
+	const dark = scheme === ColorScheme.Dark;
+	const stock = theme.id === (dark ? darkColorTheme : lightColorTheme).id;
+	// Packaged defaults are authored colors too. Only the user's explicit values take priority over the window palette.
+	const custom = (id: string) => customizations?.has(id) ?? theme.defines(id);
+	const overrides: Record<string, ColorValue> = {};
+	if (stock) {
+		const warm = backgroundColor === 'warm';
+		const ink = custom(foreground) ? theme.getColor(foreground)! : dark ? Color.fromHex('#ececeb') : lightColorTheme.getColor(pageForeground)!;
+		const background = custom(sessionsConversationBackground) ? theme.getColor(sessionsConversationBackground)!
+			: custom(editorBackground) ? theme.getColor(editorBackground)!
+				: dark ? Color.fromHex('#0f0f0e') : warm ? lightColorTheme.getColor(sessionsConversationBackground)! : Color.white;
+		// Preserve the warm paper and pure white presets. Custom pairs derive both surfaces.
+		const paper = !dark && !custom(editorBackground) && !custom(sessionsConversationBackground);
+		const palette = deriveSessionsPalette(background, ink, {
+			sidebar: custom('sideBar.background') ? theme.getColor('sideBar.background')! : paper ? Color.fromHex(warm ? '#f5f3f0' : '#fafafa') : undefined,
+			raised: custom(inputBackground) ? theme.getColor(inputBackground)! : paper ? Color.white : undefined,
+		});
+		Object.assign(overrides, palette);
+		overrides[menuForeground] = foreground;
+		if (!dark) overrides[pageForeground] = foreground;
+		if (custom(descriptionForeground)) overrides[pageDescriptionForeground] = descriptionForeground;
+		if (dark) {
+			Object.assign(overrides, {
+				'titleBar.foreground': foreground,
+				'titleBar.actionForeground': descriptionForeground,
+				'statusBar.foreground': foreground,
+				'workbench.background': background,
+				'titleBar.background': background,
+				'statusBar.background': background,
+				'activityBar.background': 'sideBar.background',
+				'panel.background': 'sideBar.background',
+				'editor.tabBackground': 'sideBar.background',
+				'editorGroupHeader.tabsBackground': 'sideBar.background',
+				[textCodeBlockBackground]: 'sideBar.background',
+				[menuBackground]: sessionsRaisedBackground,
+				[quickInputBackground]: sessionsRaisedBackground,
+				[dialogBackground]: sessionsRaisedBackground,
+				[hoverBackground]: sessionsRaisedBackground,
+				[editorWidgetBackground]: sessionsRaisedBackground,
+				[widgetShadow]: transparent(Color.black, 0.65),
+				[dialogShadow]: transparent(Color.black, 0.72),
+				[hoverShadow]: transparent(Color.black, 0.55),
+				[menuHoverBackground]: listHoverBackground,
+			});
 		}
+	} else if (!dark) {
 		overrides[editorBackground] = sessionsConversationBackground;
 		overrides['auxiliaryBar.background'] = sessionsConversationBackground;
 		if (backgroundColor === 'cool') overrides[sessionsConversationBackground] = Color.white;
-	} else if (theme.id === darkColorTheme.id) {
-		// Window overrides run after customization. Only replace the stock Ash Dark values.
-		for (const [id, value] of Object.entries(getSessionsDarkPalette())) {
-			const stock = darkColorTheme.getColorCss(id);
-			if (stock !== undefined && theme.getColorCss(id) === stock) overrides[id] = value;
-		}
-		if (theme.defines(descriptionForeground) && !theme.defines(pageDescriptionForeground)) {
-			overrides[pageDescriptionForeground] = descriptionForeground;
-		}
+	}
+	// Keep aliases live when a user changes one semantic color.
+	for (const id of selectionControls) overrides[id] = sessionsSelectionBackground;
+	overrides[listActiveSelectionForeground] = foreground;
+	overrides['settings.headerForeground'] = pageForeground;
+	overrides['settings.itemSeparator'] = pageSeparator;
+	if (theme.defines('sideBar.border') && !theme.defines(sessionsDivider)) overrides[sessionsDivider] = 'sideBar.border';
+	for (const id of Object.keys(overrides)) {
+		if (custom(id)) delete overrides[id];
 	}
 	return overrides;
-}
-
-/** Content is darkest, the sidebar one step lighter, and raised surfaces lighter again. */
-function getSessionsDarkPalette(): Readonly<Record<string, ColorValue>> {
-	const content = '#0f0f0e';
-	const sidebar = '#171716';
-	const raised = '#1f1f1e';
-	const hover = transparent(Color.white, 0.08);
-	return {
-		[foreground]: '#ececeb',
-		[descriptionForeground]: '#a6a6a3',
-		[mutedForeground]: '#888885',
-		[menuForeground]: '#ececeb',
-		'titleBar.foreground': '#ececeb',
-		'titleBar.actionForeground': '#a6a6a3',
-		'statusBar.foreground': '#ececeb',
-		[editorBackground]: content,
-		'workbench.background': content,
-		'auxiliaryBar.background': content,
-		'titleBar.background': content,
-		'statusBar.background': content,
-		'sideBar.background': sidebar,
-		'activityBar.background': sidebar,
-		'panel.background': sidebar,
-		'editor.tabBackground': sidebar,
-		'editorGroupHeader.tabsBackground': sidebar,
-		[textCodeBlockBackground]: sidebar,
-		[menuBackground]: raised,
-		[quickInputBackground]: raised,
-		[dialogBackground]: raised,
-		[hoverBackground]: raised,
-		[editorWidgetBackground]: raised,
-		[inputBackground]: raised,
-		[sessionsRaisedBackground]: raised,
-		[border]: transparent(Color.white, 0.08),
-		[inputBorder]: transparent(Color.white, 0.1),
-		[widgetBorder]: transparent(Color.white, 0.12),
-		[widgetShadow]: transparent(Color.black, 0.65),
-		[dialogShadow]: transparent(Color.black, 0.72),
-		[hoverShadow]: transparent(Color.black, 0.55),
-		[sessionsInputShadow]: Color.black,
-		[sessionsSelectionBackground]: '#2c2c2a',
-		[menuHoverBackground]: hover,
-		'titleBar.hoverBackground': hover,
-		[toolbarHoverBackground]: hover,
-	};
 }
 
 // Sessions keeps black tooltips in every theme; the shared hover defaults belong to Workbench.

@@ -2,6 +2,17 @@
  * Layout belongs to workbench.css; page-specific appearances stay with their owners. */
 @import "./navigationTabs.css";
 
+/* Re-resolve composite shadows where a window or pane palette changes their source colors. */
+.ash-sessions-window,
+.ash-sessions-window.ash-has-palette > .ash-sessions-workbench-layout,
+.ash-sessions-chat-slot.ash-has-palette {
+	--ash-sessions-soft-shadow: 0 2px 8px
+		color-mix(in srgb, var(--ash-sessions-inputShadow) 30%, transparent);
+	/* Dark themes light the top edge of raised surfaces; other themes leave it transparent. */
+	--ash-sessions-raised-highlight: inset 0 var(--ash-strokeThickness) 0
+		var(--ash-sessions-raisedHighlight, transparent);
+}
+
 .ash-sessions-window {
 	/* Window-owned type roles also apply to shared widgets and anchored popups. */
 	--ash-fontSize-heading1: 26px;
@@ -30,11 +41,6 @@
 	--ash-sessions-inline-action-size: var(--ash-sessions-compact-action-size);
 	--ash-sessions-scrollbar-thumb-size: 6px;
 	--ash-menu-divider-gap: var(--ash-spacing-size40);
-	--ash-sessions-soft-shadow: 0 2px 8px
-		color-mix(in srgb, var(--ash-sessions-inputShadow) 30%, transparent);
-	/* Dark themes light the top edge of raised surfaces; other themes leave it transparent. */
-	--ash-sessions-raised-highlight: inset 0 var(--ash-strokeThickness) 0
-		var(--ash-sessions-raisedHighlight, transparent);
 	--ash-menu-divider-inset: var(--ash-spacing-size160);
 	--ash-menu-min-width: 160px;
 	--ash-menu-trailing-layout: grouped;
