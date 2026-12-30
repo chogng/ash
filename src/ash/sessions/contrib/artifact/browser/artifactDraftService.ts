@@ -278,11 +278,12 @@ class DraftStore extends Disposable {
 		await this.ready;
 		const draft = draftCodec(this.kind).create(generateUuid(), content, undefined, this.queueSave, title, Date.now());
 		if (draft.isBlank) {
+			const canDiscard = () => draft.isBlank && !this.pending.has(draft) && !this.writing.has(draft);
 			registerUntitledArtifact(this.storage, this.resource(draft), () => {
-				if (!draft.isBlank || this.pending.has(draft) || this.writing.has(draft)) return false;
+				if (!canDiscard()) return false;
 				this.forget(draft);
 				return true;
-			});
+			}, () => canDiscard() && !draft.version.get() && !draft.title.get());
 		} else {
 			await this.files.createDirectory(this.home);
 			await this.writeDraft(draft);

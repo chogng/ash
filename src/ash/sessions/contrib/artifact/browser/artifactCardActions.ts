@@ -102,28 +102,7 @@ export class ArtifactCardActions {
 			this.accessibility.status(localize('sessions.artifacts.duplicated', 'Created {0}.', name));
 		};
 		if (card.shareSource) target.shareSource = card.shareSource;
-		if (card.delete) target.delete = () => this.shared.delete(title, async () => {
-			const resource = card.editorResource ?? card.resource;
-			if (resource) {
-				for (const group of this.editors.groups) {
-					for (const { editor: input } of [...group.editors]) {
-						if (extUri.isEqual(input.resource, resource) && !await group.closeEditor(input)) {
-							throw new Error(localize('sessions.artifacts.closeFailed', 'Close the artifact before deleting it.'));
-						}
-					}
-				}
-			}
-			await card.delete?.();
-			if (identity) this.pins.setPinned(identity, false);
-			if (resource) {
-				const removed = new Set([resource.toString()]);
-				for (const binding of readArtifactSessionBindings(this.storage)) {
-					if (extUri.isEqual(binding.resource, resource)) removeArtifactSessionBindings(this.storage, binding.sessionId, removed);
-				}
-				clearActiveArtifact(this.storage, resource, identity?.type ?? 'docs', identity?.id);
-			}
-			this.folders.move(artifactCardId(card));
-		}, card.shareSource?.resource);
+		if (card.delete) target.delete = () => this.shared.delete(title, () => this.deleteCard(card), card.shareSource?.resource);
 
 		for (const key of Object.keys(target)) context.setContext(`artifactCard.${key}`, true);
 		if (identity) {
@@ -138,6 +117,35 @@ export class ArtifactCardActions {
 			}));
 		}
 		return target;
+	}
+
+	/** The caller has already confirmed deletion, either here or with a session. */
+	async deleteCard(card: ArtifactCard, canDelete?: () => Promise<boolean>): Promise<void> {
+		const identity = card.workspaceKey ? parseArtifactKey(card.workspaceKey) : undefined;
+		const resource = card.editorResource ?? card.resource;
+		let closedEditor = false;
+		if (resource) {
+			for (const group of this.editors.groups) {
+				for (const { editor: input } of [...group.editors]) {
+					if (!extUri.isEqual(input.resource, resource)) continue;
+					closedEditor = true;
+					if (!await group.closeEditor(input)) {
+						throw new Error(localize('sessions.artifacts.closeFailed', 'Close the artifact before deleting it.'));
+					}
+				}
+			}
+		}
+		if (closedEditor && canDelete && !await canDelete()) throw new Error('Artifact changed before deletion');
+		await card.delete?.();
+		if (identity) this.pins.setPinned(identity, false);
+		if (resource) {
+			const removed = new Set([resource.toString()]);
+			for (const binding of readArtifactSessionBindings(this.storage)) {
+				if (extUri.isEqual(binding.resource, resource)) removeArtifactSessionBindings(this.storage, binding.sessionId, removed);
+			}
+			clearActiveArtifact(this.storage, resource, identity?.type ?? 'docs', identity?.id);
+		}
+		this.folders.move(artifactCardId(card));
 	}
 
 	getActions(card: ArtifactCard, actions: readonly IAction[]): readonly IAction[] {

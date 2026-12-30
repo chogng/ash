@@ -26,11 +26,18 @@ Chat 中的七类作品共用工作区的文件读取、PDF 读取、文件查�
 
 Agent Window 的 Chat 和 Code 在输入框上方使用共享的 [`SessionArtifacts`](../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.ts)。列表按当前 Session 和 Thread 读取提供方登记的产物。同一资源在列表中只出现一次，每条发布过它的回复保留文件入口。Code 的工作区改动由变更视图管理，只有明确发布的文件才进入产物列表。Agent Window Chat 的活动栏可以打开资源库。作品目录可以收录同一个生成文件，卡片链接到来源对话。
 
-## 会话与作品的生命周期
+## Session and artifact lifetimes
 
-Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来源线程，后续切换模式不改变归属。归档默认保留作品和绑定。永久删除会话时解除绑定，清理 Chat 的空白草稿和 Code 的会话专属产物。Chat 的归档和删除确认框允许额外选择永久删除关联作品。撤销归档只恢复会话。
+Chat and Code use the same [session bindings](browser/artifactSessionBindings.ts). The [binding migration](../../../workbench/contrib/sessions/common/artifactSessionBinding.ts) removes legacy mode and thread markers while preserving document links.
 
-清理仅处理应用管理的草稿和本机发布文档。外部文件、项目文件和仍由其他会话引用的作品保留。空白判断依据编辑器的初始内容和版本历史，保留有未保存修改或恢复备份的作品。启动时逐条查询缺失的来源会话，分页列表、离线和查询失败均不能证明会话已删除。
+An archive or delete confirmation shows an unchecked box only for eligible saved artifacts. Each choice applies to that operation alone. The candidates are managed library items and locally published documents. External files, project files, artifacts with active share links and items referenced by another session are excluded.
+
+- **Archive linked artifacts** hides the linked cards and sidebar pins. Undoing the archive or restoring the session brings them back. Files, folders and version history stay intact.
+- **Permanently delete linked artifacts** uses the library's card actions after session deletion succeeds. Each card is checked again for other bindings, sharing, pending edits and recovery data. Deleting a session without selecting this option returns its archived cards to the library.
+
+A confirmed deletion clears the session's bindings and selections. A session missing from a catalog page needs an exact lookup before detaching. An offline provider or failed lookup leaves the bindings intact.
+
+Only an unmodified, untitled draft with no remaining bindings can be discarded automatically. The editor checks its own draft state. Pins, version history, recovery backups and unsaved or external changes protect the draft.
 
 ## 作品页的承载关系
 

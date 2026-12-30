@@ -284,11 +284,14 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		const resource = this.packageResource(kind, id);
 		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title, assets, media, resources });
 		this.addArtifactDocument(id, document, true);
-		if (!shapes.length && !resources) registerUntitledArtifact(this.storage, document.resource, () => {
-			if (document.isDirty || document.isBusy || document.needsSaveRetry || document.savedRevision) return false;
-			this.forget(id, document);
-			return true;
-		});
+		if (!shapes.length && !resources) {
+			const canDiscard = () => !document.isDirty && !document.isBusy && !document.needsSaveRetry && !document.savedRevision;
+			registerUntitledArtifact(this.storage, document.resource, () => {
+				if (!canDiscard()) return false;
+				this.forget(id, document);
+				return true;
+			}, () => canDiscard() && !document.model.canUndo && !document.model.canRedo && !document.model.value.title);
+		}
 		return document;
 	}
 

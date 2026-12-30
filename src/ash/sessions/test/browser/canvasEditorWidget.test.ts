@@ -3947,7 +3947,7 @@ for (const kind of ['design', 'slides'] as const) test('Design system grants cre
 	assert.deepEqual(heading().effects, []);
 	assert.ok(heading().styleBindings?.text && heading().bindings?.fill);
 	const bindingId = generateUuid();
-	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: created.resource, bindingId, owner: 'chat' });
+	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: created.resource, bindingId });
 	const bound = { ...target, turnId: 'edit', artifact: { type: 'bound', kind, bindingId, origin: 'chat' } as const };
 	assert.deepEqual(await tools.designSystems(bound, list, signal), page);
 	await assert.rejects(tools.designSystems({ ...bound, artifact: { ...bound.artifact, origin: 'code' } }, list, signal));
@@ -7554,11 +7554,13 @@ test('Artifact timeline compares two saved versions, confirms and restores the p
 });
 
 async function artifactCleanupFixture() {
+	await import('../../contrib/sheets/browser/sheets.contribution.js');
 	const fixture = new AutoSaveFixture();
+	const { onDidResolveUntitledArtifact } = await import('../../../workbench/contrib/sessions/common/untitledArtifact.js');
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
 	const { ISessionsManagementService } = await import('../../../workbench/contrib/sessions/common/sessionsManagement.js');
-	const { SessionArtifactLifecycle } = await import('../../contrib/sessions/browser/sessionArtifactLifecycle.js');
+	const { ArtifactSessionBindings } = await import('../../contrib/artifact/browser/artifactSessionBindings.js');
 	const { saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
 	const { child, storage } = fixture;
 	const draftService = child.createInstance(ArtifactDraftService);
@@ -7571,18 +7573,34 @@ async function artifactCleanupFixture() {
 	const backups = new InMemoryWorkingCopyBackupService('artifacts');
 	child.registerInstance(IWorkingCopyBackupService, backups);
 	const deleted = new Emitter<string>();
+	const changed = new Emitter<import('../../../workbench/contrib/sessions/common/sessionsProvider.js').ISessionChangeEvent>();
+	child.registerInstance(IAccessibilityService, { status: () => { } } as unknown as IAccessibilityService);
+	child.registerInstance(IDocsService, createTestDocsService());
 	const sessions = {
+		onDidChangeSessions: changed.event,
 		primaryCatalogReady: false,
 		onDidChange: Event.None, onDidDeleteSession: deleted.event,
-		getSession: () => ({ memoryNamespace: 'chat' }),
+		getSession: () => undefined,
 	};
 	child.registerInstance(ISessionsManagementService, sessions as unknown as import('../../../workbench/contrib/sessions/common/sessionsManagement.js').ISessionsManagementService);
 	return {
-		fixture, storage, child, draftService, canvases, deleted, sessions, backups,
-		start: () => child.createInstance(SessionArtifactLifecycle),
+		fixture, storage, child, draftService, canvases, deleted, changed, sessions, backups,
+		start: () => child.createInstance(ArtifactSessionBindings),
+		async deleteSession(id: string, expected: number) {
+			const discarded: URI[] = [];
+			const done = new DeferredPromise<void>();
+			using listener = onDidResolveUntitledArtifact(event => {
+				if (event.storage !== storage || event.saved) return;
+				discarded.push(event.resource);
+				if (discarded.length === expected) void done.complete();
+			});
+			deleted.fire(id);
+			await done.p;
+			return discarded;
+		},
 		bind: (binding: import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js').ArtifactSessionBinding) => saveArtifactSessionBinding(storage, binding),
 		bindings: () => readArtifactSessionBindings(storage),
-		[Symbol.dispose]() { deleted.dispose(); backups.dispose(); canvases.dispose(); draftService.dispose(); fixture.dispose(); },
+		[Symbol.dispose]() { changed.dispose(); deleted.dispose(); backups.dispose(); canvases.dispose(); draftService.dispose(); fixture.dispose(); },
 	};
 }
 
@@ -7623,7 +7641,66 @@ test('Share on a creation card targets its own artifact even after another tab i
 	}
 });
 
-test('Session artifact deletion removes only pristine Chat drafts across threads and closes their bindings', async () => {
+test('Session artifact archive hides only the selected saved cards and restores them on undo or ordinary deletion', async () => {
+	using f = await artifactCleanupFixture();
+	const { createArtifactCatalogSources } = await import('../../contrib/artifact/browser/artifactCatalog.js');
+	const { createSession, copySession } = await import('../../../workbench/contrib/sessions/common/sessionModel.js');
+	const archived = createSession({ sessionId: 'chat', title: 'Report', status: 'archived', nextApprovalMode: 'manual', chats: [] });
+	Object.assign(f.sessions, { getSession: () => archived });
+	using actions = f.start();
+	const sheet = await f.draftService.create('sheet', [['Report']]);
+	const resource = f.draftService.resource(sheet);
+	await f.bind({ sessionId: 'chat', threadId: 'main', kind: 'sheet', resource });
+	const [source] = createArtifactCatalogSources(f.child, [{ type: 'sheet', id: sheet.id }]);
+	const choice = await actions.prepare(['chat'], 'archive');
+	assert.deepEqual(choice?.checkbox, { checked: false, label: 'Archive linked artifacts' });
+	assert.equal(source.cards.get().length, 1);
+	await choice!.apply('chat');
+	assert.equal(source.cards.get().length, 0);
+	assert.equal(f.bindings().length, 1);
+	assert.equal((await actions.prepare(['chat'], 'delete'))?.checkbox.checked, false);
+	f.changed.fire({ added: [], changed: [copySession(archived, { status: 'active' })], removed: [] });
+	assert.equal(source.cards.get().length, 1);
+	await (await actions.prepare(['chat'], 'archive'))!.apply('chat');
+	assert.equal(source.cards.get().length, 0);
+	f.deleted.fire('chat');
+	assert.equal(source.cards.get().length, 1);
+	assert.equal(f.bindings().length, 0);
+});
+
+test('Session artifact deletion uses managed cards, ignores shared and external files and rechecks changes after confirmation', async () => {
+	using f = await artifactCleanupFixture();
+	using actions = f.start();
+	const owner = { sessionId: 'code', threadId: 'main' };
+	const bind = async (title: string) => {
+		const sheet = await f.draftService.create('sheet', [[title]]);
+		const resource = f.draftService.resource(sheet);
+		await f.bind({ ...owner, kind: 'sheet', resource });
+		return resource;
+	};
+	await f.bind({ ...owner, kind: 'docs', resource: URI.file('/project/report.docx') });
+	const shared = await bind('Shared');
+	await f.bind({ ...owner, sessionId: 'chat', kind: 'sheet', resource: shared });
+	const draft = f.draftService.resource(await f.draftService.create('sheet'));
+	await f.bind({ ...owner, kind: 'sheet', resource: draft });
+	assert.equal(await actions.prepare(['code', 'chat'], 'delete'), undefined);
+	assert.equal(await actions.prepare(['code'], 'archive'), undefined);
+	const remove = await bind('Delete');
+	const keep = await bind('Edited');
+	const linked = await bind('Linked later');
+	const choice = await actions.prepare(['code'], 'delete');
+	assert.deepEqual(choice?.checkbox, { checked: false, label: 'Permanently delete linked artifacts' });
+	await f.fixture.files.writeFile({ resource: keep, content: 'New content from another window' });
+	await f.bind({ ...owner, sessionId: 'other', resource: linked, kind: 'sheet' });
+	const later = await bind('Created later');
+	f.deleted.fire('code');
+	await choice!.apply('code');
+	await assert.rejects(f.fixture.files.stat(remove));
+	for (const resource of [shared, linked, keep, later]) assert.ok(await f.fixture.files.stat(resource));
+	assert.equal((await f.fixture.files.readFile(keep)).content, 'New content from another window');
+});
+
+test('Session artifact deletion discards only pristine untitled drafts across threads', async () => {
 	using f = await artifactCleanupFixture();
 	using lifecycle = f.start();
 	const { createDocsPackage } = await import('../../contrib/docs/browser/docsWriter.js');
@@ -7654,9 +7731,11 @@ test('Session artifact deletion removes only pristine Chat drafts across threads
 	const historic = await f.draftService.create('sheet');
 	await f.fixture.history(f.draftService.resource(historic)).record('Earlier content', 'manual');
 	for (const table of [blank, filled, historic]) await f.bind({ ...owner, threadId: 'other', resource: f.draftService.resource(table), kind: table.kind });
-	const plan = (await lifecycle.prepare(['chat'], 'delete'))!;
-	assert.equal(plan.checkbox?.checked, false);
-	await plan.run('chat', false, async () => f.deleted.fire('chat'));
+	const { createDocsDraftFile } = await import('../../contrib/docs/browser/documentActions.js');
+	const empty = await f.child.invokeFunction(createDocsDraftFile, 'document.docx');
+	await f.bind({ ...owner, kind: 'docs', resource: empty });
+	const discarded = await f.deleteSession('chat', 5);
+	assert.ok(discarded.some(resource => resource.toString() === empty.toString()));
 	assert.deepEqual(f.bindings(), []);
 	assert.deepEqual([...f.canvases.artifacts.get().values()].map(doc => doc.name), ['Kept']);
 	assert.deepEqual([...f.draftService.forKind('data').drafts.get().keys()], [filled.id]);
@@ -7666,70 +7745,51 @@ test('Session artifact deletion removes only pristine Chat drafts across threads
 	assert.ok(!f.storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE).some(key => key.startsWith('sessions.artifacts.activeResource.')));
 });
 
-test('Session artifact archive keeps bindings by default and only deletes confirmed exclusive drafts after success', async () => {
+test('Session artifact migration drops mode markers while retaining the binding and saved content', async () => {
 	using f = await artifactCleanupFixture();
-	using lifecycle = f.start();
-	const owner = { sessionId: 'chat', threadId: 'main', kind: 'sheet' as const };
-	const table = await f.draftService.create('sheet');
-	await f.draftService.rename(table, 'Original');
-	const shared = await f.draftService.create('sheet');
-	await f.bind({ ...owner, resource: f.draftService.resource(table) });
-	await f.bind({ ...owner, resource: f.draftService.resource(shared) });
-	await f.bind({ ...owner, resource: URI.file('/project/notes.docx'), kind: 'docs' });
-	const plan = (await lifecycle.prepare(['chat'], 'archive'))!;
-	assert.equal(plan.checkbox?.checked, false);
-	await plan.run('chat', false, async () => { });
-	await assert.rejects(plan.run('chat', true, async () => { throw new Error('Failed archive'); }), /Failed archive/u);
-	assert.equal(f.bindings().length, 3);
-	await f.bind({ ...owner, sessionId: 'second', resource: f.draftService.resource(shared) });
-	const later = await f.draftService.create('sheet');
-	await f.bind({ ...owner, resource: f.draftService.resource(later) });
-	await plan.run('chat', true, async () => { });
-	assert.deepEqual([...f.draftService.forKind('sheet').drafts.get().keys()], [shared.id, later.id]);
-	assert.equal(f.bindings().length, 4);
-	assert.equal(f.bindings().filter(item => item.resource.scheme === 'file').length, 1);
-});
-
-test('Session artifact Code deletion follows original ownership and preserves shared files and project references', async () => {
-	using f = await artifactCleanupFixture();
-	using lifecycle = f.start();
-	const { recordCodeArtifactThread, isCodeArtifactThread } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
-	recordCodeArtifactThread(f.storage, 'code', 'main');
-	const owner = { sessionId: 'code', threadId: 'main', kind: 'data' as const };
+	const { artifactBindingKey, getActiveArtifactBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const key = artifactBindingKey('code', 'main');
+	const marker = 'sessions.artifacts.codeThread."code".main';
 	const table = await f.draftService.create('data');
-	await f.draftService.rename(table, 'Build report');
-	const shared = await f.draftService.create('data');
-	await f.bind({ ...owner, resource: f.draftService.resource(table) });
-	await f.bind({ ...owner, resource: f.draftService.resource(shared) });
-	await f.bind({ ...owner, sessionId: 'chat', resource: f.draftService.resource(shared) });
-	await f.bind({ ...owner, resource: URI.file('/project/data.csv') });
-	assert.equal((await lifecycle.prepare(['code'], 'archive'))?.checkbox, undefined);
-	const plan = (await lifecycle.prepare(['code'], 'delete'))!;
-	assert.equal(plan.checkbox, undefined);
-	await plan.run('code', false, async () => f.deleted.fire('code'));
-	assert.equal(isCodeArtifactThread(f.storage, 'code', 'main'), false);
-	assert.deepEqual([...f.draftService.forKind('data').drafts.get().keys()], [shared.id]);
-	assert.deepEqual(f.bindings().map(item => item.sessionId), ['chat']);
+	table.replaceSource({ rows: [['Build report']] });
+	await f.draftService.save(table);
+	const resource = f.draftService.resource(table);
+	const binding = { sessionId: 'code', threadId: 'main', bindingId: 'report', kind: 'data', resource: resource.toString() };
+	f.storage.store(marker, 'code', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	f.storage.store(key, JSON.stringify([{ ...binding, owner: 'code' }]), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	using lifecycle = f.start();
+	assert.equal(f.storage.get(marker, StorageScope.WORKSPACE), undefined);
+	assert.deepEqual(JSON.parse(f.storage.get(key, StorageScope.WORKSPACE)!), [binding]);
+	assert.equal(getActiveArtifactBinding(f.storage, 'code', 'main')?.bindingId, 'report');
+	f.deleted.fire('code');
+	assert.deepEqual(f.bindings(), []);
+	assert.match((await f.fixture.files.readFile(resource)).content, /Build report/u);
 });
 
-test('Session artifact deletion keeps Chat work inside a Code thread and does not infer ownership from storage access', async () => {
+test('Session artifact deletion preserves shared, pinned and edited blank drafts, including edits during cleanup', async () => {
 	using f = await artifactCleanupFixture();
-	const { recordCodeArtifactThread } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
-	recordCodeArtifactThread(f.storage, 'mixed', 'code');
-	f.sessions.getSession = () => ({ memoryNamespace: 'code' });
 	using lifecycle = f.start();
-	const report = await f.draftService.create('sheet');
-	const manual = await f.draftService.create('sheet');
-	const legacy = await f.draftService.create('sheet');
-	for (const table of [report, manual, legacy]) await f.draftService.rename(table, 'Has content');
-	const binding = { sessionId: 'mixed', threadId: 'code', kind: 'sheet' as const };
-	await f.bind({ ...binding, resource: f.draftService.resource(report) });
-	await f.bind({ ...binding, resource: f.draftService.resource(manual), owner: 'chat' });
-	await f.bind({ ...binding, resource: f.draftService.resource(legacy), threadId: 'unknown' });
-	const plan = (await lifecycle.prepare(['mixed'], 'delete'))!;
-	assert.equal(plan.checkbox?.checked, false);
-	await plan.run('mixed', false, async () => f.deleted.fire('mixed'));
-	assert.deepEqual([...f.draftService.forKind('sheet').drafts.get().keys()], [manual.id, legacy.id]);
+	const owner = { sessionId: 'code', threadId: 'main', kind: 'sheet' as const };
+	const shared = await f.draftService.create('sheet');
+	const pinned = await f.draftService.create('sheet');
+	const edited = await f.draftService.create('sheet');
+	const changed = await f.draftService.create('sheet');
+	const empty = await f.draftService.create('sheet');
+	assert.ok(edited.kind === 'sheet' && changed.kind === 'sheet');
+	edited.setCell(0, 0, 'Undo');
+	edited.setCell(0, 0, '');
+	f.child.get(IArtifactPinService).has = identity => identity.id === pinned.id;
+	const { artifactSelectionKey } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	await f.bind({ ...owner, resource: URI.file('/project/data.csv') });
+	await f.bind({ ...owner, sessionId: 'chat', resource: f.draftService.resource(shared) });
+	for (const table of [shared, pinned, edited, empty, changed]) await f.bind({ ...owner, resource: f.draftService.resource(table) });
+	const discarded = f.deleteSession('code', 1);
+	changed.setCell(0, 0, 'Keep');
+	assert.deepEqual(await discarded, [f.draftService.resource(empty)]);
+	await f.draftService.save(changed);
+	assert.equal(f.storage.get(artifactSelectionKey('code', 'main'), StorageScope.WORKSPACE), undefined);
+	assert.deepEqual([...f.draftService.forKind('sheet').drafts.get().keys()], [shared.id, pinned.id, edited.id, changed.id]);
+	assert.deepEqual(f.bindings().map(item => item.sessionId), ['chat']);
 });
 
 test('Session artifact reconciliation verifies each legacy owner independently before clearing its draft', async () => {
@@ -7748,7 +7808,7 @@ test('Session artifact reconciliation verifies each legacy owner independently b
 			checked.push(id);
 			if (checked.length === ids.length) void allChecked.complete();
 			if (id === 'offline') throw new Error('Offline');
-			return id === 'archived' ? { status: 'archived' } : undefined;
+			return id === 'archived' ? { isArchived: constObservable(true) } : undefined;
 		},
 	});
 	const done = new DeferredPromise<void>();
@@ -7771,47 +7831,86 @@ test('Session artifact cleanup keeps recoverable drafts and a table changed by a
 		await f.bind({ kind: 'sheet', sessionId: 'chat', threadId: 'main', resource: f.draftService.resource(draft) });
 	}
 	await f.backups.store({ resource: f.draftService.resource(first), content: 'Recovery', kind: 'text', updatedAt: 1 });
-	const plan = (await lifecycle.prepare(['chat'], 'delete'))!;
+	const empty = await f.draftService.create('sheet');
+	await f.bind({ kind: 'sheet', sessionId: 'chat', threadId: 'main', resource: f.draftService.resource(empty) });
 	await f.fixture.files.writeFile({ resource: f.draftService.resource(second), content: JSON.stringify({ kind: 'sheet', rows: [['Updated']] }) });
-	await plan.run('chat', false, async () => f.deleted.fire('chat'));
+	const discarded = f.deleteSession('chat', 1);
+	assert.deepEqual(await discarded, [f.draftService.resource(empty)]);
 	assert.equal(f.draftService.forKind('sheet').drafts.get().size, 2);
 	assert.match((await f.fixture.files.readFile(f.draftService.resource(second))).content, /Updated/u);
 	assert.deepEqual(f.bindings(), []);
 });
 
-test('Session artifact removal waits for the catalog and limits a mixed selection to its native publications', async () => {
+test('Session artifact actions skip shared links and recovery backups, and use the card provider for saved canvases', async () => {
 	using f = await artifactCleanupFixture();
-	const { recordCodeArtifactThread } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
-	recordCodeArtifactThread(f.storage, 'code', 'main');
-	const profile = f.child.get(IUserDataProfileService).currentProfile.location;
-	const catalog = f.child.get(IArtifactCatalogService);
-	const removed: string[] = [];
-	const files: ArtifactResource[] = [];
-	Object.assign(catalog, {
-		loading: true, files,
-		refresh: async () => {
-			for (const sessionId of ['chat', 'code', 'other', 'imported']) {
-				const id = (files.length + 1).toString().repeat(64);
-				files.push({
-					id, title: 'Published', createdAt: 1, contentType: DOCX_CONTENT_TYPE,
-					resource: URI.joinPath(profile, 'documents', id + '.docx'),
-					source: { providerId: 'local-agent-host', sessionId, accountId: sessionId === 'imported' ? 'other' : null, threadId: 'main', itemId: 'item', partId: 'markdown' },
-				});
-			}
-			Object.assign(catalog, { loading: false });
-		},
-		removeDocument: async (sessionId: string, id: string) => {
-			assert.equal(files.find(file => file.id === id)?.source.sessionId, sessionId);
-			removed.push(sessionId);
+	const { IShareService } = await import('../../contrib/share/browser/shareService.js');
+	const owner = { sessionId: 'chat', threadId: 'main' };
+	const canvas = f.canvases.createArtifactDocument('slides', createSlides(), 'Report');
+	assert.ok(await canvas.flushAutoSave());
+	await f.bind({ ...owner, resource: canvas.resource, kind: 'slides' });
+	let shared = true;
+	f.child.registerInstance(IShareService, {
+		getShareLink: async () => shared ? { id: 'link' } : undefined,
+	} as unknown as import('../../contrib/share/browser/shareService.js').IShareService);
+	using actions = f.start();
+	assert.equal(await actions.prepare(['chat'], 'archive'), undefined);
+	assert.equal(await actions.prepare(['chat'], 'delete'), undefined);
+	shared = false;
+	const backedUp = f.draftService.resource(await f.draftService.create('sheet', [['Recovery']]));
+	await f.bind({ ...owner, resource: backedUp, kind: 'sheet' });
+	await f.backups.store({ resource: backedUp, content: 'Unsaved text', kind: 'text', updatedAt: 1 });
+	const choice = await actions.prepare(['chat'], 'delete');
+	assert.ok(choice);
+	f.deleted.fire('chat');
+	await choice.apply('chat');
+	assert.equal(f.canvases.artifacts.get().size, 0);
+	assert.ok(await f.fixture.files.stat(backedUp));
+});
+
+test('Only a native published document matching its profile and session participates in deletion', async () => {
+	using f = await artifactCleanupFixture();
+	const id = 'a'.repeat(64);
+	const home = URI.joinPath(f.child.get(IUserDataProfileService).currentProfile.location, 'documents');
+	const resource = URI.joinPath(home, id + '.docx');
+	await f.fixture.files.createDirectory(home);
+	await f.fixture.files.writeFile({ resource, content: 'Saved document' });
+	const file: ArtifactResource = {
+		id, resource, title: 'Report', contentType: DOCX_CONTENT_TYPE, createdAt: 1,
+		source: { providerId: 'local-agent-host', accountId: null, sessionId: 'code', threadId: 'main', itemId: 'reply', partId: 'markdown' },
+	};
+	const removed: string[][] = [];
+	const files = [{ ...file, resource: URI.file('/project/report.docx') }];
+	Object.assign(f.child.get(IArtifactCatalogService), {
+		files, removeDocument: async (sessionId: string, documentId: string) => {
+			removed.push([sessionId, documentId]);
 			return true;
 		},
 	});
+	using actions = f.start();
+	assert.equal(await actions.prepare(['code'], 'delete'), undefined);
+	files[0] = file;
+	assert.equal(await actions.prepare(['chat'], 'delete'), undefined);
+	const choice = await actions.prepare(['code'], 'delete');
+	assert.ok(choice);
+	f.deleted.fire('code');
+	assert.deepEqual(removed, []);
+	await choice.apply('code');
+	assert.deepEqual(removed, [['code', id]]);
+});
+
+test('Session deletion notifications alone do not load or remove published documents', async () => {
+	using f = await artifactCleanupFixture();
+	const calls: string[] = [];
+	Object.assign(f.child.get(IArtifactCatalogService), {
+		loading: true,
+		refresh: async () => calls.push('refresh'),
+		removeDocument: async () => calls.push('remove'),
+	});
 	using lifecycle = f.start();
-	const archive = (await lifecycle.prepare(['chat', 'code', 'imported'], 'archive'))!;
-	assert.equal(archive.checkbox?.checked, false);
-	for (const id of ['chat', 'code', 'imported']) await archive.run(id, true, async () => { });
-	assert.deepEqual(removed, ['chat']);
-	const deletion = (await lifecycle.prepare(['code', 'other'], 'delete'))!;
-	for (const id of ['code', 'other']) await deletion.run(id, false, async () => f.deleted.fire(id));
-	assert.deepEqual(removed, ['chat', 'code']);
+	for (const sessionId of ['chat', 'code']) {
+		await f.bind({ sessionId, threadId: 'main', kind: 'docs', resource: URI.file('/project/report.docx') });
+		f.deleted.fire(sessionId);
+	}
+	assert.deepEqual(f.bindings(), []);
+	assert.deepEqual(calls, []);
 });

@@ -62,7 +62,7 @@ export class DesignSystemTools implements IDesignSystemTools {
 		const matches = getThreadArtifactBindings(this.storage, sessionId, threadId).filter(item => artifact.type === 'bound'
 			? item.bindingId === artifact.bindingId : item.creation?.turnId === turnId);
 		const binding = matches[0];
-		if (matches.length > 1 || binding && (binding.kind !== artifact.kind || binding.owner === 'code')
+		if (matches.length > 1 || binding && binding.kind !== artifact.kind
 			|| !binding && artifact.type === 'bound') throw artifactUnavailable();
 		return binding;
 	}

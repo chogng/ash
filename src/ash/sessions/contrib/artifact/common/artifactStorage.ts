@@ -10,10 +10,10 @@ export const activeModeKey = 'sessions.artifacts.activeMode';
 export const activeCanvasKey = 'sessions.artifacts.activeCanvas';
 export const activeDocsKey = 'sessions.docs.activeDocument';
 
-type StoredArtifactKind = ChatCreationKind | 'canvas' | 'published';
+type StoredArtifactKind = ChatCreationKind | 'canvas';
 
 export function activeArtifactKey(kind: StoredArtifactKind): string {
-	if (kind === 'docs' || kind === 'published') return activeDocsKey;
+	if (kind === 'docs') return activeDocsKey;
 	if (kind === 'sheet' || kind === 'data') return 'sessions.artifacts.active.' + kind;
 	return activeCanvasKey;
 }
@@ -59,4 +59,23 @@ export function readArtifactState(storage: IStorageService, key: string): string
 	if (value !== undefined && current === undefined) storage.store(key, value, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	if (legacy !== key) storage.remove(legacy, StorageScope.WORKSPACE);
 	return value;
+}
+
+/** Archive membership is a snapshot, never a preference for the next operation. */
+export const archivedArtifactsPrefix = 'sessions.artifacts.archived.';
+
+export function archivedArtifactSessions(storage: IStorageService): string[] {
+	return storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)
+		.filter(key => key.startsWith(archivedArtifactsPrefix)).map(key => key.slice(archivedArtifactsPrefix.length));
+}
+
+export function archivedArtifactResources(storage: IStorageService): ReadonlySet<string> {
+	const resources = new Set<string>();
+	for (const id of archivedArtifactSessions(storage)) {
+		try {
+			const value: unknown = JSON.parse(storage.get(archivedArtifactsPrefix + id, StorageScope.WORKSPACE, '[]'));
+			if (Array.isArray(value)) for (const key of value) if (typeof key === 'string') resources.add(key);
+		} catch { /* A damaged archive entry must not hide other files. */ }
+	}
+	return resources;
 }

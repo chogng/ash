@@ -124,12 +124,8 @@ export function registerArtifactDraftEditor<K extends DraftKind>(
 		const services = accessor.get(IInstantiationService);
 		const store = accessor.get(IArtifactDraftService);
 		const catalog = store.forKind(kind);
-		if (ids) {
-			for (const id of ids) void catalog.resolve(id);
-		} else {
-			void catalog.ready;
-		}
 		return {
+			ready: ids ? Promise.all(ids.map(id => catalog.resolve(id))) : catalog.ready,
 			cards: catalog.drafts.map((drafts, reader) => catalogEntries(drafts, ids).filter((draft): draft is ArtifactDraftModels[K] => draft.kind === kind && draft.revision !== undefined).map(draft => {
 				const resource = store.resource(draft);
 				return {

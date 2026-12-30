@@ -479,7 +479,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	let discardPrompts = 0;
 	let confirmProviderDeletion = false;
 	let confirmArchiveDeletion = false;
+	const deletedArtifacts: string[] = [];
+	const { ISessionArtifactActions } = await import('../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js');
+	services.registerInstance(ISessionArtifactActions, {
+		_serviceBrand: undefined,
+		prepare: async ids => ids.includes('standalone-code') ? {
+			checkbox: { label: 'Permanently delete linked artifacts', checked: false },
+			apply: async id => { deletedArtifacts.push(id); },
+		} : undefined,
+	});
 	const archiveConfirmations: string[] = [];
+	const artifactChecks: (boolean | undefined)[] = [];
 	services.registerInstance(IDialogService, {
 		confirm: async options => {
 			assert.equal(options.destructive, true);
@@ -490,8 +500,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			}
 			if (options.message === 'Clear all usage records on this server?') return { confirmed: confirmClearUsage };
 			if (options.message === 'Delete provider Renamed and its saved API key?') return { confirmed: confirmProviderDeletion };
+			artifactChecks.push(options.checkbox?.checked);
+			assert.match(options.detail ?? '', /permanently deleted/u);
 			archiveConfirmations.push(options.message);
-			return { confirmed: confirmArchiveDeletion };
+			return { confirmed: confirmArchiveDeletion, checkboxChecked: !!options.checkbox };
 		},
 	} as IDialogService);
 	const codeProjects: readonly ProjectSummary[] = [
@@ -1199,7 +1211,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		['chat.fontFamily', 'Follow interface font', 'Ash Sans SC', 'Ash Sans SC'],
 		['chat.editor.fontFamily', 'Use editor font', 'Ash Mono SC', 'Ash Mono SC'],
 		['sessions.backgroundColor', 'Warm', 'Cool', 'cool'],
-		['sessions.reduceMotion', 'System', 'On', 'on'],
+		['sessions.reduceMotion', 'System', 'Reduced', 'on'],
 		['sessions.chat.inputLayout', 'Automatic', 'Single line', 'compact'],
 	]) {
 		const picker = window.document.querySelector<HTMLElement>(`[data-settings-item-id="${key}"] [role="combobox"]`)!;
@@ -2553,9 +2565,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await deleteAllArchived('Delete all sessions');
 	assert.deepEqual(archiveConfirmations, ['Delete all archived sessions?']);
 	assert.deepEqual(bulkLocalRemoved, []);
+	assert.deepEqual(deletedArtifacts, []);
 	confirmArchiveDeletion = true;
 	await deleteAllArchived('Delete all sessions');
 	assert.deepEqual(bulkLocalRemoved, ['standalone-code']);
+	assert.deepEqual(deletedArtifacts, ['standalone-code']);
 	assert.equal(tabPanel.querySelector('[role="status"]')?.textContent, 'No archived sessions');
 	archiveScope.set('First account archive', undefined);
 	assert.doesNotMatch(archivePanel().textContent ?? '', /First account archive|Other archived chat/u);
@@ -2577,6 +2591,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await deleteAllArchived('Delete all sessions');
 	assert.equal(archiveConfirmations.at(-1), 'Delete all archived sessions?');
 	assert.deepEqual(bulkLocalRemoved, ['standalone-code', 'other-chat']);
+	assert.deepEqual(deletedArtifacts, ['standalone-code']);
+	assert.deepEqual(artifactChecks, [false, false, undefined]);
 	assert.deepEqual(bulkRemoteRemoved, ['remote-first', 'remote-next']);
 	assert.deepEqual(bulkRemoteOffsets, [0, 0, 1, 0]);
 	assert.equal(tabPanel.querySelector('[role="status"]')?.textContent, 'No archived sessions');

@@ -24,6 +24,19 @@ export interface IAgentSessionActionItem {
 	readonly threadIds: readonly string[];
 }
 
+export interface ISessionArtifactChoice {
+	readonly checkbox: { readonly label: string; readonly checked: false; };
+	/** Apply only to a session that completed the confirmed operation. */
+	apply(sessionId: string): Promise<void>;
+}
+
+export interface ISessionArtifactActions {
+	readonly _serviceBrand: undefined;
+	prepare(sessionIds: readonly string[], operation: 'archive' | 'delete'): Promise<ISessionArtifactChoice | undefined>;
+}
+
+export const ISessionArtifactActions = createServiceIdentifier<ISessionArtifactActions>('sessionArtifactActions');
+
 export interface IAgentSessionActionTarget {
 	readonly sessionId?: string;
 	readonly title: string;
@@ -36,20 +49,6 @@ export interface IAgentSessionReviewEnvironmentTarget {
 	readonly description?: string;
 	readonly scope: ReviewEnvironmentScope | { readonly type: 'remote'; };
 }
-
-/** Captures the exact selection presented in the confirmation, including bulk actions. */
-export interface ISessionArtifactPlan {
-	readonly checkbox?: { readonly label: string; readonly checked: boolean; };
-	readonly detail?: string;
-	run<T>(sessionId: string, checked: boolean, action: () => Promise<T>): Promise<T>;
-}
-
-export interface ISessionArtifactLifecycle {
-	readonly _serviceBrand: undefined;
-	prepare(ids: readonly string[], operation: 'archive' | 'delete'): Promise<ISessionArtifactPlan | undefined>;
-}
-
-export const ISessionArtifactLifecycle = createServiceIdentifier<ISessionArtifactLifecycle>('sessionArtifactLifecycle');
 
 /** Borrowed Session operations; Workbench owns command presentation and confirmation. */
 export interface IAgentSessionActionsService {

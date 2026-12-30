@@ -12,8 +12,8 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IProjectService, type ProjectScope, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
-import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { confirmSessionDeletion, reviewSessionDeletion, runSessionAction, sessionArtifactConfirmation } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
+import { ISessionArtifactActions } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { confirmSessionDeletion, reviewSessionDeletion } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { getSessionWindowMode } from '../../../../workbench/services/sessions/common/session.js';
 import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -342,21 +342,24 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				// Read every page before removing anything. Deleting shifts the provider's offset pagination.
 				const entries = external ? await this.readAllExternal(external, request.signal) : [];
 				if (request.signal.aborted || !sessions.length && !entries.length) return;
-				const plan = await this.services.getOptional(ISessionArtifactLifecycle)?.prepare(sessions.map(session => session.sessionId), 'delete');
+				const ids = sessions.map(session => session.sessionId);
+				const choice = await this.services.getOptional(ISessionArtifactActions)?.prepare(ids, 'delete');
 				if (request.signal.aborted) return;
 				const confirmation = await reviewSessionDeletion(this.dialogs, {
 					message: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllUnifiedConfirm' }, 'Delete all archived sessions?'),
-					...sessionArtifactConfirmation(plan, localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllDetail' }, 'This permanently deletes the selected items and their history.')),
+					detail: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllDetail' }, 'All archived sessions and their history will be permanently deleted.'),
 					primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deletePermanently' }, 'Delete permanently'),
-					destructive: true,
-				}, this.services.getOptional(IProfileStorageService), sessions.map(session => session.sessionId), request.signal);
+					destructive: true, checkbox: choice?.checkbox, custom: !!choice,
+				}, this.services.getOptional(IProfileStorageService), ids, request.signal);
 				if (!confirmation.confirmed) return;
 				let failures = 0;
 				for (const session of sessions) {
 					if (request.signal.aborted) return;
 					if (!this.sessions.sessions.some(current => current.sessionId === session.sessionId && current.isArchived.get() === true)) continue;
-					try { await runSessionAction(plan, session.sessionId, confirmation.checkboxChecked, () => this.sessions.deleteSession(session.sessionId)); }
-					catch { failures++; }
+					try {
+						await this.sessions.deleteSession(session.sessionId);
+						if (confirmation.checkboxChecked) await choice?.apply(session.sessionId);
+					} catch { failures++; }
 				}
 				for (const entry of entries) {
 					if (request.signal.aborted) return;

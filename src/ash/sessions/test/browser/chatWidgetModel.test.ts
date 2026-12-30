@@ -44,7 +44,7 @@ import { type ISession, type ISessionComposerState, getChatSessionArtifacts, cha
 import { captureChatDraft, resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
-import { EXTERNAL_DOCUMENT_SCHEME, getActiveArtifactBinding, isCodeArtifactThread, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { EXTERNAL_DOCUMENT_SCHEME, getActiveArtifactBinding, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { getChatCreationContext } from '../../../workbench/contrib/sessions/common/chatCreation.js';
@@ -1642,13 +1642,11 @@ for (const kind of ['chat', 'code'] as const) {
 		};
 		const sending = model.send('Keep this draft');
 		await accepting.p;
-		assert.equal(isCodeArtifactThread(f.storage, f.session.sessionId, 'A'), false);
 		assert.equal(model.untitledSessionId, f.draft.untitledSessionId);
 		assert.equal(f.sessions.getSessionReplacement(f.draft.untitledSessionId), undefined);
 		await accept.complete();
 		await sending;
 		assert.equal(model.sessionId, f.session.sessionId);
-		assert.equal(isCodeArtifactThread(f.storage, f.session.sessionId, 'A'), kind === 'code');
 		assert.equal(f.sessions.untitledSessions.length, 0);
 		assert.equal(f.starts.length, 1);
 	});
@@ -1766,7 +1764,6 @@ test('Continuing Chat in Code keeps the same published file and its original thr
 	using code = new ChatWidgetModel({ selection: { kind: 'session', active } }, f.chat, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
 	await code.initialize();
 	assert.deepEqual(code.items.flatMap(item => item.files ?? []), expected);
-	assert.equal(isCodeArtifactThread(f.storage, f.session.sessionId, active.threadId), false);
 	await code.selectThread({ session: f.session, threadId: 'B' });
 	assert.deepEqual(code.items.flatMap(item => item.files ?? []), []);
 	assert.deepEqual(f.artifacts.get(), [file]);

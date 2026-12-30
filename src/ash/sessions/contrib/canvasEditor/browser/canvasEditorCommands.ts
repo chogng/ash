@@ -169,12 +169,8 @@ function canvasCard(canvases: ICanvasWorkingCopyService, entry: CanvasArtifact):
 export function registerCanvasEditorCommands(): void {
 	registerArtifactCatalogSource((accessor, ids) => {
 		const canvases = accessor.get(ICanvasWorkingCopyService);
-		if (ids) {
-			for (const id of ids) void canvases.resolveArtifact(id);
-		} else {
-			void canvases.listArtifacts();
-		}
 		return {
+			ready: ids ? Promise.all(ids.map(id => canvases.resolveArtifact(id))) : canvases.listArtifacts(),
 			activeWorkspaceKey: ids ? undefined : accessor.get(ICanvasEditorService).activeEditor.map(editor => editor?.workingCopy.workspaceKey),
 			isRestoring: canvases.isRestoring,
 			cards: canvases.artifacts.map(entries => catalogEntries(entries, ids).filter(entry => entry.savedResource).map(entry => canvasCard(canvases, entry))),

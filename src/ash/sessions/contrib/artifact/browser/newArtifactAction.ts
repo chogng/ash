@@ -55,7 +55,7 @@ export async function createChatArtifact(accessor: ServicesAccessor, request: Cr
 	if (!eligible() || !isArtifactName(title)) throw new Error(localize('sessions.artifacts.invalidCreation', 'Check the selected artifact type and title before creating it.'));
 	const provider = artifactDraftProvider(kind);
 	const draft = await provider.create(accessor, content, title, caller);
-	const binding: ArtifactSessionBinding = { resource: draft.resource, kind, sessionId, threadId, owner: 'chat', creation: { id: generateUuid(), title, turnId } };
+	const binding: ArtifactSessionBinding = { resource: draft.resource, kind, sessionId, threadId, creation: { id: generateUuid(), title, turnId } };
 	try {
 		signal.throwIfAborted();
 		if (!eligible()) throw new Error(localize('sessions.artifacts.creationChanged', 'The selected artifact changed.'));
@@ -90,7 +90,7 @@ export async function addArtifactToChat(accessor: ServicesAccessor, kind: ChatCr
 	try {
 		const current = () => editors.activeEditor === editor && window.activeArtifactOwner === active;
 		if (current() && active && 'sessionId' in active) {
-			await saveArtifactSessionBinding(storage, { resource: draft.resource, kind, sessionId: active.sessionId, threadId: active.threadId, owner: 'chat' });
+			await saveArtifactSessionBinding(storage, { resource: draft.resource, kind, sessionId: active.sessionId, threadId: active.threadId });
 		}
 		if (!current() || await provider.open(commands, draft.resource, title, active ? 'chat' : undefined) === false) {
 			discardUntitledArtifact(storage, draft.resource);
