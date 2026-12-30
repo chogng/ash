@@ -1,9 +1,10 @@
 import { sendSideChatRequest } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionHostService } from '../../../../../workbench/contrib/sessions/browser/sessionHostService.js';
-import { SessionEditorHost } from '../../../../../workbench/services/sessions/browser/sessionHost.js';
+import { SessionChatWindowHost, SessionEditorHost, SessionGridHost } from '../../../../../workbench/services/sessions/browser/sessionHost.js';
 import { SessionModelSelection } from '../../../../../workbench/contrib/sessions/browser/chat/sessionModelSelection.js';
 import { ChatModelSource } from '../../../../../workbench/services/sessions/common/session.js';
-import { observableValue } from '../../../../../base/common/observable.js';
+import { getWindowId, registerWindow } from '../../../../../base/browser/window.js';
+import { autorun, constObservable, observableValue } from '../../../../../base/common/observable.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
 import { copyChat, copySession, createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { SessionsProvider } from '../../../../../workbench/contrib/sessions/common/providerSessionCatalog.js';
@@ -605,6 +606,31 @@ test('editor hosts share a chat choice and effort without changing sibling defau
 	assert.equal(first.resolve({ model: manual }).automatic, true);
 	assert.equal(session.getChat('a')!.modelId.get(), undefined);
 	assert.equal(sibling.resolve(undefined).automatic, false);
+});
+
+test('a dedicated window host overrides the grid only while registered', () => {
+	const dom = new JSDOM();
+	try {
+		const hosts = new SessionHostService();
+		const grid = new SessionGridHost(constObservable(undefined));
+		using main = hosts.registerHost(grid);
+		const window = dom.window as unknown as Window;
+		using registration = registerWindow(window);
+		const id = getWindowId(window)!;
+		const seen: (string | undefined)[] = [];
+		using watch = autorun(reader => seen.push(hosts.getHostOfWindow(id, reader)?.id));
+		const chat = new SessionChatWindowHost(id, () => undefined);
+		{
+			using dedicated = hosts.registerHost(chat);
+			using nested = hosts.registerHost(new SessionEditorHost(() => undefined), window.document.body);
+			assert.equal(hosts.getHostOfWindow(id), chat);
+		}
+		assert.equal(hosts.getHostOfWindow(id), grid);
+		assert.deepEqual([...new Set(seen)], [grid.id, chat.id]);
+		assert.equal(seen.at(-1), grid.id);
+		registration.dispose();
+		assert.equal(hosts.getHostOfWindow(id), undefined);
+	} finally { dom.window.close(); }
 });
 
 test('focus follows the innermost mounted session host and returns to its parent on disposal', () => {

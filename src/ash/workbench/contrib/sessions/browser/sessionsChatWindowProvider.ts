@@ -1,8 +1,10 @@
+import { isRecord } from '../../../../base/common/types.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { IChatWindowContent, IChatWindowDraft, IChatWindowProvider } from '../../chatWindow/browser/chatWindow.js';
 import type { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { getMainChat, isInlineFollowUp, sessionResource } from '../../../services/sessions/common/session.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
+import { resolveSessionThreadSelection } from './sessionActionsService.js';
 
 /** Resolves resources against the host's retained views as drafts become durable chats. */
 export class SessionsChatWindowProvider<TView> implements IChatWindowProvider {
@@ -65,6 +67,18 @@ export function getSessionChatResource(selection: SessionsViewSelection): URI {
 	const resource = sessionResource('thread', session.sessionId, threadId);
 	// A side slot can retain its own view of the same thread as the main slot.
 	return selection.sideThread ? resource.with({ fragment: 'sideThread' }) : resource;
+}
+
+/** Resolve an identity from a window resource or a menu opened before a catalog refresh. */
+export function resolveSessionChat(sessions: ISessionsManagementService, target: unknown): SessionsViewSelection | undefined {
+	if (!isRecord(target)) return;
+	const draftId = target.draftId ?? target.untitledSessionId;
+	if (typeof draftId === 'string') {
+		const session = sessions.untitledSessions.find(candidate => candidate.untitledSessionId === draftId && candidate.mode !== 'chat');
+		return session && { kind: 'untitled', session };
+	}
+	const selection = resolveSessionThreadSelection(sessions, target);
+	return selection && target.sideThread === true ? { ...selection, sideThread: true } : selection;
 }
 
 export function readSessionChatResource(resource: URI): { readonly draftId: string; } | { readonly sessionId: string; readonly threadId: string; readonly sideThread?: true; } | undefined {

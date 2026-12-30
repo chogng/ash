@@ -9,8 +9,7 @@ import { IChatWindowService, type IChatWindowOpenOptions } from '../../../../wor
 import { InChatWindowContext } from '../../../../workbench/contrib/chatWindow/browser/chatWindowContextKeys.js';
 import { resolveChatWindow } from '../../../../workbench/contrib/chatWindow/browser/chatWindowLayoutActions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { resolveChatWindowSelection } from './chatWindowSelection.js';
-import { getSessionChatResource } from '../../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
+import { getSessionChatResource, resolveSessionChat } from '../../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { AgentWindowModeContext, CodeConversationPageContext, SessionsMenuActiveConversationContext, SessionsMenuDraftContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { getActiveSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -30,20 +29,20 @@ const openTitle = localize2('sessions.list.openWindow', 'Open in new window');
 function resolveTarget(accessor: ServicesAccessor, argument: unknown): SessionsViewSelection | undefined {
 	const sessions = accessor.get(ISessionsManagementService);
 	if (!isRecord(argument)) return;
-	if (argument.kind === 'untitled') return resolveChatWindowSelection(sessions, argument.session);
+	if (argument.kind === 'untitled') return resolveSessionChat(sessions, argument.session);
 	if (argument.kind === 'session' && isRecord(argument.active) && isRecord(argument.active.session)) {
-		return resolveChatWindowSelection(sessions, { sessionId: argument.active.session.sessionId, threadId: argument.active.threadId, sideThread: argument.sideThread });
+		return resolveSessionChat(sessions, { sessionId: argument.active.session.sessionId, threadId: argument.active.threadId, sideThread: argument.sideThread });
 	}
 	if (isRecord(argument.session) && isRecord(argument.chat)) {
-		return resolveChatWindowSelection(sessions, { sessionId: argument.session.sessionId, threadId: argument.chat.threadId });
+		return resolveSessionChat(sessions, { sessionId: argument.session.sessionId, threadId: argument.chat.threadId });
 	}
-	if (typeof argument.sessionId !== 'string' || 'threadId' in argument) return resolveChatWindowSelection(sessions, argument);
+	if (typeof argument.sessionId !== 'string' || 'threadId' in argument) return resolveSessionChat(sessions, argument);
 	const session = getActiveSessionById(sessions, argument.sessionId);
 	if (!session) return;
 	const shown = accessor.get(ISessionsService).codePanes.get().map(pane => pane.selection.get())
 		.find(selection => selection?.kind === 'session' && !selection.sideThread && selection.active.session.sessionId === session.sessionId);
 	const threadId = shown?.kind === 'session' ? shown.active.threadId : mainThread(session);
-	return resolveChatWindowSelection(sessions, { sessionId: session.sessionId, threadId });
+	return resolveSessionChat(sessions, { sessionId: session.sessionId, threadId });
 }
 
 function mainThread(session: ISession): string | undefined {

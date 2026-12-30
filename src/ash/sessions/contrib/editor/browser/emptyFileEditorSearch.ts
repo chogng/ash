@@ -7,14 +7,13 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { AnythingQuickAccessProviderRunOptions } from '../../../../platform/quickinput/common/quickAccess.js';
 import { IQuickInputService, QuickInputHideReason, QuickInputType, type IQuickPick, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import type { FileSearchFolder } from '../../../../platform/search/common/fileSearch.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { getChatWindowSelection } from '../../chatWindow/browser/chatWindowSelection.js';
 import { IChatWindowService } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { InChatWindowContext } from '../../../../workbench/contrib/chatWindow/browser/chatWindowContextKeys.js';
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
@@ -23,6 +22,7 @@ import { chatExecutionWorkspace, sessionFileWorkspaces, sessionWorkspaceUri } fr
 import { ChatConversationPageContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionHostService } from '../../../../workbench/services/sessions/browser/sessionHost.js';
 import { type SessionsViewSelection, referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 const codeFiles = SessionsCodeEditorContext.isEqualTo(true);
@@ -46,7 +46,8 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 	private readonly active = this._register(new MutableDisposable<DisposableStore>());
 
 	constructor(
-		@IInstantiationService private readonly services: IInstantiationService,
+		@IChatWindowService private readonly windows: IChatWindowService,
+		@ISessionHostService private readonly hosts: ISessionHostService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@IAgentWindowService private readonly entries: IAgentWindowService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
@@ -57,15 +58,16 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 	) { super(); }
 
 	show({ groupId, anchor, value = '' }: SearchOptions): IQuickPick<IQuickPickItem> | undefined {
-		const windows = this.services.get(IChatWindowService);
+		const windows = this.windows;
 		const popup = groupId === undefined ? windows.activeWindow : windows.windows.get().find(window => window.getEditorGroup(groupId));
+		const host = popup && this.hosts.getHostOfWindow(popup.windowId);
+		if (popup && host?.kind !== 'chatWindow') return undefined;
 		const destination = popup && (groupId === undefined ? popup.mainPart.activeGroup : popup.getEditorGroup(groupId));
 		if (!popup && !this.contextKeys.contextMatchesRules(sessionFileSearchWhen)) return undefined;
 		const code = !popup && this.contextKeys.contextMatchesRules(codeFiles);
-		const selection = () => popup ? getChatWindowSelection(this.services, popup)
-			: code ? this.sessions.codeHost.selection.get() : this.sessions.compactPane.selection.get();
+		const selection = (host ?? (code ? this.sessions.codeHost : this.sessions.compactPane)).selection;
 		const selectionKey = (current: SessionsViewSelection | undefined) => current && referenceKey(referenceForSelection(current));
-		const initial = selection();
+		const initial = selection.get();
 		const key = selectionKey(initial);
 		const folders = this.searchFolders(initial, code);
 		const projectedWorkspace = code && initial?.kind !== 'session' ? this.workspace.getWorkspace() : undefined;
@@ -78,7 +80,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 			} else if (this.sessions.navigationRevision !== revision || this.contextKeys.contextMatchesRules(codeFiles) !== code
 				|| !this.contextKeys.contextMatchesRules(sessionFileSearchWhen)
 				|| (projectedWorkspace && projectedWorkspace !== this.workspace.getWorkspace())) return false;
-			const current = selection();
+			const current = selection.get();
 			const next = this.searchFolders(current, code);
 			return selectionKey(current) === key && next.length === folders.length && folders.every(({ folder }, index) => extUri.isEqual(folder, next[index].folder));
 		};
@@ -118,7 +120,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 		lifetime.add(this.workspace.onDidChangeWorkspaceFolders(closeWhenStale));
 		const modeContextKeys = sessionFileSearchWhen?.keys();
 		lifetime.add(this.contextKeys.onDidChangeContext(event => { if (modeContextKeys && event.affectsSome(modeContextKeys)) closeWhenStale(); }));
-		if (popup) lifetime.add(autorun(reader => { windows.windows.read(reader); popup.chat.read(reader); closeWhenStale(); }));
+		if (popup) lifetime.add(autorun(reader => { windows.windows.read(reader); selection.read(reader); closeWhenStale(); }));
 		else if (!code) lifetime.add(autorun(reader => { this.sessions.chatSelection.read(reader); this.sessions.compactPane.selection.read(reader); closeWhenStale(); }));
 		lifetime.add(toDisposable(() => openedPicker.hide()));
 		return openedPicker;

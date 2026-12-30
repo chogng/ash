@@ -81,6 +81,8 @@ import { type ICommandEvent, ICommandService } from '../../../platform/commands/
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
 import { IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
+import { IQuickInputService } from '../../../platform/quickinput/common/quickInput.js';
+import { TestQuickInputService } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 import { IChatService, type ThreadUpdateEnvelope } from '../../../workbench/services/chat/common/chatService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -95,6 +97,9 @@ import { getSingletonServiceDescriptors } from '../../../platform/instantiation/
 import { ServiceCollection } from '../../../platform/instantiation/common/serviceCollection.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { SessionGridPane, SessionGridPaneKind } from '../../../workbench/services/sessions/browser/sessionGridPane.js';
+import { ISessionHostService } from '../../../workbench/services/sessions/browser/sessionHost.js';
+import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
+import { SessionHostService } from '../../../workbench/contrib/sessions/browser/sessionHostService.js';
 import { ISessionsPartService } from '../../../workbench/services/sessions/browser/sessionsPartService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { ISessionsConversationService } from '../../../workbench/services/sessions/common/sessionsConversation.js';
@@ -148,6 +153,7 @@ const { registerTitleService } = await import('../../browser/titleService.js');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.shared.contribution.js');
 const { registerSessionsChatWindows } = await import('../../contrib/chatWindow/browser/chatWindow.contribution.js');
+const { SessionFileSearchService } = await import('../../contrib/editor/browser/emptyFileEditorSearch.js');
 await import('../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js');
 const { NewChatWidget } = await import('../../../workbench/contrib/sessions/browser/chat/newChatWidget.js');
 const { NativeChatPaneFactory } = await import('../../contrib/chat/browser/nativeChatPaneFactory.js');
@@ -483,13 +489,17 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	services.registerInstance(ICommandService, commandService);
 	using viewService = services.createInstance(SessionsService, undefined);
 	services.registerInstance(ISessionsService, viewService);
+	const hosts = new SessionHostService();
+	services.registerInstance(ISessionHostService, hosts);
+	resources.add(hosts.registerHost(viewService.gridHost));
+	assert.equal(hosts.getHostOfWindow(mainWindow.id), viewService.gridHost);
 	services.registerSingleton(ISessionGitActionsService, () => services.createInstance(SessionGitActionsService));
 	await viewService.initialize();
 	services.registerInstance(IChatTipService, resources.add(services.createInstance(ChatTipService)));
 	services.registerSingleton(INativeChatModelPreferencesService, () => services.createInstance(NativeChatModelPreferencesService));
 	Object.defineProperty(dom.window.performance, 'getEntriesByType', { value: () => [] });
 	services.registerInstance(ILifecycleService, resources.add(services.createInstance(BrowserLifecycleService, { ownerWindow: dom.window as unknown as Window, onError: (error: unknown) => { throw error; } })));
-	const openedPopups: { document: Document; window: JSDOM['window']; close(): void; focused: boolean; focusCount: number; }[] = [];
+	const openedPopups: { id: number; document: Document; window: JSDOM['window']; close(): void; focused: boolean; focusCount: number; }[] = [];
 	let pendingPopup: DeferredPromise<void> | undefined;
 	const popupLayoutError = new Error('Popup layout failed after mounting');
 	let failPopupLayout = false;
@@ -501,12 +511,12 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 			popup.window.HTMLElement.prototype.scrollTo = () => undefined;
 			resources.add(toDisposable(() => popup.window.close()));
 			const closed = resources.add(new Emitter<void>());
-			const state = { document: popup.window.document, window: popup.window, close: () => closed.fire(), focused: false, focusCount: 0 };
+			const id = 101 + openedPopups.length;
+			const state = { id, document: popup.window.document, window: popup.window, close: () => closed.fire(), focused: false, focusCount: 0 };
 			openedPopups.push(state);
 			popup.window.document.hasFocus = () => state.focused;
 			popup.window.focus = () => { state.focusCount++; };
 			const layoutError = failPopupLayout ? popupLayoutError : undefined;
-			const id = 100 + openedPopups.length;
 			await pendingPopup?.p;
 			const auxiliary = resources.add(new class extends Disposable {
 				readonly id = id;
@@ -779,6 +789,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	await assert.rejects(commands.executeCommand('sessions.openInNewWindow', selected), popupLayoutError);
 	assert.equal(openedPopups.length, 1);
 	const failedPopup = openedPopups[0]!;
+	assert.equal(hosts.getHostOfWindow(failedPopup.id), undefined);
 	assert.equal(failedPopup.document.body.childElementCount, 0);
 	assert.throws(() => titleService.getPart(failedPopup.document.body), /no titlebar registered/);
 	assert.equal(part.domNode.querySelector('.ash-chat-detached-chat'), null);
@@ -794,12 +805,16 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	pendingPopup = undefined;
 	await Promise.all([opening, duplicate]);
 	const draftPopup = openedPopups[1]!;
+	const draftHost = hosts.getHostOfWindow(draftPopup.id);
+	assert.equal(draftHost?.kind, 'chatWindow');
+	assert.deepEqual(draftHost.selection.get(), selected);
 	assert.equal(draftPopup.document.querySelector('.ash-chat-input-part'), retainedCodeInput);
 	assert.equal(draftPopup.focusCount, 1);
 	await commands.executeCommand('sessions.openInNewWindow', selected);
 	assert.equal(openedPopups.length, 2);
 	assert.equal(draftPopup.focusCount, 2);
 	draftPopup.close();
+	assert.equal(hosts.getHostOfWindow(draftPopup.id), undefined);
 	assert.equal(draftPopup.document.querySelector('.ash-chat-input-part'), null);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-part'), retainedCodeInput);
 	assert.ok(retainedCodeInput?.contains(dom.window.document.activeElement));
@@ -862,16 +877,22 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	}
 	await content.openInNewWindow(unavailable);
 	const popup = openedPopups[2]!;
+	const popupHost = hosts.getHostOfWindow(popup.id)!;
+	assert.equal(popupHost.session.get(), catalog[0]);
 	assert.ok(popup.window.document.querySelector('.ash-chat-auxiliary-content'));
 	const auxiliaryTitlebar = titleService.getPart(popup.window.document.body);
 	assert.notEqual(auxiliaryTitlebar, titleService.getPart(dom.window.document.body));
 	assert.equal(popup.window.document.title, session.title.get());
 	assert.ok(popup.window.document.querySelector('.ash-chat-auxiliary-titlebar [aria-label="Return to main window"]'));
 	publishActivity(100);
+	assert.equal(popupHost.session.get(), catalog[0]);
+	assert.equal(popupHost.chat.get(), catalog[0].getChat(threadId));
 	assert.equal(viewService.getLastViewedAt(entry), 30);
 
 	popup.focused = true;
 	popup.window.dispatchEvent(new popup.window.Event('focus'));
+	assert.equal(hosts.getFocusedHost()?.kind, 'editor');
+	assert.equal(hosts.getHostOfWindow(popup.id)?.id, popupHost.id);
 	assert.equal(viewService.getLastViewedAt(entry), 100);
 	publishActivity(200);
 	assert.equal(viewService.getLastViewedAt(entry), 200);
@@ -901,6 +922,8 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const originalWindow = openedPopups.at(-1)!;
 	const chatWindows = paneServices.get(IChatWindowService);
 	const original = chatWindows.windows.get().at(-1)!;
+	const originalHost = hosts.getHostOfWindow(original.windowId)!;
+	assert.equal(originalHost.chat.get(), chat.getChat('original'));
 	assert.equal(chatWindows.windows.get().length, 1);
 	const types: string[] = [];
 	const dataTransfer = { types, setData: (type: string) => types.push(type) } as unknown as DataTransfer;
@@ -922,13 +945,27 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(chatWindows.windows.get().length, 1);
 	assert.equal(original.chats.get().length, 2);
 	assert.deepEqual(readSessionChatResource(original.chat.get()!), { sessionId: chat.sessionId, threadId: 'version', sideThread: true });
+	assert.equal(hosts.getHostOfWindow(original.windowId), originalHost);
+	assert.deepEqual(originalHost.selection.get(), { kind: 'session', active: { session: chat, threadId: 'version' }, sideThread: true });
 	assert.equal(drag('dragover', chatArea), false);
 	const groupId = original.mainPart.activeGroup.id;
 	await commands.executeCommand('sessions.chatWindow.openChanges', { groupId });
 	assert.deepEqual(openedChanges, [{ resource: URI.from({ scheme: 'ash-session', path: '/compact', query: 'thread=version' }).toString(), groupId }]);
 	reference.dispose();
 	const versionTab = original.chatPart.activeInput!;
+	using searchServices = paneServices.createChild();
+	using quickInput = new TestQuickInputService({ container: originalWindow.document.body });
+	using picker = quickInput.createQuickPick();
+	quickInput.quickAccess.show = () => picker.show();
+	searchServices.registerInstance(IQuickInputService, quickInput);
+	searchServices.registerInstance(IAgentWindowService, {
+		async openSessionWorkspaceFile(_resource, _groupId, _isCurrent): Promise<void> { throw new Error('Unexpected main window file open'); },
+	} as IAgentWindowService);
+	using search = searchServices.createInstance(SessionFileSearchService);
+	assert.ok(search.show({ groupId }) === picker);
 	await original.chatPart.activeGroup.closeEditor(versionTab);
+	assert.ok(!quickInput.currentQuickInput, 'the search belongs to the closed tab');
+	assert.equal(originalHost.chat.get(), chat.getChat('original'));
 	assert.equal(original.chats.get().length, 1);
 	assert.equal(viewService.codeHost.selection.get(), retainedSelection);
 	await openChat('version');
@@ -937,14 +974,18 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(viewService.codeHost.selection.get(), retainedSelection);
 	assert.equal(originalWindow.document.querySelector('.ash-native-chat')?.getAttribute('data-thread-id'), 'original');
 	assert.equal(versionWindow.document.querySelector('.ash-native-chat')?.getAttribute('data-thread-id'), 'version');
+	const versionHost = hosts.getHostOfWindow(versionWindow.id)!;
+	assert.equal(versionHost.chat.get(), chat.getChat('version'));
+	assert.equal(originalHost.chat.get(), chat.getChat('original'));
 	originalWindow.close();
+	assert.equal(hosts.getHostOfWindow(original.windowId), undefined);
 	await commands.executeCommand('sessions.chatWindow.openChanges', { groupId });
 	assert.equal(openedChanges.length, 1, 'a closed group cannot redirect the request to a different popup');
 	const focusCount = versionWindow.focusCount;
 	await openChat('version');
 	assert.equal(versionWindow.focusCount, focusCount + 1);
 	assert.equal(chatWindows.windows.get().length, 1);
-	const standalone = chatWindows.getWindow(100 + openedPopups.length)!;
+	const standalone = chatWindows.getWindow(versionWindow.id)!;
 	const modalId = 'test.chatWindow.preview';
 	let confirmations = 0;
 	let allowReturn = false;
@@ -977,6 +1018,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	allowReturn = true;
 	await chatWindows.moveToMainWindow(standalone);
 	assert.equal(closeRequests, 1);
+	assert.equal(hosts.getHostOfWindow(standalone.windowId), versionHost);
 	assert.equal(standalone.mainPart.isModalEditorVisible, false);
 	assert.equal(viewService.codeHost.selection.get(), beforeReturn);
 	allowReturn = false;
@@ -998,6 +1040,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(closeRequests, 2);
 	versionWindow.window.close = closeWindow;
 	versionWindow.close();
+	assert.equal(hosts.getHostOfWindow(standalone.windowId), undefined);
 	catalog = [chat];
 	await assert.rejects(openChat('missing'), /Choose a valid session/);
 

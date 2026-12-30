@@ -1,6 +1,6 @@
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { derived, observableValue, type IObservable, type ITransaction } from '../../../../base/common/observable.js';
+import { derived, observableValue, type IObservable, type IReader, type ITransaction } from '../../../../base/common/observable.js';
 import type { ISessionGridPane } from './sessionGridPane.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -17,7 +17,9 @@ export interface ISessionBinding {
 }
 
 export interface ISessionHost extends ISessionBinding {
-	readonly kind: 'grid' | 'editor';
+	readonly kind: 'grid' | 'editor' | 'chatWindow';
+	/** A dedicated chat window owns its host for the lifetime of this window ID. */
+	readonly windowId?: number;
 }
 
 export type SessionHostContent =
@@ -66,6 +68,14 @@ export class SessionEditorHost extends SessionBinding implements ISessionHost {
 	readonly kind = 'editor';
 }
 
+export class SessionChatWindowHost extends SessionBinding implements ISessionHost {
+	readonly kind = 'chatWindow';
+
+	constructor(readonly windowId: number, draft: (id: string) => ISession | undefined) {
+		super(draft);
+	}
+}
+
 /** Commands bound to the window follow the selected pane without rebinding their host. */
 export class SessionGridHost implements ISessionHost {
 	readonly id = generateUuid();
@@ -89,5 +99,7 @@ export const ISessionHostService = createServiceIdentifier<ISessionHostService>(
 export interface ISessionHostService {
 	readonly hosts: IObservable<readonly ISessionHost[]>;
 	registerHost(host: ISessionHost, element?: HTMLElement): IDisposable;
+	/** Floating editor windows share the main grid. Unknown windows have no host. */
+	getHostOfWindow(windowId: number, reader?: IReader): ISessionHost | undefined;
 	getFocusedHost(): ISessionHost | undefined;
 }

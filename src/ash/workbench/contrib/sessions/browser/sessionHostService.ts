@@ -1,5 +1,6 @@
+import { getWindowById } from '../../../../base/browser/window.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
-import { observableValue } from '../../../../base/common/observable.js';
+import { observableValue, type IReader } from '../../../../base/common/observable.js';
 import type { ISessionHost, ISessionHostService } from '../../../services/sessions/browser/sessionHost.js';
 
 /** Each workbench window has its own registry. Nested editors take precedence over the grid. */
@@ -16,11 +17,17 @@ export class SessionHostService implements ISessionHostService {
 		});
 	}
 
+	getHostOfWindow(windowId: number, reader?: IReader): ISessionHost | undefined {
+		const hosts = this.hosts.read(reader);
+		const dedicated = hosts.find(host => host.kind === 'chatWindow' && host.windowId === windowId);
+		return dedicated ?? (getWindowById(windowId) ? hosts.find(host => host.kind === 'grid') : undefined);
+	}
+
 	getFocusedHost(): ISessionHost | undefined {
 		let focused: ISessionHost | undefined;
 		let container: HTMLElement | undefined;
 		for (const [host, element] of this.elements) {
-			if (element?.contains(element.ownerDocument.activeElement) && (!container || container.contains(element))) {
+			if (element?.ownerDocument.hasFocus() && element.contains(element.ownerDocument.activeElement) && (!container || container.contains(element))) {
 				focused = host;
 				container = element;
 			}

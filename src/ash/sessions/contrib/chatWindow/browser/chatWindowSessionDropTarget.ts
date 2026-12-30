@@ -6,8 +6,8 @@ import type { IChatWindow } from '../../../../workbench/contrib/chatWindow/brows
 import type { PointerDragEvent } from '../../../../base/browser/ui/dnd/pointerDnd.js';
 import { getDraggedSessionChat, sessionPointerDrag } from '../../../../workbench/contrib/sessions/browser/dnd.js';
 import { resolveSessionThreadSelection } from '../../../../workbench/contrib/sessions/browser/sessionActionsService.js';
-import { readSessionChatResource } from '../../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import type { ISessionHost } from '../../../../workbench/services/sessions/browser/sessionHost.js';
 import { openChatInWindow } from './openChatInWindow.js';
 
 /** The composer keeps reference drops. The rest of the window accepts a chat as a new tab. */
@@ -15,6 +15,7 @@ export class ChatWindowSessionDropTarget extends Disposable {
 	constructor(
 		window: IChatWindow,
 		container: HTMLElement,
+		host: ISessionHost,
 		@IInstantiationService services: IInstantiationService,
 		@ISessionsManagementService sessions: ISessionsManagementService,
 		@INotificationService notifications: INotificationService,
@@ -24,9 +25,8 @@ export class ChatWindowSessionDropTarget extends Disposable {
 			if (isHTMLElement(event.target) && event.target.closest('.ash-chat-input-part')) return;
 			const target = getDraggedSessionChat(event);
 			if (!target) return;
-			const active = window.chat.get();
-			const current = active && readSessionChatResource(active);
-			if (current && 'sessionId' in current && current.sessionId === target.sessionId && current.threadId === target.threadId) return;
+			const current = host.selection.get();
+			if (current?.kind === 'session' && current.active.session.sessionId === target.sessionId && current.active.threadId === target.threadId) return;
 			return resolveSessionThreadSelection(sessions, target);
 		};
 		const clear = () => container.classList.remove('chat-window-drop-target');

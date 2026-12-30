@@ -17,8 +17,8 @@ import { NEW_SESSION_IN_CHAT_WINDOW_COMMAND_ID } from '../../../../workbench/con
 import { CHAT_WINDOW_OPEN_BROWSER_COMMAND_ID, CHAT_WINDOW_OPEN_CHANGES_COMMAND_ID, CHAT_WINDOW_OPEN_FILES_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { SessionBrowserTabsAvailableContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
+import { ISessionHostService } from '../../../../workbench/services/sessions/browser/sessionHost.js';
 import { ChatWindowHasChatContext, ChatWindowHasUnsentComposerContext } from '../common/chatWindows.js';
-import { getChatWindowSelection } from './chatWindowSelection.js';
 
 export const CLOSE_CHAT_WINDOW_COMMAND_ID = 'workbench.action.chatWindow.close';
 export const CLOSE_CHAT_WINDOW_EDITOR_AREA_COMMAND_ID = 'sessions.chatWindow.closeEditorArea';
@@ -49,7 +49,9 @@ for (const [order, { id, title, icon, when }] of tabs.entries()) {
 					await group.openEditor(group.inputs.find(input => input instanceof EmptyFileEditorInput) ?? new EmptyFileEditorInput(), { pinned: true });
 					break;
 				case CHAT_WINDOW_OPEN_CHANGES_COMMAND_ID: {
-					const selection = getChatWindowSelection(accessor, window);
+					const host = accessor.get(ISessionHostService).getHostOfWindow(window.windowId);
+					if (host?.kind !== 'chatWindow') return;
+					const selection = host.selection.get();
 					if (selection?.kind !== 'session') return;
 					const resource = SessionChangesEditorInput.resourceForSelection(selection);
 					const existing = group.inputs.find(input => input.resource.toString() === resource.toString());

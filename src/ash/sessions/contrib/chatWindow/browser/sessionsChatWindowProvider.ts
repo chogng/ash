@@ -1,5 +1,5 @@
 import './media/chatWindow.css';
-import { autorun } from '../../../../base/common/observable.js';
+import { autorun, observableSignalFromEvent } from '../../../../base/common/observable.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -14,11 +14,11 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { IChatWindow, IChatWindowContent, IChatWindowProvider } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import type { AgentSessionView, SessionsGridContent } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 import { ISessionDraftsService } from '../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
-import { getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider as RetainedChatWindowProvider } from '../../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
+import { getSessionChatWindowChoices, readSessionChatResource, resolveSessionChat, SessionsChatWindowProvider as RetainedChatWindowProvider } from '../../../../workbench/contrib/sessions/browser/sessionsChatWindowProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { ISessionHostService, SessionChatWindowHost } from '../../../../workbench/services/sessions/browser/sessionHost.js';
 import { ChatWindowHasChatContext, ChatWindowHasUnsentComposerContext } from '../common/chatWindows.js';
 import { ChatWindowSessionDropTarget } from './chatWindowSessionDropTarget.js';
-import { resolveChatWindowSelection } from './chatWindowSelection.js';
 
 /** The grid retains live views. Picker, drop and restore can also address a thread the grid has never shown. */
 export class SessionsChatWindowProvider extends RetainedChatWindowProvider<AgentSessionView> {
@@ -34,6 +34,7 @@ export class SessionsChatWindowProvider extends RetainedChatWindowProvider<Agent
 	constructor(
 		private readonly grid: SessionsGridContent,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
+		@ISessionHostService private readonly hosts: ISessionHostService,
 		@IInstantiationService private readonly services: IInstantiationService,
 	) {
 		super(management, grid.chatWindowViews, view => view.currentSelection, view => grid.getChatWindowContent(view), undefined,
@@ -47,7 +48,7 @@ export class SessionsChatWindowProvider extends RetainedChatWindowProvider<Agent
 		const retained = super.resolveContent(resource);
 		if (retained) return retained;
 		const target = readSessionChatResource(resource);
-		const selection = target && resolveChatWindowSelection(this.management, target);
+		const selection = target && resolveSessionChat(this.management, target);
 		if (selection) return this.grid.getChatWindowContent(this.grid.getChatWindowView(selection));
 	}
 
@@ -68,15 +69,21 @@ export class SessionsChatWindowProvider extends RetainedChatWindowProvider<Agent
 		SessionBrowserTabsAvailableContext.bindTo(context).set(!!this.services.getOptional(IBrowserViewWorkbenchService));
 		const hasChat = ChatWindowHasChatContext.bindTo(context);
 		const unsent = ChatWindowHasUnsentComposerContext.bindTo(context);
+		const host = new SessionChatWindowHost(window.windowId, id => this.management.getDraftSession(id));
+		const catalog = observableSignalFromEvent(this, this.management.onDidChange);
 		resources.add(autorun(reader => {
 			const chat = window.chat.read(reader);
 			const target = chat && readSessionChatResource(chat);
+			if (target) catalog.read(reader);
+			const selection = target && resolveSessionChat(this.management, target);
+			host.show(selection);
 			context.bufferChangeEvents(() => {
-				hasChat.set(!!target);
-				unsent.set(!!target && 'draftId' in target);
+				hasChat.set(!!selection);
+				unsent.set(selection?.kind === 'untitled');
 			});
 		}));
-		resources.add(this.services.createInstance(ChatWindowSessionDropTarget, window, container));
+		resources.add(this.services.createInstance(ChatWindowSessionDropTarget, window, container, host));
+		resources.add(this.hosts.registerHost(host, container));
 		return resources;
 	}
 }
