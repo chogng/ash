@@ -67,6 +67,15 @@ impl call::Media for Room {
             let source = match target {
                 call::ScreenTarget::Display(id) => livekit_client::ScreenTarget::Display(id),
                 call::ScreenTarget::Window(id) => livekit_client::ScreenTarget::Window(id),
+                call::ScreenTarget::Renderer {
+                    session,
+                    width,
+                    height,
+                } => livekit_client::ScreenTarget::Renderer {
+                    session,
+                    width,
+                    height,
+                },
             };
             self.room()?
                 .start_screen_share(

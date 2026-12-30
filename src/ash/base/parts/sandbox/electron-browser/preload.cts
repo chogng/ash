@@ -11,6 +11,18 @@
 		return channel;
 	};
 
+	if (process.argv.includes('--ash-offscreen-workbench')) {
+		const { sharedTexture } = require('electron') as typeof import('electron');
+		sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }, session) => {
+			try {
+				const frame = importedSharedTexture.getVideoFrame();
+				try {
+					window.postMessage({ type: 'ash:workbench-frame', session, frame }, location.origin, [frame]);
+				} finally { frame.close(); }
+			} finally { importedSharedTexture.release(); }
+		});
+	}
+
 	const globals: ISandboxGlobals = {
 		ipcRenderer: {
 			send: (channel, ...args) => ipcRenderer.send(validateChannel(channel), ...args),

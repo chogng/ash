@@ -11,10 +11,12 @@ import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { expect, test } from '../../../automation/test.js';
 
-const screenWindow = process.env.ASH_TEST_CALL_SCREEN_WINDOW;
-test.use({ openWorkspace: false, electronWindowMode: screenWindow ? 'active' : undefined });
+const texture = process.env.ASH_TEST_CALL_RENDERER === 'texture';
+const ownWindow = texture || process.env.ASH_TEST_CALL_RENDERER === '1';
+const screenWindow = ownWindow ? 'This Ash window' : process.env.ASH_TEST_CALL_SCREEN_WINDOW;
+test.use({ openWorkspace: false, electronArgs: texture ? ['--ash-offscreen-workbench'] : [], electronWindowMode: screenWindow ? 'active' : undefined });
 
-test('Channel calls connect two Desktop profiles and apply live membership changes', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace }, testInfo) => {
+test('Channel calls connect two Desktop profiles and apply live membership changes', { tag: ['@electron-app-server'] }, async ({ application, workbench, testWorkspace }, testInfo) => {
 	test.skip(!process.env.ASH_TEST_LIVEKIT_SERVER, 'Requires the pinned LiveKit server executable and physical audio devices.');
 	test.setTimeout(180_000);
 	const children: ChildProcess[] = [];
@@ -62,6 +64,7 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 		const alice = workbench.page;
 		const bob = peer.driver.workbench.page;
 		await peer.application.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+		const counts = observeScreenChannels(alice, bob);
 		await joinChannel(alice, url, ownerKey);
 		await expect(alice.locator('.ash-call').getByRole('status')).toHaveText('Connected · Microphone off', { timeout: 30_000 });
 		await joinChannel(bob, url, peerKey);
@@ -76,7 +79,16 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 			await expect(call.getByRole('list', { name: 'People in this call' }).getByRole('listitem')).toHaveCount(1);
 		}
 		if (screenWindow) {
-			await measureScreenShare(alice, bob, screenWindow);
+			if (ownWindow) {
+				if (!('windows' in application)) { throw new Error('Electron required'); }
+				const win = await application.browserWindow(alice);
+				expect(await win.evaluate(window => window.webContents.isOffscreen())).toBe(texture);
+				await win.evaluate((window, scale) => {
+					window.setContentSize(Math.round(1920 / scale), Math.round(1080 / scale));
+				}, await alice.evaluate(() => devicePixelRatio));
+				await animateWorkbench(alice);
+			}
+			await measureScreenShare(alice, bob, screenWindow, counts);
 			await ownerCall.getByRole('button', { name: 'End for everyone', exact: true }).click();
 			await expect(ownerCall.getByRole('status')).toHaveText('Call ended · Microphone off');
 			return;
@@ -147,16 +159,69 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 
 // Only opt in with the unique title of a synthetic 1920 × 1080 window.
 // Leave both microphones muted and use the product's GPU-enabled compositor.
-async function measureScreenShare(alice: Page, bob: Page, title: string): Promise<void> {
-	const fps = Number(process.env.ASH_TEST_SCREEN_FPS ?? 60);
-	let binaryFrames = 0;
+// Draw a sequence number over the isolated sender workbench. Only the
+// receiving test reads back a strip of pixels, never the production renderer.
+async function animateWorkbench(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const metrics = { start: 0, frames: 0, input: 0 };
+		Object.assign(window, { ashCaptureMetrics: metrics });
+		const encode = VideoEncoder.prototype.encode;
+		VideoEncoder.prototype.encode = function (frame, options) {
+			if (!metrics.start) { metrics.start = performance.now(); metrics.frames = 0; }
+			metrics.input++;
+			document.documentElement.dataset.ashTestFrameFormat ??= String(frame.format);
+			encode.call(this, frame, options);
+		};
+		const marker = document.createElement('canvas');
+		marker.width = 384;
+		marker.height = 32;
+		marker.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;width:20vw;height:3vh;';
+		document.body.append(marker);
+		const context = marker.getContext('2d')!;
+		let id = 0;
+		const draw = () => {
+			metrics.frames++;
+			const code = 0xa50000 | (++id & 0xffff);
+			for (let bit = 0; bit < 24; bit++) {
+				context.fillStyle = code & (1 << bit) ? '#fff' : '#000';
+				context.fillRect(bit * 16, 0, 16, 32);
+			}
+			requestAnimationFrame(draw);
+		};
+		draw();
+	});
+}
+
+function observeScreenChannels(alice: Page, bob: Page) {
+	const counts = { binaryFrames: 0, uploads: 0, gaps: 0 };
+	let previous: number | undefined;
 	bob.on('websocket', socket => {
 		if (/^ws:\/\/127\.0\.0\.1:\d+\/screen$/.test(socket.url())) {
 			socket.on('framereceived', ({ payload }) => {
-				if (Buffer.isBuffer(payload) && payload[0] === 1 && payload[1] !== 0) { binaryFrames++; }
+				if (Buffer.isBuffer(payload) && payload[0] === 1 && payload[1] !== 0) {
+					counts.binaryFrames++;
+					const sequence = payload.readUInt32BE(4);
+					if (previous !== undefined && sequence !== (previous + 1 >>> 0)) {
+						counts.gaps++;
+						if (counts.gaps < 5) { console.log('Sequence discontinuity', previous, sequence); }
+					}
+					previous = sequence;
+				}
 			});
 		}
 	});
+	alice.on('websocket', socket => {
+		if (/^ws:\/\/127\.0\.0\.1:\d+\/screen$/.test(socket.url())) {
+			socket.on('framesent', ({ payload }) => {
+				if (Buffer.isBuffer(payload) && payload[0] === 2) { counts.uploads++; }
+			});
+		}
+	});
+	return counts;
+}
+
+async function measureScreenShare(alice: Page, bob: Page, title: string, counts: ReturnType<typeof observeScreenChannels>): Promise<void> {
+	const fps = Number(process.env.ASH_TEST_SCREEN_FPS ?? 60);
 	const media = await bob.context().newCDPSession(bob);
 	const properties = new Map<string, string>();
 	media.on('Media.playerPropertiesChanged', event => {
@@ -175,6 +240,14 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 	await expect(match).toHaveText('Window: ' + title + ' (1920 × 1080)');
 	await picker.selectOption(await match.getAttribute('value') as string);
 	await owner.getByRole('combobox', { name: 'Maximum frame rate' }).selectOption(String(fps));
+	const trace = ownWindow ? await alice.context().newCDPSession(alice) : undefined;
+	const events = new Map<string, number>();
+	trace?.on('Tracing.dataCollected', ({ value }) => {
+		for (const event of value) {
+			if (/::(PrepareGpuFrame|PrepareCpuFrame|BitstreamBufferReady)$/.test(event.name)) { events.set(event.name, (events.get(event.name) ?? 0) + 1); }
+		}
+	});
+	await trace?.send('Tracing.start', { categories: 'media', transferMode: 'ReportEvents' });
 	await owner.getByRole('button', { name: 'Start sharing', exact: true }).click();
 	await bob.bringToFront();
 	const canvas = bob.locator('.call-screen canvas');
@@ -183,7 +256,30 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 		await expect(canvas).toHaveJSProperty('height', 1080);
 		await expect(canvas).toBeVisible();
 		await expect(bob.locator('.call-screen img')).toBeHidden();
-		const result = await canvas.evaluate(async (element: HTMLCanvasElement) => {
+		// Stop the trace before timing. Media tracing can perturb the sender.
+		if (trace) {
+			const finished = new Promise<void>(resolve => trace.once('Tracing.tracingComplete', () => resolve()));
+			await trace.send('Tracing.end');
+			await finished;
+			const format = await alice.evaluate(() => document.documentElement.dataset.ashTestFrameFormat);
+			const gpu = events.get('VideoEncodeAcceleratorAdapter::PrepareGpuFrame') ?? 0;
+			const cpu = events.get('VideoEncodeAcceleratorAdapter::PrepareCpuFrame') ?? 0;
+			const encoded = events.get('MojoVideoEncodeAcceleratorService::BitstreamBufferReady') ?? 0;
+			console.log('Sender warmup', { texture, format, gpu, cpu, encoded });
+			expect(encoded).toBeGreaterThan(0);
+			if (texture) {
+				expect(['BGRA', 'RGBA', 'BGRX', 'RGBX']).toContain(format);
+				expect(gpu).toBeGreaterThan(0);
+				expect(cpu).toBe(0);
+			}
+		}
+		const result = await canvas.evaluate(async (element: HTMLCanvasElement, checkMarkers) => {
+			const strip = document.createElement('canvas');
+			strip.width = 384;
+			strip.height = 1;
+			const probe = strip.getContext('2d', { willReadFrequently: true })!;
+			const ids = new Set<number>();
+			let verify = false;
 			const context = element.getContext('2d')!;
 			const original = context.drawImage;
 			let drawn = 0;
@@ -201,7 +297,18 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 			context.drawImage = new Proxy(original, {
 				apply(target, receiver, args) {
 					const result = Reflect.apply(target, receiver, args);
-					if (args[0] instanceof VideoFrame) { drawn++; }
+					if (args[0] instanceof VideoFrame) {
+						drawn++;
+						if (verify) {
+							probe.drawImage(args[0], 0, 16, 384, 1, 0, 0, 384, 1);
+							const row = probe.getImageData(0, 0, 384, 1).data;
+							let code = 0;
+							for (let bit = 0; bit < 24; bit++) {
+								if (row[4 * (bit * 16 + 8)] > 127) { code |= 1 << bit; }
+							}
+							if ((code >>> 16) === 0xa5) { ids.add(code & 0xffff); }
+						}
+					}
 					return result;
 				},
 			});
@@ -219,6 +326,7 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 				await video.play();
 				await new Promise(resolve => setTimeout(resolve, 1000));
 				const start = performance.now();
+				verify = checkMarkers;
 				const baseline = drawn;
 				const initialRefreshes = refreshes;
 				const initialDraws = presentedDraws;
@@ -228,6 +336,7 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 				return {
 					width: video.videoWidth, height: video.videoHeight,
 					drawnFPS: (drawn - baseline) / seconds,
+					uniqueFPS: ids.size / seconds,
 					refreshHz: (refreshes - initialRefreshes) / seconds,
 					updatedFPS: (presentedDraws - initialDraws) / seconds,
 					presentedFPS: (presented - first) / seconds,
@@ -239,18 +348,30 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 				stream.getTracks().forEach(track => track.stop());
 				video.srcObject = null;
 			}
-		});
-		console.log('Desktop screen playback', { fps, binaryFrames, ...result }, Object.fromEntries(properties));
+		}, ownWindow);
+		if (ownWindow) {
+			console.log('Sender rates', await alice.evaluate(() => {
+				const { start, frames, input } = (window as Window & typeof globalThis & { ashCaptureMetrics: { start: number; frames: number; input: number; } }).ashCaptureMetrics;
+				const elapsed = (performance.now() - start) / 1000;
+				return { sourceFPS: frames / elapsed, encoderFPS: input / elapsed };
+			}));
+		}
+		console.log('Desktop screen playback', { fps, ...counts, ...result }, Object.fromEntries(properties));
 		if (process.platform === 'darwin') {
 			expect(properties.get('kVideoDecoderName')).toBe('VideoToolboxVideoDecoder');
 		}
 		if (process.platform === 'darwin' || process.platform === 'win32') {
 			expect(properties.get('kIsPlatformVideoDecoder')).toBe('true');
 		}
-		expect(binaryFrames).toBeGreaterThan(0);
+		expect(counts.binaryFrames).toBeGreaterThan(0);
+		if (ownWindow) {
+			expect(counts.uploads).toBeGreaterThan(0);
+			expect(result.uniqueFPS).toBeGreaterThanOrEqual(fps * 0.9);
+		}
 		expect(result.drawnFPS).toBeGreaterThanOrEqual(fps * 0.9);
 		expect(result.updatedFPS).toBeGreaterThanOrEqual(Math.min(result.refreshHz, fps) * 0.9);
 	} finally {
+		await trace?.detach();
 		await media.detach();
 		await alice.bringToFront();
 		await owner.getByRole('button', { name: 'Stop sharing', exact: true }).click();

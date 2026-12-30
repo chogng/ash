@@ -422,7 +422,7 @@ impl MediaRoom {
                         return Some(MediaEvent::Video(frame));
                     }
                 }
-                _ = tokio::time::sleep(Duration::from_millis(50)), if self.screen_stream.is_some() => {}
+                _ = tokio::time::sleep(Duration::from_millis(50)), if self.screen_publication.is_some() => {}
             }
         }
     }
@@ -435,12 +435,74 @@ impl MediaRoom {
         }
     }
 
+    /// WebContents frames are already encoded by the desktop GPU process.
+    /// Keep the same publication and teardown path as a native screen source.
+    pub async fn start_renderer_share(
+        &mut self,
+        mut input: crate::screen_channel::RendererStream,
+        width: u32,
+        height: u32,
+        fps: u32,
+    ) -> Result<(), MediaError> {
+        if codec::screen_size(width, height) != (width, height)
+            || !(1..=livekit_client::protocol::MAX_SCREEN_FPS).contains(&fps)
+        {
+            return Err(MediaError::Protocol);
+        }
+        self.stop_screen_share().await?;
+        let publication = self.publish_screen(width, height).await?;
+        let track = publication.track.clone();
+        let ssrc = publication.ssrc;
+        let payload_type = publication.payload_type;
+        let worker = tokio::spawn(async move {
+            let interval = Duration::from_secs_f64(1.0 / f64::from(fps));
+            let mut previous = None;
+            loop {
+                let (received, timestamp, data) = timeout(Duration::from_secs(5), input.next())
+                    .await
+                    .ok()
+                    .flatten()
+                    .ok_or(MediaError::ScreenShare)?;
+                // A burst of WebSocket deliveries can fit in one RTP clock tick.
+                // Preserve the source cadence across IPC jitter and timestamp wrap.
+                let duration = previous
+                    .replace(timestamp)
+                    .map(|prev| Duration::from_micros(u64::from(timestamp.wrapping_sub(prev))))
+                    .filter(|delta| *delta >= interval / 2 && *delta <= Duration::from_secs(2))
+                    .unwrap_or(interval);
+                let sample = Sample {
+                    data,
+                    duration,
+                    ..Sample::new(received)
+                };
+                track
+                    .write_sample(ssrc, payload_type, &sample, &[])
+                    .await
+                    .map_err(|_| MediaError::ScreenShare)?;
+            }
+        });
+        self.screen_publication = Some(publication);
+        self.screen_worker = Some(worker);
+        Ok(())
+    }
+
+    async fn publish_screen(&self, width: u32, height: u32) -> Result<Publication, MediaError> {
+        self.publish(
+            "screen-share",
+            RtpCodecKind::Video,
+            proto::TrackSource::ScreenShare,
+            width,
+            height,
+        )
+        .await
+    }
+
     pub async fn start_screen_share(
         &mut self,
         source: &dyn ScreenCaptureSource,
         fps: u32,
     ) -> Result<(), MediaError> {
-        if self.screen_stream.is_some() || self.screen_cleanup.is_some() {
+        if self.screen_publication.is_some() || self.screen_cleanup.is_some() {
             self.stop_screen_share().await?;
         }
         let fps = fps.clamp(1, livekit_client::protocol::MAX_SCREEN_FPS);
@@ -456,16 +518,7 @@ impl MediaRoom {
                 }),
             )
             .map_err(|err| MediaError::Capture(err.to_string()))?;
-        let publication = match self
-            .publish(
-                "screen-share",
-                RtpCodecKind::Video,
-                proto::TrackSource::ScreenShare,
-                width,
-                height,
-            )
-            .await
-        {
+        let publication = match self.publish_screen(width, height).await {
             Ok(publication) => publication,
             Err(error) => {
                 stream.stop();
@@ -546,16 +599,18 @@ impl MediaRoom {
     // losing event future must not cancel renegotiation or lose ScreenStopped.
     async fn finish_screen_share(&mut self) -> ScreenStop {
         if self.screen_cleanup.is_none() {
-            let Some(mut stream) = self.screen_stream.take() else {
+            let Some(publication) = self.screen_publication.take() else {
                 return ScreenStop {
                     capture_error: None,
                     unpublish: Ok(()),
                 };
             };
-            let mut capture_error = stream.error();
-            stream.stop();
+            let mut capture_error = self.screen_stream.take().and_then(|mut stream| {
+                let error = stream.error();
+                stream.stop();
+                error
+            });
             let worker = self.screen_worker.take();
-            let publication = self.screen_publication.take();
             let rtc = self.rtc.clone();
             self.screen_cleanup = Some(tokio::spawn(async move {
                 if let Some(worker) = worker {
@@ -568,16 +623,13 @@ impl MediaRoom {
                     capture_error = capture_error.or_else(|| error.map(|e| e.to_string()));
                 }
                 let unpublish = async {
-                    if let Some(publication) = publication {
-                        rtc.publisher
-                            .remove_track(&publication.sender)
-                            .await
-                            .map_err(|_| MediaError::ScreenShare)?;
-                        rtc.negotiate_publisher()
-                            .await
-                            .map_err(|_| MediaError::ScreenShare)?;
-                    }
-                    Ok(())
+                    rtc.publisher
+                        .remove_track(&publication.sender)
+                        .await
+                        .map_err(|_| MediaError::ScreenShare)?;
+                    rtc.negotiate_publisher()
+                        .await
+                        .map_err(|_| MediaError::ScreenShare)
                 }
                 .await;
                 ScreenStop {
@@ -599,9 +651,13 @@ impl MediaRoom {
     }
 
     pub fn is_screen_sharing(&self) -> bool {
-        self.screen_stream
+        self.screen_worker
             .as_ref()
-            .is_some_and(|stream| stream.is_active())
+            .is_some_and(|worker| !worker.is_finished())
+            && self
+                .screen_stream
+                .as_ref()
+                .is_none_or(|stream| stream.is_active())
     }
 
     pub async fn close(mut self) -> Result<(), MediaError> {

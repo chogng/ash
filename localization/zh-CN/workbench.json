@@ -1809,6 +1809,7 @@
     "diff.swapSides": "交换两侧",
     "configurationEventsOverflow": "扩展配置事件队列超过了 64 个待处理事件。",
     "workspaceEventsOverflow": "扩展工作区事件队列超过了 64 个待处理事件。",
+    "call.thisWindow": "当前 Ash 窗口",
     "call.document.link": "关联当前文档",
     "call.document.list": "此通话中共享的文档",
     "call.document.open": "打开文档",

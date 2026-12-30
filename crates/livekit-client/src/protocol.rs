@@ -45,6 +45,11 @@ pub const MAX_FRAME_BYTES: usize = MAX_PAYLOAD_BYTES + 64 * 1024;
 pub enum ScreenTarget {
     Display(String),
     Window(String),
+    Renderer {
+        session: String,
+        width: u32,
+        height: u32,
+    },
 }
 
 #[derive(Debug, Deserialize, Serialize)]

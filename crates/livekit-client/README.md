@@ -42,11 +42,12 @@ WebCodecs decoder and closes each VideoFrame after drawing it to a canvas.
 
 Local desktop calls request `screenBinary`. The media process binds one
 loopback WebSocket per room. An authorized `call/screenFrames` request returns
-the track list and a room capability. The renderer sends the ticket in the
-WebSocket subprotocol, never in a URL. Compressed frames go directly to the
-renderer without JSON or Base64 at either IPC hop. The channel permits one
-outstanding frame and keeps at most eight queued frames. Lost or stale frames
-are discarded. Rejoining retires the socket and issues a new capability.
+the track list and a room capability, even before the first remote track
+arrives. The renderer sends the ticket in the WebSocket subprotocol. Both
+directions transport compressed frames without JSON or Base64. The viewer
+acknowledges one frame at a time. An upload can proceed while a viewer
+credit is outstanding. Each direction queues at most eight frames.
+Rejoining retires the socket and issues a new capability.
 Remote app servers, older clients and unavailable loopback listeners retain
 the bounded RPC path.
 
@@ -104,6 +105,61 @@ window and environment variables, then run
 ```sh
 cargo test --locked --profile dev-small -p ash-screen-capture --features h264 --test capture_tests native_video_surface_rate -- --ignored --nocapture
 ```
+
+#### Sharing the current workbench on macOS and Windows
+
+Select **This Ash window** to share the current workbench's web content.
+Other native windows, system menus and separate child views are outside
+this surface. The Electron main process selects the requesting window
+itself. The call service checks the speaker's permissions before starting
+capture. Native display and window entries still use the platform capture
+backends.
+
+The visible workbench uses a short-lived, caller-scoped WebContents tab
+stream. This bypasses desktop composition. Chromium 156 delivers I420
+frames on macOS. The renderer passes VideoFrames to a real-time WebCodecs
+H.264 encoder with hardware acceleration requested. Only compressed
+Annex B data reaches the Rust media process. Each upload carries tag 2,
+a 36-byte ASCII share UUID and the low 32 bits of the source timestamp
+in microseconds, in network byte order. After queue loss, the publisher
+waits for a complete random access unit. A new share uses a fresh UUID.
+
+Electron exposes [shared textures](https://www.electronjs.org/docs/latest/api/shared-texture)
+for [offscreen windows](https://www.electronjs.org/docs/latest/tutorial/offscreen-rendering).
+The development-only `--ash-offscreen-workbench` option creates the sender
+in this mode at startup. The offscreen sender cannot serve as a normal
+interactive window. It imports BGRA/RGBA textures (IOSurface on macOS,
+NT handles on Windows). The preload transfers VideoFrames without passing
+native handles into page script. At most three source textures remain in
+flight. Electron releases each after the GPU and all references finish.
+The pinned macOS encoder rejected opaque NV12 shared images in this mode.
+
+With the local LiveKit prerequisites above, use a dedicated test profile
+for each participant. Run either test from the repository root.
+
+```sh
+ASH_TEST_CALL_RENDERER=1 ASH_TEST_SCREEN_FPS=120 pnpm test:smoke:desktop test/smoke/areas/call/channel-call.spec.ts
+ASH_TEST_CALL_RENDERER=texture ASH_TEST_SCREEN_FPS=120 pnpm test:smoke:desktop test/smoke/areas/call/channel-call.spec.ts
+```
+
+Both runs animate frame IDs on the sending workbench, inspect encoder
+preparation during warmup, and count distinct IDs decoded by a second
+desktop over eight seconds. The texture run also checks the offscreen
+window mode and GPU frame preparation. Reading a strip of pixels occurs
+only in the receiving test. The results describe a local call and do
+not measure physical panel scanout or guarantee rates on other hardware.
+
+On an M2 Max with a 160 Hz external display, two consecutive 1080p120
+runs per mode measured the following rates. The test overlays a moving
+frame counter on the sender workbench. The receiver used VideoToolbox.
+
+| Sender | Distinct decoded IDs/s | Canvas updates/s |
+| --- | ---: | ---: |
+| Visible workbench, I420 | 119.49–119.99 | 117.49–118.62 |
+| Offscreen shared texture, BGRA | 119.99–120.00 | 119.12–119.87 |
+
+The Windows path still needs a hardware run. Recheck the sender trace
+when updating Electron because Chromium's capture formats can change.
 
 #### Diagnosing macOS frame pacing
 

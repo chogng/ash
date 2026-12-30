@@ -24,7 +24,8 @@ export interface CallState {
 	readonly error: string | null;
 }
 export interface CallInvitation { readonly url: string; readonly credential: string; }
-export type ScreenTarget = { readonly type: 'display' | 'window'; readonly id: string; };
+export type ScreenTarget = { readonly type: 'display' | 'window'; readonly id: string; }
+	| { readonly type: 'renderer'; readonly id: { readonly session: string; readonly width: number; readonly height: number; }; };
 export interface ScreenSource { readonly target: ScreenTarget; readonly title: string; readonly width: number; readonly height: number; }
 export interface ScreenChunk {
 	readonly data: Uint8Array<ArrayBuffer>;

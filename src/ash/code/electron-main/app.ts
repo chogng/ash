@@ -1906,7 +1906,18 @@ export class AshApplication extends Disposable {
 		const windowsStateHandler = this.createWindowsStateHandler(workspaceContext.getWorkspace());
 		const windowState = this.windowsMainService.getNewWindowState(windowsStateHandler, this.windowConfigurationValues(), this.lifecycleMainService.wasRestarted);
 		const titleBarStyle = this.titleBarStyle;
-		const windowHost = this.windowsMainService.createWindow(options => new BrowserWindow(options), {
+		// Offscreen rendering is fixed at window creation. Limit this mode to a
+		// dedicated development workbench so a visible window is never replaced.
+		const textureSource = !app.isPackaged && process.argv.includes('--ash-offscreen-workbench');
+		const windowHost = this.windowsMainService.createWindow(options => new BrowserWindow(textureSource ? {
+			...options,
+			webPreferences: {
+				...options.webPreferences,
+				offscreen: { useSharedTexture: true, sharedTexturePixelFormat: 'argb' },
+				backgroundThrottling: false,
+				additionalArguments: ['--ash-offscreen-workbench'],
+			},
+		} : options), {
 			onWillReopen: () => this.cancelQuit(),
 			reopen: () => terminalRecovery.reopen(async recovery => {
 				const replacement = await this.performOpenWorkspace(workspaceContext.getWorkspace(), workspaces, true, { terminalRecovery: recovery });
