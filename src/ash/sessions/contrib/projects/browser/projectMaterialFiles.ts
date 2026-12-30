@@ -16,11 +16,12 @@ export function isPreviewableProjectFile(name: string): boolean {
 	return EditorPanes.getEditorPanesForInput({ resource, contentType: getMediaOrTextMime(name) }).some(pane => pane.resourceEditor);
 }
 
-export function openProjectFile(editors: IEditorService, resource: URI, readOnly: boolean): Promise<void> {
+export async function openProjectFile(editors: IEditorService, resource: URI, readOnly: boolean): Promise<void> {
 	if (isPreviewableProjectFile(resource.path)) {
-		return editors.openEditor({ resource, showBreadcrumbs: false, readOnly: true }, {}, 'modalGroup');
+		await editors.openEditor({ resource, showBreadcrumbs: false, readOnly: true }, {}, 'modalGroup');
+		return;
 	}
-	return editors.openEditor({ resource, ...(readOnly && { readOnly, showBreadcrumbs: false }) });
+	await editors.openEditor({ resource, ...(readOnly && { readOnly, showBreadcrumbs: false }) });
 }
 
 export function projectMaterialId(material: ProjectMaterial): string {

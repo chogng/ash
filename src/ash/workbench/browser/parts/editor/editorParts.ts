@@ -23,7 +23,8 @@ import { parseAuxiliaryWindowState, type AuxiliaryWindowOpenOptions, type Auxili
 import { editorInputKey } from './editorTabsControl.js';
 import { EditorOpenSupersededError, EditorPart, type EditorCloseAllOptions, type IEditorPart, type IEditorPartOptions } from './editorPart.js';
 import type { IEditorGroupView } from './editor.js';
-import { editorGroupEvent, GroupDirection, type IEditorGroup, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
+import { bindEditorPartsToWindow, getEditorMoveVeto } from '../../../services/editor/browser/editorPartWindowBinding.js';
+import { editorGroupEvent, GroupDirection, type GroupsOrder, type IEditorGroup, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
 import {
 	AuxiliaryEditorPart,
 	type AuxiliaryEditorPartCreation,
@@ -87,6 +88,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	readonly onDidAddGroup = editorGroupEvent(this.onDidChangeEditors, 'groupAdded', event => event.group);
 	readonly onDidRemoveGroup = editorGroupEvent(this.onDidChangeEditors, 'groupRemoved', event => event.groupId);
 	readonly onDidActivateGroup = editorGroupEvent(this.onDidChangeEditors, 'activeGroupChanged', () => this.activeGroup.getEditorState());
+	readonly onDidChangeActiveGroup = editorGroupEvent(this.onDidChangeEditors, 'activeGroupChanged', () => this.activeGroup);
 
 	constructor(
 		readonly mainPart: IEditorPart,
@@ -197,6 +199,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	get groups(): readonly IEditorGroupView[] { return this.parts.flatMap(part => part.groups); }
 	get activeGroup(): IEditorGroupView { return this._activePart.activeGroup; }
 	get count(): number { return this.groups.length; }
+	getGroups(order?: GroupsOrder): readonly IEditorGroupView[] { return this.parts.flatMap(part => part.getGroups(order)); }
 	getGroup(id: EditorGroupId): IEditorGroupView | undefined { return this.groups.find(group => group.id === id); }
 	public findGroup(scope: IFindGroupScope, source: IEditorGroup = this.activeGroup): IEditorGroup | undefined {
 		const part = this.parts.find(candidate => candidate.groups.some(group => group.id === source.id))!;
@@ -386,14 +389,8 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			?? this.mainPart.addGroup(this.mainPart.activeGroup.id, GroupDirection.RIGHT);
 	}
 
-	private getAuxiliaryMoveVeto(part: IEditorPart, target?: IEditorGroupView): { editor: EditorIdentifier; reason: string; } | undefined {
-		for (const group of part.groups) for (const editor of group.editors) {
-			if (!editor.input.canMove) continue;
-			target ??= this.getReturnGroup();
-			const reason = editor.input.canMove(group.id, target.id);
-			if (typeof reason === 'string') return { editor, reason };
-		}
-		return undefined;
+	private getAuxiliaryMoveVeto(part: IEditorPart, target?: IEditorGroupView) {
+		return getEditorMoveVeto([part], () => target ??= this.getReturnGroup());
 	}
 
 	private async prepareAuxiliaryClose(part: IEditorPart): Promise<boolean> {
@@ -465,10 +462,13 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		const id = typeof group === 'number' ? group : group.id;
 		return this.parts.find(part => part.groups.some(group => group.id === id))?.removeGroup(id) ?? Promise.resolve(true);
 	}
-	public activateGroup(id: EditorGroupId): void {
-		const part = this.parts.find(part => part.groups.some(group => group.id === id))!;
+	public activateGroup(group: IEditorGroup | EditorGroupId): IEditorGroup {
+		const id = typeof group === 'number' ? group : group.id;
+		const part = this.parts.find(part => part.getGroup(id));
+		if (!part) throw new RangeError(`Editor group is not open: ${id}`);
+		const active = part.activateGroup(id);
 		this.setActivePart(part);
-		part.activateGroup(id);
+		return active;
 	}
 	public isGroupVisible(id: EditorGroupId): boolean {
 		return this.parts.find(part => part.groups.some(group => group.id === id))!.isGroupVisible(id);
@@ -574,7 +574,10 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		const listeners = new DisposableStore();
 		listeners.add(part.onDidChangeEditors(event => {
 			if (isActivationEvent(event) || (event.kind === 'modalEditorChanged' && event.visible
-				&& part.domNode.ownerDocument === this._activePart.domNode.ownerDocument)) this.setActivePart(part, false);
+				&& part.domNode.ownerDocument === this._activePart.domNode.ownerDocument)) {
+				// A tab activation can change the window without changing its local active group.
+				this.setActivePart(part, event.kind !== 'activeGroupChanged');
+			}
 			this.editorChangeEmitter.fire(event);
 		}));
 		listeners.add(addDisposableListener(part.domNode, 'focusin', () => this.setActivePart(part)));
@@ -594,14 +597,13 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			}
 		}
 		if (auxiliaryWindow) listeners.add(addDisposableListener(auxiliaryWindow.container, 'focusin', () => this.setActivePart(part)));
-		if (auxiliaryWindow) listeners.add(auxiliaryWindow.onBeforeUnload(event => {
-			if (this.isDisposed) return;
-			const veto = this.getAuxiliaryMoveVeto(part);
-			if (veto) event.veto(veto.reason);
-			else event.join(() => this.closeAuxiliaryEditorPart(part));
-		}));
-		if (auxiliaryWindow) listeners.add(auxiliaryWindow.onDidClose(() => {
-			if (!this.isDisposed) void this.returnEditorsToMainPart(part);
+		if (auxiliaryWindow) listeners.add(bindEditorPartsToWindow(auxiliaryWindow, {
+			shouldPrepareClose: () => !this.isDisposed,
+			getMoveVeto: () => this.getAuxiliaryMoveVeto(part),
+			prepareClose: () => this.closeAuxiliaryEditorPart(part),
+			onDidClose: () => {
+				if (!this.isDisposed) void this.returnEditorsToMainPart(part);
+			},
 		}));
 		this.partListeners.set(part, listeners);
 	}

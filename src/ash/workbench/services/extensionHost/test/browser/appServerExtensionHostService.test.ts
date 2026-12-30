@@ -531,14 +531,14 @@ test('extension editor menus capture the clicked input and reject malformed repl
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
 	const inputs = [{ resource: URI.file('/notes/clicked.md') }, { resource: URI.file('/notes/active.md') }];
 	const group = { id: 1, inputs, activeInput: inputs[1] };
-	Object.assign(services.get(IEditorPart), { groups: [group], activeGroup: group });
+	Object.assign(services.get(IEditorPart), { groups: [group], getGroups: () => [group], activeGroup: group });
 	using service = services.createInstance(AppServerExtensionHostService, commands, 1_000);
 	await service.start();
 	assert.equal(commands.getCommands().get('acme.preview')?.metadata?.description, 'Acme: Preview');
 	await services.invokeFunction(accessor => commands.getCommand('acme.preview')!(accessor, { groupId: group.id, editorIndex: 0 }));
 	assert.deepEqual(JSON.parse(JSON.stringify(api.invocations[0]!.payload)), {
 		arguments: [{ groupId: group.id, editorIndex: 0 }],
-		activeEditor: { resource: inputs[0]!.resource.toJSON(), groupId: group.id, editorIndex: 0 },
+		activeEditor: { resource: inputs[0]!.resource.toJSON(), groupId: group.id, editorIndex: 0, viewColumn: 1 },
 	});
 	const placements = MenusRegistry.getMenuItems(MenuId.EditorTitleContext).filter(item => 'command' in item && item.command.id === 'acme.preview');
 	assert.equal(placements.length, 1);
@@ -1469,7 +1469,7 @@ test('first-use editor commands retain their originating input across asynchrono
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
 	const inputs = [{ resource: URI.file('/notes/origin.md') }, { resource: URI.file('/notes/later.md') }];
 	const group = { id: 1, inputs, activeInput: inputs[0] };
-	Object.assign(services.get(IEditorPart), { groups: [group], activeGroup: group });
+	Object.assign(services.get(IEditorPart), { groups: [group], getGroups: () => [group], activeGroup: group });
 	using service = services.createInstance(AppServerExtensionHostService, commands, 1_000);
 	await service.start();
 	const result = services.invokeFunction(accessor => commands.getCommand('acme.lazy')!(accessor));
@@ -1479,7 +1479,7 @@ test('first-use editor commands retain their originating input across asynchrono
 	activation.resolve({ ...ready, extensions: ready.extensions.map(runtime => ({ ...runtime, registrations: runtime.registrations.map(registration => registration.kind === 'command' ? { ...registration, menus: [{ menu: 'editor/title' }] } : registration) })) });
 	await result;
 	assert.deepEqual(JSON.parse(JSON.stringify(api.invocations[0]!.payload)), {
-		arguments: [], activeEditor: { resource: inputs[0]!.resource.toJSON(), groupId: group.id, editorIndex: 0 },
+		arguments: [], activeEditor: { resource: inputs[0]!.resource.toJSON(), groupId: group.id, editorIndex: 0, viewColumn: 1 },
 	});
 });
 

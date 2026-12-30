@@ -73,18 +73,17 @@ export class MultiDiffGoToFileAction extends Action2 {
 		});
 	}
 
-	public override run(accessor: ServicesAccessor, rawInput: unknown): Promise<void> {
+	public override async run(accessor: ServicesAccessor, rawInput: unknown): Promise<void> {
 		if (isEditorInput(rawInput)) {
-			return accessor.get(IEditorService).openEditor(rawInput, { pinned: false, revealIfOpened: true });
+			await accessor.get(IEditorService).openEditor(rawInput, { pinned: false, revealIfOpened: true });
+			return;
 		}
 		const pane = activeMultiDiffPane(accessor, rawInput);
 		const item = pane?.getActiveDiffItem();
-		if (!item) {
-			return Promise.resolve();
-		}
+		if (!item) return;
 		const review = pane?.getReviewLocation();
 		const selection = pane?.getControl()?.modifiedEditor.getSelection() ?? (review?.side === 'modified' ? review.range : undefined);
-		return accessor.get(IEditorService).openEditor(item.goToFile ?? item.modified, {
+		await accessor.get(IEditorService).openEditor(item.goToFile ?? item.modified, {
 			pinned: false, revealIfOpened: true,
 			...(selection ? { selection, selectionSource: TextEditorSelectionSource.JUMP } : {}),
 		});

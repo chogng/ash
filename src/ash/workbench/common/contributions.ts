@@ -1,6 +1,9 @@
+import { Emitter, type Event } from '../../base/common/event.js';
+import { getOrSet } from '../../base/common/map.js';
 import { runWhenGlobalIdle, type IdleDeadline } from '../../base/common/async.js';
 import {
 	Disposable,
+	markAsSingleton,
 	MutableDisposable,
 	type IDisposable,
 	toDisposable,
@@ -10,6 +13,7 @@ import {
 	IInstantiationService,
 	type ServicesAccessor,
 } from '../../platform/instantiation/common/instantiation.js';
+import { IEditorPaneService } from '../services/editor/common/editorPaneService.js';
 import { LifecyclePhase, type ILifecycleService } from '../services/lifecycle/common/lifecycle.js';
 
 /** Startup point at which a workbench contribution is instantiated. */
@@ -19,6 +23,13 @@ export enum WorkbenchPhase {
 	AfterRestored,
 	Eventually,
 }
+
+/** Construct the contribution on first use of this pane type in a workbench window. */
+export interface IOnEditorWorkbenchContributionInstantiation {
+	readonly editorTypeId: string;
+}
+
+export type WorkbenchContributionInstantiation = WorkbenchPhase | IOnEditorWorkbenchContributionInstantiation;
 
 const contributionPhases = {
 	[LifecyclePhase.Starting]: WorkbenchPhase.BlockStartup,
@@ -52,29 +63,36 @@ export type WorkbenchContributionMeasurement = (
 
 interface IWorkbenchContributionRegistration {
 	readonly id: string;
-	readonly phase: WorkbenchPhase;
+	readonly instantiation: WorkbenchContributionInstantiation;
 	readonly factory: WorkbenchContributionFactory;
 	readonly order: number;
+}
+
+interface EditorRegistrationChange {
+	readonly registration: IWorkbenchContributionRegistration;
+	readonly added: boolean;
 }
 
 /**
  * Realm-wide declarations used to create a separate contribution host for
  * each workbench window.
  */
-export class WorkbenchContributionRegistry {
+export class WorkbenchContributionRegistry extends Disposable {
+	private readonly editorChanges = this._register(new Emitter<EditorRegistrationChange>());
 	private readonly registrations =
 		new Map<string, IWorkbenchContributionRegistration>();
 	private nextOrder = 1;
 
 	register(
 		id: string,
-		phase: WorkbenchPhase,
+		instantiation: WorkbenchContributionInstantiation,
 		factory: WorkbenchContributionFactory,
 	): IDisposable {
-		const registration = this.add(id, phase, factory);
+		const registration = this.add(id, instantiation, factory);
 		return toDisposable(() => {
 			if (this.registrations.get(id) === registration) {
 				this.registrations.delete(id);
+				if (typeof instantiation !== 'number') this.editorChanges.fire({ registration, added: false });
 			}
 		});
 	}
@@ -82,35 +100,37 @@ export class WorkbenchContributionRegistry {
 	/** Registers a declaration that intentionally lives for the realm. */
 	registerStatic(
 		id: string,
-		phase: WorkbenchPhase,
+		instantiation: WorkbenchContributionInstantiation,
 		factory: WorkbenchContributionFactory,
 	): void {
-		this.add(id, phase, factory);
+		this.add(id, instantiation, factory);
 	}
 
 	private add(
 		id: string,
-		phase: WorkbenchPhase,
+		instantiation: WorkbenchContributionInstantiation,
 		factory: WorkbenchContributionFactory,
 	): IWorkbenchContributionRegistration {
 		validateContributionId(id);
-		validateWorkbenchPhase(phase);
+		if (typeof instantiation === 'number') validateWorkbenchPhase(instantiation);
+		else if (typeof instantiation?.editorTypeId !== 'string' || !instantiation.editorTypeId.trim()) {
+			throw new TypeError('Expected a non-empty editor type ID');
+		}
 		if (this.registrations.has(id)) {
 			throw new Error(`Workbench contribution is already registered: ${id}`);
 		}
 		const registration: IWorkbenchContributionRegistration = {
 			id,
-			phase,
+			instantiation,
 			factory,
 			order: this.nextOrder++,
 		};
 		this.registrations.set(id, registration);
+		if (typeof instantiation !== 'number') this.editorChanges.fire({ registration, added: true });
 		return registration;
 	}
 
-	/**
-	 * Creates a window host from the contributions registered at this moment.
-	 */
+	/** Startup phases use a snapshot. Editor registrations can also arrive after startup. */
 	createHost(
 		accessor: ServicesAccessor,
 		onError: WorkbenchContributionErrorHandler = defaultErrorHandler,
@@ -118,7 +138,8 @@ export class WorkbenchContributionRegistry {
 		measureConstruction?: WorkbenchContributionMeasurement,
 	): WorkbenchContributionHost {
 		// Product windows explicitly select their composition from the shared declarations.
-		const registrations = contributionIds === undefined ? [...this.registrations.values()] : [...new Set(contributionIds)].map(id => {
+		const selection = contributionIds && new Set(contributionIds);
+		const registrations = selection === undefined ? [...this.registrations.values()] : [...selection].map(id => {
 			const registration = this.registrations.get(id);
 			if (!registration) {
 				throw new Error(`Unknown workbench contribution: ${id}`);
@@ -132,6 +153,9 @@ export class WorkbenchContributionRegistry {
 			),
 			onError,
 			measureConstruction,
+			listener => this.editorChanges.event(change => {
+				if (!selection || selection.has(change.registration.id)) listener(change);
+			}),
 		);
 	}
 }
@@ -155,6 +179,9 @@ export class WorkbenchContributionHost extends Disposable {
 	private pendingRestored = Promise.resolve();
 	private pendingEventually = Promise.resolve();
 	private readonly instances: { readonly id: string; readonly contribution: IWorkbenchContribution; }[] = [];
+	private readonly pendingEditors = new Map<string, Set<IWorkbenchContributionRegistration>>();
+	private editorPanes: IEditorPaneService | undefined;
+	private didRestoreWorkspace = false;
 	private _phase = 0;
 
 	constructor(
@@ -162,11 +189,46 @@ export class WorkbenchContributionHost extends Disposable {
 		registrations: readonly IWorkbenchContributionRegistration[],
 		onError: WorkbenchContributionErrorHandler,
 		private readonly measureConstruction?: WorkbenchContributionMeasurement,
+		editorChanges?: Event<EditorRegistrationChange>,
 	) {
 		super();
 		this.accessor = accessor;
 		this.registrations = registrations;
 		this.onError = onError;
+		for (const registration of registrations) this.updateEditorRegistration(registration, true);
+		if (editorChanges) this._register(editorChanges(({ registration, added }) => this.updateEditorRegistration(registration, added)));
+	}
+
+	private updateEditorRegistration(registration: IWorkbenchContributionRegistration, added: boolean): void {
+		if (typeof registration.instantiation === 'number') return;
+		const { editorTypeId } = registration.instantiation;
+		if (!added) {
+			const pending = this.pendingEditors.get(editorTypeId);
+			pending?.delete(registration);
+			if (!pending?.size) this.pendingEditors.delete(editorTypeId);
+			return;
+		}
+		getOrSet(this.pendingEditors, editorTypeId, new Set()).add(registration);
+		if (this._phase) this.watchEditorPanes();
+	}
+
+	private watchEditorPanes(): void {
+		if (!this.pendingEditors.size) return;
+		if (!this.editorPanes) {
+			this.editorPanes = this.accessor.get(IEditorPaneService);
+			this._register(this.editorPanes.onWillInstantiateEditorPane(({ typeId }) => this.activateEditorContributions(typeId)));
+		}
+		for (const typeId of this.pendingEditors.keys()) {
+			if (this.editorPanes.didInstantiateEditorPane(typeId)) this.activateEditorContributions(typeId);
+		}
+	}
+
+	private activateEditorContributions(typeId: string): void {
+		const pending = this.pendingEditors.get(typeId);
+		if (!pending) return;
+		// Consume the batch before a constructor can open another pane of the same type.
+		this.pendingEditors.delete(typeId);
+		for (const registration of pending) this.safeCreateContribution(registration);
 	}
 
 	get phase(): WorkbenchPhase | undefined {
@@ -186,7 +248,8 @@ export class WorkbenchContributionHost extends Disposable {
 		if (phase < this._phase) throw new Error('Workbench contribution phases cannot move backwards');
 		while (!this.isDisposed && this._phase < phase) {
 			const next = ++this._phase;
-			const registrations = this.registrations.filter(registration => registration.phase === next);
+			if (next === WorkbenchPhase.BlockStartup) this.watchEditorPanes();
+			const registrations = this.registrations.filter(registration => registration.instantiation === next);
 			if (next === WorkbenchPhase.AfterRestored) {
 				this.pendingRestored = this.doInstantiateWhenIdle(registrations, next);
 			} else if (next === WorkbenchPhase.Eventually) {
@@ -235,12 +298,15 @@ export class WorkbenchContributionHost extends Disposable {
 		});
 	}
 
-	private safeCreateContribution({ id, phase, factory }: IWorkbenchContributionRegistration): void {
+	private safeCreateContribution({ id, instantiation, factory }: IWorkbenchContributionRegistration): void {
+		if (this.isDisposed) return;
+		const phase = typeof instantiation === 'number' ? instantiation : 'editor';
 		try {
 			const contribution = this._register(this.measureConstruction && (phase === WorkbenchPhase.BlockStartup || phase === WorkbenchPhase.BlockRestore)
 				? this.measureConstruction(id, phase, () => factory(this.accessor))
 				: factory(this.accessor));
 			this.instances.push({ id, contribution });
+			if (this.didRestoreWorkspace) void this.notifyWorkspaceRestored(id, contribution);
 			if ('mark' in performance && typeof performance.mark === 'function') {
 				performance.mark('code/didCreateWorkbenchContribution/' + phase + '/' + id);
 			}
@@ -253,18 +319,24 @@ export class WorkbenchContributionHost extends Disposable {
 		await this.pendingRestored;
 		if (this.isDisposed) return;
 		for (const { id, contribution } of this.instances) {
-			try {
-				await contribution.onWorkspaceRestored?.();
-			} catch (error) {
-				this.onError(error, id);
-			}
+			if (this.isDisposed) return;
+			await this.notifyWorkspaceRestored(id, contribution);
+		}
+		this.didRestoreWorkspace = true;
+	}
+
+	private async notifyWorkspaceRestored(id: string, contribution: IWorkbenchContribution): Promise<void> {
+		try {
+			await contribution.onWorkspaceRestored?.();
+		} catch (error) {
+			this.onError(error, id);
 		}
 	}
 }
 
 /** Realm-wide workbench contribution declarations. */
 export const WorkbenchContributionsRegistry =
-	new WorkbenchContributionRegistry();
+	markAsSingleton(new WorkbenchContributionRegistry());
 
 /**
  * Registers a process-lifetime contribution factory for custom window assembly.
@@ -274,19 +346,19 @@ export const WorkbenchContributionsRegistry =
  */
 export function registerWorkbenchContribution(
 	id: string,
-	phase: WorkbenchPhase,
+	instantiation: WorkbenchContributionInstantiation,
 	factory: WorkbenchContributionFactory,
 ): void {
-	WorkbenchContributionsRegistry.registerStatic(id, phase, factory);
+	WorkbenchContributionsRegistry.registerStatic(id, instantiation, factory);
 }
 
 /** Declares a contribution whose constructor dependencies come from the owning window. */
 export function registerWorkbenchContribution2(
 	id: string,
 	ctor: Constructor<IWorkbenchContribution>,
-	phase: WorkbenchPhase,
+	instantiation: WorkbenchContributionInstantiation,
 ): void {
-	WorkbenchContributionsRegistry.registerStatic(id, phase, accessor =>
+	WorkbenchContributionsRegistry.registerStatic(id, instantiation, accessor =>
 		accessor.get(IInstantiationService).createInstance(ctor));
 }
 

@@ -31,7 +31,8 @@ import { CommandsQuickAccessProvider } from '../../browser/commandsQuickAccess.j
 import { StandaloneCodeEditorService } from '../../../../../editor/standalone/browser/standaloneCodeEditorService.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { CodeEditorService } from '../../../../services/editor/browser/codeEditorService.js';
-import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { emptyEditorServiceState } from '../../../../test/common/testEditorService.js';
 import type { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
@@ -91,7 +92,7 @@ test('Command Palette finds localized commands by their English title and report
 		}));
 		using services = new InstantiationService();
 		registerHistoryServices(services, resources);
-		services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+		services.registerInstance(IEditorService, emptyEditorServiceState);
 		services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 		const commands = resources.add(new CommandService(services, registry));
 		const contexts = resources.add(new ContextKeyService());
@@ -153,7 +154,7 @@ test('Command Palette does not show a dialog for cancelled commands', async () =
 	}));
 	using services = new InstantiationService();
 	registerHistoryServices(services, resources);
-	services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+	services.registerInstance(IEditorService, emptyEditorServiceState);
 	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 	const commands = resources.add(new CommandService(services, registry));
 	const contexts = resources.add(new ContextKeyService());
@@ -188,7 +189,7 @@ test('Command Palette retains the focused embedded editor actions while its pick
 	using resources = new DisposableStore();
 	using services = new InstantiationService();
 	registerHistoryServices(services, resources);
-	services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+	services.registerInstance(IEditorService, emptyEditorServiceState);
 	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 	let focused = true;
 	const editor = {

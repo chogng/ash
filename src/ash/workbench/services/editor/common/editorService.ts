@@ -43,8 +43,8 @@ export interface IEditorService {
 	readonly activeEditorPane: IEditorPane | undefined;
 	readonly visibleEditors: readonly IResourceEditorInput[];
 	readonly visibleEditorPanes: readonly IEditorPane[];
-	/** Resolves after display, an error page, or expected cancellation; ignoreError leaves failures with the caller. */
-	openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<void>;
+	/** The displayed pane (including an error page), or undefined when no pane was opened. */
+	openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<IEditorPane | undefined>;
 	save(editors: IEditorIdentifier | readonly IEditorIdentifier[], options?: ISaveEditorsOptions): Promise<ISaveEditorsResult>;
 	saveAll(options?: ISaveAllEditorsOptions): Promise<ISaveEditorsResult>;
 	focusActiveEditor(): void;

@@ -13,6 +13,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { SET_DIFF_VIEW_MODE_AUTOMATIC, SET_DIFF_VIEW_MODE_INLINE, SET_DIFF_VIEW_MODE_SIDE_BY_SIDE, TOGGLE_DIFF_SIDE_BY_SIDE } from '../../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { IDiffEditorCommandsService } from '../../../../../workbench/browser/parts/editor/diffEditorCommandsService.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
+import { IEditorGroupsService } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
 import { ActiveEditorContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
@@ -21,7 +22,7 @@ import { CommandService } from '../../../../../workbench/services/commands/commo
 import { testConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
-import { SESSIONS_DIFF_VIEW_MODE } from '../../../../../workbench/services/sessions/common/editorConfiguration.js';
+import { IDiffEditorOptionsService, SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING } from '../../../../../workbench/services/editor/common/diffEditorOptionsService.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
 import { SessionChangesEditor } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import '../../browser/diffEditor.sessions.contribution.js';
@@ -29,9 +30,11 @@ import '../../browser/diffEditor.sessions.contribution.js';
 test('Changes can set the shared diff view without a mounted diff and the single-file toggle restores Automatic', async () => {
 	using configuration = new (testConfigurationService(ConfigurationService))();
 	const registrations = new ServiceCollection();
-	const registration = getSingletonServiceDescriptors().find(([id]) => id === IDiffEditorCommandsService);
-	assert.ok(registration);
-	registrations.set(...registration);
+	for (const service of [IDiffEditorCommandsService, IDiffEditorOptionsService]) {
+		const registration = getSingletonServiceDescriptors().find(([id]) => id === service);
+		assert.ok(registration);
+		registrations.set(...registration);
+	}
 	using services = new InstantiationService(registrations);
 	using contexts = new ContextKeyService();
 	using commands = new CommandService(services);
@@ -46,6 +49,7 @@ test('Changes can set the shared diff view without a mounted diff and the single
 			paneId = SessionChangesEditor.ID;
 		},
 	} as unknown as IEditorPart);
+	services.registerInstance(IEditorGroupsService, services.get(IEditorPart));
 	services.registerInstance(IEditorService, {
 		...emptyEditorServiceState,
 		openEditor: async () => undefined,
@@ -70,6 +74,25 @@ test('Changes can set the shared diff view without a mounted diff and the single
 		[SET_DIFF_VIEW_MODE_SIDE_BY_SIDE, true],
 		[SET_DIFF_VIEW_MODE_AUTOMATIC, true],
 	]);
+	const options = services.get(IDiffEditorOptionsService);
+	await configuration.updateValue(SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, true);
+	assert.equal(options.diffEditorWordWrap.get(), 'on');
+	await commands.executeCommand('ash.sessions.changes.toggleWordWrap');
+	assert.equal(options.diffEditorWordWrap.get(), 'off');
+	await options.setEditorWordWrap('on');
+	assert.equal(configuration.getValue('editor.wordWrap'), 'on');
+	await configuration.updateValue('diffEditor.wordWrap', 'on');
+	await options.setDiffEditorWordWrap('inherit');
+	assert.equal(configuration.getValue('diffEditor.wordWrap'), 'on');
+	await commands.executeCommand('ash.sessions.changes.toggleWordWrap');
+	assert.equal(options.diffEditorWordWrap.get(), 'off');
+	await configuration.updateValue('editor.wordWrap', 'bounded');
+	await options.setEditorWordWrap('inherit');
+	assert.equal(options.editorWordWrap.get(), 'inherit');
+	assert.equal(configuration.getValue('editor.wordWrap'), 'bounded');
+	await commands.executeCommand('workbench.action.agentSessions.toggleEditorWordWrap');
+	assert.equal(configuration.getValue('editor.wordWrap'), 'off');
+
 	await actions[1].run();
 	assert.equal(paneId, SessionChangesEditor.ID);
 	assert.equal(configuration.getValue(SESSIONS_DIFF_VIEW_MODE), 'sideBySide');

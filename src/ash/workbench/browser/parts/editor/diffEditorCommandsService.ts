@@ -1,3 +1,4 @@
+import type { DiffEditorViewMode } from '../../../../editor/common/config/editorOptions.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -12,8 +13,6 @@ export const enum FocusTextDiffEditorMode {
 	Modified,
 	Toggle,
 }
-
-export type DiffEditorViewMode = 'inline' | 'sideBySide' | 'automatic';
 
 /** Operations on the active comparison, shared by command palette and keybindings. */
 export interface IDiffEditorCommandsService {

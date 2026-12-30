@@ -29,6 +29,7 @@ import { AccessibilityVerbositySettingId } from '../../../../../platform/accessi
 import { type DiffEditorWidget } from '../../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
 import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
 import { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
+import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { type IDocumentDiff, type IDocumentDiffProvider, type IDocumentDiffProviderOptions } from '../../../../../editor/common/diff/documentDiffProvider.js';
 import { DefaultLinesDiffComputer } from '../../../../../editor/common/diff/defaultLinesDiffComputer/defaultLinesDiffComputer.js';
@@ -143,6 +144,7 @@ test('Diff commands navigate and focus the active comparison through the Workben
 		closeEditor: async (editor: unknown) => { closed.push(editor); return true; },
 		activateGroup: (id: number) => activatedGroups.push(id),
 	} as never);
+	container.registerInstance(IEditorGroupsService, container.get(IEditorPart));
 	container.registerInstance(IEditorService, { openEditor: async (next: unknown) => { opened.push(next); } } as never);
 	container.registerSingleton(IDiffEditorCommandsService, () => container.createInstance(DiffEditorCommandsService));
 	const commands = container.get(ICommandService);

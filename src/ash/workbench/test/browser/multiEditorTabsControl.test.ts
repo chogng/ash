@@ -5,7 +5,7 @@ import '../../../editor/test/browser/testEditorDom.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
-import { EditorShowIconsConfiguration, EditorLabelFormatConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabSizingFixedMaxWidthConfiguration } from '../../services/editor/common/editorConfiguration.js';
+import { EditorCustomLabelsEnabledConfiguration, EditorCustomLabelsPatternsConfiguration, EditorShowIconsConfiguration, EditorLabelFormatConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabSizingFixedMaxWidthConfiguration } from '../../services/editor/common/editorConfiguration.js';
 import { createTestEditorServices } from '../common/testEditorServices.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -615,6 +615,47 @@ const inertDelegate: EditorTabsDelegate = {
 
 suite('Editor tab label format', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('custom labels follow the workspace and refresh open single and multiple tabs', async () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			using configuration = new InMemoryConfigurationService();
+			using services = createTestEditorServices(configuration);
+			const workspace = services.get(IWorkspaceContextService) as TestWorkspaceService;
+			workspace.updateWorkspace({ id: 'labels', uri: URI.file('/work/ash') });
+			const group = new EditorGroupModel();
+			const file = { resource: URI.file('/work/ash/Client/src/.Index.spec.TS'), label: '.Index.spec.TS' };
+			group.openEditor(file);
+			using control = services.createInstance(EditorTitleControl, dom.window.document.body, inertDelegate, group, undefined, configuration, undefined, undefined, undefined, undefined, undefined, {});
+			control.setEditors([descriptor(file)], file);
+			const name = () => control.domNode.querySelector('.ash-tab-label')?.textContent;
+			assert.equal(name(), file.label);
+			await configuration.updateValue(EditorCustomLabelsPatternsConfiguration, {
+				'**/*.ts': '${filename}.${extname}',
+				'ash/*/src/*.ts': '${dirname(-1)}:${dirname(1)}:${filename}.${extname(0)}',
+				'**/[z-a]': 'Invalid',
+			});
+			assert.equal(name(), 'ash:Client:.Index.TS');
+			await configuration.updateValue(EditorTabsModeConfiguration, 'single');
+			assert.equal(name(), 'ash:Client:.Index.TS');
+			workspace.updateWorkspace({ id: 'parent', uri: URI.file('/work') });
+			assert.equal(name(), file.label);
+			await configuration.updateValue(EditorCustomLabelsPatternsConfiguration, {
+				'/work/**/src/*.ts': '${dirname}/${extname(-1)} ${dirname(8)}',
+			});
+			assert.equal(name(), 'src/spec ${dirname(8)}');
+			await configuration.updateValue(EditorCustomLabelsEnabledConfiguration, false);
+			assert.equal(name(), file.label);
+			await configuration.updateValue(EditorCustomLabelsEnabledConfiguration, true);
+			assert.equal(name(), 'src/spec ${dirname(8)}');
+			const titled = { resource: URI.file('/work/other/src/file.ts'), label: 'Explicit title' };
+			group.openEditor(titled);
+			control.setEditors([descriptor(titled)], titled);
+			assert.equal(name(), 'Explicit title');
+		} finally {
+			dom.window.close();
+		}
+	});
 
 	test('unique filenames omit paths and duplicate names remain distinct across pinned rows', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');

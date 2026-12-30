@@ -20,7 +20,7 @@ import { structuralEquals } from '../../../../base/common/equals.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { addDisposableListener, computeScreenAwareSize, Dimension, type IDimension } from '../../../../base/browser/dom.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../partGrid/partGridGap.js';
-import { Direction, SerializableGrid, Sizing, type ISerializableView as ISerializableGridView } from '../../../../base/browser/ui/grid/grid.js';
+import { Direction, type GridNode, isGridBranchNode, SerializableGrid, Sizing, type ISerializableView as ISerializableGridView } from '../../../../base/browser/ui/grid/grid.js';
 import { DisposableMap, Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { rot } from '../../../../base/common/numbers.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -53,8 +53,8 @@ import { Range } from '../../../../editor/common/core/range.js';
 import { EditorDropTarget, type EditorSplitPreviewProvider } from './editorDropTarget.js';
 import { EditorsObserver } from './editorsObserver.js';
 import { editorTabPointerDrag, EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
-import { editorGroupEvent, GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
-import type { IEditorGroupScopeProvider } from '../../../services/editor/common/editorGroupFinder.js';
+import { editorGroupEvent, GroupDirection, GroupLocation, GroupsOrder, preferredSideBySideGroupDirection, type IEditorGroup, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
+import { findGroupInPart, findSideGroup, type IEditorGroupScopeProvider } from '../../../services/editor/common/editorGroupFinder.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 import type { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
@@ -71,7 +71,7 @@ import { parseEditorWorkingSet, isEditorGroupId } from '../../../services/editor
 import { ModalEditorPart, type ModalEditorPartOptions } from './modalEditorPart.js';
 import type { EditorGroupChangeEvent, EditorGroupId, EditorIdentifier, EditorPartChangeEvent, EditorPartState, IEditorStateSource } from '../../../services/editor/common/editorState.js';
 import { WorkbenchConfiguration } from '../../../common/configuration.js';
-import { EditorCloseEmptyGroupsConfiguration, EditorOpenSideBySideDirectionConfiguration } from '../../../services/editor/common/editorConfiguration.js';
+import { EditorCloseEmptyGroupsConfiguration } from '../../../services/editor/common/editorConfiguration.js';
 import { EditorPartMaximizedEditorGroupContext, EditorPartMultipleEditorGroupsContext, EditorPartSupportsGroupSplittingContext } from '../../../common/contextkeys.js';
 
 export { EditorOpenSupersededError } from './editorGroupView.js';
@@ -96,9 +96,9 @@ export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSour
 	setBoundarySashes?(sashes: IBoundarySashes): void;
 	readonly onDidChangeEditors: Event<EditorPartChangeEvent>;
 	readonly groups: readonly IEditorGroupView[];
+	getGroups(order?: GroupsOrder): readonly IEditorGroupView[];
 	readonly activeGroup: IEditorGroupView;
 	addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroupView;
-	activateGroup(id: EditorGroupId): void;
 	isGroupVisible(id: EditorGroupId): boolean;
 	setGroupVisible(id: EditorGroupId, visible: boolean): void;
 	hasMaximizedGroup(): boolean;
@@ -203,7 +203,7 @@ export interface IEditorPartOptions {
 }
 
 /** Owns EditorGroupView layout and delegates editor behavior to the active group. */
-export class EditorPart extends Part implements IEditorPart, IEditorGroupsContainer {
+export class EditorPart extends Part implements IEditorPart {
 	declare readonly _serviceBrand: undefined;
 	private readonly editorChangeEmitter = this._register(new Emitter<EditorPartChangeEvent>());
 	readonly onDidChangeEditors: Event<EditorPartChangeEvent> = this.editorChangeEmitter.event;
@@ -212,12 +212,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	readonly onDidAddGroup = editorGroupEvent(this.onDidChangeEditors, 'groupAdded', event => event.group);
 	readonly onDidRemoveGroup = editorGroupEvent(this.onDidChangeEditors, 'groupRemoved', event => event.groupId);
 	readonly onDidActivateGroup = editorGroupEvent(this.onDidChangeEditors, 'activeGroupChanged', () => this.activeGroup.getEditorState());
-	public readonly onDidChangeActiveGroup: Event<IEditorGroup> = (listener, thisArgs, disposables) =>
-		this.onDidChangeEditors(event => {
-			if (event.kind === 'activeGroupChanged') {
-				listener.call(thisArgs, this.activeGroup);
-			}
-		}, undefined, disposables);
+	readonly onDidChangeActiveGroup = editorGroupEvent(this.onDidChangeEditors, 'activeGroupChanged', () => this.activeGroup);
 	readonly onDidChangeModalVisibility: Event<boolean>;
 	private boundarySashes: IBoundarySashes = {};
 	private readonly gridSlot = this._register(new MutableDisposable<SerializableGrid<EditorGroupGridView>>());
@@ -406,6 +401,17 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 
 	get count(): number { return this._groups.length; }
 
+	getGroups(order = GroupsOrder.CREATION_TIME): readonly IEditorGroupView[] {
+		if (order === GroupsOrder.CREATION_TIME) return Array.from(this.groupHosts, ([, host]) => host.group);
+		const groups: IEditorGroupView[] = [];
+		const visit = (node: GridNode<EditorGroupGridView>) => {
+			if (isGridBranchNode(node)) node.children.forEach(visit);
+			else groups.push(node.view.group);
+		};
+		visit(this.editorGrid.getViews());
+		return groups;
+	}
+
 	getGroup(id: EditorGroupId): IEditorGroupView | undefined {
 		return this.groupHosts.get(id)?.group;
 	}
@@ -415,8 +421,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return this.supportsGroupSplitting ? this.insertGroup(source, gridDirection[direction]).group : source;
 	}
 
-	public activateGroup(id: EditorGroupId): void {
-		this.setActiveGroup(this.groupHosts.get(id)!.group);
+	public activateGroup(group: IEditorGroup | EditorGroupId): IEditorGroupView {
+		const id = typeof group === 'number' ? group : group.id;
+		const host = this.groupHosts.get(id);
+		if (!host) throw new RangeError(`Editor group is not open: ${id}`);
+		this.setActiveGroup(host.group);
+		return host.group;
 	}
 
 	public getSize(group: IEditorGroupView | EditorGroupId): IDimension {
@@ -594,7 +604,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 
 	async openEditor(input: IResourceEditorInput, options: EditorOpenOptions = {}, target?: EditorOpenTarget): Promise<IEditorPane> {
 		if (!this.supportsGroupSplitting && target === 'sideGroup') target = 'activeGroup';
-		const sideGroup = target === 'sideGroup' ? this.findSideGroup(this._activeGroup)?.group : undefined;
+		const sideGroup = target === 'sideGroup' ? findSideGroup(this, this.sideGroupScope, candidate => this.isSameEditor(candidate, input)) : undefined;
 		const destination = typeof target === 'object' ? target.groupId : target === 'modalGroup' ? 'modalGroup' : target === 'sideGroup' ? sideGroup?.id ?? `sideGroup:${this._activeGroup.id}` : this._activeGroup.id;
 		const controller = new AbortController();
 		this.openingIdentities.get(destination)?.abort();
@@ -632,47 +642,16 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			return pane;
 		}
 		if (!await this.closeModalEditors()) throw new CancellationError('Opening the editor was cancelled');
-		if ((target === undefined && options.revealIfOpened) || ((routedInput.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
-			const group = [this._activeGroup, ...this._groups.map(({ group }) => group)].find(group => group.inputs.some(candidate => this.isSameEditor(candidate, routedInput)));
-			if (group) {
-				const pane = await group.openEditor(input, options, undefined, prepared);
-				if (!options.preserveFocus) {
-					this.setActiveGroup(group);
-				}
-				return pane;
-			}
-		}
-		if (typeof target === 'object') {
-			const group = this.groupHosts.get(target.groupId)?.group;
-			if (!group) throw new RangeError(`Editor group is not open: ${target.groupId}`);
-			const pane = await group.openEditor(input, options, undefined, prepared);
-			if (!options.preserveFocus) this.setActiveGroup(group);
-			return pane;
-		}
-		if (target === undefined && this._groups.length > 1 && this._activeGroup.isLocked && !this._activeGroup.inputs.some(candidate => this.isSameEditor(candidate, routedInput))) {
-			const unlocked = this._groups.find(({ group }) => !group.isLocked);
-			const host = unlocked ?? this.insertGroup(this._activeGroup, Direction.Right);
-			try {
-				const pane = await host.group.openEditor(input, options, undefined, prepared);
-				if (!options.preserveFocus) this.setActiveGroup(host.group);
-				return pane;
-			} catch (error) {
-				if (!unlocked) this.removeGroupHost(host);
-				throw error;
-			}
-		}
-		if (target === undefined || target === 'activeGroup') return await this._activeGroup.openEditor(input, options, undefined, prepared);
 		const source = this._activeGroup;
-		const { host, created } = this.resolveSideGroup(source);
+		const selected = findGroupInPart(this, routedInput, options, target, this.sideGroupScope, candidate => this.isSameEditor(candidate, routedInput));
+		const created = !selected && this.supportsGroupSplitting ? this.insertGroup(source, gridDirection[this.sideBySideDirection]) : undefined;
+		const group = selected ? this.groupHosts.get(selected.id)!.group : created?.group ?? source;
 		try {
-			const pane = await host.group.openEditor(input, options, undefined, prepared);
-			if (!options.preserveFocus) {
-				this.setActiveGroup(host.group);
-			}
+			const pane = await group.openEditor(input, options, undefined, prepared);
+			if (group !== source && !options.preserveFocus && !options.inactive) this.setActiveGroup(group);
 			return pane;
 		} catch (error) {
-			if (created) this.removeGroupHost(host);
-			this.setActiveGroup(source);
+			if (created && this.isGroupEmpty(group.id) && this.count > 1) this.removeGroupHost(created);
 			throw error;
 		}
 	}
@@ -1310,17 +1289,14 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return host;
 	}
 
-	private findSideGroup(source: EditorGroupView): EditorGroupHost | undefined {
-		// Only visible, unlocked groups can receive an implicit side open.
-		return this._groups.slice(this.groupIndex(source) + 1).find(host =>
-			!host.group.isLocked && this.isGroupVisible(host.group.id));
+	private get sideBySideDirection(): GroupDirection {
+		const configuration = this.groupOptions.configurationService;
+		return configuration ? preferredSideBySideGroupDirection(configuration) : GroupDirection.RIGHT;
 	}
 
-	private resolveSideGroup(source: EditorGroupView): { readonly host: EditorGroupHost; readonly created: boolean; } {
-		const existing = this.findSideGroup(source);
-		if (existing) return { host: existing, created: false };
-		const direction = this.groupOptions.configurationService?.getValue<string>(EditorOpenSideBySideDirectionConfiguration) === 'down' ? Direction.Down : Direction.Right;
-		return { host: this.insertGroup(source, direction), created: true };
+	private get sideGroupScope(): IFindGroupScope {
+		// Before first layout the grid has no geometry for directional queries.
+		return this.dimension.width && this.dimension.height ? { direction: this.sideBySideDirection } : { location: GroupLocation.NEXT };
 	}
 
 	private insertGroup(source: IEditorGroupView, direction: Direction): EditorGroupHost {

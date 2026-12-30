@@ -96,7 +96,7 @@ registerAction2(class InspectKeyMappingsAction extends Action2 {
 		});
 	}
 
-	override run(accessor: ServicesAccessor): Promise<void> {
+	override async run(accessor: ServicesAccessor): Promise<void> {
 		const service = accessor.get(IKeyboardLayoutService);
 		const contents = [
 			localize({ bundle: 'ash.workbench', key: 'keyboardLayout.layoutInfo' }, 'Layout info:'),
@@ -104,7 +104,7 @@ registerAction2(class InspectKeyMappingsAction extends Action2 {
 			'',
 			service.getKeyboardMapper().dumpDebugInfo(),
 		].join('\n');
-		return accessor.get(IEditorService).openEditor({
+		await accessor.get(IEditorService).openEditor({
 			resource: URI.parse('untitled:/keyboard-layout-inspect.txt'),
 			label: localize({ bundle: 'ash.workbench', key: 'keyboardLayout.layoutTitle' }, 'Keyboard Layout'),
 			languageId: 'plaintext',
@@ -123,13 +123,13 @@ registerAction2(class InspectKeyMappingsJsonAction extends Action2 {
 		});
 	}
 
-	override run(accessor: ServicesAccessor): Promise<void> {
+	override async run(accessor: ServicesAccessor): Promise<void> {
 		const service = accessor.get(IKeyboardLayoutService);
 		const contents = `${JSON.stringify({
 			layout: service.getCurrentKeyboardLayout(),
 			rawMapping: service.getRawKeyboardMapping() ?? {},
 		}, null, 2)}\n`;
-		return accessor.get(IEditorService).openEditor({
+		await accessor.get(IEditorService).openEditor({
 			resource: URI.parse('untitled:/keyboard-layout-inspect.json'),
 			label: localize({ bundle: 'ash.workbench', key: 'keyboardLayout.layoutJsonTitle' }, 'Keyboard Layout (JSON)'),
 			languageId: 'json',

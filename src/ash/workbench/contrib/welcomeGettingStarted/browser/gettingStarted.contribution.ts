@@ -54,8 +54,8 @@ registerAction2(class OpenWelcomeAction extends Action2 {
 		super({ id: 'workbench.action.openWelcome', title: localize2('gettingStarted.openWelcome', 'Welcome'), f1: true });
 	}
 
-	public override run(accessor: ServicesAccessor): Promise<void> {
-		return accessor.get(IEditorService).openEditor(createGettingStartedInput());
+	public override async run(accessor: ServicesAccessor): Promise<void> {
+		await accessor.get(IEditorService).openEditor(createGettingStartedInput());
 	}
 });
 

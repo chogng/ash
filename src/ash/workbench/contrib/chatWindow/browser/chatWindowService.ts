@@ -33,6 +33,7 @@ import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../browser/parts/editor/editor.js';
 import { basename } from '../../../../base/common/resources.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
+import { bindEditorPartsToWindow, getEditorMoveVeto } from '../../../services/editor/browser/editorPartWindowBinding.js';
 import { IEditorPartsService } from '../../../browser/parts/editor/editorParts.js';
 import { TerminalEditorInput } from '../../terminal/browser/terminalEditorInput.js';
 import { IAuxiliaryWindowService, type AuxiliaryWindowOpenOptions, type IAuxiliaryWindow } from '../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
@@ -219,7 +220,7 @@ export class ChatWindowService extends Disposable implements IChatWindowService 
 		if (managed !== window) return;
 		const veto = managed.getMoveVeto();
 		if (veto) {
-			await this.dialogs.error(veto);
+			await this.dialogs.error(veto.reason);
 			return;
 		}
 		if (await managed.prepareReturn() && !managed.isDisposed) this.auxiliaryWindows.getWindow(window.windowId)?.window.close();
@@ -333,16 +334,15 @@ class ChatWindow extends Disposable implements IChatWindow {
 				this.titlebar.updateLayoutControls(this.grid.canToggleConversation, this.grid.inputOnly, this.grid.terminalPosition);
 			}));
 			this.titlebar.updateLayoutControls(false, false, this.grid.terminalPosition);
-			this._register(window.onBeforeUnload(event => {
-				if (this.lifecycle.willShutdown) return;
-				const veto = this.getMoveVeto();
-				if (veto) event.veto(veto);
-				else if (this.hasEditors() || this.modalPart) event.join(() => this.prepareReturn());
-			}));
-			this._register(window.onDidClose(() => {
-				// A chat-only window can return its active tab synchronously once the close is final.
-				if (!this.isDisposed && !this.lifecycle.willShutdown && this.returnedChat !== this.chat.get()) this.selectReturnChat();
-				this.close();
+			this._register(bindEditorPartsToWindow(window, {
+				shouldPrepareClose: () => !this.lifecycle.willShutdown && (this.hasEditors() || !!this.modalPart),
+				getMoveVeto: () => this.getMoveVeto(),
+				prepareClose: () => this.prepareReturn(),
+				onDidClose: () => {
+					// A chat-only window returns its active tab synchronously once the close is final.
+					if (!this.isDisposed && !this.lifecycle.willShutdown && this.returnedChat !== this.chat.get()) this.selectReturnChat();
+					this.close();
+				},
 			}));
 			this._register(window.onWillLayout(size => this.grid.layout(new Dimension(size.width, Math.max(0, size.height - this.titlebar.header.offsetHeight)))));
 			this._register(this.chatPart.onDidChangeEditors(event => {
@@ -457,17 +457,8 @@ class ChatWindow extends Disposable implements IChatWindow {
 		return getChatWindowEditorTransfers(this.transferableParts, input => this.editors.getWindowEditorReturnGroup(input));
 	}
 
-	getMoveVeto(): string | undefined {
-		for (const part of this.transferableParts) {
-			for (const group of part.groups) {
-				for (const input of group.inputs) {
-					if (!input.canMove) continue;
-					const veto = input.canMove(group.id, this.editors.getWindowEditorReturnGroup(input).id);
-					if (typeof veto === 'string') return veto;
-				}
-			}
-		}
-		return undefined;
+	getMoveVeto() {
+		return getEditorMoveVeto(this.transferableParts, input => this.editors.getWindowEditorReturnGroup(input));
 	}
 
 	async prepareReturn(): Promise<boolean> {

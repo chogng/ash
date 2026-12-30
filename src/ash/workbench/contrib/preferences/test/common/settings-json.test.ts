@@ -197,11 +197,9 @@ test('PreferencesService opens User Settings JSON as a pinned JSON editor input'
 	let opened: { readonly input: IResourceEditorInput; readonly options: EditorOpenOptions | undefined; readonly target: EditorOpenTarget | undefined; } | undefined;
 	const editorService: IEditorService = {
 		...emptyEditorServiceState,
-		openEditor(input, options, target): Promise<void> {
+		async openEditor(input, options, target) {
 			opened = { input, options, target };
-			return Promise.resolve();
 		},
-		focusActiveEditor() { },
 	};
 	using models = uriIdentityServices.createInstance(BrowserTextModelService, { onDidChange: Event.None, resolve: async request => ({ resource: request.resource, text: '{}', revision: undefined }), save: async () => ({ revision: undefined }) } satisfies ITextResourceStore, {});
 	using configuration = new WorkbenchConfigurationService();
@@ -275,15 +273,13 @@ test('PreferencesService passes graphical queries and sections while rejecting u
 	const requests: IOpenSettingsOptions[] = [];
 	const editorService: IEditorService = {
 		...emptyEditorServiceState,
-		openEditor(input, options, target): Promise<void> {
+		async openEditor(input, options, target) {
 			assert.equal(target, 'modalGroup');
 			assert.equal(options?.pinned, true);
 			requests.push(options as IOpenSettingsOptions);
 			assert.ok(input instanceof SettingsEditorInput);
 			opened.push(input);
-			return Promise.resolve();
 		},
-		focusActiveEditor() { },
 	};
 	using models = uriIdentityServices.createInstance(BrowserTextModelService, { onDidChange: Event.None, resolve: async request => ({ resource: request.resource, text: '{}', revision: undefined }), save: async () => ({ revision: undefined }) } satisfies ITextResourceStore, {});
 	using configuration = new WorkbenchConfigurationService();

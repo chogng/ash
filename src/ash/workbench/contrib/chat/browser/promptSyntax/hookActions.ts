@@ -173,7 +173,7 @@ export async function openHookConfiguration(accessor: ServicesAccessor, source: 
 }
 
 /** Shows the server's current built-in declarations in the shared read-only text editor. */
-export function openBuiltinHookConfiguration(
+export async function openBuiltinHookConfiguration(
 	accessor: ServicesAccessor,
 	event: HookEvent,
 	label: string,
@@ -194,7 +194,7 @@ export function openBuiltinHookConfiguration(
 		lines.push('', `[${id}.action]`, 'type = "process"', `program = ${JSON.stringify(hook.program)}`, `args = ${JSON.stringify(hook.args)}`);
 	}
 	const authority = canEditHookConfiguration(accessor, userHooksConfiguration) ? 'local' : 'remote';
-	return accessor.get(IEditorService).openEditor({
+	await accessor.get(IEditorService).openEditor({
 		resource: URI.from({ scheme: builtinHooksScheme, authority, path: `/${event}.toml`, query: generateUuid() }),
 		label, languageId: 'toml', readOnly: true, showBreadcrumbs: false, initialText: lines.join('\n') + '\n',
 	}, { pinned: true, ignoreError: true }, options?.editorTarget);

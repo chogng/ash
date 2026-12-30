@@ -9,9 +9,8 @@ import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { TextEditorSelectionSource } from '../../../../../platform/editor/common/editor.js';
-import type { EditorOpenOptions, EditorOpenTarget } from '../../common/editorService.js';
-
-import { type IEditorPartsService as EditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
+import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../common/editorService.js';
+import { emptyEditorServiceState } from '../../../../test/common/testEditorService.js';
 
 const environment = new JSDOM('<!doctype html><body></body>');
 environment.window.HTMLCanvasElement.prototype.getContext = () => null;
@@ -28,16 +27,20 @@ for (const [name, value] of Object.entries({
 suiteTeardown(() => environment.window.close());
 
 const { createTestCodeEditor } = await import('../../../../../editor/test/browser/testCodeEditor.js');
-const { IEditorPartsService } = await import('../../../../browser/parts/editor/editorParts.js');
 const { CodeEditorService } = await import('../../browser/codeEditorService.js');
+
+function paneWithControl(getControl: IEditorPane['getControl']): IEditorPane {
+	return { getControl } as IEditorPane;
+}
 
 test('active code editor follows the pane control when two editors share a model', () => {
 	using resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
-	let control: unknown;
-	services.registerInstance(IEditorPartsService, {
-		get activePane() { return { getControl: () => control }; },
-	} as EditorPartsService);
+	let control: ReturnType<IEditorPane['getControl']>;
+	services.registerInstance(IEditorService, {
+		...emptyEditorServiceState,
+		get activeEditorPane() { return paneWithControl(() => control); },
+	});
 	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 	const service = services.get(ICodeEditorService);
 	using model = new TextModel('shared');
@@ -68,12 +71,43 @@ test('active code editor follows the pane control when two editors share a model
 	assert.equal(service.getActiveCodeEditor(), null);
 });
 
+test('navigation within the modified side stays in the active diff unless opening to the side', async () => {
+	using resources = new DisposableStore();
+	const services = resources.add(new InstantiationService());
+	const targets: (EditorOpenTarget | undefined)[] = [];
+	services.registerInstance(IEditorService, {
+		...emptyEditorServiceState,
+		activeEditorPane: paneWithControl(() => diff),
+		async openEditor(_input, _options, target) { targets.push(target); },
+	});
+	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
+	const service = services.get(ICodeEditorService);
+	using model = new TextModel('before\nafter');
+	const container = document.createElement('div');
+	document.body.append(container);
+	resources.add(toDisposable(() => container.remove()));
+	const original = resources.add(createTestCodeEditor({ container, model, instantiationService: services }));
+	const modified = resources.add(createTestCodeEditor({ container, model, instantiationService: services }));
+	const diff = { getId: () => 'diff', getOriginalEditor: () => original, getModifiedEditor: () => modified };
+	service.addDiffEditor(diff);
+	const request = { resource: model.uri, options: { selection: new Range(2, 1, 2, 4) } };
+	assert.equal(await service.openCodeEditor(request, modified), modified);
+	assert.equal(modified.getSelection()?.startLineNumber, 2);
+	assert.equal(modified.getSelection()?.endColumn, 4);
+	assert.deepEqual(targets, []);
+	assert.equal(await service.openCodeEditor(request, modified, true), null);
+	await service.openCodeEditor(request, original);
+	await service.openCodeEditor({ ...request, resource: URI.file('/other.ts') }, modified);
+	assert.deepEqual(targets, ['sideGroup', 'activeGroup', 'activeGroup']);
+	service.removeDiffEditor(diff);
+});
+
 test('code editor services require their host and keep registrations within its scope', () => {
 	using first = new InstantiationService();
-	assert.throws(() => first.createInstance(CodeEditorService), /Unknown service: editorPartsService/);
+	assert.throws(() => first.createInstance(CodeEditorService), /Unknown service: editorService/);
 	using second = new InstantiationService();
 	for (const services of [first, second]) {
-		services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as EditorPartsService);
+		services.registerInstance(IEditorService, emptyEditorServiceState);
 		services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 	}
 	assert.notEqual(first.get(ICodeEditorService), second.get(ICodeEditorService));
@@ -85,13 +119,14 @@ test('code editor resource opening reaches the Workbench group with its selectio
 	using resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
 	const requests: Array<{ input: IResourceEditorInput; options: EditorOpenOptions; target: EditorOpenTarget; }> = [];
-	let control: unknown;
-	services.registerInstance(IEditorPartsService, {
-		openEditor: async (input: IResourceEditorInput, options: EditorOpenOptions, target: EditorOpenTarget) => {
+	services.registerInstance(IEditorService, {
+		...emptyEditorServiceState,
+		openEditor: async (input, options = {}, target = 'activeGroup') => {
 			requests.push({ input, options, target });
-			return { getControl: () => control } as IEditorPane;
+			if (!options.preserveFocus) control.focus();
+			return paneWithControl(() => control);
 		},
-	} as unknown as EditorPartsService);
+	});
 	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 	const service = services.get(ICodeEditorService);
 	using model = new TextModel('shared');
@@ -99,7 +134,7 @@ test('code editor resource opening reaches the Workbench group with its selectio
 	const source = document.createElement('button');
 	document.body.append(container, source);
 	resources.add(toDisposable(() => { container.remove(); source.remove(); }));
-	control = resources.add(createTestCodeEditor({ container, model, instantiationService: services }));
+	const control = resources.add(createTestCodeEditor({ container, model, instantiationService: services }));
 	source.focus();
 	const resource = URI.file('/workspace/src/main.ts');
 	const editor = await service.openCodeEditor({ resource, options: { pinned: true, preserveFocus: true, selection: { startLineNumber: 12, startColumn: 7, endLineNumber: 13, endColumn: 2 } } }, null, true);

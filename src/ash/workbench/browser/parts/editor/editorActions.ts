@@ -14,11 +14,10 @@ import { EditorEnablePreviewConfiguration } from './editorConfiguration.js';
 import { IBreadcrumbsService } from './breadcrumbs.js';
 import { GoFilter, IHistoryService } from '../../../services/history/common/history.js';
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
-import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
+import { GroupDirection, IEditorGroupsService, preferredSideBySideGroupDirection } from '../../../services/editor/common/editorGroupsService.js';
 import { resolveCommandsContext } from './editorCommandsContext.js';
 import { TOGGLE_MAXIMIZE_EDITOR_GROUP } from './editorCommands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { EditorOpenSideBySideDirectionConfiguration } from '../../../services/editor/common/editorConfiguration.js';
 
 export const SPLIT_EDITOR = 'workbench.action.splitEditor';
 const editorGroupSplitting = ContextKeyExpr.or(
@@ -35,8 +34,8 @@ registerAction2(class SplitEditorAction extends Action2 {
 		});
 	}
 	override run(accessor: ServicesAccessor, ...args: readonly unknown[]): Promise<void> {
-		const direction = accessor.get(IConfigurationService).getValue<string>(EditorOpenSideBySideDirectionConfiguration);
-		return splitEditors(accessor, args, direction === 'down' ? Direction.Down : Direction.Right);
+		const direction = preferredSideBySideGroupDirection(accessor.get(IConfigurationService));
+		return splitEditors(accessor, args, direction === GroupDirection.DOWN ? Direction.Down : Direction.Right);
 	}
 });
 
@@ -83,9 +82,10 @@ registerAction2(class ShowEditorsInGroupAction extends Action2 {
 		super({ id: 'workbench.action.showEditorsInGroup', title: localize2('workbench.showOpenedEditors', 'Show Opened Editors'), f1: true });
 	}
 	override run(accessor: ServicesAccessor, ...args: readonly unknown[]): void {
-		const group = resolveCommandsContext(args, accessor.get(IEditorGroupsService)).groupedEditors[0]?.group;
+		const groups = accessor.get(IEditorGroupsService);
+		const group = resolveCommandsContext(args, groups).groupedEditors[0]?.group;
 		if (!group) return;
-		accessor.get(IEditorPart).activateGroup(group.id);
+		groups.activateGroup(group);
 		accessor.get(IQuickInputService).quickAccess.show(ActiveGroupEditorsByMostRecentlyUsedQuickAccess.PREFIX);
 	}
 });

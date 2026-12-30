@@ -347,9 +347,9 @@ registerAction2(class extends Action2 {
 	constructor() {
 		super({ id: MANAGE_TRUST_COMMAND_ID, title: localize2('manageWorkspaceTrust', 'Manage Workspace Trust'), f1: true, precondition: IsSessionsWindowContext.isEqualTo(false) });
 	}
-	override run(accessor: ServicesAccessor): Promise<void> {
-		if (accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key) === true) return Promise.resolve();
-		return accessor.get(IEditorService).openEditor(new WorkspaceTrustEditorInput(), {
+	override async run(accessor: ServicesAccessor): Promise<void> {
+		if (accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key) === true) return;
+		await accessor.get(IEditorService).openEditor(new WorkspaceTrustEditorInput(), {
 			pinned: true,
 			modal: { size: { width: 560, height: 360 } },
 		}, 'modalGroup');

@@ -32,7 +32,8 @@ import audioFixture from '../../../../../../../../crates/utils/audio/tests/fixtu
 import videoFixture from '../../../../../../../../test/smoke/fixtures/media-preview.webm?url';
 import { MediaPreview } from '../../../browser/mediaPreview.js';
 import { ImagePreviewEditor } from '../../../browser/imagePreviewEditor.js';
-import { MediaPreviewStatusBarContribution } from '../../../browser/mediaPreviewStatusBar.js';
+import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../common/contributions.js';
+import { IEditorPaneService } from '../../../../../services/editor/common/editorPaneService.js';
 import { ImagePreviewConfiguration } from '../../../common/mediaPreview.js';
 import { IWebWorkerService } from '../../../../../../platform/webWorker/browser/webWorkerService.js';
 import { WebWorkerService } from '../../../../../../platform/webWorker/browser/webWorkerServiceImpl.js';
@@ -95,10 +96,11 @@ services.registerInstance(IEditorService, {
 	onDidActiveEditorChange: active.event, onDidVisibleEditorsChange: active.event,
 	get activeEditor() { return activeInput; }, get activeEditorPane() { return current; },
 	get visibleEditors() { return activeInput ? [activeInput] : []; }, get visibleEditorPanes() { return current ? [current] : []; },
-	openEditor: async input => open(input), focusActiveEditor: () => current?.focus(),
+	openEditor: async input => { await open(input); return current; }, focusActiveEditor: () => current?.focus(),
 	save: async () => ({ success: true, editors: [] }), saveAll: async () => ({ success: true, editors: [] }),
 });
-resources.add(services.createInstance(MediaPreviewStatusBarContribution));
+const contributions = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.mediaPreviewStatusBar']));
+await contributions.advance(WorkbenchPhase.AfterRestored);
 resources.add(EditorPanes.registerEditorPane(binaryDiffEditorDescriptor()));
 const container = document.querySelector<HTMLElement>('#editor')!;
 
@@ -106,7 +108,7 @@ async function open(input: IResourceEditorInput, playerKind?: 'audio' | 'video')
 	current?.clearInput();
 	current?.dispose();
 	current = playerKind ? services.createInstance(MediaPreview, playerKind, playerKind)
-		: await EditorPanes.getEditorPane(input)!.create({ instantiationService: services, input });
+		: await services.get(IEditorPaneService).instantiateEditorPane(EditorPanes.getEditorPane(input)!, { instantiationService: services, input });
 	activeInput = input;
 	current.create(container);
 	current.setVisible(true);

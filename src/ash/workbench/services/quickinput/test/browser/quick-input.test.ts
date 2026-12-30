@@ -24,7 +24,8 @@ import { errorHandler } from '../../../../../base/common/errors.js';
 import type { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { CodeEditorService } from '../../../../services/editor/browser/codeEditorService.js';
-import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { emptyEditorServiceState } from '../../../../test/common/testEditorService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
 import assert from 'node:assert/strict';
@@ -472,7 +473,7 @@ test('Command Palette filters, executes, closes, and restores focus', async () =
 
 	const services = new InstantiationService();
 	services.registerSingleton(IDialogService, () => new DialogService());
-	services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+	services.registerInstance(IEditorService, emptyEditorServiceState);
 	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 	using paletteServices = registerCommandPaletteServices(services, container);
 	const contextKeys = new ContextKeyService();
@@ -553,7 +554,7 @@ test('Command Palette releases its provider before an accepted command disposes 
 	try {
 		using services = new InstantiationService();
 		services.registerSingleton(IDialogService, () => new DialogService());
-		services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+		services.registerInstance(IEditorService, emptyEditorServiceState);
 		services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 		using paletteServices = registerCommandPaletteServices(services, dom.window.document.body);
 		using contextKeys = new ContextKeyService();
@@ -722,7 +723,7 @@ test('Quick Access switches search modes in one picker and restores focus on clo
 	{
 		using services = new InstantiationService();
 		services.registerSingleton(IDialogService, () => new DialogService());
-		services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+		services.registerInstance(IEditorService, emptyEditorServiceState);
 		services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 		using paletteServices = registerCommandPaletteServices(services, dom.window.document.body);
 		using contextKeys = new ContextKeyService();

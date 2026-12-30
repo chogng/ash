@@ -1,4 +1,5 @@
 import { IChatResponseResourceFileSystemProvider, type IChatResourceAssociation } from '../../../common/widget/chatResponseResourceFileSystemProvider.js';
+import { IEditorPaneService } from '../../../../../services/editor/common/editorPaneService.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
 import { resourceFileName, saveResourceAs } from '../../../../../browser/download.js';
 import './media/chatMarkdownPart.css';
@@ -496,7 +497,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 						this.showFileDownload(row, row.part, blob);
 						return;
 					}
-					const pane = await descriptor.create({ input, instantiationService: this.instantiation });
+					const pane = await this.instantiation.get(IEditorPaneService).instantiateEditorPane(descriptor, { input, instantiationService: this.instantiation });
 					if (row.isDisposed || this.isDisposed) { pane.dispose(); return; }
 					row.preview.value = pane;
 					row.media.classList.add('ash-chat-resource-preview');

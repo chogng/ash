@@ -132,7 +132,7 @@ test('workbench contributions start once at their declared phases', async () => 
 	const serviceId = createServiceIdentifier<{ readonly _serviceBrand: undefined; readonly value: string; }>('testService');
 	const services = new InstantiationService();
 	services.registerInstance(serviceId, { _serviceBrand: undefined, value: 'ready' });
-	const registry = new WorkbenchContributionRegistry();
+	using registry = new WorkbenchContributionRegistry();
 	const calls: string[] = [];
 	using startupRegistration = registry.register(
 		'test.startup',
@@ -193,7 +193,7 @@ test('idle batches yield, finish restored contributions first and cancel on wind
 		Object.defineProperty(globalThis, 'cancelIdleCallback', { configurable: true, value: (id: number) => callbacks.delete(id) });
 		using services = new InstantiationService();
 		using registrations = new DisposableStore();
-		const registry = new WorkbenchContributionRegistry();
+		using registry = new WorkbenchContributionRegistry();
 		const calls: string[] = [];
 		for (const [id, phase] of [
 			['late', WorkbenchPhase.Eventually],
@@ -258,7 +258,7 @@ test('timed-out idle batches finish cheap contributions within one slice and sti
 		Object.defineProperty(globalThis, 'cancelIdleCallback', { configurable: true, value: (id: number) => callbacks.delete(id) });
 		using services = new InstantiationService();
 		using registrations = new DisposableStore();
-		const registry = new WorkbenchContributionRegistry();
+		using registry = new WorkbenchContributionRegistry();
 		const calls: string[] = [];
 		registrations.add(registry.register('first', WorkbenchPhase.AfterRestored, () => {
 			calls.push('first');
@@ -341,7 +341,7 @@ test('a constructor contribution resolves window services at its phase and relea
 
 test('a product window starts only its selected contributions and rejects missing declarations', async () => {
 	using services = new InstantiationService();
-	const registry = new WorkbenchContributionRegistry();
+	using registry = new WorkbenchContributionRegistry();
 	const calls: string[] = [];
 	using editorRegistration = registry.register('test.editor', WorkbenchPhase.AfterRestored, () => {
 		throw new Error('Editor contribution reached the Sessions window');
@@ -361,7 +361,7 @@ test('a product window starts only its selected contributions and rejects missin
 
 test('startup timing wraps each blocking constructor once and leaves later phases unmeasured', async () => {
 	using services = new InstantiationService();
-	const registry = new WorkbenchContributionRegistry();
+	using registry = new WorkbenchContributionRegistry();
 	const calls: string[] = [];
 	const failure = new Error('broken factory');
 	using early = registry.register('test.early', WorkbenchPhase.BlockStartup, () => {

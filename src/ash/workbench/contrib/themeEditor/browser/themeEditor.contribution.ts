@@ -9,6 +9,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { EditorPanes, registerEditorPane } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { CODE_EDITOR_ID, TextResourceEditor } from '../../../browser/parts/editor/textResourceEditor.js';
+import { IEditorPaneService } from '../../../services/editor/common/editorPaneService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import { createThemeEditorDraftInput, createThemeEditorInput, getThemeEditorSource, ThemeEditor, ThemeEditorId } from './themeEditor.js';
@@ -29,7 +30,7 @@ registerEditorPane({
 		if (!options.instantiationService) throw new Error('Theme Editor requires an editor service scope');
 		const descriptor = EditorPanes.getEditorPane(options.input!, { preferredEditorId: CODE_EDITOR_ID });
 		let editor: ThemeEditor;
-		const text = await descriptor!.create({ ...options, onSave: () => editor.save() });
+		const text = await options.instantiationService.get(IEditorPaneService).instantiateEditorPane(descriptor!, { ...options, onSave: () => editor.save() });
 		if (!(text instanceof TextResourceEditor)) {
 			text.dispose();
 			throw new TypeError('Theme Editor requires a text resource editor');

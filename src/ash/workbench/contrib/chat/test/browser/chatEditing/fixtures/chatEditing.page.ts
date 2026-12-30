@@ -31,7 +31,6 @@ import { registerCodeEditorServices } from '../../../../../../../editor/test/bro
 import { TestThemeService } from '../../../../../../../platform/theme/test/common/testThemeService.js';
 import { IUriIdentityService } from '../../../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { UriIdentityService } from '../../../../../../../platform/uriIdentity/common/uriIdentityService.js';
-import { IEditorPartsService } from '../../../../../../browser/parts/editor/editorParts.js';
 import { BulkEditService } from '../../../../../bulkEdit/browser/bulkEditService.js';
 import { createBrowserEditorPart } from '../../../../../codeEditor/browser/browserEditorPart.js';
 import { BrowserTextResourceStore } from '../../../../../codeEditor/browser/browserTextResourceStore.js';
@@ -136,7 +135,7 @@ services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefine
 const notifications = resources.add(new TestNotificationService());
 services.registerInstance(INotificationService, notifications);
 resources.add(notifications.model.onDidAdd(item => { document.querySelector('#error')!.textContent = item.message; }));
-services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+services.registerInstance(IEditorService, new TestEditorService());
 services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 const contexts = resources.add(new ContextKeyService());
 services.registerInstance(IQuickInputService, resources.add(new TestQuickInputService({ instantiationService: services, container: document.body, contextKeyService: contexts })));

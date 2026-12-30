@@ -216,7 +216,7 @@ test('blocking contributions start synchronously, restored contributions finish 
 	try {
 		using services = createLifecycleServices(browser);
 		using lifecycle = services.createInstance(BrowserLifecycleService, { ownerWindow: browser.window as unknown as Window, onError: () => undefined });
-		const registry = new WorkbenchContributionRegistry();
+		using registry = new WorkbenchContributionRegistry();
 		const phases: LifecyclePhase[] = [];
 		const released: LifecyclePhase[] = [];
 		for (const [id, phase] of [

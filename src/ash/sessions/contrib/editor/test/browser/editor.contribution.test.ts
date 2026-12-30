@@ -14,6 +14,8 @@ import { isMenuItem, MenuId, MenuItemAction, MenusRegistry, registerAction2, Sub
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { DiffEditorOptionsService } from '../../../../../workbench/services/editor/browser/diffEditorOptionsService.js';
+import { IDiffEditorOptionsService } from '../../../../../workbench/services/editor/common/diffEditorOptionsService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -537,7 +539,7 @@ test('The split menu splits the selected terminal into a group in the requested 
 	assert.equal(splits.length, 5);
 });
 
-test('Word Wrap appears only in Changes and updates the diff preference', async () => {
+test('the file and Changes title menus toggle their own word wrap preferences', async () => {
 	using services = new InstantiationService();
 	using contextKeys = new ContextKeyService();
 	using commands = new CommandService(services);
@@ -545,30 +547,31 @@ test('Word Wrap appears only in Changes and updates the diff preference', async 
 	SessionsCodeEditorContext.bindTo(contextKeys).set(true);
 	SessionsEditorToolContext.bindTo(contextKeys).set('files');
 	const activeEditor = ActiveEditorContext.bindTo(contextKeys);
-	activeEditor.set(CODE_EDITOR_ID);
-	contextKeys.setContext('config.diffEditor.wordWrap', 'off');
-	const writes: [string, unknown][] = [];
-	services.registerInstance(IConfigurationService, {
-		getValue: (key: string) => {
-			assert.equal(key, 'sessions.diffEditor.wordWrap');
-			return contextKeys.getValue('config.diffEditor.wordWrap') === 'on';
-		},
-		updateValue: async (key: string, value: unknown) => {
-			writes.push([key, value]);
-			contextKeys.setContext('config.diffEditor.wordWrap', value ? 'on' : 'off');
-		},
-	} as IConfigurationService);
+	using configuration = new InMemoryConfigurationService();
+	services.registerInstance(IConfigurationService, configuration);
+	const options = services.createInstance(DiffEditorOptionsService);
+	services.registerInstance(IDiffEditorOptionsService, options);
+	using editorListener = options.editorWordWrap.onDidChange(value => contextKeys.setContext('config.editor.wordWrap', value));
+	using diffListener = options.diffEditorWordWrap.onDidChange(value => contextKeys.setContext('config.diffEditor.wordWrap', value));
+	contextKeys.setContext('config.editor.wordWrap', options.editorWordWrap.get());
+	contextKeys.setContext('config.diffEditor.wordWrap', options.diffEditorWordWrap.get());
 	const menus = new MenuService(commands, contextKeys);
 	using title = menus.createMenu(Menus.SessionsEditorTitle);
 	const wordWrap = () => title.getActions().flatMap(([, actions]) => actions)
 		.find(action => action.label === 'Word Wrap');
 	assert.equal(wordWrap(), undefined);
+	activeEditor.set(CODE_EDITOR_ID);
+	assert.equal(wordWrap()?.checked, false);
+	await wordWrap()?.run();
+	assert.equal(wordWrap()?.checked, true);
+	assert.equal(options.editorWordWrap.get(), 'on');
 	activeEditor.set('ash.sessions.changesEditor');
 	assert.equal(wordWrap()?.checked, false);
 	await wordWrap()?.run();
 	assert.equal(wordWrap()?.checked, true);
 	await wordWrap()?.run();
-	assert.deepEqual(writes, [['sessions.diffEditor.wordWrap', true], ['sessions.diffEditor.wordWrap', false]]);
+	assert.equal(options.diffEditorWordWrap.get(), 'off');
+	assert.equal(options.editorWordWrap.get(), 'on');
 });
 
 test('Add Tab offers Search Session Files in Chat while Code Files keeps file search and creation', () => {

@@ -16,6 +16,7 @@ import { Emitter, type Event } from '../../../../base/common/event.js';
 import { DisposableMap, Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { basename } from '../../../../base/common/resources.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { IEditorPaneService } from '../../../services/editor/common/editorPaneService.js';
 import type { EditorOpenOptions } from '../../../services/editor/common/editorService.js';
 import { type EditorGroupOptions, EditorOpenSupersededError } from './editorGroupView.js';
 import { EditorPane, type EditorPaneCreationOptions, restoreEditorViewState } from './editorPane.js';
@@ -65,6 +66,7 @@ export class ModalEditorPart extends Disposable {
 		private readonly options: ModalEditorPartOptions,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,
+		@IEditorPaneService private readonly editorPaneService: IEditorPaneService,
 	) {
 		super();
 		const ownerDocument = options.container.ownerDocument;
@@ -201,10 +203,13 @@ export class ModalEditorPart extends Disposable {
 			if (openOptions.ignoreError || isCancellationError(error)) throw error;
 			const displayError = this.options.resolveOpenError
 				? this.options.resolveOpenError(error, input, openOptions, options => this.openEditor(input, options)) : error;
-			const pane = this.instantiationService.createInstance(ErrorPlaceholderEditor, displayError,
-				() => this.openEditor(input, { ...openOptions, source: EditorOpenSource.USER }),
-				async () => this.closeEditor(input),
-			);
+			const created = this.editorPaneService.instantiateEditorPane(ErrorPlaceholderEditor.DESCRIPTOR, {
+				instantiationService: this.instantiationService,
+				error: displayError,
+				onRetry: () => this.openEditor(input, { ...openOptions, source: EditorOpenSource.USER }),
+				onClose: async () => this.closeEditor(input),
+			});
+			const pane = created instanceof Promise ? await created : created;
 			const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, input, openOptions, this.uriIdentity.retainUri(input.resource));
 			const signal = instance.create();
 			void pane.setInput(input, signal);
@@ -228,13 +233,9 @@ export class ModalEditorPart extends Disposable {
 			return entry.pane;
 		}
 
-		const created = descriptor.create({ ...this.options.paneCreationOptions, input });
+		const created = this.editorPaneService.instantiateEditorPane(descriptor, { ...this.options.paneCreationOptions, input });
 		const pane = created instanceof Promise ? await created : created;
 		if (this.isDisposed || sequence !== this.openSequence) { pane.dispose(); throw new EditorOpenSupersededError(input); }
-		if (pane.id !== descriptor.id) {
-			pane.dispose();
-			throw new TypeError(`Editor pane factory '${descriptor.id}' created '${pane.id}'`);
-		}
 		const instance = new ModalEditorPaneInstance(this.contentDomNode, pane, input, openOptions, this.uriIdentity.retainUri(input.resource));
 		this.pending.set(sequence, instance);
 		try {

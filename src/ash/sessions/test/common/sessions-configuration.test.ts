@@ -7,7 +7,8 @@ import { ConfigurationTarget } from '../../../platform/configuration/common/conf
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { LocalizationConfiguration } from '../../../workbench/services/localization/common/locale.js';
-import { SESSIONS_DIFF_HIGHLIGHT_WORDS, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../workbench/services/sessions/common/editorConfiguration.js';
+import { SESSIONS_DIFF_HIGHLIGHT_WORDS, SESSIONS_DIFF_IGNORE_WHITESPACE } from '../../../workbench/services/sessions/common/editorConfiguration.js';
+import { SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, SESSIONS_DIFF_VIEW_MODE, SESSIONS_EDITOR_WORD_WRAP_SETTING } from '../../../workbench/services/editor/common/diffEditorOptionsService.js';
 import { SessionsConfiguration } from '../../../workbench/services/sessions/common/configuration.js';
 import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
 import { TestConfigurationFiles, TestConfigurationService as WorkbenchConfigurationService, testConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
@@ -26,14 +27,22 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 		assert.equal(chinese.bundles.ash?.['sessions.settings.title'], '设置');
 		const motion = registry.getConfiguration(SessionsConfiguration.reduceMotion)?.setting;
 		assert.ok(motion?.valueType === 'select');
-		assert.equal(motion.description, '减少不必要的动画效果。');
-		assert.deepEqual(motion.options.map(option => option.label), ['系统', '开启', '关闭']);
+		const settings = chinese.bundles['ash.settings']!;
+		assert.equal(motion.title, settings['reduceMotion.title']);
+		assert.equal(motion.description, '');
+		assert.deepEqual(motion.options, [
+			{ value: 'auto', label: settings['reduceMotion.auto'] },
+			{ value: 'on', label: settings['reduceMotion.reduced'] },
+			{ value: 'off', label: settings['reduceMotion.full'] },
+		]);
 		const diffView = registry.getConfiguration(SESSIONS_DIFF_VIEW_MODE)?.setting;
 		assert.ok(diffView?.valueType === 'select');
 		assert.equal(diffView.title, '差异视图');
 		assert.deepEqual(diffView.options.map(option => option.label), ['自动', '行内', '并排']);
-		for (const key of [SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP]) {
-			assert.equal(registry.getConfiguration(key)?.setting?.valueType, 'boolean');
+		for (const key of [SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, SESSIONS_EDITOR_WORD_WRAP_SETTING]) {
+			const wrap = registry.getConfiguration(key)?.setting;
+			assert.ok(wrap?.valueType === 'select');
+			assert.deepEqual(wrap.options.map(option => option.value), [false, true, 'inherit']);
 		}
 		const terminalLocation = registry.getConfiguration('terminal.integrated.defaultLocation')?.setting;
 		assert.ok(terminalLocation?.valueType === 'select');
@@ -77,7 +86,7 @@ test('Agent Window profile preferences survive a workspace switch during both sa
 		[SessionsConfiguration.showSessionActivityBar, true],
 		[SessionsConfiguration.sessionActivityBarFixedColumn, true],
 		[SESSIONS_DIFF_VIEW_MODE, 'inline'],
-		[SESSIONS_DIFF_WORD_WRAP, true],
+		[SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, true],
 		[SESSIONS_DIFF_IGNORE_WHITESPACE, false],
 		[SESSIONS_DIFF_HIGHLIGHT_WORDS, false],
 		['terminal.integrated.cursorBlinking', true],
@@ -163,8 +172,8 @@ test('Agents Window editor preferences are independent of workbench settings', a
 	});
 	for (const configuration of [sessions, workbench]) {
 		await configuration.updateValue(SESSIONS_DIFF_VIEW_MODE, 'inline');
-		await configuration.updateValue(SESSIONS_DIFF_WORD_WRAP, true);
-		await configuration.updateValue(SESSIONS_EDITOR_WORD_WRAP, true);
+		await configuration.updateValue(SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, true);
+		await configuration.updateValue(SESSIONS_EDITOR_WORD_WRAP_SETTING, true);
 	}
 	assert.deepEqual(changes, ['diffEditor.renderSideBySide', 'diffEditor.wordWrap', 'editor.wordWrap']);
 	assert.equal(sessions.getValue('diffEditor.renderSideBySide'), false);
@@ -172,7 +181,7 @@ test('Agents Window editor preferences are independent of workbench settings', a
 	assert.equal(sessions.getValue('editor.wordWrap'), 'on');
 	assert.equal(workbench.getValue('diffEditor.renderSideBySide'), true);
 	assert.equal(workbench.getValue('diffEditor.wordWrap'), 'on');
-	await sessions.updateValue(SESSIONS_DIFF_WORD_WRAP, false);
+	await sessions.updateValue(SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, false);
 	assert.equal(sessions.getValue('diffEditor.wordWrap'), 'off');
 	assert.equal(sessions.getValue('editor.wordWrap'), 'on');
 	assert.equal(workbench.getValue('diffEditor.wordWrap'), 'on');

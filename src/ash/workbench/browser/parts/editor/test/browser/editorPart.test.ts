@@ -136,6 +136,9 @@ import type { CommandId } from '../../../../../../platform/commands/common/comma
 import { type Context } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IMenuService, MenuId } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
+import { WorkbenchContributionRegistry, WorkbenchPhase } from '../../../../../common/contributions.js';
+import { IEditorPaneService } from '../../../../../services/editor/common/editorPaneService.js';
+import { editorGroupToColumn } from '../../../../../services/editor/common/editorGroupColumn.js';
 import { GroupDirection, IEditorGroupsService } from '../../../../../services/editor/common/editorGroupsService.js';
 import {
 	ContextKeyService,
@@ -807,6 +810,45 @@ test('EditorPart chooses a registered editor from file associations', async () =
 	dom.window.close();
 });
 
+test('EditorPart prefers specific registered associations and falls back when a provider disappears', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using cleanup = toDisposable(() => dom.window.close());
+	using registry = new EditorPaneRegistry();
+	using standard = registry.registerEditorPane(descriptor('standard', '.ts', () => new TestEditorPane('standard')));
+	using broad = registry.registerEditorPane(descriptor('broad', '.other', () => new TestEditorPane('broad')));
+	using specific = registry.registerEditorPane(descriptor('specific', '.other', () => new TestEditorPane('specific')));
+	using configuration = new InMemoryConfigurationService();
+	await configuration.updateValue(EditorAssociationsConfiguration, { '*.test.ts': 'specific', '*.ts': 'broad' });
+	using part = createEditorPart(dom.window.document.body, { registry, configurationService: configuration });
+	assert.equal((await part.openEditor(input('/first.test.ts'))).id, 'specific');
+	assert.equal((await part.openEditor(input('/second.test.ts'), { preferredEditorId: 'standard' })).id, 'standard');
+	specific.dispose();
+	assert.equal((await part.openEditor(input('/third.test.ts'))).id, 'broad');
+	broad.dispose();
+	assert.equal((await part.openEditor(input('/fourth.test.ts'))).id, 'standard');
+	await assert.rejects(part.openEditor(input('/explicit.ts'), { preferredEditorId: 'missing', ignoreError: true }), /Unknown editor pane/);
+});
+
+test('EditorPart inherits eligible file associations for comparisons unless a diff rule applies', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using cleanup = toDisposable(() => dom.window.close());
+	using registry = new EditorPaneRegistry();
+	using standard = registry.registerEditorPane(descriptor('standard', '.unused', () => new TestEditorPane('standard')));
+	using special = registry.registerEditorPane(descriptor('special', '.unused', () => new TestEditorPane('special')));
+	using explicit = registry.registerEditorPane({
+		...descriptor('explicit', '.unused', () => new TestEditorPane('explicit')),
+		canOpen: () => EditorPaneMatch.ExplicitOnly,
+	});
+	using configuration = new InMemoryConfigurationService();
+	using part = createEditorPart(dom.window.document.body, { registry, configurationService: configuration });
+	const diff = (name: string) => createDiffEditorInput(input('/original.txt'), input(name));
+	await configuration.updateValue(EditorAssociationsConfiguration, { '*.ts': 'special', '*.js': 'explicit' });
+	assert.equal((await part.openEditor(diff('/first.ts'))).id, 'special');
+	assert.equal((await part.openEditor(diff('/second.js'))).id, 'standard');
+	await configuration.updateValue(DiffEditorAssociationsConfiguration, { '*.ts': 'explicit' });
+	assert.equal((await part.openEditor(diff('/third.ts'))).id, 'explicit');
+});
+
 test('EditorPart applies diff editor associations to the modified resource', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const registry = new EditorPaneRegistry();
@@ -864,6 +906,50 @@ for (const hidden of [false, true]) {
 		}
 	});
 }
+
+test('side opens follow the configured grid direction and reuse a locked neighbor only for its own editor', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using cleanup = toDisposable(() => dom.window.close());
+	using registry = new EditorPaneRegistry();
+	using registration = registry.registerEditorPane(descriptor('test.grid', '.ts', () => new TestEditorPane('test.grid')));
+	using configuration = new InMemoryConfigurationService();
+	using part = createEditorPart(dom.window.document.body, { registry, configurationService: configuration });
+	part.layout({ width: 1200, height: 800 });
+	await part.openEditor(input('/source.ts'));
+	const source = part.activeGroup;
+	const right = part.addGroup(source, GroupDirection.RIGHT);
+	const below = part.addGroup(source, GroupDirection.DOWN);
+	const groups: IEditorGroupsService = part;
+	const activated: number[] = [];
+	using listener = groups.onDidChangeActiveGroup(group => activated.push(group.id));
+	const target = input('/right.ts');
+	assert.equal((await part.openEditor(target, {}, 'sideGroup')).group, right);
+	assert.equal(groups.activateGroup(source), source);
+	right.setLocked(true);
+	assert.equal((await part.openEditor(target, { preserveFocus: true }, 'sideGroup')).group, right);
+	await configuration.updateValue('workbench.editor.openSideBySideDirection', 'down');
+	assert.equal((await part.openEditor(input('/below.ts'), {}, 'sideGroup')).group, below);
+	assert.deepEqual(activated, [right.id, source.id, below.id]);
+	assert.equal(part.count, 3);
+});
+
+test('implicit opens protect a locked last group and roll back a failed split', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using cleanup = toDisposable(() => dom.window.close());
+	using registry = new EditorPaneRegistry();
+	using registration = registry.registerEditorPane(descriptor('test.locked', '.ts', () => new TestEditorPane('test.locked')));
+	using part = createEditorPart(dom.window.document.body, { registry });
+	const original = input('/original.ts');
+	await part.openEditor(original);
+	const locked = part.activeGroup;
+	locked.setLocked(true);
+	await assert.rejects(part.openEditor(input('/failed.ts'), { preferredEditorId: 'missing', ignoreError: true }), /Unknown editor pane/);
+	assert.equal(part.count, 1);
+	assert.equal(part.activeGroup, locked);
+	assert.equal((await part.openEditor(original)).group, locked);
+	assert.notEqual((await part.openEditor(input('/new.ts'))).group, locked);
+	assert.deepEqual(locked.inputs, [original]);
+});
 
 test('EditorPart routes implicit opens away from automatically locked groups', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
@@ -2759,6 +2845,166 @@ test('changing editor implementation removes old pane listeners before input cle
 	}
 });
 
+test('editor contributions run once before the matching pane, independent of startup phase and other windows', async () => {
+	using resources = new DisposableStore();
+	const first = createModalWindowFixture(resources);
+	const second = createModalWindowFixture(resources);
+	using registry = new WorkbenchContributionRegistry();
+	const calls: string[] = [];
+	const id = 'test.lazy';
+	for (const [name, fixture] of [['first', first], ['second', second]] as const) {
+		resources.add(fixture.registry.registerEditorPane(descriptor(id, '.page', () => {
+			calls.push('create:' + name);
+			return new TestEditorPane(id);
+		})));
+	}
+	registry.registerStatic('test.broken', { editorTypeId: id }, () => { throw new Error('Construction failed'); });
+	registry.registerStatic('test.onPane', { editorTypeId: id }, accessor => {
+		const name = accessor === first.services ? 'first' : 'second';
+		calls.push('activate:' + name);
+		return Object.assign(toDisposable(() => calls.push('dispose:' + name)), {
+			onWorkspaceRestored: () => { calls.push('restored:' + name); },
+		});
+	});
+	using firstHost = registry.createHost(first.services, (_, id) => calls.push('error:' + id));
+	using secondHost = registry.createHost(second.services, error => { throw error; }, ['test.onPane']);
+	await firstHost.advance(WorkbenchPhase.Eventually);
+	await firstHost.workspaceRestored();
+	await secondHost.advance(WorkbenchPhase.BlockStartup);
+	assert.deepEqual(calls, []);
+	await first.main.openEditor(input('/a.page'));
+	await first.main.openEditor(input('/b.page'), {}, 'modalGroup');
+	assert.deepEqual(calls, ['error:test.broken', 'activate:first', 'restored:first', 'create:first', 'create:first']);
+	assert.equal(second.services.get(IEditorPaneService).didInstantiateEditorPane(id), false);
+	await second.main.openEditor(input('/a.page'));
+	await secondHost.workspaceRestored();
+	assert.deepEqual(calls.slice(-3), ['activate:second', 'create:second', 'restored:second']);
+	firstHost.dispose();
+	secondHost.dispose();
+	assert.deepEqual(calls.slice(-2), ['dispose:first', 'dispose:second']);
+});
+
+test('editor contributions catch up at host start and on late registration, and drop unused listeners', async () => {
+	using resources = new DisposableStore();
+	const { main, registry: editors, services } = createModalWindowFixture(resources);
+	using registry = new WorkbenchContributionRegistry();
+	using registration = editors.registerEditorPane(descriptor('test.file', '.ts', () => new TestEditorPane('test.file')));
+	const calls: string[] = [];
+	const record = (name: string) => () => {
+		calls.push(name);
+		return Disposable.None;
+	};
+	const trigger = { editorTypeId: 'test.file' };
+	assert.throws(() => registry.registerStatic('test.invalid', { editorTypeId: ' ' }, record('invalid')), /editor type ID/);
+	registry.registerStatic('test.first', trigger, record('first'));
+	using host = registry.createHost(services);
+	using selected = registry.createHost(services, undefined, ['test.first']);
+	await main.openEditor(input('/project/file.ts'));
+	assert.deepEqual(calls, []);
+	await host.advance(WorkbenchPhase.BlockStartup);
+	await selected.advance(WorkbenchPhase.BlockStartup);
+	assert.deepEqual(calls, ['first', 'first']);
+	using late = registry.register('test.late', trigger, record('late'));
+	assert.deepEqual(calls, ['first', 'first', 'late']);
+	const next = { editorTypeId: 'test.preview' };
+	const removed = registry.register('test.removed', next, record('removed'));
+	removed.dispose();
+	registry.registerStatic('test.preview', next, record('preview'));
+	using preview = editors.registerEditorPane(descriptor(next.editorTypeId, '.preview', () => new TestEditorPane(next.editorTypeId)));
+	await main.openEditor(input('/project/file.preview'));
+	assert.deepEqual(calls, ['first', 'first', 'late', 'preview']);
+	registry.registerStatic('test.pending', { editorTypeId: 'test.pending' }, record('pending'));
+	host.dispose();
+	using pending = editors.registerEditorPane(descriptor('test.pending', '.other', () => new TestEditorPane('test.pending')));
+	await main.openEditor(input('/project/test.other'));
+	assert.deepEqual(calls, ['first', 'first', 'late', 'preview']);
+});
+
+test('a window reports pane construction before each factory and tracks only successful types', async () => {
+	using resources = new DisposableStore();
+	const { main, registry, services } = createModalWindowFixture(resources);
+	const panes = services.get(IEditorPaneService);
+	const calls: string[] = [];
+	using listener = panes.onWillInstantiateEditorPane(({ typeId }) => calls.push('will:' + typeId + ':' + panes.didInstantiateEditorPane(typeId)));
+	using files = registry.registerEditorPane(descriptor('test.file', '.ts', () => {
+		calls.push('create:file');
+		return new TestEditorPane('test.file');
+	}));
+	const gate = new DeferredPromise<TestEditorPane>();
+	const started = new DeferredPromise<void>();
+	using preview = registry.registerEditorPane({
+		...descriptor('test.modal', '.preview', () => new TestEditorPane('test.modal')),
+		create: () => {
+			calls.push('create:modal');
+			void started.complete();
+			return gate.p;
+		},
+	});
+	const file = input('/project/main.ts');
+	main.getEditorPaneChoices(file);
+	assert.equal(calls.length, 0);
+	await main.openEditor(file, { pinned: true });
+	await main.openEditor(file);
+	assert.equal(panes.didInstantiateEditorPane('test.file'), true);
+	await main.openEditor(input('/project/other.ts'));
+	assert.deepEqual(calls, ['will:test.file:false', 'create:file', 'will:test.file:true', 'create:file']);
+
+	const opening = main.openEditor(input('/project/one.preview'), {}, 'modalGroup');
+	await started.p;
+	assert.deepEqual(calls.slice(-2), ['will:test.modal:false', 'create:modal']);
+	assert.equal(panes.didInstantiateEditorPane('test.modal'), false);
+	await gate.complete(new TestEditorPane('test.modal'));
+	await opening;
+	assert.equal(panes.didInstantiateEditorPane('test.modal'), true);
+	await main.closeModalEditors();
+	assert.equal(panes.didInstantiateEditorPane('test.modal'), true);
+
+	using failed = registry.registerEditorPane({
+		...descriptor('test.failed', '.broken', () => new TestEditorPane('test.failed')),
+		create: async () => { throw new Error('Factory failed'); },
+	});
+	const fallback = await main.openEditor(input('/project/bad.broken'));
+	assert.equal(fallback.id, 'workbench.editor.openError');
+	assert.equal(panes.didInstantiateEditorPane('test.failed'), false);
+	assert.equal(panes.didInstantiateEditorPane(fallback.id), true);
+	assert.deepEqual(calls.slice(-2), ['will:test.failed:false', 'will:workbench.editor.openError:false']);
+	const wrong = new TestEditorPane('test.other');
+	assert.throws(() => panes.instantiateEditorPane({ id: 'test.wrong', create: () => wrong }, {}), /Editor pane factory/);
+	assert.equal(wrong.disposed, true);
+	assert.equal(panes.didInstantiateEditorPane('test.wrong'), false);
+});
+
+test('Open With addresses visual columns, creates missing groups and falls back to the side', async () => {
+	const { API_OPEN_WITH_EDITOR_COMMAND_ID } = await import('../../editorCommands.js');
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using configuration = new InMemoryConfigurationService();
+	using services = new InstantiationService();
+	services.registerInstance(IConfigurationService, configuration);
+	using commands = new CommandService(services);
+	const registry = new EditorPaneRegistry();
+	const id = 'test.columns';
+	registry.registerEditorPane(descriptor(id, '.ts', () => new TestEditorPane(id)));
+	using editor = createEditorPart(dom.window.document.body, { registry, configurationService: configuration }, services);
+	services.registerInstance(IEditorPart, editor);
+	const source = editor.activeGroup;
+	const left = editor.addGroup(source, GroupDirection.LEFT);
+	assert.equal(editorGroupToColumn(editor, source.id), 1);
+	const open = (column: number) => commands.executeCommand(API_OPEN_WITH_EDITOR_COMMAND_ID, URI.file('/project/c' + column + '.ts').toJSON(), id, [column], source.id);
+	await open(1);
+	assert.equal(left.activeInput?.resource.path, '/project/c1.ts');
+	await open(-1);
+	assert.equal(source.activeInput?.resource.path, '/project/c-1.ts');
+	await open(4);
+	assert.equal(editor.count, 4);
+	assert.equal(editorGroupToColumn(editor, editor.activeGroup), 3);
+	assert.equal(editor.activeInput?.resource.path, '/project/c4.ts');
+	await open(10);
+	assert.ok(editor.count <= 5);
+	assert.notEqual(editor.activeGroup, source);
+	assert.equal(editor.activeInput?.resource.path, '/project/c10.ts');
+	dom.window.close();
+});
+
 test('EditorPart opens beside the active group without stealing caller focus', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const registry = new EditorPaneRegistry();
@@ -2779,8 +3025,9 @@ test('EditorPart opens beside the active group without stealing caller focus', a
 	using activeEditorListener = service.onDidActiveEditorChange(() => (activeEditorChanges += 1));
 	using visibleEditorListener = service.onDidVisibleEditorsChange(() => (visibleEditorChanges += 1));
 
-	await service.openEditor(previewInput, { pinned: false, preserveFocus: true }, 'sideGroup');
+	const opened = await service.openEditor(previewInput, { pinned: false, preserveFocus: true }, 'sideGroup');
 	const previewPane = editor.groups[1]?.activePane as TestEditorPane;
+	assert.equal(opened, previewPane);
 	assert.equal(editor.groups.length, 2);
 	assert.equal(editor.count, 2);
 	assert.deepEqual(
@@ -3880,13 +4127,13 @@ test('a file requested during startup opens after recovery and takes precedence 
 	const opening = editors.openEditor(requested, { source: EditorOpenSource.USER, pinned: true }, 'activeGroup');
 	let opensFinished = false;
 	const background = editors.whenPendingOpensFinish().then(() => { opensFinished = true; });
-	await editors.openEditor(input('C:/project/fallback.ts'), { onlyWhenEmpty: true });
+	assert.equal(await editors.openEditor(input('C:/project/fallback.ts'), { onlyWhenEmpty: true }), undefined);
 	assert.equal(opensFinished, false);
 	assert.equal(editor.activeGroup.inputs.length, 0);
 	await editor.applyWorkingSet(saved);
 	assert.equal(editor.activeInput?.resource.toString(), restored.resource.toString());
 	await recovery.complete();
-	await opening;
+	assert.equal(await opening, editor.activePane);
 	await background;
 	assert.equal(editor.activeInput, requested);
 	assert.deepEqual(editor.activeGroup.inputs.map(input => input.resource.toString()), [restored.resource.toString(), requested.resource.toString()]);
@@ -5563,6 +5810,7 @@ test('Diff title menu follows each group and updates layout and whitespace check
 	assert.equal(diffActions().length, 2);
 	const invoked: unknown[] = [];
 	services.registerInstance(IEditorPart, editor);
+	services.registerInstance(IEditorGroupsService, editor);
 	services.registerInstance(IDiffEditorCommandsService, {
 		setViewMode: async (mode: string) => {
 			invoked.push({ group: editor.activeGroup.id, mode });
@@ -6286,6 +6534,25 @@ function createModalWindowFixture(resources: DisposableStore) {
 	return { services, registry, main, windows, parts };
 }
 
+test('editor groups publish the destination once when changing windows and groups', async () => {
+	using resources = new DisposableStore();
+	const { registry, main, parts } = createModalWindowFixture(resources);
+	using registration = registry.registerEditorPane(descriptor('test.windows', '.ts', () => new TestEditorPane('test.windows')));
+	const first = main.activeGroup;
+	const second = main.addGroup(first, GroupDirection.RIGHT);
+	const auxiliary = await parts.createAuxiliaryEditorPart();
+	const groups: IEditorGroupsService = parts;
+	const activated: number[] = [];
+	using listener = groups.onDidChangeActiveGroup(group => activated.push(group.id));
+	assert.equal(groups.activateGroup(second.id), second);
+	assert.deepEqual(activated, [second.id]);
+	await auxiliary.openEditor(input('/other.ts'));
+	assert.equal(groups.activeGroup, auxiliary.activeGroup);
+	assert.deepEqual(activated, [second.id, auxiliary.activeGroup.id]);
+	groups.activateGroup(auxiliary.activeGroup);
+	assert.equal(activated.length, 2);
+});
+
 test('closing the active window modal leaves a matching tab and another window modal intact', async () => {
 	using resources = new DisposableStore();
 	const { services, registry, main, parts } = createModalWindowFixture(resources);
@@ -6308,6 +6575,28 @@ test('closing the active window modal leaves a matching tab and another window m
 	assert.deepEqual(main.modalEditors, [mainModal]);
 	assert.ok(editors.visibleEditors.includes(mainModal));
 	assert.ok(editors.visibleEditorPanes.includes(main.activePane!));
+});
+
+test('window close reveals a blocking tab and only joins the transfer after the veto clears', async () => {
+	using resources = new DisposableStore();
+	const { registry, main, parts, windows } = createModalWindowFixture(resources);
+	using files = registry.registerEditorPane(descriptor('test.file', '.ts', () => new TestEditorPane('test.file')));
+	const auxiliary = await parts.createAuxiliaryEditorPart();
+	let canMove = false;
+	const blocked = { ...input('/project/blocked.ts'), canMove: () => canMove ? true as const : 'Busy' };
+	await auxiliary.openEditor(blocked, { pinned: true });
+	await auxiliary.openEditor(input('/project/active.ts'));
+	const participants: Array<() => Promise<boolean>> = [];
+	const window = windows.lastWindow!;
+	assert.equal(window.requestBeforeUnload(close => participants.push(close)), 'Busy');
+	assert.equal(auxiliary.activeInput, blocked);
+	assert.equal(participants.length, 0);
+	canMove = true;
+	assert.equal(window.requestBeforeUnload(close => participants.push(close)), undefined);
+	assert.equal(participants.length, 1);
+	assert.equal(parts.parts.length, 2);
+	assert.equal(await participants[0]!(), true);
+	assert.deepEqual(parts.parts, [main]);
 });
 
 test('an auxiliary window honors a pending modal veto before returning any editors', async () => {
@@ -7530,13 +7819,13 @@ class TestAuxiliaryWindow extends Disposable implements IAuxiliaryWindow {
 		return { width: 800, height: 600, left: 0, top: 0, featureWidthOffset: 0, featureHeightOffset: 0 };
 	}
 
-	requestBeforeUnload(): string | undefined {
+	requestBeforeUnload(join: AuxiliaryWindowBeforeUnloadEvent['join'] = () => { }): string | undefined {
 		let reason: string | undefined;
 		this.beforeUnloadEmitter.fire({
 			veto: candidate => {
 				reason = candidate;
 			},
-			join: () => { },
+			join,
 		});
 		return reason;
 	}
@@ -7916,7 +8205,8 @@ function createEditorParts(
 	);
 	services.registerInstance(IAccessibilityService, accessibility);
 	const parts = services.createInstance(EditorParts, main, windows, factory);
-	services.registerSingleton(ICodeEditorService, () => new CodeEditorService(parts));
+	services.registerSingleton(IEditorService, () => new EditorService(parts));
+	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	registerCodeEditorServices(services);
 	return parts;
@@ -7996,7 +8286,7 @@ for (const scenario of [
 				storage,
 			);
 			using editors = new EditorService(parts);
-			using codeEditors = new CodeEditorService(parts);
+			using codeEditors = new CodeEditorService(editors);
 			using workspace = new TestWorkspaceService({
 				id: 'execution-file',
 				folders: [{ id: 'client', name: 'Client', uri: scenario.root, index: 0 }],
@@ -8151,7 +8441,8 @@ suite('Auxiliary editor lifecycle', () => {
 					windows,
 					(container: HTMLElement) => createAuxiliaryPart(container, registry, services),
 				);
-				services.registerSingleton(ICodeEditorService, () => new CodeEditorService(parts));
+				services.registerSingleton(IEditorService, () => new EditorService(parts));
+				services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 				services.registerSingleton(ICommandService, () => new CommandService(services));
 				registerCodeEditorServices(services);
 				const original = input('/project/original.ts');
@@ -8250,10 +8541,7 @@ for (const target of ['activeGroup', 'modalGroup'] as const) {
 				);
 				// Observe the old result immediately so a deliberately rejected regression
 				// does not become an unrelated unhandled rejection while replacing it.
-				const result = opening.then(
-					() => undefined,
-					error => error,
-				);
+				const result = opening.catch(error => error);
 				await started.promise;
 				if (replacement === 'open') await service.openEditor(input('C:/project/new.ready'), undefined, target);
 				else if (target === 'modalGroup') editor.dispose();

@@ -1,4 +1,5 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import './media/editorplaceholder.css';
@@ -15,11 +16,23 @@ import { isEditorOpenError, type IResourceEditorInput, type IEditorPane } from '
 
 import { EditorPane } from './editorPane.js';
 
+interface ErrorPlaceholderOptions {
+	readonly instantiationService: IInstantiationService;
+	readonly error: unknown;
+	readonly onRetry: () => Promise<unknown>;
+	readonly onClose: () => Promise<unknown>;
+}
+
 let nextErrorPageId = 0;
 
 /** Keeps an unsuccessful resource open with the actions supplied by its editor. */
 export class ErrorPlaceholderEditor extends EditorPane implements IEditorPane {
-	readonly id = 'workbench.editor.openError';
+	static readonly DESCRIPTOR = {
+		id: 'workbench.editor.openError',
+		create: (options: ErrorPlaceholderOptions) => options.instantiationService.createInstance(ErrorPlaceholderEditor, options.error, options.onRetry, options.onClose),
+	};
+
+	readonly id = ErrorPlaceholderEditor.DESCRIPTOR.id;
 	private root!: HTMLDivElement;
 	private title!: HTMLHeadingElement;
 	private detail!: HTMLParagraphElement;
@@ -36,7 +49,7 @@ export class ErrorPlaceholderEditor extends EditorPane implements IEditorPane {
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
 	) {
-		super('workbench.editor.openError', themeService, storageService);
+		super(ErrorPlaceholderEditor.DESCRIPTOR.id, themeService, storageService);
 	}
 
 	public override create(parent: HTMLElement): void {

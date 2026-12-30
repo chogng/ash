@@ -60,7 +60,6 @@ import { registerTestSetiTheme } from '../../../../../../../../test/fixtures/bro
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
-import { IEditorPartsService } from '../../../../../browser/parts/editor/editorParts.js';
 import { CommandService } from '../../../../../services/commands/common/commandService.js';
 import { DialogService } from '../../../../../services/dialogs/common/dialogService.js';
 import { CodeEditorService } from '../../../../../services/editor/browser/codeEditorService.js';
@@ -133,7 +132,6 @@ resources.add(languages.registerLanguage({ id: 'markdown', extensions: ['.md'] }
 services.registerInstance(ILanguageService, languages);
 services.registerInstance(IFileTextModelService, { getModel: () => null } as unknown as IFileTextModelService);
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'quick-access', flushInterval: 0 })));
-services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
 services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
 services.registerInstance(IDialogService, resources.add(new DialogService()));
 const shortcutOS = parameters.get('os') === 'windows' ? OperatingSystem.Windows : parameters.get('os') === 'linux' ? OperatingSystem.Linux : OperatingSystem.Macintosh;

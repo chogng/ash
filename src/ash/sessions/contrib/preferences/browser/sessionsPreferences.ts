@@ -344,7 +344,7 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 			return this.openUserSettings({ ...validated, jsonEditor: validated.jsonEditor ?? false });
 		}
 		const windowId = getWindowId(getWindow(this.editorPart.domNode));
-		return this.editorRequests.schedule(() => this.editors.openEditor(settingsInput, {
+		await this.editorRequests.schedule(() => this.editors.openEditor(settingsInput, {
 			...getSettingsEditorOptions(validated),
 			modal: { windowId, retainOnOpen: true, size: { width: 1024, height: 800 } },
 		}, 'modalGroup'));

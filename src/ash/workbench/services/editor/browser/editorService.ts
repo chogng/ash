@@ -29,7 +29,7 @@ export class EditorService extends Disposable implements IEditorService {
 		private readonly editorPart: IEditorPart & Partial<Pick<IEditorPartsService, 'mainPart' | 'parts' | 'activeWindowId'>>,
 		private readonly startupRestoration?: Promise<void>,
 		private readonly prepareUserOpen?: (input: IResourceEditorInput, options: EditorOpenOptions) => string | Promise<void> | undefined,
-		private readonly openStartupEditor?: (input: IResourceEditorInput, options: EditorOpenOptions, target?: EditorOpenTarget) => Promise<boolean>,
+		private readonly openStartupEditor?: (input: IResourceEditorInput, options: EditorOpenOptions, target?: EditorOpenTarget) => Promise<IEditorPane | undefined>,
 	) {
 		super();
 		this.activeEditorSignature = this.getActiveEditorSignature();
@@ -78,7 +78,8 @@ export class EditorService extends Disposable implements IEditorService {
 		return (this.pendingOpensFinished ??= new DeferredPromise<void>()).p;
 	}
 
-	async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<void> {
+	async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<IEditorPane | undefined> {
+		if (this.isDisposed) return;
 		if (options?.onlyWhenEmpty) {
 			// Embedded parts such as Chat have their own startup content.
 			const main = this.editorPart.mainPart ?? this.editorPart;
@@ -90,9 +91,11 @@ export class EditorService extends Disposable implements IEditorService {
 				if (target === 'modalGroup' && options.modal?.windowId === undefined && this.editorPart.activeWindowId !== undefined) {
 					options = { ...options, modal: { ...options.modal, windowId: this.editorPart.activeWindowId } };
 				}
-				if (await this.openStartupEditor?.(input, options, target)) {
-					if (!this.isDisposed && options.preserveFocus !== true) this.editorPart.focus();
-					return;
+				const startupPane = await this.openStartupEditor?.(input, options, target);
+				if (this.isDisposed) return;
+				if (startupPane) {
+					if (!options.preserveFocus) this.editorPart.focus();
+					return startupPane;
 				}
 				await this.startupRestoration;
 				if (this.isDisposed) return;
@@ -105,7 +108,9 @@ export class EditorService extends Disposable implements IEditorService {
 			}
 			const group = findGroup(this.editorPart, input, target);
 			const pane = await this.editorPart.openEditor(input, options, group);
-			if (target === 'modalGroup' && this.editorPart.activePane !== pane) return;
+			if (this.isDisposed || (target === 'modalGroup' && this.editorPart.activePane !== pane)) return;
+			if (!options?.preserveFocus && !options?.inactive) this.editorPart.focus();
+			return pane;
 		} catch (error) {
 			// Resource navigation can be replaced or closed while its pane loads.
 			// The part retains its rejection contract; UI callers need no error or focus change.
@@ -118,7 +123,6 @@ export class EditorService extends Disposable implements IEditorService {
 				this.pendingOpensFinished = undefined;
 			}
 		}
-		if (options?.preserveFocus !== true) this.editorPart.focus();
 	}
 
 	focusActiveEditor(): void {

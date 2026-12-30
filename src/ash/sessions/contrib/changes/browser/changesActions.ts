@@ -11,7 +11,10 @@ import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableCon
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../../workbench/services/sessions/common/editorConfiguration.js';
+import { CODE_EDITOR_ID } from '../../../../workbench/common/editor/codeEditorId.js';
+import { getDiffWordWrap } from '../../../../workbench/services/editor/common/editorConfiguration.js';
+import { IDiffEditorOptionsService } from '../../../../workbench/services/editor/common/diffEditorOptionsService.js';
+import { SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../../workbench/services/sessions/common/editorConfiguration.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList } from '../../../../workbench/contrib/sessionChanges/browser/changesFileList.js';
@@ -99,10 +102,31 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 		submenu: MenuId.DiffEditorViewSubmenu, title: localize2({ bundle: 'ash.workbench', key: 'diffView' }, 'Diff View'),
 		when: changesTool, group: '4_diff', order: 1,
 	}));
+	const wordWrapTitle = localize2('sessions.editor.toggleWordWrap', 'Word Wrap');
+	const editorWrapEnabled = ContextKeyExpr.notEquals('config.editor.wordWrap', 'off');
 	add({
-		id: 'ash.sessions.changes.toggleWordWrap', title: localize2('sessions.editor.toggleWordWrap', 'Word Wrap'),
-		menu: menu('4_diff', 2), toggled: ContextKeyExpr.equals('config.diffEditor.wordWrap', 'on'),
-	}, toggleDiff(SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_WORD_WRAP));
+		id: 'workbench.action.agentSessions.toggleEditorWordWrap', title: wordWrapTitle,
+		menu: { id: Menus.SessionsEditorTitle, group: '4_diff', order: 2, when: ContextKeyExpr.and(SessionsCodeEditorContext.isEqualTo(true), ActiveEditorContext.isEqualTo(CODE_EDITOR_ID)) },
+		toggled: editorWrapEnabled,
+	}, accessor => {
+		const options = accessor.get(IDiffEditorOptionsService);
+		const wrap = options.editorWordWrap.get();
+		const enabled = wrap === 'inherit' ? accessor.get(IConfigurationService).getValue('editor.wordWrap') !== 'off' : wrap === 'on';
+		return options.setEditorWordWrap(enabled ? 'off' : 'on');
+	});
+	add({
+		id: 'ash.sessions.changes.toggleWordWrap', title: wordWrapTitle,
+		menu: menu('4_diff', 2),
+		toggled: ContextKeyExpr.or(
+			ContextKeyExpr.equals('config.diffEditor.wordWrap', 'on'),
+			ContextKeyExpr.and(ContextKeyExpr.equals('config.diffEditor.wordWrap', 'inherit'), editorWrapEnabled),
+		),
+	}, accessor => {
+		const options = accessor.get(IDiffEditorOptionsService);
+		const wrap = options.diffEditorWordWrap.get();
+		const enabled = wrap === 'inherit' ? getDiffWordWrap(accessor.get(IConfigurationService)) !== 'off' : wrap === 'on';
+		return options.setDiffEditorWordWrap(enabled ? 'off' : 'on');
+	});
 	add({
 		id: 'ash.sessions.changes.hideWhitespace', title: localize2('sessions.changes.hideWhitespace', 'Hide Whitespace Changes'),
 		menu: menu('4_diff', 3), toggled: ContextKeyExpr.equals('config.diffEditor.ignoreTrimWhitespace', true),

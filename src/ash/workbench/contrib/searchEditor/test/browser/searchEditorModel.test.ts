@@ -35,6 +35,7 @@ import { OpenNewEditorCommandId, SearchEditorID } from '../../browser/constants.
 import { SearchEditor } from '../../browser/searchEditor.js';
 import { SearchEditorModel } from '../../browser/searchEditorModel.js';
 import { ISearchHistoryService, SearchHistoryService } from '../../../search/common/searchHistoryService.js';
+import { IEditorPaneService } from '../../../../services/editor/common/editorPaneService.js';
 import { ITextFileService } from '../../../../services/textfile/common/textfiles.js';
 import '../../browser/searchEditor.contribution.js';
 
@@ -152,7 +153,13 @@ test('generated Search Editor content stays clean, while manual edits and saved 
 		assert.doesNotMatch(pane.getControl()!.getValue(), /# Search:|file:\/\//);
 	};
 
+	const paneService = services.get(IEditorPaneService);
+	const creationOrder: string[] = [];
+	using paneListener = paneService.onWillInstantiateEditorPane(event => creationOrder.push(event.typeId));
 	let pane = await openSearch();
+	assert.deepEqual(creationOrder, [SearchEditorID, CODE_EDITOR_ID]);
+	assert.equal(paneService.didInstantiateEditorPane(CODE_EDITOR_ID), true);
+	assert.equal(paneService.didInstantiateEditorPane(SearchEditorID), true);
 	assert.equal(pane.workingCopy?.isDirty, false);
 	await runSearch(pane, 'needle');
 	assert.equal(pane.workingCopy?.isDirty, false);

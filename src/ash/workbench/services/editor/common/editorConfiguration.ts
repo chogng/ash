@@ -1,4 +1,3 @@
-import { match as globMatch } from '../../../../base/common/glob.js';
 import type { IEditorOptions } from '../../../../editor/common/config/editorOptions.js';
 import { localize } from '../../../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -40,21 +39,45 @@ export function parseEditorAssociations(value: unknown): EditorAssociations {
 	return result;
 }
 
-/** Workbench associations use the last match. Chat can prefer the longest matching pattern. */
-export function associatedEditorId(path: string, associations: EditorAssociations, preferSpecificMatch = false): string | undefined {
-	let matched: string | undefined;
-	let matchLength = 0;
-	const normalized = path.replaceAll('\\', '/');
-	const name = normalized.slice(normalized.lastIndexOf('/') + 1);
-	for (const [pattern, editorId] of Object.entries(associations)) {
-		if (preferSpecificMatch && pattern.length <= matchLength) continue;
-		if (globMatch(pattern.toLowerCase(), (pattern.includes('/') ? normalized : name).toLowerCase())) {
-			matched = editorId;
-			matchLength = pattern.length;
+export const EditorCustomLabelsEnabledConfiguration = configurationRegistry.registerConfiguration<boolean>({
+	key: 'workbench.editor.customLabels.enabled',
+	scope: ConfigurationScope.WINDOW,
+	defaultValue: true,
+	schema: { type: 'boolean' },
+	parse(value) {
+		if (typeof value !== 'boolean') throw new TypeError('Custom editor labels must be enabled or disabled');
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize('workbench.editor.customLabels.enabled.title', 'Workbench › Editor: Custom Labels'); },
+		get description() { return localize('workbench.editor.customLabels.enabled.description', 'Use custom labels for files that match a configured pattern.'); },
+	},
+});
+
+export const EditorCustomLabelsPatternsConfiguration = configurationRegistry.registerConfiguration<Record<string, string>>({
+	key: 'workbench.editor.customLabels.patterns',
+	scope: ConfigurationScope.WINDOW,
+	defaultValue: {},
+	schema: { type: 'object', additionalProperties: { type: 'string' } },
+	parse(value) {
+		if (typeof value !== 'object' || !value || Array.isArray(value) || !Object.values(value).every(template => typeof template === 'string')) {
+			throw new TypeError('Custom editor labels must map file patterns to label templates');
 		}
-	}
-	return matched;
-}
+		return { ...value } as Record<string, string>;
+	},
+	setting: {
+		valueType: 'stringMap',
+		get title() { return localize('workbench.editor.customLabels.patterns.title', 'Workbench › Editor: Custom Label Patterns'); },
+		get description() { return localize('workbench.editor.customLabels.patterns.description', 'Match an absolute path or a path starting with the workspace folder name. Use ${dirname}, ${filename} and ${extname} in the label. For example, **/index.ts can use ${dirname}/${filename}.${extname}.'); },
+		get keyLabel() { return localize('workbench.editor.customLabels.pattern', 'File pattern'); },
+		get valueLabel() { return localize('workbench.editor.customLabels.template', 'Label template'); },
+		get addLabel() { return localize('workbench.editor.customLabels.add', 'Add pattern'); },
+		get removeLabel() { return localize('workbench.editor.customLabels.remove', 'Remove pattern'); },
+		get incompleteMessage() { return localize('workbench.editor.customLabels.incomplete', 'Enter a file pattern and a label template.'); },
+		get duplicateMessage() { return localize('workbench.editor.customLabels.duplicate', 'Each file pattern must be unique.'); },
+	},
+});
 
 export const EditorFocusRecentEditorAfterCloseConfiguration = configurationRegistry.registerConfiguration<boolean>({
 	key: 'workbench.editor.focusRecentEditorAfterClose', scope: ConfigurationScope.WINDOW,

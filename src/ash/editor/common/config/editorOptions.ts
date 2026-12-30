@@ -801,6 +801,8 @@ export interface IEditorOptions {
 	readonly inlineSuggest?: IInlineSuggestOptions;
 }
 
+export type DiffEditorViewMode = 'inline' | 'sideBySide' | 'automatic';
+
 /** Diff-specific options shared by the diff editor and its host. */
 export interface IDiffEditorBaseOptions {
 	readonly enableSplitViewResizing?: boolean;

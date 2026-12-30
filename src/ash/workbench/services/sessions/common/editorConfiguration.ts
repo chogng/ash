@@ -1,12 +1,13 @@
 import { localize } from '../../../../nls.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
+import { SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, SESSIONS_DIFF_VIEW_MODE, SESSIONS_EDITOR_WORD_WRAP_SETTING } from '../../editor/common/diffEditorOptionsService.js';
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 
 const viewModes = ['automatic', 'inline', 'sideBySide'] as const;
-export const SESSIONS_DIFF_VIEW_MODE = configurationRegistry.registerConfiguration<string>({
-	key: 'sessions.diffEditor.viewMode',
+configurationRegistry.registerConfiguration<string>({
+	key: SESSIONS_DIFF_VIEW_MODE,
 	defaultValue: 'automatic',
 	schema: { type: 'string', enum: [...viewModes] },
 	parse(value: unknown) {
@@ -30,28 +31,36 @@ export const SESSIONS_DIFF_VIEW_MODE = configurationRegistry.registerConfigurati
 	},
 });
 
-function registerWordWrap(key: string, title: () => string, description: () => string): string {
-	return configurationRegistry.registerConfiguration<boolean>({
+function registerWordWrap(key: string, title: () => string, description: () => string): void {
+	configurationRegistry.registerConfiguration<boolean | 'inherit'>({
 		key,
 		defaultValue: false,
-		schema: { type: 'boolean' },
+		schema: { enum: [true, false, 'on', 'off', 'inherit'] },
 		parse(value: unknown) {
-			if (typeof value === 'boolean') return value;
+			if (typeof value === 'boolean' || value === 'inherit') return value;
+			if (value === 'on' || value === 'off') return value === 'on';
 			throw new TypeError(localize({ bundle: 'ash.workbench', key: 'sessions.editor.invalidPreference' }, 'Invalid editor preference.'));
 		},
 		setting: {
 			included: false,
-			valueType: 'boolean',
+			valueType: 'select',
+			get options() {
+				return [
+					{ value: false, label: localize('editor.wordWrap.off', 'Off') },
+					{ value: true, label: localize('editor.wordWrap.on', 'Viewport') },
+					{ value: 'inherit' as const, label: localize('sessions.editor.wordWrap.inherit', 'Inherit') },
+				];
+			},
 			get title() { return title(); },
 			get description() { return description(); },
 		},
 	});
 }
 
-export const SESSIONS_DIFF_WORD_WRAP = registerWordWrap('sessions.diffEditor.wordWrap',
+registerWordWrap(SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING,
 	() => localize({ bundle: 'ash.workbench', key: 'sessions.editor.diffWordWrap' }, 'Diff Word Wrap'),
 	() => localize({ bundle: 'ash.workbench', key: 'sessions.editor.diffWordWrap.description' }, 'Control line wrapping in Agents Window comparisons.'));
-export const SESSIONS_EDITOR_WORD_WRAP = registerWordWrap('sessions.editor.wordWrap',
+registerWordWrap(SESSIONS_EDITOR_WORD_WRAP_SETTING,
 	() => localize({ bundle: 'ash.workbench', key: 'sessions.editor.wordWrap' }, 'Editor Word Wrap'),
 	() => localize({ bundle: 'ash.workbench', key: 'sessions.editor.wordWrap.description' }, 'Control line wrapping in Agents Window file editors.'));
 

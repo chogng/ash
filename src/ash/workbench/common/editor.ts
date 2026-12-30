@@ -27,6 +27,10 @@ export interface IEditorExtensionApi {
 	invoke(payload: unknown, signal: AbortSignal): Promise<unknown>;
 }
 
+export interface IWillInstantiateEditorPaneEvent {
+	readonly typeId: string;
+}
+
 /** One retained editor implementation; its host owns creation, visibility and disposal. */
 export interface IEditorPane extends IComposite, IDisposable {
 	readonly id: string;

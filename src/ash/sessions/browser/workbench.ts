@@ -1,6 +1,7 @@
 import { agentEditorContributionIds } from '../../../../.build/builtin/agentEditors.js';
 import { IWindowContributions, type IConversationHost, type RestoreToolTabs } from './windowContributions.js';
 import { ISessionHost, type IPrimarySessionHost } from './sessionHost.js';
+import '../../workbench/services/editor/browser/editorPaneService.js';
 import '../../workbench/services/editor/browser/editorResolverService.js';
 import { IArtifactAutoSaveService } from '../../workbench/services/sessions/common/artifactAutoSaveService.js';
 import { IBackupService } from '../../platform/backup/common/backup.js';

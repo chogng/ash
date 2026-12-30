@@ -15,6 +15,7 @@ import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } fr
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorTabsFocusContext, IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { getCustomEditorLabel, ICustomEditorLabelService } from '../../../services/editor/common/customEditorLabelService.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { basename, dirname } from '../../../../base/common/resources.js';
@@ -54,6 +55,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		@IResourceLabelService resourceLabels: IResourceLabelService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IContextKeyService contextKeyService: IContextKeyService,
+		@ICustomEditorLabelService private readonly customLabels: ICustomEditorLabelService,
 		@ILabelService private readonly labelService: ILabelService,
 		@IWorkspaceContextService workspaceContextService: IWorkspaceContextService,
 		@IInstantiationService instantiationService: IInstantiationService,
@@ -72,6 +74,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 			}
 		}));
 		this._register(workspaceContextService.onDidChangeWorkspace(() => this.setEditors(this.editors, this.activeInput, this.selectedIds)));
+		this._register(customLabels.onDidChange(() => this.setEditors(this.editors, this.activeInput, this.selectedIds)));
 		this._register(labelService.onDidChangeFormatters(() => this.setEditors(this.editors, this.activeInput, this.selectedIds)));
 		this.tabs = this._register(instantiationService.createInstance(WorkbenchTabsControl<EditorTabDescriptor>, this.domNode, {
 			ariaLabel: delegate.tabListLabel ?? localize({ bundle: 'ash.regions', key: 'openEditors' }, 'Open editors'),
@@ -147,9 +150,9 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		const sessions = this.tabContext.getValue(IsSessionsWindowContext.key) === true;
 		const format = this.configurationService.getValue<EditorLabelFormat>(EditorLabelFormatConfiguration);
 		// Both tab rows use the whole group so pinning never removes disambiguation.
-		const groupLabels = this.model.getEditors().map(input => editorInputLabel(input, this.labelService));
+		const groupLabels = this.model.getEditors().map(input => editorInputLabel(input, this.labelService, this.customLabels));
 		const labels = new Map(editors.map(editor => {
-			const label = editorInputLabel(editor.input, this.labelService);
+			const label = editorInputLabel(editor.input, this.labelService, this.customLabels);
 			if (format === 'short') {
 				label.description = label.description === undefined ? undefined : basename(dirname(editor.input.resource));
 			} else if (format === 'long') {
@@ -282,7 +285,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 	}
 
 	private updateTabState(editor: EditorTabDescriptor, label: IResourceLabel): void {
-		const name = label.element.getAttribute('aria-label') ?? editorInputLabel(editor.input, this.labelService).name;
+		const name = label.element.getAttribute('aria-label') ?? editorInputLabel(editor.input, this.labelService, this.customLabels).name;
 		this.tabs.updateTabState(editor.instanceId, editor, editorTabState(editor), editorTabAriaLabel(editor, name));
 	}
 
@@ -300,9 +303,9 @@ function editorTabAriaLabel(editor: EditorTabDescriptor, name: string): string {
 	return state ? `${name}, ${state}` : name;
 }
 
-function editorInputLabel(input: IResourceEditorInput, labelService: ILabelService): { readonly input: IResourceEditorInput; readonly name: string; description: string | undefined; } {
+function editorInputLabel(input: IResourceEditorInput, labelService: ILabelService, customLabels: ICustomEditorLabelService): { readonly input: IResourceEditorInput; readonly name: string; description: string | undefined; } {
 	const explicitLabel = input.label?.trim();
-	const name = explicitLabel || labelService.getUriBasenameLabel(input.resource);
+	const name = getCustomEditorLabel(input, customLabels) || explicitLabel || labelService.getUriBasenameLabel(input.resource);
 	const parent = dirname(input.resource);
 	const hasDirectory = input.resource.scheme !== Schemas.untitled || parent.path !== '/';
 	const description = hasDirectory && input.showBreadcrumbs !== false && (!explicitLabel || !/[\\/]/u.test(explicitLabel))

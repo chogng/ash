@@ -1,3 +1,4 @@
+import '../services/editor/browser/editorPaneService.js';
 import '../services/editor/browser/editorResolverService.js';
 import { agentEditorIds } from '../../../../.build/builtin/agentEditorMetadata.js';
 import { ICollabService } from '../services/collab/common/collabService.js';
@@ -45,8 +46,9 @@ import { Schemas } from '../../base/common/network.js';
 import { getMediaMime, getMediaOrTextMime } from '../../base/common/mime.js';
 import { extname } from '../../base/common/path.js';
 import { CODE_EDITOR_ID } from '../common/editor/codeEditorId.js';
-import { isEditorPaneWithSelection, isResourceDiffEditorInput, type IResourceEditorInput } from '../common/editor.js';
-import { associatedEditorId, EditorAssociationsConfiguration } from '../services/editor/common/editorConfiguration.js';
+import { isEditorPaneWithSelection, isResourceDiffEditorInput, type IEditorPane, type IResourceEditorInput } from '../common/editor.js';
+import { EditorAssociationsConfiguration } from '../services/editor/common/editorConfiguration.js';
+import { getMatchingEditorIds } from '../services/editor/common/editorResolverService.js';
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
 import { IUserDataProfileService } from '../services/userDataProfile/common/userDataProfile.js';
 import { UserDataProfileService } from '../services/userDataProfile/browser/userDataProfileService.js';
@@ -1325,7 +1327,7 @@ export class Workbench extends Disposable {
 			// Keep the early path conservative. Other formats and explicit associations
 			// use the existing editor registry once their contributions are available.
 			if (!preferred && input.resource.scheme === Schemas.file && input.contentType === undefined && !isResourceDiffEditorInput(input)
-				&& !associatedEditorId(path, configuration.getValue(EditorAssociationsConfiguration))
+				&& !getMatchingEditorIds(input.resource, configuration.getValue(EditorAssociationsConfiguration)).length
 				&& !getMediaMime(path)
 				&& (getMediaOrTextMime(path) !== undefined || /^\.(?:[cm]?[jt]s|[jt]sx|rs|py|go|java|kt|swift|c|cc|cpp|h|hpp|sh|ps1|rb|php|toml|ya?ml)$/u.test(extname(path).toLowerCase()))) {
 				return CODE_EDITOR_ID;
@@ -1340,15 +1342,15 @@ export class Workbench extends Disposable {
 		let startupOpen = Promise.resolve();
 		let restoreTargetState: StartupEditorViewState | undefined;
 		const uriIdentity = services.get(IUriIdentityService);
-		const openStartupEditor = (input: IResourceEditorInput, options: EditorOpenOptions, target?: EditorOpenTarget): Promise<boolean> => {
+		const openStartupEditor = (input: IResourceEditorInput, options: EditorOpenOptions, target?: EditorOpenTarget): Promise<IEditorPane | undefined> => {
 			if (editorRestoration.isSettled || options.inactive || target === 'modalGroup' || isResourceDiffEditorInput(input)
 				|| (input.resource.scheme !== Schemas.file && input.resource.scheme !== Schemas.ashRemote)) {
-				return Promise.resolve(false);
+				return Promise.resolve(undefined);
 			}
 			const opening = startupOpen.then(async () => {
 				await targetLayoutReady.p;
 				if (this.isDisposed || workspaceContext.getWorkspace().id !== workspace.id) throw new CancellationError();
-				if (editorRestoration.isSettled) return false;
+				if (editorRestoration.isSettled) return;
 				const openingWorkspace = workspaceContext.getWorkspace();
 				const resource = await uriIdentity.resolveCanonicalUri(input.resource);
 				const key = resource.toString();
@@ -1365,7 +1367,7 @@ export class Workbench extends Disposable {
 					if (!owned) ownedStartupResources.delete(key);
 					if (isCancellationError(error)) throw error;
 					logService.error('workingCopy', 'Could not resolve the startup file backup', error);
-					return false;
+					return;
 				}
 				try {
 					const request = backup ? {
@@ -1390,7 +1392,7 @@ export class Workbench extends Disposable {
 						if (!copy || !matchesWorkingCopyBackup(backup, copy)) {
 							ownedStartupBackups.delete(workingCopyBackupKey(backup.resource, backup.typeId));
 							if (!owned) ownedStartupResources.delete(key);
-							return false;
+							return;
 						}
 						await this.workingCopyBackupRestorer.restoreWorkingCopy(backup, copy, () => !this.isDisposed);
 					}
@@ -1401,7 +1403,7 @@ export class Workbench extends Disposable {
 					}
 					openedStartupEditor = true;
 					performance.mark('ash.workbench.startup-target-ready');
-					return true;
+					return pane;
 				} catch (error) {
 					if (backup) ownedStartupBackups.delete(workingCopyBackupKey(backup.resource, backup.typeId));
 					if (!owned) ownedStartupResources.delete(key);

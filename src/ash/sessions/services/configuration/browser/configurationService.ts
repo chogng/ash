@@ -4,7 +4,8 @@ import { Event } from '../../../../base/common/event.js';
 import { AccessibilityConfiguration } from '../../../../platform/accessibility/common/accessibility.js';
 import { SessionsConfiguration } from '../../../../workbench/services/sessions/common/configuration.js';
 import type { IConfigurationOverrides } from '../../../../platform/configuration/common/configuration.js';
-import { SESSIONS_DIFF_HIGHLIGHT_WORDS, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../../workbench/services/sessions/common/editorConfiguration.js';
+import { SESSIONS_DIFF_HIGHLIGHT_WORDS, SESSIONS_DIFF_IGNORE_WHITESPACE } from '../../../../workbench/services/sessions/common/editorConfiguration.js';
+import { SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING, SESSIONS_DIFF_VIEW_MODE, SESSIONS_EDITOR_WORD_WRAP_SETTING, sessionsWordWrap } from '../../../../workbench/services/editor/common/diffEditorOptionsService.js';
 import type { IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { WorkspaceService, type WorkspaceServiceOptions } from '../../../../workbench/services/configuration/browser/configurationService.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -18,8 +19,8 @@ const windowOverrides: ReadonlyMap<string, string> = new Map([
 	['diffEditor.useInlineViewWhenSpaceIsLimited', SESSIONS_DIFF_VIEW_MODE],
 	['diffEditor.ignoreTrimWhitespace', SESSIONS_DIFF_IGNORE_WHITESPACE],
 	['diffEditor.showInlineChanges', SESSIONS_DIFF_HIGHLIGHT_WORDS],
-	['diffEditor.wordWrap', SESSIONS_DIFF_WORD_WRAP],
-	['editor.wordWrap', SESSIONS_EDITOR_WORD_WRAP],
+	['diffEditor.wordWrap', SESSIONS_DIFF_EDITOR_WORD_WRAP_SETTING],
+	['editor.wordWrap', SESSIONS_EDITOR_WORD_WRAP_SETTING],
 ]);
 
 /** Resolves Agents Window defaults without changing the shared settings resource. */
@@ -45,7 +46,8 @@ export class ConfigurationService extends WorkspaceService {
 		if (section === 'diffEditor.renderSideBySide') return value !== 'inline';
 		if (section === 'diffEditor.useInlineViewWhenSpaceIsLimited') return value === 'automatic';
 		if (section === 'diffEditor.ignoreTrimWhitespace' || section === 'diffEditor.showInlineChanges') return value ?? super.resolveSection(section, overrides);
-		return value ? 'on' : 'off';
+		const wrap = sessionsWordWrap(value);
+		return wrap === 'inherit' ? super.resolveSection(section, overrides) : wrap;
 	}
 
 	constructor(

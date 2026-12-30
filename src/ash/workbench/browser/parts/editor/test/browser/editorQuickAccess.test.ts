@@ -10,6 +10,9 @@ import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../../
 import { IContextKeyService, ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
+import { ICustomEditorLabelService, CustomEditorLabelService } from '../../../../../services/editor/common/customEditorLabelService.js';
+import { EditorCustomLabelsPatternsConfiguration } from '../../../../../services/editor/common/editorConfiguration.js';
+import { TestWorkspaceService } from '../../../../../services/configuration/test/common/testServices.js';
 import { CommandService } from '../../../../../services/commands/common/commandService.js';
 import { productLanguagePackCatalogs } from '../../../../../services/localization/common/localizationCatalogs.js';
 import { TestQuickInputService } from '../../../../../../platform/quickinput/test/browser/testQuickInputService.js';
@@ -48,7 +51,7 @@ test('Show All Editors opens the MRU quick access mode and activates the chosen 
 		let focused = false;
 		const editorPart = {
 			editorsMru: [selected],
-			groups: [{ id: selected.groupId, editors: [{ instanceId: selected.instanceId, isDirty: false }] }],
+			getGroups: () => [{ id: 2, editors: [] }, { id: selected.groupId, editors: [{ instanceId: selected.instanceId, isDirty: false }] }],
 			onDidChangeEditors: changes.event,
 			activateEditorIdentifier: (editor: typeof selected) => { activated = editor.instanceId; },
 			focus: () => { focused = true; },
@@ -58,6 +61,9 @@ test('Show All Editors opens the MRU quick access mode and activates the chosen 
 		using contextKeys = new ContextKeyService();
 		services.registerInstance(IContextKeyService, contextKeys);
 		services.registerInstance(IEditorPart, editorPart);
+		using configuration = new TestWorkspaceService({ id: 'labels', folders: [] });
+		using customLabels = new CustomEditorLabelService(configuration, configuration);
+		services.registerInstance(ICustomEditorLabelService, customLabels);
 		using quickInput = new TestQuickInputService({ instantiationService: services, container: dom.window.document.body, contextKeyService: contextKeys });
 		services.registerInstance(IQuickInputService, quickInput);
 		const quickAccess = services.get(IQuickInputService).quickAccess;
@@ -74,7 +80,9 @@ test('Show All Editors opens the MRU quick access mode and activates the chosen 
 		assert.equal(input.value, AllEditorsByMostRecentlyUsedQuickAccess.PREFIX);
 		assert.equal(input.placeholder, '选择一个已打开的编辑器');
 		assert.equal(picker.querySelector('.ash-quick-pick-row-label')?.textContent, 'main.ts');
-		assert.match(picker.textContent ?? '', /第 1 组/u);
+		await configuration.updateValue(EditorCustomLabelsPatternsConfiguration, { '**/main.ts': '${dirname}/${filename}' });
+		assert.equal(picker.querySelector('.ash-quick-pick-row-label')?.textContent, 'project/main');
+		assert.match(picker.textContent ?? '', /第 2 组/u);
 		input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }));
 
 		assert.equal(activated, 'editor-1');

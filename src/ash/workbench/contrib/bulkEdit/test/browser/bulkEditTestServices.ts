@@ -27,7 +27,7 @@ export class TestEditorService implements IEditorService {
 	public readonly visibleEditors = [];
 	public readonly visibleEditorPanes = [];
 	public readonly opened: IResourceEditorInput[] = [];
-	public async openEditor(input: IResourceEditorInput): Promise<void> {
+	public async openEditor(input: IResourceEditorInput): Promise<undefined> {
 		this.opened.push(input);
 	}
 	public focusActiveEditor(): void { }

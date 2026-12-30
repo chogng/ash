@@ -7,7 +7,7 @@ import { ActiveEditorContext } from '../../../common/contextkeys.js';
 import { DIFF_EDITOR_ID } from '../../../common/editor/diffEditorInput.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { FocusTextDiffEditorMode, IDiffEditorCommandsService } from './diffEditorCommandsService.js';
-import { IEditorPart } from './editorPart.js';
+import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 
 export const TOGGLE_DIFF_SIDE_BY_SIDE = 'toggle.diff.renderSideBySide';
 export const SET_DIFF_VIEW_MODE_INLINE = 'diffEditor.setViewMode.inline';
@@ -161,6 +161,6 @@ export function registerDiffEditorCommands(): void {
 
 function activateEditorGroup(accessor: ServicesAccessor, context: unknown): void {
 	if (typeof context === 'object' && context !== null && 'groupId' in context && typeof context.groupId === 'number') {
-		accessor.get(IEditorPart).activateGroup(context.groupId);
+		accessor.get(IEditorGroupsService).activateGroup(context.groupId);
 	}
 }

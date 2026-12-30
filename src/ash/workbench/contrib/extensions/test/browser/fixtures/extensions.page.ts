@@ -867,8 +867,8 @@ window.ashExtensionsIntegration = {
 		pluginRevision++;
 	},
 	open: options => extensionsContainer.open(options),
-	openGuide: () => services.get(IEditorService).openEditor(new GuideInput()),
-	openEditorExtension: () => services.get(IEditorService).openEditor(new ExtensionsInput(extensionSummary)),
+	openGuide: async () => { await services.get(IEditorService).openEditor(new GuideInput()); },
+	openEditorExtension: async () => { await services.get(IEditorService).openEditor(new ExtensionsInput(extensionSummary)); },
 	holdUpdate: () => { pendingUpdate = new Promise<void>(resolve => { completeUpdate = resolve; }); },
 	completeUpdate: () => completeUpdate?.(),
 	holdReadme: () => { holdReadme = true; },

@@ -149,7 +149,7 @@ const clipboard: string[] = [];
 services.registerInstance(IClipboardService, new BrowserClipboardService({ writeText: async value => { clipboard.push(value); } } as Clipboard));
 const opened: { resource: string; target: EditorOpenTarget | undefined; }[] = [];
 class Editors extends TestEditorService {
-	public override async openEditor(input: IResourceEditorInput, _options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<void> {
+	public override async openEditor(input: IResourceEditorInput, _options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<undefined> {
 		opened.push({ resource: input.resource.toString(), target });
 	}
 }

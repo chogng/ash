@@ -30,7 +30,7 @@ export function createTestWorkbenchContextKeysHandler(contextKeyService: IContex
 		contextKeyService,
 		services.workspaceContextService ?? emptyWorkspaceContextService,
 		services.editorGroupsService ?? emptyEditorGroupsService,
-		services.editorService ?? emptyEditorService,
+		services.editorService ?? emptyEditorServiceState,
 		services.layoutService ?? emptyLayoutService,
 		services.workingCopyService ?? emptyWorkingCopyService,
 		services.openFolderWorkspaceSupported ?? false,
@@ -77,19 +77,16 @@ export const emptyEditorGroupsService: IEditorGroupsService = Object.freeze({
 	onDidAddGroup: Event.None,
 	onDidRemoveGroup: Event.None,
 	onDidActivateGroup: Event.None,
+	onDidChangeActiveGroup: Event.None,
+	activateGroup: () => emptyGroup,
 	groups: Object.freeze([emptyGroup]),
+	getGroups: () => [emptyGroup],
 	activeGroup: emptyGroup,
 	count: 1,
 	getGroup: (id: number) => id === emptyGroup.id ? emptyGroup : undefined,
 	findGroup: () => undefined,
 	addGroup: () => { throw new Error('Unexpected editor group creation in context-key fixture'); },
 	removeGroup: async () => { throw new Error('Unexpected editor group removal in context-key fixture'); },
-});
-
-const emptyEditorService: IEditorService = Object.freeze({
-	...emptyEditorServiceState,
-	openEditor: async () => { },
-	focusActiveEditor: () => { },
 });
 
 const emptyLayoutService: IWorkbenchLayoutService = Object.freeze({

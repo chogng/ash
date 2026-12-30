@@ -273,7 +273,7 @@ export class TestingViewPane extends ViewPane {
 			: folder.uri.path.startsWith('/@browser/') ? folder.uri.with({ path: resolved }) : await this.paths.fileURI(resolved);
 		// A workspace may be replaced while the owning host's path rules are being resolved.
 		if (this.isDisposed || !this.workspace.getWorkspace().folders.some(current => current.id === folder.id && current.uri.toString() === folder.uri.toString())) { return; }
-		return this.editors.openEditor({ resource }, { selection: new Range(result.failureLine, 1, result.failureLine, 1) });
+		await this.editors.openEditor({ resource }, { selection: new Range(result.failureLine, 1, result.failureLine, 1) });
 	}
 
 	getAccessibleContent(): string {

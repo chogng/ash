@@ -238,7 +238,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	}
 
 	public openSessionWorkspaceFile(resource: URI, groupId: number | undefined, isCurrent: () => boolean): Promise<void> {
-		const open = (target?: EditorOpenTarget) => this.editors.openEditor({ resource }, { pinned: true }, target);
+		const open = async (target?: EditorOpenTarget) => { await this.editors.openEditor({ resource }, { pinned: true }, target); };
 		if (this.chatConversation.get()) return this.openConversationEditor('files', open, { isCurrent });
 		return this.runOperation(async () => {
 			if (!this.isDocumentContent || !isCurrent()) return;

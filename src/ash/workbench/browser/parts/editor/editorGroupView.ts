@@ -1,3 +1,4 @@
+import { IEditorPaneService } from '../../../services/editor/common/editorPaneService.js';
 import { IEditorResolverService, type EditorResolverContext, type ResolvedEditor } from '../../../services/editor/common/editorResolverService.js';
 import { getActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import type { IActiveEditorActions } from '../../../services/editor/common/editorGroupsService.js';
@@ -195,7 +196,14 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 
 	public get isOpening(): boolean { return this.pendingOpenSequence !== undefined; }
 
-	constructor(container: HTMLElement, options: EditorGroupOptions, @IInstantiationService instantiationService: IInstantiationService, @IUriIdentityService private readonly uriIdentity: IUriIdentityService, @IEditorResolverService private readonly editorResolver: IEditorResolverService) {
+	constructor(
+		container: HTMLElement,
+		options: EditorGroupOptions,
+		@IInstantiationService instantiationService: IInstantiationService,
+		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,
+		@IEditorResolverService private readonly editorResolver: IEditorResolverService,
+		@IEditorPaneService private readonly editorPaneService: IEditorPaneService,
+	) {
 		super();
 		this.model = new EditorGroupModel(options.id, options.editorLimit, uriIdentity.extUri);
 		this.id = this.model.id;
@@ -678,7 +686,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		let createdPane: EditorPane | undefined;
 		let pane: EditorPane;
 		try {
-			const created = descriptor.create({
+			const created = this.editorPaneService.instantiateEditorPane(descriptor, {
 				input,
 				configurationService: this.configurationService,
 				contextKeyService: this.contextKeyService,
@@ -721,13 +729,6 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		}
 		createdPane = pane;
 		pane.group = this;
-		if (pane.id !== descriptor.id) {
-			pane.dispose();
-			const error = new TypeError(
-				`Editor pane factory '${descriptor.id}' created '${pane.id}'`,
-			);
-			return handleOpenError(error, existing);
-		}
 		let paneInstance: EditorPaneInstance;
 		try {
 			paneInstance = this.panes.create(pane);
@@ -829,11 +830,13 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			if (!current) throw new CancellationError('The failed editor was closed');
 			return current;
 		}
-		const pane = this.instantiationService.createInstance(ErrorPlaceholderEditor,
-			displayError,
-			() => this.openEditor(input, { ...options, inactive: false, source: EditorOpenSource.USER }),
-			() => this.closeEditor(input),
-		);
+		const created = this.editorPaneService.instantiateEditorPane(ErrorPlaceholderEditor.DESCRIPTOR, {
+			instantiationService: this.instantiationService,
+			error: displayError,
+			onRetry: () => this.openEditor(input, { ...options, inactive: false, source: EditorOpenSource.USER }),
+			onClose: () => this.closeEditor(input),
+		});
+		const pane = created instanceof Promise ? await created : created;
 		const paneInstance = this.panes.create(pane);
 		void pane.setInput(input, paneInstance.signal);
 		// A failed resource owns a tab even when another file is already open.

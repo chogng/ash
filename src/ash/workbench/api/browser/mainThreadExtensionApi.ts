@@ -50,6 +50,7 @@ import { MainThreadCustomEditors } from './mainThreadCustomEditors.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
 import { Icon } from '../../../base/common/icon.js';
+import { editorGroupToColumn } from '../../services/editor/common/editorGroupColumn.js';
 import { IEditorPart } from '../../browser/parts/editor/editorPart.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { IConfigurationService, ConfigurationTarget } from '../../../platform/configuration/common/configuration.js';
@@ -798,7 +799,7 @@ export class MainThreadExtensionApi extends Disposable {
 		const context = args[0] as { groupId?: number; editorIndex?: number; } | undefined;
 		const group = typeof context?.groupId === 'number' ? part.groups.find(group => group.id === context.groupId) : part.activeGroup;
 		const input = typeof context?.editorIndex === 'number' ? group?.inputs[context.editorIndex] : group?.activeInput;
-		return input ? { resource: input.resource.toJSON(), groupId: group!.id, editorIndex: group!.inputs.indexOf(input) } : null;
+		return input && group ? { resource: input.resource.toJSON(), groupId: group.id, editorIndex: group.inputs.indexOf(input), viewColumn: editorGroupToColumn(part, group) + 1 } : null;
 	}
 
 	private registrationInvoker(runtime: Pick<ExtensionHostRuntime, 'id' | 'activationGeneration' | 'incarnation'>, registration: Pick<ExtensionHostRegistration, 'registrationId' | 'kind'>, generationSignal: AbortSignal): ExtensionHostProviderInvoker {

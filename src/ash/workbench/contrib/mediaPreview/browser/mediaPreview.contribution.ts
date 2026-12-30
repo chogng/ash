@@ -6,7 +6,6 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { EditorPanes, registerBuiltinEditorPane } from '../../../browser/editor.js';
@@ -15,7 +14,7 @@ import { SideBySideEditor } from '../../../browser/parts/editor/sideBySideEditor
 import { isResourceDiffEditorInput } from '../../../common/editor.js';
 import { IMAGE_PREVIEW_EDITOR_ID, AUDIO_PREVIEW_EDITOR_ID, VIDEO_PREVIEW_EDITOR_ID, ImagePreviewConfiguration, imagePreviewFormats, isImageResource } from '../common/mediaPreview.js';
 import { ImagePreviewEditor } from './imagePreviewEditor.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
+import { registerWorkbenchContribution2 } from '../../../common/contributions.js';
 import { CopyImageAction, SelectImageZoomLevelAction } from './mediaPreviewActions.js';
 import { MediaPreviewStatusBarContribution } from './mediaPreviewStatusBar.js';
 import { MediaPreview } from './mediaPreview.js';
@@ -25,8 +24,7 @@ import { EditorInputSerializers, requireRecord, requireSerializedEditorInput } f
 
 registerAction2(CopyImageAction);
 registerAction2(SelectImageZoomLevelAction);
-registerWorkbenchContribution('workbench.contrib.mediaPreviewStatusBar', WorkbenchPhase.AfterRestored,
-	accessor => accessor.get(IInstantiationService).createInstance(MediaPreviewStatusBarContribution));
+registerWorkbenchContribution2('workbench.contrib.mediaPreviewStatusBar', MediaPreviewStatusBarContribution, { editorTypeId: IMAGE_PREVIEW_EDITOR_ID });
 
 EditorInputSerializers.registerStatic({
 	typeId: ImagePreviewEditorInput.ID,

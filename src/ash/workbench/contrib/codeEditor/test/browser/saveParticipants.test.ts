@@ -30,7 +30,8 @@ import { IMarkerService, MarkerSeverity } from '../../../../../platform/markers/
 import { MarkerService } from '../../../../../platform/markers/common/markerService.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 import { SaveReason } from '../../../../common/editor.js';
-import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { emptyEditorServiceState } from '../../../../test/common/testEditorService.js';
 import { CodeEditorService } from '../../../../services/editor/browser/codeEditorService.js';
 import { IFileTextModelService, TextModelConflictError } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
 import { TextResourceConflictError } from '../../../../services/textmodelResolver/common/textResourceStore.js';
@@ -58,7 +59,7 @@ test('save cleanup waits for editor parts before creating the Workbench editor s
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, [SaveParticipantsContribution.ID]);
 	// Match the production startup order: editor Parts do not exist at BlockStartup.
 	host.advance(WorkbenchPhase.BlockStartup);
-	services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
+	services.registerInstance(IEditorService, emptyEditorServiceState);
 	host.advance(WorkbenchPhase.BlockRestore);
 	await configuration.updateValue('files.trimTrailingWhitespace', true);
 	await configuration.updateValue('files.insertFinalNewline', true);

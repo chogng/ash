@@ -2470,7 +2470,7 @@ export function createApi(configuration, initialization, loadPackageLocalization
 				return ashRuntime.registerContribution({ kind: 'command', registrationId: command, command, title: titles.get(command), ...(contribution.category !== undefined ? { category: contribution.category } : {}), ...(contribution.enablement !== undefined ? { enablement: contribution.enablement } : {}), ...(contribution.icon ? { icon: contribution.icon.slice(2, -1) } : {}), ...(menus.length ? { menus } : {}) }, 'execute', (_call, payload) => invoke(() => {
 					const editor = payload.activeEditor;
 					editorContexts.set(globalThis.__ashInvocation(false), editor);
-					activeEditor = editor ? { document: { uri: Uri.from(editor.resource) }, viewColumn: undefined } : undefined;
+					activeEditor = editor ? { document: { uri: Uri.from(editor.resource) }, viewColumn: editor.viewColumn } : undefined;
 					const [first, ...rest] = payload.arguments ?? [];
 					const ref = first?.$ashComment;
 					if (ref && menus.some(({ menu }) => menu.startsWith('comments/') || menu.startsWith('commentsView/'))) {

@@ -9,7 +9,7 @@ import { IFileService } from '../../platform/files/common/files.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
 import { IInstantiationService, refineServiceDecorator } from '../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
-import { isResourceDiffEditorInput, type IResourceEditorInput } from '../../workbench/common/editor.js';
+import { isResourceDiffEditorInput, type IEditorPane, type IResourceEditorInput } from '../../workbench/common/editor.js';
 import { ImagePreviewPopup } from '../../workbench/contrib/mediaPreview/browser/imagePreviewPopup.js';
 import { getImageResourceMime, IMAGE_PREVIEW_EDITOR_ID, isGitLfsPointer } from '../../workbench/contrib/mediaPreview/common/mediaPreview.js';
 import { EditorService } from '../../workbench/services/editor/browser/editorService.js';
@@ -33,7 +33,7 @@ export class SessionsEditorService extends EditorService {
 		this._register(onWillUnregisterWindow(({ window }) => this.previews.deleteAndDispose(window.document)));
 	}
 
-	override async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<void> {
+	override async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<IEditorPane | undefined> {
 		const document = this.parts.getPartForTarget(target, options?.modal?.windowId)?.domNode.ownerDocument;
 		if (!document || this.isDisposed) return;
 		if (options?.onlyWhenEmpty && (this.previews.has(document) || this.visibleEditors.length > 0)) return;

@@ -3,6 +3,8 @@ import { basename } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { PickerQuickAccessProvider, TriggerAction, type IPickerQuickAccessItem, type Picks } from '../../../../platform/quickinput/browser/pickerQuickAccess.js';
 import { filterQuickPickItems } from '../../../../platform/quickinput/browser/quickInputList.js';
+import { getCustomEditorLabel, ICustomEditorLabelService } from '../../../services/editor/common/customEditorLabelService.js';
+import { GroupsOrder } from '../../../services/editor/common/editorGroupsService.js';
 import type { EditorIdentifier } from '../../../services/editor/common/editorState.js';
 import { IEditorPart } from './editorPart.js';
 
@@ -14,15 +16,22 @@ interface EditorQuickPickItem extends IPickerQuickAccessItem {
 export class AllEditorsByMostRecentlyUsedQuickAccess extends PickerQuickAccessProvider<EditorQuickPickItem> {
 	static readonly PREFIX: string = 'edt mru ';
 
-	constructor(@IEditorPart protected readonly editorPart: IEditorPart, prefix = AllEditorsByMostRecentlyUsedQuickAccess.PREFIX) {
+	constructor(
+		@IEditorPart protected readonly editorPart: IEditorPart,
+		@ICustomEditorLabelService private readonly customLabels: ICustomEditorLabelService,
+		prefix = AllEditorsByMostRecentlyUsedQuickAccess.PREFIX,
+	) {
 		super(prefix);
+		this._register(customLabels.onDidChange(() => this.refresh()));
 		this._register(editorPart.onDidChangeEditors(() => this.refresh()));
 	}
 
 	protected getEditors(): readonly EditorIdentifier[] { return this.editorPart.editorsMru; }
 
 	protected override _getPicks(filter: string): Picks<EditorQuickPickItem> {
-		const editorState = new Map(this.editorPart.groups.flatMap(group => group.editors.map(editor => [editor.instanceId, editor] as const)));
+		const groups = this.editorPart.getGroups(GroupsOrder.GRID_APPEARANCE);
+		const columns = new Map(groups.map((group, index) => [group.id, index + 1]));
+		const editorState = new Map(groups.flatMap(group => group.editors.map(editor => [editor.instanceId, editor] as const)));
 		return filterQuickPickItems(this.getEditors().map(editor => ({
 			editor,
 			accept: () => { this.editorPart.activateEditorIdentifier(editor); this.editorPart.focus(); },
@@ -35,11 +44,11 @@ export class AllEditorsByMostRecentlyUsedQuickAccess extends PickerQuickAccessPr
 				? 'ash-editor-quick-pick-item dirty'
 				: 'ash-editor-quick-pick-item',
 			buttons: [{ id: 'close', label: localize('workbench.closeEditor', 'Close') }],
-			label: editorInputLabel(editor.input),
+			label: getCustomEditorLabel(editor.input, this.customLabels) ?? editorInputLabel(editor.input),
 			description: localize(
 				'workbench.editorGroupNumber',
 				'Group {0}',
-				this.editorPart.groups.findIndex(group => group.id === editor.groupId) + 1,
+				columns.get(editor.groupId),
 			),
 			detail: editor.input.resource.toString(),
 		})), filter);
@@ -51,8 +60,8 @@ export class AllEditorsByMostRecentlyUsedQuickAccess extends PickerQuickAccessPr
 export class ActiveGroupEditorsByMostRecentlyUsedQuickAccess extends AllEditorsByMostRecentlyUsedQuickAccess {
 	static override readonly PREFIX = 'edt active ';
 
-	constructor(@IEditorPart editorPart: IEditorPart) {
-		super(editorPart, ActiveGroupEditorsByMostRecentlyUsedQuickAccess.PREFIX);
+	constructor(@IEditorPart editorPart: IEditorPart, @ICustomEditorLabelService customLabels: ICustomEditorLabelService) {
+		super(editorPart, customLabels, ActiveGroupEditorsByMostRecentlyUsedQuickAccess.PREFIX);
 	}
 
 	protected override getEditors(): readonly EditorIdentifier[] {

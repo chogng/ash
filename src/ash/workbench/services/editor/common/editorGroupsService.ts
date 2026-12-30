@@ -3,10 +3,19 @@ import type { IAction } from '../../../../base/common/actions.js';
 import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { EditorCloseDiscards, IResourceEditorInput } from '../../../common/editor.js';
 import type { Event } from '../../../../base/common/event.js';
+import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { EditorOpenSideBySideDirectionConfiguration } from './editorConfiguration.js';
 import type { EditorCloseReason, EditorGroupChangeEvent, EditorGroupId, EditorGroupState, EditorInstanceState, EditorPartChangeEvent } from './editorState.js';
 
 export enum GroupDirection { UP, DOWN, LEFT, RIGHT }
+
+export function preferredSideBySideGroupDirection(configurationService: IConfigurationService): GroupDirection.DOWN | GroupDirection.RIGHT {
+	return configurationService.getValue(EditorOpenSideBySideDirectionConfiguration) === 'down' ? GroupDirection.DOWN : GroupDirection.RIGHT;
+}
+
+export enum GroupsOrder { CREATION_TIME, GRID_APPEARANCE = 2 }
+
 export enum GroupLocation { FIRST, LAST, NEXT, PREVIOUS }
 export interface IFindGroupScope {
 	readonly direction?: GroupDirection;
@@ -62,7 +71,7 @@ export interface EditorCloseOptions {
 }
 
 /** Observable editor groups and their operations, independent of browser presentation. */
-export interface IEditorGroupsService {
+export interface IEditorGroupsService extends IEditorGroupsContainer {
 	readonly _serviceBrand: undefined;
 	readonly whenReady: Promise<void>;
 	readonly onDidChangeGroups: Event<void>;
@@ -70,9 +79,10 @@ export interface IEditorGroupsService {
 	readonly onDidRemoveGroup: Event<EditorGroupId>;
 	readonly onDidActivateGroup: Event<EditorGroupState>;
 	readonly groups: readonly IEditorGroup[];
-	readonly activeGroup: IEditorGroup;
 	readonly count: number;
+	getGroups(order?: GroupsOrder): readonly IEditorGroup[];
 	getGroup(id: EditorGroupId): IEditorGroup | undefined;
+	activateGroup(group: IEditorGroup | EditorGroupId): IEditorGroup;
 	addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroup;
 	removeGroup(group: IEditorGroup | EditorGroupId): Promise<boolean>;
 	findGroup(scope: IFindGroupScope, source?: IEditorGroup): IEditorGroup | undefined;

@@ -2,6 +2,7 @@ import { localize } from '../../nls.js';
 import type { IResourceEditorInput } from '../common/editor.js';
 import { Emitter, type Event } from '../../base/common/event.js';
 import { AbstractDisposable, Disposable, type IDisposable } from '../../base/common/lifecycle.js';
+import type { IEditorPaneFactory } from '../services/editor/common/editorPaneService.js';
 import type { EditorOpenOptions } from '../services/editor/common/editorService.js';
 import { DocumentTypes, type DocumentType } from '../services/documentEditor/common/documentTypes.js';
 import { EditorPaneMatch, type EditorPane, type EditorPaneCreationOptions } from './parts/editor/editorPane.js';
@@ -9,8 +10,7 @@ import type { EditorProfile } from '../services/documentEditor/browser/documentE
 import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 
 /** Resource matchers are pure; an editor can normalize requests into its own input model. */
-export interface IEditorPaneDescriptor {
-	readonly id: string;
+export interface IEditorPaneDescriptor extends IEditorPaneFactory<EditorPane, EditorPaneCreationOptions> {
 	readonly name: string;
 	/** A self-contained input this static pane can restore before extension editors register. */
 	readonly startupInputTypeId?: string;
@@ -26,7 +26,6 @@ export interface IEditorPaneDescriptor {
 	resolveInput?(source: IResourceEditorInput, accessor: ServicesAccessor): Promise<IResourceEditorInput>;
 	/** Resolves the live package's document semantics for host-owned creation and conversion. */
 	resolveDocumentProfile?(): Promise<EditorProfile>;
-	create(options: EditorPaneCreationOptions): EditorPane | Promise<EditorPane>;
 }
 
 export interface IEditorPaneRegistry {

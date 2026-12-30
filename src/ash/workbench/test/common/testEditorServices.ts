@@ -1,4 +1,7 @@
 import { IWorkingCopyFileService, WorkingCopyFileService } from '../../services/workingCopy/common/workingCopyFileService.js';
+import { CustomEditorLabelService, ICustomEditorLabelService } from '../../services/editor/common/customEditorLabelService.js';
+import { IEditorPaneService } from '../../services/editor/common/editorPaneService.js';
+import { EditorPaneService } from '../../services/editor/browser/editorPaneService.js';
 import { IEditorResolverService } from '../../services/editor/common/editorResolverService.js';
 import { EditorResolverService } from '../../services/editor/browser/editorResolverService.js';
 import { ImageResizeService } from '../../../platform/imageResize/browser/imageResizeService.js';
@@ -130,6 +133,8 @@ export function createTestComponentServices(storage?: IStorageService, parent?: 
 }
 
 export function registerTestComponentServices(services: InstantiationService, document: Document = globalThis.document): InstantiationService {
+	if (!services.has(ICustomEditorLabelService)) services.registerSingleton(ICustomEditorLabelService, () => services.createInstance(CustomEditorLabelService));
+	if (!services.has(IEditorPaneService)) services.registerSingleton(IEditorPaneService, () => services.createInstance(EditorPaneService));
 	if (!services.has(IEditorResolverService)) services.registerSingleton(IEditorResolverService, () => services.createInstance(EditorResolverService));
 	if (!services.has(IImageResizeService)) { services.registerSingleton(IImageResizeService, () => services.createInstance(ImageResizeService)); }
 	if (!services.has(IActionViewItemService)) {

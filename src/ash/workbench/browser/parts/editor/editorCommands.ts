@@ -6,6 +6,8 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ActiveEditorGroupEmptyContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorGroupEditorsCountContext, EditorPartModalVisibleContext, EditorTabsFocusContext, EditorsVisibleContext, IsSessionsWindowContext, MultipleEditorGroupsContext, MultipleEditorsSelectedInGroupContext } from '../../../common/contextkeys.js';
 import { IEditorPart } from './editorPart.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { columnToEditorGroup } from '../../../services/editor/common/editorGroupColumn.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { resolveCommandsContext } from './editorCommandsContext.js';
 import { OpenWithEditorPicker } from '../../../services/editor/browser/openWithEditorPicker.js';
@@ -142,13 +144,11 @@ CommandsRegistry.register(API_OPEN_WITH_EDITOR_COMMAND_ID, async (accessor, reso
 	const preferredEditorId = id === 'default' ? CODE_EDITOR_ID : id;
 	const descriptor = part.getEditorPaneChoices(input, { includeExplicit: true }).find(choice => choice.id === preferredEditorId);
 	if (!descriptor) throw new RangeError(`No matching editor '${preferredEditorId}'`);
-	if (column === -2) {
-		source.focus();
-		await part.openEditor(input, { preferredEditorId, pinned: true }, 'sideGroup');
-	} else {
-		const target = typeof column === 'number' && column > 0 ? part.groups[column - 1] : source;
-		await target?.openEditor(input, { preferredEditorId, pinned: true });
-	}
+	const target = typeof column === 'number' && column > 0
+		? columnToEditorGroup(part, accessor.get(IConfigurationService), column - 1)
+		: column === -2 ? 'sideGroup' : source.id;
+	if (target === 'sideGroup') source.focus();
+	await part.openEditor(input, { preferredEditorId, pinned: true }, target === 'sideGroup' ? target : { groupId: target });
 });
 
 export const KEEP_EDITOR_COMMAND_ID = 'workbench.action.keepEditor';

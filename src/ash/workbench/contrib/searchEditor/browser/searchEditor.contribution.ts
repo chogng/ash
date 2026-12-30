@@ -9,6 +9,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { WorkbenchEditorToolsAvailable } from '../../../common/contextkeys.js';
+import { IEditorPaneService } from '../../../services/editor/common/editorPaneService.js';
 import { EditorPanes, registerEditorPane } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { CODE_EDITOR_ID, type TextResourceEditor } from '../../../browser/parts/editor/textResourceEditor.js';
@@ -26,7 +27,7 @@ registerEditorPane({
 	create: async options => {
 		if (!options.instantiationService) { throw new Error('Search editor requires the Workbench instantiation service'); }
 		const descriptor = EditorPanes.getEditorPane({ resource: URI.from({ scheme: 'untitled', path: '/search.txt' }) }, { preferredEditorId: CODE_EDITOR_ID })!;
-		const editor = await descriptor.create({ ...options, input: { ...options.input!, editorId: CODE_EDITOR_ID } }) as TextResourceEditor;
+		const editor = await options.instantiationService.get(IEditorPaneService).instantiateEditorPane(descriptor, { ...options, input: { ...options.input!, editorId: CODE_EDITOR_ID } }) as TextResourceEditor;
 		try {
 			return options.instantiationService.createInstance(SearchEditor, editor);
 		} catch (error) {
