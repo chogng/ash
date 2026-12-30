@@ -105,13 +105,50 @@ window and environment variables, then run
 cargo test --locked --profile dev-small -p ash-screen-capture --features h264 --test capture_tests native_video_surface_rate -- --ignored --nocapture
 ```
 
-A display's configured refresh rate can differ from the rate at which a
-window presents new content. On an M2 Max with a 160 Hz external display,
-Metal scheduled about 160 callbacks per second but only about 80 drawables
-were presented, even before capture started. Selecting 120 Hz at the same
-resolution brought both presentation and native capture to about 120 fps.
-Compare actual presentations with capture before attributing lower rates
-to the encoder. Ash leaves the system display mode unchanged.
+#### Diagnosing macOS frame pacing
+
+On macOS 14 or later, run this probe from the repository root with the
+Swift toolchain and screen recording permission. It creates a 1920 × 1080
+Metal window and restricts ScreenCaptureKit to that window by ID and PID.
+It leaves the system display mode unchanged.
+
+```sh
+probe=crates/screen-capture/tests/macos_frame_pacing.swift
+swift -O "$probe"
+swift -O "$probe" --no-vsync
+swift -O "$probe" --timer
+swift -O "$probe" --timer --no-vsync
+```
+
+The default uses CAMetalDisplayLink. `--timer` requests drawables on a
+timer at the display's maximum rate. `--no-vsync` disables synchronization
+on the test layer only. To use the window in the desktop or native test
+above, add `--source-only` and run the printed export in the test shell.
+This skips the probe's own capture. Stop the source with Ctrl+C.
+
+The probe measures Metal presentations before and during capture. It
+matches the frame IDs encoded in the pixels of each NV12 sample to Metal's
+[presentation callbacks](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime)
+for the same range of submissions. A step of two means one intermediate
+submission was skipped. Check the counts of IDs seen only on one side
+to distinguish presentation drops from capture losses. The probe requests
+the [maximum available capture rate](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/minimumframeinterval).
+Its CPU read of the marker runs only in this diagnostic.
+
+On one M2 Max with a 160 Hz external display, the default probe submitted
+160 frames/s. The median presentation interval was 12.5 ms before and
+during capture. All 426 presented IDs in the measured capture interval
+arrived exactly once. The other 426 submissions finished on the GPU at
+least 1 ms before their presentation targets but were never presented.
+With synchronization off, the same display link yielded 105 unique
+frames/s in one run. Results depend on the source and system load.
+
+In separate two-profile desktop runs with `--source-only` at 160 Hz,
+the receiving canvas updated at 80.0 fps by default, 85.5 fps with
+`--no-vsync`, and 100.7 fps with `--timer --no-vsync`. All three missed
+the 108 fps threshold for the 120 fps test. An earlier 120 Hz test at
+the same resolution reached approximately 120 fps in both native capture
+and desktop playback.
 
 On Windows, `gpu_surface_encodes_without_memory_input` in `ash-screen-capture`
 tests the D3D11 scaler, Rec.709 chroma and hardware H.264 texture input.
