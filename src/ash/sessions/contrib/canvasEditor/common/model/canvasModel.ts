@@ -1,4 +1,6 @@
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
+import { structuralEquals } from '../../../../../base/common/equals.js';
+import type { ICanvasDocument } from '../engine/canvasDocumentEngine.js';
 import { getCanvasShapeEntries, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { CanvasWorkspaceId } from '../canvasKinds.js';
@@ -13,7 +15,7 @@ import { resolveCanvasLayout } from './layout.js';
 import { resolveSceneCharts } from './canvasSceneChart.js';
 
 /** Owns committed edits. A pointer gesture commits once, so undo restores the whole gesture. */
-export class CanvasModel extends Disposable {
+export class CanvasModel extends Disposable implements ICanvasDocument {
 	private document: CanvasDocument;
 	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer) {
 		super();
@@ -134,10 +136,11 @@ export class CanvasModel extends Disposable {
 		if (this.serialized !== this.contents.get(next)) this.setCurrent(next);
 	}
 
-	public undo(): void { this.restore(this.undoStack, this.redoStack); }
-	public redo(): void { this.restore(this.redoStack, this.undoStack); }
+	public undo(base = this.version): void { this.restore(base, this.undoStack, this.redoStack); }
+	public redo(base = this.version): void { this.restore(base, this.redoStack, this.undoStack); }
 
-	private restore(from: CanvasDocument[], to: CanvasDocument[]): void {
+	private restore(base: string, from: CanvasDocument[], to: CanvasDocument[]): void {
+		if (base !== this.version) throw new Error('staleVersion');
 		this.undoGroup = undefined;
 		const next = from.pop();
 		if (!next) return;
@@ -226,7 +229,9 @@ export class CanvasModel extends Disposable {
 	}
 
 	private commit(next: CanvasDocument, undoGroup?: object): void {
-		if (this.serialized === this.contents.get(next)) {
+		// Tool reads reconstruct fields in codec order. Reordering alone must keep the original bytes and redo branch.
+		const before = this.serialized, after = this.contents.get(next);
+		if (before === after || (before.length === after.length && structuralEquals(this.document, next))) {
 			return;
 		}
 		if (!undoGroup || undoGroup !== this.undoGroup) { this.undoStack.push(this.document); }

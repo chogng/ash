@@ -304,6 +304,16 @@ export function snapshotCanvasValue<T>(value: T): T {
 
 function prepareShape(shape: CanvasShape): CanvasShape | undefined {
 	if (snapshots.has(shape)) return undefined;
+	// Fresh primitives must serialize in the same order as a tool edit or a reopened file.
+	// Rich layers retain their full representation until their codec is migrated.
+	if (shape.kind === 'rectangle' || shape.kind === 'ellipse' || shape.kind === 'frame') {
+		const { id, x, y, width, height, rotation, fill } = shape;
+		const geometry = { id, x, y, width, height, rotation, fill };
+		const ordered: CanvasShape = shape.kind === 'frame'
+			? { ...geometry, kind: shape.kind, clip: shape.clip, children: shape.children }
+			: { ...geometry, kind: shape.kind };
+		return Object.keys(shape).every(key => Object.hasOwn(ordered, key)) ? ordered : shape;
+	}
 	if (shape.kind === 'text') {
 		const text = { ...shape };
 		for (const key of canvasTextKeys) {

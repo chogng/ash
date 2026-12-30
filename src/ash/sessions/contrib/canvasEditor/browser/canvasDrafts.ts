@@ -5,6 +5,7 @@ import { IDesignSystemContextService } from './designSystemContext.js';
 import { withDesignSystems } from '../common/model/canvasDesignTokens.js';
 import type { CanvasResources } from '../common/model/canvasResources.js';
 import { canvasEdits } from '../common/commands/canvasEdits.js';
+import { freezeCanvasDocument } from '../common/engine/canvasDocumentEngine.js';
 import { type CanvasAsset, documentFromShapes, serializeCanvasDocument } from '../common/model/canvasDocument.js';
 import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { basename } from '../../../../base/common/resources.js';
@@ -79,13 +80,17 @@ for (const kind of canvasKinds) {
 			if (kind === 'slides') await document.loadAllPages();
 			signal.throwIfAborted();
 			const current = document.model.value;
-			const content = document.model.serialized;
+			const { content, version } = freezeCanvasDocument(document.model);
+			// Undo can restore the identical object while the caller is awaiting media or archival.
+			const checkVersion = () => {
+				if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.version !== version) throw revisionConflict();
+			};
 			return await run({
 				content, format: 'ash-canvas-json', inspect: kind === 'design' || kind === 'slides' ? designView(content, current.resources) : undefined,
 				...getCanvasDocumentOptions(kind)?.toolView?.(current),
 				commit: async edit => {
 					if (edit.type !== 'editBoundCanvas') throw mismatchedEdit();
-					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
+					checkVersion();
 					const requested = new Set(edit.edits.flatMap(item => item.type === 'bindDesign' ? [item.system] : []));
 					const additions = caller && requested.size ? designContext?.approvedFor(caller).filter(system =>
 						requested.has(system.id) && !current.resources?.libraries.some(item => item.id === system.id)) : undefined;
@@ -95,7 +100,7 @@ for (const kind of canvasKinds) {
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
 					await recordBefore(content);
 					signal.throwIfAborted();
-					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
+					checkVersion();
 					if (media.size) document.installMedia(media);
 					document.model.applyEdit(next.shapes, next.assets, resources);
 					const saved = document.model.serialized;

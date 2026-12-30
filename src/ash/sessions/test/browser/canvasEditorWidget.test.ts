@@ -15,7 +15,7 @@ import { DocumentCommands } from '../../contrib/canvasEditor/common/commands/doc
 import { IHostService } from '../../../workbench/services/host/browser/host.js';
 import { TestHostService } from '../../../workbench/services/host/test/browser/testHostService.js';
 import type { CanvasShape } from '../../contrib/canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../contrib/canvasEditor/common/model/canvasShapes.js';
+import { canvasParentDelta, flattenCanvasShapes } from '../../contrib/canvasEditor/common/model/canvasShapes.js';
 import { toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../contrib/canvasEditor/common/model/canvasVectorNetwork.js';
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
@@ -6993,6 +6993,74 @@ test('Bound Motion tools read a large film by scene and still detect edits outsi
 	assert.equal(document.isDirty, false);
 	document.model.undo();
 	assert.equal((await read()).revision, changed.revision);
+});
+
+test('The editor and bound tool save the same rotated-frame edit and artifact revision', async () => {
+	using fixture = new AutoSaveFixture();
+	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
+	const id = generateUuid();
+	const child: CanvasShape = { id, kind: 'rectangle', x: 20, y: 30, width: 12, height: 12, rotation: 0, fill: '#000000' };
+	const document = canvases.createArtifactDocument('design', [{
+		id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 240, height: 180, rotation: 90, fill: '#ffffff', clip: true, children: [child],
+	}]);
+	assert.equal(await document.flushAutoSave(), true);
+	const target = { sessionId: 'session-design', threadId: 'thread-design' };
+	await saveArtifactSessionBinding(fixture.storage, { ...target, resource: document.resource, kind: 'design', bindingId: 'frame' });
+	const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind: 'design', origin: 'chat', bindingId: 'frame' } as const };
+	const tools = fixture.child.createInstance(ArtifactHost);
+	const signal = new AbortController().signal;
+	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; };
+	const original = await read();
+	const { model } = document;
+	const entry = model.getShapeEntry(id)!;
+	const delta = canvasParentDelta(entry, { x: 12, y: 0 });
+	new DocumentCommands(model).updateShapes([{ ...entry.shape, x: entry.shape.x + delta.x, y: entry.shape.y + delta.y }]);
+	assert.equal(await document.flushAutoSave(), true);
+	const edited = model.serialized;
+	const gesture = await read();
+	assert.notEqual(gesture.revision, original.revision);
+	model.undo();
+	const saved = await tools.execute(caller, {
+		type: 'editBoundCanvas', revision: original.revision, edits: [{ type: 'update', id, fields: { y: 18 } }],
+	}, signal);
+	assert.equal(saved.revision, gesture.revision);
+	assert.equal(model.serialized, edited);
+	assert.equal(document.isDirty, false);
+	model.undo();
+	assert.equal((await read()).revision, original.revision);
+});
+
+test('A bound canvas edit cannot commit across a user edit and undo during archival', async () => {
+	using fixture = new AutoSaveFixture();
+	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	const { artifactDraftProvider } = await import('../../contrib/artifact/common/artifactDraftService.js');
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
+	const id = generateUuid();
+	const document = canvases.createArtifactDocument('design', [{ id, kind: 'rectangle', x: 0, y: 0, width: 40, height: 40, rotation: 0, fill: '#000000' }]);
+	assert.equal(await document.flushAutoSave(), true);
+	const { model } = document;
+	const original = model.value;
+	const base = model.version;
+	await assert.rejects(fixture.child.invokeFunction(accessor => artifactDraftProvider('design').withContent(accessor, {
+		resource: document.resource, createdThisTurn: false, signal: new AbortController().signal,
+		recordBefore: async () => {
+			new DocumentCommands(model).updateShape({ ...original.shapes[0], y: 1 });
+			model.undo();
+			assert.equal(model.value, original);
+		},
+		recordSaved: unexpected,
+	}, async target => {
+		await target!.commit({ type: 'editBoundCanvas', revision: 'checked', edits: [{ type: 'update', id, fields: { x: 10 } }] });
+		throw new Error('Unexpected commit');
+	})), /bound artifact changed/);
+	assert.notEqual(model.version, base);
+	assert.equal(model.value, original);
+	assert.equal(model.canRedo, true);
 });
 
 test('Bound artifact tools preserve the canvas identity across all creation types', async () => {
