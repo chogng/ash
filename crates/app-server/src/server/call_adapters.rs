@@ -66,7 +66,7 @@ impl call::Media for Room {
                 call::ScreenTarget::Window(id) => livekit_client::ScreenTarget::Window(id),
             };
             self.room()?
-                .start_screen_share(source, 15)
+                .start_screen_share(source, livekit_client::protocol::DEFAULT_SCREEN_FPS)
                 .await
                 .map_err(|error| error.to_string())
         })

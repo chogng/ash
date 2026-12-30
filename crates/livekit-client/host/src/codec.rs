@@ -75,27 +75,45 @@ impl VideoEncoder {
         Self {
             dimensions: (0, 0),
             backend: None,
-            fps: fps.clamp(1, 30),
+            fps: fps.clamp(1, livekit_client::protocol::MAX_SCREEN_FPS),
         }
     }
 
     #[cfg(test)]
     pub(crate) fn software_only(width: u32, height: u32) -> Self {
-        let mut encoder = Self::new(15);
+        let mut encoder = Self::new(livekit_client::protocol::MAX_SCREEN_FPS);
         encoder.dimensions = (width, height);
         encoder.backend = Some(encoder.software(4_000_000).unwrap());
         encoder
     }
 
+    pub(crate) fn fps(&self) -> u32 {
+        if matches!(self.backend, Some(EncoderBackend::Software(_))) {
+            self.fps.min(livekit_client::protocol::SOFTWARE_SCREEN_FPS)
+        } else {
+            self.fps
+        }
+    }
+
+    pub(crate) fn force_keyframe(&mut self) {
+        match &mut self.backend {
+            #[cfg(target_os = "macos")]
+            Some(EncoderBackend::Hardware(encoder)) => encoder.force_keyframe(),
+            Some(EncoderBackend::Software(encoder)) => encoder.force_intra_frame(),
+            None => {} // An encoder always starts with a keyframe.
+        }
+    }
+
     fn software(&self, bitrate: u32) -> Result<EncoderBackend, MediaError> {
+        let fps = self.fps.min(livekit_client::protocol::SOFTWARE_SCREEN_FPS);
         let config = EncoderConfig::new()
             .usage_type(UsageType::ScreenContentRealTime)
             .profile(Profile::Baseline)
             .complexity(Complexity::Low)
             .rate_control_mode(RateControlMode::Bitrate)
             .bitrate(BitRate::from_bps(bitrate))
-            .max_frame_rate(FrameRate::from_hz(self.fps as f32))
-            .intra_frame_period(IntraFramePeriod::from_num_frames(self.fps))
+            .max_frame_rate(FrameRate::from_hz(fps as f32))
+            .intra_frame_period(IntraFramePeriod::from_num_frames(fps))
             .adaptive_quantization(false)
             .background_detection(false)
             .skip_frames(true);
@@ -110,7 +128,8 @@ impl VideoEncoder {
             VideoFrame::Surface(surface) => (surface.width(), surface.height()),
             VideoFrame::Pixels(raw) => screen_size(raw.width(), raw.height()),
         };
-        let bitrate = (width * height * 2).clamp(250_000, 4_500_000);
+        // Allow extra detail during motion while keeping bitrate growth sublinear.
+        let bitrate = (width * height * (30 + self.fps) / 20).clamp(250_000, 9_500_000);
         if self.dimensions != (width, height) {
             self.dimensions = (width, height);
             self.backend = None;
@@ -158,42 +177,38 @@ impl VideoEncoder {
     }
 }
 
-/// Feed H.264 planes directly to JPEG. For a 1080p screen this avoids an 8 MiB
-/// RGBA allocation and two full-frame color conversions per displayed frame.
-struct DesktopImage<'a>(&'a openh264::decoder::DecodedYUV<'a>);
-
-impl jpeg_encoder::ImageBuffer for DesktopImage<'_> {
-    fn get_jpeg_color_type(&self) -> jpeg_encoder::JpegColorType {
-        jpeg_encoder::JpegColorType::Ycbcr
-    }
-
-    fn width(&self) -> u16 {
-        self.0.dimensions().0 as u16
-    }
-    fn height(&self) -> u16 {
-        self.0.dimensions().1 as u16
-    }
-
-    fn fill_buffers(&self, row: u16, buffers: &mut [Vec<u8>; 4]) {
-        // Expand video-range I420 to the full-range samples expected by JFIF.
-        let row = usize::from(row);
-        let w = usize::from(self.width());
-        let (y_stride, u_stride, v_stride) = self.0.strides();
-        let start = row * y_stride;
-        buffers[0].extend(
-            self.0.y()[start..start + w]
-                .iter()
-                .map(|&v| (((i32::from(v) - 16) * 298 + 128) >> 8).clamp(0, 255) as u8),
-        );
-        for (index, plane, stride) in [(1, self.0.u(), u_stride), (2, self.0.v(), v_stride)] {
-            let start = row / 2 * stride;
-            for &v in &plane[start..start + w / 2] {
-                let sample = (128 + (((i32::from(v) - 128) * 291 + 128) >> 8)).clamp(0, 255) as u8;
-                buffers[index].push(sample);
-                buffers[index].push(sample);
-            }
-        }
-    }
+/// H.264 uses video range, while JPEG expects full-range YCbCr. Preserve the
+/// I420 layout and avoid expanding chroma or materializing an RGBA image.
+fn desktop_jpeg(frame: &impl YUVSource) -> Option<Vec<u8>> {
+    let (width, height) = frame.dimensions();
+    let (y_stride, u_stride, v_stride) = frame.strides();
+    let y = frame
+        .y()
+        .iter()
+        .map(|&v| (((i32::from(v) - 16) * 298 + 128) >> 8).clamp(0, 255) as u8)
+        .collect::<Vec<_>>();
+    let chroma = |plane: &[u8]| {
+        plane
+            .iter()
+            .map(|&v| (128 + (((i32::from(v) - 128) * 291 + 128) >> 8)).clamp(0, 255) as u8)
+            .collect::<Vec<_>>()
+    };
+    let u = chroma(frame.u());
+    let v = chroma(frame.v());
+    let planes = turbojpeg::YuvPlanesImage {
+        y_plane: y,
+        u_plane: u,
+        v_plane: v,
+        width,
+        height,
+        y_stride,
+        u_stride,
+        v_stride,
+        subsamp: turbojpeg::Subsamp::Sub2x2,
+    };
+    turbojpeg::compress_yuv_planes(&planes.as_deref(), 80)
+        .ok()
+        .map(|bytes| bytes.to_vec())
 }
 
 pub(crate) enum ScreenDecoder {
@@ -219,10 +234,7 @@ impl ScreenDecoder {
                     return None;
                 }
                 if rotation == 0 && w <= 1920 && h <= 1080 && w % 2 == 0 && h % 2 == 0 {
-                    let mut jpeg = Vec::new();
-                    jpeg_encoder::Encoder::new(&mut jpeg, 80)
-                        .encode_image(DesktopImage(&decoded))
-                        .ok()?;
+                    let jpeg = desktop_jpeg(&decoded)?;
                     return (jpeg.len() <= 2 * 1024 * 1024).then_some((w as u32, h as u32, jpeg));
                 }
                 let mut pixels = vec![0; w * h * 4];
@@ -250,10 +262,19 @@ impl ScreenDecoder {
             image
         };
         let (w, h) = image.dimensions();
-        let mut jpeg = Vec::new();
-        jpeg_encoder::Encoder::new(&mut jpeg, 80)
-            .encode(&image, w as u16, h as u16, jpeg_encoder::ColorType::Rgba)
-            .ok()?;
+        let jpeg = turbojpeg::compress(
+            turbojpeg::Image {
+                pixels: image.as_raw().as_slice(),
+                width: w as usize,
+                height: h as usize,
+                pitch: w as usize * 4,
+                format: turbojpeg::PixelFormat::RGBA,
+            },
+            80,
+            turbojpeg::Subsamp::Sub2x2,
+        )
+        .ok()?
+        .to_vec();
         (jpeg.len() <= 2 * 1024 * 1024).then_some((w, h, jpeg))
     }
 }

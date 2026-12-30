@@ -104,6 +104,34 @@ test('shared screens reject a delayed response after reconnecting in the same me
 	tracker.assertNoLeaks();
 });
 
+test('static shares keep the last frame without repainting or overlapping screen requests', async () => {
+	const tracker = new DisposableTracker();
+	using registration = installDisposableTracker(tracker);
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	await client.connect();
+	const service = new AppServerCallService(client);
+	try {
+		await service.start({ type: 'local' });
+		transport.reply(await pending(transport), pixels);
+		const next = await pending(transport);
+		const screen = service.screens[0];
+		assert.ok(screen);
+		let changes = 0;
+		using subscription = service.onDidChangeScreens(() => changes++);
+		await delay(50);
+		assert.deepEqual(transport.pending, []);
+		transport.reply(next, { mediaEpoch: 1, tracks: ['screen'], frames: [] });
+		const remove = await pending(transport);
+		assert.equal(service.screens[0], screen);
+		assert.equal(changes, 0);
+		transport.reply(remove, { mediaEpoch: 1, tracks: [], frames: [] });
+		await pending(transport);
+		assert.equal(service.screens.length, 0);
+		assert.equal(changes, 1);
+	} finally { service.dispose(); client.dispose(); }
+	tracker.assertNoLeaks();
+});
 
 test('call document changes use the resource and current revision and expose only domain references', async () => {
 	const transport = new Transport();

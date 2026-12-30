@@ -234,7 +234,7 @@ async fn room_operation(room: &mut MediaRoom, request: Request) -> Result<Respon
         }
         Request::Stats => return room.stats().await.map(Response::Stats),
         Request::ShareScreen { target, fps } => {
-            if !(1..=30).contains(&fps) {
+            if !(1..=livekit_client::protocol::MAX_SCREEN_FPS).contains(&fps) {
                 return Err(MediaError::Protocol);
             }
             let source = match target {

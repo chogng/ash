@@ -432,10 +432,9 @@ impl MediaRoom {
         if self.screen_stream.is_some() || self.screen_cleanup.is_some() {
             self.stop_screen_share().await?;
         }
-        let fps = fps.clamp(1, 30);
+        let fps = fps.clamp(1, livekit_client::protocol::MAX_SCREEN_FPS);
         let info = source.info();
         let (width, height) = codec::screen_size(info.width, info.height);
-        // Keep only the latest capture. Conversion and encoding run off the RTC executor.
         let (tx, mut rx) = tokio::sync::watch::channel(None);
         let mut stream = source
             .start_video_stream(
@@ -467,19 +466,28 @@ impl MediaRoom {
         let payload_type = publication.payload_type;
         let worker = tokio::spawn(async move {
             let mut encoder = codec::VideoEncoder::new(fps);
-            // ScreenCaptureKit may stop delivering samples on a static desktop.
-            // Keep sending keyframes for late subscribers and after packet loss.
-            let duration = Duration::from_secs_f64(1.0 / f64::from(fps));
-            let mut ticks = tokio::time::interval(duration);
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Wait for real changes, then sample the newest one at the deadline.
+            // Sleeping here never queues stale frames or delays microphone packets.
+            let mut next_frame = tokio::time::Instant::now();
+            let mut refresh = next_frame + Duration::from_secs(1);
+            let mut previous = None;
             loop {
-                ticks.tick().await;
-                if rx.has_changed().is_err() {
+                if let Ok(Err(_)) = tokio::time::timeout_at(refresh, rx.changed()).await {
                     break;
+                }
+                if next_frame > tokio::time::Instant::now() {
+                    tokio::time::sleep_until(next_frame).await;
+                }
+                let now = tokio::time::Instant::now();
+                if now >= refresh {
+                    // Also refresh a completely idle desktop for late subscribers.
+                    encoder.force_keyframe();
+                    refresh = now + Duration::from_secs(1);
                 }
                 let Some(frame) = rx.borrow_and_update().clone() else {
                     continue;
                 };
+                let captured = Instant::now();
                 let (next, encoded) = tokio::task::spawn_blocking(move || {
                     let encoded = encoder.encode(&frame);
                     (encoder, encoded)
@@ -487,19 +495,29 @@ impl MediaRoom {
                 .await
                 .map_err(|_| MediaError::ScreenShare)?;
                 encoder = next;
+                let interval = Duration::from_secs_f64(1.0 / f64::from(encoder.fps()));
                 let encoded = encoded?;
-                if encoded.is_empty() {
-                    continue;
+                if !encoded.is_empty() {
+                    let duration = previous
+                        .replace(captured)
+                        .map_or(interval, |prev| captured.duration_since(prev));
+                    let sample = Sample {
+                        data: Bytes::from(encoded),
+                        duration,
+                        ..Sample::new(captured)
+                    };
+                    track
+                        .write_sample(ssrc, payload_type, &sample, &[])
+                        .await
+                        .map_err(|_| MediaError::ScreenShare)?;
                 }
-                let sample = Sample {
-                    data: Bytes::from(encoded),
-                    duration,
-                    ..Sample::new(Instant::now())
+                // Use an absolute deadline to prevent drift. Do not try to catch
+                // up after an idle period or a slow encode.
+                next_frame = if now >= next_frame + interval {
+                    now + interval
+                } else {
+                    next_frame + interval
                 };
-                track
-                    .write_sample(ssrc, payload_type, &sample, &[])
-                    .await
-                    .map_err(|_| MediaError::ScreenShare)?;
             }
             Ok(())
         });

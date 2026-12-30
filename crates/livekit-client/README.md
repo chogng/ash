@@ -12,19 +12,23 @@
 - 设备采集、播放及 AEC/NS/AGC 由 `voice-host` 负责。
 ## Screen sharing
 
-The call service requests 15 fps. The sender preserves the aspect ratio, rounds
-to even dimensions and caps the image at 1920 × 1080. On macOS, ScreenCaptureKit
-scales the selected display or window and hands the retained BGRA surface to
-VideoToolbox. The compression session requires hardware acceleration. If it
-cannot start or fails during a call, the sender switches to OpenH264. Other
-platforms use OpenH264 with their existing capture sources.
+On macOS the call service requests up to 60 fps for both 720p and 1080p.
+The sender preserves the aspect ratio, rounds to even dimensions and caps
+the image at 1920 × 1080. ScreenCaptureKit can supply up to two updates per
+output interval to tolerate jitter. Only the latest BGRA surface is retained
+and handed to VideoToolbox. The compression session requires hardware
+acceleration. If it cannot start or fails during a call, the sender switches
+to OpenH264. Software encoding is capped at 30 fps on all platforms.
 
-The publisher keeps only the newest capture and sends periodic H.264 keyframes
-even when the desktop is static. The receiver accepts H.264 and legacy VP8,
-applies rotation and compresses the frame once for the desktop. The media
-process sends a JPEG of at most 2 MiB per frame over IPC. The app server still
-accepts RGBA from older providers. Update the media process and desktop together
-to enable the new transport.
+Capture updates drive publication independently of the monitor refresh rate.
+The publisher skips stale frames and sends a keyframe every second so late
+subscribers can see a static desktop. The receiver accepts H.264 and legacy
+VP8, applies rotation and compresses the frame once for the desktop. For
+unrotated HD H.264 it sends the decoded I420 planes directly to libjpeg-turbo
+after expanding the sample range. Building the media host requires CMake.
+The media process sends a JPEG of at most 2 MiB per frame over IPC. The app
+server still accepts RGBA from older providers. Update the media process and
+desktop together to enable the new transport.
 
 For a local call, the desktop and the managed LiveKit Server both enable
 loopback ICE candidates. The server limits media addresses to `127.0.0.1/32`.
@@ -42,9 +46,11 @@ ASH_TEST_LIVEKIT_SERVER=/absolute/path/livekit-server just test ash-livekit-host
 The screen test sends synthetic audio while sharing 720p and 1080p in sequence.
 It checks the independent viewer process, decoded dimensions, changing images,
 frame rate, track removal and republication. It does not access the microphone.
-By default it uses generated frames. To exercise native capture, set
+By default it uses generated frames at 30 fps. To exercise native capture, set
 `ASH_TEST_SCREEN_WINDOWS` to two comma-separated window IDs for animated test
-windows sized 1280 × 720 and 1920 × 1080 respectively. Only use windows whose
+windows sized 1280 × 720 and 1920 × 1080 respectively. On macOS use windows
+that change continuously at 60 fps or faster. The test requires at least 90%
+of the target rate at the receiving media client. Only use windows whose
 contents can be shared with the local test room. On macOS the hardware-only
 encoder test needs no screen recording permission.
 

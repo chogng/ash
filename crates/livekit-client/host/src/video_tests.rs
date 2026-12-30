@@ -111,6 +111,7 @@ fn legacy_vp8_screen_frames_still_decode() {
 #[test]
 fn h264_desktop_uses_chroma_and_padded_decoder_strides() {
     let mut encoder = VideoEncoder::software_only(322, 182);
+    assert_eq!(encoder.fps(), 30);
     let mut decoder = ScreenDecoder::new(true).unwrap();
     let frame = screen_capture::VideoFrame::Pixels(screen_capture::CapturedFrame::Rgba {
         data: [218, 81, 34, 255].repeat(322 * 182).into(),

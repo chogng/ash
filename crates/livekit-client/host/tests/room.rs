@@ -434,7 +434,10 @@ async fn static_window_reaches_late_viewer_and_closes_across_cancelled_polls() {
             .clone(),
         open: Arc::new(AtomicBool::new(true)),
     };
-    presenter.start_screen_share(&window, 15).await.unwrap();
+    presenter
+        .start_screen_share(&window, livekit_client::protocol::DEFAULT_SCREEN_FPS)
+        .await
+        .unwrap();
     // Only one capture is delivered. The viewer misses the initial keyframe.
     tokio::time::sleep(Duration::from_millis(1200)).await;
     let receiver = grant("viewer", false);
@@ -454,6 +457,20 @@ async fn static_window_reaches_late_viewer_and_closes_across_cancelled_polls() {
     })
     .await
     .expect("late viewer missed unchanged window");
+    // Allow one refresh on the one-second boundary, but no periodic duplicate stream.
+    let burst = timeout(Duration::from_millis(250), async {
+        let mut count = 0;
+        while count < 2 {
+            if matches!(viewer.next_event().await.unwrap(), MediaEvent::Video(_)) {
+                count += 1;
+            }
+        }
+    })
+    .await;
+    assert!(
+        burst.is_err(),
+        "the publisher repeatedly encoded an idle desktop"
+    );
     window.open.store(false, Ordering::SeqCst);
     // The host races event polling with audio requests. Drop every pending poll.
     timeout(Duration::from_secs(5), async {
@@ -531,6 +548,12 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
     .unwrap();
     let mut previous_track = String::new();
     let windows = std::env::var("ASH_TEST_SCREEN_WINDOWS").ok();
+    // Synthetic sources copy RGBA. Native windows pass surfaces directly to hardware.
+    let target = if windows.is_some() {
+        livekit_client::protocol::DEFAULT_SCREEN_FPS
+    } else {
+        30
+    };
     let samples: Vec<i16> = (0..480)
         .map(|i| ((i as f64 * std::f64::consts::TAU / 96.).sin() * 6000.) as i16)
         .collect();
@@ -545,7 +568,7 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
         };
         assert_eq!((source.info().width, source.info().height), (width, height));
         presenter
-            .start_screen_share(source.as_ref(), 15)
+            .start_screen_share(source.as_ref(), target)
             .await
             .unwrap();
         assert!(presenter.is_screen_sharing());
@@ -586,22 +609,22 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
                     assert_eq!((frame.width, frame.height), (width, height));
                     assert!(frame.image.bytes().starts_with(&[0xff, 0xd8]));
                     if received == 0 {
+                        start = Instant::now();
                         let image = image::load_from_memory(frame.image.bytes()).unwrap();
                         assert_eq!((image.width(), image.height()), (width, height));
                         heard = 0;
-                        start = Instant::now();
                     }
                     different.insert(std::hash::BuildHasher::hash_one(&hasher, frame.image.bytes()));
                     received += 1;
-                    if received == 46 {
-                        let fps = 45.0 / start.elapsed().as_secs_f64();
+                    if received == target * 3 + 1 {
+                        let fps = f64::from(received - 1) / start.elapsed().as_secs_f64();
                         ages.sort_unstable();
                         let p95 = ages[ages.len() * 95 / 100];
                         eprintln!("Receive to client, including decode and IPC, p95 {p95:?}");
                         eprintln!("{width}x{height} received {fps:.2} fps, {} distinct images, {heard} audio packets", different.len());
                         assert!(heard > 180, "microphone stream stalled during screen sharing");
-                        assert!(different.len() > 12, "screen image stopped changing");
-                        assert!(fps >= 13.5, "screen playback too slow: {fps:.2} fps");
+                        assert!(different.len() > target as usize, "screen image stopped changing");
+                        assert!(fps >= 0.9 * f64::from(target), "screen playback too slow: {fps:.2} fps");
                         break frame.track_id;
                     }
                 }

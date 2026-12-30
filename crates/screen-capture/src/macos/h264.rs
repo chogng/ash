@@ -3,6 +3,7 @@ use apple_cf::cm::CMTime;
 use apple_cf::iosurface::IOSurface;
 use videotoolbox::prelude::Codec;
 use videotoolbox::prelude::CompressionSession;
+use videotoolbox::prelude::FrameProperties;
 use videotoolbox::prelude::HardwareAcceleration;
 use videotoolbox::prelude::ProfileLevel;
 
@@ -13,6 +14,7 @@ pub struct HardwareEncoder {
     size: (usize, usize),
     fps: i32,
     frame: i64,
+    force_keyframe: bool,
 }
 
 impl HardwareEncoder {
@@ -38,7 +40,13 @@ impl HardwareEncoder {
             size: (width as usize, height as usize),
             fps: fps as i32,
             frame: 0,
+            force_keyframe: false,
         })
+    }
+
+    /// Refresh a static screen for late viewers without re-encoding every tick.
+    pub fn force_keyframe(&mut self) {
+        self.force_keyframe = true;
     }
 
     pub fn encode_surface(&mut self, frame: &super::sck::ScreenSurface) -> Option<Vec<u8>> {
@@ -83,7 +91,12 @@ impl HardwareEncoder {
         }
         let pts = CMTime::new(self.frame, self.fps);
         self.frame += 1;
-        let frame = self.session.encode(surface, pts).ok()?;
+        let properties =
+            FrameProperties::new().with_force_key_frame(std::mem::take(&mut self.force_keyframe));
+        let frame = self
+            .session
+            .encode_with_properties(surface, pts, properties)
+            .ok()?;
         let description = frame.cm_sample_buffer()?.format_description()?;
         let config = description.video_parameter_sets().ok()?;
         let prefix = usize::try_from(config.nal_unit_header_length).ok()?;
@@ -122,14 +135,17 @@ mod tests {
     fn hardware_encodes_hd_screen_frames_in_real_time() {
         for (width, height) in [(1280, 720), (1920, 1080)] {
             let mut encoder =
-                HardwareEncoder::new(width, height, 15, 4_000_000).expect("hardware H.264");
+                HardwareEncoder::new(width, height, 30, 6_000_000).expect("hardware H.264");
             let mut input = vec![64; (width * height * 4) as usize];
             let start = std::time::Instant::now();
             for index in 0..32 {
                 input[index * 8192..(index + 1) * 8192].fill(228);
+                if index == 12 {
+                    encoder.force_keyframe();
+                }
                 let bytes = encoder.encode(&input).expect("encode");
                 assert!(!bytes.is_empty());
-                if index == 0 {
+                if index == 0 || index == 12 {
                     for kind in [7, 8, 5] {
                         assert!(
                             bytes
@@ -141,7 +157,7 @@ mod tests {
             }
             let elapsed = start.elapsed();
             eprintln!("{width}x{height} VideoToolbox average {:?}", elapsed / 32);
-            assert!(elapsed.as_secs_f64() < 32. / 15.);
+            assert!(elapsed.as_secs_f64() < 32. / 30.);
         }
     }
 }

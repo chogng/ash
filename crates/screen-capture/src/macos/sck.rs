@@ -120,7 +120,10 @@ pub(super) fn start(
         .with_height(height)
         .with_pixel_format(PixelFormat::BGRA)
         .with_queue_depth(4)
-        .with_fps(fps)
+        // This is a minimum interval, not a clock. Allow up to two updates per
+        // output slot so display jitter cannot discard the next useful frame.
+        // The publisher retains only the latest surface and limits the send rate.
+        .with_fps(fps.clamp(1, 60) * 2)
         .with_shows_cursor(true);
     let failure = Arc::new(Mutex::new(None));
     let error = failure.clone();

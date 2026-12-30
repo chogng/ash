@@ -8,6 +8,15 @@ use serde::Serialize;
 
 pub const EXTENSION_ID: &str = "ash.livekit";
 pub const CHANNEL_ID: &str = "livekit.v1";
+/// The highest screen frame rate accepted by the media host.
+pub const MAX_SCREEN_FPS: u32 = 60;
+pub const SOFTWARE_SCREEN_FPS: u32 = 30;
+/// Only the macOS provider currently has a native hardware encoder.
+pub const DEFAULT_SCREEN_FPS: u32 = if cfg!(target_os = "macos") {
+    MAX_SCREEN_FPS
+} else {
+    SOFTWARE_SCREEN_FPS
+};
 pub const MAX_PAYLOAD_BYTES: usize = 48 * 1024 * 1024;
 pub const MAX_FRAME_BYTES: usize = MAX_PAYLOAD_BYTES + 64 * 1024;
 
