@@ -2,8 +2,9 @@
 
 `ash-canvas` is the native and WebAssembly implementation of the
 [first CanvasEditor transaction scenario](../../docs/canvas-engine.md#first-scenario).
-The production writer remains `CanvasModel`. The comparison harness creates
-independent documents and never writes to a working copy.
+The production writer remains `CanvasModel`. The transaction harness creates
+independent documents. A live editor can also compare Rust views against
+its working copy using the [stage 2 switch](../../docs/canvas-engine.md#stage-2-comparison).
 
 ## Supported boundary
 
@@ -32,6 +33,22 @@ operations return errors. Do not save a partial projection over a rich document.
   shares the module initialization promise and frees each handle on disposal.
   Generated declarations and WebAssembly live under `.build/canvas/web`.
 
+## Read-only scene
+
+[`Scene`](src/scene/mod.rs) accepts a scoped tree in preorder, with a parent
+slot for each child. Each pane owns an R-tree, subtree ranges and a separate
+[drag snapshot](src/scene/drag.rs). A hit first queries conservative world
+bounds, then applies local clips, locks, component selection and
+[contour tests](src/scene/path.rs) in reverse paint order. Scene projections
+can include rich objects outside the writable document subset.
+
+`geometry` and `patch` return records of seven doubles in preorder. Each record
+holds the slot, world x, y, width, height, rotation in degrees and inherited
+scale. A patch contains pairs of slots and replacement nodes. A change to a
+parent transform invalidates its descendants. A rejected patch preserves the
+old index. Rebuild on insertion, deletion, reordering, reparenting or a kind
+change. Scene slots expire on rebuild and never appear in a saved document.
+
 ## Verification
 
 Run from the workspace root.
@@ -39,7 +56,7 @@ Run from the workspace root.
 ```sh
 just verify ash-canvas
 just dependencies
-pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/canvasDocumentEngine.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
+pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasDocumentEngine,canvasScene}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
 node test/benchmarks/canvas/run.mjs
 ```
 
@@ -48,7 +65,11 @@ TypeScript v2 reader and writer. Native tests check the exact saved bytes.
 The [comparison tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasDocumentEngine.test.ts)
 replay the same edit through editor commands and the tool interpreter as
 well as both WASM entry points. The widget suite also checks the live host
-digest and an edit followed by undo while archival is pending.
+digest and an edit followed by undo while archival is pending. The
+[scene tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasScene.test.ts)
+compare world placement, hit grids and drag results against the editor.
+Widget tests cover shared history, cancellation, stale releases, sibling
+node identity and active-slide scope.
 
 ### Browser baseline
 
@@ -72,3 +93,9 @@ replay. Rendering, IPC, asset I/O and disk writes are excluded.
 Large-document open was slower in WASM. Profile decoding and ownership
 indexing before considering a production switch. Use `--smoke` for a quick
 loader and equality check with 100 rectangles.
+
+The stage 2 probe runs separately after each size. It compares an incremental
+drag frame with a fresh SVG tree in Chromium, checks the preview hit against
+the editor and rejects unrelated DOM mutations. The reported patch time
+includes the WASM preview, projection and SVG work. The rebuild time covers
+only SVG creation. Both operate on detached trees and exclude browser paint.

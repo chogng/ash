@@ -1,12 +1,13 @@
 # Ash Canvas engine
 
-**Implementation status.** Stages 0 and 1 run against the Ash `484189ea18`
-baseline. The [Rust crate](../crates/canvas/README.md) includes the v2 subset,
-native and WASM transactions, a shared fixture and browser measurements.
+**Implementation status.** Stages 0 through 2 compare against the Ash
+`484189ea18` baseline. The [Rust crate](../crates/canvas/README.md) includes
+the v2 subset, native and WASM transactions, a shared fixture and a read-only
+scene for each pane.
 [The document port](../src/ash/sessions/contrib/canvasEditor/common/engine/canvasDocumentEngine.ts)
 separates the working copy's versioned snapshot and history from the test
 adapters. The live editor and bound tools still write through `CanvasModel`.
-The ownership diagram, views, richer features, storage coordination and
+The ownership diagram, richer features, storage coordination and
 rollout below describe the target. See the [Canvist study](research/canvist.md)
 for the original experiments.
 
@@ -260,6 +261,35 @@ checks equal persisted content and artifact digests for the two edit paths.
 
 ## Views and rendering
 
+### Stage 2 comparison
+
+In the Agent Window developer console, set
+`document.documentElement.dataset.ashCanvas = 'rust'` before opening a canvas.
+The viewport reports `data-canvas-engine="rust"` while the comparison is
+active. Reloading the window restores the default. This document-local flag
+leaves the trusted Desktop entry URL intact.
+Initialization or projection failure leaves the existing editor in control.
+The switch does not change the file format, undo owner or tool permissions.
+
+[The pane adapter](../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasScene.ts)
+feeds the active slide, board or sampled motion scene into Rust. It retains
+the editor's immutable shape objects and projects geometry and sampled path
+regions only. Rust resolves world frames, indexes bounds, picks in paint
+order and computes translation and resize previews from the press snapshot.
+The browser still owns pointer capture, selection IDs, curve sampling, text,
+specialized handles, connector routing and layout commands. A release uses
+the existing command path once. A page switch, cancellation or intervening
+edit discards the gesture.
+
+Structural changes rebuild the pane index. A stable topology sends changed
+nodes and receives affected world frames. The adapter still scans shape
+references when the root array changes. The SVG renderer preserves unchanged
+subtrees by ID and reference, and refreshes dependent paint, media, text,
+boolean and animation layers conservatively. See the
+[comparison checks](../crates/canvas/README.md#verification).
+
+### Target behavior
+
 - **Scope first.** Resolve the view's board, slide or motion scene, presentation
   mode and time. Use the same projection for paint, pick, marquee, guides,
   accessibility and selection handles. Include off-frame objects on the
@@ -459,8 +489,8 @@ history. If recovery cannot be verified, preserve the original session and
 disable cutover for new opens. After retirement, rollback uses a compatible
 prior build and the same backup path.
 
-The [stage 0 and 1 results](../crates/canvas/README.md#verification) cover
-the basic document boundary. The full rollout still requires these gates.
+The [stage 0 through 2 results](../crates/canvas/README.md#verification) cover
+the basic document and view boundaries. The full rollout still requires these gates.
 
 - **Rust and binding tests.** Run `just verify ash-canvas`, `just dependencies`,
   native and browser fixture replay and generated type checks. Compare full

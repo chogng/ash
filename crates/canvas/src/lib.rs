@@ -3,6 +3,7 @@
 mod codec;
 mod edit;
 mod model;
+pub mod scene;
 
 #[cfg(test)]
 mod tests;

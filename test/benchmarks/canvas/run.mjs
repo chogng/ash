@@ -33,6 +33,7 @@ try {
 			return compare(size, rounds);
 		}, { size, rounds: smoke ? 1 : 9 });
 		console.table(rows);
+		console.log(await page.evaluate(async size => (await import('/page.js')).compareScene(size), size));
 	}
 } finally {
 	await browser.close();

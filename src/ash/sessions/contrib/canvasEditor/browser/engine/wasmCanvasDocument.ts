@@ -39,7 +39,7 @@ export class WasmCanvasDocument extends Disposable implements ICanvasDocumentEng
 
 let bindings: Promise<typeof import('../../../../../../../.build/canvas/web/ash_canvas.js')> | undefined;
 
-export async function openWasmCanvasDocument(manifest: string): Promise<WasmCanvasDocument> {
+export function loadCanvasBindings() {
 	bindings ??= import('../../../../../../../.build/canvas/web/ash_canvas.js').then(async module => {
 		await module.default();
 		return module;
@@ -47,6 +47,10 @@ export async function openWasmCanvasDocument(manifest: string): Promise<WasmCanv
 		bindings = undefined;
 		throw error;
 	});
-	const { CanvasDocument } = await bindings;
+	return bindings;
+}
+
+export async function openWasmCanvasDocument(manifest: string): Promise<WasmCanvasDocument> {
+	const { CanvasDocument } = await loadCanvasBindings();
 	return new WasmCanvasDocument(new CanvasDocument(manifest));
 }

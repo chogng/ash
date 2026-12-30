@@ -1,27 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
 import { test } from 'mocha';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { WasmCanvasDocument } from '../../browser/engine/wasmCanvasDocument.js';
 import { canvasKinds, canvasModes } from '../../common/canvasKinds.js';
 import { freezeCanvasDocument, type ICanvasDocumentEngine } from '../../common/engine/canvasDocumentEngine.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { canvasTestBindings as bindings } from './canvasBindings.js';
 import { ExistingDocument } from '../common/existingDocument.js';
 
 const child = '11223344-1234-4888-9555-123456789012';
 const frame = '11223344-1234-4888-9555-123456789013';
 const added = '11223344-1234-4888-9555-123456789011';
 const fixture = readFile('crates/canvas/tests/fixtures/rotated-frame.json', 'utf8');
-
-async function loadBindings() {
-	const url = pathToFileURL('.build/canvas/web/ash_canvas.js');
-	const bindings = await import(url.href) as typeof import('../../../../../../../.build/canvas/web/ash_canvas.js');
-	bindings.initSync({ module: await readFile(new URL('ash_canvas_bg.wasm', url)) });
-	return bindings;
-}
-
-const bindings = loadBindings();
 
 function replay(document: ICanvasDocumentEngine, source: 'gesture' | 'tool'): string {
 	const changes: string[] = [];

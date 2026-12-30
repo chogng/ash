@@ -46,9 +46,24 @@ function paintShape(element: SVGGraphicsElement, shape: CanvasShape, images: Rea
 }
 
 /** Canvas and export share SVG construction; user text never becomes markup. */
-export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElement, images: ReadonlyMap<string, CanvasImageSource> = new Map(), backdrop: readonly SVGGraphicsElement[] = []): SVGGraphicsElement {
+export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElement, images: ReadonlyMap<string, CanvasImageSource> = new Map(), backdrop: readonly SVGGraphicsElement[] = [], retained?: WeakMap<Element, CanvasShape>): SVGGraphicsElement {
+	if (previous && retained?.get(previous) === shape) return previous;
+	if (previous) retained?.delete(previous);
+	const element = renderShape(shape, previous, images, backdrop, retained);
+	// External media, text editing, filter inputs and boolean geometry can change without a model edit.
+	// Retain a container only when every child is also independent of these inputs.
+	if (retained && !shape.effects && !shape.fills && !shape.blendMode && shape.kind !== 'image' && shape.kind !== 'text'
+		&& !(shape.kind === 'group' && shape.booleanOperation)
+		&& (shape.kind !== 'frame' && shape.kind !== 'group' || shape.children.every((child, i) => retained.get(element.children[i + (shape.kind === 'frame' ? 1 : 0)]) === child))) {
+		retained.set(element, shape);
+	}
+	return element;
+}
+
+function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefined, images: ReadonlyMap<string, CanvasImageSource>, backdrop: readonly SVGGraphicsElement[], retained?: WeakMap<Element, CanvasShape>): SVGGraphicsElement {
 	const tag = shape.kind === 'path' && (shape.network || shape.strokeAlignment && shape.strokeAlignment !== 'center' || shape.nodes.some(node => node.endpoint) || shape.widthPoints?.length || shape.subpaths?.some(contour => contour.closed !== shape.closed || contour.fill || contour.nodes.some(node => node.endpoint))) ? 'g' : ({ rectangle: 'rect', ellipse: 'ellipse', path: 'path', text: 'svg', group: 'svg', frame: 'svg', image: 'svg' } as const)[shape.kind];
-	const element = shape.fills === undefined && !shape.effects && previous?.tagName === tag ? previous : createSvg(mainWindow.document, tag);
+	// The plus-darker filter reparents its source into a temporary SVG during serialization.
+	const element = shape.fills === undefined && !shape.effects && shape.blendMode !== 'plus-darker' && previous?.tagName === tag ? previous : createSvg(mainWindow.document, tag);
 	element.dataset.shapeId = shape.id;
 	element.removeAttribute('visibility');
 	element.setAttribute('transform', canvasSvgRotation(shape));
@@ -131,8 +146,10 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 					background.setAttribute('width', String(shape.width)); background.setAttribute('height', String(shape.height)); background.setAttribute('fill', shape.fill);
 					behind.push(applyCanvasPaints(background, { ...shape, kind: 'rectangle', x: 0, y: 0, rotation: 0, effects: undefined }));
 				}
+				const byId = retained ? new Map(Array.from(element.children, child => [child.getAttribute('data-shape-id'), child as SVGGraphicsElement])) : undefined;
 				for (const [index, child] of shape.children.entries()) {
-					const rendered = renderCanvasShape(child, element.children[index + (shape.kind === 'frame' ? 1 : 0)] as SVGGraphicsElement | undefined, images, behind);
+					const prior = byId ? byId.get(child.id) : element.children[index + (shape.kind === 'frame' ? 1 : 0)] as SVGGraphicsElement | undefined;
+					const rendered = renderCanvasShape(child, prior, images, behind, retained);
 					children.push(rendered); behind.push(rendered);
 				}
 			}
@@ -147,7 +164,10 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 			for (const [index, child] of children.entries()) {
 				const previous = element.children[index];
 				if (!previous) { element.append(child); }
-				else if (previous !== child) { previous.replaceWith(child); }
+				else if (previous !== child) {
+					if (retained) element.insertBefore(child, previous);
+					else previous.replaceWith(child);
+				}
 			}
 			while (element.children.length > children.length) { element.lastElementChild!.remove(); }
 		} else if (shape.kind === 'image') {

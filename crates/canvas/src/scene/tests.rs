@@ -1,0 +1,122 @@
+use serde_json::Value;
+use serde_json::json;
+
+use super::Scene;
+use super::SceneError;
+
+fn node(kind: &str, x: i32, parent: Option<usize>) -> Value {
+    json!({"kind": kind, "parent": parent, "x": x, "y": 0, "width": 40, "height": 40, "rotation": 0})
+}
+
+fn scene(nodes: &[Value]) -> Scene {
+    Scene::open(&json!(nodes).to_string()).unwrap()
+}
+
+#[test]
+fn picks_in_reverse_paint_order_and_respects_ancestor_policy() {
+    let mut nodes = [
+        node("rectangle", 0, None),
+        node("frame", 0, None),
+        node("ellipse", 20, Some(1)),
+    ];
+    let point = [35.0, 20.0];
+    assert_eq!(scene(&nodes).hit(point, false, false), Some(2));
+    assert_eq!(scene(&nodes).hit([21.0, 1.0], true, false), Some(1));
+    nodes[1]["atomic"] = json!(true);
+    assert_eq!(scene(&nodes).hit(point, false, false), Some(1));
+    assert_eq!(scene(&nodes).hit(point, true, false), Some(2));
+    nodes[1]["locked"] = json!(true);
+    assert_eq!(scene(&nodes).hit(point, true, false), Some(1));
+    assert_eq!(scene(&nodes).hit([50.0, 20.0], true, false), Some(2));
+    nodes[1]["clip"] = json!(true);
+    assert_eq!(scene(&nodes).hit([50.0, 20.0], true, false), None);
+    nodes[1]["hidden"] = json!(true);
+    assert_eq!(scene(&nodes).hit(point, true, false), Some(0));
+}
+
+#[test]
+fn boolean_contours_and_overflowing_strokes_extend_the_index() {
+    let mut group = node("group", 0, None);
+    group["contentWidth"] = json!(20);
+    group["regions"] = json!([{"fill": [[[0,0],[40,0],[0,40]]], "strokes": []}]);
+    let mut path = node("path", 0, Some(0));
+    path["regions"] = json!([{"fill": [], "strokes": [{
+        "alignment": "center", "tolerance": 3,
+        "contours": [{"closed": false, "points": [[0,0],[50,50]]}]
+    }]}]);
+    let view = scene(&[group, path]);
+    assert_eq!(view.hit([30.0, 30.0], false, true), None);
+    assert_eq!(view.hit([30.0, 30.0], false, false), Some(0));
+    assert_eq!(view.hit([30.0, 30.0], true, true), Some(1));
+    assert_eq!(view.hit([106.0, 100.0], true, true), Some(1));
+    assert_eq!(view.hit([107.0, 100.0], true, true), None);
+}
+
+#[test]
+fn sparse_updates_match_rebuilds_and_refresh_descendants_only_for_geometry() {
+    let mut nodes = [
+        node("frame", 0, None),
+        node("rectangle", 10, Some(0)),
+        node("frame", 200, None),
+    ];
+    let mut view = scene(&nodes);
+    for i in 1..=60 {
+        let slot = i % 2;
+        nodes[slot]["x"] = json!((i * 37) % 101);
+        nodes[slot]["rotation"] = json!((i * 19) % 360);
+        let patch = json!([[slot, nodes[slot]]]);
+        let delta = view.patch(&patch.to_string()).unwrap();
+        assert_eq!(delta.len(), (2 - slot) * 7);
+        let rebuilt = scene(&nodes);
+        assert_eq!(view.geometry(), rebuilt.geometry());
+        for x in (-10..250).step_by(3) {
+            let point = [f64::from(x), 20.0];
+            assert_eq!(
+                view.hit(point, true, false),
+                rebuilt.hit(point, true, false)
+            );
+        }
+    }
+    nodes[0]["locked"] = json!(true);
+    assert_eq!(
+        view.patch(&json!([[0, nodes[0]]]).to_string())
+            .unwrap()
+            .len(),
+        7
+    );
+}
+
+#[test]
+fn invalid_parents_and_failed_patches_leave_no_partial_index_edits() {
+    let invalid = [node("rectangle", 0, None), node("ellipse", 0, Some(0))];
+    assert!(Scene::open(&json!(invalid).to_string()).is_err());
+    let mut view = scene(&[node("rectangle", 0, None)]);
+    let edits = json!([
+        [0, node("rectangle", 100, None)],
+        [7, node("frame", 0, None)]
+    ]);
+    assert_eq!(
+        view.patch(&edits.to_string()),
+        Err(SceneError::InvalidScene)
+    );
+    assert_eq!(view.hit([10.0, 10.0], false, false), Some(0));
+    assert_eq!(view.hit([110.0, 10.0], false, false), None);
+}
+
+#[test]
+fn drag_is_relative_to_press_and_expires_on_cancel_or_stale_release() {
+    let mut group = node("group", 0, None);
+    group["contentWidth"] = json!(20);
+    group["rotation"] = json!(90);
+    let mut view = scene(&[group, node("rectangle", 10, Some(0))]);
+    view.begin_drag("a", &[1]).unwrap();
+    assert_eq!(view.preview("a", [8.0, 0.0]).unwrap(), vec![10.0, -4.0]);
+    let patch = json!([[1, node("rectangle", 20, Some(0))]]);
+    view.patch(&patch.to_string()).unwrap();
+    assert_eq!(view.preview("a", [4.0, 0.0]).unwrap(), vec![10.0, -2.0]);
+    assert!(!view.end_drag("b"));
+    assert!(!view.end_drag("a"));
+    view.begin_drag("b", &[1]).unwrap();
+    view.cancel_drag();
+    assert_eq!(view.preview("b", [0.0, 0.0]), Err(SceneError::StalePreview));
+}

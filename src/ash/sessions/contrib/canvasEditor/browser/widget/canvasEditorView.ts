@@ -19,6 +19,7 @@ import type { CanvasImageSource } from '../rendering/canvasMedia.js';
 import { renderCanvasShape } from '../rendering/canvasSvgRenderer.js';
 
 interface CanvasRenderState {
+	readonly incremental?: boolean;
 	readonly shapes: readonly CanvasShape[];
 	readonly images: ReadonlyMap<string, CanvasImageSource>;
 	readonly selectedShapes: readonly CanvasShape[];
@@ -46,6 +47,7 @@ export class CanvasEditorView extends Disposable {
 	private readonly selectionDomNode: SVGGElement;
 	public readonly overlayDomNode: SVGGElement;
 	private readonly renderedShapes = new Map<string, SVGGraphicsElement>();
+	private retained?: WeakMap<Element, CanvasShape>;
 	private drawingDomNode: SVGGraphicsElement | undefined;
 
 	constructor(
@@ -94,15 +96,22 @@ export class CanvasEditorView extends Disposable {
 			if (!ids.has(id)) { element.remove(); this.renderedShapes.delete(id); }
 		}
 		const backdrop: SVGGraphicsElement[] = [];
+		this.retained = state.incremental && !state.opacity ? this.retained ?? new WeakMap() : undefined;
+		let cursor = this.shapesDomNode.firstElementChild;
 		for (const shape of state.shapes) {
 			const previous = this.renderedShapes.get(shape.id);
 			// Apply animation opacity before rendering so isolated paint groups and filter sources agree.
 			const appearance = (shape: CanvasShape): CanvasShape => ({ ...shape, opacity: state.opacity?.get(shape.id) ?? shape.opacity, ...(shape.kind === 'frame' || shape.kind === 'group' ? { children: shape.children.map(appearance) } : {}) });
-			const element = renderCanvasShape(state.opacity ? appearance(shape) : shape, previous, state.images, backdrop);
+			const element = renderCanvasShape(state.opacity ? appearance(shape) : shape, previous, state.images, backdrop, this.retained);
 			backdrop.push(element);
-			element.setAttribute('aria-hidden', 'true');
-			if (previous !== element) { previous?.remove(); this.renderedShapes.set(shape.id, element); }
-			this.shapesDomNode.insertBefore(element, this.selectionDomNode);
+			if (previous !== element) {
+				element.setAttribute('aria-hidden', 'true');
+				if (previous === cursor) cursor = previous.nextElementSibling;
+				previous?.remove();
+				this.renderedShapes.set(shape.id, element);
+			}
+			if (element !== cursor) this.shapesDomNode.insertBefore(element, cursor);
+			cursor = element.nextElementSibling;
 		}
 		const draft = state.draft;
 		if (draft) {

@@ -108,6 +108,8 @@ const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = awa
 const { InteractionEditor } = await import('../../contrib/design/browser/interactionEditor.js');
 const { CanvasTextToolbar } = await import('../../contrib/canvasEditor/browser/widget/canvasTextToolbar.js');
 const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js');
+const { WasmCanvasScene } = await import('../../contrib/canvasEditor/browser/engine/wasmCanvasScene.js');
+const { canvasTestBindings } = await import('../../contrib/canvasEditor/test/browser/canvasBindings.js');
 const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopy.js');
 const { DesignSystemService, IDesignSystemService, readDesignSystemSource } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
 const { CanvasWorkspace, canvasVersions } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
@@ -1037,6 +1039,76 @@ test('Chinese Design actions and new property labels are localized', async () =>
 		pressCanvas(view, 'g');
 		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /组合[\s\S]*文字[\s\S]*贝塞尔路径/u);
 	} finally { resetNlsResolver(); }
+});
+
+test('Rust canvas previews stay local, preserve sibling SVG and commit one shared edit', async () => {
+	const { CanvasScene } = await canvasTestBindings;
+	using view = createView();
+	const { editor } = view;
+	const { canvasDomNode: viewport, workingCopy } = editor;
+	const { model } = workingCopy;
+	using second = services.createInstance(CanvasEditorWidget, browser.window.document, workingCopy);
+	second.initialize();
+	const a = { id: generateUuid(), kind: 'rectangle' as const, x: 10, y: 10, width: 40, height: 40, rotation: 0, fill: '#ff0000' };
+	const b = { ...a, id: generateUuid(), x: 100 };
+	const frame = { ...a, kind: 'frame' as const, id: generateUuid(), x: 0, y: 0, width: 200, height: 100, clip: true, children: [a, b] };
+	model.replace(documentFromShapes([frame]));
+	const engine = new WasmCanvasScene(CanvasScene);
+	editor.setSceneEngine(engine);
+	second.setSceneEngine(new WasmCanvasScene(CanvasScene));
+	const element = (id: string, root = viewport) => root.querySelector<SVGElement>(`[data-shape-id="${id}"]`)!;
+	const sibling = element(b.id);
+	const observer = new browser.window.MutationObserver(() => { });
+	observer.observe(sibling, { attributes: true, childList: true, subtree: true });
+	const version = model.version;
+	for (const stop of ['lostpointercapture', 'pointercancel', 'pointerup']) {
+		fireCanvasPointer(viewport, 'pointerdown', 30, 30);
+		fireCanvasPointer(viewport, 'pointermove', 35, 40);
+		fireCanvasPointer(viewport, 'pointermove', 60, 50);
+		assert.equal(element(a.id).getAttribute('x'), '40');
+		assert.equal(element(a.id, second.canvasDomNode).getAttribute('x'), '10');
+		assert.equal(model.version, version);
+		assert.equal(model.canUndo, false);
+		assert.equal(engine.hit({ x: 72, y: 52 }, false, false)?.id, a.id);
+		fireCanvasPointer(viewport, stop, 60, 50);
+		assert.equal(element(a.id).getAttribute('x'), stop === 'pointerup' ? '40' : '10');
+	}
+	assert.equal(element(a.id, second.canvasDomNode).getAttribute('x'), '40');
+	assert.equal(element(b.id), sibling);
+	assert.equal(observer.takeRecords().length, 0);
+	observer.disconnect();
+	second.undo();
+	assert.equal(model.canUndo, false);
+	assert.equal(element(a.id).getAttribute('x'), '10');
+	fireCanvasPointer(viewport, 'pointerdown', 30, 30);
+	fireCanvasPointer(viewport, 'pointermove', 60, 50);
+	model.applyEdit([{ ...frame, children: [b, { ...a, x: 26 }] }]);
+	fireCanvasPointer(viewport, 'pointerup', 60, 50);
+	assert.equal(element(a.id).getAttribute('x'), '26');
+	assert.equal(element(b.id), sibling);
+	assert.equal(sibling.nextElementSibling, element(a.id));
+	const incremental = element(frame.id).outerHTML;
+	second.setSceneEngine(undefined);
+	assert.equal(element(frame.id, second.canvasDomNode).outerHTML, incremental);
+});
+
+test('Incremental canvas keeps root paint order through filter replacement, insert, reorder and removal', async () => {
+	using view = createView();
+	const { editor } = view;
+	editor.setSceneEngine(new WasmCanvasScene((await canvasTestBindings).CanvasScene));
+	const { model } = editor.workingCopy;
+	const a = { id: generateUuid(), kind: 'rectangle' as const, x: 0, y: 0, width: 30, height: 30, rotation: 0, fill: '#ff0000' };
+	const b = { ...a, id: generateUuid() }, c = { ...a, id: generateUuid() };
+	const roots = () => [...editor.canvasDomNode.querySelectorAll<SVGElement>('.ash-sessions-design-shapes > [data-shape-id]')];
+	model.replace(documentFromShapes([a, b]));
+	const sibling = roots()[1];
+	const filtered = { ...a, blendMode: 'plus-darker' as const };
+	for (const shapes of [[filtered, b], [c, filtered, b], [b, c, a], [b, a]]) {
+		model.applyEdit(shapes);
+		assert.deepEqual(roots().map(node => node.dataset.shapeId), shapes.map(shape => shape.id));
+		assert.equal(roots()[shapes.indexOf(b)], sibling);
+		assert.equal(editor.hitTest({ x: 15, y: 15 })?.id, shapes.at(-1)!.id);
+	}
 });
 
 test('Design editors share document edits and history while keeping selection, camera and lifetime separate', () => {
@@ -2774,6 +2846,29 @@ test('Slides switches layouts on an untouched first slide and never replaces lat
 	buttons[5].click();
 	const saved = editor.editableShapes[0];
 	assert.ok(saved.kind === 'text' && saved.text === 'Launch');
+});
+
+test('Rust canvas indexes off-page objects on the active slide and excludes hidden slides', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Slides);
+	const editor = fixture.editors.activeEditor.get()!;
+	const scene = new WasmCanvasScene((await canvasTestBindings).CanvasScene);
+	editor.setSceneEngine(scene);
+	fixture.click('Blank');
+	const { model } = editor.workingCopy;
+	const [first] = model.value.shapes;
+	assert.ok(first.kind === 'frame');
+	const outside = { id: generateUuid(), kind: 'rectangle' as const, x: -70, y: 20, width: 40, height: 40, rotation: 0, fill: '#ff0000' };
+	const point = { x: first.x - 50, y: first.y + 40 };
+	model.applyEdit([{ ...first, children: [outside] }]);
+	assert.equal(editor.hitTest(point)?.id, outside.id);
+	assert.ok(scene.beginDrag(editor.sceneVersion, [outside]));
+	fixture.click('Add slide');
+	assert.equal(scene.endDrag(editor.sceneVersion), false);
+	assert.equal(editor.hitTest(point), undefined);
+	assert.equal(editor.canvasDomNode.querySelector(`[data-shape-id="${outside.id}"]`), null);
+	editor.undo();
+	assert.equal(editor.hitTest(point)?.id, outside.id);
 });
 
 test('Slides gives each added slide its own layout choices and undo step', () => {
