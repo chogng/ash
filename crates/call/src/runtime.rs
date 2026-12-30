@@ -143,8 +143,19 @@ impl SessionRuntime {
             CallConnection::Failed
         };
         self.publish();
+        // An authority update may start teardown before the local end request
+        // arrives. Close only after publishing so late callers can read the
+        // terminal state, and acknowledge every leave accepted during cleanup.
+        commands.close();
         if let Some(reply) = reply {
             let _ = reply.send(Ok(self.status.clone()));
+        }
+        while let Some((control, reply)) = commands.recv().await {
+            let result = match control {
+                None => Ok(self.status.clone()),
+                Some(_) => Err("Call has ended".into()),
+            };
+            let _ = reply.send(result);
         }
     }
 

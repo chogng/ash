@@ -2,12 +2,12 @@ import { localize } from '../../../nls.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { ScreenSource } from '../common/callService.js';
 import type { ScreenChannel } from './screenChannel.js';
+import { workbenchFrames } from './workbenchFrames.js';
 
-type TrackProcessor = new (init: { track: MediaStreamTrack; maxBufferSize: number }) => { readable: ReadableStream<VideoFrame> };
-const Processor = (globalThis as typeof globalThis & { MediaStreamTrackProcessor?: TrackProcessor }).MediaStreamTrackProcessor;
+export type RendererCapture = (session: string, fps: number) => Promise<'workbench' | 'texture' | undefined>;
 
 export function rendererSource(width: number, height: number): ScreenSource | undefined {
-	if (!Processor || typeof VideoEncoder === 'undefined' || !navigator.mediaDevices?.getUserMedia || width < 2 || height < 2) { return undefined; }
+	if (typeof VideoFrame === 'undefined' || typeof VideoEncoder === 'undefined' || width < 2 || height < 2) { return undefined; }
 	const scale = Math.min(1, 1920 / width, 1080 / height);
 	width = Math.round(width * scale) & ~1;
 	height = Math.round(height * scale) & ~1;
@@ -36,45 +36,31 @@ function textureFrames(session: string): ReadableStream<VideoFrame> {
  * Annex B access units cross the JS/native media process boundary. */
 export class RendererShare {
 	private stopped = false;
-	private track?: MediaStreamTrack;
 	private reader?: ReadableStreamDefaultReader<VideoFrame>;
 	private encoder?: VideoEncoder;
 	private keyRequired = true;
-	private stopTextures?: () => void;
+	private stopSource?: () => void;
 
 	constructor(
 		private readonly channel: ScreenChannel,
 		private readonly failed: () => void,
 	) { }
 
-	public async start(getSource: (session: string, fps: number) => Promise<string | null>, { session, width, height }: { session: string; width: number; height: number }, fps: number): Promise<void> {
+	public async start(getSource: RendererCapture, { session, width, height }: { session: string; width: number; height: number }, fps: number): Promise<void> {
 		const config: VideoEncoderConfig = {
 			codec: fps > 60 ? 'avc1.420034' : 'avc1.42002a', width, height, framerate: fps,
 			bitrate: Math.min(16_000_000, Math.max(250_000, Math.round(width * height * (30 + fps) / 20))),
 			hardwareAcceleration: 'prefer-hardware', latencyMode: 'realtime', avc: { format: 'annexb' },
 		};
-		if (!Processor || !(await VideoEncoder.isConfigSupported(config)).supported) {
+		if (!(await VideoEncoder.isConfigSupported(config)).supported) {
 			throw new Error('Hardware encoding unavailable. Select a native window or display.');
 		}
 		if (this.stopped) { return; }
-		const id = await getSource(session, fps);
-		if (id === null) {
-			this.stopTextures = () => { void getSource(session, 0).catch(() => {}); };
-			if (this.stopped) { this.stopTextures(); return; }
-			this.reader = textureFrames(session).getReader();
-		} else {
-			if (this.stopped) { return; }
-			// Electron scopes this single-use tab ID to the requesting WebContents.
-			const video = { mandatory: {
-				chromeMediaSource: 'tab', chromeMediaSourceId: id,
-				maxWidth: width, maxHeight: height, minFrameRate: 1, maxFrameRate: fps,
-			} };
-			const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: video as MediaTrackConstraints });
-			if (this.stopped) { stream.getTracks().forEach(track => track.stop()); return; }
-			const track = this.track = stream.getVideoTracks()[0];
-			track.addEventListener('ended', () => { if (!this.stopped) { this.failed(); } }, { once: true });
-			this.reader = new Processor({ track, maxBufferSize: 1 }).readable.getReader();
-		}
+		const mode = await getSource(session, fps);
+		this.stopSource = () => { void getSource(session, 0).catch(() => {}); };
+		if (this.stopped) { this.stopSource(); return; }
+		if (!mode) { throw new Error('Workbench capture unavailable.'); }
+		this.reader = (mode === 'texture' ? textureFrames(session) : workbenchFrames(width, height, fps)).getReader();
 		const header = new TextEncoder().encode('\x02' + session);
 		const encoder = this.encoder = new VideoEncoder({
 			output: chunk => {
@@ -110,8 +96,7 @@ export class RendererShare {
 	public dispose(): void {
 		if (this.stopped) { return; }
 		this.stopped = true;
-		this.stopTextures?.();
-		this.track?.stop();
+		this.stopSource?.();
 		void this.reader?.cancel().catch(() => {});
 		if (this.encoder?.state === 'configured') { this.encoder.close(); }
 	}

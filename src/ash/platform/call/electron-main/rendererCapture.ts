@@ -8,16 +8,19 @@ interface CaptureRequest { session: string; fps: number; }
  * or native handle is accepted from the renderer. */
 export function rendererCaptureRoute(contents: WebContents, onReset: (reset: () => void) => void): IpcRoute<unknown, unknown> {
 	let session: string | undefined;
+	let throttling: boolean | undefined;
 	let pending = 0;
 	let refresh: ReturnType<typeof setInterval> | undefined;
 	let lastFrame = 0;
 	const stop = () => {
+		if (throttling !== undefined && !contents.isDestroyed()) { contents.setBackgroundThrottling(throttling); }
+		throttling = undefined;
 		session = undefined;
 		clearInterval(refresh);
 		refresh = undefined;
 	};
+	onReset(stop);
 	if (contents.isOffscreen()) {
-		onReset(stop);
 		contents.setFrameRate(120);
 		contents.on('paint', event => {
 			const texture = event.texture;
@@ -60,18 +63,22 @@ export function rendererCaptureRoute(contents: WebContents, onReset: (reset: () 
 			const request = value as CaptureRequest;
 			if (!request.fps) {
 				if (session === request.session) { stop(); }
-				return null;
+				return;
 			}
-			if (!contents.isOffscreen()) { return contents.getMediaSourceId(contents); }
 			stop();
-			contents.setFrameRate(request.fps);
 			session = request.session;
+			if (!contents.isOffscreen()) {
+				throttling = contents.getBackgroundThrottling();
+				contents.setBackgroundThrottling(false);
+				return 'workbench';
+			}
+			contents.setFrameRate(request.fps);
 			// Static pages need an occasional refresh for late subscribers.
 			refresh = setInterval(() => {
 				if (performance.now() - lastFrame >= 950) { contents.invalidate(); }
 			}, 1000);
 			contents.invalidate();
-			return null;
+			return 'texture';
 		},
 	};
 }

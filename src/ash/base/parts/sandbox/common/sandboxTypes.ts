@@ -28,4 +28,5 @@ export interface ISandboxProcess {
 	readonly platform: string;
 	readonly arch: string;
 	readonly isBuilt: boolean;
+	readonly isOffscreen?: boolean;
 }

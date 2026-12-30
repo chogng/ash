@@ -11,7 +11,8 @@
 		return channel;
 	};
 
-	if (process.argv.includes('--ash-offscreen-workbench')) {
+	const isOffscreen = process.argv.includes('--ash-offscreen-workbench');
+	if (isOffscreen) {
 		const { sharedTexture } = require('electron') as typeof import('electron');
 		sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture }, session) => {
 			try {
@@ -63,6 +64,7 @@
 			platform: process.platform,
 			arch: process.arch,
 			isBuilt: process.argv.includes('--ash-is-built'),
+			isOffscreen,
 		},
 		webUtils: {
 			getPathForFile: (file) => webUtils.getPathForFile(file),

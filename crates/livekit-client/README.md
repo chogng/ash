@@ -115,14 +115,28 @@ itself. The call service checks the speaker's permissions before starting
 capture. Native display and window entries still use the platform capture
 backends.
 
-The visible workbench uses a short-lived, caller-scoped WebContents tab
-stream. This bypasses desktop composition. Chromium 156 delivers I420
-frames on macOS. The renderer passes VideoFrames to a real-time WebCodecs
-H.264 encoder with hardware acceleration requested. Only compressed
-Annex B data reaches the Rust media process. Each upload carries tag 2,
-a 36-byte ASCII share UUID and the low 32 bits of the source timestamp
-in microseconds, in network byte order. After queue loss, the publisher
-waits for a complete random access unit. A new share uses a fresh UUID.
+The visible workbench uses [HTML-in-Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas)
+on Electron 45.8.2. The workbench enables the experimental `CanvasDrawElement`
+feature and checks for the required APIs before offering this source.
+During a share it moves the live `#app` subtree into a drawable canvas and
+updates hit testing after painting. It samples changed frames at up to the
+requested rate and refreshes idle content for late subscribers. A resize
+keeps the local surface at device resolution and fits the outgoing image
+into the original frame without stretching it. Stop and context loss
+restore the original document and background throttling setting.
+
+A `VideoFrame` from that canvas goes to the real-time WebCodecs H.264
+encoder with hardware acceleration requested. This skips the WebContents
+tab capture path, which [requests I420 in Chromium 156](https://github.com/chromium/chromium/blob/156.0.8078.159/third_party/blink/renderer/modules/mediastream/media_stream_constraints_util_video_content.cc#L208-L210).
+The visible path keeps the surface in Chromium. It does not export a
+native texture handle or guarantee that the driver performs no copies or
+color conversion. Overlays outside `#app` and embedded third-party content
+may be absent. Use a native capture source when those surfaces are needed.
+
+Only compressed Annex B data reaches the Rust media process. Each upload
+carries tag 2, a 36-byte ASCII share UUID and the low 32 bits of the source
+timestamp in microseconds, in network byte order. After queue loss, the
+publisher waits for a complete random access unit. A new share uses a fresh UUID.
 
 Electron exposes [shared textures](https://www.electronjs.org/docs/latest/api/shared-texture)
 for [offscreen windows](https://www.electronjs.org/docs/latest/tutorial/offscreen-rendering).
@@ -134,32 +148,50 @@ native handles into page script. At most three source textures remain in
 flight. Electron releases each after the GPU and all references finish.
 The pinned macOS encoder rejected opaque NV12 shared images in this mode.
 
-With the local LiveKit prerequisites above, use a dedicated test profile
-for each participant. Run either test from the repository root.
+With the local LiveKit prerequisites above, use dedicated test profiles
+for both participants. Run the following tests from the repository root.
 
 ```sh
+ASH_TEST_CALL_RENDERER=interaction ASH_TEST_SCREEN_FPS=120 pnpm test:smoke:desktop test/smoke/areas/call/channel-call.spec.ts
 ASH_TEST_CALL_RENDERER=1 ASH_TEST_SCREEN_FPS=120 pnpm test:smoke:desktop test/smoke/areas/call/channel-call.spec.ts
 ASH_TEST_CALL_RENDERER=texture ASH_TEST_SCREEN_FPS=120 pnpm test:smoke:desktop test/smoke/areas/call/channel-call.spec.ts
 ```
 
-Both runs animate frame IDs on the sending workbench, inspect encoder
-preparation during warmup, and count distinct IDs decoded by a second
-desktop over eight seconds. The texture run also checks the offscreen
-window mode and GPU frame preparation. Reading a strip of pixels occurs
-only in the receiving test. The results describe a local call and do
-not measure physical panel scanout or guarantee rates on other hardware.
+The interaction test uses an ordinary desktop window with no frame counter.
+It opens an untitled file, inserts 400 lines, scrolls, resizes the window,
+opens and closes the command palette and types after 5.5 seconds of idle
+time. It compares downsampled sender screenshots to decoded video, including
+a separate check of the pixels that changed. It writes the full decoded
+frame to `received-editor.png` in the test output. It traces GPU and CPU frame
+preparation throughout the interaction, checks editing after stop, starts
+another share and dispatches a synthetic canvas context loss event.
 
-On an M2 Max with a 160 Hz external display, two consecutive 1080p120
-runs per mode measured the following rates. The test overlays a moving
-frame counter on the sender workbench. The receiver used VideoToolbox.
+The other two tests animate frame IDs and count distinct IDs decoded by
+a second desktop over eight seconds. They check the window mode, RGB
+input format, GPU preparation and absence of CPU preparation during warmup.
+Only the tests read pixels back for verification.
 
-| Sender | Distinct decoded IDs/s | Canvas updates/s |
-| --- | ---: | ---: |
-| Visible workbench, I420 | 119.49–119.99 | 117.49–118.62 |
-| Offscreen shared texture, BGRA | 119.99–120.00 | 119.12–119.87 |
+On an M2 Max with a 160 Hz external display, a local 1080p120 call used
+VideoToolbox on the receiver. The last two visible-window runs followed
+a fix for overlapping shutdown requests. All four used the same capture path.
 
+| Sender | Distinct decoded IDs/s | Canvas updates/s | Sequence gaps |
+| --- | ---: | ---: | ---: |
+| Visible workbench, BGRX, run 1 | 115.25 | 111.62 | 2 |
+| Visible workbench, BGRX, run 2 | 119.99 | 119.11 | 0 |
+| Visible workbench, BGRX, run 3 | 120.00 | 118.87 | 0 |
+| Visible workbench, BGRX, run 4 | 119.86 | 119.23 | 0 |
+| Offscreen shared texture, BGRA | 119.99 | 116.62 | 0 |
+
+In a separate interaction run, Chromium reported 247 GPU preparations and
+zero CPU preparations with BGRX inputs. All seven image checks passed.
+The peer received 92 frames during 90 wheel events over 1.22 seconds.
+That count follows editor changes and input timing.
+
+The frame ID rates cover a synthetic animation on local loopback. They do not
+establish physical scanout, text legibility or performance on a WAN.
 The Windows path still needs a hardware run. Recheck the sender trace
-when updating Electron because Chromium's capture formats can change.
+and interactions on both platforms when updating Electron.
 
 #### Diagnosing macOS frame pacing
 

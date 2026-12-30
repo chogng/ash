@@ -1,4 +1,4 @@
-import { RendererShare, rendererSource } from './rendererShare.js';
+import { type RendererCapture, RendererShare, rendererSource } from './rendererShare.js';
 import { ScreenChannel } from './screenChannel.js';
 import { supportsDirectVideo } from './screenVideo.js';
 import { Emitter } from '../../../base/common/event.js';
@@ -39,7 +39,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 	private readonly device = generateUuid();
 	public get state(): CallState | undefined { return this.current; }
 
-	constructor(private readonly client: AppServerProtocolClient, public readonly canStart = true, private readonly localBinary = false, private readonly ownSource?: (session: string, fps: number) => Promise<string | null>) {
+	constructor(private readonly client: AppServerProtocolClient, public readonly canStart = true, private readonly localBinary = false, private readonly ownSource?: RendererCapture) {
 		super();
 		this._register(client.onNotification(notification => {
 			if (notification.method === 'call/changed') { this.accept(notification.params); }

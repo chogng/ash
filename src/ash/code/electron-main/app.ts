@@ -1909,15 +1909,17 @@ export class AshApplication extends Disposable {
 		// Offscreen rendering is fixed at window creation. Limit this mode to a
 		// dedicated development workbench so a visible window is never replaced.
 		const textureSource = !app.isPackaged && process.argv.includes('--ash-offscreen-workbench');
-		const windowHost = this.windowsMainService.createWindow(options => new BrowserWindow(textureSource ? {
+		// Only workbench pages need HTML-in-Canvas. The renderer also checks
+		// for the experimental API before offering the interactive source.
+		const capturePreferences: Electron.WebPreferences = textureSource ? {
+			offscreen: { useSharedTexture: true, sharedTexturePixelFormat: 'argb' },
+			backgroundThrottling: false,
+			additionalArguments: ['--ash-offscreen-workbench'],
+		} : process.platform === 'darwin' || process.platform === 'win32' ? { enableBlinkFeatures: 'CanvasDrawElement' } : {};
+		const windowHost = this.windowsMainService.createWindow(options => new BrowserWindow({
 			...options,
-			webPreferences: {
-				...options.webPreferences,
-				offscreen: { useSharedTexture: true, sharedTexturePixelFormat: 'argb' },
-				backgroundThrottling: false,
-				additionalArguments: ['--ash-offscreen-workbench'],
-			},
-		} : options), {
+			webPreferences: { ...options.webPreferences, ...capturePreferences },
+		}), {
 			onWillReopen: () => this.cancelQuit(),
 			reopen: () => terminalRecovery.reopen(async recovery => {
 				const replacement = await this.performOpenWorkspace(workspaceContext.getWorkspace(), workspaces, true, { terminalRecovery: recovery });
