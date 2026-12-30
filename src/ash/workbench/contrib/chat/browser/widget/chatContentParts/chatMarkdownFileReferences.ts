@@ -1,4 +1,5 @@
 import { deferredMarkdownLinkAttribute } from '../../../../../../base/browser/markdownRenderer.js';
+import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../../base/common/network.js';
 import { basename, extUri } from '../../../../../../base/common/resources.js';
@@ -20,8 +21,28 @@ export function isMarkdownFileReference(href: string): boolean {
 	return !href.startsWith('#') && (/^file:/iu.test(href) || !/^[\w+.-]+:/u.test(href));
 }
 
+export interface ChatFileLink {
+	readonly anchor: HTMLAnchorElement;
+	readonly resource: URI;
+	readonly label: string;
+	readonly purpose?: 'output';
+}
+
 /** Resolves references only in a completed reply, within its recorded execution directory. */
 export class ChatMarkdownFileReferences extends Disposable {
+	private readonly links = new Map<HTMLAnchorElement, ChatFileLink>();
+	private outputCount = 0;
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChangeLinks = this.changed.event;
+
+	get hasOutputs(): boolean { return this.outputCount > 0; }
+
+	/** Only links verified by the file service, in reading order even when stats finish out of order. */
+	get fileLinks(): readonly ChatFileLink[] {
+		if (!this.links.size) return [];
+		return Array.from(this.root.querySelectorAll<HTMLAnchorElement>('a[href]')).flatMap(anchor => this.links.get(anchor) ?? []);
+	}
+
 	private readonly processed = new WeakSet<Node>();
 	private readonly cancellation = new AbortController();
 	private readonly results = new Map<string, Promise<string | undefined>>();
@@ -41,11 +62,27 @@ export class ChatMarkdownFileReferences extends Disposable {
 	}
 
 	reconcile(): void {
+		// A streamed correction can retire a card without resolving another file.
+		const previous = this.links.size;
+		for (const [anchor, link] of this.links) {
+			if (this.isCurrent(anchor)) continue;
+			if (link.purpose === 'output') this.outputCount--;
+			this.links.delete(anchor);
+		}
+		if (this.links.size !== previous) this.changed.fire();
 		for (const anchor of this.root.querySelectorAll<HTMLAnchorElement>(`a[${deferredMarkdownLinkAttribute}]`)) {
 			if (this.processed.has(anchor)) continue;
 			this.processed.add(anchor);
-			void this.resolve(anchor.getAttribute(deferredMarkdownLinkAttribute)!, true).then(href => {
-				if (!href || !this.isCurrent(anchor)) return;
+			const purpose = anchor.title === 'purpose=output' ? 'output' : anchor.title === 'purpose=source' ? 'source' : undefined;
+			if (purpose) anchor.removeAttribute('title');
+			const destination = anchor.getAttribute(deferredMarkdownLinkAttribute)!;
+			void this.resolve(destination, true).then(href => {
+				if (!href || !this.isCurrent(anchor) || anchor.getAttribute(deferredMarkdownLinkAttribute) !== destination) return;
+				const resource = URI.parse(href);
+				if (!resource.fragment && purpose !== 'source' && !anchor.closest('blockquote, pre, code, table, q, kbd, samp')) {
+					this.links.set(anchor, { anchor, resource, label: anchor.textContent?.trim() ?? '', purpose });
+					if (purpose === 'output') this.outputCount++;
+				}
 				this.activate(anchor, href);
 			});
 		}
@@ -101,6 +138,7 @@ export class ChatMarkdownFileReferences extends Disposable {
 		anchor.removeAttribute(deferredMarkdownLinkAttribute);
 		anchor.setAttribute('href', href);
 		anchor.setAttribute('rel', 'noopener noreferrer');
+		if (this.links.has(anchor)) this.changed.fire();
 		this.onDidResolve(anchor);
 	}
 

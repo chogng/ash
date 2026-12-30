@@ -16,6 +16,16 @@ fn preserves_owner_identity_revision_and_body() {
 }
 
 #[test]
+fn agent_window_distinguishes_deliveries_from_file_references() {
+    let agents = window_instructions(ash_protocol::WorkbenchWindow::AgentWindow);
+    assert_eq!(agents.id, "window/agents");
+    assert!(agents.body.contains(r#""purpose=output""#));
+    assert!(agents.body.contains(r#""purpose=source""#));
+    let ide = window_instructions(ash_protocol::WorkbenchWindow::Ide);
+    assert!(!ide.body.contains("purpose=output"));
+}
+
+#[test]
 fn rendered_body_remains_bound_to_its_source() {
     let rendered = TEST_PROMPT.render("Hello, Ash.\n".into());
 

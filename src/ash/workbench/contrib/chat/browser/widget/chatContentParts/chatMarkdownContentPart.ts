@@ -145,7 +145,7 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 	public readonly onDidChangeHeight = this.changedHeight.event;
 	public readonly codeblocksPartId = `ash-chat-markdown-${generateUuid()}`;
 	private readonly markdownRenderer: ChatContentMarkdownRenderer;
-	private readonly fileReferences?: ChatMarkdownFileReferences;
+	readonly fileReferences?: ChatMarkdownFileReferences;
 	private readonly decorations: ChatMarkdownDecorationsRenderer;
 	private readonly incrementalRendering: IncrementalDOMMorpher<ChatResponseMarkdown>;
 	private readonly renders = this._register(new DisposableMap<HTMLElement, DisposableStore>());

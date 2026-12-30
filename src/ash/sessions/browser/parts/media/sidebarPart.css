@@ -1,6 +1,6 @@
 .ash-sessions-window .ash-workbench-sidebar {
 	background: var(--ash-sideBar-background);
-	border-right-color: var(--ash-sessions-divider);
+	border-right: 0;
 }
 
 .ash-sessions-window .ash-sessions-list-section {

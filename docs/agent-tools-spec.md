@@ -3493,6 +3493,13 @@ Request an isolated Ash development window for an extension open as a trusted lo
     } | {
       type: "clearMotion"
       id: string
+    } | {
+      type: "scene"
+      caption: string | null
+      duration: integer | null  (format="uint32", minimum=0)
+      id: string
+      name: string | null
+      position: integer | null  (format="uint32", minimum=0)
     }>
   } | {
     type: "blank"
@@ -3505,7 +3512,7 @@ Request an isolated Ash development window for an extension open as a trusted lo
 <summary>模型说明（strict=true）</summary>
 
 ```text
-Create, save and open the requested artifact once its first useful content is ready. Do not read first. Ask for clarification if the task is unclear. Use blank only for an explicit request for a blank artifact. Use document for docs, sheet for Sheets, data for Data dashboards, and canvas for slides, design, whiteboard or motion. For Data use sourceId "source" and null queries and widgets for automatic layout. Canvas additions need fresh UUIDs, a null parent for roots and a root frame for each slide. Continue with the matching edit tool and returned revision. Do not create again.
+Create, save and open the requested artifact once its first useful content is ready. Do not read first. Ask for clarification if the task is unclear. Use blank only for an explicit request for a blank artifact. Use document for docs, sheet for Sheets, data for Data dashboards, and canvas for slides, design, whiteboard or motion. For Data use sourceId "source" and null queries and widgets for automatic layout. Canvas additions need fresh UUIDs, a null parent for roots and a root frame for each slide. For Motion add a root frame per shot and a scene edit with its ID, name and duration in milliseconds. Animate its children. Continue with the matching edit tool and returned revision. Do not create again.
 
 content[document]: Initial Markdown for Docs.
 content[sheet]: A rectangular block of string cells for Sheets.
@@ -3521,6 +3528,7 @@ content[canvas].edits[][update]: Modify fields of one existing object. Null fiel
 content[canvas].edits[][remove]: Remove an existing object and its descendants.
 content[canvas].edits[][motion]: Set motion on an object or modify selected motion fields. Supply duration, repeat and keyframes for new motion.
 content[canvas].edits[][clearMotion]: Remove motion from an existing object.
+content[canvas].edits[][scene]: Turn a Motion root frame into a scene or adjust it. Duration in milliseconds is required for a new scene. Position is one-based. An empty caption clears it.
 content[blank]: Only when the user explicitly requests a blank artifact.
 title: Short descriptive title without a file extension.
 ```
@@ -3555,14 +3563,18 @@ query: Filter by item title, collection or text. Use an empty string to browse.
 读取当前绑定的作品。返回内容、版本和编辑说明。
 
 ```text
-{}
+{
+  object_id: string | null  (maxLength=128, minLength=1)
+}
 ```
 
 <details>
 <summary>模型说明（strict=true）</summary>
 
 ```text
-Read the revision, content and editing instructions of the editable artifact open in this Session. Read an existing artifact when its contents or current revision are needed. Never read before creation.
+Read the revision, content and editing instructions of the editable artifact open in this Session. Read an existing artifact when its contents or current revision are needed. Never read before creation. Use null for object_id to read the document. In Motion, inspect a scene or layer by its object_id from a previous read.
+
+object_id: Use null for the document or film outline. For a Motion film, pass a scene or layer ID from a previous read to inspect that object and its direct children.
 ```
 
 </details>
@@ -3842,6 +3854,13 @@ revision: The latest revision returned by creation, a read or a saved edit.
   } | {
     type: "clearMotion"
     id: string
+  } | {
+    type: "scene"
+    caption: string | null
+    duration: integer | null  (format="uint32", minimum=0)
+    id: string
+    name: string | null
+    position: integer | null  (format="uint32", minimum=0)
   }>  (maxItems=128, minItems=1)
   revision: string  (pattern="^[0-9a-f]{64}$")
 }
@@ -3851,7 +3870,7 @@ revision: The latest revision returned by creation, a read or a saved edit.
 <summary>模型说明（strict=true）</summary>
 
 ```text
-Edit objects in the open Slides, Design, Whiteboard or Motion artifact at its current revision. Add shapes with fresh UUIDs and reference their parents or existing objects by ID. A slide is a root frame. Update only the requested fields or motion. Re-read if the revision changed.
+Edit objects in the open Slides, Design, Whiteboard or Motion artifact at its current revision. Add shapes with fresh UUIDs and reference their parents or existing objects by ID. A slide is a root frame. In Motion use scene on a root frame to set timing, caption, name or order. Use motion for object keyframes. Update only the requested fields. Re-read if the revision changed.
 
 edits: Ordered batch of edits to validate and save together.
 edits[][add]: Add a shape with a fresh UUID. A null parent adds a root. A frame can be a slide or contain other shapes.
@@ -3860,6 +3879,7 @@ edits[][update]: Modify fields of one existing object. Null fields retain the cu
 edits[][remove]: Remove an existing object and its descendants.
 edits[][motion]: Set motion on an object or modify selected motion fields. Supply duration, repeat and keyframes for new motion.
 edits[][clearMotion]: Remove motion from an existing object.
+edits[][scene]: Turn a Motion root frame into a scene or adjust it. Duration in milliseconds is required for a new scene. Position is one-based. An empty caption clears it.
 revision: The latest revision returned by creation, a read or a saved edit.
 ```
 

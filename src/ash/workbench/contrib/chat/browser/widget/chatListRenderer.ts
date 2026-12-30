@@ -1,7 +1,4 @@
 import { bindChatDisclosure, setChatDisclosureExpanded } from './chatContentParts/chatDisclosure.js';
-import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
-import { ChatResourcePill } from '../../../../browser/chatResourcePill.js';
-import { createChatPillButton } from '../../../../browser/chatPills.js';
 import { isPortableLinkTarget } from '../../../../../base/common/htmlContent.js';
 import { equals } from '../../../../../base/common/objects.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
@@ -63,6 +60,7 @@ import { ChatRestoreCheckpointActionViewItem } from './chatRestoreCheckpointActi
 import { ChatForkActionViewItem } from './chatForkActionViewItem.js';
 import { ChatLoadedSkillsActionViewItem } from './chatTurnPills.js';
 import { ChatTurnPillsContentPart } from './chatContentParts/chatTurnPillsPart.js';
+import { ChatResponseFiles } from './chatContentParts/chatResponseFiles.js';
 import { ChatReferencesContentPart } from './chatContentParts/chatReferencesContentPart.js';
 import { ChatResponseCitationsContentPart } from './chatContentParts/chatResponseCitationsContentPart.js';
 import type { ChatPendingDragController } from './chatPendingDragAndDrop.js';
@@ -132,9 +130,7 @@ export class ChatListItemRenderer extends Disposable {
 	private readonly memoryReferences = this._register(new DisposableMap<string, IDisposable & { readonly element: HTMLButtonElement; }>());
 	private readonly media = this._register(new MutableDisposable<ChatAttachmentsContentPart>());
 	private readonly mediaChanges = this._register(new MutableDisposable());
-	private readonly fileButtons = this._register(new MutableDisposable<DisposableStore>());
-	private publishedFileControls: HTMLElement | undefined;
-	private renderedFiles: IChatListItem['files'];
+	private readonly responseFiles = this._register(new MutableDisposable<ChatResponseFiles>());
 	private readonly resources = this._register(new MutableDisposable<ChatResourceGroupWidget>());
 	private readonly resourceChanges = this._register(new MutableDisposable());
 	public readonly element: HTMLElement;
@@ -330,7 +326,7 @@ export class ChatListItemRenderer extends Disposable {
 
 	private renderAttachments(): void {
 		if (!this.attachments) return;
-		this.renderPublishedFiles(this.attachments);
+		this.renderResponseFiles(this.attachments);
 		const content = this.item.content ?? [];
 		const changed = () => { this.options.onDidChangeHeight(); this.options.onDidChangeContent(); };
 		if (content.some(part => part.type !== 'text' && part.type !== 'artifact')) {
@@ -355,57 +351,23 @@ export class ChatListItemRenderer extends Disposable {
 		} else { this.resourceChanges.clear(); this.resources.clear(); }
 	}
 
-	private renderPublishedFiles(attachments: HTMLElement): void {
-		const entries = this.item.files;
-		if (equals(this.renderedFiles, entries)) return;
-		this.renderedFiles = entries;
-		const document = this.element.ownerDocument;
-		const restoreFocus = this.publishedFileControls?.contains(document.activeElement)
-			|| this.publishedFileControls?.querySelector('button[aria-expanded="true"]');
-		this.fileButtons.clear();
-		this.publishedFileControls = undefined;
-		if (!entries?.length) {
-			if (restoreFocus) this.element.focus({ preventScroll: true });
-			return;
+	private renderResponseFiles(attachments: HTMLElement): void {
+		const item = this.item;
+		const completed = item.type === 'agentMessage' && !item.transient && !item.isResponseProgress && !item.isError;
+		const references = completed ? this.markdownPart?.fileReferences : undefined;
+		if (!this.responseFiles.value && !item.files?.length && !item.createdArtifactResource && !references?.hasOutputs) return;
+		if (!this.responseFiles.value) {
+			this.responseFiles.value = new ChatResponseFiles(attachments, this.element, async (resource, published) => {
+				if (this.isDisposed || !this.options.isVisible()) return;
+				try {
+					if (published) await this.opener.open(resource, { fromUserGesture: true });
+					else this.options.onDidRequestLink?.(resource.toString());
+				} catch (error) {
+					if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error));
+				}
+			});
 		}
-
-		const lifetime = this.fileButtons.value = new DisposableStore();
-		const controls = this.publishedFileControls = h(document, 'div', { className: 'ash-chat-file-buttons' });
-		lifetime.add(toDisposable(() => controls.remove()));
-		const footer = this.messageTime?.parentElement;
-		if (footer) footer.prepend(controls);
-		else attachments.append(controls);
-
-		const open = async (resource: string) => {
-			if (!this.options.isVisible() || lifetime.isDisposed) return;
-			try {
-				await this.opener.open(URI.parse(resource), { fromUserGesture: true });
-			} catch (error) {
-				if (!lifetime.isDisposed) this.notifications.error(error instanceof Error ? error : String(error));
-			}
-		};
-		if (this.item.type !== 'agentMessage') {
-			for (const file of entries) {
-				lifetime.add(new Button(controls, {
-					...defaultButtonStyles, label: file.label, icon: Lxicon.file,
-					presentation: 'secondary', onClick: () => { void open(file.resource); },
-				}));
-			}
-		} else if (entries.length === 1) {
-			const file = entries[0]!;
-			lifetime.add(this.instantiationService.createInstance(ChatResourcePill, controls, {
-				resource: URI.parse(file.resource), label: file.label, open: () => open(file.resource),
-			}, undefined));
-		} else {
-			const count = entries.length;
-			const label = localize('chat.response.publishedFiles', '{0} Files', count);
-			const button = lifetime.add(createChatPillButton(controls, { label, icon: Lxicon.chevronDown, presentation: 'secondary' }));
-			lifetime.add(button.onDidClick(event => event.stopPropagation()));
-			lifetime.add(new DropdownMenu(button.element, () => this.options.isVisible()
-				? entries.map((file, index) => this.messageAction(`chat.response.openPublishedFile.${index}`, file.label, Lxicon.file, () => open(file.resource)))
-				: [], this.contextMenus));
-		}
-		if (restoreFocus) controls.querySelector('button')?.focus({ preventScroll: true });
+		this.responseFiles.value.render(item, references?.fileLinks);
 	}
 
 	private createMessageActions(): HTMLElement {
@@ -574,9 +536,6 @@ export class ChatListItemRenderer extends Disposable {
 		const toolbar = footer = this.createMessageToolbar(actions, MenuId.ChatMessageFooter, localize('chat.message.actions', 'Response actions'), context, lifetime);
 		toolbar.context = response;
 		actions.prepend(toolbar.element);
-		// Sources and files can arrive before turn completion. Keep their controls
-		// when promoting the same message to the completed reply.
-		if (this.publishedFileControls) actions.prepend(this.publishedFileControls);
 		if (this.responseSources) this.messageTime?.before(this.responseSources);
 		let trailing: readonly IAction[] = [];
 		const update = () => {
@@ -1159,6 +1118,11 @@ export class ChatListItemRenderer extends Disposable {
 				},
 				imageResourceLoader: this.options.imageResourceLoader,
 			}));
+			if (markdown.fileReferences && item.type === 'agentMessage') {
+				disposables.add(markdown.fileReferences.onDidChangeLinks(() => {
+					if (this.attachments) this.renderResponseFiles(this.attachments);
+				}));
+			}
 			disposables.add(markdown.onDidChangeHeight(() => {
 				this.options.onDidChangeHeight();
 				this.options.onDidChangeMarkdownHeight(item.id);
@@ -1340,7 +1304,7 @@ function sameItemPresentation(left: IChatListItem, right: IChatListItem): boolea
 		&& (left.loadedSkills?.every((skill, index) => skill === right.loadedSkills?.[index]) ?? true)
 		&& left.hookPart?.run === right.hookPart?.run
 		&& sameFileReferenceDirectory(left, right)
-		&& equals(left.files, right.files) && equals(left.markdown, right.markdown)
+		&& left.createdArtifactResource === right.createdArtifactResource && equals(left.files, right.files) && equals(left.markdown, right.markdown)
 		&& left.contextEntries === right.contextEntries
 		&& left.conversationLink?.sessionId === right.conversationLink?.sessionId
 		&& left.conversationLink?.threadId === right.conversationLink?.threadId

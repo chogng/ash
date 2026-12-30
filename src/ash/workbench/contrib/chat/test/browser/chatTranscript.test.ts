@@ -2105,26 +2105,23 @@ suite('chatTranscript browser component', () => {
 		});
 	}
 
-	test('published files expose a keyboard menu in the reply footer', async function () {
+	test('published files share the native card and support tab navigation after updates', async function () {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?locale=zh-CN');
 		await page.evaluate(() => window.ashChatTranscriptIntegration.showPublishedFiles(1));
-		const footer = page.locator('.ash-chat-message-actions');
-		const single = footer.getByRole('button', { name: '打开 report.md' });
+		const cards = page.locator('.ash-chat-file-buttons');
+		const single = cards.getByRole('button', { name: '打开 report.md' });
 		await expect(single).toBeVisible();
 		await single.focus();
 		await page.evaluate(() => window.ashChatTranscriptIntegration.showPublishedFiles(2));
-		const multiple = footer.getByRole('button', { name: '2 个文件' });
-		await expect(multiple).toBeFocused();
-		await page.keyboard.press('Space');
-		const menu = page.getByRole('menu');
-		await expect(menu.getByRole('menuitem', { name: 'report.md' })).toBeFocused();
-		await page.keyboard.press('ArrowDown');
-		await expect(menu.getByRole('menuitem', { name: 'chart.html' })).toBeFocused();
-		await page.keyboard.press('Escape');
-		await expect(menu).toHaveCount(0);
-		await expect(multiple).toBeFocused();
-		await expect(multiple).toHaveAttribute('aria-expanded', 'false');
+		await expect(single).toBeFocused();
+		const second = cards.getByRole('button', { name: '打开 chart.html' });
+		await page.keyboard.press('Tab');
+		await expect(second).toBeFocused();
+		await page.keyboard.press('Shift+Tab');
+		await expect(single).toBeFocused();
+		await expect(cards.locator('.ash-chat-created-artifact-row')).toHaveCount(2);
+		await expect(page.locator('.ash-chat-message-actions .ash-chat-file-buttons')).toHaveCount(0);
 	});
 
 	for (const locale of ['en', 'zh-CN']) {

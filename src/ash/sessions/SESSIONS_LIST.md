@@ -184,6 +184,8 @@ Filters compose across session type, status, archive/read state, and provider. T
 
 ## Drag and drop
 
+Chat and Code share a `PointerDragAndDrop` controller for sessions, group headings and composers. Releasing the pointer or pressing Escape restores the lifted rows immediately.
+
 Chat and Code supply row capabilities to the same list tree. The tree interprets the destination, and the row's source owns the mutation. Dropping a pinned conversation on Ungrouped or Recents unpins it and retains its memberships. Dropping a project conversation on Ungrouped removes its project membership. Dropping a conversation from a custom group onto a project clears the custom grouping after the project move succeeds.
 
 - Sessions can move within reorderable sections.
@@ -192,7 +194,7 @@ Chat and Code supply row capabilities to the same list tree. The tree interprets
 - Dragging a custom group heading lifts its visible contents together. Drop on another group’s heading or contents to nest the group. Drop at the top of a heading or the bottom of the last row to place it before or after that group. Escape cancels the move.
 - An expanded empty group has one drop target spanning the heading and its hint. The hint is passive and has no separate focus or selection state.
 - Dropping sessions on the Sessions grid opens them through `ISessionsService`.
-- Dropping a conversation on another composer on the same host attaches a transcript snapshot through that composer's context acquisition.
+- A session drag carries only the conversation URI. A composer on the same host can attach a reference to a different conversation. The attachment supports undo and redo.
 
 Archived and fixed sections are not reorder targets. Multi-selection preserves relative order.
 

@@ -158,6 +158,26 @@ suite('Browser editor page model and restoration', () => {
 		assert.deepEqual(input.serialize(), { ...data, url: 'https://example.test/latest', title: 'Latest title' });
 	});
 
+	test('browser selection names ignore HTML indentation before truncating the label', async () => {
+		using f = fixture();
+		const contexts = new ChatContextPickService();
+		f.instantiation.registerInstance(IChatContextPickService, contexts);
+		const model = await f.input(data).resolve();
+		using changes = new Emitter<{ model: IBrowserViewModel | undefined; isNew: boolean; }>();
+		const editor = { onDidChangeModel: changes.event, model, setStatus: () => { } } as unknown as BrowserEditor;
+		using integration = f.instantiation.createInstance(BrowserEditorChatIntegration, editor);
+		changes.fire({ model, isNew: false });
+		const element = { outerHTML: '<ol><li>First article</li></ol>', computedStyle: '', bounds: { x: 0, y: 0, width: 30, height: 20 } };
+		f.events.fire({ type: 'elementPicked', targetId: id, data: { ...element, elementId: 'list', innerText: '\n    '.repeat(20) + 'First\n  article' } });
+		f.events.fire({ type: 'elementPicked', targetId: id, data: { ...element, elementId: 'empty', innerText: '  \n\t ' } });
+		const picks = await readContextPicks(contexts.items[0]!, '');
+		assert.equal(picks.length, 2);
+		const article = await selectedAttachment(picks[0]!);
+		assert.equal(article.name, 'First article');
+		assert.ok((await article.resolve()).content.includes(element.outerHTML));
+		assert.ok((await selectedAttachment(picks[1]!)).name.trim());
+	});
+
 	test('split editors share one selection source and model disposal rejects a late screenshot', async () => {
 		using f = fixture();
 		const contexts = new ChatContextPickService();

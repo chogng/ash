@@ -22,6 +22,11 @@
 	--ash-menubar-action-radius: var(--ash-cornerRadius-large);
 }
 
+/* Center the control itself without the inline grid's baseline space. */
+.ash-sessions-window-mode:not([hidden]) {
+	display: flex;
+}
+
 .ash-window-mode-control.ash-segmented-control {
 	--ash-segmented-control-selected-background: var(
 		--ash-sessions-raisedBackground
@@ -114,13 +119,9 @@
 	/* A narrow sidebar must not hide history actions or overlap the workspace switcher. */
 	min-width: max-content;
 	align-items: center;
-}
-
-.ash-sessions-titlebar-left {
 	align-self: stretch;
 	box-sizing: border-box;
-	/* The intrinsic minimum keeps collapsed controls usable; padding matches sidebar navigation. */
-	padding-right: calc(var(--ash-spacing-size80) + var(--ash-strokeThickness));
+	padding-right: var(--ash-sessions-sidebar-row-inset);
 	width: calc(
 		var(--ash-sessions-sidebar-width, 0px) -
 			var(--ash-sessions-titlebar-leading-padding) -
@@ -343,9 +344,7 @@
 		box-sizing: border-box;
 		align-items: center;
 		justify-content: flex-end;
-		padding-right: var(--ash-spacing-size80);
-		border-right: var(--ash-strokeThickness) solid
-			var(--ash-sessions-divider);
+		padding-right: inherit;
 		background: var(--ash-menu-background);
 		-webkit-app-region: no-drag;
 	}

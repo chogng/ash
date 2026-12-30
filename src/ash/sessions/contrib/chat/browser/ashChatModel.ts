@@ -62,7 +62,9 @@ export class AshChatModel extends ChatWidgetModel {
 	protected override get useSkillSelectors(): boolean { return this.presentation === 'session'; }
 	protected override get catalogsFollowSelection(): boolean { return this.presentation === 'session'; }
 	protected override get snapshotHistory() { return this.presentation === 'session' ? undefined : super.snapshotHistory; }
-	protected override get submissionApprovalMode() { return this.presentation === 'session' ? this.inputState.approvalMode : super.submissionApprovalMode; }
+	// Profile turns default to Manual when the client omits the mode. Both Chat
+	// presentations must submit the choice resolved by their own composer.
+	protected override get submissionApprovalMode() { return this.inputState.approvalMode; }
 	override get isAutomaticModel(): boolean { return this.presentation === 'session' && super.isAutomaticModel; }
 
 	constructor(
@@ -141,7 +143,7 @@ export class AshChatModel extends ChatWidgetModel {
 		const binding = getThreadArtifactBindings(this.artifactStorage, sessionId, threadId).find(item => item.creation?.turnId === turnId);
 		if (!binding?.creation) return undefined;
 		return {
-			title: binding.creation.title, detail: getArtifactTitle(binding.kind), icon: getArtifactIcon(binding.kind),
+			resource: binding.resource.toString(), title: binding.creation.title, detail: getArtifactTitle(binding.kind), icon: getArtifactIcon(binding.kind),
 			command: OPEN_CREATED_ARTIFACT_COMMAND_ID, args: [sessionId, threadId, binding.creation.id],
 			toolbar: Menus.ChatArtifactCardToolbar,
 		};

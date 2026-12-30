@@ -143,6 +143,7 @@ export function groupChatTools(
 	},
 ): readonly IChatListItem[] {
 	const grouped: IChatListItem[] = [];
+	const creations = new Map<string, string>();
 	let calls: IChatToolGroup['calls'][number][] = [];
 	let thoughts: IChatListItem[] = [];
 	let first: IChatListItem | undefined;
@@ -152,7 +153,10 @@ export function groupChatTools(
 		if (!calls.length) {
 			grouped.push(...thoughts);
 		} else {
-			const card = calls.some(tool => tool.call.name === 'create_artifact' && tool.result && !tool.result.isError && isArtifactTool(tool)) ? activity?.cardForTurn?.(calls[0].call.turnId) : undefined;
+			const turn = calls[0].call.turnId;
+			const card = !creations.has(turn) && calls.some(tool => tool.call.name === 'create_artifact' && tool.result && !tool.result.isError && isArtifactTool(tool))
+				? activity?.cardForTurn?.(turn) : undefined;
+			if (card) creations.set(turn, card.resource);
 			const reasoning = thoughts.length ? {
 				...thoughts[0], id: first.id, reasoningTurnId: undefined, text: thoughts.map(item => item.text).join('\n\n'), transient: thoughts.some(item => item.transient),
 			} : undefined;
@@ -186,7 +190,8 @@ export function groupChatTools(
 		if (!tool || tool.waitingFor || tool.subagentActivity || isImageGenerationToolInvocation(tool)
 			|| tool.result?.content?.some(part => part.type !== 'text')) {
 			flush();
-			grouped.push(item);
+			const resource = item.feedbackSource && creations.get(item.feedbackSource.turnId);
+			grouped.push(resource ? { ...item, createdArtifactResource: resource } : item);
 			continue;
 		}
 		if (turnId && turnId !== tool.call.turnId) flush();

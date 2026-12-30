@@ -19,6 +19,7 @@ suite('Sessions native titlebar layout', () => {
 
 	async function expectTitlebarSeparator(part: Locator, titlebar: Locator, frame?: Locator): Promise<void> {
 		await expect(browser.page.locator('.ash-sessions-workbench-layout')).toHaveCSS('content', 'none', { pseudo: 'after' });
+		if (!frame) await expect(browser.page.locator('.ash-sessions-titlebar-frame')).toHaveCSS('content', 'none', { pseudo: 'before' });
 		const bar = (await titlebar.boundingBox())!;
 		const pane = (await part.boundingBox())!;
 		await expect.poll(() => (frame ?? part).evaluate((element, pseudo) => {
@@ -2841,7 +2842,10 @@ suite('Sessions title and mode controls', () => {
 			await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeCloseTo(sidebarWidth, 1);
 			const modeBounds = (await mode.boundingBox())!;
 			const sidebarBounds = (await sidebar.boundingBox())!;
-			expect(sidebarBounds.x + sidebarBounds.width - modeBounds.x - modeBounds.width).toBeCloseTo(9, 1);
+			const topGap = modeBounds.y - titlebarBounds!.y;
+			const rightGap = sidebarBounds.x + sidebarBounds.width - modeBounds.x - modeBounds.width;
+			expect(topGap).toBe(8);
+			expect(rightGap).toBe(topGap);
 			if (delta < 0) {
 				expect(sidebarWidth).toBe(270);
 				const lastActionBounds = (await titlebarButtons.last().boundingBox())!;

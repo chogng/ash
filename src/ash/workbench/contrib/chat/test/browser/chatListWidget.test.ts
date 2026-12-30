@@ -10,7 +10,7 @@ import { BrowserClipboardService } from '../../../../../platform/clipboard/brows
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
-import { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId } from '../../../../../platform/actions/common/actions.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSideChatService } from '../../common/chatSideChatService.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
@@ -271,6 +271,73 @@ test('Chat file anchors copy the focused resource and use the most specific edit
 	]);
 	widget.render([{ ...item, text: 'Reference removed' }]);
 	assert.equal(focus.lastFocusedAnchor, undefined);
+});
+
+test('File purpose gives verified outputs one delivery card while keeping source links in context', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'ash-chat-deliveries-'));
+	try {
+		const file = URI.file(join(root, 'paper list.docx'));
+		await writeFile(file.fsPath, 'report');
+		await mkdir(join(root, 'other'));
+		await writeFile(join(root, 'other', 'paper list.docx'), 'other report');
+		await writeFile(join(root, 'source.md'), 'evidence');
+		using resources = new DisposableStore();
+		const services = resources.add(resources.add(createChatListTestServices(resources)).createChild());
+		const files = resources.add(new FileService());
+		resources.add(files.registerProvider('file', resources.add(new DiskFileSystemProvider([URI.file(root)]))));
+		services.registerInstance(IFileService, files);
+		services.registerSingleton(IFileSearchService, () => services.createInstance(BrowserFileSearchService));
+		const opened: string[] = [];
+		using widget = services.createInstance(ChatListWidget, document.createElement('main'), {
+			onDidRequestLink: (target: string) => opened.push(target),
+		});
+		const item: IChatListItem = {
+			id: 'digest', type: 'agentMessage', transient: false,
+			fileReferenceDirectory: agentHostTurnDirectory('session', { type: 'local', root }),
+			text: [
+				'[Digest](paper%20list.docx "purpose=output")',
+				'[Alias](./paper%20list.docx "purpose=output")',
+				'[Download](' + file.toString() + ')',
+				'[Related](other/paper%20list.docx "purpose=output")',
+				'[Prior report](paper%20list.docx "purpose=source")',
+				'See [the report](paper%20list.docx) and [notes](source.md).',
+				'[Line](source.md#L1 "purpose=output")',
+				'[Website](https://example.test/ "purpose=output")',
+				'[Absent](unknown.docx "purpose=output")',
+				'[Folder](other "purpose=output")',
+				'> [Quote](source.md "purpose=output")',
+				'| Source |\n| --- |\n| [Table](source.md "purpose=output") |',
+				'~~~\n[Sample](source.md "purpose=output")\n~~~',
+			].join('\n\n'),
+		};
+		const cards = () => [...widget.element.querySelectorAll<HTMLButtonElement>('.ash-chat-created-artifact')];
+		const visibleLinks = () => [...widget.element.querySelectorAll('a[href]')].filter(a => !a.closest('[hidden]')).map(a => a.textContent);
+		widget.render([{ ...item, transient: true }]);
+		assert.equal(cards().length, 0);
+		widget.render([item]);
+		await expect.poll(() => cards().length).toBe(2);
+		await expect.poll(visibleLinks).toEqual(['Prior report', 'the report', 'notes', 'Line', 'Website', 'Quote', 'Table']);
+		assert.deepEqual(cards().map(e => e.querySelector(':scope > span:nth-child(2)')?.textContent), ['Digest', 'Related']);
+		cards()[0]!.click();
+		assert.deepEqual(opened, [file.toString()]);
+		const first = cards()[0];
+		widget.render([{ ...item, files: [{ resource: file.toString(), label: 'Published' }] }]);
+		assert.equal(cards().length, 2);
+		assert.equal(cards()[0], first);
+		assert.match(first!.textContent!, /Published/);
+		widget.render([{ ...item, createdArtifactResource: file.toString() }]);
+		assert.equal(cards().length, 1);
+		assert.match(cards()[0]!.textContent!, /Related/);
+		assert.ok(!visibleLinks().includes('Alias'));
+		widget.render([{ ...item, text: '[Just a reference](paper%20list.docx)' }]);
+		await expect.poll(visibleLinks).toEqual(['Just a reference']);
+		assert.equal(cards().length, 0);
+		widget.render([{ ...item, id: 'next', text: '[Revised](paper%20list.docx "purpose=output")' }]);
+		await expect.poll(() => cards().length).toBe(1);
+		assert.match(cards()[0]!.textContent!, /Revised/);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });
 
 test('Chat opens explicit and plain-text file references at the correct line in each Git worktree', async () => {
@@ -642,6 +709,40 @@ test('Chat groups adjacent artifact calls, retains nested focus and leaves appro
 	const items = chatTranscriptListItems(entries);
 	assert.equal(groupChatTools(items).length, 2);
 	assert.equal(groupChatTools(items.map(item => item.id === 'edit' ? { ...item, toolInvocation: { ...item.toolInvocation!, waitingFor: 'approval' } } : item)).length, 3);
+});
+
+test('Native creation cards suppress only the matching delivery in the same turn', () => {
+	const resource = URI.file('/workspace/report.md').toString();
+	const creation = (id: string, isError = false): IChatListItem => ({
+		id, type: 'toolCall', transient: false, text: 'Create',
+		toolInvocation: {
+			call: {
+				type: 'toolCall', itemId: id, turnId: 'turn', toolCallId: id, name: 'create_artifact', argumentsJson: '{}',
+				binding: { sourceChain: [{ type: 'product', component: 'ash-app-tools' }], registryGeneration: 1, definitionDigest: 'digest', caller: { type: 'direct' } },
+			},
+			result: { type: 'toolResult', itemId: id + '-result', turnId: 'turn', toolCallId: id, text: '', isError },
+			stopped: false, output: [],
+		},
+	});
+	const reply = (id: string, turnId: string): IChatListItem => ({
+		id, type: 'agentMessage', text: 'Report', transient: false,
+		feedbackSource: { sessionId: 'session', threadId: 'thread', turnId, itemId: id },
+		files: [{ resource, label: 'Report' }],
+	});
+	const activity = { cardForTurn: () => ({
+		resource, title: 'Report', detail: 'Document', icon: { id: 'file' },
+		command: 'test.open', args: [], toolbar: MenuId.ChatMessageFooter,
+	}) };
+	const delivered = reply('one', 'turn');
+	const rows = groupChatTools([
+		creation('first'), reply('intermediate', 'turn'), creation('second'), delivered, reply('revision', 'next'),
+	], activity);
+	assert.equal(rows.filter(row => row.toolGroup?.card).length, 1);
+	assert.equal(rows[3]!.createdArtifactResource, resource);
+	assert.equal(rows[4]!.createdArtifactResource, undefined);
+	assert.equal(delivered.createdArtifactResource, undefined);
+	assert.equal(groupChatTools([creation('failed', true), delivered], activity)[1]!.createdArtifactResource, undefined);
+	assert.equal(groupChatTools([creation('unbound'), delivered])[1]!.createdArtifactResource, undefined);
 });
 
 test('Chat counts distinct file targets and commands without hiding failures or mutating approval evidence', () => {

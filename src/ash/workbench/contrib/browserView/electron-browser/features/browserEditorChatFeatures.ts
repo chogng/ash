@@ -120,7 +120,8 @@ class BrowserPageSelections extends Disposable {
 
 	private acceptElement(element: IElementData): void {
 		if (!element.elementId) { return; }
-		const name = element.comment || element.innerText?.slice(0, 80) || localize({ bundle: 'ash.workbench', key: 'browser.selectedElement' }, 'Selected browser element');
+		const name = element.comment?.trim() || element.innerText?.trim().replace(/\s+/g, ' ').slice(0, 80).trimEnd()
+			|| localize({ bundle: 'ash.workbench', key: 'browser.selectedElement' }, 'Selected browser element');
 		const url = element.url ?? this.model.state.url;
 		const content = [url, element.comment ?? '', element.outerHTML, element.computedStyle].filter(Boolean).join('\n\n');
 		this.addSnapshot(element.elementId, {

@@ -60,7 +60,7 @@ class ProjectChatFixture extends Disposable {
 	pendingRead: DeferredPromise<Project> | undefined;
 	readonly model: ProjectChatModel;
 
-	constructor() {
+	constructor(approvalMode: 'manual' | 'auto' = 'manual') {
 		super();
 		const active: IActiveSessionThread = {
 			session: createSession({
@@ -146,7 +146,7 @@ class ProjectChatFixture extends Disposable {
 			read: async () => ({
 				revision: 1,
 				settings: {
-					approvalMode: 'manual',
+					approvalMode,
 					commandFileAccess: 'directoryWrite',
 					commandNetworkAccess: 'denied',
 				},
@@ -257,12 +257,13 @@ suite('Project chat submission', () => {
 	});
 
 	test('links the current project revision before sending, then reveals the saved conversation', async () => {
-		using fixture = new ProjectChatFixture();
+		using fixture = new ProjectChatFixture('auto');
 		fixture.project = { ...fixture.project, revision: 8 };
 		await fixture.model.send('First project task', undefined, [{ name: 'Notes', content: 'Attached notes' }]);
 		await fixture.revealed.p;
 		assert.deepEqual(fixture.calls, ['create', 'link:8', 'send', 'open']);
 		assert.equal(fixture.turns[0].text, 'First project task');
+		assert.equal(fixture.turns[0].approvalMode, 'auto');
 		assert.ok(!('mode' in fixture.turns[0]));
 		assert.deepEqual(fixture.turns[0].model, fixture.preferredModel);
 		assert.deepEqual(fixture.turns[0].contexts, [{ name: 'Notes', content: 'Attached notes' }]);

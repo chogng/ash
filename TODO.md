@@ -15,7 +15,7 @@
 - [x] 聊天错误恢复覆盖重试、切换模型、窄窗口和四种主题，验证键盘操作和场景链接。
 - [x] 按用途组织目录，合并主题重复项。支持搜索组件名、场景路径和源码路径，保留 CSS 顺序检查、独立预览和可复现链接。
 - [x] 从主题和图标注册表展示基础颜色、字号、间距、圆角和常用图标，标明实际值和使用名称。
-- [x] 第一批接入 Button、纯图标按钮、InputBox、SessionsSearchBox、Checkbox、Switch、SelectBox、SegmentedControl、Badge。检查真实焦点、禁用、键盘操作、长文案、窄宽度和四种主题。
+- [x] 第一批接入 Button、纯图标按钮、InputBox、SearchBox、Checkbox、Switch、SelectBox、SegmentedControl、Badge。检查真实焦点、禁用、键盘操作、长文案、窄宽度和四种主题。
 - [x] 提供交互式参数、重置、匹配当前参数的可复制示例、源码位置和键盘说明。单独运行截图时保持确定的默认状态。
 - [x] `pnpm component-explorer:build` 生成独立静态网页和组件目录，`pnpm component-explorer:preview` 仅在本机提供访问。开发服务器保留按源文件反转 CSS 的能力。
 - [x] 菜单在共享 ActionBar 根节点上明确指定网格和行间距。四种主题下反转样式表，复测菜单和两个多选下拉框的尺寸、交互与焦点。

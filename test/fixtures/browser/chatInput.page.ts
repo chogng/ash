@@ -190,7 +190,7 @@ import { IHostService } from '../../../src/ash/workbench/services/host/browser/h
 import { IChatSessionNavigationService } from '../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
 import { IChatService } from '../../../src/ash/workbench/services/chat/common/chatService.js';
 import { LocalChatSessionUri } from '../../../src/ash/workbench/contrib/chat/common/model/chatUri.js';
-import { fillChatReferenceDragData } from '../../../src/ash/workbench/contrib/sessions/browser/dnd.js';
+import { sessionPointerDrag } from '../../../src/ash/workbench/contrib/sessions/browser/dnd.js';
 import { IGitHubService } from '../../../src/ash/platform/github/common/githubService.js';
 import { AccessibleViewRegistry } from '../../../src/ash/platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleViewType } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
@@ -1049,14 +1049,13 @@ const conversationDrop = new URLSearchParams(location.search).has('conversationD
 if (conversationDrop) {
 	const row = document.createElement('div');
 	row.id = 'conversation-drop-source';
-	row.draggable = true;
 	row.textContent = 'Earlier design';
 	document.querySelector('main')!.before(row);
-	resources.add(addDisposableListener(row, 'dragstart', event => {
-		if (!event.dataTransfer) return;
-		const drag = resources.add(fillChatReferenceDragData(event.dataTransfer, LocalChatSessionUri.forSession('previous-session', 'previous-thread')));
-		row.addEventListener('dragend', () => drag.dispose(), { once: true });
-	}));
+	resources.add(sessionPointerDrag.registerSource(row, () => ({
+		handle: row,
+		data: LocalChatSessionUri.forSession('previous-session', 'previous-thread'),
+		onDragStart: () => ({}),
+	})));
 }
 if (historyEnabled) {
 	services.registerInstance(IUserDataProfileService, new UserDataProfileService());

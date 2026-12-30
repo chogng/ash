@@ -151,10 +151,6 @@ html[data-window-material]
 }
 
 /* The outer SplitView owns the full-height dividers between docked parts. */
-.ash-sessions-workbench-layout > .ash-grid .ash-workbench-sidebar {
-	border-right: 0;
-}
-
 .ash-sessions-auxiliarybar-frame > .ash-sessions-auxiliarybar {
 	border-left: 0;
 }
@@ -190,7 +186,9 @@ html[data-window-material]
 	position: absolute;
 	inset-block: 0;
 	display: flex;
-	box-sizing: border-box;
+	/* Match the docked SplitView's divider just outside the sidebar width. */
+	box-sizing: content-box;
+	border-right: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
 	padding-top: var(--ash-sessions-titlebar-height);
 	z-index: var(--ash-z-index-sash, 35);
 	background: var(--ash-sideBar-background);

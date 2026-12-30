@@ -57,6 +57,7 @@ export interface IChatToolGroup {
 	readonly activity?: boolean;
 	readonly calls: readonly (IChatToolInvocation & { readonly attachmentSource?: IChatListItem['attachmentSource']; })[];
 	readonly card?: {
+		readonly resource: string;
 		readonly title: string;
 		readonly detail: string;
 		readonly icon: Icon;
@@ -98,6 +99,8 @@ export interface IChatListItem {
 	readonly memoryAction?: { readonly label: string; readonly enabled: boolean; readonly run: () => Promise<void>; };
 	readonly inlineFollowUp?: { readonly sessionId: string; readonly threadId: string; readonly parentThreadId: string; readonly sourceTurnId: string; readonly readOnly: boolean; };
 	readonly content?: readonly ChatContentPart[];
+	/** Resource already presented by the native creation card in this turn. */
+	readonly createdArtifactResource?: string;
 	/** Published files opened through the host's resource opener. */
 	readonly files?: readonly { readonly resource: string; readonly label: string; }[];
 	readonly markdown?: { readonly supportHtml: boolean; readonly richContent?: ChatMarkdownRichContent; readonly linkPolicy?: 'external'; };

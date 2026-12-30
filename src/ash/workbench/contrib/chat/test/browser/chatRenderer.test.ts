@@ -1,7 +1,5 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { BrowserLayoutService, ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
-import { Event } from '../../../../../base/common/event.js';
-import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
 import { ILoggerService, LogLevel, type LogEntry } from '../../../../../platform/log/common/log.js';
@@ -400,10 +398,11 @@ test('progress retains its published file and citations without a response toolb
 	widget.render([{ ...progress, isResponseProgress: false }]);
 	const footer = widget.element.querySelector('.ash-chat-message-actions')!;
 	assert.ok(footer.contains(sources));
-	assert.ok(footer.contains(open));
+	assert.ok(!footer.contains(open));
+	assert.equal(widget.element.querySelector('.ash-chat-created-artifact'), open);
 });
 
-test('published files move between a reply footer pill and a menu without losing focus', async () => {
+test('published files reuse artifact cards and keep keyboard focus across changes', async () => {
 	using resources = new DisposableStore();
 	const services = createResourceRendererServices(resources);
 	const opened: string[] = [];
@@ -416,51 +415,36 @@ test('published files move between a reply footer pill and a menu without losing
 			return true;
 		},
 	}));
-	let menu: Parameters<IContextMenuService['showContextMenu']>[0] | undefined;
-	services.registerInstance(IContextMenuService, {
-		_serviceBrand: undefined,
-		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
-		hideContextMenu() { },
-		showContextMenu: delegate => { menu = delegate; },
-	});
 	const widget = mount(resources, services);
 	const first = { resource: 'file:///workspace/report.md', label: 'report.md' };
 	const second = { resource: 'file:///workspace/chart.html', label: 'chart.html' };
-	const footerButton = () => widget.element.querySelector<HTMLButtonElement>('.ash-chat-message-actions > .ash-chat-file-buttons button');
-
+	const buttons = () => [...widget.element.querySelectorAll<HTMLButtonElement>('.ash-chat-created-artifact')];
 	setNlsMessages('zh-CN', chineseCatalog.bundles);
 	try {
 		const reply = { ...response, transient: false };
 		widget.render([{ ...reply, files: [first] }]);
-		const single = footerButton()!;
-		assert.equal(single.textContent, first.label);
+		const single = buttons()[0]!;
 		assert.equal(single.getAttribute('aria-label'), '打开 report.md');
+		assert.equal(single.querySelector(':scope > span:last-child')?.textContent, 'MD');
 		assert.equal(widget.element.querySelectorAll('.ash-chat-file-buttons').length, 1);
 		single.focus();
 		single.click();
 		await openedSingle.p;
 		assert.deepEqual(opened, [first.resource]);
 
-		widget.render([{ ...reply, files: [first, second] }]);
-		const multiple = footerButton()!;
-		assert.equal(document.activeElement, multiple);
-		assert.equal(multiple.textContent, '2 个文件');
-		multiple.click();
-		assert.equal(multiple.getAttribute('aria-expanded'), 'true');
-		assert.equal(menu?.autoSelectFirstItem, true);
-		const actions = menu?.getActions?.() ?? [];
-		assert.deepEqual(actions.map(action => action.label), [first.label, second.label]);
-		await actions[1]!.run();
+		widget.render([{ ...reply, files: [first, { ...first, resource: 'file:///workspace/./report.md' }, second] }]);
+		assert.equal(document.activeElement, single);
+		assert.equal(buttons().length, 2);
+		assert.equal(buttons()[0], single);
+		const chart = buttons()[1]!;
+		chart.focus();
+		chart.click();
 		assert.deepEqual(opened, [first.resource, second.resource]);
-		menu!.onHide?.(false);
-		assert.equal(multiple.getAttribute('aria-expanded'), 'false');
-
-		multiple.click();
-		assert.equal(menu!.cancellationToken?.isCancellationRequested, false);
+		widget.render([{ ...reply, files: [first] }]);
+		assert.equal(document.activeElement, single);
 		widget.render([reply]);
-		assert.equal(footerButton(), null);
-		assert.equal(menu!.cancellationToken?.isCancellationRequested, true);
-		await actions[0]!.run();
+		assert.equal(buttons().length, 0);
+		chart.click();
 		assert.deepEqual(opened, [first.resource, second.resource]);
 	} finally {
 		resetNlsResolver();

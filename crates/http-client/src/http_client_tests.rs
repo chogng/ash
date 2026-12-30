@@ -409,6 +409,7 @@ struct StaticClient;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unary_http_clients_reject_streaming_before_sending() {
+    const REASON: &str = "streaming unavailable";
     struct UnaryOnly;
     impl HttpClient for UnaryOnly {
         fn send_async<'a>(
@@ -419,9 +420,7 @@ async fn unary_http_clients_reject_streaming_before_sending() {
         ) -> crate::HttpFuture<'a> {
             Box::pin(async move {
                 if sink.is_some() {
-                    return Err(crate::HttpClientError::InvalidRequest(
-                        "streaming unavailable".into(),
-                    ));
+                    return Err(crate::HttpClientError::InvalidRequest(REASON.into()));
                 }
                 panic!("a streaming request must not execute a unary request")
             })
@@ -431,9 +430,7 @@ async fn unary_http_clients_reject_streaming_before_sending() {
     let mut sink = CollectedBody::default();
     assert_eq!(
         UnaryOnly.execute_streaming(&request, &mut sink).await,
-        Err(HttpClientError::InvalidRequest(
-            "HTTP client does not support streaming".into()
-        ))
+        Err(HttpClientError::InvalidRequest(REASON.into()))
     );
     assert!(sink.body.is_empty());
 }

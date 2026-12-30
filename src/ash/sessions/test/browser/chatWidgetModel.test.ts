@@ -990,6 +990,22 @@ test('Code sends a restored draft as written when it contains a legacy Chat crea
 	assert.equal(readPendingCreationKind(f.storage, { session: f.session, threadId: 'A' }), undefined);
 });
 
+test('compact Chat submits its host approval setting and respects an explicit conversation choice', async () => {
+	const f = fixture('Cowork'); using resources = f.resources;
+	const execution: IAgentExecutionSettingsService = { ...f.execution, read: async () => ({
+		revision: 1, settings: { approvalMode: 'auto', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' },
+	}) };
+	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'compact',
+		f.sessions, f.chat, f.prompts, f.models, execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined);
+	await model.initialize();
+	assert.equal(model.inputState.approvalMode, 'auto');
+	await model.send('Read the current journal issue');
+	assert.equal(f.starts[0].approvalMode, 'auto');
+	model.selectApprovalMode('manual');
+	await model.send('Read the selected articles');
+	assert.equal(f.starts[1].approvalMode, 'manual');
+});
+
 test('ordinary Chat prepares connected applications on the existing thread without restricting file tools', async () => {
 	const f = fixture('Cowork'); using resources = f.resources;
 	using services = new InstantiationService();

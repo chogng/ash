@@ -392,6 +392,12 @@ suite('Sessions sidebar', () => {
 		await page.locator('[data-part="sessions"]').hover();
 		await show.hover();
 		await expect(sidebar).toBeVisible();
+		await expect.poll(() => overlay.evaluate(element => {
+			const mode = document.querySelector('.ash-window-mode-control')!.getBoundingClientRect();
+			return element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).borderRightWidth) - mode.right;
+		})).toBe(8);
+		for (const part of [band, sidebar]) await expect(part).toHaveCSS('border-right-width', '0px');
+		await expect(overlay).toHaveCSS('border-right-width', '1px');
 
 		const expectBackground = async (color: string) => {
 			await expect(band).toHaveCSS('background-color', color);
@@ -407,9 +413,9 @@ suite('Sessions sidebar', () => {
 		] as const) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expectBackground(color);
+			await expect(overlay).toHaveCSS('border-right-color', await sidebar.locator('.ash-sessions-sidebar-footer').evaluate(element => getComputedStyle(element).borderTopColor));
 			if (theme.includes('high-contrast')) {
 				await expect(overlay).toHaveCSS('box-shadow', 'none');
-				await expect(band).toHaveCSS('border-right-color', await sidebar.evaluate(element => getComputedStyle(element).borderRightColor));
 			} else {
 				await expect(overlay).not.toHaveCSS('box-shadow', 'none');
 			}
