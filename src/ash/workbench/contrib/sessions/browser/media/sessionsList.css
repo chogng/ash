@@ -168,7 +168,7 @@
 	}
 
 	.ash-sessions-list-actions,
-	.ash-sessions-list-status {
+	.ash-sessions-list-detail {
 		transition: none;
 	}
 }
@@ -191,6 +191,10 @@
 	cursor: default;
 	font: inherit;
 	text-align: start;
+}
+
+.ash-sessions-list-item::before {
+	margin-inline: var(--ash-spacing-size60) var(--ash-spacing-size160);
 }
 
 .ash-sessions-list-label {
@@ -476,18 +480,13 @@
 	}
 }
 
-.ash-sessions-list-appearance-icon,
-.ash-sessions-list-item > .ash-icon {
+.ash-sessions-list-appearance-icon {
 	display: inline-flex;
 	align-items: center;
 	flex: 0 0 auto;
 	width: var(--ash-lxiconFontSize-large);
 	height: var(--ash-lxiconFontSize-large);
 	font-size: var(--ash-lxiconFontSize-large);
-}
-
-.ash-sessions-list-item > .ash-session-leading-icon {
-	margin-inline-end: var(--ash-spacing-size80);
 }
 
 .ash-sessions-list-appearance-icon > .ash-icon {
@@ -557,7 +556,7 @@
 
 /* Optional details and the branch toggle occupy tracks before the fixed More cell. */
 .ash-sessions-list-trailing > .ash-sessions-list-actions,
-.ash-sessions-list-trailing > .ash-sessions-list-status {
+.ash-sessions-list-trailing > .ash-sessions-list-detail {
 	grid-area: 1 / 3;
 }
 
@@ -578,33 +577,18 @@
 	background: var(--ash-sidebar-hover-background);
 }
 
-.ash-sessions-list-trailing > .ash-sessions-list-secondary,
 .ash-sessions-list-trailing > .ash-session-scheduled-indicator {
 	grid-area: 1 / 1;
-}
-
-.ash-sessions-list-trailing > .ash-session-scheduled-indicator {
 	pointer-events: auto;
 }
 
-/* Keep the scheduled message button accessible in place of a passive detail. */
-.ash-sessions-list-trailing:has(> .ash-session-scheduled-indicator) {
-	> .ash-sessions-list-secondary {
-		display: none;
-	}
-
-	&:not(
-			:has(
-				> .ash-sessions-list-status:not(:empty),
-				> .ash-sessions-list-branch-toggle
-			)
-		)
-		> .ash-sessions-list-actions {
-		inline-size: calc(
-			var(--sessions-row-actions-visible, 0) *
-				var(--ash-toolbar-actionSize)
-		);
-	}
+.ash-sessions-list-trailing:has(> .ash-session-scheduled-indicator):not(
+		:has(> .ash-sessions-list-detail, > .ash-sessions-list-branch-toggle)
+	)
+	> .ash-sessions-list-actions {
+	inline-size: calc(
+		var(--sessions-row-actions-visible, 0) * var(--ash-toolbar-actionSize)
+	);
 }
 
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
@@ -618,13 +602,16 @@
 	padding-inline-start: var(--ash-sessions-sidebar-item-inset);
 }
 
-.ash-sessions-list-row[data-thread-depth] .ash-sessions-list-label {
+.ash-sessions-list-row[data-thread-depth] > .ash-sessions-list-item::before {
 	margin-inline-start: calc(
-		var(--sessions-fork-depth) * var(--ash-spacing-size120)
+		var(--ash-spacing-size60) + var(--sessions-fork-depth) *
+			var(--ash-spacing-size120)
 	);
 }
 
 .ash-sessions-list-project-status {
+	display: grid;
+	place-items: center;
 	flex: none;
 	width: var(--ash-toolbar-actionSize);
 	height: var(--ash-toolbar-actionSize);
@@ -640,13 +627,13 @@
 	margin-inline-end: var(--ash-sessions-sidebar-item-inset);
 }
 
-.ash-sessions-list-status,
+.ash-sessions-list-detail,
 .ash-sessions-list-actions {
 	transition: opacity var(--ash-animation-durationFast) ease-out;
 }
 
 .ash-sessions-list-row:has(
-		.ash-sessions-list-status:not(:empty),
+		.ash-sessions-list-detail,
 		.ash-sessions-list-branch-toggle,
 		.ash-session-scheduled-indicator
 	)
@@ -657,14 +644,16 @@
 	);
 }
 
-.ash-sessions-list-status {
+.ash-sessions-list-detail {
+	display: grid;
+	place-items: center;
 	width: var(--ash-toolbar-actionSize);
 	height: var(--ash-toolbar-actionSize);
 	pointer-events: none;
 }
 
 .ash-sessions-list-trailing:has(> .ash-sessions-list-actions:not([hidden]))
-	> .ash-sessions-list-status:not(.ash-sessions-list-secondary) {
+	> .ash-sessions-list-detail {
 	opacity: calc(1 - var(--sessions-row-actions-visible, 0));
 }
 
@@ -677,8 +666,7 @@
 	display: flex;
 }
 
-.ash-sessions-list-actions[hidden],
-.ash-sessions-list-status:empty {
+.ash-sessions-list-actions[hidden] {
 	display: none;
 }
 
@@ -712,14 +700,14 @@
 }
 
 :is(.ash-sessions-list-row, .ash-sessions-list-project-row):focus-within
-	:is(.ash-sessions-list-actions, .ash-sessions-list-status),
-.ash-reduce-motion :is(.ash-sessions-list-actions, .ash-sessions-list-status) {
+	:is(.ash-sessions-list-actions, .ash-sessions-list-detail),
+.ash-reduce-motion :is(.ash-sessions-list-actions, .ash-sessions-list-detail) {
 	transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
 	.ash-sessions-list-actions,
-	.ash-sessions-list-status {
+	.ash-sessions-list-detail {
 		transition: none;
 	}
 }
@@ -727,7 +715,7 @@
 @media (hover: none) {
 	/* Focus can move before touch release. Wait for selection to change the tap target. */
 	.ash-sessions-list-row.selected,
-	.ash-sessions-list-row:not(:has(.ash-sessions-list-status:not(:empty))),
+	.ash-sessions-list-row:not(:has(.ash-sessions-list-detail)),
 	.ash-sessions-list-project-row {
 		--sessions-row-actions-visible: 1;
 

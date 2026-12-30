@@ -16,7 +16,7 @@ interface WindowScope {
 }
 
 function environmentOf(session: ISession): SessionBucket {
-	return sessionBucket(session, 'environment', undefined, undefined);
+	return sessionBucket(session, 'environment', undefined);
 }
 
 /** Editor folders are authoritative. An Agents window projects the selected session into

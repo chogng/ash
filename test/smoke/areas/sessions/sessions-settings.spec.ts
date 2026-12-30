@@ -140,8 +140,6 @@ test('Agent Window footer visibility survives restart across Chat and Code', { t
 	const footer = chat.locator('.ash-sessions-sidebar-footer');
 	await footer.getByRole('button', { name: 'Accounts', exact: true }).press('Shift+F10');
 	await chat.getByRole('menuitemcheckbox', { name: 'Accounts', exact: true }).click();
-	await footer.getByRole('button', { name: /^Inbox/ }).click({ button: 'right' });
-	await chat.getByRole('menuitemcheckbox', { name: 'Inbox', exact: true }).click();
 	await expect(footer).toBeHidden();
 
 	({ workbench } = await runningApplication.reload('quit'));
@@ -149,14 +147,9 @@ test('Agent Window footer visibility survives restart across Chat and Code', { t
 	const restored = code.locator('.ash-sessions-sidebar-footer');
 	await expect(restored).toBeAttached();
 	await expect(restored).toBeHidden();
-	await new QuickAccess(code).runCommand('sessions.inboxNotifications.show');
-	await expect(code.getByRole('dialog', { name: 'Inbox', exact: true })).toBeVisible();
-	await code.keyboard.press('Escape');
-	await expect(restored).toBeHidden();
 	await code.locator('.ash-sessions-navigation').getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
 	await code.getByRole('menuitemcheckbox', { name: 'Accounts', exact: true }).click();
 	await expect(restored.getByRole('button', { name: 'Accounts', exact: true })).toBeVisible();
-	await expect(restored.getByRole('button', { name: /^Inbox/ })).toHaveCount(0);
 });
 
 test('Agent Window download history opens from Browser settings and returns keyboard focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {

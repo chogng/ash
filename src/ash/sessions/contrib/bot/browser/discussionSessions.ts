@@ -81,7 +81,7 @@ export class DiscussionSessions extends Disposable {
 				rows.push({
 					mode: 'code', id: room.id, title: room.name, description: [preview || discussionsTitle.value, unread].filter(Boolean).join(', '),
 					sidebarIcon: room.direct ? Lxicon.account : Lxicon.collab,
-					status: unread ? { kind: 'static', icon: Lxicon.circleFilled, label: unread } : undefined,
+					status: unread ? { state: 'ready', label: unread } : undefined,
 					createdAt, updatedAt: message?.timestamp ?? createdAt, ...actions(room.id),
 				});
 			}

@@ -1634,7 +1634,6 @@ for (const locale of ['en', 'zh-CN'])
 		const codeProject = list.getByRole('button', { name: 'Search project fixture', exact: true });
 		const projectRows = list.locator('[data-parent-project-id=search-project]');
 		const taskA = projectRows.getByRole('button', { name: 'Task from Host A', exact: true });
-		const taskAIcon = projectRows.locator('.ash-session-status-icon-layer');
 		await expect(taskA).toBeVisible();
 		await expect(codeProject).toBeVisible();
 		await projectToggle.focus();
@@ -1648,7 +1647,7 @@ for (const locale of ['en', 'zh-CN'])
 		await projectToggle.press('ArrowRight');
 		await expect(codeProject).toBeVisible();
 		await expect(taskA).toBeVisible();
-		await expect(taskAIcon).toHaveCount(0);
+		await expect(taskA).toHaveAttribute('data-session-state', 'idle');
 		await taskA.click();
 		await expect
 			.poll(() =>
@@ -1698,7 +1697,7 @@ for (const locale of ['en', 'zh-CN'])
 					);
 				}),
 			).toBe(true);
-			await expect(taskAIcon).toHaveCount(0);
+			await expect(taskA).toHaveAttribute('data-session-state', 'idle');
 		}
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		await page.screenshot({ path: testInfo.outputPath(`sidebar-code-groups-${locale}.png`) });

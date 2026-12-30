@@ -64,6 +64,16 @@ Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。
 | `layoutConstants.ts`              | Part 标识与侧栏尺寸                                                                                                                           | 既有布局；保留原实现                                                 |
 | `theme.ts`                        | Sessions 专属颜色注册                                                                                                                         | 主题服务；保留原实现                                                 |
 
+### Session status in the sidebar
+
+In both Chat and Code, every saved conversation has a small status dot to the left of its title. The dot stays in place when a conversation is pinned, moved into a project, or grouped by another field. A hollow dot means idle. A gray dot pulses during work unless motion is reduced. An accent dot marks a reply or review to check. Warning and error colors distinguish a request for input from a failure. Files, pull requests and scheduled messages keep their own indicators on the right.
+
+Chat and Code share [status grouping and placement rules](../src/ash/sessions/SESSIONS_LIST.md#sidebar-grouping). Choose **Group and sort → Group by → Status** to see Needs Attention, Working, Ready and Idle. The list combines alerts with actionable session states in a single section. Each mode keeps its grouping preference.
+
+Project Recents uses the same dots as the sidebar. A collapsed project shows the most urgent status among its hidden conversations, with requests for input taking priority over failures and ongoing work. Expanding the project clears the summary dot and shows each conversation’s status beside its title.
+
+[SessionsGridContent](../src/ash/workbench/contrib/sessions/browser/parts/sessionsGridContent.ts) records which thread the focused window displays. Reading a reply updates the sidebar even when system notifications are off. [SessionsWindowNotifier](../src/ash/sessions/contrib/sessions/browser/sessionsWindowNotifier.ts) opens the corresponding conversation when a notification is clicked. Scheduled tasks follow their [own notification preference](../crates/docs/automation.md).
+
 ### 项目、工作目录与 Artifact
 
 Chat 和 Code 分开管理项目和会话。会话按创建时的模式归类，分支跟随原会话。侧栏、搜索、历史和归档只显示当前模式的内容。项目可以没有文件夹，也可以引用多个文件夹。取消置顶只隐藏侧栏里的项目行，成员会话按当前模式的分组规则显示，项目归属不变。

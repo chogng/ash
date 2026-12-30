@@ -49,7 +49,7 @@ export class SessionRepositoryGroups extends Disposable {
 		void this.load(sessions, catalog);
 		return (session: SessionGroupingContext) => {
 			const context = this.repositoryGroupingContext(session, catalog);
-			return { context, repository: this.groups.get(this.repositoryKey(context)) };
+			return this.groups.get(this.repositoryKey(context));
 		};
 	}
 
@@ -59,14 +59,14 @@ export class SessionRepositoryGroups extends Disposable {
 		this.groups.clear();
 	}
 
-	private repositoryKey(session: SessionGroupingContext): string {
+	private repositoryKey(session: Pick<SessionGroupingContext, 'sessionId' | 'workspace'>): string {
 		const workspace = session.workspace.get();
 		return JSON.stringify([session.sessionId, workspace?.authorityId, workspace?.root]);
 	}
 
-	private repositoryGroupingContext(session: SessionGroupingContext, catalog: ReadonlyMap<string, ISession>): SessionGroupingContext {
+	private repositoryGroupingContext(session: SessionGroupingContext, catalog: ReadonlyMap<string, ISession>) {
 		const owner = catalog.get(session.sessionId);
-		return owner && !owner.privateWorkspace.get() ? { sessionId: session.sessionId, providerLabel: session.providerLabel, management: session.management, workspace: constObservable(sessionExecutionWorkspace(owner)) } : session;
+		return owner && !owner.privateWorkspace.get() ? { sessionId: session.sessionId, workspace: constObservable(sessionExecutionWorkspace(owner)) } : session;
 	}
 
 	private async load(sessions: readonly SessionGroupingContext[], catalog: ReadonlyMap<string, ISession>): Promise<void> {

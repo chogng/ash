@@ -7,12 +7,13 @@ import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../.
 import { Editor } from '../../../../../../../test/automation/editor.js';
 import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
 import { expectIconLayout } from '../../../../../../../test/unit/browser/iconAlignment.js';
+import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 
 suite('Sessions settings', () => {
 	const browserTests = useBrowserTests();
 	checkSessionsErrors(browserTests);
 
-	test('notification settings expose scheduled task preferences in Chinese', async () => {
+	test('notification settings expose a single scheduled task mode in Chinese', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'locale=zh-CN');
 		await page.getByRole('button', { name: '账户', exact: true }).click();
@@ -23,28 +24,28 @@ suite('Sessions settings', () => {
 		await notifications.click();
 		await expect(notifications.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'bell');
 		await expect(settings.getByRole('heading', { name: '通知', exact: true, level: 1 })).toBeVisible();
-		const notifyOnSuccess = settings.getByRole('switch', { name: '运行成功时通知', exact: true });
-		await expect(settings.getByText('定时任务', { exact: true })).toBeVisible();
-		const notifyOnFailure = settings.getByRole('switch', { name: '运行失败时通知', exact: true });
-		await expect(notifyOnFailure).toBeChecked();
-		await notifyOnFailure.press('Space');
-		await expect(notifyOnFailure).not.toBeChecked();
-		await expect(notifyOnSuccess).not.toBeChecked();
-		await notifyOnSuccess.press('Space');
-		await expect(notifyOnSuccess).toBeChecked();
+		const labels = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!.bundles.ash!;
+		const item = settings.locator('[data-settings-item-id^="sessions.automations."]');
+		await expect(item).toHaveCount(1);
+		const scheduled = item.getByRole('combobox', { name: labels['automations.notifications'], exact: true });
+		await expect(scheduled).toHaveText(labels['automations.notifyNeedsInput']);
+		await scheduled.click();
+		await expect(page.getByRole('option')).toHaveText([labels['automations.notifyNeedsInput'], labels['automations.notifyAlways'], labels['automations.notifyNever']]);
+		await page.getByRole('option', { name: labels['automations.notifyNever'], exact: true }).click();
+		await expect(scheduled).toHaveText(labels['automations.notifyNever']);
 		await expect(settings.locator('[data-configuration-key="chat.notifyWindowOnConfirmation"]')).toHaveCount(0);
 		await expect(settings.locator('[data-configuration-key="chat.notifyWindowOnResponseReceived"]')).toHaveCount(0);
 		await expect(settings.locator('[data-configuration-key="sessions.showApplicationBadge"]')).toHaveCount(0);
 
 		await navigation.getByRole('button', { name: '桌面应用', exact: true }).click();
-		await expect(notifyOnSuccess).toHaveCount(0);
+		await expect(scheduled).toHaveCount(0);
 		await notifications.click();
-		await expect(notifyOnFailure).not.toBeChecked();
-		await expect(notifyOnSuccess).toBeChecked();
-		await navigation.getByRole('searchbox', { name: '搜索设置' }).fill('@id:sessions.automations.notifyOnSuccess');
-		await expect(notifyOnSuccess).toBeChecked();
-		await navigation.getByRole('searchbox', { name: '搜索设置' }).fill('@id:sessions.automations.notifyOnFailure');
-		await expect(notifyOnFailure).not.toBeChecked();
+		await expect(scheduled).toHaveText(labels['automations.notifyNever']);
+		await navigation.getByRole('searchbox').fill('@id:sessions.automations.notifications');
+		await expect(scheduled).toHaveText(labels['automations.notifyNever']);
+		await scheduled.click();
+		await page.getByRole('option', { name: labels['automations.notifyAlways'], exact: true }).click();
+		await expect(scheduled).toHaveText(labels['automations.notifyAlways']);
 	});
 
 	test('Desktop app and Settings search share the chat drag-out preference', async () => {
@@ -358,6 +359,30 @@ suite('Sessions settings', () => {
 					await expect(field).toHaveCSS('background-color', hover);
 				}
 			}
+		});
+
+		test('settings search centers the no-results message and preserves the query until Escape', async () => {
+			const { page } = browserTests;
+			const settings = page.locator('.ash-sessions-settings');
+			const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
+			const empty = settings.getByText('No settings found.');
+			await search.fill('unmatched-setting');
+			await expect(empty).toBeVisible();
+			// The trailing edge edits the query like the rest of the field.
+			const field = (await search.boundingBox())!;
+			await search.click({ position: { x: field.width - field.height / 2, y: field.height / 2 } });
+			await expect(search).toHaveValue('unmatched-setting');
+			for (const width of [1240, 540]) {
+				await page.setViewportSize({ width, height: 850 });
+				const pane = (await settings.locator('.ash-sessions-settings-page').boundingBox())!;
+				const message = (await empty.boundingBox())!;
+				expect(message.x + message.width / 2).toBeCloseTo(pane.x + pane.width / 2, 0);
+				expect(message.y + message.height / 2).toBeCloseTo(pane.y + pane.height / 2, 0);
+			}
+			await search.press('Escape');
+			await expect(search).toHaveValue('');
+			await expect(empty).toBeHidden();
+			await expect(settings.getByRole('heading', { name: 'Profile', level: 1 })).toBeVisible();
 		});
 
 		test('settings header and responsive panes preserve their geometry', async function () {

@@ -3,6 +3,7 @@ import '../../../services/language/common/languageServerLifecycleService.js';
 import { escapeRegExpCharacters } from '../../../../base/common/strings.js';
 import { CloudSandboxPortForwardingEnabledSettingId } from '../../../../platform/agentHost/common/cloudSandboxAgentHost.js';
 import { SESSION_DESKTOP_ENABLED_SETTING } from '../../../services/sessions/common/sessionPorts.js';
+import { SCHEDULED_TASK_NOTIFICATIONS_SETTING } from '../../sessions/common/sessionConfig.js';
 import { BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { BrowserDownloadAskSetting, BrowserDownloadDirectorySetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { BrowserNewTabPlacementSettingId } from '../../browserView/common/browserView.js';
@@ -690,8 +691,7 @@ export const SettingsNavigation = [
 							'chat.requestQueuing.defaultAction',
 							'chat.notifyWindowOnConfirmation',
 							'chat.notifyWindowOnResponseReceived',
-							'sessions.automations.notifyOnSuccess',
-							'sessions.automations.notifyOnFailure',
+							SCHEDULED_TASK_NOTIFICATIONS_SETTING,
 							'task.allowAutomaticTasks',
 						],
 					},

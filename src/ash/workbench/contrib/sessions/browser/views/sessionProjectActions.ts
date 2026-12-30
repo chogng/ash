@@ -13,13 +13,13 @@ export function getSessionsListNavigationHelp(): string {
 }
 
 export function getSessionsListGroupingHelp(): string {
-	return localize('sessions.list.groupingHelp', 'Press Tab to reach Group and sort on the first group after Pinned, Needs Attention and Drafts. Under Group by, choose Projects & groups, Status, Repository, Environment or None. Only pinned projects appear in the sidebar. Unpinning a project returns its chats or sessions to the current grouping and preserves membership. Custom groups take precedence over pinned projects. None lists remaining chats or sessions in Recents. Sort by sets the order within each group. Chat and Code remember their choices separately. The menu also offers Expand All Projects or Collapse All Projects, and Create project when available. Reset Filters restores defaults. Use Undo in the notification to restore the previous settings.')
+	return localize('sessions.list.groupingHelp', 'Press Tab to reach Group and sort on the first regular group. Under Group by, choose Projects & groups, Status, Repository, Environment or None. Only pinned projects appear in the sidebar. Unpinning a project returns its chats or sessions to the current grouping and preserves membership. Custom groups take precedence over pinned projects. None lists remaining chats or sessions in Recents. Sort by sets the order within each group. Chat and Code remember their choices separately. The menu also offers Expand All Projects or Collapse All Projects, and Create project when available. Reset Filters restores defaults. Use Undo in the notification to restore the previous settings.')
 		+ '\n\n' + getProjectMenuHelp()
 		+ '\n\n' + localize('sessions.list.menuShortcutHelp', 'Press Shift+F10 on a chat or session to open its menu. Use the keys shown next to the actions while the menu has focus. Press P to pin or unpin, R to rename, A to archive, or {0} to open the delete confirmation.', menuDeleteKey);
 }
 
 export function getSessionsListAttentionHelp(): string {
-	return localize('sessions.list.attentionHelp', 'In the list menu, choose Show, then Needs Attention to group chats or sessions waiting for input or with failing checks. Press Enter on a row to open it.');
+	return localize('sessions.list.attentionHelp', 'Grouping by Status puts requests for input and failures in Needs Attention. With other groupings, choose Show, then Needs Attention to surface requests for input and failing checks. Press Enter on a row to open it.');
 }
 
 export interface SessionListProjectOrganization extends ISessionProjectOrganization {

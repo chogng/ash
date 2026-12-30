@@ -33,6 +33,7 @@ import { scheduledTaskId, scheduledTaskMenu, scheduledTaskState } from './schedu
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { SCHEDULED_CUSTOM_VIEW_ID, matchesScheduledScope } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
+import { SCHEDULED_TASK_NOTIFICATIONS_SETTING, type ScheduledTaskNotificationMode } from '../../../../../workbench/contrib/sessions/common/sessionConfig.js';
 import { automationPlanStatusLabel, automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { TabList } from '../../../../../base/browser/ui/tablist/tabList.js';
@@ -1013,10 +1014,10 @@ export class AutomationsCustomViewContribution extends Disposable {
 				notices.delete(run.id);
 				// The first history snapshot stays in the page; later status changes produce a toast once.
 				if (!knownProviders.has(run.providerId) || !matchesScheduledScope(run.definition.target)) continue;
-				const severity = run.status === 'failed' && configuration.getValue<boolean>('sessions.automations.notifyOnFailure') !== false ? Severity.Error
-					: run.status === 'needsInput' ? Severity.Warning
-						: run.status === 'completed' && configuration.getValue<boolean>('sessions.automations.notifyOnSuccess') === true ? Severity.Info : undefined;
-				if (severity === undefined) continue;
+				if (run.status !== 'needsInput' && run.status !== 'failed' && run.status !== 'completed') continue;
+				const mode = configuration.getValue<ScheduledTaskNotificationMode>(SCHEDULED_TASK_NOTIFICATIONS_SETTING);
+				if (mode === 'off' || (mode !== 'always' && run.status !== 'needsInput')) continue;
+				const severity = run.status === 'needsInput' ? Severity.Warning : run.status === 'failed' ? Severity.Error : Severity.Info;
 				const status = run.message ?? automationRunStatusLabel(run.status, !!run.workflowTarget);
 				const message = localize('scheduled.runFailed', 'Scheduled task {0}: {1}', run.definition.name, status);
 				const notice = notifications.notify({

@@ -6,8 +6,8 @@ import { sessionCopyOperations, type ChatMenuEntry } from '../views/sessionsList
 import { getSessionGroupSectionId, ISessionGroupsService, type ISessionGroup } from '../sessionGroupsService.js';
 import { ISessionsService } from '../sessionsService.js';
 import { getMainChat, getSessionWindowMode, type IChat, type ISession } from '../../../../services/sessions/common/session.js';
-import type { SessionGroupingContext } from '../views/sessionsListCommon.js';
-import { getSessionListStatus, type SessionListStatus } from '../views/sessionsListHelpers.js';
+import type { SessionGroupingContext, SessionListStatus } from '../views/sessionsListCommon.js';
+import { getSessionListStatus } from '../views/sessionsListHelpers.js';
 import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../../services/sessions/common/chatWorkspace.js';
 import type { Event } from '../../../../../base/common/event.js';
@@ -46,7 +46,8 @@ export interface ChatListForkEvidence {
 	readonly messages: ReadonlyMap<string, number>;
 }
 
-export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry, SessionListStatus {
+export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry {
+	readonly status?: SessionListStatus;
 	/** Opaque identity, unique across the entire list. */
 	readonly id: string;
 	readonly title: string;
@@ -371,7 +372,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						createdAt: childSource.createdAt?.getTime(),
 						updatedAt: child.updatedAt.read(reader)?.getTime() ?? childState?.statusChangedAtUnixMs ?? child.createdAt?.getTime(),
 						selected: selectedThreadId === child.threadId,
-						...getSessionListStatus(childState, 'chat'),
+						status: getSessionListStatus(child, { reader, management: childState }),
 						defaultIcon: Lxicon.chatSession,
 						forkSource: source,
 						forkTarget: { session, threadId: child.threadId },
@@ -383,12 +384,12 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					id: rowId,
 					title,
 					sessionId: id, rootThreadId: root.source.threadId,
-					groupingContext: { sessionId: id, workspace: session.workspace, management: session.management },
+					groupingContext: session,
 					createdAt: root.source.createdAt?.getTime(),
 					updatedAt: (thread.updatedAt.read(reader) ?? session.updatedAt.read(reader))?.getTime() ?? state?.statusChangedAtUnixMs ?? thread.createdAt?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					...getSessionListStatus(state, 'chat'),
+					status: getSessionListStatus(session, { reader, management: state }),
 					defaultIcon: Lxicon.chatSession,
 					forkSource: forkSource(root.source),
 					pinned: isPinned,
@@ -682,7 +683,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			updatedAt: entry.updatedAt,
 			timestampSource: entry.timestampSource,
 			selected: entry.selected,
-			status: entry.status, statusLabel: entry.statusLabel,
+			status: entry.status,
 			disabled: entry.disabled,
 			actionsDisabled: entry.actionsDisabled,
 			forkSource: forkSource && {

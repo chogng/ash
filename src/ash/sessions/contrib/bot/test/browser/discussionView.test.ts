@@ -9,7 +9,7 @@ suite('Discussions and contacts', () => {
 
 	test('Discussions runs local Bots only for an outgoing mention and restores the local group', async () => {
 		const { page, info } = browserTests;
-		await openSessionsPage(page, 'discussions&multiHost&sideThreads&inbox&botsInbox&locale=zh-CN');
+		await openSessionsPage(page, 'discussions&multiHost&sideThreads&sessionActivity&botSessions&locale=zh-CN');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '讨论', exact: true }).click();
@@ -70,7 +70,7 @@ suite('Discussions and contacts', () => {
 
 	test('Discussions adds a person to a new Bot group and reviews a reply before publishing', async () => {
 		const { page, info } = browserTests;
-		await openSessionsPage(page, 'discussions&multiHost&sideThreads&inbox&botsInbox');
+		await openSessionsPage(page, 'discussions&multiHost&sideThreads&sessionActivity&botSessions');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
@@ -103,7 +103,7 @@ suite('Discussions and contacts', () => {
 
 	test('Discussions shares the message list with channels and restores drafts without sharing Bot history', async () => {
 		const { page, info } = browserTests;
-		await openSessionsPage(page, 'discussions&multiHost&sideThreads&inbox&botsInbox');
+		await openSessionsPage(page, 'discussions&multiHost&sideThreads&sessionActivity&botSessions');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
@@ -147,7 +147,7 @@ suite('Discussions and contacts', () => {
 
 	test('Discussions keeps unused roles in Contacts and opens a draft from Code Recents', async () => {
 		const { page } = browserTests;
-		await openSessionsPage(page, 'multiHost&sideThreads&inbox&botsInbox&customBotRows&emptyBotHistory');
+		await openSessionsPage(page, 'multiHost&sideThreads&sessionActivity&botSessions&customBotRows&emptyBotHistory');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
@@ -185,7 +185,7 @@ suite('Discussions and contacts', () => {
 
 	test('Discussions reuses a direct chat from Contacts and New Discussion', async () => {
 		const { page } = browserTests;
-		await openSessionsPage(page, 'multiHost&sideThreads&inbox&botsInbox&discussions');
+		await openSessionsPage(page, 'multiHost&sideThreads&sessionActivity&botSessions&discussions');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
@@ -233,7 +233,7 @@ suite('Discussions and contacts', () => {
 
 	test('Discussions opens personal and workspace Bots directly without folders', async () => {
 		const { page } = browserTests;
-		await openSessionsPage(page, 'multiHost&sideThreads&inbox&botsInbox&customBotRows');
+		await openSessionsPage(page, 'multiHost&sideThreads&sessionActivity&botSessions&customBotRows');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true }).click();
@@ -257,7 +257,7 @@ suite('Discussions and contacts', () => {
 	for (const locale of ['en', 'zh-CN']) test(`Discussions opens directly to its keyboard-navigable tree (${locale})`, async () => {
 		const { page, info } = browserTests;
 		const chinese = locale === 'zh-CN';
-		await openSessionsPage(page, `multiHost&sideThreads&inbox&botsInbox&locale=${locale}`);
+		await openSessionsPage(page, `multiHost&sideThreads&sessionActivity&botSessions&locale=${locale}`);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('[data-action-id="sessions.open.discussions"] > .ash-sessions-activity-item').press('Enter');
@@ -303,7 +303,7 @@ suite('Discussions and contacts', () => {
 	test('Code keeps the draft inside the session at minimum width beside Contacts', async () => {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1200, height: 800 });
-		await openSessionsPage(page, 'multiHost&emptyEditorArea&botsInbox&locale=en');
+		await openSessionsPage(page, 'multiHost&emptyEditorArea&botSessions&locale=en');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
 		await expect(page.locator('.ash-chat-input-part:visible')).toBeVisible();
@@ -324,7 +324,7 @@ suite('Discussions and contacts', () => {
 
 	test('Discussions opens Contacts from the Code side panel without replacing the active session', async () => {
 		const { page, info } = browserTests;
-		await openSessionsPage(page, 'multiHost&emptyEditorArea&botsInbox&locale=zh-CN');
+		await openSessionsPage(page, 'multiHost&emptyEditorArea&botSessions&locale=zh-CN');
 		const toggle = page.getByRole('button', { name: '切换侧面板', exact: true });
 		const card = page.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: '通讯录', exact: true });
 		await toggle.click();

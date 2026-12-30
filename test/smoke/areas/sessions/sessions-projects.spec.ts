@@ -826,7 +826,7 @@ test.describe('Code project removal in Simplified Chinese', () => {
 			await expect(row.locator('.ash-sessions-list-section-chevron')).toBeVisible();
 			for (const { id } of members) {
 				const member = page.locator(`[data-item="session:${id}"][data-parent-project-id="${project.projectId}"]`);
-				await expect(member.locator('.ash-session-leading-icon')).toBeHidden();
+				await expect(member.locator('.ash-sessions-list-item[data-session-state]')).toBeVisible();
 				await expect(member.locator('.ash-sessions-list-item')).toHaveCSS('padding-inline-start', '4px');
 			}
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();

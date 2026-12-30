@@ -437,7 +437,7 @@ suite('Sessions pull request search', () => {
 
 	test('opens the linked Code session by PR number from the title bar with the sidebar closed', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?multiHost&search&inboxMergeReady&locale=zh-CN');
+		await page.goto('/sessions.html?multiHost&search&linkedPullRequest&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const titleBar = page.locator('.ash-sessions-titlebar');

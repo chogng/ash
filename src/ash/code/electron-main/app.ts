@@ -2644,7 +2644,7 @@ export class AshApplication extends Disposable {
 						} else if (process.platform === 'darwin' || process.platform === 'linux') {
 							if (badge.count) this.sessionsApplicationBadges.set(badgeWindowId, badge.count);
 							else this.sessionsApplicationBadges.delete(badgeWindowId);
-							// Both windows observe the same Inbox. Closing one must preserve the other's count.
+							// Both windows track the same sessions. Closing one must preserve the other's count.
 							app.setBadgeCount(Math.max(0, ...this.sessionsApplicationBadges.values()));
 						}
 					};

@@ -289,20 +289,10 @@ for (const locale of ['en', 'zh-CN']) {
 			await active().hover();
 			await page.evaluate(observeDetails);
 			const row = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-list-item').filter({ hasText: 'Background management' });
-			const assertStatus = (label: string, glyph?: string): Promise<void> => test.step(`Verify sidebar status icon for ${label}`, async () => {
-				await expect(row()).toHaveAccessibleName(new RegExp(`^Background management\\. ${label}(?:\\.|$)`, 'u'));
+			const assertStatus = (label: string, state = 'idle'): Promise<void> => test.step(`Verify sidebar status for ${label}`, async () => {
+				await expect(row()).toHaveAccessibleName(new RegExp(`^Background management\\. ${label}(?:\\.|,|，|$)`, 'u'));
 				await expect(row()).toHaveText('Background management');
-				const layer = row().locator('..').locator('.ash-sessions-list-status .ash-session-status-icon-layer');
-				if (!glyph) {
-					await expect(layer).toHaveCount(0);
-					return;
-				}
-				await expect(layer).toHaveCount(1);
-				if (glyph === 'working') {
-					await expect(layer.locator('.ash-pixel-spinner, [data-ash-icon-id="sync"]')).toBeVisible();
-				} else {
-					await expect(layer.locator(`[data-ash-icon-id="${glyph}"]`)).toBeVisible();
-				}
+				await expect(row()).toHaveAttribute('data-session-state', state);
 			});
 			await assertStatus(copy.idle);
 			const rowHeight = (await row().boundingBox())!.height;
@@ -348,10 +338,10 @@ for (const locale of ['en', 'zh-CN']) {
 			await assertStatus(copy.stopped); await preserve();
 			await start(root.threadId, 'fixture-failure');
 			await expect.poll(() => branchState(root.threadId), { timeout: 30_000 }).toBe('failed');
-			await assertStatus(copy.failed, 'error'); await preserve();
+			await assertStatus(copy.failed, 'failed'); await preserve();
 			await start(root.threadId, 'fixture-retry-complete');
 			await expect.poll(() => branchState(root.threadId)).toBe('readyForReview');
-			await assertStatus(copy.readyForReview, 'code-review'); await preserve();
+			await assertStatus(copy.readyForReview, 'ready'); await preserve();
 			const requests = await page.evaluate(() => (window as Window & { sessionStateRequests?: { method: string; sessionId?: string; }[]; }).sessionStateRequests!);
 			expect(requests.filter(request => request.sessionId === sessionId && ['session/read', 'session/subscribe', 'session/thread/read'].includes(request.method))).toEqual([]);
 			await rowIdentity?.dispose();

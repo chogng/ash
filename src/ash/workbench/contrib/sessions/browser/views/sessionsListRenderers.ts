@@ -14,6 +14,7 @@ import { setAriaAttribute } from '../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { createLoadingSpinner } from '../../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
 import type { IAction } from '../../../../../base/common/actions.js';
+import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { localize } from '../../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -37,15 +38,14 @@ import type { ISessionGroup } from '../sessionGroupsService.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { Menus } from '../menus.js';
 import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../projects/projectsActions.js';
-import { SessionStatusIcon, type ISessionStatusIcon } from '../sessionStatusIcon.js';
 import { SessionListPreview } from '../sessionHoverContent.js';
+import { SessionStatusIcon } from '../sessionStatusIcon.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { artifactBindingKey, getThreadArtifactBindings } from '../../common/artifactSessionBinding.js';
 import { getArtifactIcon, getArtifactTitle } from '../artifact/artifactKindPresentation.js';
 import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
-import { getSessionListStatus } from './sessionsListHelpers.js';
 import type { SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
-import type { SessionListElement, SessionListElementKind } from './sessionsListCommon.js';
+import type { SessionListElement, SessionListElementKind, SessionListStatus } from './sessionsListCommon.js';
 
 export class SessionNotificationRenderer extends Disposable {
 	constructor(container: HTMLElement, mode: SessionsListMode, notices: IObservable<readonly ISessionsListNotice[]>,
@@ -144,16 +144,17 @@ export class SessionListTitle extends AbstractDisposable {
 export class SessionListRowRenderer extends Disposable {
 	readonly element: HTMLElement;
 	readonly button: HTMLButtonElement;
+	readonly statusIcon: SessionStatusIcon;
 	readonly trailing: HTMLElement;
 	private readonly label: SessionListTitle;
 	private fullTitle = '';
-	private statusIcon?: SessionStatusIcon;
-	private detailIcon?: { slot: HTMLElement; icon: SessionStatusIcon; };
+	private detail?: HTMLSpanElement;
 
-	constructor(document: Document, private readonly instantiation: IInstantiationService) {
+	constructor(document: Document) {
 		super();
 		this.element = h(document, 'div', { className: 'ash-sessions-list-row ash-dnd-gap-content' });
 		this.button = h(document, 'button', { className: 'ash-sessions-list-item', attributes: { type: 'button' } });
+		this.statusIcon = new SessionStatusIcon(this.button);
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-label', 'fade'));
 		this.button.append(this.label.element);
 		this.trailing = h(document, 'div', { className: 'ash-sessions-list-trailing' });
@@ -184,22 +185,22 @@ export class SessionListRowRenderer extends Disposable {
 		this.label.setTitle(label);
 	}
 
-	setStatus(status: ISessionStatusIcon | undefined, detail?: ISessionStatusIcon): void {
-		if (status) this.statusIcon ??= this.createIndicator().icon;
-		if (detail) this.detailIcon ??= this.createIndicator();
-		this.statusIcon?.setStatus(status);
-		// Keep the same detail node when an activity takes the rightmost cell.
-		if (this.detailIcon) {
-			this.detailIcon.slot.classList.toggle('ash-sessions-list-secondary', !!status && !!detail);
-			this.detailIcon.icon.setStatus(detail);
+	setDetail(icon: ThemeIcon | undefined): void {
+		if (!icon) {
+			this.detail?.remove();
+			this.detail = undefined;
+			return;
 		}
-	}
-
-	private createIndicator() {
-		const slot = h(this.element.ownerDocument, 'span', { className: 'ash-sessions-list-status', attributes: { 'aria-hidden': 'true' } });
-		slot.inert = true;
-		this.trailing.append(slot);
-		return { slot, icon: this._register(this.instantiation.createInstance(SessionStatusIcon, slot)) };
+		if (!this.detail) {
+			this.detail = h(this.element.ownerDocument, 'span', { className: 'ash-sessions-list-detail', attributes: { 'aria-hidden': 'true' } });
+			this.detail.inert = true;
+			this.trailing.append(this.detail);
+		}
+		if (this.detail.firstElementChild?.getAttribute('data-ash-icon-id') !== icon.id) {
+			this.detail.replaceChildren();
+			appendIcon(icon, this.detail);
+		}
+		this.detail.style.color = icon.color ? `var(${colorCssVariable(icon.color.id)})` : '';
 	}
 }
 
@@ -298,7 +299,6 @@ export class SessionItemRenderer extends SessionTreeRenderer<SessionItemTemplate
 	constructor(
 		private readonly mode: SessionsListMode,
 		private readonly contextMenus: IContextMenuService,
-		private readonly instantiation: IInstantiationService,
 		private readonly delegate: {
 			showMenu(item: SessionListElement, delegate: IContextMenuDelegate): void;
 			activate(id: string): void;
@@ -313,7 +313,7 @@ export class SessionItemRenderer extends SessionTreeRenderer<SessionItemTemplate
 	) { super(); }
 
 	protected createTemplate(document: Document): SessionItemTemplate {
-		return new SessionItemTemplate(document, this.contextMenus, this.mode, this.instantiation,
+		return new SessionItemTemplate(document, this.contextMenus, this.mode,
 			this.delegate.showMenu, this.delegate.activate, this.delegate.toggleBranches);
 	}
 
@@ -394,8 +394,8 @@ class SessionShowMoreTemplate extends SessionListRowRenderer {
 	get domNode(): HTMLElement { return this.element; }
 	open?: () => void;
 
-	constructor(document: Document, instantiation: IInstantiationService) {
-		super(document, instantiation);
+	constructor(document: Document) {
+		super(document);
 		this._register(addDisposableListener(this.button, 'click', () => this.open?.()));
 	}
 
@@ -407,10 +407,8 @@ export class SessionShowMoreRenderer extends SessionTreeRenderer<SessionShowMore
 	static readonly TEMPLATE_ID = 'session-show-more';
 	readonly templateId = SessionShowMoreRenderer.TEMPLATE_ID;
 
-	constructor(private readonly instantiation: IInstantiationService) { super(); }
-
 	protected createTemplate(document: Document): SessionShowMoreTemplate {
-		return new SessionShowMoreTemplate(document, this.instantiation);
+		return new SessionShowMoreTemplate(document);
 	}
 
 	renderElement({ element }: SessionNode, _index: number, template: SessionShowMoreTemplate): void {
@@ -459,14 +457,13 @@ export class SessionHeaderTemplate extends Disposable {
 	private showMenu?: (delegate: IContextMenuDelegate) => void;
 	private readonly projectTarget = { projectId: '', actions: { unpin: () => this.unpin?.() } };
 	private collapsed = true;
-	private projectStatus: ISessionStatusIcon | undefined;
+	private projectStatus: SessionListStatus | undefined;
 	private statusIcon: SessionStatusIcon | undefined;
-	private statusSlot: HTMLElement | undefined;
 
 	get title(): string { return this.label.title; }
 
 	constructor(document: Document, private readonly kind: 'section' | 'project', private readonly mode: 'chat' | 'code',
-		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService private readonly instantiation: IInstantiationService,
+		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService instantiation: IInstantiationService,
 		@ILabelService private readonly labels: ILabelService) {
 		super();
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label', kind === 'project' ? 'fade' : 'static'));
@@ -665,26 +662,26 @@ export class SessionHeaderTemplate extends Disposable {
 		if (this.appearanceIcon.nextElementSibling !== this.label.element) this.label.element.before(this.appearanceIcon);
 	}
 
-	setProjectStatus(status: ISessionStatusIcon | undefined): void {
+	setProjectStatus(status: SessionListStatus | undefined): void {
 		this.projectStatus = status;
 		this.renderProjectStatus();
 	}
 
 	private renderProjectStatus(): void {
 		const status = this.collapsed ? this.projectStatus : undefined;
-		if (!this.statusDescription || (!status && !this.statusSlot)) return;
+		if (!this.statusDescription || (!status && !this.statusIcon)) return;
 		const label = status?.label ?? '';
 		if (this.statusDescription.textContent !== label) this.statusDescription.textContent = label;
-		if (!this.statusSlot) {
-			this.statusSlot = h(this.button.ownerDocument, 'span', { className: 'ash-sessions-list-project-status', attributes: { 'aria-hidden': 'true' } });
-			this.statusIcon = this._register(this.instantiation.createInstance(SessionStatusIcon, this.statusSlot));
+		if (!status) {
+			this.statusIcon?.reset();
+			this.statusIcon?.container.remove();
+			return;
 		}
-		this.statusIcon?.setStatus(status);
-		if (status) {
-			if (!this.statusSlot.parentElement) this.button.append(this.statusSlot);
-		} else {
-			this.statusSlot.remove();
-		}
+		this.statusIcon ??= new SessionStatusIcon(h(this.button.ownerDocument, 'span', {
+			className: 'ash-sessions-list-project-status', attributes: { 'aria-hidden': 'true' },
+		}));
+		this.statusIcon.setStatus(status.state);
+		if (!this.statusIcon.container.parentElement) this.button.append(this.statusIcon.container);
 	}
 
 	// The description shares the row's drop target without extending the toggle or selecting the row.
@@ -750,13 +747,12 @@ export class SessionItemTemplate extends AbstractDisposable {
 	get target() { return this.element?.data.item?.target; }
 	private menuRequest?: CancellationTokenSource;
 	private artifactKey?: string;
-	private artifact?: ISessionStatusIcon;
+	private artifact?: { icon: Icon; label: string; };
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview;
 	private readonly actions: WorkbenchToolBar;
 	private readonly moreAction: IAction;
 	private readonly row: SessionListRowRenderer;
-	private leadingIcon?: HTMLSpanElement;
 	private readonly statusAnnouncement: HTMLSpanElement;
 	private branchToggle?: Button;
 	private collapsed = false;
@@ -765,14 +761,13 @@ export class SessionItemTemplate extends AbstractDisposable {
 	private readonly contextListeners;
 	private getActions: SessionItemActions | undefined;
 	private moreDropdown: DropdownMenuActionViewItem | undefined;
-	constructor(ownerDocument: Document, contextMenus: IContextMenuService, private readonly mode: 'chat' | 'code',
-		instantiation: IInstantiationService,
+	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code',
 		showMenuForRow: (item: SessionListElement, delegate: IContextMenuDelegate) => void,
 		private readonly onActivate: (id: string) => void,
 		private readonly onToggleBranches: (id: string) => void,
 	) {
 		super();
-		this.row = new SessionListRowRenderer(ownerDocument, instantiation);
+		this.row = new SessionListRowRenderer(ownerDocument);
 		this.domNode = this.row.element;
 		this.button = this.row.button;
 		this.preview = new SessionListPreview(this.button, this.domNode);
@@ -875,7 +870,8 @@ export class SessionItemTemplate extends AbstractDisposable {
 		this.moreDropdown?.hide();
 		this.preview.reset();
 		this.hoverService = undefined;
-		this.row.setStatus(undefined);
+		this.row.statusIcon.reset();
+		this.row.setDetail(undefined);
 		this.artifactKey = undefined;
 		this.artifact = undefined;
 		this.renderCollapse(false, false);
@@ -921,7 +917,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 		for (const { kind } of bindings) counts.set(kind, (counts.get(kind) ?? 0) + 1);
 		const label = [...counts].map(([kind, count]) => `${getArtifactTitle(kind)} × ${count}`).join(' · ');
 		const icon = counts.size === 1 ? getArtifactIcon(bindings[0].kind) : Lxicon.artifacts;
-		this.artifact = { kind: 'static', icon, label };
+		this.artifact = { icon, label };
 	}
 
 	private updateStatus(): void {
@@ -929,26 +925,12 @@ export class SessionItemTemplate extends AbstractDisposable {
 		const item = element?.data.item;
 		if (!element || !item) return;
 		const { catalog, management, forkSource, pullRequest } = item;
-		const presentation = catalog ?? getSessionListStatus(management, this.mode);
-		const status = (this.collapsed ? item.collapsedStatus : undefined) ?? presentation.status;
-		const statusLabel = status?.label ?? presentation.statusLabel;
+		const status = (this.collapsed ? item.collapsedStatus : undefined) ?? item.status;
+		const statusLabel = status?.label;
 		const source = forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', forkSource.title);
-		const icon = catalog?.sidebarIcon ?? item.defaultIcon;
-		const pinned = element.parentSection === 'pinned' && element.threadDepth === undefined;
-		const leading = pinned ? icon ?? (this.mode === 'chat' ? Lxicon.chatSession : Lxicon.code) : undefined;
-		if (this.leadingIcon?.dataset.ashIconId !== leading?.id) {
-			this.leadingIcon?.remove();
-			this.leadingIcon = leading && appendIcon(leading, this.button);
-			if (this.leadingIcon) {
-				this.leadingIcon.classList.add('ash-session-leading-icon');
-				this.button.prepend(this.leadingIcon);
-			}
-		}
-
-		let detail = this.artifact;
-		if (!detail && pullRequest?.icon) detail = { kind: 'static', icon: pullRequest.icon, label: pullRequest.description };
-		if (!detail && icon && !pinned) detail = { kind: 'static', icon, label: item.standalone?.description ?? this.row.title };
-		this.row.setStatus(status, detail);
+		if (element.kind === 'draft') this.row.statusIcon.reset();
+		else this.row.statusIcon.setStatus(status?.state ?? 'idle');
+		this.row.setDetail(this.artifact?.icon ?? pullRequest?.icon ?? catalog?.sidebarIcon ?? item.defaultIcon);
 
 		if (catalog) {
 			this.preview.update(this.hoverService, {

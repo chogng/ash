@@ -6,15 +6,12 @@ import type { } from '../../../../../../../test/fixtures/browser/sessions.page.j
 suite('Side Chat', () => {
 	const browser = useBrowserTests();
 
-	test('the clear command replaces the active grid slot on its host without advancing Inbox during archive', async () => {
+	test('the clear command replaces the active grid slot on its host during archive', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?multiHost&sideChatHostSwitch&inbox');
+		await page.goto('/sessions.html?multiHost&sideChatHostSwitch');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await page.getByRole('button', { name: /^Inbox/ }).click();
-		const inbox = page.getByRole('dialog', { name: 'Inbox', exact: true });
-		await expect(inbox.getByRole('button', { name: /Task from Host A/ })).toBeVisible();
-		await inbox.getByRole('button', { name: /Task from Host B/ }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host B'));
 		const active = page.locator('.ash-sessions-chat-slot.active');
 		await expect(active.locator('.ash-chat-input-model-action')).toHaveText('Host B model');
 		const input = active.locator('.ash-chat-input-editor').getByRole('textbox');
@@ -27,10 +24,7 @@ suite('Side Chat', () => {
 			await input.press('Enter');
 			await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'archive')))
 				.toEqual([{ host: 'Host B', method: 'archive', sessionId: 'same', threadId: 'same' }]);
-			// Inbox advances on the next animation frame after a reply is accepted.
-			await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
 			await expect(active.locator('.ash-chat-input-model-action')).toHaveText('Host B model');
-			await expect(page.locator('.ash-inbox-advance')).toHaveCount(0);
 		} finally {
 			await archive.evaluate(gate => gate.resume());
 			await archive.dispose();
@@ -38,7 +32,6 @@ suite('Side Chat', () => {
 		await expect(active.locator('.ash-chat[data-untitled-session-id]')).toBeVisible();
 		await expect(input).toBeFocused();
 		expect(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.activeProvider())).toBe('Host B');
-		await expect(page.locator('.ash-inbox-advance')).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toEqual([]);
 		expect(await page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});

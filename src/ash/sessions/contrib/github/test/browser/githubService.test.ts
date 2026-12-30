@@ -820,7 +820,7 @@ suite('sessionGitHub browser component', () => {
 		await page.goto('/sessionGitHub.html');
 		const pills = page.locator('.ash-session-chat-input-pr');
 		const first = pills.filter({ hasText: 'one #7' });
-		const sidebar = page.locator('.ash-sessions-list-row .ash-sessions-list-status');
+		const sidebar = page.locator('.ash-sessions-list-row .ash-sessions-list-detail');
 		await expect(pills).toHaveCount(2);
 		await expect(first).toHaveAccessibleName(/Changes in one · Open/);
 		await expect(sidebar.locator('[data-ash-icon-id="git-pull-request"]')).toHaveCount(1);

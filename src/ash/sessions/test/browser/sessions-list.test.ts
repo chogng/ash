@@ -639,7 +639,14 @@ test('Code sidebar groups and counts project conversations without reading proje
 	const pendingArchives = observableValue<ReadonlySet<string>>('pending archives', new Set());
 	const management = { ...testSessionLookup, pendingArchives, get sessions() { return [currentSession]; }, untitledSessions: [], state: 'ready', onDidChange: sessionsChanged.event } as unknown as ISessionsManagementService;
 	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined) }) } as unknown as ISessionsService;
-	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
+	let watched: readonly string[] = [];
+	const github = {
+		onDidChange: Event.None, getSessionPullRequests: () => [],
+		watchSessionPullRequests(ids: readonly string[]) {
+			watched = ids;
+			return toDisposable(() => { if (watched === ids) watched = []; });
+		},
+	} as unknown as IGitHubService;
 	const listRequests: unknown[][] = [];
 	let detailReads = 0;
 	const projects = {
@@ -684,27 +691,29 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.equal(projectRow().querySelector(circle), null);
 	currentSession = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 10 } });
 	sessionsChanged.fire();
-	assert.ok(projectRow().querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.question.id}"]`));
+	assert.ok(projectRow().querySelector('[data-session-state="needsInput"]'));
 	projectButton.click();
 	assert.equal(member('recent'), null);
 	assert.equal(projectStatus(projectButton), 'Needs input');
-	assert.ok(projectButton.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
+	assert.ok(projectButton.querySelector('[data-session-state="needsInput"]'));
 	currentSession = copySession(session, { management: { status: 'completed', statusChangedAtUnixMs: 11 } });
 	sessionsChanged.fire();
 	assert.equal(member('recent'), null);
 	assert.equal(projectStatus(projectButton), '');
+	assert.equal(projectButton.querySelector('[data-session-state]'), null);
 	currentSession = copySession(session, { management: { status: 'working', statusChangedAtUnixMs: 12 } });
 	sessionsChanged.fire();
 	assert.equal(projectStatus(projectButton), 'Working');
+	assert.ok(projectButton.querySelector('[data-session-state="working"]'));
 	projectButton.click();
 	assert.equal(projectStatus(projectButton), '');
 	assert.equal(projectButton.querySelector('.ash-sessions-list-project-status'), null);
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
-	assert.ok(projectRow().querySelector(`.ash-sessions-list-status [data-ash-icon-id="${Lxicon.sync.id}"]`));
+	assert.ok(projectRow().querySelector('[data-session-state="working"]'));
 	currentSession = copySession(session, { management: { status: 'readyForReview', statusChangedAtUnixMs: 13 } });
 	sessionsChanged.fire();
 	assert.match(projectRow().querySelector('.ash-sessions-list-item')!.getAttribute('aria-label')!, /Ready for review/);
-	assert.equal(projectRow().querySelector('.ash-sessions-list-status [data-ash-icon-id]'), null);
+	assert.ok(projectRow().querySelector('[data-session-state="ready"]'));
 	projectButton.click();
 	assert.equal(projectStatus(projectButton), '');
 	projectButton.click();
@@ -724,11 +733,22 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assertProjectConversations(1, '1 session');
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
 	model.setGrouping('code', 'status');
+	assert.deepEqual(watched, ['member']);
 	assertProjectConversations(1, '1 session');
 	pinned.set(false, undefined);
 	assert.equal(list.domNode.querySelector('[data-project-id]'), null);
-	assert.ok(list.domNode.querySelector('[data-parent-section^="grouping:status:"][data-row-order-id="member"]'));
+	assert.ok(member('grouping:status:idle')?.querySelector('[data-session-state="idle"]'));
+	currentSession = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 14 } });
+	sessionsChanged.fire();
+	const actionable = member('grouping:status:needsInput')!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
+	assert.equal(actionable.dataset.sessionState, 'needsInput');
+	currentSession = copySession(session, { management: { status: 'failed', statusChangedAtUnixMs: 15 } });
+	sessionsChanged.fire();
+	assert.equal(actionable.dataset.sessionState, 'failed');
+	currentSession = session;
+	sessionsChanged.fire();
 	model.setGrouping('code', 'projects');
+	assert.deepEqual(watched, []);
 	assert.ok(member('recent'));
 	pinned.set(true, undefined);
 	assert.equal(member('recent'), null);
@@ -766,9 +786,31 @@ test('session shortcuts leave modal editors and terminal navigation alone in the
 	}
 });
 
+test('Status groups use reply read state, execution and pending reviews', () => {
+	const session = createSession({
+		sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual',
+		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
+	});
+	assert.equal(getSessionListStatus(session).state, 'idle');
+	assert.equal(getSessionListStatus(session, { pendingReview: true }).state, 'ready');
+	for (const status of ['completed', 'readyForReview'] as const) {
+		const reply = copySession(session, { management: { status, statusChangedAtUnixMs: 10 } });
+		assert.equal(getSessionListStatus(reply).state, 'ready');
+		assert.equal(getSessionListStatus({ ...reply, isRead: constObservable(true) }).state, 'idle');
+	}
+	for (const status of ['stopped', 'idle'] as const) {
+		assert.equal(getSessionListStatus(copySession(session, { management: { status, statusChangedAtUnixMs: 10 } })).state, 'idle');
+	}
+	for (const status of ['needsInput', 'failed', 'working'] as const) {
+		const active = copySession(session, { management: { status, statusChangedAtUnixMs: 10 } });
+		assert.equal(getSessionListStatus(active, { pendingReview: true }).state, status);
+	}
+});
+
 test('Needs Attention and pinned sessions share a single scrollable tree', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
+	using aria = setARIAContainer(dom.window.document.body);
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'attention', flushInterval: 0 });
 	using catalogChanged = new Emitter<void>();
 	using checksChanged = new Emitter<void>();
@@ -857,6 +899,8 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 	assert.equal(attentionAction().label, '需要处理');
 	const waitingButton = (section: string) => list.domNode.querySelector<HTMLButtonElement>(
 		`[data-parent-section="${section}"][data-item="session:waiting"] .ash-sessions-list-item`)!;
+	assert.equal(waitingButton('group:work').dataset.sessionState, 'needsInput');
+	assert.ok(list.domNode.querySelector('[data-row-order-id="ci"] [data-session-state="failed"]'));
 	const enable = attentionAction();
 	waitingButton('group:work').focus();
 	await enable.run();
@@ -865,6 +909,15 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 	assert.equal(tree().find(section => section.id === 'recent')?.children?.length, 0);
 	assert.deepEqual(alertSessions(), ['chat', 'ci', 'waiting']);
 	assert.equal(tree()[0].id, 'pinned');
+	model.setGrouping('chat', 'status');
+	assert.equal(attention(), undefined);
+	const actionable = tree().filter(section => section.label === '需要处理');
+	assert.equal(actionable.length, 1);
+	assert.deepEqual(actionable[0].children?.map(row => row.sessionId).sort(), ['chat', 'ci', 'waiting']);
+	assert.equal(waitingButton('grouping:status:needsInput').dataset.sessionState, 'needsInput');
+	assert.ok(list.domNode.querySelector('[data-row-order-id="ci"] [data-session-state="failed"]'));
+	model.setGrouping('chat', 'projects');
+	assert.equal(waitingButton('attention').dataset.sessionState, 'needsInput');
 	const trees = list.domNode.querySelectorAll('[role="tree"]');
 	assert.equal(trees.length, 1);
 	assert.equal(list.domNode.querySelectorAll('[role="listbox"]').length, 0);
@@ -918,8 +971,11 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 		loading: false,
 	});
 	const withStatus = (status: 'readyForReview' | 'needsInput' | 'failed' | 'working' | 'completed') => {
-		const management = { status, statusChangedAtUnixMs: 1 };
-		return { ...row, ...getSessionListStatus(management, 'chat') };
+		const source = createSession({
+			sessionId: owner.sessionId, status: 'active', title: row.title, nextApprovalMode: 'manual',
+			management: { status, statusChangedAtUnixMs: 1 }, chats: [],
+		});
+		return { ...row, status: getSessionListStatus(source) };
 	};
 	const review = withStatus('readyForReview');
 	const snapshot = observableValue('artifactIcons', catalog(review));
@@ -932,29 +988,25 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 		accessibility: chatCatalogAccessibility,
 	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
-	const icon = () => list.domNode.querySelector('.ash-sessions-list-status:not(.ash-sessions-list-secondary) [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
-	const secondary = () => list.domNode.querySelector('.ash-sessions-list-secondary [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
+	const icon = () => list.domNode.querySelector('.ash-sessions-list-detail [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
 	const button = list.domNode.querySelector('.ash-sessions-list-item')!;
-	assert.equal(list.domNode.querySelector('.ash-session-leading-icon'), null);
 	assert.equal(button.querySelector('[data-ash-icon-id]'), null);
 	assert.equal(icon(), Lxicon.sheetLarge.id);
-	assert.equal(secondary(), undefined);
 	assert.equal(list.domNode.querySelector('[data-ash-icon-id="code-review"]'), null);
 	assert.match(button.getAttribute('aria-label')!, /Ready for review/);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/second.csv') });
 	assert.equal(icon(), Lxicon.sheetLarge.id);
 	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.sheetLarge.id);
-	assert.equal(secondary(), undefined);
 	const doc = URI.file('/report.docx');
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'docs', resource: doc });
 	assert.equal(icon(), Lxicon.artifacts.id);
 	assert.equal(button.getAttribute('aria-description'), 'Sheets × 2 · Docs × 1');
 	snapshot.set(catalog(withStatus('needsInput')), undefined);
-	assert.equal(secondary(), Lxicon.artifacts.id);
+	assert.equal(icon(), Lxicon.artifacts.id);
 	removeArtifactSessionBindings(storage, owner.sessionId, new Set([doc.toString()]));
-	assert.equal(icon(), Lxicon.question.id);
-	assert.equal(secondary(), Lxicon.sheetLarge.id);
+	assert.equal(button.getAttribute('data-session-state'), 'needsInput');
+	assert.equal(icon(), Lxicon.sheetLarge.id);
 	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.sheetLarge.id);
 	removeArtifactSessionBindings(storage, owner.sessionId);
@@ -962,22 +1014,20 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 	assert.equal(button.hasAttribute('aria-description'), false);
 	snapshot.set(catalog(review), undefined);
 	assert.equal(icon(), undefined);
-	assert.equal(secondary(), undefined);
 	assert.match(button.getAttribute('aria-label')!, /Ready for review/);
 	snapshot.set(catalog(row), undefined);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
 	assert.equal(icon(), Lxicon.slidesLarge.id);
 	snapshot.set(catalog(withStatus('failed')), undefined);
-	assert.equal(icon(), Lxicon.error.id);
+	assert.equal(button.getAttribute('data-session-state'), 'failed');
 	snapshot.set(catalog(withStatus('working')), undefined);
-	assert.equal(icon(), Lxicon.sync.id);
-	assert.equal(secondary(), Lxicon.slidesLarge.id);
+	assert.equal(button.getAttribute('data-session-state'), 'working');
+	assert.equal(icon(), Lxicon.slidesLarge.id);
 	snapshot.set(catalog(withStatus('completed')), undefined);
-	assert.equal(icon(), Lxicon.checkLarge.id);
-	assert.equal(secondary(), Lxicon.slidesLarge.id);
+	assert.equal(button.getAttribute('data-session-state'), 'idle');
+	assert.equal(icon(), Lxicon.slidesLarge.id);
 	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.slidesLarge.id);
-	assert.equal(secondary(), undefined);
 	removeArtifactSessionBindings(storage, owner.sessionId);
 	assert.equal(icon(), undefined);
 	registerUntitledArtifact(storage, doc, () => true);
@@ -1106,15 +1156,15 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	assert.equal(updatedProject.querySelector<HTMLTimeElement>('.ash-sessions-list-preview-heading > time')?.dateTime, updatedAt.toISOString());
 	assert.deepEqual([...updatedProject.children].slice(1).map(child => child.textContent), ['Project notes', '1 chat']);
 	assert.equal(list.domNode.querySelector('[data-parent-project="project:research"]'), null);
-	assert.ok(list.domNode.querySelector('[data-item="chat-preview"] .ash-session-leading-icon'));
+	assert.ok(list.domNode.querySelector('[data-item="chat-preview"] [data-session-state="idle"]'));
 	const unpinned = { ...row, pinned: false };
 	snapshot.set(catalog(unpinned, 'Research'), undefined);
 	if (project().getAttribute('aria-expanded') === 'false') project().click();
 	const child = () => list.domNode.querySelector('[data-parent-project="project:research"]')!;
 	assert.equal(list.domNode.querySelector('[data-parent-section="recent"]'), null);
 	assert.deepEqual(rowActions('catalog-project:research'), ['sessions.list.more']);
-	assert.equal(child().querySelector('.ash-session-leading-icon'), null);
-	const active: SessionsCatalogRow = { ...unpinned, selected: true, status: { kind: 'static', label: 'Question', icon: Lxicon.question } };
+	assert.ok(child().querySelector('[data-session-state="idle"]'));
+	const active: SessionsCatalogRow = { ...unpinned, selected: true, status: { state: 'needsInput', label: 'Question' } };
 	const projectChat = () => child().querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	const recentChat = () => list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="recent"] .ash-sessions-list-item')!;
 	const assertCurrent = (expected: HTMLButtonElement) => {
@@ -1125,7 +1175,7 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	projectChat().click();
 	snapshot.set(catalog(active, 'Research'), undefined);
 	assertCurrent(projectChat());
-	assert.ok(child().querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
+	assert.equal(projectChat().dataset.sessionState, 'needsInput');
 	snapshot.set(catalog({ ...active, pinned: true }, 'Research'), undefined);
 	const pinned = list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="pinned"] .ash-sessions-list-item')!;
 	assert.equal(pinned.textContent, row.title);
@@ -1287,8 +1337,8 @@ test('Conversation branches expand independently and keep their state through re
 		organization: () => undefined, getActions: () => [], open() { },
 	});
 	const first = row('first', 'First root');
-	const firstChild: SessionsCatalogRow = { ...row('first-child', 'First branch', first), status: { label: '进行中', kind: 'inProgress', icon: Lxicon.sync, priority: 1 } };
-	const nested: SessionsCatalogRow = { ...row('nested', 'Nested branch', firstChild), status: { label: '需要回应', kind: 'static', icon: Lxicon.question, priority: 4 } };
+	const firstChild: SessionsCatalogRow = { ...row('first-child', 'First branch', first), status: { label: '进行中', state: 'working' } };
+	const nested: SessionsCatalogRow = { ...row('nested', 'Nested branch', firstChild), status: { label: '需要回应', state: 'needsInput' } };
 	const second = row('second', 'Second root');
 	const secondChild = row('second-child', 'Second branch', second);
 	const snapshot = observableValue<SessionsCatalogSnapshot>('testCatalogForks', {
@@ -1320,7 +1370,7 @@ test('Conversation branches expand independently and keep their state through re
 	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
 	assert.equal(title().getAttribute('aria-label'), 'First root. 需要回应');
-	assert.ok(item(list, first.id)?.querySelector(`[data-ash-icon-id="${Lxicon.question.id}"]`));
+	assert.equal(title().dataset.sessionState, 'needsInput');
 	press(title(), 'ArrowRight');
 	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'true');
 	assert.equal(title().getAttribute('aria-label'), 'First root');
@@ -1329,9 +1379,8 @@ test('Conversation branches expand independently and keep their state through re
 	assert.ok(item(list, shortcut(first, nested)));
 	const nestedRow = item(list, shortcut(first, nested))!;
 	assert.equal(nestedRow.dataset.threadDepth, '2');
-	assert.equal(nestedRow.querySelector('.ash-session-leading-icon'), null);
-	assert.ok(nestedRow.querySelector('.ash-sessions-list-status [data-ash-icon-id="question"]'));
-	assert.equal(item(list, shortcut(second, secondChild))!.querySelector('.ash-sessions-list-status [data-ash-icon-id="fork"]'), null);
+	assert.ok(nestedRow.querySelector('[data-session-state="needsInput"]'));
+	assert.equal(item(list, shortcut(second, secondChild))!.querySelector('.ash-sessions-list-detail [data-ash-icon-id="fork"]'), null);
 	press(branch(list, shortcut(first, nested))!, 'ContextMenu');
 	const source = menu!.getActions().find(action => action.id === 'sessions.openForkSource')!;
 	assert.equal(source.label, '转到来源会话');
@@ -1446,6 +1495,7 @@ test('Chat restores focus to a fork draft across refreshes and opens it from ano
 	assert.equal(refreshed[0].closest('.ash-tree-row')?.getAttribute('aria-label'), 'Renamed (draft)');
 	assert.equal(dom.window.document.activeElement, buttons[0]);
 	assert.equal(refreshed[0].textContent, 'Renamed (draft)');
+	assert.equal(refreshed[0].hasAttribute('data-session-state'), false);
 	const state = list.getViewState();
 	assert.equal(state.focus, 'untitled:first');
 	refreshed[1].focus();
@@ -1633,9 +1683,9 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.equal(summaries.get(button), renderPreview);
 	assert.equal(button.getAttribute('aria-label'), 'Background session. Needs input. fixture/repo #7 · Synthetic PR · Open · Checks failed');
 	assert.equal(button.querySelector('[data-ash-icon-id]'), null);
-	assert.ok(button.parentElement?.querySelector('.ash-sessions-list-status [data-ash-icon-id="question"]'));
-	assert.ok(button.parentElement?.querySelector('.ash-sessions-list-secondary [data-ash-icon-id="git-pull-request-error"]'));
-	assert.equal(button.parentElement?.querySelectorAll('.ash-sessions-list-status:not(:empty)').length, 2);
+	assert.ok(button.parentElement?.querySelector('[data-session-state="needsInput"]'));
+	assert.ok(button.parentElement?.querySelector('.ash-sessions-list-detail [data-ash-icon-id="git-pull-request-error"]'));
+	assert.equal(button.parentElement?.querySelectorAll('.ash-sessions-list-detail').length, 1);
 	assert.equal(button.getAttribute('aria-current'), 'false');
 	assert.equal(dom.window.document.activeElement, button);
 	assert.equal(list.getViewState().top, 37);
@@ -2199,7 +2249,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	} as unknown as ISessionsManagementService;
 	let activeSelection: ReturnType<ISessionsService['codeHost']['selection']['get']>;
 	const view = { onDidChange: selectionChanged.event, ...testSessionPanes({ code: () => { return activeSelection; } }) } as unknown as ISessionsService;
-	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as import('../../../workbench/contrib/sessions/browser/github/githubService.js').IGitHubService;
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }) } as unknown as IGitHubService;
 	let menu: IContextMenuDelegate | undefined;
 	const context = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const project: Project = {

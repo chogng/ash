@@ -423,7 +423,6 @@ export async function main(
 					'sessions.contrib.titleBarWidget',
 					'sessions.titlebar.breadcrumbs',
 					'sessions.contrib.titleBarShare',
-					'sessions.contrib.inboxOne',
 					'sessions.contrib.discussions',
 					'workbench.contrib.sessionsMouseNavigation',
 					'sessions.automationSessionsListing',

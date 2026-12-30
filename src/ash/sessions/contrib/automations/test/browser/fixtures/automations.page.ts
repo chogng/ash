@@ -90,6 +90,7 @@ import { CommandsRegistry, ICommandService } from '../../../../../../platform/co
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { IChatSessionNavigationService } from '../../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAutomationService } from '../../../../../../workbench/services/automation/common/automationService.js';
+import { SCHEDULED_TASK_NOTIFICATIONS_SETTING, type ScheduledTaskNotificationMode } from '../../../../../../workbench/contrib/sessions/common/sessionConfig.js';
 import { IAutomationDialogService } from '../../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IAutomationRunner } from '../../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { ViewsRegistry } from '../../../../../../workbench/common/views.js';
@@ -557,7 +558,7 @@ declare global {
 			selectDirectory(value: string): void; help(): { help: string; view: string; }; rejectSave(): void;
 			remoteEdit(): Promise<void>; disconnect(): void; reopen(): Promise<unknown>; stops(): number; finish(): Promise<void>;
 			back(): void; forward(): void; openDraft(): void; selectedTitle(): string | undefined;
-			failHistory(): void; recoverHistory(): void; deferRun(): void; failRun(): Promise<void>; setRunNotifications(success: boolean, failure: boolean): Promise<void>;
+			failHistory(): void; recoverHistory(): void; deferRun(): void; failRun(): Promise<void>; requestInput(): Promise<void>; setRunNotifications(mode: ScheduledTaskNotificationMode): Promise<void>;
 		};
 	}
 }
@@ -594,11 +595,8 @@ window.ashAutomations = {
 	failHistory() { historyUnavailable = true; },
 	recoverHistory() { historyUnavailable = false; },
 	deferRun() { deferNextRun = true; },
-	async setRunNotifications(success, failure) {
-		const configuration = services.get(IConfigurationService);
-		await configuration.updateValue('sessions.automations.notifyOnSuccess', success);
-		await configuration.updateValue('sessions.automations.notifyOnFailure', failure);
-	},
+	setRunNotifications: mode => services.get(IConfigurationService).updateValue(SCHEDULED_TASK_NOTIFICATIONS_SETTING, mode),
+	async requestInput() { run = { ...run, status: 'needsInput', message: 'Confirm changes', finishedAt: null }; await services.get(IAutomationService).refresh(); },
 	async failRun() { run = { ...run, status: 'failed', message: 'Could not create session' }; await services.get(IAutomationService).refresh(); },
 	prompts,
 	back() { return sessions.openPreviousSession(); },

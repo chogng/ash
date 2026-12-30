@@ -323,8 +323,8 @@ restore and deletion to the owning provider. It checks optional operations
 such as moving a conversation or changing a directory before offering them.
 The provider owns backend-specific validation and resource handling.
 
-In the Code composer, `/clear` runs locally without sending a Turn or
-advancing the inbox. Clearing the main chat archives its Session. Clearing
+In the Code composer, `/clear` runs locally without sending a Turn.
+Clearing the main chat archives its Session. Clearing
 a nested chat archives only that Thread and leaves its siblings running.
 The provider checks the Thread's Session before committing the archive.
 The replacement draft occupies the same pane unless the user has navigated

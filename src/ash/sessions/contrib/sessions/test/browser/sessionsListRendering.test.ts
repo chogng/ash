@@ -109,7 +109,7 @@ suite('Sessions list rendering', () => {
 			if (!chat) await project.click();
 			const child = tree.locator('.ash-sessions-list-row[data-parent-project-id]');
 			await expect(child).toBeVisible();
-			await expect(child.locator('.ash-session-leading-icon')).toHaveCount(0);
+			await expect(child.locator('.ash-sessions-list-item[data-session-state]')).toBeVisible();
 			const start = (await tree.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
 			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
 			expect(childStart).toBeGreaterThan(start);

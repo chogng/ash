@@ -197,7 +197,7 @@ Agents Window 从 Activity Bar 的 **Automations** 入口（`clockface` / `clock
 
 Chat 任务还可保存本机项目 `projectId`。每次新建聊天后，宿主先关联项目，再提交指令。项目已归档或不可用时，本次运行失败。
 
-管理页聚合待输入和每项任务最近失败的运行。通知由 Automations contribution 统一处理，同一状态只提醒一次，首次历史加载不弹通知；默认提醒失败或待输入，成功通知由当前 UI 的应用级配置 `sessions.automations.notifyOnSuccess` 控制。通知直接打开独立运行详情。
+The management page lists runs awaiting input and the latest failure for each task. The Automations contribution skips the initial history and notifies once per status change. The application setting `sessions.automations.notifications` defaults to `needsInput`, which alerts only when a task is waiting for approval, permission, or input. The `always` mode also reports successful and failed runs. The `off` mode silences all scheduled task notifications. Each notification opens the run details.
 
 ## PR 检查条件
 

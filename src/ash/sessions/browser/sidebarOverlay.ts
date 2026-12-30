@@ -101,7 +101,7 @@ export class SidebarOverlay extends Disposable {
 
 	private watchInteraction(): void {
 		const doc = this.host.ownerDocument;
-		// A menu's pointer shield and an Inbox dialog live outside the sidebar.
+		// Menus and their pointer shields live outside the sidebar.
 		// Keep their anchor mounted until the popup restores focus.
 		this.listeners.add(this.menus.onDidShowContextMenu(() => {
 			this.menuOpen = true;

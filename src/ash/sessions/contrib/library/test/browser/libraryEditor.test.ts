@@ -356,7 +356,7 @@ suite('Library editor', () => {
 		const recent = home.getByRole('button', { name: 'Recent chat', exact: true });
 		await expect(recent).toHaveAccessibleDescription('Ready for review');
 		await expect(home.getByRole('button', { name: 'Older chat', exact: true })).toHaveAccessibleDescription('Needs input');
-		await expect(home.locator('.ash-library-chats .ash-session-status-icon, .ash-library-chats .ash-library-illustration')).toHaveCount(0);
+		await expect(home.locator('.ash-library-chats [data-session-state], .ash-library-chats .ash-library-illustration')).toHaveCount(0);
 		await expect(home.getByRole('toolbar', { name: 'Artifact actions' })).toBeHidden();
 		const actions = home.getByRole('toolbar', { name: 'Recent chat', exact: true });
 		const more = actions.getByRole('button', { name: 'More chat actions' });

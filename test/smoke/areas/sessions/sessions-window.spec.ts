@@ -108,7 +108,7 @@ test('Agent Window notification settings use the desktop preferences', { tag: ['
 	await expect(inputNotifications).toHaveText('When the window is unfocused');
 	await expect(responseNotifications).toHaveText('When the window is unfocused');
 	expect((await inputNotifications.boundingBox())!.height).toBe(backgroundSettingHeight);
-	await expect(settings.getByRole('switch', { name: 'Notify when a run succeeds', exact: true })).not.toBeChecked();
+	await expect(settings.getByRole('combobox', { name: 'Scheduled task notifications', exact: true })).toHaveText('When input is needed');
 	await expect(settings.getByRole('switch', { name: 'Show Sessions application badge', exact: true })).toBeChecked();
 	await inputNotifications.click();
 	await page.getByRole('option', { name: 'Always', exact: true }).click();

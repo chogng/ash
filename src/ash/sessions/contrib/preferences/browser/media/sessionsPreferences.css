@@ -168,6 +168,10 @@
 .ash-sessions-settings-search {
 	flex: 0 0 auto;
 	margin-inline-end: var(--ash-spacing-size160);
+
+	input::-webkit-search-cancel-button {
+		display: none;
+	}
 }
 
 .ash-sessions-settings-search .ash-input-box-leading-icon {
@@ -286,6 +290,16 @@
 	padding-inline-end: var(--ash-spacing-size120);
 }
 
+.ash-sessions-settings-empty {
+	position: absolute;
+	inset: var(--ash-spacing-size160);
+	margin: auto;
+	inline-size: fit-content;
+	block-size: fit-content;
+	color: var(--ash-description-foreground);
+	text-align: center;
+}
+
 .ash-sessions-settings-page .ash-settings-tree {
 	gap: var(--ash-spacing-size240);
 }
@@ -340,15 +354,6 @@
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
-}
-
-/* Browser windows may have only the scheduled tasks group under Notifications. */
-.ash-sessions-settings-page
-	.ash-settings-tree-group.is-settings-root[data-settings-tree-group-id="sessions.category.notifications"]
-	> .ash-configuration-settings-list
-	> .ash-settings-tree-group:only-child
-	> .ash-settings-tree-group-title:not([hidden]) {
-	display: block;
 }
 
 .ash-sessions-settings-page-title,

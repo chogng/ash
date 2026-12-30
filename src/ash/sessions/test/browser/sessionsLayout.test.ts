@@ -28,10 +28,7 @@ suite('Sessions window layout', () => {
 		await openSessionsPage(page, 'artifacts&artifactExamples&multiHost');
 		const navigation = page.locator('.ash-sessions-navigation');
 		const mode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-		const footer = page.locator('.ash-sessions-sidebar-footer');
-		const inbox = footer.getByRole('button', { name: 'Inbox' });
 		const group = page.locator('.ash-sessions-list-more:visible button').first();
-		await square(inbox, 28);
 		await square(group, 24);
 		await navigation.getByRole('button', { name: 'Your library', exact: true }).click();
 		const library = page.locator('.ash-library');
@@ -39,7 +36,6 @@ suite('Sessions window layout', () => {
 		await square(more, 28);
 		for (const [size, compact] of [[30, 26], [26, 22]] as const) {
 			await setSizes(size, compact);
-			await square(inbox, size);
 			await square(page.locator('.ash-sessions-titlebar-left').getByRole('button', { name: 'Back', exact: true }), size);
 			await expect(mode).toHaveCSS('height', `${size}px`);
 			await square(group, compact);

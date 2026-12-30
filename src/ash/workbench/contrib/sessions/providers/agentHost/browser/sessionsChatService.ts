@@ -14,8 +14,6 @@ export class SessionsChatService extends Disposable implements IChatService {
 	// Qualifying IDs must preserve that identity without retaining retired host scopes/offers.
 	private readonly scopedOffers = new WeakMap<ISessionProviderScope, WeakMap<AgentInteractionOffer, AgentInteractionOffer>>();
 	private readonly listeners = this._register(new DisposableStore());
-	private readonly approved = this._register(new Emitter<EventValue<NonNullable<IChatService['onDidApproveRequest']>>>());
-	readonly onDidApproveRequest = this.approved.event;
 	private readonly onDidSubmitRequestEmitter = this._register(new Emitter<EventValue<IChatService['onDidSubmitRequest']>>());
 	readonly onDidSubmitRequest = this.onDidSubmitRequestEmitter.event;
 	private readonly onDidChangeInteractionOfferEmitter = this._register(new Emitter<EventValue<IChatService['onDidChangeInteractionOffer']>>());
@@ -361,9 +359,6 @@ export class SessionsChatService extends Disposable implements IChatService {
 	}
 	async resolveInteraction(options: Parameters<IChatService['resolveInteraction']>[0]): Promise<void> {
 		await this.run(options.sessionId, scope => scope.services.chat.resolveInteraction(backendOptions(options, scope)));
-		if (options.response.type === 'approval' && options.response.response.decision.startsWith('approve')) {
-			this.approved.fire({ sessionId: options.sessionId, threadId: options.threadId });
-		}
 	}
 	listSlashCommands(...args: Parameters<IChatService['listSlashCommands']>): ReturnType<IChatService['listSlashCommands']> {
 		return this.run(undefined, scope => scope.services.chat.listSlashCommands(...args));

@@ -1,16 +1,52 @@
-.ash-session-status-icon {
-	display: grid;
-	place-items: center;
+.ash-session-state[data-session-state]::before {
+	content: "";
+	box-sizing: border-box;
+	flex: none;
+	width: var(--ash-spacing-size60);
+	height: var(--ash-spacing-size60);
+	border-radius: 50%;
+	background-color: var(--ash-description-foreground);
 }
 
-.ash-session-status-icon-layer {
-	display: grid;
-	grid-area: 1 / 1;
-	width: 100%;
-	height: 100%;
-	place-items: center;
+.ash-session-state[data-session-state="idle"]::before {
+	background-color: transparent;
+	border: var(--ash-strokeThickness) solid
+		var(
+			--ash-contrastBorder,
+			color-mix(in srgb, var(--ash-foreground) 22%, transparent)
+		);
 }
 
-.ash-session-status-icon-progress {
-	color: var(--ash-accent-foreground);
+.ash-session-state[data-session-state="needsInput"]::before {
+	background-color: var(--ash-warning-foreground);
+}
+
+.ash-session-state[data-session-state="failed"]::before {
+	background-color: var(--ash-error-foreground);
+}
+
+.ash-session-state[data-session-state="ready"]::before {
+	background-color: var(--ash-focusBorder);
+}
+
+@media (forced-colors: active) {
+	.ash-session-state[data-session-state]:not(
+			[data-session-state="idle"]
+		)::before {
+		border: calc(var(--ash-spacing-size60) / 2) solid ButtonText;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+	.ash-session-state[data-session-state="working"]:not(
+			.ash-reduce-motion *
+		)::before {
+		animation: ash-session-working 1.2s ease-in-out infinite;
+	}
+}
+
+@keyframes ash-session-working {
+	50% {
+		opacity: 0.35;
+	}
 }

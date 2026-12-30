@@ -195,7 +195,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		const thread = session?.chats.get().find(candidate => candidate.threadId === entry.threadId && candidate.isArchived.get() === false);
 		if (thread) {
 			// Record the activity seen in this window, even when the provider's clock differs from ours.
-			const management = thread.management.get() ?? (session?.chats.get().filter(chat => chat.isArchived.get() === false && chat.origin.get().type !== 'agentSpawn').length === 1 ? session.management.get() : undefined);
+			const management = thread.management.get() ?? (session?.mainChat.get() === thread ? session.management.get() : undefined);
 			this.recency.markViewed(entry, Math.max(thread.updatedAt.get()?.getTime() ?? 0, management?.statusChangedAtUnixMs ?? 0));
 		}
 	}

@@ -4,7 +4,7 @@
 
 ## Scope
 
-The editor history follows the window’s workspace folders, including multi-root workspaces. The Agent Window’s Explorer follows the active conversation, so only an explicit workspace pick narrows Chat, Code and Inbox rows. Alerts continue to track other workspaces. The workspace pick belongs to the window and Reset Filters clears it. Filtering does not change project membership.
+The editor history follows the window’s workspace folders, including multi-root workspaces. The Agent Window’s Explorer follows the active conversation, so only an explicit workspace pick narrows Chat and Code rows. Alerts continue to track other workspaces. The workspace pick belongs to the window and Reset Filters clears it. Filtering does not change project membership.
 
 The sidebar uses the shared tree’s ancestor guides. Opening Global Search leaves the session list’s filters and expansion state intact. The Needs Attention popup uses [SessionsFlatList](../workbench/contrib/sessions/browser/views/sessionsFlatList.ts) to preserve the source order and focused session across updates.
 
@@ -28,6 +28,7 @@ Workbench [SessionsView](../workbench/contrib/sessions/browser/views/sessionsVie
 | Tree interaction and drop targets                 | `SessionsListTree`                                                                                                                                                       |
 | Desktop contributed projects and paging           | Conversation catalog sources and their projection                                                                                                                        |
 | Row rendering, keyboard focus and scrolling       | Sidebar view and list controls                                                                                                                                           |
+| Session status presentation                       | [SessionStatusIcon](../workbench/contrib/sessions/browser/sessionStatusIcon.ts) for Chat and Code rows, collapsed projects and project Recents                           |
 
 Desktop Chat and Code each retain a Sessions tree with its own grouping, sorting, row order, and collapse state. Pins and custom-group membership remain attached to their conversation identities. Native Session rows retain their thread hierarchy. Workspace grouping uses the Agent's bound execution directory, which can be a worktree or container for the same Project.
 
@@ -109,7 +110,7 @@ Archived
 
 - Archived sessions appear only in the final archived section.
 - Pinned sessions appear in the pinned section, retaining their project and custom-group membership. Unpinning derives placement from that membership again.
-- Needs Attention uses the same background Session, host, and occurrence rules as the title bar. Eligible unpinned rows temporarily move into the section within the existing tree and open the Thread associated with the alert. The profile preference and section collapse are presentation state. Resolving or ignoring an alert restores ordinary placement without modifying its memberships or manual order.
+- Outside Status grouping, the optional Needs Attention section uses the same background Session, host, and occurrence rules as the title bar. Eligible unpinned rows temporarily move into the section within the existing tree and open the Thread associated with the alert. The profile preference and section collapse are presentation state. Resolving or ignoring an alert restores ordinary placement without modifying its memberships or manual order.
 - In Projects & groups, filing a conversation in a custom group takes precedence over its project. The project still owns its materials, memory and conversation membership. Removing the custom grouping returns the conversation to its pinned project or the remaining list.
 - When dedicated external sectioning is enabled, remaining external sessions appear together before the archived section. Pinning and custom-group membership retain their precedence; disabling sectioning returns external sessions to the ordinary grouping rules without changing that presentation state.
 - Remaining unpinned quick chats appear in the dedicated chats section.
@@ -128,11 +129,22 @@ A caller can acquire a disposable reveal of a session row or its archive action 
 
 ### Sidebar grouping
 
-Chat and Code each remember the grouping and sorting choices in the Group and sort menu on the first regular heading. Pinned, Needs Attention and Drafts stay above the ordinary headings.
+Chat and Code each remember the grouping and sorting choices in the Group and sort menu on the first regular heading. Pinned and Drafts stay above the ordinary headings. The optional Needs Attention section appears between them when grouping by another field.
 
 - **Projects & groups** shows custom groups as a collapsible tree below Pinned. Subgroups precede the parent’s own conversations. Move to group lists full paths in sidebar order. New group creates a subgroup when the conversation already belongs to a custom group. Remaining conversations appear under Ungrouped. The heading reads Recents when there are no pinned projects or custom groups.
-- **Status**, **Repository** and **Environment** regroup all ordinary conversations. Each value gets a top-level heading. Repository grouping reads metadata through the session's authorized host. Environment grouping uses the saved session execution authority and runtime workspace.
+- **Status** places each remaining conversation in the first matching group below. Both modes omit empty groups. Alerts and actionable session states share one Needs Attention heading, even when the separate section is enabled for other groupings.
+  1. **Needs Attention** includes requests for input or approval, failures and eligible background alerts such as failing checks. An alert opens the affected thread.
+  2. **Working** includes queued and running work.
+  3. **Ready** includes completed replies that have not been read. Code also includes sessions with an open, non-draft pull request.
+  4. **Idle** includes read replies, stopped work and conversations with no reported activity.
+- **Repository** and **Environment** regroup all ordinary conversations. Each value gets a top-level heading. Repository grouping reads metadata through the session's authorized host. Environment grouping uses the saved session execution authority and runtime workspace.
 - **None** collects all ordinary conversations in Recents.
+
+The same conversation state drives the sidebar indicator and Status grouping. Changing the grouping or pinning a conversation preserves its indicator and accessible activity label. A collapsed project or branch can surface a request for input, failure or work in progress from a hidden conversation.
+
+The [status helpers](../workbench/contrib/sessions/browser/views/sessionsListHelpers.ts) derive individual and aggregate states. Each host passes the resolved state to `SessionStatusIcon` and supplies the accessible label for its row. Reusable hosts reset the indicator when releasing a row or binding a draft.
+
+The focused window records activity seen in the visible conversation, including a detached conversation. This works with the sidebar closed. Reading a reply clears its unread marker. Once no unread reply or pending review remains, the conversation leaves Ready. System notification preferences do not change read state or group placement.
 
 Sorting applies within headings. Switching views preserves memberships, pins and manual order. Hiding comparison groups displays their attempts as ordinary conversations and preserves the saved comparison membership.
 

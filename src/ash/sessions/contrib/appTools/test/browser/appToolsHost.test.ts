@@ -56,7 +56,7 @@ suite('appTools browser component', () => {
 			await page.goto(`/appTools.html?leadingIcons&legacyIcon&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
 			const row = page.locator('[data-item="session:session-1"]');
 			await expect(row.getByRole('button', { name: 'Task 1', exact: true })).toBeVisible();
-			await expect(row.locator('.ash-session-leading-icon')).toHaveCount(0);
+			await expect(row.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'idle');
 		}
 	});
 
@@ -73,7 +73,7 @@ suite('appTools browser component', () => {
 				const title = button.locator('.ash-sessions-list-label');
 				const trailing = row.locator('.ash-sessions-list-trailing');
 				const branch = name === 'Task 2';
-				const indicator = trailing.locator(branch ? '.ash-sessions-list-branch-toggle' : '.ash-sessions-list-status');
+				const indicator = trailing.locator(branch ? '.ash-sessions-list-branch-toggle' : '.ash-sessions-list-detail');
 				await expect(indicator).toHaveCSS('opacity', '1');
 				await expect(indicator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', icon);
 				await expect(indicator.locator('.ash-icon')).toHaveCSS('font-size', branch ? '16px' : '20px');
@@ -95,70 +95,32 @@ suite('appTools browser component', () => {
 			}
 		});
 
-		test(`${mode} working status shares a grid cell with More and pauses its animation offscreen`, async () => {
+		test(`${mode} keeps the working dot visible alongside artifacts and More`, async () => {
 			const { page } = browserTests;
 			await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
 			await page.goto(`/appTools.html?leadingIcons&working&artifacts&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
 			const row = page.locator('[data-item="session:session-1"]');
-			const status = row.locator('.ash-sessions-list-status:not(.ash-sessions-list-secondary)');
-			const secondary = row.locator('.ash-sessions-list-secondary');
-			const spinner = status.locator('.ash-pixel-spinner');
-			const toolbar = row.locator('.ash-sessions-list-actions');
-			const more = toolbar.locator('[data-action-id="sessions.list.more"] button');
-			const list = page.locator('.ash-sessions-list');
-			await list.evaluate(node => {
-				node.style.inlineSize = '260px';
-			});
-			await expect(spinner).toBeInViewport();
-			await expect(spinner).toHaveCSS('background-image', 'none');
-			await expect(spinner).toHaveCSS('mask-image', 'none');
-			const pixels = spinner.locator('i:visible');
-			await expect(pixels).toHaveCount(4);
-			const pixel = pixels.first();
-			await expect(pixel).toHaveCSS('animation-name', 'ash-pixel-spinner-pulse');
-			await expect(pixel).toHaveCSS('animation-play-state', 'running');
-			await list.screenshot({ path: browserTests.info.outputPath(`session-working-${mode}.png`) });
-			await expect(status).toHaveCSS('opacity', '1');
-			await expect(toolbar).toHaveCSS('opacity', '0');
-			const trailing = row.locator('.ash-sessions-list-trailing');
-			await expect(trailing).toHaveCSS('display', 'grid');
-			await expect(secondary.locator('[data-ash-icon-id="sheet-large"]')).toHaveCount(1);
-			await expect(secondary).toHaveCSS('opacity', '1');
-			await expect(secondary).toHaveCSS('pointer-events', 'none');
-			await expect(secondary).toHaveJSProperty('inert', true);
-			const left = (await secondary.boundingBox())!;
-			await expect(status).toHaveCSS('pointer-events', 'none');
-			await expect(status).toHaveJSProperty('inert', true);
-			await expect(toolbar).toHaveCSS('pointer-events', 'none');
-			const bounds = (await status.boundingBox())!;
-			expect(left.x + left.width).toBeLessThanOrEqual(bounds.x);
+			const item = row.locator('.ash-sessions-list-item');
+			const detail = row.locator('.ash-sessions-list-detail');
+			const more = row.locator('[data-action-id="sessions.list.more"] button');
+			await expect(item).toHaveAttribute('data-session-state', 'working');
+			const animation = () => item.evaluate(node => getComputedStyle(node, '::before').animationName);
+			await expect.poll(animation).toBe('ash-session-working');
+			await expect(detail.locator('[data-ash-icon-id="sheet-large"]')).toBeVisible();
+			await expect(detail).toHaveCSS('pointer-events', 'none');
+			await expect(detail).toHaveJSProperty('inert', true);
+			const bounds = (await detail.boundingBox())!;
 			const title = row.locator('.ash-sessions-list-title-viewport');
 			const viewport = (await title.boundingBox())!;
-			expect(viewport.x + viewport.width).toBeLessThan(left.x);
-			const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-			expect(await row.locator('.ash-sessions-list-item').evaluate((button, { x, y }) =>
-				button.contains(button.ownerDocument.elementFromPoint(x, y)), center)).toBe(true);
+			expect(viewport.x + viewport.width).toBeLessThan(bounds.x);
 			await row.hover();
-			await expect(status).toHaveCSS('opacity', '0');
-			await expect(toolbar).toHaveCSS('opacity', '1');
-			await expect(secondary).toHaveCSS('opacity', '1');
-			expect(await secondary.boundingBox()).toEqual(left);
-			expect(await title.boundingBox()).toEqual(viewport);
-			await page.mouse.move(center.x, center.y);
+			await expect(detail).toHaveCSS('opacity', '0');
 			await expect(more).toBeVisible();
-			expect(await more.evaluate(button => button.matches(':hover'))).toBe(true);
-			expect(await status.evaluate(node => node.matches(':hover'))).toBe(false);
-			const action = (await more.boundingBox())!;
-			expect(center.x).toBeCloseTo(action.x + action.width / 2, 0);
-			expect(center.y).toBeCloseTo(action.y + action.height / 2, 0);
-			await page.mouse.move(0, 0);
-			await expect(status).toHaveCSS('opacity', '1');
-			await status.evaluate(node => { node.style.transform = 'translateY(-100vh)'; });
-			await expect(pixel).toHaveCSS('animation-play-state', 'paused');
-			await status.evaluate(node => { node.style.transform = ''; });
-			await expect(pixel).toHaveCSS('animation-play-state', 'running');
+			expect((await more.boundingBox())!.x).toBeCloseTo(bounds.x, 0);
+			expect(await title.boundingBox()).toEqual(viewport);
+			await expect.poll(animation).toBe('ash-session-working');
 			await page.emulateMedia({ reducedMotion: 'reduce' });
-			await expect(pixel).toHaveCSS('animation-name', 'none');
+			await expect.poll(animation).toBe('none');
 		});
 	}
 

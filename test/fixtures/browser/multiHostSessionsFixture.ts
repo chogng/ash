@@ -5,7 +5,6 @@ import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { TextModel } from '../../../src/ash/editor/common/model/textModel.js';
 import { ITextModelService } from '../../../src/ash/editor/common/services/resolverService.js';
 import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
-import { GitHubDiffSide } from '../../../src/ash/platform/github/common/githubService.js';
 import type { AgentInteractionOffer, AgentSessionChange } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
@@ -67,8 +66,6 @@ export function installMultiHostSessionsFixture(): {
 	pauseNextUserSettingsRead(): { readonly paused: boolean; resume(): void; };
 	openSlowEditor(): { resume(): Promise<void>; };
 	stopForMemory(host: string): void;
-	completeRequiredCheck(): void;
-	requiredCheckReads(): number;
 	calls: { host: string; method: string; sessionId: string; threadId: string; }[];
 	submissions: Submission[];
 } {
@@ -77,8 +74,6 @@ export function installMultiHostSessionsFixture(): {
 	let pausedRename: DeferredPromise<void> | undefined;
 	let pausedArchive: DeferredPromise<void> | undefined;
 	const memoryEvents = new Map<string, () => void>();
-	let completeRequiredCheck = () => { };
-	let requiredCheckReads = 0;
 	let services: InstantiationService;
 	const registrations = new Map<string, { dispose(): void; }>();
 	const params = new URL(location.href).searchParams;
@@ -89,7 +84,7 @@ export function installMultiHostSessionsFixture(): {
 	const background = params.has('backgroundActivities');
 	const comparisonPreview = params.has('comparisonPreview');
 	const sessionHover = params.has('sessionHover');
-	const botsInbox = params.has('botsInbox');
+	const botSessions = params.has('botSessions');
 	const themeReply = params.get('themeReply');
 	const discussions = params.has('discussions');
 	const addressableAgents = params.has('addressableAgents');
@@ -135,7 +130,7 @@ export function installMultiHostSessionsFixture(): {
 						entries: sessionId === createdChat?.sessionId && addressedReply ? [{
 							type: 'item', entryId: 'addressed-reply', turnId: 'agent-turn', transient: false,
 							item: { type: 'agentMessage', itemId: 'addressed-reply', turnId: 'agent-turn', text: `${replacementAgent.name} received the message on ${name}.` },
-						}] : (botsInbox || themeReply) && name === 'Host A' && sessionId === 'same' ? [{
+						}] : (botSessions || themeReply) && name === 'Host A' && sessionId === 'same' ? [{
 							type: 'item', entryId: 'review-reply', turnId: 'review-turn', transient: false,
 							item: { type: 'agentMessage', itemId: 'reply', turnId: 'review-turn', text: themeReply ?? 'I reviewed the change.' },
 						}] : [],
@@ -144,7 +139,7 @@ export function installMultiHostSessionsFixture(): {
 				const record = (method: string, sessionId: string, threadId: string): void => {
 					const created = discussionSessions.get(sessionId)?.chats.get()[0]?.threadId === threadId || (sessionId === createdChat?.sessionId && threadId === createdChat.chats.get()[0]?.threadId);
 					const original = sessionId === 'same' && (threadId === 'same' || (sideThreads || nestedDraft) && threadId === 'side');
-					const historical = threadId === 'same' && history.some(item => item.sessionId === sessionId);
+					const historical = history.some(item => item.sessionId === sessionId && item.getChat(threadId));
 					if (!created && !original && !historical) throw new Error('A qualified identity reached a host');
 					calls.push({ host: name, method, sessionId, threadId });
 				};
@@ -213,17 +208,7 @@ export function installMultiHostSessionsFixture(): {
 				child.registerInstance(IPromptsService, { onDidChangeSkills: Event.None, onDidChangeHooks: Event.None, findAgentSkills: async () => skills, getHooks: async () => [], dispose() { }, [Symbol.dispose]() { } } as unknown as IPromptsService);
 				child.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 				const automation = name === 'Host A' && (new URL(location.href).searchParams.has('search') || new URL(location.href).searchParams.has('automations')) ? globalThis.ashWebWorkbenchHost?.api.automation : undefined;
-				const mergeReady = name === 'Host B' && params.has('inboxMergeReady');
-				const pullRequestEvents = name === 'Host B' && params.has('inboxPullRequestEvents');
-				const pullRequestNumbers = pullRequestEvents ? [7, 8] : mergeReady ? [7] : [];
-				const pullRequestsChanged = mergeReady ? lifetime.add(new Emitter<string>()) : undefined;
-				let checkReported = false;
-				if (pullRequestsChanged) {
-					completeRequiredCheck = () => {
-						checkReported = true;
-						pullRequestsChanged.fire('same');
-					};
-				}
+				const pullRequestNumbers = name === 'Host B' && params.has('linkedPullRequest') ? [7] : [];
 				const repository = { host: 'github.com', owner: 'team', name: 'repo' };
 				let resourceStops: AgentSessionChange['resourceStops'];
 				const changes = lifetime.add(new Emitter<AgentSessionChange>());
@@ -288,27 +273,13 @@ export function installMultiHostSessionsFixture(): {
 						...(pullRequestNumbers.length ? {
 							readPullRequest: async (_repository, number) => ({
 								number, title: 'Fixture PR', body: '', url: `https://github.com/team/repo/pull/${number}`,
-								state: number === 8 ? 'closed' : 'open', draft: false,
-								mergedAt: number === 8 ? '2026-10-06T11:00:00Z' : null, mergeable: true, headCommit: 'a'.repeat(40),
+								state: 'open', draft: false,
+								mergedAt: null, mergeable: true, headCommit: 'a'.repeat(40),
 								headBranch: 'feature', headRepository: 'team/repo', baseBranch: 'main', autoMerge: false,
 							}),
-							onDidChangeSessionPullRequests: pullRequestsChanged?.event ?? Event.None,
-							readPullRequestChecks: async () => {
-								requiredCheckReads++;
-								return pullRequestEvents
-									? { status: 'failure', latestCheckAtUnixMs: Date.parse('2026-10-06T10:30:00Z') }
-									: { status: checkReported ? 'success' : 'pending' };
-							},
-							listReviewThreads: async () => ({
-								threads: pullRequestEvents ? [{
-									id: 'thread', path: 'file.ts', line: 1, side: GitHubDiffSide.Right, resolved: false, outdated: false, canResolve: true,
-									comments: { comments: [{
-										id: 'comment', body: 'Please fix this.', url: 'https://github.com/team/repo/pull/7',
-										author: 'copilot-pull-request-reviewer[bot]', createdAt: '2026-10-06T10:00:00Z', canUpdate: false, canDelete: false,
-									}], nextCursor: null },
-								}] : [],
-								nextCursor: null,
-							}),
+							onDidChangeSessionPullRequests: Event.None,
+							readPullRequestChecks: async () => ({ status: 'pending' }),
+							listReviewThreads: async () => ({ threads: [], nextCursor: null }),
 						} : {}),
 					},
 				});
@@ -354,10 +325,10 @@ export function installMultiHostSessionsFixture(): {
 					session = copySession(session, { chats: session.chats.get().map(chat => copyChat(chat, { workspace: session.workspace.get() ?? null })) });
 				}
 				const catalogSession = () => nestedDraft ? copySession(session, { agentTree: undefined }) : session;
-				if ((params.has('blockedTitlebar') && name === 'Host B') || (params.has('projectNeedsInput') && name === 'Host A')) {
+				if (((params.has('blockedTitlebar') || params.has('sessionStates')) && name === 'Host B') || (params.has('projectNeedsInput') && name === 'Host A')) {
 					session = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 1 } });
 				}
-				if (botsInbox && name === 'Host A' && !params.has('emptyBotHistory')) {
+				if (botSessions && name === 'Host A' && !params.has('emptyBotHistory')) {
 					const sessionId = sessionIdentity(name, session.sessionId, 'local-agent-host');
 					const repliedAt = Date.now() - 1000;
 					services.get(IStorageService).store(
@@ -371,26 +342,33 @@ export function installMultiHostSessionsFixture(): {
 					});
 					services.get(IStorageService).store('sessions.codeReview.' + JSON.stringify([sessionId, sessionId]), JSON.stringify({
 						batches: [{
-							id: 'ash-code-review-inbox', threadId: threadIdentity(name, 'side', 'local-agent-host'), createdAt: repliedAt - 1000,
+							id: 'ash-code-review-session', threadId: threadIdentity(name, 'side', 'local-agent-host'), createdAt: repliedAt - 1000,
 							files: [{ key: 'file', path: 'file.ts', before: 'old', after: 'new' }],
 							comments: [{ id: 'comment', file: 'file', side: 'modified', line: 1, text: 'Please check this change' }],
 						}],
 					}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-				} else if (params.has('inbox')) {
+				} else if (params.has('sessionActivity')) {
 					const status = name === 'Host A' ? 'completed' : 'needsInput';
-					const age = params.has('inboxActions') && name === 'Host A' ? 500 : 1000;
-					const management = { status, statusChangedAtUnixMs: Date.now() - age } as const;
-					session = botsInbox
+					const management = { status, statusChangedAtUnixMs: Date.now() - 1000 } as const;
+					session = botSessions
 						? copySession(session, { chats: session.chats.get().map(thread => thread.threadId === 'same' ? copyChat(thread, { management }) : thread) })
 						: copySession(session, { management });
 				}
 				const history = params.has('longSessionList') && name === 'Host A' ? Array.from({ length: 80 }, (_, index) =>
 					copySession(session, { sessionId: 'history-' + index, title: 'Thread ' + String(index).padStart(2, '0') })) : [];
+				if (params.has('sessionStates') && name === 'Host A') {
+					for (const status of ['working', 'failed', 'completed', 'idle'] as const) {
+						history.push(copySession(session, {
+							sessionId: status, title: 'Session ' + status, management: { status, statusChangedAtUnixMs: Date.now() - 2000 },
+							chats: [{ threadId: status, status: 'active', origin: { type: 'root' } }],
+						}));
+					}
+				}
 				const provider = Object.assign(lifetime.add(new class extends SessionsProvider { readonly id = name; }()), {
 					automations,
 					label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
 					list: async () => [catalogSession(), ...history, ...discussionSessions.values(), ...(createdChat ? [createdChat] : [])],
-					...(botsInbox ? { readRoleCatalog: async () => ({ agents: params.has('customBotRows') ? [
+					...(botSessions ? { readRoleCatalog: async () => ({ agents: params.has('customBotRows') ? [
 						...builtInBotRoles,
 						{ ...builtInBotRoles[0], name: 'project-helper', source: { type: 'directory', id: 'workspace' } },
 						{ ...builtInBotRoles[0], name: 'personal-helper', source: { type: 'user' } },
@@ -399,8 +377,8 @@ export function installMultiHostSessionsFixture(): {
 					currentWorkspace: (): SessionWorkspaceSelection => sideChatHostSwitch || projectPicker
 						? { type: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' }
 						: { type: 'current' },
-					readCatalog: async (id: string) => discussionSessions.get(id) ?? (id === createdChat?.sessionId ? createdChat : catalogSession()),
-					subscribe: async (value: ISession) => discussionSessions.get(value.sessionId) ?? (value.sessionId === createdChat?.sessionId ? createdChat : session), unsubscribe: async () => { },
+					readCatalog: async (id: string) => discussionSessions.get(id) ?? history.find(item => item.sessionId === id) ?? (id === createdChat?.sessionId ? createdChat : catalogSession()),
+					subscribe: async (value: ISession) => discussionSessions.get(value.sessionId) ?? history.find(item => item.sessionId === value.sessionId) ?? (value.sessionId === createdChat?.sessionId ? createdChat : session), unsubscribe: async () => { },
 					archiveSession: async (target: ISession) => {
 						record('archive', target.sessionId, 'same');
 						if (pausedArchive) {
@@ -569,7 +547,5 @@ export function installMultiHostSessionsFixture(): {
 		openLink: (name, sideBySide, threadId = 'same') => services.get(IOpenerService).open(
 			buildOpenSessionLinkUri('same', threadId, sessionProviderAuthority(name, 'local-agent-host')), { openToSide: sideBySide }),
 		disconnect: name => registrations.get(name)?.dispose(),
-		completeRequiredCheck: () => completeRequiredCheck(),
-		requiredCheckReads: () => requiredCheckReads,
 	};
 }

@@ -49,6 +49,7 @@ import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workb
 import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MODELS_SETTINGS_SECTION } from '../../../../workbench/contrib/chat/common/constants.js';
 import { ChatToolsSettingsModel } from '../../../../workbench/contrib/chat/browser/chatToolsSettingsModel.js';
 import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
+import { SCHEDULED_TASK_NOTIFICATIONS_SETTING } from '../../../../workbench/contrib/sessions/common/sessionConfig.js';
 import { PROMPT_TIMELINE_DISPLAY_SETTING } from '../../../../workbench/contrib/chat/common/promptTimeline.js';
 import { createProfileSettings } from './profileSettings.js';
 import './media/sessionsPreferences.css';
@@ -853,7 +854,7 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 						+ localize('sessions.settings.theme.help', 'In Appearance, Theme switches between System, Light, and Dark.') + ' '
 						+ chatContentWidthHelp() + ' '
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
-						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
+						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose when to receive scheduled task notifications. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
 				);
@@ -1021,15 +1022,10 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 			...isNative ? [{ ...defaults.get(ScreenshotGlobalShortcutSetting), hideDescription: true }] : [],
 			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
-		const notificationGroups: readonly ISettingsGroup[] = [{
-			id: 'scheduledTasks',
-			title: localize('sessions.settings.scheduledTasks', 'Scheduled tasks'),
-			description: '',
-			settings: [defaults.get('sessions.automations.notifyOnSuccess'), defaults.get('sessions.automations.notifyOnFailure')],
-		}];
 		const notificationSettingIds = [
 			ChatConfiguration.NotifyWindowOnConfirmation,
 			ChatConfiguration.NotifyWindowOnResponseReceived,
+			SCHEDULED_TASK_NOTIFICATIONS_SETTING,
 			'sessions.showApplicationBadge',
 		];
 		const notificationSettings = notificationSettingIds.flatMap(id => registeredSettings.filter(setting => setting.id === id));
@@ -1060,7 +1056,7 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
-				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings, settingGroups: notificationGroups },
+				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: registeredSettings.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
 		}, {

@@ -1,5 +1,7 @@
 import { testSessionLookup } from '../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { openAutomationToolResult } from '../../browser/openAutomationToolResult.js';
+import '../../browser/automations.contribution.js';
+import { migrateSettings } from '../../../../../workbench/services/configuration/browser/configuration.js';
 import '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
@@ -196,6 +198,25 @@ function fixture() {
 	}
 	return { resources, services, registry, facade, host, errors };
 }
+
+test('scheduled task notifications migrate explicit result preferences and preserve an existing mode', async () => {
+	const success = 'sessions.automations.notifyOnSuccess';
+	const failure = 'sessions.automations.notifyOnFailure';
+	const notifications = 'sessions.automations.notifications';
+	const onError = (error: unknown): never => { throw error; };
+	for (const [previous, mode] of [
+		[{ [failure]: false }, 'needsInput'],
+		[{ [success]: false }, 'needsInput'],
+		[{ [success]: true, [failure]: false }, 'always'],
+		[{ [success]: false, [failure]: true }, 'always'],
+		[{ [success]: false, [failure]: false }, 'needsInput'],
+		[{ [success]: true, [failure]: true, [notifications]: 'off' }, 'off'],
+	] as const) {
+		const migrated = await migrateSettings(JSON.stringify(previous), onError);
+		assert.deepEqual(JSON.parse(migrated), { [notifications]: mode });
+		assert.equal(await migrateSettings(migrated, onError), migrated);
+	}
+});
 
 test('Tool results open on the originating provider and ignore stale navigation after refresh', async () => {
 	const value = fixture();
@@ -945,6 +966,7 @@ test('An offline automation host does not suppress another host failure or dupli
 		value.services.registerInstance(ICommandService, value.resources.add(new CommandService(value.services)));
 		const offline = value.host('offline');
 		const online = value.host('online');
+		await value.services.get(IConfigurationService).updateValue('sessions.automations.notifications', 'always');
 		await value.facade.refresh();
 		value.resources.add(value.services.createInstance(AutomationsCustomViewContribution));
 		offline.connection.set('disconnected', undefined);
@@ -1356,11 +1378,12 @@ suite('automations browser component', () => {
 		expect(await page.evaluate(() => window.ashAutomations.stops())).toBe(0);
 	});
 
-	test('A run that fails before creating a conversation reports the host failure', async function () {
+	test('Always reports the host failure even when a run fails before creating a conversation', async function () {
 		const { page } = browserTests;
 
 		await page.goto('/automations.html');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.setRunNotifications('always'));
 		await page.getByRole('article').getByRole('button', { name: 'Stop run', exact: true }).click();
 		await page.evaluate(() => window.ashAutomations.deferRun());
 		await page.getByRole('button', { name: 'Run now', exact: true }).click();
@@ -2720,19 +2743,46 @@ suite('automations browser component', () => {
 		await expect(copy.getByText(localZone === 'America/Los_Angeles' ? 'Weekdays · 09:00' : 'Weekdays · 09:00 (America/Los_Angeles)', { exact: true })).toBeVisible();
 	});
 
+	test('Scheduled tasks alert only for input by default and Never suppresses every notification', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.finish());
+		await page.evaluate(() => window.ashAutomations.failRun());
+		expect(await page.evaluate(() => window.ashAutomations.notifications())).toEqual([]);
+		await page.evaluate(() => window.ashAutomations.requestInput());
+		await page.evaluate(() => window.ashAutomations.refresh());
+		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications())).toEqual([
+			{ message: 'Scheduled task Scheduled review: Confirm changes', closed: false },
+		]);
+		await page.evaluate(() => window.ashAutomations.setRunNotifications('off'));
+		await page.evaluate(() => window.ashAutomations.finish());
+		await page.evaluate(() => window.ashAutomations.failRun());
+		await page.evaluate(() => window.ashAutomations.requestInput());
+		expect(await page.evaluate(() => window.ashAutomations.notifications())).toEqual([
+			{ message: 'Scheduled task Scheduled review: Confirm changes', closed: true },
+		]);
+	});
+
 	test('Automation notifications ignore initial history, deduplicate changes and open their result without Chat', async function () {
 		const { page } = browserTests;
 
 		await page.goto('/automations.html');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		expect(await page.evaluate(() => window.ashAutomations.notifications())).toEqual([]);
+		await page.evaluate(() => window.ashAutomations.setRunNotifications('always'));
 		await page.evaluate(() => window.ashAutomations.finish());
-		expect(await page.evaluate(() => window.ashAutomations.notifications())).toEqual([]);
-		await expect(page.getByLabel('Notify when a run succeeds')).toHaveCount(0);
+		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications())).toEqual([
+			{ message: 'Scheduled task Scheduled review: Completed', closed: false },
+		]);
+		await expect(page.getByLabel('Scheduled task notifications')).toHaveCount(0);
 		await page.evaluate(() => window.ashAutomations.failRun());
-		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications().length)).toBe(1);
+		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications())).toEqual([
+			{ message: 'Scheduled task Scheduled review: Completed', closed: true },
+			{ message: 'Scheduled task Scheduled review: Could not create session', closed: false },
+		]);
 		await page.evaluate(() => window.ashAutomations.refresh());
-		expect(await page.evaluate(() => window.ashAutomations.notifications().length)).toBe(1);
+		expect(await page.evaluate(() => window.ashAutomations.notifications().length)).toBe(2);
 		await page.evaluate(() => window.ashAutomations.openDraft());
 		await page.evaluate(() => window.ashAutomations.openNotification());
 		const details = page.getByRole('region', { name: 'Scheduled task details' });
@@ -2744,14 +2794,9 @@ suite('automations browser component', () => {
 		await page.evaluate(() => window.ashAutomations.forward());
 		await expect(details.getByRole('heading', { name: 'Scheduled review', exact: true })).toBeVisible();
 		await expect(details).toContainText('Could not create session');
-		await page.evaluate(() => window.ashAutomations.setRunNotifications(true, false));
-		await page.evaluate(() => window.ashAutomations.finish());
-		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications())).toEqual([
-			{ message: 'Scheduled task Scheduled review: Could not create session', closed: true },
-			{ message: 'Scheduled task Scheduled review: Completed', closed: false },
-		]);
-		await page.evaluate(() => window.ashAutomations.failRun());
-		expect(await page.evaluate(() => window.ashAutomations.notifications().length)).toBe(2);
+		await page.evaluate(() => window.ashAutomations.requestInput());
+		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications().at(-1))).toEqual(
+			{ message: 'Scheduled task Scheduled review: Confirm changes', closed: false });
 	});
 
 	test('Connections settings uses the window input dialog for SSH creation and editing', async function () {

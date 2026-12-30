@@ -849,7 +849,7 @@ suite('Session changes actions', () => {
 	test('Changes switches PR actions between hosts even with no file changes', async function () {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost&changesPR&inboxMergeReady');
+		await openSessionsPage(page, 'multiHost&changesPR&linkedPullRequest');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const tasks = page.locator('.ash-sessions-list:visible');
 		await tasks.getByRole('button', { name: 'Task from Host A', exact: true }).click();

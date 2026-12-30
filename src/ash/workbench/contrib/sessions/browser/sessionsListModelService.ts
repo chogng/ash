@@ -11,7 +11,7 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import type { IViewNotificationOptions } from '../../../browser/parts/views/viewNotification.js';
 import { readStoredOrder, resolveSessionOrder, storeReorderedIds } from '../../../services/sessions/common/sessionsListStorage.js';
 import type { ISession } from '../../../services/sessions/common/session.js';
-import type { ISessionStatusIcon } from './sessionStatusIcon.js';
+import type { SessionListStatus } from './views/sessionsListCommon.js';
 
 type SessionListIdentity = Pick<ISession, 'sessionId' | 'source'>;
 
@@ -52,7 +52,7 @@ export interface ISessionsListRecentItem {
 	readonly mode?: SessionsListMode;
 	/** Reuse the native root row, including its placement and menu, once this conversation is saved. */
 	readonly sessionId?: string;
-	readonly status?: ISessionStatusIcon;
+	readonly status?: SessionListStatus;
 	readonly pinned?: boolean;
 	readonly setPinned?: (pinned: boolean) => void;
 	readonly createdAt: number;

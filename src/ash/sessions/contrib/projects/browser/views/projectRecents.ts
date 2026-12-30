@@ -67,18 +67,17 @@ export class ProjectRecents extends Disposable {
 		const render: RecentChatRenderer = (_initial, time, onOpen, store) => {
 			const item = h(document, 'div', { className: 'ash-project-recent' });
 			store.add(toDisposable(() => item.remove()));
-			const icon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
-			const status = store.add(instantiation.createInstance(SessionStatusIcon, icon));
 			const title = h(document, 'span', { className: 'ash-project-recent-title' });
 			const button = h(document, 'button', { properties: { type: 'button' } }, title);
 			store.add(addDisposableListener(button, 'click', onOpen));
-			const heading = h(document, 'div', { className: 'ash-project-recent-heading' }, icon, button);
+			const heading = h(document, 'div', { className: 'ash-project-recent-heading' }, button);
+			const statusIcon = new SessionStatusIcon(heading);
 			item.append(heading, time);
 			return {
 				element: item, button, heading,
 				update(row) {
 					title.textContent = row.title;
-					status.setStatus(row.status);
+					statusIcon.setStatus(row.status?.state ?? 'idle');
 				},
 			};
 		};
@@ -193,7 +192,7 @@ export class RecentChats extends Disposable {
 				view.update(row);
 				toolbar.setAriaLabel(row.title);
 				open.disabled = !!row.disabled;
-				open.ariaDescription = row.status?.label ?? row.statusLabel ?? null;
+				open.ariaDescription = row.status?.label ?? null;
 				toolbar.element.hidden = !!row.disabled || !!row.actionsDisabled;
 				updateTime(Date.now());
 			},

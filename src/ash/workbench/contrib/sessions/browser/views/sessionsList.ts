@@ -7,6 +7,7 @@ import type { IPendingSessionSection } from './pendingSessions.js';
 import { getActiveSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { SessionRepositoryGroups } from './sessionRepositoryGroups.js';
 import { artifactSessionBindingKeyPrefix, onDidChangeDraftArtifactBindings } from '../../common/artifactSessionBinding.js';
+import { equals } from '../../../../../base/common/arrays.js';
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext } from '../../common/sessionContextKeys.js';
@@ -37,10 +38,10 @@ import { OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../common/sessionCo
 import { IGitHubService } from '../github/githubService.js';
 import { getPullRequestLabel } from '../github/pullRequestIconStatus.js';
 import { getHighestPriorityPullRequestIcon } from '../../../../common/chatPullRequest.js';
-import { sessionManagementLabel, getSessionListStatus, getSessionsAggregateStatus, reorderChildren, sessionBucket, sortSessions } from './sessionsListHelpers.js';
+import { getSessionListStatus, getSessionsAggregateStatus, reorderChildren, sessionBucket, sortSessions } from './sessionsListHelpers.js';
 import { getMainChat, getSessionWindowMode, isInlineFollowUp, type IChat } from '../../../../services/sessions/common/session.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../services/sessions/common/sessionWorkspaceDisplay.js';
-import { autorun, derived, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
+import { autorun, derived, observableFromEvent, observableSignalFromEvent, type IObservable } from '../../../../../base/common/observable.js';
 import { IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { WebAppServerUnavailableError } from '../../../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
@@ -77,7 +78,7 @@ import { IHoverService } from '../../../../../platform/hover/browser/hoverServic
 import { IAgentSessionActionsService } from '../../../chat/browser/agentSessions/agentSessionsService.js';
 import { buildSessionsListModel, createSessionListRows } from './sessionsListModel.js';
 import { SessionsListTree } from './sessionsListTree.js';
-import { attentionSection, sessionKey, threadKey, validateSessionName, type SessionListElement, type SessionItemKind, type SessionItemData, type SessionSectionData } from './sessionsListCommon.js';
+import { attentionSection, sessionKey, threadKey, validateSessionName, type SessionListElement, type SessionStatusGroup, type SessionListStatus, type SessionItemKind, type SessionItemData, type SessionSectionData } from './sessionsListCommon.js';
 import { ObjectTreeElementCollapseState } from '../../../../../base/browser/ui/tree/tree.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { BlockedSessionReason, IBlockedSessionsIndicatorService, type IBlockedSession } from '../blockedSessions.js';
@@ -112,6 +113,8 @@ export class SessionsList extends DomWidget {
 	private readonly editCodeProject: Extract<SessionsListPresentation, { createProject: unknown; }>['editProject'] | undefined;
 	private readonly manageProjectBots: Extract<SessionsListPresentation, { createProject: unknown; }>['manageProjectBots'] | undefined;
 	private readonly tree: SessionsListTree;
+	private readonly pullRequestWatch = this._register(new MutableDisposable());
+	private watchedSessions: string[] = [];
 	private readonly archiveAnimation = this._register(new MutableDisposable());
 	private readonly rowMenu = this._register(new MutableDisposable<DisposableStore>());
 	readonly domNode: HTMLElement;
@@ -233,10 +236,10 @@ export class SessionsList extends DomWidget {
 				bindHeader: headers.bindHeader,
 				showGroupMenu: (element, template, group, anchor) => this.showSectionMenu(element, template, group, anchor),
 			}),
-			new SessionItemRenderer(mode, contextMenus, instantiation, itemActions),
-			new SessionItemRenderer(mode, contextMenus, instantiation, itemActions, SessionItemRenderer.CHAT_TEMPLATE_ID),
-			new SessionItemRenderer(mode, contextMenus, instantiation, itemActions, SessionItemRenderer.PENDING_TEMPLATE_ID),
-			new SessionShowMoreRenderer(instantiation),
+			new SessionItemRenderer(mode, contextMenus, itemActions),
+			new SessionItemRenderer(mode, contextMenus, itemActions, SessionItemRenderer.CHAT_TEMPLATE_ID),
+			new SessionItemRenderer(mode, contextMenus, itemActions, SessionItemRenderer.PENDING_TEMPLATE_ID),
+			new SessionShowMoreRenderer(),
 			new SessionPlaceholderRenderer(),
 		], (element, template) => this.releaseRow(element, template), id => this.tree.isCollapsed(id));
 		if (this.automations && this.hoverService) this._register(autorun(reader => {
@@ -247,9 +250,7 @@ export class SessionsList extends DomWidget {
 		this.openProjectChat = typeof presentation !== 'string' && 'openProjectChat' in presentation ? presentation.openProjectChat : undefined;
 		this.selectionContextKey = mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key;
 		if (typeof presentation !== 'string') this.pendingSections = presentation.pendingSections;
-		const showAttention = observableFromEvent(this, listModel.onDidChange, () => listModel.showAttentionGroup);
-		this.attention = derived(reader => new Map(showAttention.read(reader)
-			? indicator.blockedSessions.read(reader).map(alert => [alert.session.sessionId, alert] as const) : []));
+		this.attention = derived(reader => new Map(indicator.blockedSessions.read(reader).map(alert => [alert.session.sessionId, alert] as const)));
 		const nativeLoading = observableFromEvent(this, sessionService.onDidChange, () => sessionService.state === 'loading' && sessionService.sessions.length > 0);
 		this.loading = nativeLoading.map((loading, reader) => loading || !!this.catalog?.snapshot.read(reader).loading);
 		const ownerDocument = container.ownerDocument;
@@ -342,7 +343,16 @@ export class SessionsList extends DomWidget {
 		this._register(new SessionNotificationRenderer(this.domNode, mode, listModel.notices, this.instantiation, () => this.focus()));
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
-		this._register(sessionService.onDidChange(() => {
+		const catalogChanged = observableSignalFromEvent(this, sessionService.onDidChange);
+		this._register(autorun(reader => {
+			catalogChanged.read(reader);
+			// Chat observes read state in its catalog. Native rows also change when another window reads a thread.
+			if (!this.catalog) {
+				for (const session of sessionService.sessions) {
+					if (getSessionWindowMode(session) !== mode) continue;
+					for (const chat of session.chats.read(reader)) chat.isRead.read(reader);
+				}
+			}
 			if (this.shouldMigrateCodeFolderProjects() && !this.projectsFailed) void this.loadProjects();
 			else this.render();
 		}));
@@ -502,8 +512,10 @@ export class SessionsList extends DomWidget {
 					scope.environment?.id === environment.id, () => scope.selectEnvironment(environment, sessions))),
 			])] : []),
 			new SubmenuAction('sessions.list.show', localize('sessions.list.show', 'Show'), [
-				choice('sessions.list.showAttentionGroup', localize('sessions.list.needsAttention', 'Needs Attention'),
-					model.showAttentionGroup, () => model.setShowAttentionGroup(!model.showAttentionGroup)),
+				...(selectedGrouping === 'status' ? [] : [
+					choice('sessions.list.showAttentionGroup', localize('sessions.list.needsAttention', 'Needs Attention'),
+						model.showAttentionGroup, () => model.setShowAttentionGroup(!model.showAttentionGroup)),
+				]),
 				...(!this.catalog ? [
 					choice('sessions.list.showComparisonGroups', localize('sessions.list.showComparisonGroups', 'Comparison Groups'),
 						model.showComparisonGroups, () => model.setShowComparisonGroups(!model.showComparisonGroups)),
@@ -1206,11 +1218,14 @@ export class SessionsList extends DomWidget {
 	private render(): void {
 		const { restoreFocus } = this.tree.captureFocus();
 		const present = new Set<string>();
-		const alerts = this.attention.get();
-		const attentionLabel = alerts.size ? localize('sessions.list.needsAttention', 'Needs Attention') : '';
+		// A known alert affects the dot even when the user keeps the conversation in its regular group.
+		const blocked = this.attention.get();
+		const attentionLabel = localize('sessions.list.needsAttention', 'Needs Attention');
 		const childrenByRow = new Map<SessionListElement, readonly SessionListElement[]>();
 		const sort = this.listModel.getSort(this.mode);
 		const grouping = this.listModel.getGrouping(this.mode);
+		const showAttention = grouping === 'status' || this.listModel.showAttentionGroup;
+		const alerts = showAttention ? blocked : new Map<string, IBlockedSession>();
 		const showGroups = grouping === 'projects';
 		const sortKeys = new Map<SessionListElement, string | number>();
 		const sortRows = (rows: readonly SessionListElement[]) => sortSessions(rows, sortKeys, sort.direction);
@@ -1251,6 +1266,13 @@ export class SessionsList extends DomWidget {
 		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session =>
 			getSessionWindowMode(session) === this.mode && !pendingArchives.has(session.sessionId)), this.listModel,
 			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined, alerts);
+		if (this.mode === 'code') {
+			const ids = showAttention ? catalog.map(session => session.sessionId) : [];
+			if (!equals(this.watchedSessions, ids)) {
+				this.watchedSessions = ids;
+				this.pullRequestWatch.value = ids.length ? this.github.watchSessionPullRequests(ids) : undefined;
+			}
+		}
 		const standalone = recentItems.filter(item => !item.sessionId);
 		const sections = external?.sections ?? [];
 		const catalogGroups = new Map<string, string[]>();
@@ -1328,15 +1350,17 @@ export class SessionsList extends DomWidget {
 			const children = forkChildren.get(row.id)?.filter(child => !path.includes(child.id));
 			const openForkSource = row.forkSource?.open;
 			const targetId = threadId ?? row.rootThreadId;
+			const alert = !reference && row.sessionId ? blocked.get(row.sessionId) : undefined;
 			const kind = reference ? 'reference' : 'catalog';
 			const item = itemFor(key, kind, row.title, {
+				status: alert ? alertStatus(alert) : row.status ?? (row.groupingContext && getSessionListStatus(row.groupingContext)),
 				catalog: row, active: row.selected && (reference || !selectedFork || row.sessionId !== selectedFork.sessionId), projectName, standalone,
 				target: !standalone && !reference && row.sessionId && targetId ? { sessionId: row.sessionId, threadId: targetId } : undefined,
 				open: () => this.openCatalogConversation(() => row.open(threadId)),
 				forkSource: row.forkSource && {
 					title: row.forkSource.title, open: openForkSource && (() => this.openCatalogConversation(openForkSource)),
 				},
-				collapsedStatus: children?.length ? highestForkStatus(row, forkChildren, path) : undefined,
+				collapsedStatus: !alert && children?.length ? highestForkStatus(row, forkChildren, path) : undefined,
 			}, reference ? undefined : row.sessionId);
 			if (children?.length) {
 				// Contributed forks also have standalone rows. Native forks only appear here.
@@ -1446,9 +1470,9 @@ export class SessionsList extends DomWidget {
 			const activeChats = session.chats.get().filter(chat => chat.isArchived.get() === false && !isInlineFollowUp(chat.origin.get()));
 			const thread = getMainChat(session, activeChats) ?? activeChats[0];
 			if (!thread) continue;
+			const alert = blocked.get(session.sessionId);
 			if (pinnedProjects.length && projectNames.has(session.sessionId)) {
-				const states = [session.management.get(), ...activeChats.map(chat => chat.management.get())];
-				projectStatuses.set(session.sessionId, getSessionsAggregateStatus(states.map(state => getSessionListStatus(state, this.mode).status)));
+				projectStatuses.set(session.sessionId, alert ? alertStatus(alert) : getSessionsAggregateStatus([session, ...activeChats].map(source => getSessionListStatus(source))));
 			}
 			const workspace = session.workspace.get();
 			const projectName = projectNames.get(session.sessionId)
@@ -1458,7 +1482,7 @@ export class SessionsList extends DomWidget {
 			const nested = activeChats.filter(chat => chat !== thread && chat.origin.get().type !== 'agentSpawn');
 			const id = sessionKey(session.sessionId);
 			place(id, session, (key, section) => {
-				const attention = section === attentionSection ? alerts.get(session.sessionId) : undefined;
+				const attention = section === attentionSection ? alert : undefined;
 				const targetId = attention?.threadId ?? thread.threadId;
 				const management = attention?.reason === BlockedSessionReason.NeedsInput ? activeChats.find(chat => chat.threadId === attention.threadId)?.management.get() ?? session.management.get() : session.management.get();
 				const contributed = this.contributedSessions.get(session.sessionId);
@@ -1475,17 +1499,24 @@ export class SessionsList extends DomWidget {
 						active, preview: preview(title, chat), forkSource: forkSource(chat),
 						target: { sessionId: session.sessionId, threadId: chat.threadId },
 						selection: { kind: 'session', active: { session, threadId: chat.threadId } },
-						management: chat.management.get(),
+						management: chat.management.get(), status: getSessionListStatus(chat),
 						open: () => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)),
 					});
 				});
 				const descendants = [...children, ...(nestedDrafts.get(session.sessionId) ?? [])];
 				const title = session.title.get() || localize('sessions.list.untitled', 'Untitled Session');
+				const activity = management ?? thread.management.get();
 				const item = itemFor(key, 'session', title, {
+					status: alert ? alertStatus(alert) : getSessionListStatus(session, {
+						management: activity, pendingReview: this.mode === 'code' && requests.some(request => request.state === 'open'),
+					}),
 					active: selected, defaultIcon: contributed?.sidebarIcon, preview: preview(title, thread), forkSource: forkSource(thread),
 					target: { sessionId: session.sessionId, threadId: targetId }, selectionThreadId: thread.threadId,
-					selection: { kind: 'session', active: { session, threadId: thread.threadId } }, management,
-					pullRequest: { icon: getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), description: requestLabels.join('\n') },
+					selection: { kind: 'session', active: { session, threadId: thread.threadId } }, management: activity,
+					pullRequest: {
+						icon: getHighestPriorityPullRequestIcon(requests.map(request => request.icon)),
+						description: requestLabels.join('\n'),
+					},
 					open: () => {
 						const source = this.contributedSessions.get(session.sessionId);
 						if (source && targetId === thread.threadId) return source.open();
@@ -1553,6 +1584,21 @@ export class SessionsList extends DomWidget {
 			const title = showGroups && (body.length || pinned.some(row => row.projectId))
 				? localize('sessions.list.ungrouped', 'Ungrouped') : localize('sessions.list.recents', 'Recents');
 			body.push(sectionFor('recent', title, contributedRecent.map(([row]) => row)));
+		} else if (grouping === 'status') {
+			// Rows already placed by the attention indicator share the first bucket with other actionable sessions.
+			const states: Record<SessionStatusGroup, { label: string; rows: SessionListElement[]; }> = {
+				needsInput: { label: attentionLabel, rows: attentionRows },
+				working: { label: localize('sessions.management.working', 'Working'), rows: [] },
+				ready: { label: localize('sessions.list.ready', 'Ready'), rows: [] },
+				idle: { label: localize('sessions.management.idle', 'Idle'), rows: [] },
+			};
+			for (const [row] of contributedRecent) {
+				const state = row.data.item?.status?.state ?? 'idle';
+				states[state === 'failed' ? 'needsInput' : state].rows.push(row);
+			}
+			for (const [id, { label, rows }] of Object.entries(states)) {
+				if (rows.length) body.push(sectionFor('grouping:status:' + id, label, rows));
+			}
 		} else {
 			const ungrouped = contributedRecent;
 			const repositoryFor = grouping === 'repository'
@@ -1560,9 +1606,7 @@ export class SessionsList extends DomWidget {
 				: undefined;
 			const buckets = new Map<string, { readonly label: string; readonly rows: SessionListElement[]; }>();
 			for (const [row, session] of ungrouped) {
-				const resolved = session && repositoryFor?.(session);
-				const context = resolved?.context ?? session;
-				const { id, label } = sessionBucket(context, grouping, resolved?.repository, sessionManagementLabel(context?.management.get()));
+				const { id, label } = sessionBucket(session, grouping, session && repositoryFor?.(session));
 				let bucket = buckets.get(id);
 				if (!bucket) {
 					bucket = { label, rows: [] };
@@ -1570,9 +1614,7 @@ export class SessionsList extends DomWidget {
 				}
 				bucket.rows.push(row);
 			}
-			const byStatus = ['needsInput', 'failed', 'working', 'readyForReview', 'idle', 'stopped', 'completed', ''];
-			for (const [id, bucket] of [...buckets].sort(([a, left], [b, right]) => grouping === 'status'
-				? byStatus.indexOf(a) - byStatus.indexOf(b) : left.label.localeCompare(right.label))) {
+			for (const [id, bucket] of [...buckets].sort(([, left], [, right]) => left.label.localeCompare(right.label))) {
 				body.push(sectionFor(`grouping:${grouping}:${id}`, bucket.label, bucket.rows));
 			}
 		}
@@ -1596,7 +1638,7 @@ export class SessionsList extends DomWidget {
 		const emptyStatus = loading ? localize('sessions.list.loading', 'Loading sessions…') : this.sessionService.error;
 		const ordered: SessionListElement[] = [];
 		if (pinned.length) ordered.push(sectionFor('pinned', localize('sessions.list.pinned', 'Pinned'), pinned));
-		if (attentionRows.length) ordered.push(sectionFor(attentionSection, attentionLabel, attentionRows));
+		if (grouping !== 'status' && attentionRows.length) ordered.push(sectionFor(attentionSection, attentionLabel, attentionRows));
 		if (drafts && draftRows.length) ordered.push(sectionFor(drafts.id, drafts.label, draftRows));
 		if (!body.length) body.push(sectionFor('recent', localize('sessions.list.recents', 'Recents'), []));
 		body[0].data.header!.toolbar = true;
@@ -1646,6 +1688,12 @@ export class SessionsList extends DomWidget {
 		restoreFocus(() => this.focus());
 		if (expandedKeys.length) this.stateStorage.saveBulkCollapseState(expandedKeys, false);
 	}
+}
+
+function alertStatus(alert: IBlockedSession): SessionListStatus {
+	return alert.reason === BlockedSessionReason.FailingCI
+		? { state: 'failed', label: localize('github.checks.failure', 'Checks failed') }
+		: { state: 'needsInput', label: localize('sessions.management.needsInput', 'Needs input') };
 }
 
 function highestForkStatus(row: SessionsCatalogRow, children: ReadonlyMap<string, readonly SessionsCatalogRow[]>, ancestors: readonly string[]): SessionsCatalogRow['status'] {

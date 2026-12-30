@@ -237,12 +237,11 @@ suite('Sessions sidebar', () => {
 		await expect(dialog.getByRole('button', { name: 'Restore Default Layout' })).toBeInViewport();
 	});
 
-	test('sidebar footer visibility survives remount and both actions can be restored from navigation', async () => {
+	test('sidebar footer visibility survives remount and Accounts can be restored from navigation', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'catalog');
 		const footer = page.locator('.ash-sessions-sidebar-footer');
 		const accounts = footer.getByRole('button', { name: 'Accounts', exact: true });
-		const inbox = footer.getByRole('button', { name: /^Inbox/ });
 		const search = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Search', exact: true });
 		const toggle = async (name: string, checked: boolean) => {
 			const item = page.getByRole('menuitemcheckbox', { name, exact: true });
@@ -252,19 +251,12 @@ suite('Sessions sidebar', () => {
 		await accounts.click({ button: 'right' });
 		await toggle('Accounts', true);
 		await expect(accounts).toHaveCount(0);
-		await inbox.press('Shift+F10');
-		await toggle('Inbox', true);
 		await expect(footer).toBeHidden();
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
 		await expect(footer).toBeHidden();
 		await search.press('Shift+F10');
-		await toggle('Inbox', false);
-		await expect(inbox).toBeVisible();
-		await expect(accounts).toHaveCount(0);
-		await search.click({ button: 'right' });
 		await toggle('Accounts', false);
 		await expect(accounts).toBeVisible();
-		await expect(inbox).toBeVisible();
 		await accounts.press('Shift+F10');
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Accounts', exact: true })).toHaveAttribute('aria-checked', 'true');
 		await expect(accounts).toHaveAttribute('aria-expanded', 'false');
@@ -451,25 +443,6 @@ suite('Sessions sidebar', () => {
 		await page.keyboard.press('Escape');
 		await expect(sidebar).toBeHidden();
 		await expect(show).toBeFocused();
-	});
-
-	test('sidebar preview retains the Inbox dialog until Escape returns focus', async () => {
-		const { page } = browserTests;
-		await openSessionsPage(page, 'catalog');
-		const sidebar = page.locator('[data-part="sidebar"]');
-		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-		await page.locator('[data-part="sessions"]').hover();
-		await page.getByRole('button', { name: 'Show sidebar', exact: true }).hover();
-		const inbox = sidebar.getByRole('button', { name: /^Inbox/ });
-		await inbox.click();
-		const panel = page.getByRole('dialog', { name: 'Inbox', exact: true });
-		await panel.hover();
-		await expect(panel).toBeVisible();
-		await expect(sidebar).toBeVisible();
-		await page.keyboard.press('Escape');
-		await expect(inbox).toBeFocused();
-		await page.keyboard.press('Escape');
-		await expect(sidebar).toBeHidden();
 	});
 
 	test('narrow sidebar stays open on click and docks when space returns', async () => {

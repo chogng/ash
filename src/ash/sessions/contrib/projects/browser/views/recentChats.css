@@ -15,7 +15,7 @@
 	gap: var(--ash-spacing-size40);
 }
 
-.ash-project-recent-heading > .ash-session-status-icon {
+.ash-project-recent-heading::before {
 	margin-inline-end: var(--ash-spacing-size40);
 }
 
@@ -50,7 +50,6 @@
 	}
 }
 
-.ash-project-recent .ash-session-status-icon:empty,
 .ash-project-recent-heading > .ash-toolbar[hidden] {
 	display: none;
 }

@@ -10,7 +10,7 @@ import type { SessionsCatalogProject, SessionsCatalogProjectOperations, Sessions
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import type { ISession, SessionManagementInfo } from '../../../../services/sessions/common/session.js';
 
-export type SessionGroupingContext = Pick<ISession, 'sessionId' | 'workspace' | 'management'> & Partial<Pick<ISession, 'providerLabel'>>;
+export type SessionGroupingContext = Pick<ISession, 'sessionId' | 'workspace' | 'management' | 'providerLabel' | 'status' | 'isRead'>;
 export const attentionSection = 'attention';
 export const sessionNameLabel = localize('sessions.titlebar.sessionName', 'Session name');
 
@@ -67,7 +67,7 @@ export interface SessionSectionData {
 	readonly catalogProjectId?: string;
 	readonly startChat?: SessionsCatalogProject['startChat'];
 	readonly preview?: SessionListPreviewContent;
-	readonly status?: SessionsCatalogRow['status'];
+	readonly status?: SessionListStatus;
 	readonly loading?: boolean;
 	readonly conversationCount?: number;
 	toolbar?: boolean;
@@ -80,14 +80,22 @@ export interface SessionItemData {
 	readonly target?: { readonly sessionId: string; readonly threadId: string; };
 	readonly selectionThreadId?: string;
 	readonly management?: SessionManagementInfo;
+	readonly status?: SessionListStatus;
 	readonly catalog?: SessionsCatalogRow;
 	readonly standalone?: ISessionsListRecentItem;
 	readonly projectName?: string;
-	readonly collapsedStatus?: SessionsCatalogRow['status'];
+	readonly collapsedStatus?: SessionListStatus;
 	readonly forkSource?: { readonly title: string; readonly open?: () => void; };
 	readonly defaultIcon?: Icon;
 	readonly preview?: SessionListPreviewContent;
 	readonly pullRequest?: { readonly icon?: ThemeIcon; readonly description: string; };
+}
+
+export type SessionStatusGroup = 'needsInput' | 'working' | 'ready' | 'idle';
+export type SessionListState = SessionStatusGroup | 'failed';
+export interface SessionListStatus {
+	readonly state: SessionListState;
+	readonly label?: string;
 }
 
 export type SessionItemKind = 'session' | 'thread' | 'catalog' | 'reference' | 'draft' | 'showMore';

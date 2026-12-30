@@ -1,36 +1,30 @@
 import { localize } from '../../../../../nls.js';
 import type { SessionGrouping, SessionSortDirection } from '../sessionsListModelService.js';
-import type { SessionBucket, SessionGroupingContext, SessionListElement } from './sessionsListCommon.js';
-import { Lxicon } from '../../../../../base/common/lxicons.js';
-import type { SessionManagementInfo } from '../../../../services/sessions/common/session.js';
-import type { ISessionStatusIcon } from '../sessionStatusIcon.js';
+import type { SessionBucket, SessionGroupingContext, SessionListElement, SessionListStatus } from './sessionsListCommon.js';
+import type { IReader } from '../../../../../base/common/observable.js';
+import { SessionStatus, type ISession, type SessionManagementInfo } from '../../../../services/sessions/common/session.js';
 
-export interface SessionListStatus {
-	readonly status?: ISessionStatusIcon;
-	/** A status can still be announced when there is no visual indicator. */
-	readonly statusLabel?: string;
-}
-
-export function getSessionListStatus(management: SessionManagementInfo | undefined, mode: 'chat' | 'code'): SessionListStatus {
-	const label = sessionManagementLabel(management);
-	if (!label) return {};
-	switch (management?.status) {
-		case 'needsInput': return { status: { label, kind: 'static', icon: Lxicon.question, priority: 4 } };
-		case 'failed': return { status: { label, kind: 'static', icon: Lxicon.error, priority: 3 } };
-		// Ordinary replies also reach this state, even when there is no code to review.
-		case 'readyForReview': return { statusLabel: label };
-		case 'working': return { status: { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 } };
-		case 'completed': return { status: { label, kind: 'static', icon: Lxicon.checkLarge, priority: 0 } };
-		default: return mode === 'code' ? { statusLabel: label } : {};
+export function getSessionListStatus(source: Pick<ISession, 'status' | 'isRead' | 'management'>,
+	{ reader, management, pendingReview }: { reader?: IReader; management?: SessionManagementInfo; pendingReview?: boolean; } = {}): SessionListStatus {
+	switch (source.status.read(reader)) {
+		case SessionStatus.NeedsInput: return { state: 'needsInput', label: managementLabel('needsInput') };
+		case SessionStatus.Error: return { state: 'failed', label: managementLabel('failed') };
+		case SessionStatus.InProgress: return { state: 'working', label: managementLabel('working') };
 	}
+	const activity = management ?? source.management.read(reader);
+	const label = sessionManagementLabel(activity);
+	if (label && (activity?.status === 'completed' || activity?.status === 'readyForReview') && !source.isRead.read(reader)) {
+		return { state: 'ready', label: localize('sessions.list.unreadStatus', '{0}, unread', label) };
+	}
+	return { state: pendingReview ? 'ready' : 'idle', label };
 }
 
-export function getSessionsAggregateStatus(statuses: Iterable<ISessionStatusIcon | undefined>): ISessionStatusIcon | undefined {
-	let highest: ISessionStatusIcon | undefined;
+/** Collapsing a project or fork surfaces only work that is active or blocked. */
+export function getSessionsAggregateStatus(statuses: Iterable<SessionListStatus | undefined>): SessionListStatus | undefined {
+	let highest: SessionListStatus | undefined;
 	for (const status of statuses) {
-		// A completed conversation doesn't mean its project or parent is complete.
-		if (status?.priority === 0) continue;
-		if (status && (!highest || (status.priority ?? 0) > (highest.priority ?? 0))) highest = status;
+		if (status?.state === 'needsInput') return status;
+		if (status?.state === 'failed' || status?.state === 'working' && !highest) highest = status;
 	}
 	return highest;
 }
@@ -49,13 +43,11 @@ export function getActiveSessionRow<T>(visible: Iterable<T>, active: (row: T) =>
 	return retained ?? first;
 }
 
-export function sessionBucket(session: SessionGroupingContext | undefined, grouping: Exclude<SessionGrouping, 'none' | 'projects'>,
-	repository: SessionBucket | undefined, statusLabel: string | undefined): SessionBucket {
+export function sessionBucket(session: SessionGroupingContext | undefined, grouping: Exclude<SessionGrouping, 'none' | 'projects' | 'status'>,
+	repository: SessionBucket | undefined): SessionBucket {
 	switch (grouping) {
 		case 'repository':
 			return repository ?? { id: '', label: localize('sessions.list.noRepositoryGroup', 'No Repository Information') };
-		case 'status':
-			return { id: session?.management.get()?.status ?? '', label: statusLabel ?? localize('sessions.list.unknownStatusGroup', 'Unknown Status') };
 		case 'environment': {
 			const workspace = session?.workspace.get();
 			if (workspace?.runtime) {
@@ -95,7 +87,11 @@ export function reorderChildren(children: readonly SessionListElement[], order: 
 }
 
 export function sessionManagementLabel(management: SessionManagementInfo | undefined): string | undefined {
-	switch (management?.status) {
+	return managementLabel(management?.status);
+}
+
+function managementLabel(status: SessionManagementInfo['status'] | undefined): string | undefined {
+	switch (status) {
 		case 'idle': return localize('sessions.management.idle', 'Idle');
 		case 'needsInput': return localize('sessions.management.needsInput', 'Needs input');
 		case 'working': return localize('sessions.management.working', 'Working');

@@ -3,12 +3,7 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableValue } from '../../../../base/common/observable.js';
-import { AccessibilityService } from '../../../../platform/accessibility/browser/accessibilityService.js';
-import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { InMemoryConfigurationService } from '../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { ContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { DomWidget } from '../../../../platform/domWidget/browser/domWidget.js';
-import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createChatPillButton, chatPillsRowClassName } from '../../../browser/chatPills.js';
 import { SessionListRowRenderer } from '../../../contrib/sessions/browser/views/sessionsListRenderers.js';
@@ -36,12 +31,8 @@ class SessionSwitcher extends DomWidget {
 		Object.assign(this.element.style, { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--ash-spacing-size80)' });
 		Object.assign(actions.style, { display: 'flex', gap: 'var(--ash-spacing-size40)' });
 		this._register(toDisposable(() => this.element.remove()));
-		const contextKeyService = this._register(new ContextKeyService());
-		const configurationService = this._register(new InMemoryConfigurationService());
-		const services = this._register(new InstantiationService());
-		services.registerSingleton(IAccessibilityService, () => new AccessibilityService({ root: this.element, contextKeyService, configurationService }));
 		for (const session of model.rows) {
-			const row = this._register(new SessionListRowRenderer(doc, services));
+			const row = this._register(new SessionListRowRenderer(doc));
 			list.append(row.element);
 			row.setTitle(session.title, session.title);
 			this._register(addDisposableListener(row.button, 'click', () => model.selected.set(session)));
@@ -51,7 +42,7 @@ class SessionSwitcher extends DomWidget {
 			this._register(autorun(reader => {
 				const running = session.running.read(reader);
 				const label = running ? 'Running' : 'Stopped';
-				row.setStatus(running ? { kind: 'inProgress', icon: Lxicon.play, label } : { kind: 'static', icon: Lxicon.stop, label });
+				row.statusIcon.setStatus(running ? 'working' : 'idle');
 				row.button.setAttribute('aria-label', session.title + ' · ' + label);
 			}));
 		}

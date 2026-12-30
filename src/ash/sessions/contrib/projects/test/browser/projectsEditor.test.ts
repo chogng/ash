@@ -321,13 +321,13 @@ suite('Projects toolbar', () => {
 		await expect(project.locator('.ash-sessions-list-appearance-icon')).toBeVisible();
 		await project.click();
 		await expect(older).toHaveAttribute('data-parent-project-id', /.+/);
-		await expect(older.locator('.ash-session-leading-icon')).toHaveCount(0);
+		await expect(older.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'needsInput');
 		await project.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
 		await expect(project).toHaveCount(0);
 		await expect(older).toHaveAttribute('data-parent-section', 'recent');
 		await expect(recent).toHaveAttribute('data-parent-section', 'pinned');
-		await expect(recent.locator('.ash-session-leading-icon')).toBeVisible();
+		await expect(recent.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'idle');
 		await card.click();
 		await expect(page.locator('.ash-project-recent-title')).toHaveText(['Recent chat', 'Older chat']);
 	});
@@ -340,6 +340,10 @@ suite('Projects toolbar', () => {
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'Local research', exact: true }).click();
 		const recents = page.locator('.ash-projects-composer + .ash-projects-recents');
 		await expect(recents.locator('.ash-project-recent-title')).toHaveText(['Recent chat', 'Older chat']);
+		const headings = recents.locator('.ash-project-recent-heading');
+		await expect(headings.first()).toHaveAttribute('data-session-state', 'idle');
+		await expect(headings.last()).toHaveAttribute('data-session-state', 'needsInput');
+		expect(await headings.evaluateAll(rows => rows.map(row => getComputedStyle(row, '::before').width))).toEqual(['6px', '6px']);
 		const older = recents.getByRole('button', { name: 'Older chat', exact: true });
 		await expect(older).toHaveCSS('height', '36px');
 		await expect(older).toHaveCSS('border-radius', '8px');
