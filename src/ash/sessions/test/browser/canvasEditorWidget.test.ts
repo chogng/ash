@@ -5291,7 +5291,8 @@ test('Browsing forty packages reads manifests without opening models or their me
 		const documentId = generateUuid();
 		const folder = home.joinPathSegment(documentId + '.ash-design');
 		await fixture.files.createDirectory(folder);
-		const assets = index ? [] : [{ id: generateUuid(), name: 'Cover', versions: [version] }];
+		// Two distinct version IDs use the same verified package bytes.
+		const assets = index ? [] : [{ id: generateUuid(), name: 'Cover', versions: [version, { ...version, id: generateUuid() }] }];
 		if (!index) {
 			await fixture.files.createDirectory(folder.joinPathSegment('assets'));
 			await fixture.files.writeFileBytes(URI.joinPath(folder, version.path), bytes);

@@ -1,3 +1,4 @@
+import { bufferedPath } from './canvasPathBuffer.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
@@ -46,6 +47,11 @@ function changedLayers(before: readonly CanvasShape[], after: readonly CanvasSha
 function packLayers(frames: CanvasFrameSet) {
 	let size = 0;
 	for (const shape of frames.slots.flat) {
+		const block = shape.kind === 'path' && bufferedPath(shape);
+		if (block) {
+			size += block.length / 6;
+			continue;
+		}
 		if (!canPackCanvasPath(shape)) continue;
 		size += shape.nodes.length;
 		for (const contour of shape.subpaths ?? []) size += contour.nodes.length;
@@ -69,12 +75,32 @@ function packLayers(frames: CanvasFrameSet) {
 			return [shape.id, shape.fill];
 		}
 		if (shape.kind === 'frame' || shape.kind === 'group') return { ...shape, children: shape.children.map(packLayer) };
+		const block = shape.kind === 'path' && bufferedPath(shape);
+		if (block) {
+			block.copyTo(controls, offset);
+			offset += block.length;
+			return block.packed;
+		}
 		if (canPackCanvasPath(shape)) {
 			return { ...shape, nodes: pack(shape.nodes), subpaths: shape.subpaths?.map(contour => ({ ...contour, nodes: pack(contour.nodes) })) };
 		}
 		return shape;
 	};
 	return { shapes: frames.shapes.map(packLayer), controls };
+}
+
+// Only the bounded manifest cache owns reusable writer roots. Projection
+// identity protects against layout changes and separate revisions of the file.
+type OpenRoot = { checkpoint?: ReturnType<CanvasStore['checkpoint']>; };
+const openRoots = new WeakMap<CanvasDocument, OpenRoot>();
+
+export function retainCanvasFile(document: CanvasDocument) {
+	const entry: OpenRoot = {};
+	openRoots.set(document, entry);
+	return toDisposable(() => {
+		openRoots.delete(document);
+		entry.checkpoint?.free();
+	});
 }
 
 /** Read projection and command adapter for the working copy's single Rust writer. */
@@ -208,9 +234,14 @@ export class CanvasModel extends Disposable {
 		const next = documentFromShapes(this.resolveComponents(source, resources), document, document.assets);
 		const frames = new CanvasFrameSet(next.shapes);
 		try {
-			const { shapes, controls } = packLayers(frames);
-			const paths = this.store.replace(base, canvasInput({ ...next, shapes }), next, frames.frames, controls);
-			frames.attach(paths);
+			const cached = next.shapes === document.shapes ? openRoots.get(document) : undefined;
+			if (cached?.checkpoint) {
+				frames.attach(this.store.reopen(base, cached.checkpoint, next, frames.frames));
+			} else {
+				const { shapes, controls } = packLayers(frames);
+				frames.attach(this.store.replace(base, canvasInput({ ...next, shapes }), next, frames.frames, controls));
+				if (cached) cached.checkpoint = this.store.checkpoint();
+			}
 		} catch (error) {
 			frames.dispose();
 			throw error;

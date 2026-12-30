@@ -2,7 +2,8 @@ import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/a
 import { extUri } from '../../../../base/common/resources.js';
 import { FileWorkingCopyManager } from '../../../../workbench/services/workingCopy/common/fileWorkingCopyManager.js';
 import { canvasDocumentName } from './canvasDocumentOptions.js';
-import { parseCanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
+import { CanvasDocumentCache } from './canvasDocumentCache.js';
+import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { managedArtifactResource, readArtifactState } from '../../artifact/common/artifactStorage.js';
@@ -58,6 +59,7 @@ export const ICanvasWorkingCopyService = createServiceIdentifier<ICanvasWorkingC
 export class CanvasWorkingCopyService extends Disposable implements ICanvasWorkingCopyService {
 	declare readonly _serviceBrand: undefined;
 	private readonly draftHome: URI;
+	private readonly cache = this._register(new CanvasDocumentCache());
 	private readonly references = new WeakMap<CanvasWorkingCopy, number>();
 	private readonly pending = new SequencerByKey<string>();
 	private readonly documents = observableValue<ReadonlyMap<CanvasWorkspaceId | typeof legacySitesResource, CanvasWorkingCopy>>(this, new Map());
@@ -162,7 +164,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 			let document = this.copies.get(managedArtifactResource(kind, id));
 			if (!document) {
 				using pending = new DisposableStore();
-				document = pending.add(this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource: this.packageResource(kind, id) }));
+				document = pending.add(this.instantiation.createInstance(CanvasWorkingCopy, { cache: this.cache, kind, id, resource: this.packageResource(kind, id) }));
 				if (signal) {
 					await raceCancellationError(document.ready, signal);
 					throwIfCancelled(signal);
@@ -219,9 +221,11 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		if (existing) return existing.kind === kind ? existing : undefined;
 		const savedResource = this.packageResource(kind, id).joinPathSegment('manifest.json');
 		try {
-			const { content } = await this.files.readFile(savedResource);
+			void this.cache.connect();
+			const read = await this.files.readFile(savedResource);
 			if (this.isDisposed) return undefined;
-			const document = parseCanvasDocument(content);
+			const document = await this.cache.read(read);
+			if (this.isDisposed) return undefined;
 			if (document.documentId !== id || document.mode !== canvasModes[kind]) return undefined;
 			return {
 				id, kind, name: canvasDocumentName(document, kind), resource: managedArtifactResource(kind, id), savedResource,
@@ -239,6 +243,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 	}
 
 	private async enumerate(): Promise<void> {
+		void this.cache.connect();
 		this.isRestoring.set(true, undefined);
 		try {
 			const results = await Promise.allSettled(canvasKinds.map(async kind => {
@@ -282,7 +287,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		const { id = generateUuid(), assets, media, resources } = options;
 		if (!isUUID(id) || this.artifacts.get().has(id) || this.staged.has(id)) throw new Error('Invalid or duplicate canvas document ID');
 		const resource = this.packageResource(kind, id);
-		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title, assets, media, resources });
+		const document = this.instantiation.createInstance(CanvasWorkingCopy, { cache: this.cache, kind, id, resource, shapes, title, assets, media, resources });
 		this.addArtifactDocument(id, document, true);
 		if (!shapes.length && !resources) {
 			const canDiscard = () => !document.isDirty && !document.isBusy && !document.needsSaveRetry && !document.savedRevision;
@@ -337,10 +342,12 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		const id = document.model.value.documentId;
 		await this.pending.queue(id, async () => {
 			if (!this.lifetimes.has(document)) return;
+			const saved = document.savedResource;
 			await document.deleteManagedArtifact(() => {
 				this.forget(id, document);
 				resolveUntitledArtifact(this.storage, document.resource, false);
 			});
+			if (saved) await this.cache.forget(saved.toString());
 		});
 	}
 

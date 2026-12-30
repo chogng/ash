@@ -12,7 +12,10 @@ const board = process.argv.includes('--board');
 const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
 const pipeline = process.argv.includes('--pipeline');
 const bundle = await build({
-	define: { HAS_BOARD: String(hasBoard) },
+	define: {
+		HAS_BOARD: String(hasBoard),
+		HAS_CACHE: String(existsSync('src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts')),
+	},
 	entryPoints: [board ? 'test/benchmarks/canvas/board.mjs' : pipeline ? 'test/benchmarks/canvas/open.mjs' : 'test/benchmarks/canvas/page.mjs'],
 	bundle: true, format: 'esm', platform: 'browser', write: false,
 });
@@ -37,6 +40,7 @@ try {
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
 	if (board) {
 		if (hasBoard && !process.argv.includes('--timing-only')) {
+			console.log(await page.evaluate(async () => (await import('/page.js')).verifyDocumentCache()));
 			console.log(await page.evaluate(async () => (await import('/page.js')).verifyIncremental()));
 			const mixed = [];
 			for (const legacy of [true, false]) {

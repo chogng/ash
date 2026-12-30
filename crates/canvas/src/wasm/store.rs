@@ -109,6 +109,22 @@ impl CanvasStore {
             .commit(edit.0.take().ok_or(Error::StaleVersion)?, group)?)
     }
 
+    pub fn reopen(
+        &mut self,
+        base: &str,
+        saved: &CanvasCheckpoint,
+        projection: JsValue,
+        frames: &mut CanvasFrames,
+    ) -> Result<Vec<u32>, JsError> {
+        self.0.reopen(base, &saved.0, &mut frames.0, projection)?;
+        Ok(frames
+            .0
+            .paths
+            .iter()
+            .map(|(slot, _)| *slot as u32)
+            .collect())
+    }
+
     pub fn replace(
         &mut self,
         base: &str,

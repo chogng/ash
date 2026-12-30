@@ -562,3 +562,37 @@ fn packed_paths_preserve_handle_order_and_validate_before_publication() {
     assert_eq!(store.serialized(), expected);
     assert!(store.matches(&saved));
 }
+
+#[test]
+fn reopening_a_checkpoint_is_a_new_session_with_independent_history() {
+    let mut writer = Store::open(&projection(30).to_string(), 30).unwrap();
+    let original = writer.checkpoint();
+    let old = writer.version();
+    edit(&mut writer, 40, Some("drag"));
+    let pending = writer
+        .prepare(&writer.version(), &projection(60).to_string(), 60)
+        .unwrap();
+    let mut frames = FrameTree::new(
+        &[
+            -1., 0., 0., 240., 180., 90., 0., 0., 20., 30., 12., 12., 0., 0.,
+        ],
+        r#"["frame","rectangle"]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        writer.reopen(&old, &original, &mut frames, 30),
+        Err(Error::StaleVersion)
+    );
+    assert!(writer.can_undo());
+    writer
+        .reopen(&writer.version(), &original, &mut frames, 30)
+        .unwrap();
+    assert_ne!(writer.version(), old);
+    assert!(!writer.can_undo() && !writer.can_redo());
+    assert!(writer.matches(&original));
+    assert_eq!(writer.commit(pending, None), Err(Error::StaleVersion));
+    assert_eq!(writer.serialized(), FIXTURE);
+    edit(&mut writer, 50, None);
+    writer.undo(&writer.version()).unwrap();
+    assert!(writer.matches(&original));
+}

@@ -1,3 +1,4 @@
+import { CanvasPathReader, isBufferedContour } from './canvasPathBuffer.js';
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
@@ -342,6 +343,7 @@ function prepareShape(shape: CanvasShape): CanvasShape | undefined {
 		return text;
 	}
 	// A dense path can contain tens of thousands of handles. Track the immutable array as a unit.
+	if (shape.kind === 'path' && isBufferedContour(shape.nodes)) snapshots.add(shape.nodes);
 	if (shape.kind === 'path' && !snapshots.has(shape.nodes)) {
 		const nodes = Object.freeze(shape.nodes.map(node => Object.freeze({
 			...node, incoming: Object.freeze({ ...node.incoming }), outgoing: Object.freeze({ ...node.outgoing }),
@@ -385,7 +387,23 @@ export function readCanvasPlan(plan: unknown, current?: CanvasDocument): CanvasD
 	return documentFromShapes(shapes, current, current.assets);
 }
 
-function readDocument(value: unknown, allowLibraries: boolean): CanvasDocument {
+/** Read an owned manifest or a compact cache header through the same validator.
+ * Neither tools nor regular JSON opens accept counts in place of anchors. */
+export function readCanvasFile(content: string) {
+	return readCanvasHeader(JSON.parse(content));
+}
+
+export function readCanvasHeader(value: unknown, controls?: Float64Array) {
+	const reader = new CanvasPathReader(controls);
+	const document = readDocument(value, true, reader);
+	if (controls) {
+		if (reader.length !== controls.length) throw new Error('Invalid cached canvas size');
+		for (let i = 0; i < controls.length; i++) if (!Number.isFinite(controls[i])) throw new Error('Invalid cached canvas controls');
+	}
+	return { document, header: value, reader, cacheable: isRecord(value) && value.schemaVersion === 2 };
+}
+
+function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader): CanvasDocument {
 	if (!isRecord(value)) { throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document')); }
 	const ids = new Set<string>();
 	if (value.version === 1) {
@@ -426,7 +444,7 @@ function readDocument(value: unknown, allowLibraries: boolean): CanvasDocument {
 		const object = objects[id];
 		if (!isRecord(object) || object.id !== id) { throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference')); }
 		if ((object.kind === 'group' || object.kind === 'frame') && !Array.isArray(object.children)) { throw new TypeError(localize('sessions.design.invalidContainer', 'Invalid design container')); }
-		return parseShape(object, ids, readObject);
+		return parseShape(object, ids, readObject, reader);
 	}
 	const shapes = artifact.roots.map(readObject);
 	const { coverFrameId } = artifact;
@@ -521,7 +539,7 @@ function parseNodes(value: unknown): readonly CanvasPathNode[] {
 	return Object.freeze(nodes);
 }
 
-function parsePath(value: Record<string, unknown>, geometry: CanvasShapeGeometry): Extract<CanvasShape, { kind: 'path'; }> {
+function parsePath(value: Record<string, unknown>, geometry: CanvasShapeGeometry, reader?: CanvasPathReader): Extract<CanvasShape, { kind: 'path'; }> {
 	if ((!value.network && typeof value.closed !== 'boolean') || !isFiniteNumber(value.strokeWidth) || value.strokeWidth < 0) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
 	const properties: Record<string, unknown> = {};
 	if (value.connector !== undefined) {
@@ -545,6 +563,13 @@ function parsePath(value: Record<string, unknown>, geometry: CanvasShapeGeometry
 			ids.add(point.id); return { id: point.id, contour: Number(point.contour), position: point.position, width: point.width, ...(point.slope !== undefined ? { slope: point.slope } : {}) };
 		});
 	}
+	if (reader) {
+		const shape = reader.read(value, { ...geometry, ...properties, closed: value.closed as boolean, strokeWidth: value.strokeWidth });
+		if (shape) {
+			if (shape.subpaths) snapshots.add(shape.subpaths);
+			return shape;
+		}
+	}
 	if (value.subpaths !== undefined) {
 		if (!Array.isArray(value.subpaths) || value.subpaths.length > 1000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
 		const contours = value.subpaths.map((contour): CanvasPathContour => {
@@ -566,7 +591,7 @@ function parsePath(value: Record<string, unknown>, geometry: CanvasShapeGeometry
 	return shape;
 }
 
-function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown) => CanvasShape): CanvasShape {
+function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown) => CanvasShape, reader?: CanvasPathReader): CanvasShape {
 	if (!isRecord(value) || typeof value.id !== 'string' || (!readObject && (!isUUID(value.id) || ids.has(value.id)))
 		|| !isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.rotation)
 		|| !isPositiveNumber(value.width) || !isPositiveNumber(value.height)
@@ -584,7 +609,7 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 	}
 	if (value.kind === 'path' && Object.keys(value).every(key => simplePathKeys.has(key))) {
 		const { id, x, y, width, height, rotation, fill } = value;
-		const shape = parsePath(value, { id, x, y, width, height, rotation, fill });
+		const shape = parsePath(value, { id, x, y, width, height, rotation, fill }, reader);
 		snapshots.add(shape);
 		return Object.freeze(shape);
 	}

@@ -69,12 +69,13 @@ impl<T> Store<T> {
     }
 
     fn from_root(root: Root, projection: T) -> Self {
+        Self::from_shared(Arc::new(root), projection)
+    }
+
+    fn from_shared(root: Arc<Root>, projection: T) -> Self {
         Self {
             encoded: Mutex::default(),
-            current: State {
-                root: Arc::new(root),
-                projection,
-            },
+            current: State { root, projection },
             undo: Vec::new(),
             redo: Vec::new(),
             epoch: epoch(),
@@ -153,6 +154,21 @@ impl<T> Store<T> {
     ) -> Result<(), Error> {
         self.check(base)?;
         *self = Self::from_root(Root::from_frames(input, frames, &[])?, projection);
+        Ok(())
+    }
+
+    /// Reopen a validated immutable root in a fresh editing session. Never
+    /// inherit the prior writer's epoch, history, pending writes or export cache.
+    pub fn reopen(
+        &mut self,
+        base: &str,
+        saved: &Checkpoint,
+        frames: &mut FrameTree,
+        projection: T,
+    ) -> Result<(), Error> {
+        self.check(base)?;
+        frames.paths = saved.0.shared_paths();
+        *self = Self::from_shared(Arc::clone(&saved.0), projection);
         Ok(())
     }
 

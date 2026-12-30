@@ -1,3 +1,4 @@
+import { CanvasDocumentCache } from './canvasDocumentCache.js';
 import { artifactDigest, managedArtifactResource, readArtifactState } from '../../artifact/common/artifactStorage.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { canvasDocumentName, getCanvasDocumentOptions, type CanvasPageReader } from './canvasDocumentOptions.js';
@@ -65,6 +66,7 @@ function isEncodedMedia(value: unknown): value is string {
 }
 
 export interface CanvasInput {
+	readonly cache?: CanvasDocumentCache;
 	readonly kind: CanvasKind;
 	readonly id: string;
 	readonly resource: URI;
@@ -83,6 +85,7 @@ export function canvasActiveDocumentKey(mode: string): string {
 export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly mode: CanvasWorkspaceId;
 	private readonly artifact: CanvasInput | undefined;
+	private readonly cache: CanvasDocumentCache;
 	public get savedResource(): URI | undefined {
 		return (this.file?.resource ?? this.artifact?.resource)?.joinPathSegment('manifest.json');
 	}
@@ -178,6 +181,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	) {
 		super();
 		this.artifact = typeof input === 'string' ? undefined : input;
+		this.cache = this.artifact?.cache ?? this._register(new CanvasDocumentCache(false));
 		this.mode = input === legacySitesResource ? CanvasWorkspaceId.Design : typeof input === 'string' ? input : canvasModes[input.kind];
 		const writes = this.services.invokeFunction(accessor => accessor.getOptional(IArtifactWriteService));
 		this.access = this._register(new CanvasWriteAccess(writes, () => {
@@ -631,6 +635,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 
 	private async readDocument(selected: URI): Promise<void> {
+		void this.cache.connect();
 		const isPackage = (await this.files.stat(selected)).kind === FileKind.Directory;
 		this.lifetime.signal.throwIfAborted();
 		if (!isPackage && this.workspaceOptions?.packageRequiredMessage) {
@@ -642,7 +647,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.lifetime.signal.throwIfAborted();
 		const read = await this.files.readFile(isPackage ? selected.joinPathSegment('manifest.json') : selected);
 		this.lifetime.signal.throwIfAborted();
-		const document = parseCanvasDocument(read.content);
+		const document = await this.cache.read(read);
+		this.lifetime.signal.throwIfAborted();
 		if (document.mode !== this.mode) { throw new TypeError(localize('sessions.artifacts.wrongMode', 'This document belongs to {0}. Open it in that Artifacts mode.', getArtifactTitle(document.mode))); }
 		if (this.artifact && document.documentId !== this.artifact.id) {
 			throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document'));
@@ -674,14 +680,21 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	private async readDocumentMedia(document: CanvasDocument, root: URI): Promise<Map<string, Uint8Array>> {
 		const media = new Map<string, Uint8Array>();
+		// Different asset versions can point to the same immutable package file.
+		// Verify each distinct file on every open, even on a manifest cache hit.
+		const files = new Map<string, string>();
 		for (const asset of document.assets) {
-			for (const version of assetFiles(asset)) {
+			for (const version of assetFiles(asset)) files.set(version.sha256, asset.name);
+		}
+		const pending = [...files];
+		for (let i = 0; i < pending.length; i += 4) {
+			this.lifetime.signal.throwIfAborted();
+			await Promise.all(pending.slice(i, i + 4).map(async ([sha256, name]) => {
+				const data = await this.files.readFileBytes(URI.joinPath(root, 'assets', sha256));
 				this.lifetime.signal.throwIfAborted();
-				const data = await this.files.readFileBytes(URI.joinPath(root, version.path));
-				this.lifetime.signal.throwIfAborted();
-				if (await artifactDigest(data.bytes) !== version.sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Media content does not match its saved version: {0}', asset.name)); }
-				media.set(version.sha256, data.bytes);
-			}
+				if (await artifactDigest(data.bytes) !== sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Media content does not match its saved version: {0}', name)); }
+				media.set(sha256, data.bytes);
+			}));
 		}
 		return media;
 	}
@@ -820,7 +833,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			reserved.check();
 			if (latest.revision !== file.revision) {
 				if (this.isDirty) { this.setExternalChange(true); return; }
-				const next = parseCanvasDocument(latest.content);
+				const next = await this.cache.read(latest);
+				if (this.isDisposed || this.file !== file || this.isDirty) return;
 				if (next.documentId !== this.model.value.documentId || next.mode !== this.mode) throw versionConflict();
 				const media = await this.readDocumentMedia(next, file.resource);
 				if (this.isDisposed || this.file !== file || this.isDirty) return;
