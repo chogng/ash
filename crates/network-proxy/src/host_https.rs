@@ -11,6 +11,7 @@ use ash_http_client::OutboundNetworkSnapshot;
 use ash_http_client::ProxyPolicy;
 use hyper::Uri;
 use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::client::legacy::connect::dns::Name;
 use hyper_util::client::legacy::connect::proxy::SocksV5;
 use hyper_util::client::proxy::matcher::Intercept;
 use hyper_util::client::proxy::matcher::Matcher;
@@ -170,22 +171,7 @@ impl Gateway<'_> {
             return Err(invalid());
         }
         if matches!(scheme, "socks5" | "socks5h") {
-            let endpoint = endpoints.first().ok_or_else(invalid)?;
-            let address = format!("http://{endpoint}/")
-                .parse()
-                .map_err(io::Error::other)?;
-            let mut connector = SocksV5::new(address, HttpConnector::new());
-            if let Some((user, password)) = proxy.raw_auth() {
-                connector = connector.with_auth(user.into(), password.into());
-            }
-            let destination = format!("https://{target}/")
-                .parse()
-                .map_err(io::Error::other)?;
-            let stream = connector
-                .call(destination)
-                .await
-                .map_err(io::Error::other)?;
-            return Ok(Either::Left(stream.into_inner()));
+            return self.connect_socks(endpoints).await;
         }
         let stream = TcpStream::connect(endpoints.as_slice()).await?;
         let auth = proxy.basic_auth();
@@ -200,6 +186,46 @@ impl Gateway<'_> {
             tcp_upstream::tunnel(stream, &target, auth).await?
         };
         Ok(Either::Right(tunnel))
+    }
+
+    async fn connect_socks(&self, endpoints: Vec<SocketAddr>) -> io::Result<Upstream> {
+        // Only TCP establishment may fail over. Never retry a SOCKS refusal.
+        let mut transport = HttpConnector::new_with_resolver(GatewayAddresses(endpoints));
+        transport.set_connect_timeout(Some(crate::server::HANDSHAKE_TIMEOUT));
+        // No explicit port: keep each validated socket address, including its port.
+        let mut connector = SocksV5::new(Uri::from_static("http://proxy.invalid/"), transport);
+        if let Some((user, password)) = self.proxy.raw_auth() {
+            connector = connector.with_auth(user.into(), password.into());
+        }
+        let destination = format!("https://{}:443/", self.name)
+            .parse()
+            .map_err(io::Error::other)?;
+        let stream = connector
+            .call(destination)
+            .await
+            .map_err(io::Error::other)?;
+        Ok(Either::Left(stream.into_inner()))
+    }
+}
+
+// Give Hyper the checked addresses without a second DNS lookup.
+#[derive(Clone)]
+struct GatewayAddresses(Vec<SocketAddr>);
+
+impl Service<Name> for GatewayAddresses {
+    type Response = std::vec::IntoIter<SocketAddr>;
+    type Error = std::convert::Infallible;
+    type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(
+        &mut self,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _: Name) -> Self::Future {
+        std::future::ready(Ok(std::mem::take(&mut self.0).into_iter()))
     }
 }
 

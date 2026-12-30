@@ -74,7 +74,9 @@ the host proxy settings with Hyper's system matcher, including `NO_PROXY`.
 
 - Direct public connections use the checked sockets.
 - A host HTTP, HTTPS or SOCKS5 proxy receives the approved hostname and port. Credentials
-  stay with the host. A refusal ends the request without a direct retry.
+  stay with the host. SOCKS5 can try other checked gateway addresses during TCP
+  connection setup. A proxy refusal ends the request without retrying another
+  gateway address or connecting directly.
 - If all answers are IPv4 addresses in `198.18.0.0/15` and no proxy applies, Ash checks
   the [OS route](../network-proxy/src/host_tun.rs) without sending a probe packet.
   It requires an active point-to-point interface with a synthetic source, rejects
@@ -215,6 +217,15 @@ just test ash-exec-server --test execution -- network:: rejects_wrong_credential
 just test ash-tool-executor --lib managed_command_can_reach_only_its_authorized_proxy_destinations
 just test ash-mcp-extension --lib stdio_server_launcher
 just test ash-app-server-runtime --lib -- approval_resumes_the_same_shell_process_through_rpc --test-threads=1
+```
+
+The opt-in live test requires an active point-to-point TUN with synthetic IPv4
+DNS answers for `example.com` in `198.18.0.0/15`. It checks route selection, opens
+a managed CONNECT tunnel, verifies the TLS certificate and sends an HTTPS HEAD
+request. Exclude the destination from host proxies for this command only.
+
+```sh
+NO_PROXY=example.com no_proxy=example.com just test ash-network-proxy --features host-https --lib -- live_tun_https --ignored
 ```
 
 The local command and App Server RPC tests require macOS. The remote Exec Server gateway

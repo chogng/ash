@@ -139,25 +139,26 @@ async fn socks_gateway_receives_the_approved_domain() {
         .route(&request, 1234, &checked, &policy())
         .await
         .unwrap();
-    let gateway = async {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut greeting = [0; 3];
-        stream.read_exact(&mut greeting).await.unwrap();
-        assert_eq!(greeting, [5, 1, 0]);
-        stream.write_all(&[5, 0]).await.unwrap();
-        let mut header = [0; 5];
-        stream.read_exact(&mut header).await.unwrap();
-        assert_eq!(header, [5, 1, 0, 3, 15]);
-        let mut name = [0; 15];
-        stream.read_exact(&mut name).await.unwrap();
-        assert_eq!(&name, b"api.example.org");
-        assert_eq!(stream.read_u16().await.unwrap(), 443);
-        stream
-            .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 1])
-            .await
-            .unwrap();
-    };
-    with_gateway(gateway, route.connect(&checked))
+    with_gateway(accept_socks(&listener), route.connect(&checked))
+        .await
+        .unwrap();
+}
+
+async fn accept_socks(listener: &TcpListener) {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut greeting = [0; 3];
+    stream.read_exact(&mut greeting).await.unwrap();
+    assert_eq!(greeting, [5, 1, 0]);
+    stream.write_all(&[5, 0]).await.unwrap();
+    let mut header = [0; 5];
+    stream.read_exact(&mut header).await.unwrap();
+    assert_eq!(header, [5, 1, 0, 3, 15]);
+    let mut name = [0; 15];
+    stream.read_exact(&mut name).await.unwrap();
+    assert_eq!(&name, b"api.example.org");
+    assert_eq!(stream.read_u16().await.unwrap(), 443);
+    stream
+        .write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 1])
         .await
         .unwrap();
 }
@@ -204,4 +205,107 @@ async fn tls_checks_the_approved_name_before_forwarding_plugin_bytes() {
     .await
     .unwrap();
     assert_eq!(sent, expected);
+}
+
+#[tokio::test]
+async fn socks_fails_over_before_handshake_and_stops_on_refusal() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    // The gateway only listens on IPv4 but its first address is IPv6.
+    let ipv4 = listener.local_addr().unwrap();
+    let ipv6 = SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, ipv4.port()));
+    let backup = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = host("socks5://proxy.example.org:1080");
+    let request = request();
+    let checked = ["198.19.2.9:443".parse().unwrap()];
+    let Route::Proxy(proxy) = host
+        .route(&request, 1234, &checked, &policy())
+        .await
+        .unwrap()
+    else {
+        panic!("expected a SOCKS gateway");
+    };
+    let endpoints = vec![ipv6, ipv4];
+    with_gateway(accept_socks(&listener), proxy.connect_socks(endpoints))
+        .await
+        .unwrap();
+
+    let gateway = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut greeting = [0; 3];
+        stream.read_exact(&mut greeting).await.unwrap();
+        assert_eq!(greeting, [5, 1, 0]);
+        stream.write_all(&[5, 255]).await.unwrap();
+    };
+    let endpoints = vec![listener.local_addr().unwrap(), backup.local_addr().unwrap()];
+    tokio::select! {
+        result = with_gateway(gateway, proxy.connect_socks(endpoints)) => assert!(result.is_err()),
+        _ = backup.accept() => panic!("retried after SOCKS refusal"),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires an active synthetic IPv4 TUN and NO_PROXY=example.com"]
+async fn live_tun_https_through_managed_proxy() {
+    use crate::{NetworkDecision, NetworkPolicyHandle, NetworkProxy};
+    use ash_async_utils::{CancellationSource, CancellationToken};
+
+    let host = HostHttps::new().unwrap();
+    let request = NetworkRequest::new(NetworkProtocol::HttpsConnect, "example.com", 443).unwrap();
+    let addresses = tokio::net::lookup_host(("example.com", 443))
+        .await
+        .unwrap()
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            host.route(&request, 1234, &addresses, &policy()).await,
+            Ok(Route::Tunnel(_))
+        ),
+        "expected a synthetic DNS answer routed through TUN, got {addresses:?}"
+    );
+    let source = CancellationSource::new();
+    let proxy = NetworkProxy::builder()
+        .policy_decider(NetworkPolicyHandle::new(
+            |target: NetworkRequest, _: CancellationToken| async move {
+                if target.host() == "example.com"
+                    && target.port() == 443
+                    && target.protocol() == NetworkProtocol::HttpsConnect
+                {
+                    NetworkDecision::Allow
+                } else {
+                    NetworkDecision::deny("unexpected test destination")
+                }
+            },
+        ))
+        .host_https()
+        .unwrap()
+        .start(&source.token())
+        .unwrap();
+    timeout(Duration::from_secs(30), async {
+        let mut client = TcpStream::connect(("127.0.0.1", proxy.port()))
+            .await
+            .unwrap();
+        client
+            .write_all(b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n")
+            .await
+            .unwrap();
+        let mut headers = Vec::new();
+        while !headers.ends_with(b"\r\n\r\n") {
+            assert!(headers.len() < 8192);
+            headers.push(client.read_u8().await.unwrap());
+        }
+        assert!(
+            headers.starts_with(b"HTTP/1.1 200 "),
+            "{}",
+            String::from_utf8_lossy(&headers)
+        );
+        let mut tls = host.tls.connect_tls("example.com", client).await.unwrap();
+        tls.write_all(b"HEAD / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut status = [0; 12];
+        tls.read_exact(&mut status).await.unwrap();
+        assert_eq!(&status, b"HTTP/1.1 200");
+    })
+    .await
+    .expect("TUN HTTPS request timed out");
 }
