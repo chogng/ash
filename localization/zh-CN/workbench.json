@@ -201,6 +201,7 @@
     "menu.selectionBorder.description": "所选菜单项的边框。",
     "menuBar.applicationMenu": "应用程序菜单",
     "button.moreActions": "更多操作…",
+    "inputBox.closeSearch": "关闭搜索",
     "disconnectStatus": "与进程的连接已断开",
     "workbench.panel.opensMaximized.title": "面板打开时最大化",
     "workbench.panel.opensMaximized.description": "选择面板打开时是否最大化，或恢复上次的最大化状态。",

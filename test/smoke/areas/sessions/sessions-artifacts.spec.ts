@@ -375,7 +375,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await expect(creator.locator('.ash-new-artifact-button')).toHaveCount(7);
 	await expect(artifactHeader).toHaveCount(0);
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
-	await expect(page.locator('[data-part="editor"] .ash-library')).toBeVisible();
+	await expect(page.locator('[data-part="customview"] .ash-library')).toBeVisible();
 	await expect(page.locator('[data-part="creator"], [data-part="projects"]')).toHaveCount(0);
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	const design = creator.getByRole('button', { name: 'Design', exact: true });

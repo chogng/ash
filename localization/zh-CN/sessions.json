@@ -1633,7 +1633,6 @@
     "customize.yoursDescription": "查看已安装的插件和技能，或管理与各项服务的连接。",
     "customize.installedResources": "已安装资源和连接",
     "customize.search": "搜索",
-    "customize.closeSearch": "关闭搜索",
     "customize.filter": "筛选和排序资源",
     "customize.filterTooltip": "筛选",
     "customize.allSources": "全部来源",

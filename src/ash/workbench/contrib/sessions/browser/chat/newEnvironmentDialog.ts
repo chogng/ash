@@ -1,5 +1,4 @@
 import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
-import { SessionsSearchBox } from '../ui/sessionsSearchBox.js';
 import { parseEnvFile } from '../../../../../base/common/envfile.js';
 import './media/newEnvironmentDialog.css';
 import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
@@ -193,7 +192,10 @@ export class NewEnvironmentDialog extends Disposable {
 		const recent = doc.createElement('div');
 		recent.className = 'ash-environment-recent';
 		recent.hidden = true;
-		const filter = this._register(new SessionsSearchBox(recent, localize('sessions.workspace.searchFolders', 'Search folders'), { variant: 'embedded' })).inputElement;
+		const filter = this._register(new InputBox(recent, {
+			presentation: 'filter',
+			ariaLabel: localize('sessions.workspace.searchFolders', 'Search folders'),
+		})).inputElement;
 		const recentList = doc.createElement('div');
 		recent.append(recentList);
 		let candidates: readonly SessionExecutionTarget[] = [];

@@ -26,6 +26,25 @@ suite('Projects toolbar', () => {
 		await expect(search).toHaveCSS('outline-style', 'solid');
 	});
 
+	test('Back and Forward restore the project editor and its list in separate Parts', async () => {
+		const { page } = browser;
+		await openSessionsPage(page, 'projectCreation&chatProject');
+		const list = page.locator('[data-part="customview"] .ash-projects-view');
+		const detail = page.locator('[data-part="editor"] .ash-projects:visible');
+		await page.locator('[data-action-id="sessions.open.projects"] button').first().click();
+		await list.getByRole('button', { name: 'Chat project', exact: true }).click();
+		await expect(detail).toHaveAccessibleName('Chat project');
+		await page.getByRole('navigation', { name: 'Project breadcrumbs' }).getByRole('button', { name: 'Projects', exact: true }).click();
+		await expect(list).toBeVisible();
+		await expect(detail).toHaveCount(0);
+		await page.locator('[data-action-id="ash.sessions.back"] button').first().click();
+		await expect(detail).toHaveAccessibleName('Chat project');
+		await expect(list).toHaveCount(0);
+		await page.locator('[data-action-id="ash.sessions.forward"] button').first().click();
+		await expect(list).toBeVisible();
+		await expect(detail).toHaveCount(0);
+	});
+
 	test('Code project details switch between thread layouts and editable context without exposing Chat or another project', async () => {
 		const { page, info } = browser;
 		await page.goto('/sessions.html?projectCreation&projectThreads&codeProjectPrimary&multiHost&sideThreads&locale=en');
@@ -1610,10 +1629,11 @@ suite('Projects toolbar', () => {
 			await trigger.click();
 			const search = toolbar.getByRole('searchbox');
 			await expect(search).toBeFocused();
-			const field = toolbar.locator('.ash-toolbar-search-field');
+			const field = toolbar.locator('.ash-input-box-search');
 			await expect(field).toBeVisible();
 			await expect(search).toHaveCSS('outline-style', 'none');
 			await expect(field).toHaveCSS('outline-width', '1px');
+			await expect(field).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			if (chinese) await toolbar.screenshot({ path: browser.info.outputPath('project-search.png'), animations: 'disabled' });
 			await search.fill('nothing-matches');
 			await expect(row).toHaveCount(0);
@@ -1631,6 +1651,7 @@ suite('Projects toolbar', () => {
 			await menu.getByRole('menuitemradio', { name: sortName, exact: true }).press('Enter');
 			await expect(search).toHaveValue('fixture');
 			await expect(search).toBeVisible();
+			await expect(field.getByRole('button', { name: chinese ? '关闭搜索' : 'Close search', exact: true })).toBeVisible();
 			await filter.press('Enter');
 			await expect(menu.getByRole('menuitemradio', { name: sortName, exact: true })).toHaveAttribute('aria-checked', 'true');
 			await page.keyboard.press('Escape');
@@ -1773,7 +1794,7 @@ suite('Projects loading states', () => {
 					await expect(block).toBeVisible();
 					const colors = await block.evaluate(element => ({
 						fill: getComputedStyle(element).backgroundColor,
-						canvas: getComputedStyle(element.closest('[data-part="editor"]')!).backgroundColor,
+						canvas: getComputedStyle(element.closest('[data-part="customview"]')!).backgroundColor,
 						outline: getComputedStyle(element).outlineStyle,
 					}));
 					if (theme.includes('contrast')) {
@@ -1897,6 +1918,9 @@ suite('Project creation and editing', () => {
 		await openSessionsPage(page, `search${chinese ? '&locale=zh-CN' : ''}`);
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const toolbar = page.getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
+		const trigger = toolbar.getByRole('button', { name: chinese ? '搜索项目' : 'Search projects', exact: true });
+		const search = toolbar.getByRole('searchbox');
+		const close = toolbar.getByRole('button', { name: chinese ? '关闭搜索' : 'Close search', exact: true });
 		const create = toolbar.getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
 		const filter = toolbar.getByRole('button', { name: chinese ? '项目排序' : 'Sort projects', exact: true });
 		await create.evaluate(element => {
@@ -1916,6 +1940,17 @@ suite('Project creation and editing', () => {
 				}
 				await filter.hover();
 				await expect(filter).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				const hoverBackground = await filter.evaluate(button => getComputedStyle(button).backgroundColor);
+				await trigger.click();
+				await search.hover();
+				await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await close.hover();
+				await expect(close).toHaveCSS('background-color', hoverBackground);
+				await expect(search).toBeFocused();
+				await search.hover();
+				await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await close.click();
+				await expect(trigger).toBeFocused();
 				await create.focus();
 				await page.keyboard.press('Tab');
 				await page.keyboard.press('Shift+Tab');
@@ -2211,7 +2246,7 @@ suite('Project creation and editing', () => {
 			test('confirms discarding a changed form and returns focus to its trigger', async () => {
 				const { page } = browserTests;
 				await page.locator('.ash-sessions-navigation').getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true }).click();
-				const create = page.locator('[data-part="editor"] .ash-projects-view .ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true }).getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
+				const create = page.locator('[data-part="customview"] .ash-projects-view .ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true }).getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
 				const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
 				const name = dialog.getByRole('textbox', { name: projectName, exact: true });
 				await create.click();

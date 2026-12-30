@@ -1,3 +1,5 @@
+@import "../animations/motion.css";
+
 .ash-input-box input,
 .ash-input-box textarea {
 	width: 100%;
@@ -72,6 +74,53 @@
 
 .ash-input-box-field.ash-input-box-search {
 	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-input-box-action {
+	position: relative;
+	flex-shrink: 1;
+	width: var(--ash-toolbar-actionSize);
+	min-width: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
+	transition: width var(--ash-animation-durationFast) ease-out;
+
+	&:has(> [aria-expanded="true"]) {
+		width: 260px;
+	}
+
+	& > .ash-button {
+		position: absolute;
+		inset-inline-end: 0;
+	}
+
+	& > .ash-input-box {
+		width: 100%;
+		min-width: 0;
+		overflow: clip;
+		transition:
+			var(--ash-field-transition, box-shadow 0s),
+			opacity var(--ash-animation-durationFast) ease-out,
+			display var(--ash-animation-durationFast) allow-discrete;
+
+		&[hidden] {
+			opacity: 0;
+		}
+
+		@starting-style {
+			opacity: 0;
+		}
+
+		& > input::-webkit-search-cancel-button {
+			appearance: none;
+		}
+	}
+
+	@container style(--ash-motion: reduced) {
+		&,
+		& > .ash-input-box {
+			transition: none;
+		}
+	}
 }
 
 .ash-input-box-field input,

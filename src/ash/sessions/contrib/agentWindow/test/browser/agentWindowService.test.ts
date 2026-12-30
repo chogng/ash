@@ -921,6 +921,34 @@ suite('AgentWindowService lifecycle and focus', () => {
 		});
 	}
 
+	for (const covered of [false, true]) {
+		test(covered ? 'a saved page command cannot replace the restored Custom View' : 'a former editor page restores Chat under its Custom View', async () => {
+			using fixture = new EntryFixture();
+			const command = 'test.sessions.legacyCatalog';
+			fixture.storage.store('sessions.layout.activeEntry', command, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			using catalog = fixture.customViews.registerCustomView({ id: 'catalog', ctor: new SyncDescriptor(TestCustomView), activityContext: 'test.catalog' });
+			using other = fixture.customViews.registerCustomView({ id: 'other', ctor: new SyncDescriptor(TestCustomView), activityContext: 'test.other' });
+			if (covered) fixture.customViews.showCustomView('other', { source: 'restore' });
+			using page = CommandsRegistry.register(command, (_accessor, source) => {
+				assert.equal(source, 'restore');
+				fixture.customViews.showCustomView('catalog', { source });
+			});
+			using chat = CommandsRegistry.register('sessions.open.chat', (_accessor, source) => {
+				assert.equal(source, 'restore');
+				return fixture.service.openEntry(chatEntry, undefined, { source });
+			});
+			await fixture.service.restore();
+			const id = covered ? 'other' : 'catalog';
+			assert.equal(fixture.customViews.activeCustomView.get()?.id, id);
+			assert.equal(fixture.contextKeys.getValue('test.' + id), true);
+			assert.equal(fixture.contextKeys.getValue(chatEntry.activityContext), false);
+			assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), chatEntry.restoreCommand);
+			fixture.customViews.hideCustomView();
+			assert.equal(fixture.contextKeys.getValue('test.' + id), false);
+			assert.equal(fixture.contextKeys.getValue(chatEntry.activityContext), true);
+		});
+	}
+
 	test('restores an available saved entry without replacing it with Chat', async () => {
 		using fixture = new EntryFixture();
 		const command = 'test.sessions.restoreEntry';

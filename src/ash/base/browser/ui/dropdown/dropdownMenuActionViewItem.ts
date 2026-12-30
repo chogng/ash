@@ -28,6 +28,8 @@ export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions
 	/** Toolbars normally hide the indicator on icon-only actions. */
 	readonly indicator?: 'automatic' | 'visible';
 	readonly menuWidth?: IContextMenuDelegate['menuWidth'];
+	/** Space between the trigger and its menu. */
+	readonly gap?: IContextMenuDelegate['gap'];
 }
 
 /**
@@ -37,31 +39,22 @@ export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions
  * dismissal. This item owns only its trigger and expanded accessibility state.
  */
 export class DropdownMenuActionViewItem extends ActionViewItem {
-	private readonly actions: DropdownMenuActions;
-	private readonly contextMenuProvider: IContextMenuProvider;
+	declare protected readonly actionViewItemOptions: DropdownMenuActionViewItemOptions;
 	private readonly _onDidChangeVisibility = this._register(new Emitter<boolean>());
 	readonly onDidChangeVisibility = this._onDidChangeVisibility.event;
 	override readonly onDidChangeDropdownVisibility = this.onDidChangeVisibility;
 	private button: Button | undefined;
 	private dropdown: DropdownMenu | undefined;
-	private readonly indicator: 'automatic' | 'visible';
-	private readonly compactIndicator: boolean;
 	private readonly indicatorOnly: boolean;
-	private readonly menuWidth: IContextMenuDelegate['menuWidth'];
 
 	constructor(
 		action: IAction,
-		actions: DropdownMenuActions,
-		contextMenuProvider: IContextMenuProvider,
+		private readonly actions: DropdownMenuActions,
+		private readonly contextMenuProvider: IContextMenuProvider,
 		options: DropdownMenuActionViewItemOptions = {},
 		private readonly getAnchorOptions?: (anchor: HTMLElement) => Pick<IContextMenuDelegate, 'anchorAlignment' | 'anchorAxisAlignment'>,
 	) {
 		super(action, options);
-		this.actions = actions;
-		this.contextMenuProvider = contextMenuProvider;
-		this.indicator = options.indicator ?? 'automatic';
-		this.menuWidth = options.menuWidth;
-		this.compactIndicator = !!options.compactIndicator;
 		this.indicatorOnly = !!options.iconOnly && !action.icon;
 	}
 
@@ -79,13 +72,15 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		this.button = button;
 		this.bindTooltip(button);
 		container.classList.add('ash-dropdown-menu-action-view-item');
-		container.classList.toggle('ash-dropdown-menu-indicator-visible', this.indicator === 'visible');
+		const options = this.actionViewItemOptions;
+		container.classList.toggle('ash-dropdown-menu-indicator-visible', options.indicator === 'visible');
 		this.dropdown = this._register(new DropdownMenu(button.element, this.actions, this.contextMenuProvider, () => {
 			const context = this.actionContext;
 			return {
 				getActionsContext: () => context,
 				actionRunner: this.actionRunner,
-				menuWidth: this.menuWidth,
+				menuWidth: options.menuWidth,
+				gap: options.gap,
 				...this.getAnchorOptions?.(button.element),
 			};
 		}));
@@ -101,7 +96,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		const indicator = h(container.ownerDocument, 'span');
 		indicator.className = 'ash-dropdown-menu-indicator';
 		indicator.setAttribute('aria-hidden', 'true');
-		appendDropdownIndicator(indicator, { compactIndicator: this.compactIndicator, embedded: this.actionViewItemOptions.iconOnly });
+		appendDropdownIndicator(indicator, { compactIndicator: options.compactIndicator, embedded: options.iconOnly });
 		button.element.append(indicator);
 	}
 

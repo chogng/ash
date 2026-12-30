@@ -240,7 +240,7 @@ export class DropdownMenu extends Disposable {
 		private readonly button: HTMLElement,
 		private readonly actions: DropdownMenuActions,
 		private readonly provider: IContextMenuProvider,
-		private readonly getOptions?: () => Pick<IContextMenuDelegate, 'actionRunner' | 'getActionsContext' | 'menuWidth' | 'anchorAlignment' | 'anchorAxisAlignment'>,
+		private readonly getOptions?: () => Pick<IContextMenuDelegate, 'actionRunner' | 'getActionsContext' | 'menuWidth' | 'gap' | 'anchorAlignment' | 'anchorAxisAlignment'>,
 		activation: 'button' | 'command' = 'button',
 	) {
 		super();

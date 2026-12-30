@@ -1878,11 +1878,11 @@ suite('automations browser component', () => {
 		};
 		await checkPicker(dialog.getByLabel('Time', { exact: true }), 'clockface');
 		for (const date of await dialog.locator('.ash-automation-range input').all()) {
-			await checkPicker(date, 'calendar');
+			await checkPicker(date, 'calendar-large');
 		}
 		await dialog.getByRole('combobox', { name: 'Schedule' }).click();
 		await page.locator('.ash-select-box-list').getByText('Once', { exact: true }).click();
-		await checkPicker(dialog.getByLabel('Date and time', { exact: true }), 'calendar');
+		await checkPicker(dialog.getByLabel('Date and time', { exact: true }), 'calendar-large');
 		const once = dialog.getByLabel('Date and time', { exact: true });
 		await expect(once).toHaveAttribute('placeholder', 'MM/DD/YYYY HH:mm');
 		await once.locator('..').screenshot({ path: browserTests.info.outputPath('schedule-once.png') });
@@ -2310,7 +2310,10 @@ suite('automations browser component', () => {
 		await expect(review).toBeChecked();
 		await expect(none).toHaveCount(0);
 		await expect(model).toHaveCSS('text-decoration-line', 'none');
-		expect(await rowMetrics(review)).toEqual(selectRow);
+		// Menus offset the trailing glyph by 4px to compensate for its side bearings.
+		const menuRow = await rowMetrics(review);
+		expect(selectRow.at(-1)).toBe(10);
+		expect(menuRow).toEqual([...selectRow.slice(0, -1), 6]);
 		await expect(page.getByRole('slider')).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(model).toBeFocused();

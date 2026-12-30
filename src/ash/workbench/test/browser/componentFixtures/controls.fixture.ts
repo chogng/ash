@@ -6,7 +6,6 @@ import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Checkbox, Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultCountBadgeStyles, defaultInputBoxStyles, defaultSelectBoxStyles, defaultToggleStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { SessionsSearchBox } from '../../../contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { definePlayground, defineThemedFixtureGroup } from './fixtureUtils.js';
 
 const ui = 'src/ash/base/browser/ui/';
@@ -109,18 +108,19 @@ input.setActions([{
 		},
 	}),
 	SearchBox: definePlayground({
-		source: 'src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts',
-		description: 'Use SessionsSearchBox for a persistent search field, an embedded filter or an expanded toolbar search.',
+		source: ui + 'inputbox/inputbox.ts',
+		description: 'Use InputBox for a standalone search field or an embedded filter in a menu or picker.',
 		keyboard: 'Tab focuses the search field. The placeholder and accessible name share the same label by default.',
-		controls: { variant: ['standalone', 'embedded', 'expandable'], disabled: false, readOnly: false },
-		create: ({ variant, disabled, readOnly }) => ({
-			example: `store.add(new SessionsSearchBox(container, 'Search sessions', {
-	variant: '${variant}',
+		controls: { presentation: ['search', 'filter'], disabled: false, readOnly: false },
+		create: ({ presentation, disabled, readOnly }) => ({
+			example: `store.add(new InputBox(container, {
+	presentation: '${presentation}',
+	ariaLabel: 'Search sessions',
 	enabled: ${!disabled},
 	readOnly: ${readOnly},
 }));`,
 			mount: ({ container, disposableStore }) => {
-				disposableStore.add(new SessionsSearchBox(container, 'Search sessions', { variant, enabled: !disabled, readOnly }));
+				disposableStore.add(new InputBox(container, { presentation, ariaLabel: 'Search sessions', enabled: !disabled, readOnly }));
 			},
 		}),
 	}),

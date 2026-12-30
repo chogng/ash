@@ -25,7 +25,7 @@ The [Pages workflow](../../.github/workflows/pages.yml) rebuilds the [public sit
 
 Run `pnpm component-explorer:build` to produce `.build/component-fixtures/site/`. The build uses the repository's Playwright Chromium installation to check the default preview and export `catalog.json`. Run `pnpm component-explorer:preview` to serve that directory on loopback. For an internal site, serve the entire directory at one HTTP(S) origin with its relative paths intact. It contains bundled product code, local sample data and repo-relative paths. The website needs no live workspace, model provider or app server. A fresh build replaces the previous output.
 
-`pnpm component-explorer:find SearchBox` queries the built catalog by name, description, implementation path, example path or control option. For example, `source` points to [SessionsSearchBox](../../src/ash/workbench/contrib/sessions/browser/ui/sessionsSearchBox.ts) and `exampleSource` shows [how to use it](../../src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts). Native HTML examples can omit `source`. Results group themes and prefer light mode unless a themed ID was supplied. Open the relative `preview` URL on the printed server. Rebuild after editing fixtures. In development the browser catalog updates with the source.
+`pnpm component-explorer:find SearchBox` queries the built catalog by name, description, implementation path, example path or control option. For example, `source` points to [InputBox](../../src/ash/base/browser/ui/inputbox/inputbox.ts) and `exampleSource` shows [how to use it](../../src/ash/workbench/test/browser/componentFixtures/controls.fixture.ts). Native HTML examples can omit `source`. Results group themes and prefer light mode unless a themed ID was supplied. Open the relative `preview` URL on the printed server. Rebuild after editing fixtures. In development the browser catalog updates with the source.
 
 ## Browse and reproduce a component
 
@@ -49,7 +49,7 @@ Follow [Adding fixtures](#adding-fixtures). Choose `definePlayground` for bounde
 | Example    | Contract                                                                          | Browser check                                                  |
 | ---------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Button     | `new Button(container, options)` with an accessible label even in icon-only mode  | Change presentation, disable, reset and copy                   |
-| SearchBox  | `SessionsSearchBox` with the variant appropriate to its host                      | Search by source, focus, type and switch variants              |
+| SearchBox  | `InputBox` with the `search` or `filter` presentation                             | Search by source, focus, type and switch variants              |
 | SessionRow | `SessionListRowRenderer` and `InputBox` composed in a `DomWidget`                 | Select two sessions, attach a file and restore a draft         |
 | ToolCall   | `ChatToolProgressSubPart.render(invocation)` with the shared disclosure listeners | Change execution state, expand, collapse and release the group |
 

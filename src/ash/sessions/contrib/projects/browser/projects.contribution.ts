@@ -16,15 +16,17 @@ import {
 	Extensions,
 	type IConfigurationRegistry,
 } from '../../../../platform/configuration/common/configurationRegistry.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { ProjectsView, projectsViewId } from './projectsView.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { projectFileActions } from './projectFileActions.js';
 import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction, CREATE_PROJECT_COMMAND, ProjectCatalogCanCreateContext, ProjectCatalogCommands, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
-import { openProjectsCommand, revealProjectsEditor } from './projectsViewActions.js';
+import { openProjectsCommand } from './projectsViewActions.js';
 import { ProjectsEditor } from './projectsEditor.js';
 import { ProjectsViewService } from './projectsViewService.js';
 import { IProjectsViewService, projectContextId, projectThreadsId } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
@@ -47,6 +49,12 @@ import './projectsRepairActions.js';
 registerSingleton(IProjectDialogService, ProjectDialogService, InstantiationType.Delayed);
 registerSingleton(IProjectsViewService, ProjectsViewService, InstantiationType.Delayed);
 registerSingleton(IProjectMaterialFileService, ProjectMaterialFileService, InstantiationType.Delayed);
+
+registerWorkbenchContribution('sessions.projectsView', WorkbenchPhase.BlockRestore, accessor =>
+	accessor.get(ICustomViewService).registerCustomView({
+		id: projectsViewId, ctor: new SyncDescriptor(ProjectsView, [{}]),
+		layout: 'catalog', activityContext: 'sessions.activity.projectsSelected',
+	}));
 
 registerEditorPane({
 	id: 'sessions.editor.projects',
@@ -86,11 +94,8 @@ registerAction2(class ToggleProjectDetails extends Action2 {
 CommandsRegistry.register(CREATE_PROJECT_COMMAND, createProject);
 
 const createFromCatalog = 'sessions.projects.createFromCatalog';
-CommandsRegistry.register(createFromCatalog, async accessor => {
-	const context = accessor.get(IContextKeyService);
-	const mode = context.getValue(AgentWindowModeContext.key);
-	const editor = await revealProjectsEditor(accessor.get(IEditorPart), accessor.get(ICommandService));
-	if (context.getValue(AgentWindowModeContext.key) === mode) editor?.createProject();
+CommandsRegistry.register(createFromCatalog, accessor => {
+	accessor.get(ICustomViewService).showCustomView(projectsViewId, { state: 'create', preserveFocus: true });
 });
 
 MenusRegistry.appendMenuItem(Menus.ActivityBarItemToolbar, {
@@ -162,10 +167,9 @@ MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
 	submenu: Menus.ProjectSort, title: localize2('projects.sort', 'Sort projects'), icon: Lxicon.sort,
 	group: 'navigation', order: 2,
 });
-for (const scheduling of [false, true]) MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
-	when: scheduling ? ContextKeyExpr.has('sessions.activity.symphonySelected') : ContextKeyExpr.not('sessions.activity.symphonySelected'),
+MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
 	command: {
-		id: ProjectCatalogCommands.create, title: scheduling ? localize2('symphony.addProject', 'Add project') : localize2('projects.newProject', 'New project'),
+		id: ProjectCatalogCommands.create, title: localize2('projects.newProject', 'New project'),
 		precondition: ProjectCatalogCanCreateContext.isEqualTo(true),
 	},
 	group: 'navigation', order: 3,

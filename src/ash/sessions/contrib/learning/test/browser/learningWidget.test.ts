@@ -66,7 +66,9 @@ function fixture(resources: DisposableStore, selected = page) {
 		async feedback() { },
 	});
 	const node = () => document.body.appendChild(document.createElement('div'));
+	let state: object | undefined;
 	const host: ILibrarySectionHost = {
+		getViewState<T extends object>(initial: T): T { return (state ??= initial) as T; },
 		getShared() { throw new Error('Unexpected shared widget'); },
 		createItems(layout) {
 			assert.equal(layout, 'list');
@@ -76,7 +78,14 @@ function fixture(resources: DisposableStore, selected = page) {
 		scope: document.body, panelId: 'learning', viewport: document.body, search: node(), actions: node(), content: node(),
 	};
 	assert.equal(contribution.isAvailable?.(services), true);
-	const widget = resources.add(contribution.create(services, host));
+	let widget = resources.add(contribution.create(services, host));
+	const remount = () => {
+		widget.setVisible(false);
+		widget.dispose();
+		for (const element of [host.search, host.actions, host.content]) element.replaceChildren();
+		widget = resources.add(contribution.create(services, host));
+		widget.setVisible(true);
+	};
 	widget.setVisible(true);
 	const button = (label: string) => {
 		const match = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label || b.getAttribute('aria-label') === label);
@@ -84,7 +93,7 @@ function fixture(resources: DisposableStore, selected = page) {
 		return match;
 	};
 	const tick = () => new Promise<void>(resolve => setImmediate(resolve));
-	return { button, document, window, change, writes, reads, widget, tick, opened };
+	return { button, document, window, change, writes, reads, widget, remount, tick, opened };
 }
 
 test('Knowledge reviews preserve protected content, use the visible revision and navigate the exact source', async () => {
@@ -135,6 +144,8 @@ test('A background event and tab switch do not overwrite an unsaved page', async
 	f.change.fire();
 	f.widget.setVisible(false);
 	f.widget.setVisible(true);
+	assert.equal(f.document.querySelector('textarea')?.value, 'Independent makers');
+	f.remount();
 	assert.equal(f.document.querySelector('textarea')?.value, 'Independent makers');
 	f.button('Save page').click();
 	await f.tick();

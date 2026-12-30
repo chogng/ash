@@ -1,11 +1,12 @@
 import { type ServicesAccessor, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { ICustomViewService, type ICustomViewOpenRequest } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import type { IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { activeChatDraft, type ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
-import { LibraryEditor } from '../../library/browser/libraryEditor.js';
+import { libraryViewId } from '../../library/common/library.js';
 import { activeModeKey } from '../common/artifactStorage.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Iterable } from '../../../../base/common/iterator.js';
@@ -24,7 +25,6 @@ import { appendArtifactIcon, getArtifactTitle } from '../../../../workbench/cont
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget, LibraryFolder, LibraryFolderProvider } from '../../library/browser/library.js';
 import { registerLibraryToolbarActions } from '../../library/browser/libraryActions.js';
 import { createLibraryMessage, emptyFolderLabel, folderLabel, LibraryCoverObserver, LibraryFolders, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
@@ -40,7 +40,6 @@ export function registerArtifactCatalogActions(): void {
 export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget {
 	public static readonly id = 'artifacts';
 	public static get title(): string { return localize('sessions.artifacts.title', 'Artifacts'); }
-	public draftTarget: ChatDraftTarget | undefined;
 	private readonly domNode: HTMLElement;
 	private visible = false;
 	private readonly artifactsDomNode: HTMLElement;
@@ -54,24 +53,33 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	private readonly catalog: ArtifactCatalog;
 	private readonly cardActions: ArtifactCardActions;
 	private readonly creation: NewArtifactWidget;
-	private readonly artifactSearch: SessionsSearchBox;
-	private sort: ArtifactSort = 'modified';
-	private descending = true;
-	private owner: ArtifactOwner = 'anyone';
+	private readonly artifactSearch: InputBox;
+	private sort: ArtifactSort;
+	private descending: boolean;
+	private owner: ArtifactOwner;
 	private readonly folders: LibraryFolders;
-	private kind: ArtifactCard['kind'] | 'any' = 'any';
+	private kind: ArtifactCard['kind'] | 'any';
 	private readonly dateTimer = this._register(new IntervalTimer());
 	private folderDates: { element: HTMLTimeElement; timestamp: number | undefined; prefix: string; }[] = [];
 	private returnToCard: string | undefined;
 
 	constructor(
-		{ scope, search, actions, content, panelId, layout, getShared, createItems }: ILibrarySectionHost,
+		{ scope, search, actions, content, panelId, layout, getViewState, getShared, createItems }: ILibrarySectionHost,
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICommandService private readonly commands: ICommandService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
+		const state = getViewState<{
+			query?: string; folder?: string; card?: string;
+			sort?: ArtifactSort; descending?: boolean; owner?: ArtifactOwner; kind?: ArtifactCard['kind'] | 'any';
+		}>({});
+		this.sort = state.sort ?? 'modified';
+		this.descending = state.descending ?? true;
+		this.owner = state.owner ?? 'anyone';
+		this.kind = state.kind ?? 'any';
+		this.returnToCard = state.card;
 		this.domNode = scope;
 		this.observePreview = this._register(new LibraryCoverObserver(scope)).observe;
 		this.catalog = getShared(createLibraryArtifactCatalog);
@@ -88,7 +96,11 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		const { ownerDocument } = content;
 		content.classList.add('ash-artifacts-widget');
 		actions.classList.add('ash-catalog-tools');
-		this.artifactSearch = this._register(new SessionsSearchBox(search, localize('sessions.artifacts.search', 'Search artifacts'), { ariaControls: panelId }));
+		this.artifactSearch = this._register(new InputBox(search, {
+			presentation: 'search',
+			ariaLabel: localize('sessions.artifacts.search', 'Search artifacts'),
+			ariaControls: panelId,
+		}));
 		this.artifactsDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-results', attributes: { id: artifactResultsIds.nextId(), 'aria-live': 'polite' } });
 		this.grid = createItems();
 		this.grid.classList.add('ash-artifacts-work-grid');
@@ -115,6 +127,17 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 			},
 			focusSearch: () => this.artifactSearch.focus(),
 		} satisfies LibraryFolderProvider));
+		this.folders.currentId = state.folder;
+		this.artifactSearch.value = state.query ?? '';
+		this._register(toDisposable(() => {
+			state.query = this.artifactSearch.value;
+			state.folder = this.folders.currentId;
+			state.card = this.returnToCard;
+			state.sort = this.sort;
+			state.descending = this.descending;
+			state.owner = this.owner;
+			state.kind = this.kind;
+		}));
 		this.creation = this._register(instantiation.createInstance(NewArtifactWidget, actions, this.folders));
 		this._register(this.artifactSearch.onDidChange(() => this.renderArtifacts()));
 		content.append(this.creation.domNode, this.artifactsDomNode);
@@ -332,8 +355,6 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 		this.dateTimer.cancelAndSet(() => this.updateDates(), 60_000);
 	}
 
-	public onDidLeave(): void { this.draftTarget = undefined; }
-
 	public focus(): void {
 		const key = this.returnToCard;
 		this.returnToCard = undefined;
@@ -353,27 +374,22 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	}
 }
 
-function catalog(editor: LibraryEditor): ArtifactsWidget | undefined {
-	const section = editor.getSection(ArtifactsWidget.id);
-	return section instanceof ArtifactsWidget ? section : undefined;
-}
+// A draft belongs to a particular visit. History and restoration must not reuse it.
+const draftOrigins = new WeakMap<ICustomViewOpenRequest, ChatDraftTarget>();
 
-export function libraryDraftTarget(accessor: ServicesAccessor) {
-	const editor = accessor.getOptional(IEditorService)?.activeEditorPane;
-	if (editor instanceof LibraryEditor && editor.isVisible() && editor.domNode.checkVisibility()) return catalog(editor)?.draftTarget;
-	return undefined;
+export function libraryDraftTarget(accessor: ServicesAccessor): ChatDraftTarget | undefined {
+	const opening = accessor.getOptional(ICustomViewService)?.activeCustomViewOpen.get();
+	return opening && draftOrigins.get(opening);
 }
 
 export function prepareArtifactCatalog(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): () => void {
 	const storage = accessor.get(IStorageService);
-	const editors = accessor.get(IEditorService);
-	const current = editors.activeEditorPane;
-	const origin = options?.source ? undefined : current instanceof LibraryEditor && current.isVisible()
-		? catalog(current)?.draftTarget : activeChatDraft(accessor);
+	const views = accessor.get(ICustomViewService);
+	const origin = options?.source ? undefined : views.activeCustomView.get()?.id === libraryViewId
+		? libraryDraftTarget(accessor) : activeChatDraft(accessor);
 	return () => {
 		storage.remove(activeModeKey, StorageScope.WORKSPACE);
-		const editor = editors.activeEditorPane;
-		const page = editor instanceof LibraryEditor && catalog(editor);
-		if (page) page.draftTarget = origin;
+		const opening = views.activeCustomViewOpen.get();
+		if (opening?.descriptor.id === libraryViewId && origin) draftOrigins.set(opening, origin);
 	};
 }

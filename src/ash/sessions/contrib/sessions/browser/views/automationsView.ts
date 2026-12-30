@@ -5,8 +5,7 @@ import { sessionIdentity, type ISession } from '../../../../../workbench/service
 import { AutomationHistorySection } from '../../../automations/browser/automationRunHistory.js';
 import type { IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
-import { SessionsSearchBox } from '../../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { createCatalogDropdown } from '../../../../browser/parts/catalogToolbar.js';
+import { catalogDropdownOptions } from '../../../../browser/parts/customViewNode.js';
 import { readAutomationTemplates } from './automationTemplates.js';
 import { automationPlanStatus, type AutomationPlanStatus, getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
 import { automationRunWithLocalProgress } from './automationRunProgress.js';
@@ -36,6 +35,8 @@ import { SCHEDULED_CUSTOM_VIEW_ID, matchesScheduledScope } from '../../../../../
 import { SCHEDULED_TASK_NOTIFICATIONS_SETTING, type ScheduledTaskNotificationMode } from '../../../../../workbench/contrib/sessions/common/sessionConfig.js';
 import { automationPlanStatusLabel, automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
+import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { TabList } from '../../../../../base/browser/ui/tablist/tabList.js';
 import { Action, type IAction } from '../../../../../base/common/actions.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -67,7 +68,7 @@ import { IAutomationService, type IAutomationProviderDescriptor } from '../../..
 import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IAutomationRunner } from '../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { AbstractCustomView } from '../../../../../workbench/contrib/sessions/browser/customView.js';
+import { AbstractCustomView, type ICustomViewElements } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import '../media/automationsCards.css';
 
 const statusFilters = ['all', 'running', 'disabled', 'completed'] as const;
@@ -110,7 +111,7 @@ export class AutomationsCardsWidget extends Disposable {
 	readonly element: HTMLElement;
 	private readonly plans: HTMLElement;
 	private readonly historyNotice: ReturnType<AutomationsCardsWidget['createLoadNotice']>;
-	private readonly search: SessionsSearchBox;
+	private readonly search: InputBox;
 	private readonly templates: readonly HTMLButtonElement[];
 	readonly controls: HTMLElement;
 	private readonly planMenuProvider: IContextMenuProvider = {
@@ -249,7 +250,7 @@ export class AutomationsCardsWidget extends Disposable {
 		this._register(contexts.createScoped(controls)).createKey('sessionsAutomationsFocused', true);
 		const search = h(document, 'div', { className: 'ash-automation-search' });
 		controls.append(search);
-		this.search = this._register(new SessionsSearchBox(search, localize('scheduled.search', 'Search scheduled tasks')));
+		this.search = this._register(new InputBox(search, { presentation: 'search', ariaLabel: localize('scheduled.search', 'Search scheduled tasks') }));
 		this._register(this.search.onDidChange(value => this.query.set(value, undefined)));
 		const filterLabel = localize('scheduled.filter', 'Filter scheduled tasks');
 		const filter = this._register(new Action('scheduled.filter', filterLabel));
@@ -259,10 +260,10 @@ export class AutomationsCardsWidget extends Disposable {
 			ariaLabel: localize('scheduled.title', 'Scheduled'),
 			tabNavigation: 'each-action',
 			actionViewItemProvider: (action, options) => {
-				if (action === create) return createCatalogDropdown(action,
+				if (action === create) return new DropdownMenuActionViewItem(action,
 					() => getFlatActionBarActions(menuService.getMenuActions(Menus.ScheduledNewTask, undefined, contexts)),
-					this.menus, { ...options, iconOnly: false, buttonPresentation: 'primary' });
-				return createCatalogDropdown(action, () => statusFilters.map(value => ({
+					this.menus, { ...options, ...catalogDropdownOptions, iconOnly: false, buttonPresentation: 'primary' });
+				return new DropdownMenuActionViewItem(action, () => statusFilters.map(value => ({
 					id: 'scheduled.filter.' + value,
 					label: value === 'all' ? localize('scheduled.all', 'All') : automationPlanStatusLabel(value),
 					tooltip: '', enabled: true, checked: this.filter.get() === value,
@@ -271,7 +272,7 @@ export class AutomationsCardsWidget extends Disposable {
 					showContextMenu: delegate => this.menus.showContextMenu({
 						...delegate, iconPlacement: 'none', getCheckedActionsRepresentation: () => 'radio',
 					}),
-				}, { ...options, iconOnly: true });
+				}, { ...options, ...catalogDropdownOptions, iconOnly: true });
 			},
 		}));
 		const overview = h(document, 'div', { className: 'ash-automation-overview' });
@@ -934,11 +935,11 @@ export class AutomationsCustomView extends AbstractCustomView {
 		this.title = constObservable(localize('scheduled.catalogTitle', 'Scheduled tasks'));
 	}
 
-	render(container: HTMLElement, catalogToolbar?: HTMLElement): void {
+	render(container: HTMLElement, { toolbar }: ICustomViewElements): void {
 		const widget = this._register(this.instantiation.createInstance(AutomationsCardsWidget, container));
 		this.widget = widget;
 		container.append(widget.element);
-		catalogToolbar?.append(widget.controls);
+		toolbar.append(widget.controls);
 		this._register(this.breadcrumbs.registerProvider({
 			when: ContextKeyExpr.has('sessions.activity.scheduledSelected'),
 			root: { label: localize('scheduled.title', 'Scheduled'), run: () => widget.backToList() },

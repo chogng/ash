@@ -119,7 +119,11 @@ const { managedArtifactResource, activeModeKey } = await import('../../contrib/a
 const { artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
 const { EditorPanes } = await import('../../../workbench/browser/editor.js');
 const { CanvasEditor, CanvasWorkspaceHost } = await import('../../contrib/canvasEditor/browser/canvasEditor.js');
-const { LibraryEditor } = await import('../../contrib/library/browser/libraryEditor.js');
+const { LibraryView } = await import('../../contrib/library/browser/libraryView.js');
+const { CustomViewNode } = await import('../../browser/parts/customViewNode.js');
+const { CustomViewService } = await import('../../services/customView/browser/customViewService.js');
+const { ICustomViewService } = await import('../../../workbench/contrib/sessions/browser/customView.js');
+const { SyncDescriptor } = await import('../../../platform/instantiation/common/descriptors.js');
 const { ArtifactPinService, IArtifactPinService } = await import('../../contrib/artifact/browser/artifactPinService.js');
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
@@ -1700,10 +1704,10 @@ test('Design reuses the exact Library version without importing again or duplica
 
 class ArtifactFixture extends Disposable {
 	readonly clipboard = this._register(new BrowserClipboardService(undefined));
-	private readonly home: InstanceType<typeof LibraryEditor>;
+	private readonly home: InstanceType<typeof LibraryView>;
 	readonly child: InstantiationService;
 	private readonly workspaces = new Map<string, InstanceType<typeof CanvasWorkspaceHost>>();
-	page: InstanceType<typeof LibraryEditor> | InstanceType<typeof CanvasWorkspaceHost>;
+	page: InstanceType<typeof LibraryView> | InstanceType<typeof CanvasWorkspaceHost>;
 	private readonly commands: CommandService;
 	readonly editors: InstanceType<typeof CanvasEditorService>;
 	readonly copies: InstanceType<typeof CanvasWorkingCopyService>;
@@ -1752,11 +1756,14 @@ class ArtifactFixture extends Disposable {
 		child.registerInstance(IAuxiliaryWindowService, this._register(child.createInstance(BrowserAuxiliaryWindowService, browser.window as unknown as Window, root)));
 		child.registerInstance(IArtifactPinService, this._register(child.createInstance(ArtifactPinService)));
 		this.commands = this._register(new CommandService(child));
-		this.page = this.home = this._register(child.createInstance(LibraryEditor));
+		child.registerInstance(ICustomViewService, this._register(child.createInstance(CustomViewService, undefined)));
 		const homeHost = root.appendChild(root.ownerDocument.createElement('div'));
 		this._register(toDisposable(() => homeHost.remove()));
-		this.home.create(homeHost);
-		this.page.layout({ width: 1000, height: 720 });
+		this._register(child.createInstance(CustomViewNode, homeHost, {
+			id: 'artifacts.home', ctor: new SyncDescriptor(LibraryView, [{}]), layout: 'catalog', scrollHeader: true,
+		}));
+		this.page = this.home = LibraryView.getFocused(homeHost.querySelector<HTMLElement>('.ash-library')!)!;
+		this.home.layout(1000, 720);
 		this.page.setVisible(true);
 	}
 	createCanvasPane(): InstanceType<typeof CanvasEditor> {
@@ -2113,12 +2120,11 @@ test('Motion offers text formatting in canvas editing and hides it on return to 
 	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
 });
 
-test('Artifacts home and individual canvases resolve to separate editor panes', () => {
+test('Only individual canvases resolve to editor panes', () => {
 	const home = { resource: URI.parse('ash-artifacts:/page') };
 	const canvas = { resource: DESIGN_EDITOR_RESOURCE, editorId: CanvasEditor.ID };
-	assert.equal(EditorPanes.getEditorPane(home)?.id, LibraryEditor.ID);
+	assert.equal(EditorPanes.getEditorPane(home), undefined);
 	assert.equal(EditorPanes.getEditorPane(canvas)?.id, CanvasEditor.ID);
-	assert.notEqual(LibraryEditor.ID, CanvasEditor.ID);
 });
 
 test('switching Artifacts content leaves focus with the invoking control until the window requests it', () => {
@@ -2325,7 +2331,7 @@ test('Whiteboard cancels port gestures, connects by drag and reroutes the arrow 
 test('Artifacts offers Chat creation choices and retains each canvas document, selection and camera', () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);
-	assert.equal(fixture.page instanceof LibraryEditor, true);
+	assert.equal(fixture.page instanceof LibraryView, true);
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const design = fixture.editors.activeEditor.get()!;
 	pressCanvas(design, 'r');

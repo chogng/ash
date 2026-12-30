@@ -5,7 +5,7 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { agentWindowStateKey, type AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { ICustomViewService, type ICustomViewDescriptor, type ICustomViewOpenRequest } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { ICustomViewService, type ICustomViewDescriptor, type ICustomViewOpenOptions, type ICustomViewOpenRequest } from '../../../../workbench/contrib/sessions/browser/customView.js';
 
 const activeViewKey = 'sessions.activeCustomView';
 
@@ -41,7 +41,9 @@ export class CustomViewService extends Disposable implements ICustomViewService 
 		});
 	}
 
-	showCustomView(id: string, options?: { readonly preserveFocus?: boolean; readonly source?: 'history'; readonly state?: string; }): void {
+	showCustomView(id: string, options?: ICustomViewOpenOptions): void {
+		// A saved workspace command can itself resolve to a page after a migration.
+		if (options?.source === 'restore' && this.opening.get()) return;
 		const registered = this.descriptors.get(id);
 		if (!registered) {
 			this.log.warn(`Custom view is not registered: ${id}`);

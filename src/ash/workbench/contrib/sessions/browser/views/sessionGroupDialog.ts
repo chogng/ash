@@ -1,12 +1,11 @@
 import { h, stopEvent } from '../../../../../base/browser/dom.js';
 import { Dialog } from '../../../../../base/browser/ui/dialog/dialog.js';
-import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { List } from '../../../../../base/browser/ui/list/listWidget.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
-import { defaultInputBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../browser/parts/dialogs/dialog.js';
 import '../media/sessionGroupDialog.css';
 
@@ -33,8 +32,9 @@ export async function pickSessionGroup(container: HTMLElement, host: WorkbenchDi
 	}));
 	const label = localize('sessions.list.searchGroups', 'Search groups');
 	const search = store.add(new InputBox(body, {
-		...searchBoxOptions(body.ownerDocument), inputBoxStyles: defaultInputBoxStyles, type: 'search',
-		ariaLabel: label, placeholder: label, role: 'combobox', ariaControls: list.element.id, ariaExpanded: true, ariaAutoComplete: 'list',
+		presentation: 'search',
+		ariaLabel: label,
+		role: 'combobox', ariaControls: list.element.id, ariaExpanded: true, ariaAutoComplete: 'list',
 	}));
 	body.prepend(search.element);
 	const dialog = store.add(new Dialog(container, title, [], createWorkbenchDialogOptions({

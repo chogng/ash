@@ -168,7 +168,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		this._register(resourceIconRenderer.onDidChangeResourceIcons(updateTwistieLayout));
 		// Agent Window projects Explorer actions into its toolbar and hides the pane header.
 		const sessions = contextKeyService.getValue(IsSessionsWindowContext.key);
-		this.find = this._register(new ExplorerFindProvider(this.tree, sessions ? this.scrollContent : this.headerElement, sessions ? 'embedded' : undefined));
+		this.find = this._register(new ExplorerFindProvider(this.tree, sessions ? this.scrollContent : this.headerElement, sessions ? 'filter' : undefined));
 		this.scopedContext = this._register(contextKeyService.createScoped(this.element));
 		this.scopedContext.setContext('view', options.id);
 		this.titleMenu = this._register(menuService.createMenu(MenuId.for('ViewTitle'), this.scopedContext));

@@ -49,9 +49,11 @@ export interface LibraryFolderProvider {
 }
 
 export interface ILibrarySectionHost {
-	/** One instance per library editor, shared across its lazily mounted sections. */
+	/** One data snapshot per section in this window. Never store controls or DOM nodes here. */
+	getViewState<T extends object>(initial: T): T;
+	/** One instance per library view, shared across its lazily mounted sections. */
 	getShared<T extends IDisposable>(create: (services: IInstantiationService) => T): T;
-	/** Follow the editor layout unless this section only supports one presentation. */
+	/** Follow the library layout unless this section only supports one presentation. */
 	createItems(fixedLayout?: LibraryLayout): HTMLElement;
 	readonly layout: ISettableObservable<LibraryLayout>;
 	readonly scope: HTMLElement;
@@ -64,7 +66,7 @@ export interface ILibrarySectionHost {
 
 export interface ILibrarySectionWidget extends IDisposable {
 	setVisible(visible: boolean): void;
-	onDidLeave?(): void;
+	openTarget?(target: string): void;
 	focus?(): void;
 	getAccessibilityHelp(): string;
 	getAccessibleContent(): string;

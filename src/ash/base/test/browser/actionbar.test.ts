@@ -122,6 +122,20 @@ suite('ActionBar open dropdown updates', () => {
 		} finally { dom.window.close(); }
 	});
 
+	test('dropdown triggers forward their menu width and gap to the provider', () => {
+		const dom = new JSDOM();
+		try {
+			let menu: IContextMenuDelegate | undefined;
+			using item = new DropdownMenuActionViewItem(action('menu'), [action('choice')], {
+				showContextMenu: delegate => { menu = delegate; },
+			}, { menuWidth: 'content', gap: 8 });
+			item.render(dom.window.document.body);
+			item.show();
+			assert.equal(menu?.menuWidth, 'content');
+			assert.equal(menu?.gap, 8);
+		} finally { dom.window.close(); }
+	});
+
 	test('dropdown triggers expose current and updated checked action state', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {
@@ -795,6 +809,22 @@ test('ActionBar owns horizontal keyboard navigation', () => {
 
 	actionBar.dispose();
 	dom.window.close();
+});
+
+test('ActionBar leaves toolbar navigation keys to a focused text input', () => {
+	const dom = new JSDOM();
+	try {
+		using bar = new ActionBar(dom.window.document.body, { actions: [action('search'), action('next')] });
+		const input = dom.window.document.createElement('input');
+		bar.getItemElement(0)!.append(input);
+		input.focus();
+		for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+			const event = keyboardEvent(dom.window, key);
+			input.dispatchEvent(event);
+			assert.equal(event.defaultPrevented, false);
+			assert.equal(dom.window.document.activeElement, input);
+		}
+	} finally { dom.window.close(); }
 });
 
 test('ActionBar maps vertical navigation to up and down', () => {

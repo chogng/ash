@@ -207,7 +207,7 @@ export class LearningEditor extends Disposable {
 
 	constructor(
 		parent: HTMLElement, ui: LearningControls, private readonly page: LearningPage | undefined,
-		pages: readonly LearningSummary[], write: (action: LearningAction) => void, draft?: LearningDraft,
+		pages: readonly LearningSummary[], write: (action: LearningAction) => void, private readonly draft?: LearningDraft & { readonly links?: readonly string[]; },
 	) {
 		super();
 		const form = block(parent, 'document');
@@ -225,14 +225,14 @@ export class LearningEditor extends Disposable {
 			inputBoxStyles: defaultInputBoxStyles, ariaLabel, presentation: 'field',
 		});
 		this.title = field(localize('learning.title', 'Title'), singleLine);
-		this.title.value = page?.summary.title ?? draft?.label ?? '';
+		this.title.value = draft?.label ?? page?.summary.title ?? '';
 		this.collection = field(localize('learning.collection', 'Collection'), singleLine);
-		this.collection.value = page?.summary.collection ?? draft?.collection ?? '';
+		this.collection.value = draft?.collection ?? page?.summary.collection ?? '';
 		this.body = field(localize('learning.content', 'Page content'), (wrapper, ariaLabel) => new InputBox(wrapper, {
 			inputBoxStyles: defaultInputBoxStyles, ariaLabel, presentation: 'form', flexibleHeight: true, multiline: { sizing: 'auto', variant: 'instructions' },
 		}));
-		this.body.value = page?.content.body ?? draft?.body ?? '';
-		this.links = new Set(page?.content.links);
+		this.body.value = draft?.body ?? page?.content.body ?? '';
+		this.links = new Set(draft?.links ?? page?.content.links);
 		const related = pages.filter(p => p.kind === 'page' && p.id !== page?.summary.id && p.status !== 'archived');
 		if (related.length || this.links.size) {
 			const links = block(form, 'field');
@@ -271,6 +271,16 @@ export class LearningEditor extends Disposable {
 		};
 		for (const input of [this.title, this.collection, this.body]) this._register(input.onDidChange(validate));
 		validate();
+	}
+
+	snapshot() {
+		return {
+			page: this.page,
+			draft: {
+				label: this.title.value, collection: this.collection.value, body: this.body.value,
+				links: [...this.links], origin: this.draft?.origin ?? null,
+			},
+		};
 	}
 
 	get dirty(): boolean {

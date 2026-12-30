@@ -3,7 +3,8 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { projectsViewId } from './projectsView.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
@@ -11,7 +12,7 @@ import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/c
 import type { AgentWindowMode } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import type { CreatedLocalProject, ProjectSelectionOptions } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
-import { revealCodeProjectCreationTarget, revealProjectsEditor } from './projectsViewActions.js';
+import { revealCodeProjectCreationTarget } from './projectsViewActions.js';
 
 function isSelection(value: unknown): value is ProjectSelectionOptions {
 	return isRecord(value) && value.behavior === 'select' && typeof value.isCurrent === 'function'
@@ -36,8 +37,7 @@ async function createChatProject(accessor: ServicesAccessor, selectionOwner: HTM
 		const created = await accessor.get(IProjectDialogService).showLocalChatProjectDialog(selectionOwner, isCurrent);
 		return isCurrent() ? created : undefined;
 	}
-	const target = await revealProjectsEditor(accessor.get(IEditorPart), accessor.get(ICommandService));
-	if (isCurrent()) target?.createProject();
+	accessor.get(ICustomViewService).showCustomView(projectsViewId, { state: 'create', preserveFocus: true });
 }
 
 async function createCodeProject(accessor: ServicesAccessor, selectionOwner: HTMLElement | undefined, isCurrent: () => boolean): Promise<CreatedLocalProject | undefined> {

@@ -190,9 +190,7 @@ export class SheetFilterViews extends Disposable {
 		});
 		const error = h(doc, 'div', { attributes: { role: 'alert' } });
 		const search = localize({ bundle: 'ash.artifacts', key: 'viewSearch' }, 'Which rows to show');
-		const query = store.add(new InputBox(panel, {
-			ariaLabel: search, placeholder: search, presentation: 'filter', inputBoxStyles: defaultInputBoxStyles,
-		}));
+		const query = store.add(new InputBox(panel, { presentation: 'filter', ariaLabel: search, type: 'text' }));
 		query.value = view?.query ?? '';
 		panel.append(body);
 		const empty = sheet.rows.length === 1 && !sheet.rows[0].some(Boolean);

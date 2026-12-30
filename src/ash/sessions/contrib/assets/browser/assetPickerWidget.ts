@@ -1,6 +1,7 @@
 import { addDisposableListener, getWindow, h, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -12,7 +13,6 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { encodeImageBlobAsPng } from '../../../../workbench/contrib/mediaPreview/browser/imageEncoder.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { artifactAssetSnapshot, IAssetLibraryService, matchesAssetQuery, unfiledAssetIds, type ArtifactAsset, type AssetFolder } from './assetLibraryService.js';
 import './media/assetPickerWidget.css';
 
@@ -43,7 +43,7 @@ export class AssetPickerWidget extends Disposable {
 	private readonly switcher: SelectBox;
 	private readonly pinTools: HTMLElement;
 	private readonly pinStatus: HTMLElement;
-	private readonly search: SessionsSearchBox;
+	private readonly search: InputBox;
 	private readonly filters: SegmentedControl<PickerAssetFilter>;
 	private readonly grid: HTMLElement;
 	private groups: readonly AssetFolder[] = [];
@@ -86,7 +86,7 @@ export class AssetPickerWidget extends Disposable {
 		this.pinStatus = h(doc, 'div', { className: 'ash-assets-pin-status', attributes: { role: 'status' } });
 		body.append(switcherRow, this.pinStatus);
 
-		this.search = this._register(new SessionsSearchBox(body, localize('sessions.assets.search', 'Search assets')));
+		this.search = this._register(new InputBox(body, { presentation: 'search', ariaLabel: localize('sessions.assets.search', 'Search assets') }));
 		this._register(this.search.onDidChange(() => this.render()));
 		const bar = h(doc, 'div', { className: 'ash-assets-bar' });
 		this.filters = this._register(new SegmentedControl<PickerAssetFilter>(bar, {

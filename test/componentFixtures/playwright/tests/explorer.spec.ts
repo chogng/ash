@@ -11,18 +11,22 @@ test('Explorer groups themes and filters by source without losing the current pr
 	await search.fill('no such component');
 	await expect(page.getByText('No matching components')).toBeVisible();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Button');
-	await search.fill('sessionsSearchBox.ts');
-	await expect(navigation.getByRole('link')).toHaveCount(1);
+	await search.fill('inputbox/inputbox.ts');
+	await expect(navigation.getByRole('link', { name: 'InputBox', exact: true })).toBeVisible();
+	await expect(navigation.getByRole('link', { name: 'Button', exact: true })).toHaveCount(0);
 	await navigation.getByRole('link', { name: 'SearchBox' }).press('Enter');
 	const frame = page.frameLocator('#preview');
 	const field = frame.getByRole('searchbox', { name: 'Search sessions' });
+	await expect(field).toHaveAttribute('placeholder', 'Search sessions');
+	await expect(frame.locator('.ash-input-box-search .ash-input-box-leading-icon')).toBeVisible();
 	await field.fill('release notes');
 	await expect(field).toHaveValue('release notes');
-	await expect(page.locator('#source')).toContainText('sessionsSearchBox.ts');
-	await page.getByRole('combobox', { name: 'variant' }).selectOption('embedded');
+	await expect(page.locator('#source')).toContainText('inputbox/inputbox.ts');
+	await page.getByRole('combobox', { name: 'presentation' }).selectOption('filter');
 	await expect(frame.locator('.ash-input-box-filter')).toBeVisible();
-	await expect(page.locator('#example')).toContainText("variant: 'embedded'");
-	await expect(page.locator('#fixture-filter')).toHaveValue('sessionsSearchBox.ts');
+	await expect(frame.locator('.ash-input-box-leading-icon')).toHaveCount(0);
+	await expect(page.locator('#example')).toContainText("presentation: 'filter'");
+	await expect(page.locator('#fixture-filter')).toHaveValue('inputbox/inputbox.ts');
 });
 
 test('Playground keeps the preview, URL and copied example in sync', async ({ page, context }) => {

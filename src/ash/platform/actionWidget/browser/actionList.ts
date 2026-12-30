@@ -1,5 +1,5 @@
 import { getTabbableElements } from '../../../base/browser/focus.js';
-import { defaultButtonStyles, defaultInputBoxStyles, defaultMenuStyles, defaultKeybindingLabelStyles } from '../../theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultMenuStyles, defaultKeybindingLabelStyles } from '../../theme/browser/defaultStyles.js';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement, stopEvent } from '../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
@@ -276,12 +276,11 @@ export class ActionList<T> extends Disposable {
 			filterHost.className = 'ash-action-widget-filter';
 			filterHost.hidden = options.filterVisible === false;
 			this.domNode.append(filterHost);
+			const filterLabel = localize('actionWidget.filter', 'Filter actions');
 			this.filter = this._register(new InputBox(filterHost, {
-				inputBoxStyles: defaultInputBoxStyles,
-				type: 'search',
 				presentation: 'filter',
-				ariaLabel: options.ariaLabel ?? localize('actionWidget.filter', 'Filter actions'),
-				placeholder: options.filterPlaceholder ?? localize('actionWidget.filter', 'Filter actions'),
+				ariaLabel: options.ariaLabel ?? filterLabel,
+				placeholder: options.filterPlaceholder ?? filterLabel,
 				role: options.filterAsCombobox ? 'combobox' : undefined,
 				ariaAutoComplete: options.filterAsCombobox ? 'list' : undefined,
 				ariaExpanded: options.filterAsCombobox ? true : undefined,

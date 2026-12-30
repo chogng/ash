@@ -2,7 +2,7 @@ import { addDisposableListener, h, isHTMLElement } from '../../../../../base/bro
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { IconLabel } from '../../../../../base/browser/ui/iconlabel/iconlabel.js';
-import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { Switch } from '../../../../../base/browser/ui/toggle/toggle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -237,7 +237,7 @@ export class ChatModelsWidget extends Disposable {
 		const input = this._register(new InputBox(this.searchRow, {
 			inputBoxStyles: defaultInputBoxStyles,
 			type: 'search',
-			...(this.host.sessions ? searchBoxOptions(document) : { presentation: 'field' as const }),
+			presentation: this.host.sessions ? 'search' : 'field',
 			ariaLabel: localize('models.catalog.search', 'Search models'),
 			placeholder: localize('models.catalog.searchPlaceholder', 'Search model name or ID'),
 		}));

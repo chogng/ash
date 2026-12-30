@@ -1,5 +1,6 @@
 import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, autorunWithStore, observableValue } from '../../../../base/common/observable.js';
@@ -11,7 +12,6 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { createLibraryArtifactCatalog } from '../../artifact/browser/artifactCatalog.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { createLibraryMessage, LibraryItem } from '../../library/browser/libraryWidgets.js';
@@ -25,7 +25,7 @@ export class ChatsWidget extends Disposable implements ILibrarySectionWidget {
 	private readonly results: HTMLElement;
 
 	constructor(
-		{ viewport, search, actions, content, panelId, getShared, createItems }: ILibrarySectionHost,
+		{ viewport, search, actions, content, panelId, getViewState, getShared, createItems }: ILibrarySectionHost,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IStorageService storage: IStorageService,
 		@IArtifactCatalogService files: IArtifactCatalogService,
@@ -42,7 +42,11 @@ export class ChatsWidget extends Disposable implements ILibrarySectionWidget {
 			label: localize('sessions.library.chatNew', 'New'), ariaLabel: localize('sessions.library.newChat', 'New chat'),
 			onClick: () => void commands.executeCommand('sessions.newSession').catch(error => notifications.error(error)),
 		}));
-		const input = this._register(new SessionsSearchBox(search, localize('sessions.library.searchChats', 'Search chats'), { ariaControls: panelId }));
+		const input = this._register(new InputBox(search, {
+			presentation: 'search',
+			ariaLabel: localize('sessions.library.searchChats', 'Search chats'),
+			ariaControls: panelId,
+		}));
 		const { ownerDocument } = viewport;
 		const message = createLibraryMessage(ownerDocument);
 		const rows = createItems('list');
@@ -58,8 +62,13 @@ export class ChatsWidget extends Disposable implements ILibrarySectionWidget {
 				toolbarPresentation: item.toolbarPresentation, update: row => item.setTitle(row.title),
 			};
 		};
-		const query = observableValue(this, '');
-		this._register(input.onDidChange(value => query.set(value.trim().toLocaleLowerCase())));
+		const state = getViewState({ query: '' });
+		input.value = state.query;
+		const query = observableValue(this, state.query.trim().toLocaleLowerCase());
+		this._register(input.onDidChange(value => {
+			state.query = value;
+			query.set(value.trim().toLocaleLowerCase());
+		}));
 		this._register(autorunWithStore((reader, store) => {
 			if (!this.visible.read(reader)) return;
 			store.add(model.attach(getWindow(viewport), () => this.visible.get()));

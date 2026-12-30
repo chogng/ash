@@ -1,6 +1,7 @@
 import { h } from '../../../../base/browser/dom.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
@@ -8,7 +9,6 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILearningService, type LearningAction, type LearningPage, type LearningSpace, type LearningSummary, type LearningView } from '../../../../platform/learning/common/learningService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { LibraryItem } from '../../library/browser/libraryWidgets.js';
 import { block, heading, LearningControls, note, sameSpace, spaceLabel, stateLabel } from './learningControls.js';
@@ -24,7 +24,7 @@ export class LearningWidget extends Disposable implements ILibrarySectionWidget 
 	static get title(): string { return localize('learning.knowledge', 'Knowledge'); }
 
 	private readonly rendered = this._register(new DisposableStore());
-	private readonly search: SessionsSearchBox;
+	private readonly search: InputBox;
 	private readonly tools: HTMLElement;
 	private readonly status: HTMLElement;
 	private readonly body: HTMLElement;
@@ -52,11 +52,37 @@ export class LearningWidget extends Disposable implements ILibrarySectionWidget 
 		host.content.classList.add('ash-learning');
 		this.tools = block(host.actions, 'tools');
 		this.tools.classList.add('ash-catalog-tools');
-		this.search = this._register(new SessionsSearchBox(host.search, localize('learning.search', 'Search knowledge'), { ariaControls: host.panelId }));
+		this.search = this._register(new InputBox(host.search, {
+			presentation: 'search',
+			ariaLabel: localize('learning.search', 'Search knowledge'),
+			ariaControls: host.panelId,
+		}));
+		const state = host.getViewState<{
+			query?: string; space?: LearningSpace; pageId?: string; revision?: number; offset?: number;
+			edit?: ReturnType<LearningEditor['snapshot']> & { view: LearningView; };
+		}>({});
+		this.space = state.space ?? this.space;
+		this.pageId = state.pageId;
+		this.revision = state.revision;
+		this.offset = state.offset ?? 0;
+		this.search.value = state.query ?? '';
 		this.search.element.classList.add('ash-learning-search');
 		this.status = h(host.content.ownerDocument, 'div', { className: 'ash-learning-status', attributes: { role: 'status', 'aria-live': 'polite' } });
 		host.content.append(this.status);
 		this.body = block(host.content, 'body');
+		if (state.edit) {
+			this.view = state.edit.view;
+			this.edit(this.view, state.edit.page, state.edit.draft, false);
+			state.edit = undefined;
+		}
+		this._register(toDisposable(() => {
+			state.space = this.space;
+			state.query = this.search.value;
+			state.pageId = this.pageId;
+			state.revision = this.revision;
+			state.offset = this.offset;
+			if (this.view && this.editor?.dirty) state.edit = { view: this.view, ...this.editor.snapshot() };
+		}));
 		this._register(this.search.onDidChange(() => {
 			if (this.screen !== 'library' || this.writing) return;
 			this.pageId = undefined;
@@ -100,6 +126,10 @@ export class LearningWidget extends Disposable implements ILibrarySectionWidget 
 
 	private focusTitle(): void {
 		this.body.querySelector<HTMLElement>('.ash-learning-heading')?.focus();
+	}
+
+	openTarget(project: string): void {
+		void this.openSpace({ mode: 'chat', project });
 	}
 
 	async openSpace(space: LearningSpace, page?: string): Promise<void> {
@@ -314,7 +344,7 @@ export class LearningWidget extends Disposable implements ILibrarySectionWidget 
 		}
 	}
 
-	private edit(view: LearningView, page?: LearningPage, draft?: LearningDraft): void {
+	private edit(view: LearningView, page?: LearningPage, draft?: LearningDraft, focus = true): void {
 		this.epoch++;
 		this.reload.cancel();
 		this.clear();
@@ -329,6 +359,6 @@ export class LearningWidget extends Disposable implements ILibrarySectionWidget 
 			})).confirmed) return;
 			if (this.editor === editor) this.show(page?.summary.id);
 		});
-		editor.focus();
+		if (focus) editor.focus();
 	}
 }

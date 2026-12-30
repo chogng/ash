@@ -1,4 +1,4 @@
-import { InputBox, searchBoxOptions, type SearchBoxVariant } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { DataTransfers } from '../../../../../base/browser/dnd.js';
 import { UriList } from '../../../../../base/common/dataTransfer.js';
 import { Mimes } from '../../../../../base/common/mime.js';
@@ -50,14 +50,12 @@ export class ExplorerFindProvider extends Disposable {
 	constructor(
 		private readonly tree: WorkbenchCompressibleAsyncDataTree<ExplorerItem, ExplorerItem>,
 		host: HTMLElement,
-		variant?: SearchBoxVariant,
+		presentation?: 'search' | 'filter',
 	) {
 		super();
 		const label = localize('files.findInExplorer', 'Find files in Explorer');
-		if (variant) {
-			const search = this._register(new InputBox(host, {
-				type: 'search', ariaLabel: label, placeholder: label, ...searchBoxOptions(host.ownerDocument, variant),
-			}));
+		if (presentation) {
+			const search = this._register(new InputBox(host, { presentation, ariaLabel: label }));
 			this.field = search.element;
 			host.prepend(this.field);
 			this.input = search.inputElement;

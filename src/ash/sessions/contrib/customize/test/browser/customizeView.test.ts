@@ -56,6 +56,23 @@ suite('Customize page', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('Customize restores its category and search after visiting Projects', async () => {
+		const { page } = browser;
+		const root = page.locator('[data-part="customview"] .ash-customize');
+		const plugins = root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins' });
+		await plugins.click();
+		await root.getByRole('button', { name: 'Search', exact: true }).click();
+		const input = root.getByRole('searchbox');
+		await input.fill('Data explorer');
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Data explorer']);
+		await page.locator('[data-action-id="sessions.open.projects"] button').first().click();
+		await expect(root).toHaveCount(0);
+		await page.locator('[data-action-id="sessions.open.customize"] button').first().click();
+		await expect(plugins).toHaveAttribute('aria-pressed', 'true');
+		await expect(input).toHaveValue('Data explorer');
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Data explorer']);
+	});
+
 	test('display language updates Customize while retaining search, type and the active detail tab', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
@@ -73,9 +90,12 @@ suite('Customize page', () => {
 		await expect(input).toBeFocused();
 		await expect(input).toHaveValue('Data explorer');
 		await expect(input).toHaveAccessibleName('搜索');
-		await expect(root.getByRole('button', { name: '关闭搜索' })).toBeVisible();
+		const close = root.getByRole('button', { name: '关闭搜索' });
+		await expect(close).toBeVisible();
 		await expect(root.getByRole('button', { name: '添加', exact: true })).toBeVisible();
 		await expect(root.getByRole('button', { name: '安装 Data explorer' })).toBeVisible();
+		await close.click();
+		await expect(input).toBeHidden();
 		await openInstalledSkills(page);
 		await root.getByRole('button', { name: 'pr-review', exact: true }).click();
 		const detail = root.locator('.ash-customize-resource-details');
@@ -619,7 +639,7 @@ suite('Customize page', () => {
 		})).toBe(true);
 	});
 
-	test('icon buttons and badges wait for a pause while Add keeps its visible label only', async () => {
+	test('Search and badges show delayed tooltips while Add and Close search omit them', async () => {
 		const { page } = browser;
 		await openInstalledSkills(page);
 		const badge = page.getByRole('button', { name: 'pr-review', exact: true }).locator('[data-ash-icon-id="verified"]');
@@ -642,6 +662,11 @@ suite('Customize page', () => {
 		await add.hover();
 		await page.clock.runFor(500);
 		await expect(add).toHaveText('Add');
+		await expect(tooltip).toHaveCount(0);
+		await search.click();
+		await page.locator('.ash-customize-actions').getByRole('searchbox').hover();
+		await page.getByRole('button', { name: 'Close search', exact: true }).hover();
+		await page.clock.runFor(500);
 		await expect(tooltip).toHaveCount(0);
 	});
 
@@ -783,9 +808,9 @@ suite('Customize page', () => {
 
 	test('opens installed resources in the main area and keeps the Chat sidebar visible', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?customize&catalog&projectCreation&projectSidebarTree');
+		await page.goto('/sessions.html?customize&catalog&projectCreation&projectSidebarTree&pinnedProject=g-p-research');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		const root = page.locator('.ash-customize');
+		const root = page.locator('[data-part="customview"] .ash-customize');
 		const mode = page.locator('.ash-window-mode-control');
 		const chat = mode.getByRole('button', { name: 'Ash', exact: true });
 		const customize = page.locator('[data-action-id="sessions.open.customize"] button');
@@ -793,7 +818,7 @@ suite('Customize page', () => {
 		await expect(conversationList).toBeVisible();
 		const group = conversationList.getByRole('button', { name: 'Remote research', exact: true });
 		const conversation = conversationList.getByRole('button', { name: 'Research conversation', exact: true });
-		await group.press('ArrowRight');
+		await group.click();
 		await expect(conversation).toBeVisible();
 		await expect(customize.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
 		await customize.click();
@@ -1168,7 +1193,7 @@ suite('Customize page', () => {
 		const active = tabs.locator('.ash-tab.checked');
 		for (const [theme, primary, description] of [
 			['ash-light', 'rgb(26, 26, 26)', 'rgb(113, 113, 113)'],
-			['ash-dark', 'rgb(242, 242, 242)', 'rgb(153, 153, 153)'],
+			['ash-dark', 'rgb(250, 250, 250)', 'rgb(144, 144, 141)'],
 			['ash-high-contrast-light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)'],
 			['ash-high-contrast-dark', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)'],
 		] as const) {
@@ -1196,7 +1221,7 @@ suite('Customize page', () => {
 	for (const result of ['success', 'unavailable', 'invalid', 'navigate'] as const) {
 		test(`Discover and plugin details reserve a blank icon slot while loading artwork (${result})`, async () => {
 			const { page } = browser;
-			// Prevent editor restoration from fetching the icon before the request is held.
+			// Prevent view restoration from fetching the icon before the request is held.
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			await expect(page.locator('.ash-customize')).toBeHidden();
 			await page.goto('/sessions.html?customize&pluginSkills&registryArtwork');
@@ -1976,11 +2001,15 @@ suite('Customize page', () => {
 		await expect(input).toBeFocused();
 		await input.press('Backspace');
 		await expect(input).toHaveValue('riting');
+		const close = root.getByRole('button', { name: 'Close search', exact: true });
 		await root.getByRole('button', { name: 'Filter and sort resources' }).focus();
 		await expect(input).toBeVisible();
+		await expect(close).toHaveJSProperty('tabIndex', -1);
 		await page.keyboard.press('ArrowLeft');
 		await expect(input).toBeFocused();
-		await root.getByRole('button', { name: 'Close search', exact: true }).click();
+		await page.keyboard.press('Tab');
+		await expect(close).toBeFocused();
+		await page.keyboard.press('Enter');
 		await expect(input).toHaveValue('');
 		await expect(input).toBeHidden();
 		await expect(search).toBeFocused();
@@ -1989,7 +2018,7 @@ suite('Customize page', () => {
 		await input.press('ArrowDown');
 		await expect(root.getByRole('button', { name: 'research-notes', exact: true })).toBeFocused();
 		await expect(input).toBeHidden();
-		await expect(root.locator('.ash-toolbar-search-field')).toHaveAttribute('inert', '');
+		await expect(root.locator('.ash-input-box-action > .ash-input-box')).toHaveAttribute('inert', '');
 		await search.click();
 		await input.press('Alt+F1');
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Activate Search to expand its input/);
@@ -2014,11 +2043,11 @@ suite('Customize page', () => {
 		await expect
 			.poll(() =>
 				root
-					.locator('.ash-toolbar-search-action')
+					.locator('.ash-input-box-action')
 					.evaluate(element => element.getAnimations({ subtree: true }).length),
 			)
 			.toBe(0);
-		const field = root.locator('.ash-toolbar-search-field');
+		const field = root.locator('.ash-input-box-action > .ash-input-box');
 		const icon = field.locator('.ash-input-box-leading-icon');
 		await expect(icon).toHaveAttribute('data-ash-icon-id', 'search-large');
 		await expect(icon).toHaveAttribute('aria-hidden', 'true');
@@ -2388,9 +2417,9 @@ suite('Customize page', () => {
 			await expect(update).toBeFocused();
 			await expect(toolbar).toHaveCSS('opacity', '1');
 			const label = chinese ? '更新' : 'Update';
-			const review = page.getByRole('dialog', { name: label, exact: true });
 			await update.click();
-			await expect(review).toHaveCount(0);
+			await expect(page.locator('.ash-dialog-message').filter({ hasText: /Word.+0\.9\.0/u })).toBeVisible();
+			await page.getByRole('button', { name: label, exact: true }).click();
 			await expect(toolbar.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 			await openInstalled(page, 'plugins');
 			await expect(root.locator('.ash-customize-row-name')).toHaveText(['Local productivity', 'Word']);

@@ -9,7 +9,7 @@ import { addDisposableListener, getWindow, h, stopEvent } from '../../../../../.
 import { GlobalPointerMoveMonitor } from '../../../../../../../base/browser/globalPointerMoveMonitor.js';
 import { ActionBar } from '../../../../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../../../../base/browser/ui/button/button.js';
-import { InputBox, searchBoxOptions } from '../../../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Menu } from '../../../../../../../base/browser/ui/menu/menu.js';
 import { ScrollableElement } from '../../../../../../../base/browser/ui/scrollbar/scrollableElement.js';
@@ -19,7 +19,7 @@ import { localize } from '../../../../../../../nls.js';
 import { TabbedActionListWidget } from '../../../../../../../platform/actionWidget/browser/tabbedActionListWidget.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../../../platform/notification/common/notification.js';
-import { defaultButtonStyles, defaultInputBoxStyles, defaultMenuStyles, defaultToggleStyles } from '../../../../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultMenuStyles, defaultToggleStyles } from '../../../../../../../platform/theme/browser/defaultStyles.js';
 import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { ILanguageModelsService } from '../../../../common/languageModels.js';
 import type { IModelMenuDelegate, IModelPickerDelegate } from './modelPickerActionItem.js';
@@ -417,10 +417,7 @@ export class ChatModelSliderWidget extends Disposable {
 				const catalog = catalogControls ? h(document, 'div', { className: 'ash-chat-slider-catalog' }) : undefined;
 				if (catalog) drawer.append(catalog);
 				const searchLabel = localize('chat.modelPicker.search', 'Search models');
-				search = catalog && rendered.add(new InputBox(catalog, {
-					type: 'search', ...searchBoxOptions(document, 'embedded'), inputBoxStyles: defaultInputBoxStyles,
-					ariaLabel: searchLabel, placeholder: searchLabel,
-				}));
+				search = catalog && rendered.add(new InputBox(catalog, { presentation: 'filter', ariaLabel: searchLabel }));
 				if (catalog && !delegate.menuOnly && canSelectAutomatic) {
 					const label = localize('chat.modelPicker.auto', 'Auto');
 					const toggle = auto = rendered.add(new Switch(catalog, {

@@ -18,7 +18,7 @@ export function renderAssetForm(
 	form: HTMLElement,
 	asset: Exclude<SavedAsset, { kind: 'image'; }> | undefined,
 	close: (saved: boolean) => void,
-	initial = '',
+	draft?: { name: string; text: string; },
 	folderId?: string,
 ): { focus(): void; } {
 	const doc = form.ownerDocument;
@@ -29,12 +29,16 @@ export function renderAssetForm(
 	const title = localize('sessions.assets.name', 'Asset name');
 	const name = scope.add(new InputBox(form, { inputBoxStyles: defaultInputBoxStyles, placeholder: title, ariaLabel: title }));
 	name.inputElement.maxLength = 200;
-	name.value = asset?.title ?? '';
+	name.value = asset?.title ?? draft?.name ?? '';
 	const label = localize('sessions.assets.content', 'Text content');
 	const text = asset && asset.kind !== 'text' ? undefined : scope.add(new InputBox(form, {
 		inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, ariaLabel: label, placeholder: label,
 	}));
-	if (text) text.value = asset?.kind === 'text' ? asset.text : initial;
+	if (text) text.value = asset?.kind === 'text' ? asset.text : draft?.text ?? '';
+	if (draft && text) {
+		scope.add(name.onDidChange(value => { draft.name = value; }));
+		scope.add(text.onDidChange(value => { draft.text = value; }));
+	}
 	const actions = h(doc, 'div', { className: 'ash-asset-actions' });
 	form.append(actions);
 	if (asset?.kind === 'file') {

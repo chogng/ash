@@ -1,6 +1,7 @@
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Badge } from '../../../../base/browser/ui/countBadge/countBadge.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon, getRegisteredIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -14,10 +15,9 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { describeMcpServerState, getMarketplaceMcpServerId } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
-import { AbstractCustomView, ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { AbstractCustomView, type ICustomViewElements, ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import type { PluginSection, Task, PluginViewSpec } from './pluginViewModel.js';
 import './media/pluginView.css';
@@ -25,7 +25,7 @@ import './media/pluginView.css';
 export class PluginView extends AbstractCustomView {
 	readonly title;
 	private first?: HTMLElement;
-	private field?: SessionsSearchBox;
+	private field?: InputBox;
 	private readonly query = this._register(new DisposableStore());
 	private updateColumns?: (width: number) => void;
 	private statusRevision = 0;
@@ -45,8 +45,8 @@ export class PluginView extends AbstractCustomView {
 		this.title = constObservable(spec.owner.title);
 	}
 
-	render(container: HTMLElement, catalogToolbar?: HTMLElement): void {
-		if (catalogToolbar && this.spec.badge) this._register(new Badge(catalogToolbar, this.spec.badge, { presentation: 'outlined' }));
+	render(container: HTMLElement, { toolbar }: ICustomViewElements): void {
+		if (this.spec.badge) this._register(new Badge(toolbar, this.spec.badge, { presentation: 'outlined' }));
 		const doc = container.ownerDocument;
 		const body = h(doc, 'div', { className: 'ash-plugin-view' });
 		container.append(body);
@@ -146,7 +146,7 @@ export class PluginView extends AbstractCustomView {
 		const doc = body.ownerDocument;
 		const field = h(doc, 'div');
 		container.append(field, h(doc, 'p', task.hint));
-		const query = this.field = this.query.add(new SessionsSearchBox(field, task.query!));
+		const query = this.field = this.query.add(new InputBox(field, { presentation: 'search', ariaLabel: task.query! }));
 		query.inputElement.maxLength = 300;
 		const canSubmit = () => !!query.value.trim() && !/(^|\s)\$[a-z0-9]/u.test(query.value);
 		const submit = () => { if (canSubmit()) void this.createDraft(body, task, query.value.trim()); };

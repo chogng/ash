@@ -23,7 +23,7 @@ import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
-import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { localize } from '../../../../../nls.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -249,7 +249,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			}));
 			this.viewButtons.set(view, button);
 		}
-		const searchOptions = this.contextKeys.getValue(IsSessionsWindowContext.key) ? searchBoxOptions(this.domNode.ownerDocument) : undefined;
+		const searchOptions = this.contextKeys.getValue(IsSessionsWindowContext.key) ? { presentation: 'search', type: 'text' } as const : undefined;
 		this.home = this._register(this.instantiation.createInstance(ChatDebugHomeView, this.domNode, searchOptions));
 		this._register(this.home.onNavigateToSession(resource => { void this.openResource(resource); }));
 		this.flow = this._register(new ChatDebugFlowChartView(this.domNode, this.filters, searchOptions));

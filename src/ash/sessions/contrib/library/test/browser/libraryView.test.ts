@@ -6,7 +6,7 @@ import { expectLibraryFolderCover, expectLibraryItem } from '../../../../../../.
 import { expectInlineInput } from '../../../../../../../test/automation/inlineEdit.js';
 import { chatCreationKinds } from '../../../../../workbench/services/sessions/common/session.js';
 
-suite('Library editor', () => {
+suite('Library view', () => {
 	const browserTests = useBrowserTests();
 	checkSessionsErrors(browserTests);
 
@@ -376,6 +376,12 @@ suite('Library editor', () => {
 		await search.fill('absent');
 		await expect(home.getByText('No matching chats.')).toBeVisible();
 		await search.fill('RECENT');
+		await expect(rows).toHaveText(['Recent chat']);
+		await page.locator('[data-action-id="sessions.open.projects"] button').first().click();
+		await expect(home).toHaveCount(0);
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await expect(chats).toHaveAttribute('aria-selected', 'true');
+		await expect(search).toHaveValue('RECENT');
 		await expect(rows).toHaveText(['Recent chat']);
 		await artifacts.click();
 		await expect(search).toHaveValue('Slides');

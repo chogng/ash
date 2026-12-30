@@ -1,4 +1,4 @@
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import packageMetadata from '../../../../../../package.json' with { type: 'json' };
 import { Separator } from '../../../../base/common/actions.js';
 import { TaskQueue } from '../../../../base/common/async.js';
@@ -490,7 +490,9 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 		}));
 		pageScrollable.element.classList.add('ash-sessions-settings-page-scrollable');
 		pageScrollable.append(pageContent);
-		const searchInput = resources.add(new SessionsSearchBox(search, localize('sessions.settings.search', 'Search settings'), {
+		const searchInput = resources.add(new InputBox(search, {
+			presentation: 'search',
+			ariaLabel: localize('sessions.settings.search', 'Search settings'),
 			placeholder: localize('sessions.settings.searchPlaceholder', 'Search'),
 			ariaControls: page.id,
 		}));

@@ -3704,14 +3704,14 @@ emptyWorkspaceTest('Sessions Activity Bar retains the Code draft, attachments an
 	const restoredInput = await editor.input.elementHandle();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
-	await expect(page.locator('[data-part="editor"] .ash-projects')).toBeVisible();
+	await expect(page.locator('[data-part="customview"] .ash-projects-view')).toBeVisible();
 	await expect(page.locator('[data-part="sessions"]')).toBeHidden();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	const sidebarToggle = page.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
 	await sidebarToggle.click();
 	await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
 	await sidebarToggle.click();
-	await expect(page.locator('[data-part="editor"] .ash-projects')).toBeVisible();
+	await expect(page.locator('[data-part="customview"] .ash-projects-view')).toBeVisible();
 	await expect(navigation.getByRole('button', { name: 'Projects', exact: true })).toHaveAttribute(
 		'aria-current',
 		'page',

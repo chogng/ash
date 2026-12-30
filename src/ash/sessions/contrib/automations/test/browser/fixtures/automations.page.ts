@@ -104,7 +104,7 @@ import { ICustomViewService } from '../../../../../../workbench/contrib/sessions
 import { INativeChatModelPreferencesService, NativeChatModelPreferences, NativeChatModelPreferencesService } from '../../../../chat/browser/nativeChatModelPreferencesService.js';
 import { codeConversationDefaultsSetting, lastCodeConversationModelKey, type CodeConversationDefaults } from '../../../../../../workbench/contrib/sessions/common/codeConversationDefaults.js';
 import { IAgentWindowService } from '../../../../../../workbench/services/sessions/common/agentWindowService.js';
-import { CustomViewGridPart } from '../../../../../browser/parts/customViewGridPart.js';
+import { CustomViewGridParts } from '../../../../../browser/parts/customViewGridParts.js';
 import { AgentHostAutomationStore } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
 
 const parameters = new URLSearchParams(location.search);
@@ -519,15 +519,16 @@ root.append(titlebar);
 resources.add(services.createInstance(MenuWorkbenchToolBar, titlebar, Menus.TitleBarCenterLeft, {
 	ariaLabel: 'Title bar navigation', contextKeyService: contexts, toolbarOptions: { primaryGroup: () => true },
 }));
-const part = resources.add(services.createInstance(CustomViewGridPart, root));
+const grids = resources.add(services.createInstance(CustomViewGridParts, root));
+const part = grids.mainPart;
 part.domNode.style.cssText = 'height:100%;width:100%';
 
 resources.add(autorun(reader => {
 	const opening = custom.activeCustomViewOpen.read(reader);
 	const descriptor = opening?.descriptor;
-	part.setView(descriptor?.ctor ? descriptor : undefined);
+	grids.setView(descriptor);
 	part.setVisible(!!opening);
-	if (opening?.source === 'explicit' && !opening.preserveFocus) part.focusActiveView();
+	if (opening?.source === 'explicit' && !opening.preserveFocus) grids.focusActiveView();
 }));
 
 resources.add(addDisposableListener(window, 'resize', () => part.layout({ width: innerWidth, height: innerHeight })));

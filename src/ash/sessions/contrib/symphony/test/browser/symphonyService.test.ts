@@ -13,7 +13,7 @@ import { accessibleIssues } from '../../browser/symphonyBoard.js';
 import { defaultDisplay, displayPropertyLabels, readDisplay, sameDisplay } from '../../browser/symphonyDisplay.js';
 import { issueActions, issueTarget, issueTextChanges, type IssueAction } from '../../browser/symphonyIssueActions.js';
 import { issueBlocks, layoutIssues } from '../../browser/symphonyIssueLayout.js';
-import { configurableSources, githubRepository, issueColumn, projectIssueCounts, projectIssues, pullSources, sortedProjects, SymphonyService, syncIntervals } from '../../browser/symphonyService.js';
+import { configurableSources, githubRepository, issueColumn, projectIssues, pullSources, SymphonyService, syncIntervals } from '../../browser/symphonyService.js';
 
 const workflow = (id: string, directory: string): SymphonyWorkflow => ({
 	id, directory, planFirst: false, tracker: 'local',
@@ -322,18 +322,7 @@ suite('Built-in Symphony presentation', () => {
 		const legacy = { ...conversation('legacy'), workflowId: source.id };
 		assert.deepEqual(projectIssues([...jobs, legacy], projects[0]), [jobs[0], legacy]);
 		assert.deepEqual(projectIssues([...jobs, legacy], projects[1]), [jobs[1]]);
-		const counts = projectIssueCounts(projects, [
-			...jobs, legacy,
-			{ ...jobs[0], stage: 'todo', status: 'paused' },
-			{ ...jobs[0], stage: 'todo', status: 'pending' },
-			{ ...jobs[0], stage: 'attention' },
-			{ ...jobs[0], stage: 'done' },
-			{ ...jobs[1], stage: 'inReview' },
-			{ ...jobs[1], stage: 'inReview', issueState: 'In Review' },
-			{ ...jobs[1], pendingPlanTurnId: 'plan' },
-		]);
-		assert.deepEqual(counts.get(one.id), { pending: 3, running: 2, review: 0 });
-		assert.deepEqual(counts.get(two.id), { pending: 0, running: 1, review: 2 });
+
 	});
 
 	test('only offers connected project repositories for sync settings', () => {
@@ -414,7 +403,6 @@ suite('Built-in Symphony presentation', () => {
 		};
 		await service.refresh();
 		assert.equal(service.state.get().projects.length, 2);
-		assert.deepEqual(service.projectListPreferences.get().pinned, []);
 		assert.equal(service.state.get().project, undefined);
 		assert.deepEqual(currentIssues(), []);
 		service.selectProject('project:one');
@@ -446,22 +434,6 @@ suite('Built-in Symphony presentation', () => {
 		reopened.selectProject('project:one');
 		assert.equal(reopened.state.get().selected, 'one');
 		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ['one', 'local', 'two']);
-	});
-
-	test('project cards and the project switcher keep pinned projects first for each sort order', () => {
-		const projects = ['Bravo', 'Alpha', 'Charlie'].map((name, index) => ({
-			id: 'project:' + name, workflows: [],
-			projectRecord: { ...projectRecord(name, name), createdAtMs: 3 - index, updatedAtMs: index },
-		}));
-		const names = (sortOrder: 'created' | 'updated' | 'name', query = '') => sortedProjects(projects, {
-			pinned: ['project:Charlie'], sortOrder,
-		}, query).map(project => project.projectRecord.name);
-		assert.deepEqual(names('name', 'al'), ['Alpha']);
-		assert.deepEqual(names('name', 'missing'), []);
-		assert.deepEqual(names('name'), ['Charlie', 'Alpha', 'Bravo']);
-		assert.deepEqual(names('updated'), ['Charlie', 'Alpha', 'Bravo']);
-		assert.deepEqual(names('created'), ['Charlie', 'Bravo', 'Alpha']);
-		assert.deepEqual(projects.map(project => project.projectRecord.name), ['Bravo', 'Alpha', 'Charlie']);
 	});
 
 	test('returning to Projects ignores pending messages and only reopens the issue on selection', async () => {

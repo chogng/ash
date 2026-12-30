@@ -1,5 +1,5 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -145,7 +145,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 
 /** Mounts the inline search field and aligns its active picker. */
 export class EmptyFileEditorSearch extends Disposable {
-	private readonly input: SessionsSearchBox;
+	private readonly input: InputBox;
 	private picker: IQuickPick<IQuickPickItem> | undefined;
 
 	constructor(
@@ -155,7 +155,7 @@ export class EmptyFileEditorSearch extends Disposable {
 	) {
 		super();
 		const label = searchLabel();
-		const input = this.input = this._register(new SessionsSearchBox(container, label, { type: 'text' }));
+		const input = this.input = this._register(new InputBox(container, { presentation: 'search', ariaLabel: label, type: 'text' }));
 		const field = input.inputElement;
 		const showInline = () => {
 			if (this.isDisposed || this.picker || !input.hasFocus() || !input.value.trim()) return;

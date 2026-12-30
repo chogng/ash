@@ -6,7 +6,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import './media/collab.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { InputBox, searchBoxOptions } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import type { ObjectTreeElement } from '../../../../base/browser/ui/tree/objectTreeModel.js';
@@ -84,7 +84,7 @@ export class CollabViewPane extends ViewPane {
 		const label = localize('collaboration.search', 'Search channels');
 		this.search = this._register(new InputBox(channels, {
 			type: 'search', placeholder: label, ariaLabel: label,
-			...(sessions ? searchBoxOptions(channels.ownerDocument) : {}),
+			presentation: sessions ? 'search' : 'default',
 		}));
 		if (!sessions) this.search.inputElement.classList.add('collaboration-search');
 		this.connectionNote = h(document, 'div');

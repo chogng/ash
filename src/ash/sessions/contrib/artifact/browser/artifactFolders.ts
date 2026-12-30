@@ -1,5 +1,6 @@
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -8,7 +9,6 @@ import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { requireFolder, validateFolderName, type LibraryFolder } from '../../library/browser/library.js';
 import { newFolderLabel, promptFolderName } from '../../library/browser/libraryActions.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
@@ -154,7 +154,7 @@ export function folderSearchViewItem(action: IAction, options: MenuActionViewIte
 }
 
 class FolderSearchViewItem extends ActionViewItem {
-	private search!: SessionsSearchBox;
+	private search!: InputBox;
 
 	constructor(private readonly filter: FolderSearchAction, private readonly options: MenuActionViewItemOptions) {
 		super(filter, options);
@@ -162,7 +162,7 @@ class FolderSearchViewItem extends ActionViewItem {
 
 	override render(container: HTMLElement): void {
 		container.classList.add('ash-artifacts-folder-search');
-		const search = this.search = this._register(new SessionsSearchBox(container, this.filter.label, { variant: 'embedded' }));
+		const search = this.search = this._register(new InputBox(container, { presentation: 'filter', ariaLabel: this.filter.label }));
 		const results = () => this.filter.results(search.value.trim());
 		this._register(search.onDidChange(() => this.options.setMenuActions?.([this.filter, ...results()])));
 		this._register(addDisposableListener(search.inputElement, 'keydown', event => {

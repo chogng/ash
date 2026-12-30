@@ -20,7 +20,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { groupChatList, IChatListCatalog, IChatWorkspaceListModel, type CatalogProjectDetails, type ChatListGroup } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { projectKnowledgeAction, ProjectContextSections } from './views/projectContextView.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { IProjectsViewService, type ProjectsState, projectNameLabel, selectedProjectSummary, validateProjectName } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
@@ -35,7 +35,9 @@ import { ITitlebarBreadcrumbsService } from '../../titlebarBreadcrumbs/browser/t
 import { projectBreadcrumbs } from './projectBreadcrumbs.js';
 import { ProjectsActions, bindProjectMenuContext, renameProject, type ChatProjectEdit, type ProjectRenameTarget } from '../../../../workbench/contrib/sessions/browser/projects/projectsActions.js';
 import { resolveProjectAppearance } from './projectAppearance.js';
-import { ProjectsList } from './views/projectsList.js';
+import { sortedProjects } from './views/projectsList.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { projectsViewId } from './projectsView.js';
 import { ProjectRecents } from './views/projectRecents.js';
 import './projects.css';
 
@@ -53,7 +55,7 @@ interface ProjectDetail extends IDisposable {
 	};
 }
 
-/** Hosts the Projects overview and opened project details. */
+/** Hosts the selected project and its working set. */
 export class ProjectsEditor extends EditorPane implements IEditorPane {
 	public readonly id = 'sessions.editor.projects';
 	public readonly showEditorTab = false;
@@ -64,8 +66,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private projectMaterials!: ProjectMaterials;
 	private sections!: ProjectContextSections;
 	private projectActions!: ProjectsActions;
-	private home!: HTMLElement;
-	private list!: ProjectsList;
+	private readonly sortedProjects;
 	private body!: HTMLElement;
 	private message!: HTMLElement;
 	private retry!: Button;
@@ -93,12 +94,15 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IChatListCatalog private readonly chatCatalog: IChatListCatalog,
+		@IChatWorkspaceListModel chatList: IChatWorkspaceListModel,
+		@ICustomViewService private readonly views: ICustomViewService,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@IMenuService private readonly menus: IMenuService,
 		@ITitlebarBreadcrumbsService breadcrumbs: ITitlebarBreadcrumbsService,
 		@IProjectService projectService: IProjectService,
 	) {
 		super('sessions.editor.projects', themeService, storageService);
+		this.sortedProjects = sortedProjects(projects, chatList);
 		this._register(breadcrumbs.registerProvider({
 			...projectBreadcrumbs(() => this.getProjectChoices()),
 			when: ContextKeyExpr.has('sessions.activity.projectsSelected'),
@@ -124,7 +128,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	public override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
 		const title = localize('projects.title', 'Projects');
-		// Projects restores its catalogue even when the previous window closed in a detail view.
 		this.domNode = h(document, 'section', {
 			className: 'ash-projects',
 			properties: { tabIndex: -1 },
@@ -158,11 +161,9 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		);
 		feedback.prepend(this.message);
 		this.body = h(document, 'div', { className: 'ash-projects-body' });
-		this.home = h(document, 'div', { className: 'ash-projects-home', properties: { hidden: true } });
 		this.createPageHeader(document);
-		main.append(feedback, this.home, this.body);
+		main.append(feedback, this.body);
 		this.domNode.append(main);
-		this.list = this._register(this.instantiationService.createInstance(ProjectsList, this.home, this));
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
 			if (isHTMLElement(from) && this.domNode.contains(from)) return;
@@ -225,22 +226,20 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		}));
 	}
 
-	public backToProjects(): void {
-		const { selectedId, conversationProjectId } = this.projects.state.get();
-		this.projects.showProjects();
-		this.list.restoreProject(selectedId ?? conversationProjectId);
+	private backToProjects(): void {
+		this.views.showCustomView(projectsViewId, { state: 'return' });
 	}
 
 	private getTitleActions(rename: () => void, restore: () => boolean): IAction[] {
 		const title = this.projectTitle.get();
 		if (!title || title.busy || !this.isVisible()) return [];
-		const current = this.list.sortedProjects.get().find(project => project.key === title.id);
+		const current = this.sortedProjects.get().find(project => project.key === title.id);
 		if (!current) return [];
 		const actions = this.projectActions.projectMenuActions(current, restore, () => {
 			if (!this.isVisible()) return;
 			const { selectedId, conversationProjectId } = this.projects.state.get();
 			if (conversationProjectId === title.id) this.backToProjects();
-			else if (!selectedId && !conversationProjectId) this.list.focus();
+			else if (!selectedId && !conversationProjectId) this.backToProjects();
 		});
 		const target = { projectId: title.id, actions: { ...actions, rename: title.rename && rename } };
 		using context = this.contextKeys.createScoped(this.pageHeader);
@@ -251,7 +250,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private getProjectChoices(): IAction[] {
 		const title = this.projectTitle.get();
 		if (!title || title.busy || !this.isVisible()) return [];
-		return this.list.sortedProjects.get().map(({ key, title: name, localProject, appearance }) => {
+		return this.sortedProjects.get().map(({ key, title: name, localProject, appearance }) => {
 			const { icon, color } = resolveProjectAppearance(this.domNode.ownerDocument, localProject ?? appearance);
 			return {
 				id: 'projects.open.' + key, label: name, tooltip: '', enabled: true, checked: key === title.id,
@@ -284,15 +283,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		if (local) void this.projects.openProject(id);
 		else this.projects.openConversationProject(id);
 		this.focusPage();
-	}
-
-	public toggleArchivedProjects(): void {
-		if (this.home.hidden) this.projects.showProjects();
-		this.list.toggleArchivedProjects();
-	}
-
-	public createProject(): void {
-		this.projectActions.createProject();
 	}
 
 	public showProjectDialog(edit?: ChatProjectEdit, restoreFocus?: () => boolean): void {
@@ -409,6 +399,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			busy: state.busy || loadingProject || !this.shown.get(),
 		} : undefined);
 		this.domNode.classList.toggle('project-detail-open', projectId !== undefined);
+		this.domNode.classList.toggle('ash-projects', !!projectId);
 		this.domNode.setAttribute('aria-label', projectName ?? localize('projects.title', 'Projects'));
 		const hasSelection = state.selectedId !== undefined || state.conversationProjectId !== undefined;
 		const message = hasSelection ? state.message : undefined;
@@ -419,8 +410,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.retry.element.hidden = !message;
 		this.retry.enabled = !state.loading && !state.busy;
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
-		this.home.hidden = projectId !== undefined;
-		this.list.setVisible(this.shown.get() && !this.home.hidden);
 		if (projectId !== undefined && workingSetId !== undefined) {
 			const project = selected ?? groups.find(group => group.key === state.selectedId);
 			const target = sameProject ? detail : this.createProjectDetail(projectId, workingSetId);

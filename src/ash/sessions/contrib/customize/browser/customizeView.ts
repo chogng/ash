@@ -1,7 +1,5 @@
-import type { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
-import { createCatalogPage } from '../../../browser/parts/catalogPage.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
-import { h, type IDimension } from '../../../../base/browser/dom.js';
+import { h } from '../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -9,7 +7,7 @@ import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { disposableTimeout, raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import {
@@ -46,10 +44,22 @@ import {
 	type CustomizeSectionContribution,
 } from './customizeSectionRegistry.js';
 import { CustomizeToolbar } from './customizeToolbar.js';
-import './customizeEditor.css';
+import { autorun, observableValue } from '../../../../base/common/observable.js';
+import { isRecord } from '../../../../base/common/types.js';
+import { AbstractCustomView, type ICustomViewElements, ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import './customizeView.css';
 
 type Collection = 'yours' | 'discover';
 type CatalogLocation = { readonly section?: CustomizeSectionContribution; readonly collection: Collection; };
+
+interface CustomizeTarget { category: string; collection: Collection; query?: string; }
+
+export function parseCustomizeTarget(value: unknown): CustomizeTarget | undefined {
+	if (!isRecord(value)) return;
+	const { category, collection, query } = value;
+	if (typeof category === 'string' && (category === 'all' || customizeSectionRegistry.get(category)) && (collection === 'yours' || collection === 'discover')
+		&& (query === undefined || typeof query === 'string')) return { category, collection, query };
+}
 
 class InstallActionViewItem extends ButtonActionViewItem {
 	protected override async runAction(): Promise<void> {
@@ -61,9 +71,12 @@ class InstallActionViewItem extends ButtonActionViewItem {
 const installActionViewItem: ActionViewItemProvider = (action, options) => new InstallActionViewItem(action, options);
 
 /** Renders the registered catalog sections and owns the navigation between catalog and details. */
-export class CustomizeWidget extends Disposable {
+export class CustomizeView extends AbstractCustomView {
+	static readonly ID = 'customize';
+	readonly title = observableValue(this, localize('customize.title', 'Customize'));
 	private root!: HTMLElement;
-	private catalog!: ScrollableElement;
+	private catalog!: HTMLElement;
+	private viewport!: HTMLElement;
 	private details!: HTMLElement;
 	private detailHost!: HTMLElement;
 	private back!: Button;
@@ -109,6 +122,8 @@ export class CustomizeWidget extends Disposable {
 
 	constructor(
 		private readonly installedVersionsSectionId: string,
+		private readonly state: { target?: CustomizeTarget; scrollTop?: number; filters?: CustomizeToolbar['filters']; },
+		@ICustomViewService private readonly views: ICustomViewService,
 		@ICustomizationMarketplaceService marketplace: ICustomizationMarketplaceService,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
 		@IDialogService private readonly dialogs: IDialogService,
@@ -130,19 +145,18 @@ export class CustomizeWidget extends Disposable {
 		this._register(
 			toDisposable(() => {
 				this.request?.dispose(true);
-				this.root?.remove();
 			}),
 		);
 	}
 
-	public create(parent: HTMLElement): void {
-		const document = parent.ownerDocument;
-		this.root = h(document, 'section', { className: 'ash-customize ash-sessions-page' });
-		parent.append(this.root);
+	render(column: HTMLElement, { root, toolbar, scroll, viewport }: ICustomViewElements): void {
+		const document = column.ownerDocument;
+		this.root = root;
+		this.root.classList.add('ash-customize', 'ash-sessions-page');
 		this._register(this.contexts.createScoped(this.root)).createKey('sessionsCustomizeFocused', true);
-		const { column, title, toolbar, scroll } = createCatalogPage(this.root, localize('customize.title', 'Customize'));
-		this.catalog = this._register(scroll);
-		scroll.scrollableElement.classList.add('ash-customize-catalog');
+		this.catalog = scroll;
+		this.viewport = viewport;
+		this.viewport.classList.add('ash-customize-catalog');
 		this.tabs = this._register(
 			new TabList<Collection>(toolbar, {
 				ariaLabel: localize('customize.categories', 'Customization categories'),
@@ -252,8 +266,9 @@ export class CustomizeWidget extends Disposable {
 		this.registerAccessibility();
 		const updateLabels = () => {
 			const hint = this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize);
-			title.textContent = localize('customize.title', 'Customize');
-			this.root.setAttribute('aria-label', `${title.textContent}${hint ? ` ${hint}` : ''}`);
+			this.title.set(localize('customize.title', 'Customize'));
+			if (hint) this.root.setAttribute('aria-description', hint);
+			else this.root.removeAttribute('aria-description');
 			this.tabs.setAriaLabel(localize('customize.categories', 'Customization categories'));
 			for (const { section, heading, description } of introductions) {
 				heading.textContent = section.title;
@@ -280,9 +295,29 @@ export class CustomizeWidget extends Disposable {
 				void this.renderRows();
 			}
 		}));
+		this.shown = true;
+		let first = true;
+		this._register(autorun(reader => {
+			const opening = this.views.activeCustomViewOpen.read(reader);
+			if (opening?.descriptor.id !== CustomizeView.ID) return;
+			let target: CustomizeTarget | undefined;
+			if (opening.state) {
+				try { target = parseCustomizeTarget(JSON.parse(opening.state)); } catch { /* Ignore obsolete history. */ }
+			}
+			const initial = first;
+			first = false;
+			if (target) {
+				this.state.scrollTop = undefined;
+				this.openCatalog(target.category, target.collection, target.query, false);
+			} else if (initial) {
+				const saved = this.state.target;
+				if (saved) this.openCatalog(saved.category, saved.collection, saved.query, false, this.state.filters);
+				else void this.load();
+			}
+		}));
 	}
 
-	public openCatalog(category: string, collection: Collection, query = '', focus = true): void {
+	private openCatalog(category: string, collection: Collection, query = '', focus = true, filters?: CustomizeToolbar['filters']): void {
 		const requested = customizeSectionRegistry.get(category);
 		const section = collection === 'discover' && requested?.discoverySectionId
 			? customizeSectionRegistry.get(requested.discoverySectionId) : requested;
@@ -292,35 +327,27 @@ export class CustomizeWidget extends Disposable {
 		this.showCatalog(false);
 		this.location = { section, collection };
 		this.updateControls();
-		this.toolbar.reset(query);
+		this.toolbar.reset(query, filters);
 		void this.load();
 		if (focus) this.focus();
 	}
 
-	public clearInput(): void {
-		this.request?.dispose(true);
-		this.refresh.cancel();
-		this.showCatalog(false);
+	protected override disposeCore(): void {
+		if (this.shown) {
+			this.state.filters = this.toolbar.filters;
+			this.state.target = { category: this.section?.id ?? 'all', collection: this.collection, query: this.toolbar.query };
+			this.state.scrollTop = this.details.hidden ? this.viewport.scrollTop : this.catalogScrollTop;
+		}
+		this.shown = false;
+		super.disposeCore();
 	}
-	public focus(): void {
+
+	override focus(): void {
 		if (!this.details.hidden) this.back.focus();
 		else this.toolbar.focus();
 	}
-	public layout(dimension: IDimension): void {
-		this.root.style.width = `${dimension.width}px`;
-		this.root.style.height = `${dimension.height}px`;
-		this.root.classList.toggle('narrow', dimension.width < 760);
-	}
-	public setVisible(visible: boolean): void {
-		this.shown = visible;
-		this.detailWidget?.setVisible(visible);
-		if (visible) {
-			void this.load();
-		}
-		else {
-			this.refresh.cancel();
-			this.request?.dispose(true);
-		}
+	layout(width: number, _height: number): void {
+		this.root.classList.toggle('narrow', width < 760);
 	}
 
 	private updateControls(): void {
@@ -528,6 +555,10 @@ export class CustomizeWidget extends Disposable {
 				},
 			};
 		}), this.collection === 'discover' && !!(this.section ?? this.all).cacheDiscovery);
+		if (items.length && this.state.scrollTop !== undefined) {
+			this.viewport.scrollTop = this.state.scrollTop;
+			this.state.scrollTop = undefined;
+		}
 		if (focused && !this.list.focusedId) this.toolbar.focus();
 		const message = [
 			this.model.note,
@@ -553,12 +584,12 @@ export class CustomizeWidget extends Disposable {
 	}
 
 	private beginDetails(): AbortSignal {
-		if (this.details.hidden) { this.catalogScrollTop = this.catalog.scrollableElement.scrollTop; }
+		if (this.details.hidden) { this.catalogScrollTop = this.viewport.scrollTop; }
 		this.detailResources.clear();
 		this.detailWidget = undefined;
 		const request = new AbortController();
 		this.detailResources.add(toDisposable(() => request.abort()));
-		this.catalog.element.hidden = true;
+		this.catalog.hidden = true;
 		this.details.hidden = false;
 		this.updateBackLabel();
 		this.back.focus();
@@ -610,7 +641,7 @@ export class CustomizeWidget extends Disposable {
 		this.detailResources.clear();
 		this.detailWidget = undefined;
 		this.details.hidden = true;
-		this.catalog.element.hidden = false;
+		this.catalog.hidden = false;
 		const previous = this.returnFocus;
 		this.returnFocus = undefined;
 		if (restoreFocus && !(typeof previous === 'function' && previous())) {
@@ -621,7 +652,7 @@ export class CustomizeWidget extends Disposable {
 				this.toolbar.focus();
 			}
 		}
-		this.catalog.scrollableElement.scrollTop = this.catalogScrollTop;
+		this.viewport.scrollTop = this.catalogScrollTop;
 	}
 
 	private async installResource(target: CustomizeInstallTarget, token: CancellationToken): Promise<void> {
@@ -648,7 +679,7 @@ export class CustomizeWidget extends Disposable {
 		if (this.opening) return;
 		this.opening = true;
 		const focused = this.root.ownerDocument.activeElement;
-		if (this.details.hidden && focused instanceof HTMLElement && this.catalog.element.contains(focused)) {
+		if (this.details.hidden && focused instanceof HTMLElement && this.catalog.contains(focused)) {
 			this.returnFocus = {
 				element: focused,
 				resourceId: this.list.focusedId,
@@ -693,11 +724,7 @@ export class CustomizeWidget extends Disposable {
 										'Use Left and Right Arrow, then Enter to select Yours or Discover. Yours lists installed resources and connections. Discover browses the catalog. Use Tab to reach the resource type filter and arrow keys then Enter to select All, Plugins or Skills. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, Filter and sort resources, and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to start installation. Use the Back button above the details to return to the same category, search, filters, sorting and scroll position, with focus restored to the control that opened the details. Choose Add, then Import plugin or skill. Drop or select a .zip or .plugin archive to install it immediately, or select SKILL.md to save a personal skill. Drop a folder to detect a plugin or skill, or press Enter on the drop area to choose a file or folder. Installing a plugin from Git requires an open workspace folder. In Skills, Create a skill opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Yours, open Add and choose Add connection to set up a service account or MCP server. Load more continues catalog results. Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
-								if (
-									focused.isConnected &&
-									!focused.closest<HTMLElement>('.ash-toolbar-search-field')?.inert
-								)
-									focused.focus();
+								if (focused.isConnected && !focused.closest('[inert]')) focused.focus();
 								else this.focus();
 							},
 							AccessibilityVerbositySettingId.Customize,

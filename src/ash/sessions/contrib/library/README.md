@@ -1,8 +1,8 @@
 # Library
 
-The [Library contribution](browser/library.contribution.ts) registers [LibraryEditor](browser/libraryEditor.ts), [commands and menus](browser/libraryActions.ts). Stable command IDs and navigation addresses preserve sidebar order and history.
+The [Library contribution](browser/library.contribution.ts) registers [LibraryView](browser/libraryView.ts) as a Custom View, along with its [commands and menus](browser/libraryActions.ts). Stable command IDs and navigation addresses preserve sidebar order and history.
 
-Each feature registers a tab, order and widget factory with the [section registry](browser/library.ts). The editor opens the default section or the first tab. On first activation, it gives the section a search area, toolbar, content area and scroll container. Switching tabs keeps widgets mounted and notifies them of visibility changes. The active section handles focus and keyboard help.
+Each feature registers a tab, order and widget factory with the [section registry](browser/library.ts). The view restores the last section in this window or selects the default section. On first activation, it gives the section a search area, toolbar, content area and scroll container. Switching tabs keeps widgets mounted and notifies them of visibility changes. The active section handles focus and keyboard help. Leaving Library disposes the controls. The window keeps section data such as filters and unsaved drafts for the next visit.
 
 Assets and Artifacts share a grid or list layout within a window. Switching layouts preserves mounted items. Each section provides its own filters, previews and item actions.
 

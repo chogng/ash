@@ -1,5 +1,5 @@
 import './actionbar.css';
-import { addDisposableListener, h, isElement, isHTMLElement, isNode, getActiveElement, stopEvent } from '../../dom.js';
+import { addDisposableListener, h, isEditableElement, isElement, isHTMLElement, isNode, getActiveElement, stopEvent } from '../../dom.js';
 import { DataTransfers, DragAndDropObserver } from '../../dnd.js';
 import { ActionRunner, Separator, type IAction, type IActionRunner, type IRunEvent } from '../../../common/actions.js';
 import { KeyCode, keyCodeFromKeyboardEvent } from '../../../common/keyCodes.js';
@@ -434,6 +434,8 @@ export class ActionBar extends Disposable implements IActionRunner {
 			this.handleTrigger(event);
 			return;
 		}
+		// Editors inside toolbar items own their caret movement. Menus can delegate list navigation to the bar.
+		if (this.ariaRole === 'toolbar' && isElement(event.target) && isEditableElement(event.target)) return;
 		const handled = direction === 'first' || direction === 'next'
 			? this.focusNext(direction === 'first')
 			: this.focusPrevious(direction === 'last');

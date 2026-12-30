@@ -1,6 +1,4 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { URI } from '../../../../base/common/uri.js';
-import { isRecord } from '../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -8,13 +6,12 @@ import { Extensions, type IConfigurationRegistry } from '../../../../platform/co
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { registerEditorPane } from '../../../../workbench/browser/editor.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { entryOpenOptions, IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { CustomizeEditorPane } from './customizeEditor.js';
+import { entryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { CustomizeView, parseCustomizeTarget } from './customizeView.js';
 import { connectorsSection } from './customizeConnectorsSection.js';
 import { pluginsSection } from './customizePluginsSection.js';
 import { customizeSectionRegistry } from './customizeSectionRegistry.js';
@@ -24,11 +21,11 @@ customizeSectionRegistry.register(pluginsSection);
 customizeSectionRegistry.register(skillsSection);
 customizeSectionRegistry.register(connectorsSection);
 
-registerEditorPane({
-	id: 'sessions.editor.customize', get name() { return localize('customize.title', 'Customize'); },
-	canOpen: input => input.resource.scheme === 'ash-customize' ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(CustomizeEditorPane, pluginsSection.id),
-});
+registerWorkbenchContribution('sessions.customizeView', WorkbenchPhase.BlockRestore, accessor =>
+	accessor.get(ICustomViewService).registerCustomView({
+		id: CustomizeView.ID, ctor: new SyncDescriptor(CustomizeView, [pluginsSection.id, {}]),
+		layout: 'catalog', scrollHeader: true, activityContext: 'sessions.activity.customizeSelected',
+	}));
 
 registerAction2(class OpenCustomize extends Action2 {
 	constructor() {
@@ -38,23 +35,13 @@ registerAction2(class OpenCustomize extends Action2 {
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 50 },
 		});
 	}
-	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
-		const entries = accessor.get(IAgentWindowService);
-		const editors = accessor.get(IEditorPart);
-		await entries.openEntry({
-			id: 'customize', agentWindowMode: 'current', activityContext: 'sessions.activity.customizeSelected', content: 'editor', showEditorTabs: false,
-			restoreCommand: 'sessions.open.customize', focus: 'editor',
-			editorInput: {
-				resource: URI.from({ scheme: 'ash-customize', path: '/page' }), label: localize('customize.title', 'Customize'),
-				showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose,
-			},
-		}, undefined, entryOpenOptions(source));
-		if (!isRecord(source) || !(editors.activePane instanceof CustomizeEditorPane)) return;
-		const { category, collection, query } = source;
-		if (typeof category === 'string' && (collection === 'yours' || collection === 'discover')
-			&& (query === undefined || typeof query === 'string')) {
-			editors.activePane.widget?.openCatalog(category, collection, query);
-		}
+	public override run(accessor: ServicesAccessor, source?: unknown): void {
+		const target = parseCustomizeTarget(source);
+		accessor.get(ICustomViewService).showCustomView(CustomizeView.ID, {
+			preserveFocus: entryOpenOptions(source)?.preserveFocus,
+			source: source === 'restore' ? source : undefined,
+			state: target && JSON.stringify(target),
+		});
 	}
 });
 

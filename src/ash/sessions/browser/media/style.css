@@ -906,6 +906,15 @@
 	--ash-button-icon-size: var(--ash-menu-row-action-size);
 }
 
+.ash-sessions-window .ash-toolbar .ash-input-box-search {
+	--ash-input-style-input-background: var(
+		--ash-sessions-settings-searchBackground
+	);
+	--ash-input-style-input-border: var(--ash-contrastBorder, transparent);
+	--ash-button-foreground: var(--ash-description-foreground);
+	--ash-button-hoverBackground: var(--ash-toolbar-hoverBackground);
+}
+
 .ash-sessions-window
 	.ash-input-box-with-actions
 	> .ash-action-bar
@@ -1133,7 +1142,7 @@
 	@container not style(--ash-motion: reduced) {
 		--ash-field-transition: box-shadow 60ms cubic-bezier(0.4, 0, 0.2, 1);
 
-		&:not(.ash-toolbar-search-field) {
+		&:not(.ash-input-box-action > *) {
 			transition: var(--ash-field-transition);
 		}
 	}
@@ -1144,10 +1153,7 @@
 			.is-focused,
 			.ash-text-field:has(> input:focus, > textarea:focus),
 			.ash-sessions-editor-field:focus-within
-		):not(
-			.ash-input-box-filter:not(.ash-toolbar-search-field),
-			.ash-color-picker-input *
-		) {
+		):not(.ash-input-box-filter, .ash-color-picker-input *) {
 		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 		outline-offset: 0;
 
@@ -1173,10 +1179,7 @@
 }
 
 .ash-sessions-window
-	:is(
-		.ash-input-box-search,
-		.ash-toolbar-search-field
-	).ash-input-box-with-leading-icon
+	.ash-input-box-search.ash-input-box-with-leading-icon
 	> :is(input, .ash-input-box-message) {
 	padding-inline-start: calc(
 		var(--ash-icon-font-size) + 2 * var(--ash-spacing-size80)

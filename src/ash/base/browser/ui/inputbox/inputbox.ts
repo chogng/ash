@@ -1,10 +1,11 @@
 import './inputbox.css';
 import { ActionBar, type ActionViewItemProvider } from '../actionbar/actionbar.js';
-import type { ActionViewItemOptions } from '../actionbar/actionViewItems.js';
+import { ButtonActionViewItem, type ActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
+import type { Button } from '../button/button.js';
 import type { AnchorPosition } from '../contextview/contextview.js';
 import { getHoverDelegate } from '../hover/hoverDelegate.js';
 import type { IAction } from '../../../common/actions.js';
-import { addDisposableListener, h, scheduleAtNextAnimationFrame } from '../../dom.js';
+import { addDisposableListener, h, scheduleAtNextAnimationFrame, stopEvent } from '../../dom.js';
 import { SmoothScrollableElement } from '../scrollbar/scrollableElement.js';
 import { Scrollable, ScrollbarVisibility } from '../../../common/scrollable.js';
 import type { IHistoryNavigationWidget } from '../../history.js';
@@ -21,8 +22,9 @@ import { HistoryNavigator, type IHistory } from '../../../common/history.js';
 import type { Icon } from '../../../common/icon.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import { IME } from '../../../common/ime.js';
-import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
+import { combinedDisposable, Disposable, DisposableMap, type IDisposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 
 /** Host-provided CSS colors, resolved through the containing theme root. */
 export interface IInputBoxStyles {
@@ -43,6 +45,7 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	/** Tooltip for the editable area. Actions retain their own tooltips. */
 	readonly tooltip?: string;
 	readonly hoverAnchorPosition?: AnchorPosition;
+	/** Defaults to search for search and filter fields, and text otherwise. */
 	readonly type?: 'text' | 'number' | 'password' | 'search' | 'date' | 'time' | 'datetime-local';
 	/** Caller-owned icon actions following a single-line input. */
 	readonly actions?: Flexible extends true ? never : readonly IAction[];
@@ -65,16 +68,6 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly ariaExpanded?: boolean;
 }
 
-export type SearchBoxVariant = 'standalone' | 'embedded' | 'expandable';
-
-/** Persistent fields own their surface. Embedded filters and expanded toolbar searches share their host's surface. */
-export function searchBoxOptions(document: Document, variant: SearchBoxVariant = 'standalone') {
-	return {
-		presentation: variant === 'standalone' ? 'search' : 'filter',
-		leadingIcon: variant === 'embedded' ? undefined : getWindowIcon(document, Lxicon.search, Lxicon.searchLarge),
-	} as const;
-}
-
 export interface InputSelection {
 	readonly start: number;
 	readonly end: number;
@@ -89,6 +82,8 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 	private actionBars?: DisposableMap<'leading' | 'trailing', ActionBar>;
 	private actionViewItemProvider?: ActionViewItemProvider;
 	private readonly actionViewItemOptions: ActionViewItemOptions;
+	private trailingActions?: readonly IAction[];
+	private trigger?: Button;
 	private readonly measureInput: HTMLTextAreaElement | undefined;
 	private readonly scrollable: Scrollable | undefined;
 	private readonly maxHeight: number;
@@ -123,6 +118,7 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 			}
 		}
 		const presentation = options.presentation ?? 'default';
+		const search = presentation === 'search' || presentation === 'filter';
 		const inline = presentation === 'inline' || presentation === 'inline-action';
 		this.element.classList.toggle('ash-input-box-field', presentation !== 'default' && !inline);
 		this.element.classList.toggle('ash-input-box-inline', inline);
@@ -136,8 +132,8 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		this.maxHeight = Math.max(24, options.flexibleMaxHeight ?? 134);
 		// The element type follows the same generic option used to choose its DOM tag; default consumers remain inputs.
 		this.inputElement = (options.flexibleHeight ? h(ownerDocument, 'textarea') : h(ownerDocument, 'input')) as InputElement<Flexible>;
-		if ('step' in this.inputElement) { this.inputElement.type = options.type ?? 'text'; }
-		this.inputElement.placeholder = options.placeholder ?? '';
+		if ('step' in this.inputElement) { this.inputElement.type = options.type ?? (search ? 'search' : 'text'); }
+		this.inputElement.placeholder = options.placeholder ?? (search ? options.ariaLabel ?? '' : '');
 		this.inputElement.disabled = options.enabled === false;
 		this.element.classList.toggle('is-disabled', this.inputElement.disabled);
 		this.inputElement.autocomplete = 'off';
@@ -230,9 +226,10 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 			this.element.append(this.inputElement);
 			if (options.actions?.length) this.setActions(options.actions);
 			this.element.append(this.message);
-			if (options.leadingIcon) {
+			const leadingIcon = options.leadingIcon ?? (presentation === 'search' ? getWindowIcon(ownerDocument, Lxicon.search, Lxicon.searchLarge) : undefined);
+			if (leadingIcon) {
 				this.element.classList.add('ash-input-box-with-leading-icon');
-				appendIcon(options.leadingIcon, this.element).classList.add('ash-input-box-leading-icon');
+				appendIcon(leadingIcon, this.element).classList.add('ash-input-box-leading-icon');
 			}
 		}
 		container.append(this.element);
@@ -324,11 +321,26 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		}));
 		bar.domNode.classList.add('ash-input-box-' + side);
 		bar.domNode.inert = !this.enabled;
+		if (this.inputElement.tabIndex < 0) bar.setFocusable(false);
 	}
 
 	/** Replace the trailing actions without disturbing the field or its leading controls. */
 	setActions(actions: InputBoxOptions<Flexible>['actions'], actionViewItemProvider = this.actionViewItemProvider): void {
 		if (this.isDisposed) return;
+		this.trailingActions = actions;
+		this.updateTrailingActions(actionViewItemProvider);
+	}
+
+	private updateTrailingActions(actionViewItemProvider = this.actionViewItemProvider): void {
+		if (this.isDisposed) return;
+		const actions = this.trigger ? [...this.trailingActions ?? [], {
+			id: 'inputBox.closeSearch',
+			label: localize('inputBox.closeSearch', 'Close search'),
+			tooltip: '',
+			icon: getWindowIcon(this.element.ownerDocument, Lxicon.close, Lxicon.closeLarge),
+			enabled: true,
+			run: () => this.closeSearch(),
+		}] : this.trailingActions;
 		if (!actions?.length) {
 			this.actionBars?.deleteAndDispose('trailing');
 			if (!this.actionBars?.size) this.element.classList.remove('ash-input-box-with-actions');
@@ -342,6 +354,68 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 			this.actionViewItemProvider = actionViewItemProvider;
 			this.createActionBar('trailing', actions);
 		}
+	}
+
+	/** Present a search field in a toolbar slot. The action calls focus() to open the field. */
+	asActionViewItem(this: InputBox, action: IAction, options: ActionViewItemOptions = {}): ActionViewItem {
+		const input = this;
+		return new class extends ButtonActionViewItem {
+			override render(container: HTMLElement): void {
+				super.render(container);
+				container.classList.add('ash-input-box-action');
+				container.append(input.element);
+				this._register(input.bindTrigger(this.button));
+			}
+
+			override setTabbable(tabbable: boolean): void {
+				super.setTabbable(tabbable);
+				input.setTabbable(tabbable);
+			}
+
+			override focus(): void {
+				if (this.button.hidden) input.focus();
+				else super.focus();
+			}
+		}(action, { ...options, iconOnly: true });
+	}
+
+	private bindTrigger(trigger: Button): IDisposable {
+		this.trigger = trigger;
+		this.updateTrailingActions();
+		this.setExpanded(!!this.value);
+		return combinedDisposable(
+			onDidChangeLanguage(() => this.updateTrailingActions()),
+			addDisposableListener(this.element, 'focusout', event => {
+				if (!this.value && !this.element.contains(event.relatedTarget as Node | null)) this.setExpanded(false);
+			}),
+			addDisposableListener(this.element, 'keydown', event => {
+				if (event.key !== 'Escape' || event.isComposing) return;
+				stopEvent(event);
+				this.closeSearch();
+			}),
+			toDisposable(() => {
+				// A toolbar rebuild can attach the next trigger before disposing its predecessor.
+				if (this.trigger !== trigger) return;
+				this.trigger = undefined;
+				this.element.hidden = this.element.inert = false;
+				this.updateTrailingActions();
+			}),
+		);
+	}
+
+	private closeSearch(): void {
+		this.setExpanded(false);
+		this.trigger?.focus();
+		this.value = '';
+	}
+
+	/** Show the field or its action trigger without moving focus. */
+	setExpanded(expanded: boolean): void {
+		if (!this.trigger) return;
+		this.element.hidden = !expanded;
+		this.element.inert = !expanded;
+		this.trigger.hidden = expanded;
+		setAriaAttribute(this.trigger.element, 'expanded', expanded);
 	}
 
 	get enabled(): boolean {
@@ -371,7 +445,16 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		}
 	}
 
+	/** Include or exclude the input and its actions from keyboard tab navigation together. */
+	setTabbable(tabbable: boolean): void {
+		this.inputElement.tabIndex = tabbable ? 0 : -1;
+		if (this.actionBars) {
+			for (const [, bar] of this.actionBars) bar.setFocusable(tabbable);
+		}
+	}
+
 	focus(options?: FocusOptions): void {
+		this.setExpanded(true);
 		this.inputElement.focus(options);
 	}
 

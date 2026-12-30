@@ -670,19 +670,21 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		let activeActivities = new Set<string>();
 		this._register(autorun(reader => {
 			const entry = this.activeEntry.read(reader);
-			const covered = this.customViews.activeCustomView.read(reader) !== undefined;
+			const view = this.customViews.activeCustomView.read(reader);
+			const covered = !!view;
 			// A conversation opened inside a product sidebar keeps that product entry selected.
 			const showingChat = !entry?.sidebarOwner && (entry?.sessionActivityContext ? !covered : this.chatConversation.read(reader));
 			this.contextKeys.bufferChangeEvents(() => {
 				const activities = new Set(entry ? [entry.sessionActivityContext ?? entry.activityContext] : []);
 				if (entry?.chatActivityContext) activities.add(entry.chatActivityContext);
+				if (view?.activityContext) activities.add(view.activityContext);
 				for (const id of activeActivities) {
 					if (!activities.has(id)) this.activityKeys.get(id)?.reset();
 				}
 				for (const id of activities) {
 					let key = this.activityKeys.get(id);
 					if (!key) { key = this.contextKeys.createKey(id, false); this.activityKeys.set(id, key); }
-					key.set(!covered);
+					key.set(!covered || id === view?.activityContext);
 				}
 				activeActivities = activities;
 				chatNavigationSelected.set(showingChat);
@@ -1307,7 +1309,20 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		if (!available) { this.storage.remove(key, StorageScope.WORKSPACE); }
 		const command = available ? requested : defaultEntry;
 		const restoreBeside = this.storage.get(restoreTabKey, StorageScope.WORKSPACE) === command;
+		// Standalone assets used to reopen the Library editor before selecting the saved tab.
+		if (restoreBeside && command === 'sessions.show.artifacts') {
+			const asset = await this.selectedArtifactEntry(undefined);
+			if (this.isDisposed) return;
+			if (asset?.editorInput?.resource.scheme === libraryAssetScheme) {
+				await this.applyEntry(asset, undefined, { source: 'restore' });
+				return;
+			}
+		}
 		await this.commands.executeCommand(command, 'restore');
+		// A legacy entry command can now open a Custom View. Restore its underlying workspace too.
+		if (!this.activeEntry.get() && this.customViews.activeCustomView.get() && !this.isDisposed && command !== defaultEntry) {
+			await this.commands.executeCommand(defaultEntry, 'restore');
+		}
 		const host = this.activeEntry.get();
 		if (!restoreBeside || this.isDisposed || host?.editorTool === 'artifacts' || isChatConversationEntry(host)) return;
 		const entry = await this.selectedArtifactEntry(undefined);

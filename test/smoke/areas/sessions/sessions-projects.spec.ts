@@ -1606,7 +1606,7 @@ test('Sessions Projects card navigation and creation are localized in Chinese', 
 	const chatSidebar = page.locator('[data-part="sidebar"] .ash-chat-navigation-list');
 	await expect(chatSidebar).toBeVisible();
 	await activity.click();
-	const sidebar = page.locator('[data-part="editor"]').getByRole('navigation', { name: '项目', exact: true });
+	const sidebar = page.locator('[data-part="customview"]').getByRole('navigation', { name: '项目', exact: true });
 	const toolbar = page.getByRole('toolbar', { name: '项目操作', exact: true });
 	const editor = page.locator('[data-part="editor"] .ash-projects');
 	const rows = sidebar.locator('.ash-project-card-open');

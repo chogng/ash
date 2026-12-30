@@ -4,12 +4,11 @@ import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { Part } from '../../../workbench/browser/part.js';
 import type { ICustomViewPageDescriptor } from '../../../workbench/contrib/sessions/browser/customView.js';
-import type { ICustomViewGridPartService } from '../../services/customView/browser/customViewGridPartService.js';
 import { CustomViewNode } from './customViewNode.js';
 import './media/customViewGridPart.css';
 
 /** Passive host. Workbench selects the view and commits its visibility before focusing it. */
-export class CustomViewGridPart extends Part implements ICustomViewGridPartService {
+export class CustomViewGridPart extends Part {
 	private readonly node = this._register(new MutableDisposable<CustomViewNode>());
 	private descriptor: ICustomViewPageDescriptor | undefined;
 
@@ -33,5 +32,5 @@ export class CustomViewGridPart extends Part implements ICustomViewGridPartServi
 		this.descriptor = descriptor;
 	}
 
-	focusActiveView(): void { this.node.value?.focus(); }
+	focus(): void { this.node.value?.focus(); }
 }

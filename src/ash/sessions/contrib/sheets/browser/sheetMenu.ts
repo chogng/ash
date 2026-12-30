@@ -4,7 +4,6 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { type IAction, SubmenuAction } from '../../../../base/common/actions.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { Event } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -66,9 +65,12 @@ export class SheetMenuInputItem extends ActionViewItem {
 		container.classList.add('ash-sheet-menu-search');
 		const { action } = this;
 		const { results } = action;
-		const input = this.input = this._register(results
-			? new SessionsSearchBox(container, action.label, { variant: 'embedded' })
-			: new InputBox(container, { presentation: 'inline', inputBoxStyles: defaultInputBoxStyles, placeholder: action.label, ariaLabel: action.label }));
+		const input = this.input = this._register(new InputBox(container, {
+			presentation: results ? 'filter' : 'inline',
+			inputBoxStyles: defaultInputBoxStyles,
+			placeholder: action.label,
+			ariaLabel: action.label,
+		}));
 		if (results) this._register(input.onDidChange(() => this.options.setMenuActions?.([action, ...results(input.value.trim())])));
 		this._register(addDisposableListener(input.inputElement, 'keydown', event => {
 			if (!event.isComposing && ['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(event.key)) return;

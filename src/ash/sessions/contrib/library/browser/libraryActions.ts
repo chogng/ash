@@ -1,5 +1,5 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { URI } from '../../../../base/common/uri.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
 import { Action2, MenusRegistry, registerAction2, type MenuId } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -7,12 +7,11 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { entryOpenOptions, IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { libraryActivityContext, openLibraryCommand, showLibraryCommand } from '../common/library.js';
-import { libraryEditorEntry, librarySectionRegistry, type LibraryLayout } from './library.js';
+import { entryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { libraryActivityContext, libraryViewId, openLibraryCommand, showLibraryCommand } from '../common/library.js';
+import { librarySectionRegistry, type LibraryLayout } from './library.js';
 
 export const libraryLayoutCommands = {
 	grid: { id: 'sessions.artifacts.layoutGrid', title: localize2('sessions.artifacts.layoutGrid', 'Grid view'), icon: Lxicon.layoutGrid },
@@ -69,19 +68,13 @@ export function registerLibraryActions(): void {
 		MenusRegistry.appendMenuItem(Menus.LibraryFolderContext, { command, group: key === 'rename' ? '1_edit' : '2_delete', order: 1 });
 	}
 
-	CommandsRegistry.register(showLibraryCommand, (accessor, source) => {
+	CommandsRegistry.register(showLibraryCommand, (accessor, source, section, target) => {
 		const options = entryOpenOptions(source);
 		const activate = librarySectionRegistry.all.map(section => section.prepareOpen?.(accessor, options));
-		return accessor.get(IAgentWindowService).openEntry({
-			...libraryEditorEntry, id: 'artifacts.home', showEditorTabs: false,
-			editorInput: {
-				resource: URI.from({ scheme: 'ash-artifacts', path: '/page' }), label: localize('sessions.library.title', 'Your library'),
-				showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose,
-			},
-			onDidActivateEditor: () => {
-				for (const apply of activate) apply?.();
-			},
-		}, undefined, options);
+		const views = accessor.get(ICustomViewService);
+		const state = typeof section === 'string' && typeof target === 'string' ? section + ':' + target : undefined;
+		views.showCustomView(libraryViewId, { preserveFocus: options?.preserveFocus, source: source === 'restore' ? source : undefined, state });
+		for (const apply of activate) apply?.();
 	});
 
 	registerAction2(class OpenLibrary extends Action2 {

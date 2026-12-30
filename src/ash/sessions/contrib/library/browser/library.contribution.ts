@@ -6,16 +6,18 @@ import { Extensions, type IConfigurationRegistry } from '../../../../platform/co
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { registerEditorPane } from '../../../../workbench/browser/editor.js';
-import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { libraryActivityContext, libraryViewId } from '../common/library.js';
 import { registerLibraryActions } from './libraryActions.js';
-import { LibraryEditor } from './libraryEditor.js';
+import { LibraryView } from './libraryView.js';
 
-registerEditorPane({
-	id: LibraryEditor.ID, name: localize('sessions.library.title', 'Your library'),
-	canOpen: input => input.resource.scheme === 'ash-artifacts' && input.resource.path === '/page' ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create: options => options.instantiationService!.createInstance(LibraryEditor),
-});
+registerWorkbenchContribution('sessions.libraryView', WorkbenchPhase.BlockRestore, accessor =>
+	accessor.get(ICustomViewService).registerCustomView({
+		id: libraryViewId, ctor: new SyncDescriptor(LibraryView, [{}]),
+		layout: 'catalog', scrollHeader: true, activityContext: libraryActivityContext,
+	}));
 
 registerLibraryActions();
 
@@ -37,10 +39,10 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		when: ContextKeyExpr.has('sessionsLibraryFocused'),
 		getProvider: accessor => {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
-			const editor = LibraryEditor.getFocused(focused);
-			if (!editor) return undefined;
+			const view = LibraryView.getFocused(focused);
+			if (!view) return undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Library, { type },
-				() => type === AccessibleViewType.Help ? editor.getAccessibilityHelp() + '\n\n' + editor.getAccessibleContent() : editor.getAccessibleContent(),
+				() => type === AccessibleViewType.Help ? view.getAccessibilityHelp() + '\n\n' + view.getAccessibleContent() : view.getAccessibleContent(),
 				() => focused.focus(), AccessibilityVerbositySettingId.Library);
 		},
 	});

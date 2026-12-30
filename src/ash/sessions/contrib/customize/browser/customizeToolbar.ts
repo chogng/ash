@@ -1,5 +1,6 @@
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { h } from '../../../../base/browser/dom.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SegmentedControl, type SegmentedControlItem } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -8,7 +9,7 @@ import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import { CatalogSearchActionViewItem, createCatalogDropdown } from '../../../browser/parts/catalogToolbar.js';
+import { catalogDropdownOptions } from '../../../browser/parts/customViewNode.js';
 import type { CustomizeAddAction } from './customizeSectionRegistry.js';
 
 interface CustomizeToolbarOptions {
@@ -25,8 +26,7 @@ interface CustomizeToolbarOptions {
 /** The catalog keeps the same search field and menu triggers when switching sections. */
 export class CustomizeToolbar extends Disposable {
 	private readonly toolbar: WorkbenchToolBar;
-	private readonly search: HTMLInputElement;
-	private searchItem!: CatalogSearchActionViewItem;
+	private readonly search: InputBox;
 	private readonly searchAction: Action;
 	private readonly filter = this._register(new Action('filterResources', localize('customize.filter', 'Filter and sort resources')));
 	private showSources = false;
@@ -52,19 +52,15 @@ export class CustomizeToolbar extends Disposable {
 			items: options.types, selectedId: 'all', onActivate: options.onTypeChange,
 		}));
 		const label = localize('customize.search', 'Search');
-		const searchBox = this._register(new SessionsSearchBox(tools, label, { variant: 'expandable' }));
-		this.search = searchBox.inputElement;
-		this._register(searchBox.onDidChange(() => options.onSearch()));
-		this._register(addDisposableListener(this.search, 'keydown', event => {
+		this.search = this._register(new InputBox(tools, { presentation: 'search', ariaLabel: label }));
+		this._register(this.search.onDidChange(() => options.onSearch()));
+		this._register(this.search.onKeyDown(event => {
 			if (event.key === 'ArrowDown' && !event.isComposing) {
 				event.preventDefault();
 				options.focusResults();
 			}
 		}));
-		this.searchAction = this._register(new Action('searchResources', label, '', true, () => {
-			this.searchItem.setExpanded(true);
-			this.search.focus();
-		}));
+		this.searchAction = this._register(new Action('searchResources', label, '', true, () => this.search.focus()));
 		this.searchAction.icon = Lxicon.searchLarge;
 		this.searchAction.tooltip = label;
 		this.filter.icon = Lxicon.listFilter;
@@ -73,19 +69,16 @@ export class CustomizeToolbar extends Disposable {
 		this.toolbar = this._register(new WorkbenchToolBar(tools, menus, {
 			ariaLabel: localize('customize.actions', 'Customization actions'),
 			actionViewItemProvider: (action, viewOptions) => {
-				if (action === this.searchAction) {
-					this.searchItem = new CatalogSearchActionViewItem(action, viewOptions, searchBox, localize('customize.closeSearch', 'Close search'));
-					return this.searchItem;
-				}
+				if (action === this.searchAction) return this.search.asActionViewItem(action, viewOptions);
 				if (action === this.add) {
-					return createCatalogDropdown(action, () => this.addActions(), menus, {
-						...viewOptions, iconOnly: false, buttonPresentation: 'primary',
+					return new DropdownMenuActionViewItem(action, () => this.addActions(), menus, {
+						...viewOptions, ...catalogDropdownOptions, iconOnly: false, buttonPresentation: 'primary',
 					});
 				}
 				if (action !== this.filter) return undefined;
-				return createCatalogDropdown(action,
+				return new DropdownMenuActionViewItem(action,
 					() => Separator.join(this.verificationActions(), this.showSources ? this.sourceActions() : [], this.discover ? this.sortActions() : []), menus,
-					{ ...viewOptions, iconOnly: true, buttonPresentation: 'secondary' });
+					{ ...viewOptions, ...catalogDropdownOptions, iconOnly: true, buttonPresentation: 'secondary' });
 			},
 		}));
 		this.toolbar.element.classList.add('ash-customize-actions');
@@ -94,10 +87,9 @@ export class CustomizeToolbar extends Disposable {
 			this.types.setLabels(localize('customize.types', 'Resource type'), options.types);
 			const label = localize('customize.search', 'Search');
 			this.search.placeholder = label;
-			this.search.setAttribute('aria-label', label);
+			this.search.inputElement.setAttribute('aria-label', label);
 			this.searchAction.label = label;
 			this.searchAction.tooltip = label;
-			this.searchItem.setCloseLabel(localize('customize.closeSearch', 'Close search'));
 			this.filter.label = localize('customize.filter', 'Filter and sort resources');
 			this.filter.tooltip = localize('customize.filterTooltip', 'Filter');
 			this.add.label = localize('customize.add', 'Add');
@@ -111,18 +103,26 @@ export class CustomizeToolbar extends Disposable {
 	get sort() { return this.discover ? this.order : 'installed' as const; }
 
 	focus(): void {
-		this.searchItem.focus();
+		this.toolbar.focus(0);
 	}
 
 	focusAdd(): void {
 		this.toolbar.focus(this.toolbar.getItemsLength() - 1);
 	}
 
-	reset(query: string): void {
-		this.source = undefined;
-		this.filter.checked = this.verified !== undefined;
-		this.search.value = query;
-		this.searchItem.setExpanded(!!query);
+	get filters() {
+		return { source: this.source, verified: this.verified, order: this.order };
+	}
+
+	reset(query: string, filters?: CustomizeToolbar['filters']): void {
+		this.source = this.showSources && this.marketplace.sources.some(s => s.id === filters?.source) ? filters?.source : undefined;
+		if (filters) {
+			this.verified = filters.verified;
+			this.order = filters.order;
+		}
+		this.filter.checked = !!this.source || this.verified !== undefined;
+		this.search.inputElement.value = query;
+		this.search.setExpanded(!!query);
 	}
 
 	setCatalog(id: string, discover: boolean, sources: boolean): void {

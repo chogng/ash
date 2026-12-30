@@ -47,7 +47,7 @@ Project records use the same storage entry with optional `views` and `partVisibi
 
 Startup merges legacy `sessions.layout.conversationEditors` entries by conversation. It restores the selected owner on demand and removes the old storage key after writing the unified state.
 
-The active group hosts Library, artifact and asset tabs. Their working sets share the layout store and remain separate from the document grid. Library opens files in `artifacts:standalone`. Each conversation or draft restores its own tab order, selection and view state under `artifacts:<owner>`. Show chat opens the selected document alongside its bound thread or draft. Other standalone tabs stay in place. Pristine tabs remain in memory until the first save. Startup imports the former window-wide tab strip into the standalone working set.
+The Custom View Grid hosts Library. The active editor group hosts artifact and asset tabs. Their working sets share the layout store and remain separate from the document grid. Library opens files in `artifacts:standalone`. Each conversation or draft restores its own tab order, selection and view state under `artifacts:<owner>`. Show chat opens the selected document alongside its bound thread or draft. Other standalone tabs stay in place. Pristine tabs remain in memory until the first save. Startup imports the former window-wide tab strip into the standalone working set.
 
 Legacy page editors are removed from Code snapshots. Browser imports its former standalone snapshot and Terminal reconnects visible tabs after startup resolves the workspace. The working-set service saves the restored editors before removing the legacy Browser snapshot.
 

@@ -14,10 +14,12 @@ component:
     - "InputBoxOptions.presentation"
     - "InputBoxOptions.tooltip"
     - "InputBoxOptions.actionViewItemProvider"
+    - "InputBox.asActionViewItem"
+    - "InputBox.setExpanded"
     - "InputBox.setActions"
+    - "InputBox.setTabbable"
     - "InputBox.enabled"
     - "InputBox.readOnly"
-    - "searchBoxOptions"
     - "InputBox.showValidation"
     - "InputBox.onDidHeightChange"
 ---
@@ -36,7 +38,13 @@ Use `inline-action` when the field and its actions should highlight together on 
 
 For a temporary rename, [InlineEditInputBox](../../../../workbench/browser/parts/views/inlineEditInputBox.ts) manages selection, submission, validation and cancellation. Use a persistent `InputBox` when the field must survive blur or toolbar updates.
 
-Give standalone fields a visible boundary. Use the search presets to distinguish a persistent search field from an embedded filter or an expanded toolbar search.
+Use `presentation: 'search'` for a field with a search icon. Use `presentation: 'filter'` when a menu or picker provides the surrounding surface.
+
+Both presentations default to a native search input and use `ariaLabel` as the placeholder. Set `placeholder` for a different hint, `leadingIcon` for a custom icon or `type: 'text'` when a picker handles clearing the query.
+
+For expandable toolbar search, return `input.asActionViewItem(action, options)` from the toolbar's view item provider. The action calls `input.focus()` to expand the field. The toolbar owns the trigger and the page retains the input across menu updates. Use `setExpanded` to restore visibility without moving focus.
+
+Escape and Close search clear the query and return focus to the trigger. Leaving an empty field collapses it without changing the next focus target. A nonempty query stays visible.
 
 The host owns the draft, validation policy and any actions it supplies. For a growing field, let the host react to measured height changes so the caret and adjacent controls stay visible.
 
@@ -45,6 +53,8 @@ Use `actionViewItemProvider` to render a custom action such as a dropdown on eit
 For an arrow-only menu, leave the action icon unset and pass `compactIndicator: true` to `DropdownMenuActionViewItem`. The dropdown sizes its chevron independently of the input's action target.
 
 Call `setActions` to update or clear the trailing actions while preserving the text selection and leading controls. A replacement provider applies to subsequent trailing actions. Disabling the field cancels open and pending menus.
+
+When a toolbar controls tab navigation, call `setTabbable` to include or exclude the input and both action bars together. Each bar keeps its own active action.
 
 Pass the error text to `showValidation`. The field aligns the message with the text column, including when a leading icon or an action takes space. Long errors wrap within the field. An empty message clears the error and its accessible description.
 

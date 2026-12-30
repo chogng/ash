@@ -54,6 +54,31 @@ suite('Library file editors', () => {
 	const browser = useBrowserTests();
 	checkSessionsErrors(browser);
 
+	test('an unsaved pasted asset survives switching Custom Views until canceled', async () => {
+		const { page } = browser;
+		await openSessionsPage(page, 'multiHost');
+		const library = await openLibrary(page);
+		await library.evaluate(element => {
+			const clipboardData = new DataTransfer();
+			clipboardData.setData('text/plain', 'Original');
+			element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+		});
+		const name = library.getByLabel('Asset name');
+		const text = library.getByLabel('Text content');
+		await name.fill('Draft name');
+		await text.fill('Edited draft');
+		const projects = page.locator('[data-action-id="sessions.open.projects"] button').first();
+		await projects.click();
+		await expect(library).toHaveCount(0);
+		await openLibrary(page);
+		await expect(name).toHaveValue('Draft name');
+		await expect(text).toHaveValue('Edited draft');
+		await text.press('Escape');
+		await projects.click();
+		await openLibrary(page);
+		await expect(text).toHaveCount(0);
+	});
+
 	test('opens an editable presentation in package order, reuses its edits and starts Chat on demand', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1580, height: 900 });

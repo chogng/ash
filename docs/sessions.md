@@ -28,9 +28,9 @@ Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。[Librar
 | Chat           | 会话 ViewContainer    | SessionsPart                      | 按该模式的显隐偏好              |
 | Code           | 会话 ViewContainer    | SessionsPart 与文档 EditorPart    | Files / Changes，按活动文档选择 |
 | Collaboration  | 团队 ViewContainer    | SessionsPart                      | 按该模式的显隐偏好              |
-| Library        | Chat 侧栏             | LibraryEditor                     | 默认收起                        |
+| Library        | Chat 侧栏             | LibraryView (Custom View Grid)    | 默认收起                        |
 | Artifacts 作品 | 会话，按需打开 Layers | 当前活动作品标签对应的 EditorPane | 按类型切换属性 ViewContainer    |
-| Projects       | Chat 侧栏             | ProjectsEditor                    | 默认收起                        |
+| Projects       | Chat 侧栏             | ProjectsView / ProjectsEditor     | 默认收起                        |
 
 Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。Code 的 Panel 在其他模式不可用，回到 Code 恢复原显隐及工具视图。聚焦 Code 内的对话不改变模式；激活已打开的产品标签时恢复其对应的入口布局。
 
@@ -40,7 +40,7 @@ Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。
 
 会话工作集只保存和恢复文档编辑组，产品页面编辑组排除在外且保持存活。隐藏编辑内容、收起整个 Code 侧面区域和切换模式都保留普通标签与未保存文档。实际关闭、文件替换和窗口退出继续检查保存、放弃或取消。
 
-`LibraryEditor` 在首次选中标签时挂载对应页面，切换标签后保留页面实例。页面各自管理搜索、筛选、预览和焦点。`ArtifactEditor` 为单个作品创建 `ArtifactWorkspaceHost`。宿主持有工作区实例，各编辑器服务管理文档和工作副本。
+`LibraryView` 在首次选中标签时挂载对应页面，切换标签后保留页面实例。页面各自管理搜索、筛选、预览和焦点。`ArtifactEditor` 为单个作品创建 `ArtifactWorkspaceHost`。宿主持有工作区实例，各编辑器服务管理文档和工作副本。
 
 窗口布局按顺序完成 Grid、Parts 和内部内容，再通知容器布局完成。隐藏区域保留 Grid 缓存尺寸。窗口关闭等待布局切换、会话工作集和草稿保存结束，再释放 Parts 和存储。
 

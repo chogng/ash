@@ -14,7 +14,6 @@ import { IGitHubService } from '../../../../platform/github/common/githubService
 import type { SymphonyAutomation, SymphonyConversation, SymphonyIssueEditor, SymphonyIssueTarget, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { displayPropertyLabels } from './symphonyDisplay.js';
@@ -408,7 +407,7 @@ export class SymphonyDialogs extends Disposable {
 			const token = cancelOnDispose(resources);
 			const group = h(document, 'div', { className: 'ash-symphony-form-field ash-symphony-label-picker' });
 			const searchLabel = labels ? localize('symphony.searchLabels', 'Search labels') : localize('symphony.searchAssignees', 'Search assignees');
-			const search = resources.add(new SessionsSearchBox(group, searchLabel, { variant: 'embedded' }));
+			const search = resources.add(new InputBox(group, { presentation: 'filter', ariaLabel: searchLabel }));
 			const summary = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } }, localize('symphony.loadingOptions', 'Loading from GitHub…'));
 			const list = h(document, 'div', { className: 'ash-symphony-label-list' });
 			const rows = resources.add(new DisposableStore());
@@ -494,7 +493,7 @@ export class SymphonyDialogs extends Disposable {
 		}));
 		toggle.element.setAttribute('aria-controls', panel.id);
 		toggle.element.setAttribute('aria-expanded', 'false');
-		const search = resources.add(new SessionsSearchBox(panel, localize('symphony.searchLabels', 'Search labels')));
+		const search = resources.add(new InputBox(panel, { presentation: 'search', ariaLabel: localize('symphony.searchLabels', 'Search labels') }));
 		const list = h(document, 'div', { className: 'ash-symphony-label-list' });
 		panel.append(list);
 		let loaded = false;

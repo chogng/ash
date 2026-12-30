@@ -2,9 +2,9 @@ import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, ContextViewFocusRestore, type IContextViewProvider } from '../../../../base/browser/ui/contextview/contextview.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { SessionsFlatList } from '../../../../workbench/contrib/sessions/browser/views/sessionsFlatList.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -33,7 +33,7 @@ export function showBlockedSessionsList(
 	const header = h(document, 'div', { className: 'ash-blocked-header' }, h(document, 'strong', {}, label));
 	const empty = h(document, 'div', { className: 'ash-blocked-empty', attributes: { role: 'status' } }, localize('sessions.list.noResults', 'No matching sessions'));
 	panel.append(header);
-	const search = lifetime.add(new SessionsSearchBox(panel, localize('sessions.list.search', 'Search sessions'), { variant: 'embedded' }));
+	const search = lifetime.add(new InputBox(panel, { presentation: 'filter', ariaLabel: localize('sessions.list.search', 'Search sessions') }));
 	const query = observableValue('blockedSessionsQuery', '');
 	lifetime.add(search.onDidChange(() => query.set(search.value.trim().toLocaleLowerCase(), undefined)));
 	const ignoreWithUndo = (items: readonly IBlockedSession[]): void => {

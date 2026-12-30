@@ -5,7 +5,7 @@ import { status as announceStatus } from '../../../../../base/browser/ui/aria/ar
 import './browserDownloads.css';
 import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { ContextView, ContextViewFocusRestore } from '../../../../../base/browser/ui/contextview/contextview.js';
-import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -65,7 +65,8 @@ export class BrowserDownloadsView extends Disposable implements IBrowserDownload
 		root.setAttribute('aria-description', this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Browser) ?? '');
 		const search = resources.add(new InputBox(root, {
 			inputBoxStyles: defaultInputBoxStyles,
-			...(this.contexts.getValue(IsSessionsWindowContext.key) ? searchBoxOptions(document, 'embedded') : {}),
+			type: 'text',
+			presentation: this.contexts.getValue(IsSessionsWindowContext.key) ? 'filter' : 'default',
 			placeholder: localize({ bundle: 'ash', key: 'downloads.search' }, 'Search downloads'), ariaLabel: localize({ bundle: 'ash', key: 'downloads.search' }, 'Search downloads')
 		}));
 		const list = h(document, 'div', { className: 'ash-browser-download-list' });

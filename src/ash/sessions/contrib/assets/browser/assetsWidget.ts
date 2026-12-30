@@ -2,6 +2,7 @@ import { addDisposableListener, getWindow, h, isElement, isHTMLElement, isNode, 
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -19,7 +20,6 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/download.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
 import { createLibraryMenuButton, createLibraryMessage, emptyFolderLabel, LibraryCoverObserver, LibraryCoverPreview, LibraryItem, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import { AssetFolderToolbar } from './assetFolderToolbar.js';
@@ -49,20 +49,25 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	private readonly importActions: HTMLElement;
 	private readonly toolbar: LibraryToolbar;
 	private readonly folderTools: AssetFolderToolbar;
-	private readonly search: SessionsSearchBox;
+	private readonly search: InputBox;
 	private readonly selectAll: Checkbox;
 	private readonly grid: HTMLElement;
 	private readonly form: HTMLElement;
 	private addMenu?: DropdownMenu;
 	private matches: string[] = [];
-	private filter: AssetFilter = 'all';
+	private filter: AssetFilter;
+	private readonly state: {
+		query?: string; folder?: string; filter?: AssetFilter; asset?: string;
+		draft?: { name: string; text: string; folder?: string; };
+	};
+	private draftInput?: { focus(): void; };
 	private assets: SavedAsset[] = [];
 	private dragged?: string[];
 	private visible = false;
 	private revision = 0;
 
 	constructor(
-		{ scope, search, actions, content, panelId, layout, createItems }: ILibrarySectionHost,
+		{ scope, search, actions, content, panelId, layout, createItems, getViewState }: ILibrarySectionHost,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IAssetLibraryService private readonly library: IAssetLibraryService,
@@ -71,12 +76,20 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	) {
 		super();
 		const doc = content.ownerDocument;
+		this.state = getViewState({});
+		this.filter = this.state.filter ?? 'all';
+		this.returnToAsset = this.state.asset;
 		this.results = content;
 		content.id = panelId + '-asset-results';
 		content.classList.add('ash-assets-widget');
 		this.tools = h(doc, 'div', { className: 'ash-catalog-tools' });
 		actions.append(this.tools);
-		this.search = this._register(new SessionsSearchBox(search, localize('sessions.assets.search', 'Search assets'), { ariaControls: panelId }));
+		this.search = this._register(new InputBox(search, {
+			presentation: 'search',
+			ariaLabel: localize('sessions.assets.search', 'Search assets'),
+			ariaControls: panelId,
+		}));
+		this.search.value = this.state.query ?? '';
 		this._register(this.search.onDidChange(() => this.render()));
 		this.toolbar = this._register(instantiation.createInstance(LibraryToolbar, this.tools, content, layout, {
 			menu: Menus.AssetCatalogToolbar, filterId: assetFilterId, buttonClassName: 'ash-assets-filter',
@@ -118,9 +131,20 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			},
 		}));
 		this.selectAll.element.hidden = true;
+		this.folderTools.navigation.currentId = this.state.folder;
+		this.toolbar.setFiltered(this.filter !== 'all');
+		if (this.state.draft) this.pasteText(undefined, this.state.draft.text);
 		this.bindImportAndDrop(bar, scope);
 		this._register(toDisposable(() => this.opening?.abort()));
 		this._register(library.onDidChange(() => { if (this.visible) updated = this.refresh(); }));
+	}
+
+	protected override disposeCore(): void {
+		this.state.query = this.search.value;
+		this.state.filter = this.filter;
+		this.state.folder = this.folderTools.navigation.currentId;
+		this.state.asset = this.returnToAsset;
+		super.disposeCore();
 	}
 
 	setVisible(visible: boolean): void {
@@ -290,6 +314,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 	}
 
 	public focus(): void {
+		if (this.draftInput) return this.draftInput.focus();
 		const card = this.returnToAsset && this.cards.get(this.returnToAsset);
 		if (!card && this.returnToAsset) this.pendingFocus = this.returnToAsset;
 		this.returnToAsset = undefined;
@@ -322,22 +347,26 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		}
 	}
 
-	private pasteText(trigger: HTMLElement, initial: string): void {
+	private pasteText(trigger: HTMLElement | undefined, initial: string): void {
 		if (!this.form.hidden) return;
+		const draft = this.state.draft ??= { name: '', text: initial, folder: this.folderTools.current?.id };
 		this.form.hidden = false;
 		this.tools.hidden = true;
 		const close = (saved: boolean) => {
+			this.draftInput = this.state.draft = undefined;
 			this.editing.clear();
 			this.form.replaceChildren();
 			this.form.hidden = true;
 			this.tools.hidden = !this.visible;
 			if (saved) this.resetFilters();
-			if (trigger.isConnected) trigger.focus();
+			if (trigger?.isConnected) trigger.focus();
 			else this.search.focus();
 		};
-		const text = this.instantiation.invokeFunction(renderAssetForm, this.editing, this.form, undefined, close, initial, this.folderTools.current?.id);
-		text.focus();
-		this.form.scrollIntoView({ block: 'nearest' });
+		this.draftInput = this.instantiation.invokeFunction(renderAssetForm, this.editing, this.form, undefined, close, draft, draft.folder);
+		if (trigger) {
+			this.draftInput.focus();
+			this.form.scrollIntoView({ block: 'nearest' });
+		}
 	}
 
 	private updateSelectAll(): void {

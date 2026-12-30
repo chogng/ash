@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -6,13 +7,12 @@ import { autorun, observableSignalFromEvent, observableValue, type IObservable }
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { IBotItemAction } from './botActions.js';
 import { DiscussionTree, type DiscussionItem } from './botList.js';
 import { IDiscussions, type Discussions } from './discussions.js';
 
 export class ContactsList extends Disposable {
-	private readonly search: SessionsSearchBox;
+	private readonly search: InputBox;
 	private readonly query = observableValue(this, '');
 	constructor(
 		container: HTMLElement, visible: IObservable<boolean>,
@@ -27,7 +27,7 @@ export class ContactsList extends Disposable {
 		const list = h(document, 'div', { className: 'ash-discussion-list' });
 		container.append(list);
 		const searchLabel = localize('sessions.discussions.search', 'Search members or Bots');
-		const search = this.search = this._register(new SessionsSearchBox(list, searchLabel));
+		const search = this.search = this._register(new InputBox(list, { presentation: 'search', ariaLabel: searchLabel }));
 		const query = this.query;
 		this._register(addDisposableListener(search.inputElement, 'input', () => query.set(search.value.trim().toLocaleLowerCase(), undefined)));
 		const open = (row: DiscussionItem) => {

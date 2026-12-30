@@ -1289,7 +1289,7 @@ suite('Sessions settings', () => {
 		await page.screenshot({ path: testInfo.outputPath(`sessions-typography-${locale}.png`) });
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await expect(page.locator('.ash-projects')).toHaveCSS('font-size', '14px');
-		const projectToolbar = page.locator('[data-part="editor"] .ash-projects-view .ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
+		const projectToolbar = page.locator('[data-part="customview"] .ash-projects-view .ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 		await expect(projectToolbar.getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true })).toHaveCSS('font-size', '14px');
 		await expect(page.locator('.ash-projects-view').getByRole('button', { name: 'Search project fixture', exact: true })).toHaveCSS('font-size', '14px');
 		await accounts.click();

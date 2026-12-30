@@ -1,8 +1,6 @@
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { LibraryEditor } from '../../library/browser/libraryEditor.js';
 import { showLibraryCommand } from '../../library/common/library.js';
 import { openProjectKnowledge } from '../common/learning.js';
 import { ILearningService } from '../../../../platform/learning/common/learningService.js';
@@ -17,10 +15,5 @@ librarySectionRegistry.register({
 
 CommandsRegistry.register(openProjectKnowledge, async (accessor, project) => {
 	if (typeof project !== 'string' || !project || accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
-	const editors = accessor.get(IEditorService);
-	await accessor.get(ICommandService).executeCommand(showLibraryCommand);
-	const editor = editors.activeEditorPane;
-	if (!(editor instanceof LibraryEditor)) return;
-	const section = editor.openSection(LearningWidget.id);
-	if (section instanceof LearningWidget) await section.openSpace({ project, mode: 'chat' });
+	await accessor.get(ICommandService).executeCommand(showLibraryCommand, undefined, LearningWidget.id, project);
 });

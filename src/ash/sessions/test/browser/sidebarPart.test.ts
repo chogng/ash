@@ -504,7 +504,7 @@ suite('Sessions sidebar', () => {
 		await expect(chats).toBeVisible();
 		const list = await chats.elementHandle();
 		await projects.click();
-		await expect(page.locator('[data-part="editor"] .ash-projects-view')).toBeVisible();
+		await expect(page.locator('[data-part="customview"] .ash-projects-view')).toBeVisible();
 		expect(await chats.evaluate((element, before) => element === before, list)).toBe(true);
 		await expect(projectsPage).toBeVisible();
 		await expect(chatMode).toHaveAttribute('aria-pressed', 'true');
@@ -557,7 +557,7 @@ suite('Sessions sidebar', () => {
 		expect(await groupStyle('project:search-project')).toEqual({ fontSize: '14px', fontWeight: '400', color: heading.color, left: 16 });
 		await expect(chat).toBeVisible();
 		await sidebar.locator('.ash-sessions-activity-host.top').getByRole('button', { name: label, exact: true }).click();
-		const home = page.locator(`[data-part="editor"] ${selector}`);
+		const home = page.locator(`[data-part="customview"] ${selector}`);
 		await expect(home.getByRole('button', { name: label === 'Projects' ? 'Search project fixture' : 'Docs', exact: true })).toBeVisible();
 		await expect(sidebar.locator('.ash-pane-composite-title')).toBeHidden();
 		await expect(chat).toBeVisible();

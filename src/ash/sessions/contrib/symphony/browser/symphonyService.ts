@@ -20,31 +20,13 @@ import { defaultDisplay, readDisplay, sameDisplay } from './symphonyDisplay.js';
 export const SymphonyMonitorResource = URI.from({ scheme: 'ash-symphony', path: '/monitor' });
 const projectSelectionKey = 'sessions.symphony.projectId';
 const issueSelectionKey = 'sessions.symphony.selected';
-const sortOrderKey = 'sessions.symphony.sortOrder';
-const pinKeyPrefix = 'sessions.symphony.projectPin.';
 const displayKeyPrefix = 'sessions.symphony.display.';
-
-export type SymphonyProjectSortOrder = 'updated' | 'created' | 'name';
-
-export interface SymphonyProjectListPreferences {
-	readonly sortOrder: SymphonyProjectSortOrder;
-	readonly pinned: readonly string[];
-}
 
 export interface SymphonyProject {
 	readonly id: string;
 	readonly projectRecord: SymphonyProjectRecord;
 	readonly directory?: string;
 	readonly workflows: readonly SymphonyWorkflow[];
-}
-
-export function sortedProjects(projects: readonly SymphonyProject[], { pinned, sortOrder }: SymphonyProjectListPreferences, query = ''): SymphonyProject[] {
-	const time = ({ projectRecord }: SymphonyProject): number => sortOrder === 'updated' ? projectRecord.updatedAtMs ?? 0
-		: sortOrder === 'created' ? projectRecord.createdAtMs ?? 0 : 0;
-	const pins = new Set(pinned);
-	const matches = projects.filter(project => !query || project.projectRecord.name.toLocaleLowerCase().includes(query));
-	return matches.sort((left, right) => Number(pins.has(right.id)) - Number(pins.has(left.id))
-		|| time(right) - time(left) || left.projectRecord.name.localeCompare(right.projectRecord.name) || left.id.localeCompare(right.id));
 }
 
 export interface SymphonyViewState extends SymphonySnapshot {
@@ -66,7 +48,6 @@ interface PendingPull {
 
 export interface ISymphonyService {
 	readonly state: IObservable<SymphonyViewState>;
-	readonly projectListPreferences: IObservable<SymphonyProjectListPreferences>;
 	readonly display: IObservable<SymphonyDisplayOptions>;
 	setDisplay(display: SymphonyDisplayOptions | undefined): void;
 	setDefaultDisplay(): Promise<void>;
@@ -74,8 +55,6 @@ export interface ISymphonyService {
 	readonly available: boolean;
 	watch(): IDisposable;
 	refresh(): Promise<void>;
-	setProjectSortOrder(order: SymphonyProjectSortOrder): void;
-	setProjectPinned(id: string, pinned: boolean): void;
 	selectProject(id: string | undefined): void;
 	setIncluded(project: Pick<SymphonyProjectRecord, 'id' | 'revision'>, included: boolean): Promise<boolean>;
 	editProject(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<boolean>;
@@ -107,35 +86,6 @@ export function projectIssues(conversations: readonly SymphonyConversation[], pr
 	// Older jobs carry only the workflow. A shared directory alone cannot
 	// establish ownership once the scheduler records the issuing project.
 	return conversations.filter(item => item.projectId ? item.projectId === project.projectRecord.id : workflows.has(item.workflowId));
-}
-
-export function projectIssueCounts(projects: readonly SymphonyProject[], conversations: readonly SymphonyConversation[]) {
-	const counts = new Map<string, { pending: number; running: number; review: number; }>();
-	const workflowOwners = new Map<string, string[]>();
-	for (const project of projects) {
-		const id = project.projectRecord.id;
-		counts.set(id, { pending: 0, running: 0, review: 0 });
-		for (const workflow of project.workflows) {
-			const owners = workflowOwners.get(workflow.id);
-			if (owners) owners.push(id);
-			else workflowOwners.set(workflow.id, [id]);
-		}
-	}
-	for (const issue of conversations) {
-		const column = issueColumn(issue);
-		const owners = issue.projectId ? [issue.projectId] : workflowOwners.get(issue.workflowId);
-		if (!owners) continue;
-		for (const id of owners) {
-			const count = counts.get(id);
-			if (!count) continue;
-			switch (column) {
-				case 'backlog': case 'todo': case 'attention': count.pending++; break;
-				case 'inProgress': count.running++; break;
-				case 'humanReview': count.review++; break;
-			}
-		}
-	}
-	return counts;
 }
 
 function sourceFolderKey(resource: URI): string {
@@ -219,7 +169,6 @@ function projectBoards(workflows: readonly SymphonyWorkflow[], catalog: readonly
 /** Window-local presentation cache. Core owns messages/usage and Symphony owns scheduling. */
 export class SymphonyService extends Disposable implements ISymphonyService {
 	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], project: undefined, loaded: false, canManageScope: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
-	public readonly projectListPreferences = observableValue<SymphonyProjectListPreferences>(this, { sortOrder: 'updated', pinned: [] });
 	public readonly state = this.view;
 	private readonly displayProject = this.view.map(state => state.project?.projectRecord);
 	private readonly displayRevision = observableValue(this, 0);
@@ -246,13 +195,9 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		this.projectListPreferences.set(this.readProjectListPreferences());
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.PROFILE && event.key === displayKeyPrefix + this.view.get().project?.projectRecord.id) {
 				this.displayRevision.set(this.displayRevision.get() + 1);
-			}
-			if (event.scope === StorageScope.PROFILE && (event.key === sortOrderKey || event.key.startsWith(pinKeyPrefix))) {
-				this.projectListPreferences.set(this.readProjectListPreferences());
 			}
 		}));
 		this.available = !!backend;
@@ -276,17 +221,6 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		this.refreshing = this.read().finally(() => { this.refreshing = undefined; });
 		return this.refreshing;
 	}
-	private readProjectListPreferences(): SymphonyProjectListPreferences {
-		const order = this.storage.get(sortOrderKey, StorageScope.PROFILE);
-		return {
-			sortOrder: order === 'created' || order === 'name' ? order : 'updated',
-			pinned: this.storage.keys(StorageScope.PROFILE, StorageTarget.USER)
-				.filter(key => key.startsWith(pinKeyPrefix)).map(key => key.slice(pinKeyPrefix.length)),
-		};
-	}
-	public setProjectSortOrder(sortOrder: SymphonyProjectSortOrder): void {
-		this.storage.store(sortOrderKey, sortOrder, StorageScope.PROFILE, StorageTarget.USER);
-	}
 	public setDisplay(display: SymphonyDisplayOptions | undefined): void {
 		const project = this.view.get().project?.projectRecord;
 		if (!project) return;
@@ -308,11 +242,6 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		const key = displayKeyPrefix + project.id;
 		const current = readDisplay(this.storage.get(key, StorageScope.PROFILE));
 		if (!this.isDisposed && current && sameDisplay(current, display)) this.storage.remove(key, StorageScope.PROFILE);
-	}
-	public setProjectPinned(id: string, pinned: boolean): void {
-		const key = pinKeyPrefix + id;
-		if (pinned) this.storage.store(key, true, StorageScope.PROFILE, StorageTarget.USER);
-		else this.storage.remove(key, StorageScope.PROFILE);
 	}
 	private async read(): Promise<void> {
 		const backend = this.backend;

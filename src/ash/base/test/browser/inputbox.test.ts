@@ -4,6 +4,7 @@ import { expect } from '@playwright/test';
 import { JSDOM } from 'jsdom';
 import { Action } from '../../common/actions.js';
 import { Lxicon } from '../../common/lxicons.js';
+import { ActionBar } from '../../browser/ui/actionbar/actionbar.js';
 import { AnchorPosition } from '../../browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { getHoverDelegate, setHoverDelegate, type HoverDelegateSetupOptions } from '../../browser/ui/hover/hoverDelegate.js';
@@ -149,6 +150,73 @@ suite('InputBox focus selection in the browser', () => {
 	});
 });
 
+test('InputBox applies search defaults only to search and filter presentations', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	for (const presentation of ['field', 'search', 'filter'] as const) {
+		using box = new InputBox(dom.window.document.body, { presentation, ariaLabel: 'Files' });
+		assert.equal(box.inputElement.type, presentation === 'field' ? 'text' : 'search');
+		assert.equal(box.placeholder, presentation === 'field' ? '' : 'Files');
+		assert.equal(!!box.element.querySelector('.ash-input-box-leading-icon'), presentation === 'search');
+	}
+	dom.window.close();
+});
+
+test('InputBox keeps the accessible name when a picker overrides the hint and input semantics', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using search = new InputBox(dom.window.document.body, {
+		presentation: 'filter',
+		ariaLabel: 'Search files',
+		type: 'text', placeholder: 'File name', leadingIcon: Lxicon.listFilter,
+		role: 'combobox', ariaControls: 'results', ariaExpanded: true, ariaAutoComplete: 'list',
+	});
+	const input = search.inputElement;
+	assert.equal(input.type, 'text');
+	assert.equal(input.placeholder, 'File name');
+	assert.equal(input.getAttribute('aria-label'), 'Search files');
+	assert.equal(input.getAttribute('role'), 'combobox');
+	assert.equal(input.getAttribute('aria-controls'), 'results');
+	assert.equal(input.getAttribute('aria-expanded'), 'true');
+	assert.equal(input.getAttribute('aria-autocomplete'), 'list');
+	assert.equal(search.element.querySelector('.ash-input-box-leading-icon')?.getAttribute('data-ash-icon-id'), Lxicon.listFilter.id);
+	dom.window.close();
+});
+
+test('InputBox retains the query and caller actions when a toolbar replaces its search trigger', () => {
+	const dom = new JSDOM();
+	try {
+		const { document } = dom.window;
+		using more = new Action('more', 'More');
+		using input = new InputBox(document.body, { presentation: 'search', ariaLabel: 'Files', actions: [more] });
+		const search = () => ({ id: 'search', label: 'Files', icon: Lxicon.search, enabled: true, tooltip: '', run: () => input.focus() });
+		using toolbar = new ActionBar(document.body, {
+			actions: [search()],
+			actionViewItemProvider: (action, options) => input.asActionViewItem(action, options),
+		});
+		const trigger = () => toolbar.getItemElement(0)!.querySelector('button')!;
+		assert.equal(input.element.inert, true);
+		trigger().click();
+		assert.ok(input.hasFocus());
+		input.value = 'Draft';
+		toolbar.setActions([search()]);
+		assert.equal(input.value, 'Draft');
+		assert.equal(input.element.hidden, false);
+		assert.equal(trigger().getAttribute('aria-expanded'), 'true');
+		assert.equal(input.element.querySelectorAll('button').length, 2);
+		input.setActions([]);
+		const close = input.element.querySelector('button')!;
+		assert.equal(close.getAttribute('aria-label'), 'Close search');
+		close.click();
+		assert.equal(input.value, '');
+		assert.equal(document.activeElement, trigger());
+		assert.equal(trigger().getAttribute('aria-expanded'), 'false');
+		input.setActions([more]);
+		toolbar.clear();
+		assert.equal(input.element.querySelectorAll('button').length, 1);
+		assert.equal(input.element.inert, false);
+		assert.equal(more.isDisposed, false);
+	} finally { dom.window.close(); }
+});
+
 test('InputBox hosts caller-owned actions on either side and preserves their enabled state', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using previous = new Action('previous', 'Previous');
@@ -167,6 +235,24 @@ test('InputBox hosts caller-owned actions on either side and preserves their ena
 	assert.deepEqual(bars.map(bar => bar.querySelector<HTMLButtonElement>('.ash-button-secondary')?.disabled), [true, false]);
 	box.dispose();
 	assert.equal(dom.window.document.body.childElementCount, 0);
+	dom.window.close();
+});
+
+test('InputBox keeps leading and replacement actions in the host tab order', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using back = new Action('back', 'Back');
+	using next = new Action('next', 'Next');
+	using more = new Action('more', 'More');
+	using box = new InputBox(dom.window.document.body, { leadingActions: [back], actions: [next, more] });
+	const tabOrder = () => [...box.element.querySelectorAll<HTMLElement>('button, input')].map(control => control.tabIndex);
+	assert.deepEqual(tabOrder(), [0, 0, 0, -1]);
+	box.setTabbable(false);
+	assert.deepEqual(tabOrder(), [-1, -1, -1, -1]);
+	box.setActions(undefined);
+	box.setActions([more]);
+	assert.deepEqual(tabOrder(), [-1, -1, -1]);
+	box.setTabbable(true);
+	assert.deepEqual(tabOrder(), [0, 0, 0]);
 	dom.window.close();
 });
 

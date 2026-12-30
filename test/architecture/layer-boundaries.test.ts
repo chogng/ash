@@ -442,7 +442,7 @@ test('Library hosts independently registered sections and Assets owns the editor
 	}
 	assert.deepEqual(violations, []);
 
-	assert.ok(localImports(join(contributions, 'library/browser/libraryEditor.ts')).includes(registry));
+	assert.ok(localImports(join(contributions, 'library/browser/libraryView.ts')).includes(registry));
 	for (const [owner, widget] of [['artifact', 'artifactsWidget'], ['chat', 'chatsWidget'], ['assets', 'assetsWidget']]) {
 		const browser = join(contributions, owner, 'browser');
 		const imports = localImports(join(browser, owner + '.contribution.ts'));

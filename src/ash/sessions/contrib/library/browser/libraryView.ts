@@ -1,21 +1,18 @@
-import { h, type IDimension } from '../../../../base/browser/dom.js';
+import { h } from '../../../../base/browser/dom.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun, observableValue } from '../../../../base/common/observable.js';
+import { autorun, constObservable, observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { createCatalogPage } from '../../../browser/parts/catalogPage.js';
+import { AbstractCustomView, type ICustomViewElements, ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { libraryViewId } from '../common/library.js';
 import { librarySectionRegistry, type ILibrarySectionContribution, type ILibrarySectionHost, type ILibrarySectionWidget, type LibraryLayout } from './library.js';
 import './media/library.css';
 
-const editors = new WeakMap<Element, LibraryEditor>();
+const views = new WeakMap<Element, LibraryView>();
 const panelIds = new IdGenerator('ash-library-panel-');
 
 interface MountedSection {
@@ -23,41 +20,39 @@ interface MountedSection {
 	readonly widget: ILibrarySectionWidget;
 }
 
-/** One retained editor owns navigation and the slots for each contributed section. */
-export class LibraryEditor extends EditorPane {
-	public readonly showEditorTab = false;
-	public static readonly ID = 'sessions.editor.artifactsHome';
-	public readonly id = LibraryEditor.ID;
+/** Owns section selection and lazily mounts each section's controls and content. */
+export class LibraryView extends AbstractCustomView {
+	readonly title = constObservable(localize('sessions.library.title', 'Your library'));
+	private visible = true;
 	public domNode!: HTMLElement;
 	private readonly mounted = new Map<string, MountedSection>();
 	private active?: MountedSection;
-	private selectSection?: (id: string) => void;
 
 	constructor(
-		@IThemeService themeService: IThemeService,
-		@IStorageService storageService: IStorageService,
+		private readonly state: { section?: string; layout?: LibraryLayout; sections?: Map<string, object>; },
+		@ICustomViewService private readonly customViews: ICustomViewService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IAccessibleViewService private readonly accessibleViews: IAccessibleViewService,
 	) {
-		super(LibraryEditor.ID, themeService, storageService);
+		super();
 	}
 
-	public override create(parent: HTMLElement): void {
-		super.create(parent);
-		const { ownerDocument: doc } = parent;
-		const title = localize('sessions.library.title', 'Your library');
-		const scope = this.domNode = h(doc, 'section', { className: 'ash-library', attributes: { role: 'region', tabindex: '-1', 'aria-label': title } });
-		parent.append(scope);
-		editors.set(scope, this);
+	render(column: HTMLElement, { root, toolbar, scroll, viewport }: ICustomViewElements): void {
+		const doc = column.ownerDocument;
+		const title = this.title.get();
+		const scope = this.domNode = root;
+		scope.classList.add('ash-library');
+		scope.tabIndex = -1;
+		views.set(scope, this);
 		this._register(this.contextKeys.createScoped(scope)).createKey('sessionsLibraryFocused', true);
 		const hint = this.accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.Library);
 		if (hint) scope.setAttribute('aria-description', hint);
 
-		const { column, header, toolbar, scroll } = createCatalogPage(scope, title);
-		this._register(scroll).element.classList.add('ash-library-home');
+		scroll.classList.add('ash-library-home');
 		const panelId = panelIds.nextId();
-		const layout = observableValue<LibraryLayout>(this, 'grid');
+		const layout = observableValue<LibraryLayout>(this, this.state.layout ?? 'grid');
+		this._register(autorun(reader => { this.state.layout = layout.read(reader); }));
 		const createItems = (fixedLayout?: LibraryLayout) => {
 			const items = h(doc, 'div', { className: 'ash-library-items' });
 			if (fixedLayout) {
@@ -70,7 +65,6 @@ export class LibraryEditor extends EditorPane {
 		const panel = h(doc, 'div', { className: 'ash-library-panel', attributes: { id: panelId, role: 'tabpanel' } });
 		column.append(panel);
 		const searches = h(doc, 'div', { className: 'ash-library-search' });
-		header.insertBefore(searches, toolbar);
 		const tabs = librarySectionRegistry.all.filter(section => section.isAvailable?.(this.instantiation) ?? true).map(section => ({
 			id: section.id, label: section.title, value: section, tabId: panelId + '-' + section.id, panelId,
 		}));
@@ -79,6 +73,7 @@ export class LibraryEditor extends EditorPane {
 		}));
 		navigation.element.classList.add('ash-catalog-tabs');
 		const actions = h(doc, 'div', { className: 'ash-library-actions' });
+		toolbar.before(searches);
 		toolbar.append(actions);
 
 		const shared = new Map<(services: IInstantiationService) => IDisposable, IDisposable>();
@@ -90,10 +85,17 @@ export class LibraryEditor extends EditorPane {
 			}
 			return resource as T;
 		};
+		const states = this.state.sections ??= new Map<string, object>();
 		const select = (contribution: ILibrarySectionContribution) => {
 			let next = this.mounted.get(contribution.id);
 			if (!next) {
-				const host = { getShared, createItems, scope, layout, viewport: scroll.scrollableElement, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
+				const getViewState = <T extends object>(initial: T): T => {
+					const saved = states.get(contribution.id);
+					if (saved) return saved as T;
+					states.set(contribution.id, initial);
+					return initial;
+				};
+				const host = { getViewState, getShared, createItems, scope, layout, viewport, panelId, search: h(doc, 'div'), actions: h(doc, 'div'), content: h(doc, 'div') };
 				searches.append(host.search);
 				actions.append(host.actions);
 				panel.append(host.content);
@@ -107,45 +109,43 @@ export class LibraryEditor extends EditorPane {
 				host.search.hidden = host.actions.hidden = host.content.hidden = true;
 			}
 			this.active = next;
+			this.state.section = contribution.id;
 			navigation.setTabs(tabs, contribution.id);
 			panel.setAttribute('aria-labelledby', panelId + '-' + contribution.id);
 			next.host.search.hidden = next.host.actions.hidden = next.host.content.hidden = false;
-			next.widget.setVisible(this.isVisible());
+			next.widget.setVisible(this.visible);
 		};
-		this.selectSection = id => {
-			const tab = tabs.find(t => t.id === id);
-			if (tab) select(tab.value);
-		};
-		const initial = tabs.find(tab => tab.value.isDefault) ?? tabs[0];
-		if (initial) select(initial.value);
+		this._register(autorun(reader => {
+			const opening = this.customViews.activeCustomViewOpen.read(reader);
+			const target = opening?.descriptor.id === libraryViewId ? opening.state : undefined;
+			if (target) {
+				const split = target.indexOf(':');
+				const tab = split > 0 && tabs.find(tab => tab.id === target.slice(0, split));
+				if (tab) {
+					select(tab.value);
+					this.active?.widget.openTarget?.(target.slice(split + 1));
+				}
+			}
+			if (!this.active) {
+				const initial = tabs.find(tab => tab.id === this.state.section) ?? tabs.find(tab => tab.value.isDefault) ?? tabs[0];
+				if (initial) select(initial.value);
+			}
+		}));
 	}
 
-	public openSection(id: string): ILibrarySectionWidget | undefined {
-		this.selectSection?.(id);
-		return this.getSection(id);
-	}
-
-	public getSection(id: string): ILibrarySectionWidget | undefined { return this.mounted.get(id)?.widget; }
-
-	public static getFocused(element: HTMLElement): LibraryEditor | undefined {
+	public static getFocused(element: HTMLElement): LibraryView | undefined {
 		const root = element.closest('.ash-library');
-		return root ? editors.get(root) : undefined;
+		return root ? views.get(root) : undefined;
 	}
 
-	public override async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> { signal.throwIfAborted(); }
-	public override clearInput(): void { }
-
-	public override setVisible(visible: boolean): void {
-		super.setVisible(visible);
+	public setVisible(visible: boolean): void {
+		this.visible = visible;
 		this.active?.widget.setVisible(visible);
-		if (!visible) {
-			for (const { widget } of this.mounted.values()) widget.onDidLeave?.();
-		}
 	}
 
-	public override layout(dimension: IDimension): void {
-		this.domNode.classList.toggle('narrow', dimension.width < 600);
-		this.domNode.classList.toggle('compact', dimension.width < 420);
+	layout(width: number, _height: number): void {
+		this.domNode.classList.toggle('narrow', width < 600);
+		this.domNode.classList.toggle('compact', width < 420);
 	}
 
 	public override focus(): void {
@@ -160,8 +160,8 @@ export class LibraryEditor extends EditorPane {
 	public getAccessibleContent(): string { return this.active?.widget.getAccessibleContent() ?? ''; }
 
 	protected override disposeCore(): void {
-		editors.delete(this.domNode);
+		this.setVisible(false);
+		views.delete(this.domNode);
 		super.disposeCore();
-		this.domNode?.remove();
 	}
 }

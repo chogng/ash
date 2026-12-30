@@ -122,7 +122,7 @@ import { AppServerPluginManagementService } from '../../workbench/services/exten
 import { IAppServerRemoteAgentService } from '../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { AppServerRemoteAgentService } from '../../workbench/services/remote/browser/appServerRemoteAgentService.js';
 import { autorun, observableFromEvent } from '../../base/common/observable.js';
-import { CustomViewGridPart } from './parts/customViewGridPart.js';
+import { CustomViewGridParts } from './parts/customViewGridParts.js';
 import { CustomViewService } from '../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../workbench/contrib/sessions/browser/customView.js';
 import { ICustomViewGridPartService } from '../services/customView/browser/customViewGridPartService.js';
@@ -458,7 +458,7 @@ export abstract class Workbench extends Disposable {
 		const hostReady = options.beforeRestore?.(services, this._store);
 
 		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, auxiliarybar, customview: customViewPart });
-		this.registerWorkbenchListeners(services, editor, titlebar, customViewPart);
+		this.registerWorkbenchListeners(services, editor, titlebar);
 
 		const { contributions, restoreTabs } = this.startContributions(services, options, editor, browsers, conversationHost);
 		this.layoutService.layout();
@@ -1223,7 +1223,7 @@ export abstract class Workbench extends Disposable {
 		options: IWorkbenchOptions,
 		sidebar: SidebarPart,
 		editor: EditorParts,
-	): { auxiliarybar: AuxiliaryBarPart; customViewPart: CustomViewGridPart; extensionHostReady: Promise<void>; } {
+	): { auxiliarybar: AuxiliaryBarPart; customViewPart: Part; extensionHostReady: Promise<void>; } {
 		const auxiliarybar = editor.mainPart.createWindowAuxiliaryBar();
 		services.registerInstance(ITerminalProcessService, options.api.terminal);
 		const paneParts = new Map<ViewContainerLocation, PaneCompositePart>([
@@ -1238,9 +1238,9 @@ export abstract class Workbench extends Disposable {
 		// Publish terminal profile defaults before activating executable extensions.
 		services.get(ITerminalProfileService);
 		const extensionHostReady = startExtensionHost(services, this._store);
-		const customViewPart = this._register(services.createInstance(CustomViewGridPart, this.domNode));
-		services.registerInstance(ICustomViewGridPartService, customViewPart);
-		return { auxiliarybar, customViewPart, extensionHostReady };
+		const customViewParts = this._register(services.createInstance(CustomViewGridParts, this.domNode));
+		services.registerInstance(ICustomViewGridPartService, customViewParts);
+		return { auxiliarybar, customViewPart: customViewParts.mainPart, extensionHostReady };
 	}
 
 	//#endregion
@@ -1282,18 +1282,18 @@ export abstract class Workbench extends Disposable {
 		services: InstantiationService,
 		editor: EditorParts,
 		titlebar: TitlebarPart,
-		customViewPart: CustomViewGridPart,
 	): void {
 		const layout = this.layoutService;
 		const textModels = services.get(IFileTextModelService);
 		const workingCopies = services.get(IWorkingCopyService);
 		const customViews = services.get(ICustomViewService);
+		const customViewPart = services.get(ICustomViewGridPartService);
 		// Capture focus before the layout observer covers any of the existing Parts.
 		services.get(IAgentWindowService);
 		this._register(autorun(reader => {
 			const opening = customViews.activeCustomViewOpen.read(reader);
 			const descriptor = opening?.descriptor;
-			customViewPart.setView(descriptor?.ctor ? descriptor : undefined);
+			customViewPart.setView(descriptor);
 			layout.updateParts(() => {
 				layout.setCustomViewVisible(!!opening, descriptor?.editorInput ? 'editor' : 'customView');
 				titlebar.setWindowModeControlHidden(descriptor?.hideWindowModeControl === true);

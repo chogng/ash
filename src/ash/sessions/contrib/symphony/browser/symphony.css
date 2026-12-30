@@ -114,14 +114,6 @@
 	line-height: 1.5;
 }
 
-.ash-symphony-monitor.show-projects {
-	padding: 0;
-}
-
-.ash-symphony-monitor.show-projects > .ash-symphony-error {
-	margin-inline: var(--ash-sessions-catalog-gutter);
-}
-
 .ash-symphony-monitor.has-project {
 	padding: var(--ash-spacing-size120);
 	gap: var(--ash-spacing-size100);

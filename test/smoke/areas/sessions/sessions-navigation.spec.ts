@@ -381,12 +381,12 @@ test('Sessions restores the Projects entry and its pane visibility through entry
 	await chatEditor().waitForEditorFocus();
 	await chatEditor().waitForTypeInEditor(draft);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Projects', exact: true }).click();
-	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid) .ash-projects')).toBeVisible();
+	await expect(page.locator('[data-part="customview"] .ash-projects-view')).toBeVisible();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	page = await workbench.reopenAgentsWindow(application, page);
 	const navigation = page.locator('.ash-sessions-activity-content');
 	await expect(navigation.getByRole('button', { name: 'Projects', exact: true })).toHaveAttribute('aria-current', 'page');
-	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid) .ash-projects')).toBeVisible();
+	await expect(page.locator('[data-part="customview"] .ash-projects-view')).toBeVisible();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	await expect(page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'New project', exact: true })).toBeVisible();
@@ -880,9 +880,9 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect(page.locator('[data-part="panel"]')).toBeHidden();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
-	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid) .ash-projects')).toBeVisible();
+	await expect(page.locator('[data-part="customview"] .ash-projects-view')).toBeVisible();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
-	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)')).toBeVisible();
+	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)')).toBeHidden();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Ash', exact: true }).click();
 	await editor.waitForEditorContents(text => text === 'Retain the navigation draft');

@@ -32,7 +32,6 @@ import { CustomViewService } from '../../services/customView/browser/customViewS
 import { CustomViewNode } from '../../browser/parts/customViewNode.js';
 import { SyncDescriptor } from '../../../platform/instantiation/common/descriptors.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { CHAT_DEFAULT_MAX_CONTENT_WIDTH } from '../../../workbench/contrib/chat/common/widget/chatLayoutService.js';
 import { AbstractCustomView, ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { IPathService } from '../../../platform/path/common/pathService.js';
@@ -164,10 +163,6 @@ suiteTeardown(() => {
 
 test('custom views use the initial chat content width unless explicitly sized or filled', async () => {
 	using services = createTestEditorServices();
-	using commands = new CommandService(services);
-	using notifications = new TestNotificationService();
-	const contexts = services.get(IContextKeyService);
-	const menus = new MenuService(commands, contexts);
 	using events = new Emitter<void>();
 	const contextMenus: IContextMenuService = {
 		contextMenuStyle: 'custom', onDidShowContextMenu: events.event, onDidHideContextMenu: events.event,
@@ -182,7 +177,7 @@ test('custom views use the initial chat content width unless explicitly sized or
 			layout(): void { }
 		}
 		const host = document.createElement('div');
-		using view = new CustomViewNode(host, { id: 'page', ctor: new SyncDescriptor(Page), layout }, services, menus, contextMenus, contexts, notifications);
+		using view = new CustomViewNode(host, { id: 'page', ctor: new SyncDescriptor(Page), layout }, services, contextMenus);
 		for (const selector of ['.ash-custom-view-header', '.ash-custom-view-body']) {
 			assert.equal(host.querySelector<HTMLElement>(selector)!.style.maxWidth, expected);
 		}

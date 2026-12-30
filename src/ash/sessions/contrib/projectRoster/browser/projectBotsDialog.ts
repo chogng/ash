@@ -1,9 +1,9 @@
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { h } from '../../../../base/browser/dom.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
@@ -56,7 +56,7 @@ export class ProjectBotsDialog {
 		const feedback = h(document, 'p', { className: 'ash-project-bots-error', attributes: { role: 'alert' } });
 		const body = h(document, 'div', { className: 'ash-project-bots-body' }, projectName, header, list, catalog, notice, feedback);
 		const searchLabel = localize('sessions.projectBots.search', 'Search Bots');
-		const search = store.add(new SessionsSearchBox(searchRow, searchLabel, { variant: 'embedded' }));
+		const search = store.add(new InputBox(searchRow, { presentation: 'filter', ariaLabel: searchLabel }));
 		const rowNames = new Map<string, HTMLElement>();
 		let roster: { readonly project: ProjectBotRoster; readonly team: Team | undefined; } | undefined;
 		let definitions: readonly AgentRoleDefinition[] | undefined;

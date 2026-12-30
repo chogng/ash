@@ -44,7 +44,7 @@ import { Menu } from '../../../../base/browser/ui/menu/menu.js';
 import { AnchorAlignment, ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { InputBox, searchBoxOptions } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
@@ -1542,7 +1542,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						inputBoxStyles: defaultInputBoxStyles,
 						ariaLabel: field.label,
 						placeholder: field.placeholder,
-						...(search ? searchBoxOptions(container.ownerDocument) : { presentation: 'field' as const }),
+						presentation: search ? 'search' : 'field',
 					}));
 					if (headingSearch) {
 						const currentSearch = () => {

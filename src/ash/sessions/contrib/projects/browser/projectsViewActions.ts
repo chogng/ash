@@ -6,54 +6,50 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { entryOpenOptions, pointerNavigation, IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { entryOpenOptions, pointerNavigation, IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { groupChatList, IChatListCatalog } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SessionsView } from '../../sessions/browser/views/sessionsView.js';
-import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
-
-const showProjectsCommand = 'sessions.show.projects';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { projectsViewId, showProjectsCommand } from './projectsView.js';
 
 CommandsRegistry.register(showProjectsCommand, (accessor, source) => {
 	const projects = accessor.get(IProjectsViewService);
-	return accessor.get(IAgentWindowService).openEntry(
-		{
-			id: 'projects',
-			agentWindowMode: 'current',
-			activityContext: 'sessions.activity.projectsSelected',
-			content: 'editor',
-			showEditorTabs: false,
-			pageWorkingSet: projects.pageWorkingSet,
-			restoreCommand: showProjectsCommand,
-			editorInput: {
-				resource: URI.from({ scheme: 'ash-projects', path: '/page' }),
-				label: localize('projects.title', 'Projects'),
-				showBreadcrumbs: false,
-				readOnly: true,
-				capabilities: EditorInputCapabilities.CannotClose,
-			},
+	const { selectedId, conversationProjectId } = projects.state.get();
+	if (!selectedId && !conversationProjectId) {
+		accessor.get(ICustomViewService).showCustomView(projectsViewId, {
+			preserveFocus: entryOpenOptions(source)?.preserveFocus, source: source === 'restore' ? source : undefined,
+		});
+		return;
+	}
+	const entry: IAgentWindowEntry = {
+		id: 'projects',
+		agentWindowMode: 'current',
+		activityContext: 'sessions.activity.projectsSelected',
+		content: 'editor',
+		showEditorTabs: false,
+		pageWorkingSet: projects.pageWorkingSet,
+		restoreCommand: showProjectsCommand,
+		editorInput: {
+			resource: URI.from({ scheme: 'ash-projects', path: '/page' }),
+			label: localize('projects.title', 'Projects'),
+			showBreadcrumbs: false,
+			readOnly: true,
+			capabilities: EditorInputCapabilities.CannotClose,
 		},
-		undefined,
-		entryOpenOptions(source),
-	);
-});
-
-export async function revealProjectsEditor(editor: IEditorPart, commands: ICommandService): Promise<ProjectsEditor | undefined> {
-	// A custom view such as Scheduled can hide the editor without deactivating its pane.
-	const visibleProjectsEditor = () => {
-		const pane = editor.activePane;
-		return pane instanceof ProjectsEditor && pane.isVisible() && pane.domNode.checkVisibility() ? pane : undefined;
 	};
-	const current = visibleProjectsEditor();
-	if (current) return current;
-	await commands.executeCommand(showProjectsCommand);
-	return visibleProjectsEditor();
-}
+	return accessor.get(IAgentWindowService).openEntry(entry, () => {
+		// Opening the list clears the selection. History must reselect the visited project.
+		const current = projects.state.get();
+		if (selectedId && current.selectedId !== selectedId) void projects.openProject(selectedId);
+		if (conversationProjectId && current.conversationProjectId !== conversationProjectId) projects.openConversationProject(conversationProjectId);
+		return entry;
+	}, entryOpenOptions(source));
+});
 
 export async function revealCodeProjectCreationTarget(views: IViewsService): Promise<SessionsView | undefined> {
 	const id = CODE_NAVIGATION_CONTAINER_ID + '.view';
@@ -71,8 +67,7 @@ registerAction2(class extends Action2 {
 	}
 
 	override run(accessor: ServicesAccessor): void {
-		const pane = accessor.get(IEditorPart).activePane;
-		if (pane instanceof ProjectsEditor && pane.isVisible()) pane.backToProjects();
+		accessor.get(ICustomViewService).showCustomView(projectsViewId);
 	}
 });
 
@@ -97,19 +92,20 @@ class OpenProjects extends Action2 {
 		if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) {
 			throw new TypeError(localize('projects.invalidId', 'Choose a valid project.'));
 		}
+		const views = accessor.get(ICustomViewService);
+		if (projectId === undefined) {
+			views.showCustomView(projectsViewId, { preserveFocus: entryOpenOptions(source)?.preserveFocus });
+			return;
+		}
 		const projects = accessor.get(IProjectsViewService);
 		const commands = accessor.get(ICommandService);
-		if (projectId === undefined) {
-			const { selectedId, conversationProjectId } = projects.state.get();
-			if (selectedId !== undefined || conversationProjectId !== undefined) projects.showProjects();
+		if (views.activeCustomView.get()?.id === projectsViewId) views.hideCustomView();
+		const { projects: local, scope } = projects.state.get();
+		const groups = scope === 'chat' ? groupChatList(accessor.get(IChatListCatalog).sources.map(source => source.snapshot.get()), 'projects') : [];
+		if (!local.some(project => project.id === projectId) && groups.some(group => group.key === projectId)) {
+			projects.openConversationProject(projectId);
 		} else {
-			const { projects: local, scope } = projects.state.get();
-			const groups = scope === 'chat' ? groupChatList(accessor.get(IChatListCatalog).sources.map(source => source.snapshot.get()), 'projects') : [];
-			if (!local.some(project => project.id === projectId) && groups.some(group => group.key === projectId)) {
-				projects.openConversationProject(projectId);
-			} else {
-				await projects.openProject(projectId);
-			}
+			await projects.openProject(projectId);
 		}
 		await commands.executeCommand(showProjectsCommand, source);
 	}
@@ -127,10 +123,10 @@ class ToggleArchivedProjects extends Action2 {
 
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
-		const commands = accessor.get(ICommandService);
-		const editor = accessor.get(IEditorPart);
-		const pane = await revealProjectsEditor(editor, commands);
-		pane?.toggleArchivedProjects();
+		const views = accessor.get(ICustomViewService);
+		const current = views.activeCustomViewOpen.get();
+		const archived = current?.descriptor.id === projectsViewId && current.state === 'archived';
+		views.showCustomView(projectsViewId, { state: archived ? undefined : 'archived' });
 	}
 }
 
